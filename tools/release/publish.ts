@@ -26,7 +26,10 @@ if (await readFile(join(dir,'channel.json'),'utf8') !== bytes.toString('utf8') |
 if (dryRun) { console.log(JSON.stringify({dryRun:true,version,filesVerified:uploads.length,publicActions:0,directory:dir})); process.exit(0); }
 const repo = 'braedonsaunders/vela', tag = `v${version}`;
 const notes = join(dir,'release-notes.txt');
-await writeFile(notes,`Vela ${version}\n\nProtocol ${descriptor.protocol.minInclusive}–${descriptor.protocol.maxInclusive}; Ether >= ${descriptor.minimumEtherVersion}.\nSource ${descriptor.sourceRevision}. Signed Ed25519 descriptor and complete file inventory attached.\n`);
+// Where to get each app, so the release page answers "how do I install this" on its own.
+const INSTALL = 'iPhone, iPad and Apple TV: the public TestFlight beta, https://testflight.apple.com/join/3stC2TNe.\n'
+  + `Windows, macOS, Linux and Android: the Vela-${version}-* and Vela-Setup-${version}-x64.exe files attached here.\n`;
+await writeFile(notes,`Vela ${version}\n\nProtocol ${descriptor.protocol.minInclusive}–${descriptor.protocol.maxInclusive}; Ether >= ${descriptor.minimumEtherVersion}.\nSource ${descriptor.sourceRevision}. Signed Ed25519 descriptor and complete file inventory attached.\n\n${INSTALL}`);
 // Creating an existing tag's release fails rather than rewriting versioned bytes.
 await command(['gh','release','create',tag,'--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title',`Vela ${version}`,'--notes-file',notes,...uploads]);
 await command(['gh','release','edit',tag,'--repo',repo,'--draft=false','--latest=false']);

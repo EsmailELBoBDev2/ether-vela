@@ -17,6 +17,11 @@
 </p>
 
 <p align="center">
+  <b><a href="https://testflight.apple.com/join/3stC2TNe">iPhone, iPad and Apple TV (TestFlight)</a> · <a href="https://github.com/braedonsaunders/vela/releases/latest">Windows, macOS, Linux and Android</a></b>
+</p>
+
+<p align="center">
+  <a href="#getting-started">Get Vela</a> ·
   <a href="#why-vela-exists">Why Vela</a> ·
   <a href="#a-player-that-shouldnt-work-in-a-browser">The player</a> ·
   <a href="#live-tv-at-12000-channels">Live TV</a> ·
