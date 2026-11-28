@@ -68,6 +68,11 @@ export async function activateSource(
   resetProgress(context, position);
   const token = context.session.controller.changeSource(!initial);
   resetMedia(context, !!context.session.pendingSeek && !!context.session.current?.live);
+  // WebKit's auto preload routes local MP4 blobs through a GStreamer ring buffer
+  // that can corrupt reads during preroll. Load metadata before starting playback.
+  const localMp4 = context.session.current?.id.startsWith('local-') &&
+    source.mime.split(';', 1)[0]?.trim().toLowerCase() === 'video/mp4';
+  context.surface.video.preload = localMp4 ? 'metadata' : 'auto';
   context.media.source = source;
   context.watchdog.frameSeen = false;
   playbackMark('source:open', source.delivery);
