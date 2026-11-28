@@ -60,3 +60,44 @@ test('an address whose scheme contradicts its published protocol is never read',
   expect(chosen).toMatchObject({ origin: real });
   expect(toServers.some(r => r.url.origin === 'http://server.example:32400')).toBe(false);
 });
+
+// A browser cannot read a Plex Media Server's tokenless /identity when the server limits CORS to
+// Plex Web; the request fails outright (#86). The server answers a request carrying its token.
+const corsLimited = (r: Seen) => {
+  if (!r.headers.has('X-Plex-Token')) throw new TypeError('Failed to fetch');
+  return { MediaContainer: { machineIdentifier: 'machine' } };
+};
+
+async function choosingBlocked(connections: Connection[], pageSecure = true) {
+  const seen = routeFetch({
+    'POST /api/v2/pins': { id: 1, code: '123', expiresAt: '2099-01-01' },
+    'GET /api/v2/pins/1': { authToken: 'account-secret' },
+    'GET /api/v2/user': { id: 1, username: 'Viewer' },
+    'GET /api/v2/resources': [{ name: 'Home', clientIdentifier: 'machine', accessToken: 'resource-secret', provides: 'server', owned: true, connections }],
+    'GET /identity': corsLimited,
+    'GET /vela/v0/capabilities': new Response('', { status: 404 }),
+  });
+  const link = new PlexLink(device);
+  await link.start();
+  expect(await link.poll('123', Date.now())).toBe('linked');
+  const chosen = await link.choose('123', 'machine', pageSecure, signIn).catch((error: Error) => error);
+  return { chosen, identity: seen.filter(r => r.url.pathname === '/identity') };
+}
+
+test('an https address whose tokenless identity read is blocked is read once more with the server token', async () => {
+  const { chosen, identity } = await choosingBlocked([{ uri: real, local: false, relay: false, protocol: 'https' }]);
+  expect(chosen).toMatchObject({ kind: 'plex', origin: real, tokens: { accessToken: 'resource-secret' } });
+  expect(identity.map(r => r.headers.get('X-Plex-Token'))).toEqual([null, 'resource-secret']);
+});
+
+test('a plain http address never receives the token, even when its read is blocked', async () => {
+  const { chosen, identity } = await choosingBlocked([{ uri: stale, local: true, relay: false, protocol: 'http' }], false);
+  expect(chosen).toBeInstanceOf(Error);
+  expect(identity.map(r => r.headers.has('X-Plex-Token'))).toEqual([false]);
+});
+
+test('an https address that answers for another machine is never retried with the token', async () => {
+  const { chosen, toServers } = await choosing([{ uri: real, local: false, relay: false, protocol: 'https' }], () => 'someone-else', true);
+  expect(chosen).toBeInstanceOf(Error);
+  expect(toServers.filter(r => r.url.pathname === '/identity').map(r => r.headers.has('X-Plex-Token'))).toEqual([false]);
+});

@@ -128,6 +128,45 @@ export class PlexLink {
     return resource.connections.filter(c => !pageSecure || secure(c.uri)).sort((a, b) => rank(a) - rank(b));
   }
   /**
+   * The chosen server's addresses that prove to be it, best first: its own `/identity` names the
+   * resource's machine identifier, read with redirects refused. Each address is read without a
+   * token first. A browser cannot read a Plex Media Server's tokenless reply when the server limits
+   * CORS to Plex Web (#86); it answers a request carrying its token for any origin. So an https
+   * address whose tokenless read failed at once (a blocked read, not a timeout and not a reply
+   * naming another machine) is read once more with the server's token: TLS has proved the host is
+   * the one plex.tv published for this server. A plain http address never receives the token.
+   */
+  private async verifiedOrigins(resource: PlexResource, pageSecure: boolean): Promise<string[]> {
+    const blocked: string[] = [];
+    for (const connection of this.reachable(resource, pageSecure)) {
+      const origin = candidateOrigin(resource, connection);
+      if (!origin) continue;
+      const read = await this.identity(origin, resource.clientIdentifier);
+      if (read === 'match') return [origin];
+      if (read === 'blocked' && origin.startsWith('https:')) blocked.push(origin);
+    }
+    for (const origin of blocked) {
+      if (await this.identity(origin, resource.clientIdentifier, resource.accessToken) === 'match') return [origin];
+    }
+    return [];
+  }
+
+  private async identity(origin: string, machine: string, token?: string): Promise<'match' | 'other' | 'blocked' | 'unreachable'> {
+    const signal = timeoutSignal(6000);
+    try {
+      const response = await fetch(`${origin}/identity`, {
+        headers: token ? { ...plexHeaders(this.device), 'X-Plex-Token': token } : plexHeaders(this.device),
+        redirect: 'error', credentials: 'omit', signal,
+      });
+      if (!response.ok) return 'other';
+      const body = await response.json() as { MediaContainer?: { machineIdentifier?: string } };
+      return body.MediaContainer?.machineIdentifier === machine ? 'match' : 'other';
+    } catch {
+      return signal.aborted ? 'unreachable' : 'blocked';
+    }
+  }
+
+  /**
    * The chosen server's first connection that proves it is that server: its own `/identity`
    * must name the resource's machine identifier, read with redirects refused.
    */
@@ -135,17 +174,8 @@ export class PlexLink {
     const resource = this.resources.find(r => r.clientIdentifier === id);
     const account = this.account;
     if (!account || this.pin?.code !== code || !resource) throw new Error('Link Plex again to choose a server');
-    for (const connection of this.reachable(resource, pageSecure)) {
-      const origin = candidateOrigin(resource, connection);
-      if (!origin) continue;
-      try {
-        // /identity needs no token: none goes to an address before it proves to be this server.
-        const response = await fetch(`${origin}/identity`, { headers: plexHeaders(this.device),
-          redirect: 'error', credentials: 'omit', signal: timeoutSignal(6000) });
-        if (!response.ok) continue;
-        const body = await response.json() as { MediaContainer?: { machineIdentifier?: string } };
-        if (body.MediaContainer?.machineIdentifier !== resource.clientIdentifier) continue;
-      } catch { continue; }
+    const verified = await this.verifiedOrigins(resource, pageSecure);
+    for (const origin of verified) {
       const ether = await probeEther(origin);
       if (this.account !== account || this.pin?.code !== code) throw new Error('Link Plex again to choose a server');
       const exchangeKey = this.exchangeKeys.get(id) ?? signIn.idempotencyKey;
