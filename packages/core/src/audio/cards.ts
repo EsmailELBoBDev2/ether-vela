@@ -19,9 +19,38 @@ export async function audioCardsOf(store: VelaStore, card: Card): Promise<Card[]
     const items = await settled(store, () => store.getState().collections[card.id]);
     return (items?.items ?? []).filter(item => item.media?.audio) as Card[];
   }
-  await store.media.children(card.id);
-  const children = await settled(store, () => store.getState().children[childrenKey(card.id)]);
+  if (card.media?.role === 'artist') return artistTracks(store, card);
+  return childTracks(store, card.id);
+}
+
+/** A container's own playable children, in album order. */
+async function childTracks(store: VelaStore, id: string): Promise<Card[]> {
+  await store.media.children(id);
+  const children = await settled(store, () => store.getState().children[childrenKey(id)]);
   return albumOrder((children?.items ?? []).filter(item => item.media?.audio));
+}
+
+/** The most albums an artist's Play reads when the server has no popular tracks for it. */
+const ARTIST_ALBUMS = 12;
+
+/**
+ * What an artist's Play plays: its popular tracks (the artist page's `:top` row), as the artist page's
+ * own Play does; without them, its albums' tracks in turn. An artist's children are albums, which are
+ * not audio themselves, so reading them as tracks played nothing (the search Top result, a menu).
+ */
+async function artistTracks(store: VelaStore, card: Card): Promise<Card[]> {
+  await store.catalogue.related(card.id);
+  const rows = await settled(store, () => store.getState().related[card.id]);
+  const top = (rows?.find(row => row.id.endsWith(':top'))?.items ?? []).filter(item => item.media?.audio) as Card[];
+  if (top.length) return top;
+  await store.media.children(card.id);
+  const albums = (await settled(store, () => store.getState().children[childrenKey(card.id)]))?.items ?? [];
+  const tracks: Card[] = [];
+  for (const album of albums.slice(0, ARTIST_ALBUMS)) {
+    if (album.media?.audio && !album.media.childCount) tracks.push(album as Card);
+    else tracks.push(...await childTracks(store, album.id));
+  }
+  return tracks;
 }
 
 /** Where listening to a container starts: an album from its first track; a book in parts in the part
