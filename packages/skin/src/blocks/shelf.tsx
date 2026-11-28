@@ -8,7 +8,7 @@
 //   re-renders the card whose `$record` changed.
 // - Wraps the row in a TV `FocusBand` (`TVFocusGuideView autoFocus`) for focus memory.
 import { useMemo, useRef } from 'react';
-import { FlatList, View, type ViewStyle } from 'react-native';
+import { FlatList, Platform, View, type ViewStyle } from 'react-native';
 import { measure, useHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { boxStyle } from '../translate';
@@ -148,6 +148,9 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
         paddingVertical: px(8),
         ...cleanOwnStyle,
       };
+  // Android's horizontal scroll range uses the inner view's measured width. The
+  // skin box default of flexShrink: 1 can shrink it to the viewport around overflowing cards.
+  const touchContentStyle = Platform.OS === 'android' && !Platform.isTV ? { flexShrink: 0 } : undefined;
 
   const fixedWidth = parsedWidth.kind === 'fixed' ? parsedWidth.width : undefined;
   const fixedStride = fixedWidth !== undefined ? fixedWidth + gap : undefined;
@@ -162,7 +165,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
         data={entries}
         keyExtractor={item => item.key}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={contentContainerStyle}
+        contentContainerStyle={[contentContainerStyle, touchContentStyle]}
         ItemSeparatorComponent={() => <View style={{ width: gap }} />}
         initialNumToRender={initialCount}
         maxToRenderPerBatch={4}
