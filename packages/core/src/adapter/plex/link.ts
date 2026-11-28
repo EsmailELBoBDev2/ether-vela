@@ -38,6 +38,14 @@ export function candidateOrigin(resource: PlexResource, connection: PlexResource
   return url.origin;
 }
 
+/** An https address on Plex's own per-server certificate domain. */
+export function plexDirect(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' && url.hostname.endsWith('.plex.direct');
+  } catch { return false; }
+}
+
 export class PlexLink {
   private pin?: { id: number; code: string; expiresAt: string };
   private account?: { token: string; viewer: Tokens['viewer'] };
@@ -131,10 +139,11 @@ export class PlexLink {
    * The chosen server's addresses that prove to be it, best first: its own `/identity` names the
    * resource's machine identifier, read with redirects refused. Each address is read without a
    * token first. A browser cannot read a Plex Media Server's tokenless reply when the server limits
-   * CORS to Plex Web (#86); it answers a request carrying its token for any origin. So an https
-   * address whose tokenless read failed at once (a blocked read, not a timeout and not a reply
-   * naming another machine) is read once more with the server's token: TLS has proved the host is
-   * the one plex.tv published for this server. A plain http address never receives the token.
+   * CORS to Plex Web (#86); it answers a request carrying its token for any origin. So a
+   * `*.plex.direct` https address whose tokenless read failed at once (a blocked read, not a timeout
+   * and not a reply naming another machine) is read once more with the server's token: Plex issues
+   * that certificate to this server alone, so TLS has proved the host is it. Any other address (plain
+   * http, or https under a domain of the owner's that may now lead elsewhere) never gets the token.
    */
   private async verifiedOrigins(resource: PlexResource, pageSecure: boolean): Promise<string[]> {
     const blocked: string[] = [];
@@ -143,7 +152,7 @@ export class PlexLink {
       if (!origin) continue;
       const read = await this.identity(origin, resource.clientIdentifier);
       if (read === 'match') return [origin];
-      if (read === 'blocked' && origin.startsWith('https:')) blocked.push(origin);
+      if (read === 'blocked' && plexDirect(origin)) blocked.push(origin);
     }
     for (const origin of blocked) {
       if (await this.identity(origin, resource.clientIdentifier, resource.accessToken) === 'match') return [origin];

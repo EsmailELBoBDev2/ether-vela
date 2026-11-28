@@ -84,9 +84,9 @@ async function choosingBlocked(connections: Connection[], pageSecure = true) {
   return { chosen, identity: seen.filter(r => r.url.pathname === '/identity') };
 }
 
-test('an https address whose tokenless identity read is blocked is read once more with the server token', async () => {
-  const { chosen, identity } = await choosingBlocked([{ uri: real, local: false, relay: false, protocol: 'https' }]);
-  expect(chosen).toMatchObject({ kind: 'plex', origin: real, tokens: { accessToken: 'resource-secret' } });
+test('a plex.direct address whose tokenless identity read is blocked is read once more with the server token', async () => {
+  const { chosen, identity } = await choosingBlocked([{ uri: 'https://203-0-113-7.0123456789abcdef.plex.direct:32400', local: false, relay: false, protocol: 'https' }]);
+  expect(chosen).toMatchObject({ kind: 'plex', origin: 'https://203-0-113-7.0123456789abcdef.plex.direct:32400', tokens: { accessToken: 'resource-secret' } });
   expect(identity.map(r => r.headers.get('X-Plex-Token'))).toEqual([null, 'resource-secret']);
 });
 
@@ -100,4 +100,11 @@ test('an https address that answers for another machine is never retried with th
   const { chosen, toServers } = await choosing([{ uri: real, local: false, relay: false, protocol: 'https' }], () => 'someone-else', true);
   expect(chosen).toBeInstanceOf(Error);
   expect(toServers.filter(r => r.url.pathname === '/identity').map(r => r.headers.has('X-Plex-Token'))).toEqual([false]);
+});
+
+test('an https address under another domain never receives the token, even when its read is blocked', async () => {
+  // The owner's own domain may now lead to another machine with a valid certificate for that name.
+  const { chosen, identity } = await choosingBlocked([{ uri: real, local: false, relay: false, protocol: 'https' }]);
+  expect(chosen).toBeInstanceOf(Error);
+  expect(identity.map(r => r.headers.has('X-Plex-Token'))).toEqual([false]);
 });
