@@ -56,6 +56,7 @@ export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
+import { useLibraryViews } from './library-views';
 import { canManageLibraries, isLiveDestination } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
@@ -81,6 +82,7 @@ import { actionHref, webHref } from './action-href';
 import { useSearchAddress } from './use-search-address';
 import { pageTitle } from './page-title';
 import { prefetchLibrary, prefetchLibrariesWhenIdle } from './browse/prefetch';
+import { libraryOpenParams } from './browse/library-query';
 import { screenOf, screenPath } from './plugin-screens';
 import { useTopShelf } from './top-shelf';
 
@@ -215,6 +217,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   usePlayerSettings(store);
   useSeriesTracks(store);
   useLibraryOrders(store);
+  useLibraryViews(store);
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
@@ -560,7 +563,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const prefetch = useCallback<NonNullable<SkinHost['prefetch']>>((action, arg) => {
     if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
-  const hosts = useRef(new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>());
+  const hosts = useRef(new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>());
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
     const env = readEnvironment({
@@ -580,8 +583,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     const key = `${route}:${entry}:${library ?? ''}`;
     const routeViewport = route === 'watch' ? viewport : contentViewport;
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
+    const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
     const previous = hosts.current.get(key);
-    if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
+    const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
+    if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
       doc: resolved.doc,
       fontRevision: nativeFontRevision,
@@ -590,11 +595,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       stepHero: view.stepHero,
       dispatch: previous && inputs.slice(3).every((v, i) => v === previous.inputs[i + 3])
         ? previous.host.dispatch : (action, arg) => dispatch({ route, entry, library }, action, arg),
-      // A route's tree redraws whole when its host's functions change; keep them while what they read is the same.
-      href: previous && previous.libraries === state.libraries.value ? previous.host.href : Platform.OS === 'web' ? (action, arg) => {
+      // A route's tree redraws whole when its host's functions change; keep them while what they read
+      // is the same (a library's link carries its viewer's saved tab and sort).
+      href: previous && sameLinks ? previous.host.href : Platform.OS === 'web' ? (action, arg) => {
         const liveLibrary = action === 'library' && isLiveDestination(state.libraries.value, arg);
         const screen = action === 'library' ? screenOf(arg) : '';
-        const href = liveLibrary ? '/live' : screen ? screenPath(screen) : actionHref({ route, entry, library }, action, arg);
+        const href = liveLibrary ? '/live' : screen ? screenPath(screen)
+          : actionHref({ route, entry, library }, action, arg, action === 'library' ? libraryOpenParams(store, arg) : undefined);
         return href && webHref(href);
       } : undefined,
       image,
@@ -610,7 +617,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       loadMore,
       prefetch,
     };
-    hosts.current.set(key, { inputs, host: result, libraries: state.libraries.value });
+    hosts.current.set(key, { inputs, host: result, links });
     return result;
   }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, dispatch, image, setQuery, loadMore, prefetch, visualizes]);
 
