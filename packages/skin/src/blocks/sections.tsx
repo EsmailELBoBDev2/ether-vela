@@ -7,9 +7,8 @@
 //   `min(index, 3) * 70ms`, skipped when `still` is true).
 // - Calls `requestNeeds` when a section with `needs: string[]` is about to mount.
 // - Gives standalone pages a hidden level-1 heading on the web.
-// - Wraps each section with focusable children in a TV `FocusBand` (`TVFocusGuideView autoFocus`)
-//   for per-section focus memory, and in `ScopedRecordNode` so a record push only re-renders the
-//   section reading that record.
+// - Wraps Apple TV sections with focusable children in a `FocusBand` for per-section focus
+//   memory. `ScopedRecordNode` limits record-driven updates to the section reading the record.
 import { Component, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
@@ -145,6 +144,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const { px } = look;
 
   const isPage = runtime?.presentation === 'page';
+  const androidTV = Platform.isTV && Platform.OS === 'android';
   // A page inside an experience's shell (renderer 20) lays out its own column: the shell keeps it
   // clear of its bars, so no inset, no end space and no gap of the section's own.
   const embedded = !!runtime?.scrollKey;
@@ -155,6 +155,9 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   // space counts in the scroll, as the music pages' contentContainerStyle did.
   const content = embedded ? sectionsContentPadding(node, ctx, host.env, px) : {};
   const topPad = embedded ? content.top ?? 0 : isPage ? 0 : look.barTop + px(look.tv ? 8 : 12);
+  // Android scrolls upward to expose the focused control at the viewport's top edge.
+  // Place that edge below the shell bar so focus stays visible on the way back up.
+  const viewportTop = androidTV && !embedded && !isPage ? look.barTop : 0;
   const bottomPad = embedded ? content.bottom ?? 0 : px(isPage ? 48 : 64) + (isPage ? 0 : gap);
   const sidePads = embedded ? { paddingLeft: content.left ?? 0, paddingRight: content.right ?? 0 } : {};
 
@@ -215,9 +218,9 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
     <InheritedContext.Provider value={text}>
       <ScrollView
         testID={testID}
-        style={{ flex: 1 }}
+        style={{ flex: 1, marginTop: viewportTop }}
         contentContainerStyle={{
-          paddingTop: topPad,
+          paddingTop: topPad - viewportTop,
           paddingBottom: bottomPad + (scrollKey?.startsWith('listen:') ? miniPlayerInset : 0),
           ...sidePads,
           gap,
@@ -237,7 +240,12 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
           return (
             <SectionBoundary key={id} name={id}>
               <SectionRise look={look} index={Math.min(idx, FIRST_SECTIONS)}>
-                {hasFocusableChild(child) ? <FocusBand>{rendered}</FocusBand> : rendered}
+                {/* Android offers autoFocus guides to FocusFinder even when conditional
+                    content leaves them empty. Tabs and shelves retain focus at the row
+                    level without an outer guide intercepting vertical navigation. */}
+                {!androidTV && hasFocusableChild(child)
+                  ? <FocusBand>{rendered}</FocusBand>
+                  : rendered}
               </SectionRise>
             </SectionBoundary>
           );

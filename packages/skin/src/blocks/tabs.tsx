@@ -148,7 +148,7 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
         showsHorizontalScrollIndicator={false}
         accessibilityRole={Platform.OS === 'web' ? ('tablist' as 'header') : undefined}
         // Keep Android's measured scroll content wide enough for all chips.
-        contentContainerStyle={[contentStyle, Platform.OS === 'android' && !Platform.isTV && { flexShrink: 0 }]}
+        contentContainerStyle={[contentStyle, Platform.OS === 'android' && { flexShrink: 0 }]}
       >
         {options.map(opt => {
           const on = opt.value === activeValue;
