@@ -49,6 +49,7 @@ export function publishCoreState(context: CoreContext) {
 export function readPresentationTelemetry(context: CoreContext) {
   return {
     clusterCache: context.decode.epoch?.demux.clusterCacheAudit ?? null,
+    latePresentedFrames: context.scheduler.metrics.latePresented,
     lastPresentationLagUs: context.scheduler.metrics.lastLagUs,
     maxPresentationLagUs: context.scheduler.metrics.maxLagUs,
     dropEvents: context.scheduler.dropEvents.map((value) => ({ ...value })),

@@ -80,6 +80,7 @@ export async function openSourceSession(
   context.scheduler.dropEvents.length = 0;
   Object.assign(context.scheduler.metrics, {
     presented: 0,
+    latePresented: 0,
     dropped: 0,
     preroll: 0,
     lastLagUs: 0,
