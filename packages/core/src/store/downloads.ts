@@ -1109,6 +1109,7 @@ export class Downloads {
     if (!this.port) return false;
     const record = this.item(titleId);
     if (!record || (record.status !== 'paused' && record.status !== 'failed')) return false;
+    let pending: DownloadRecord | undefined;
     try {
       const connection = await this.session.ready();
       const adapter = connection.adapter;
@@ -1171,6 +1172,7 @@ export class Downloads {
         errorCode: undefined,
         neededBytes: undefined,
       };
+      pending = updated;
       await this.upsertRecord(updated, freeBytes, '');
       if (this.item(titleId) !== updated) return false;
       await this.port.resumeTransfer({
@@ -1190,10 +1192,11 @@ export class Downloads {
       return true;
     } catch (error) {
       const text = message(error, 'Download could not be resumed');
-      // A refusal (permission withdrawn, grant revoked) ends the transfer instead of retrying it.
+      // A rejected handoff must leave the row retryable. A grant refusal ends the previous transfer.
+      const refused = refusal(error);
       const current = this.item(titleId);
-      if (refusal(error) && current === record) {
-        await this.upsertRecord({ ...record, status: 'failed', errorCode: 'forbidden', error: text }, undefined, text).catch(() => {});
+      if (current && current === (pending ?? record) && (pending || refused)) {
+        await this.upsertRecord({ ...current, status: 'failed', errorCode: refused ? 'forbidden' : 'unknown', error: text }, undefined, text).catch(() => {});
       } else this.box.update('downloads', state => ({ ...state, error: text }));
       return false;
     }
@@ -1353,10 +1356,9 @@ export class Downloads {
       ...(event.posterPath !== undefined ? { posterPath: event.posterPath } : {}),
       ...(event.sidecarPaths !== undefined ? { sidecarPaths: event.sidecarPaths } : {}),
       ...(completed ? { completedAt: new Date().toISOString(), previousCompleted: undefined, error: undefined, errorCode: undefined, neededBytes: undefined } : {}),
-      ...(event.status === 'failed' || event.status === 'paused'
+      ...(event.status === 'failed' || event.status === 'paused' || event.status === 'queued'
         ? { error: event.error, errorCode: event.errorCode, neededBytes: event.neededBytes }
-        // Moving again (an engine that resumed by itself) clears the reason it had stopped.
-        : event.status === 'downloading' || event.status === 'queued'
+        : event.status === 'downloading'
           ? { error: undefined, errorCode: undefined, neededBytes: undefined }
           : {}),
     };
