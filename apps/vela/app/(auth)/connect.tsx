@@ -2,13 +2,14 @@
 // server, or switch to one of yours (or, with ?plex=1, link Plex again). A switch, or a sign-in to the server just added, goes home,
 // where a server that still needs a sign-in shows its signed-out page.
 import { useVela as useSession, useVelaState } from '@vela/core/react';
-import { Connect, Stage } from '@vela/skin/src/widgets/auth';
+import { Connect } from '@vela/skin/src/widgets/auth';
 import { HostContext } from '@vela/skin/src/host';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useRef } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useVela } from '../../src/vela';
+import { backFromNavigation } from '@vela/skin/src/menu-key';
 
 export default function ConnectServer() {
   const session = useSession();
@@ -16,6 +17,8 @@ export default function ConnectServer() {
   const { plex } = useLocalSearchParams<{ plex?: string }>();
   const servers = useVelaState(s => s.servers);
   const auth = useVelaState(s => s.auth);
+  const plexHome = auth.plex?.state === 'profiles' || servers.plex?.state === 'profiles';
+  usePreventRemove(Platform.OS === 'ios' && Platform.isTV && plexHome, backFromNavigation);
   const openedOn = useRef(auth.serverId);
   const leave = useCallback(() => {
     const current = session.getState().auth.serverId;
@@ -28,10 +31,8 @@ export default function ConnectServer() {
   if (!host) return <View style={{ flex: 1 }} />;
   return (
     <HostContext.Provider value={host}>
-      <Stage branding={app.authArt}>
-        <Connect servers={servers} actions={session.servers} auth={auth} authActions={session.auth} brandingName={app.authArt.name} onClose={leave}
-          plexLink={plex === '1'} />
-      </Stage>
+      <Connect servers={servers} actions={session.servers} auth={auth} authActions={session.auth} branding={app.authArt} onClose={leave}
+        plexLink={plex === '1'} />
     </HostContext.Provider>
   );
 }

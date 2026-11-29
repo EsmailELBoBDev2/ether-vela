@@ -7,7 +7,7 @@ import { Image } from 'expo-image';
 import { useEffect, useState, type ReactNode } from 'react';
 import { authLayout, keyboardAvoidanceEnabled } from './layout';
 import { AuthLayoutContext } from './layout-context';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TVFocusGuideView, View, Text } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useHost } from '../../host';
 import type { Css } from '../../translate';
@@ -63,7 +63,14 @@ const CARD: Css = {
   overflow: 'hidden',
 };
 
-export function Stage({ children, branding }: { children: ReactNode; branding?: {wordmark: string; name?: string} }) {
+export function authTV() {
+  return Platform.isTV || (Platform.OS === 'web' && typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('tv') === '1');
+}
+
+export function Stage({ children, branding, plexHome }: {
+  children: ReactNode; branding?: {wordmark: string; name?: string}; plexHome?: boolean;
+}) {
   const look = useLook();
   const host = useHost();
   const [availableHeight, setAvailableHeight] = useState(host.viewport.height);
@@ -79,6 +86,8 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const layout = authLayout(host.viewport, availableHeight, Platform.isTV, Platform.OS !== 'web' || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches));
   const mark = host.image(branding?.wordmark || (luminance(look.ui.page) > 0.5 ? 'assets/brand/vela-stacked-paper.svg' : 'assets/brand/vela-stacked.svg'));
   const card = look.layer(CARD);
+  const fullscreen = plexHome && authTV();
+  const Frame = Platform.isTV ? TVFocusGuideView : View;
   return (
     <KeyboardAvoidingView
       style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]}
@@ -109,7 +118,12 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
           ]}
         />
       </View>
-      <View style={{ flex: 1, maxHeight: webHeight }} onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}>
+      {fullscreen ? <Frame
+        {...(Platform.isTV ? { trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : {})}
+        style={{ flex: 1, maxHeight: webHeight, paddingTop: host.viewport.insets.top, paddingBottom: host.viewport.insets.bottom,
+          paddingLeft: host.viewport.sides?.left, paddingRight: host.viewport.sides?.right }}>
+        {children}
+      </Frame> : <View style={{ flex: 1, maxHeight: webHeight }} onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}>
       <ScrollView
         testID="auth-stage-scroll"
         style={{ flex: 1 }}
@@ -135,7 +149,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
           <AuthLayoutContext.Provider value={layout}>{children}</AuthLayoutContext.Provider>
         </Animated.View>
       </ScrollView>
-      </View>
+      </View>}
     </KeyboardAvoidingView>
   );
 }

@@ -3,7 +3,7 @@ import { BackHandler, Modal, Platform, ScrollView, View } from 'react-native';
 import type { PlexHomeProfile } from '../../../../protocol/types';
 import { Alert, Label, Pill, Waiting } from '../common/controls';
 import { useLook } from '../common/look';
-import { ProfilePicker } from './connect/plex';
+import { ProfilePicker } from './connect/profile-picker';
 
 export function PlexProfileDialog({ profiles, currentProfileId, error, onChoose, onRestart, onRelink, onClose }: {
   profiles: PlexHomeProfile[];

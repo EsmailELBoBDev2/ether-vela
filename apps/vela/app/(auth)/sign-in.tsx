@@ -3,11 +3,12 @@ import { isPlayableDownload } from '@vela/core';
 // sign-in state, or Connect for a signed-out Plex server. Once signed in, home.
 import { useVela as useSession, useVelaState } from '@vela/core/react';
 import { SignedOut } from '@vela/skin/src/widgets/auth';
-import { Redirect, useLocalSearchParams, type Href } from 'expo-router';
+import { Redirect, useLocalSearchParams, usePreventRemove, type Href } from 'expo-router';
 import { useEffect } from 'react';
 import { router } from '../../src/router';
 import { Platform, View } from 'react-native';
 import { useVela } from '../../src/vela';
+import { backFromNavigation } from '@vela/skin/src/menu-key';
 import { safeReturnTo } from '../../src/return-to';
 import { returnSearchQuery } from '../../src/search-address';
 
@@ -16,6 +17,8 @@ export default function SignIn() {
   const auth = useVelaState(s => s.auth);
   const hasDownloads = useVelaState(s => s.downloads.items.some(isPlayableDownload));
   const servers = useVelaState(s => s.servers);
+  const plexHome = auth.plex?.state === 'profiles' || servers.plex?.state === 'profiles';
+  usePreventRemove(Platform.OS === 'ios' && Platform.isTV && plexHome, backFromNavigation);
   const app = useVela();
   const params = useLocalSearchParams<{ returnTo?: string | string[] }>();
   const returnTo = safeReturnTo(params.returnTo);
