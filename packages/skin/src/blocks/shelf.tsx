@@ -150,7 +150,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
       };
   // Android's horizontal scroll range uses the inner view's measured width. The
   // skin box default of flexShrink: 1 can shrink it to the viewport around overflowing cards.
-  const touchContentStyle = Platform.OS === 'android' && !Platform.isTV ? { flexShrink: 0 } : undefined;
+  const androidContentStyle = Platform.OS === 'android' ? { flexShrink: 0 } : undefined;
 
   const fixedWidth = parsedWidth.kind === 'fixed' ? parsedWidth.width : undefined;
   const fixedStride = fixedWidth !== undefined ? fixedWidth + gap : undefined;
@@ -165,7 +165,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
         data={entries}
         keyExtractor={item => item.key}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[contentContainerStyle, touchContentStyle]}
+        contentContainerStyle={[contentContainerStyle, androidContentStyle]}
         ItemSeparatorComponent={() => <View style={{ width: gap }} />}
         initialNumToRender={initialCount}
         maxToRenderPerBatch={4}
