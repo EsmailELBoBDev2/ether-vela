@@ -6,6 +6,7 @@ import { mutedBrowser } from './tests/e2e/muted-browser';
 
 const server = process.env.VELA_E2E_SERVER;
 const staticRoot = process.env.VELA_E2E_STATIC_ROOT;
+const webgpuEndpoint = process.env.VELA_E2E_WEBGPU_CDP;
 
 if (!server && !staticRoot) {
   throw new Error('Set VELA_E2E_SERVER for the lab export or VELA_E2E_STATIC_ROOT for a local Expo export');
@@ -23,7 +24,10 @@ function mockTarget(browser: 'chromium' | 'webkit', port: number) {
   const url = `http://127.0.0.1:${port}/vela/`;
   return {
     name,
-    engine: mutedBrowser(browser, { allowSoftwareVisualizer: true }),
+    engine: mutedBrowser(browser, {
+      allowSoftwareVisualizer: true,
+      connect: browser === 'chromium' && webgpuEndpoint ? { cdpEndpoint: async () => webgpuEndpoint } : undefined,
+    }),
     app: {
       url,
       readyUrl: url,

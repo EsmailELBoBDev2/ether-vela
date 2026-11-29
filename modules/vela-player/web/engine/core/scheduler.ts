@@ -2,6 +2,17 @@ import { VideoBuffer } from './buffer';
 import { MediaClock } from './clock';
 import type { DecodedVideoFrame } from './types';
 
+const RESYNC_LAG_US = 2_000_000;
+const PRESENTATION_GAP_MS = 250;
+
+/** Allow for display and audio-clock jitter when a frame's display interval has just passed. */
+export function isLateVideoFrame(
+  frame: Pick<DecodedVideoFrame, 'timestampUs' | 'durationUs'>,
+  positionUs: number,
+): boolean {
+  return frame.timestampUs + frame.durationUs < positionUs - 50_000;
+}
+
 /** Vela's presentation scheduler; no upstream frame loop or playback controller. */
 export class VideoScheduler<T extends DecodedVideoFrame> {
   readonly buffer = new VideoBuffer<T>(8);
@@ -21,6 +32,8 @@ export class VideoScheduler<T extends DecodedVideoFrame> {
   private preview = false;
   private hasPresented = false;
   private displayedEndUs = 0;
+  private lastTickMs: number | null = null;
+  private resyncRequested = false;
   bufferedEnd(positionUs: number) {
     return this.buffer.bufferedEnd(positionUs, this.displayedEndUs);
   }
@@ -50,11 +63,24 @@ export class VideoScheduler<T extends DecodedVideoFrame> {
       frame.release();
       return;
     }
+    // Once a picture has landed, release late decoder output as it arrives. Otherwise
+    // returning from a long gap can work through the backlog only one refresh at a time.
+    if (!this.preview && this.hasPresented && isLateVideoFrame(frame, this.clock.time())) {
+      this.metrics.dropped++;
+      frame.release();
+      return;
+    }
     this.buffer.push(frame, this.epoch);
     if (this.active) this.schedule();
   }
   setPreview(preview: boolean): void {
     this.preview = preview;
+    if (preview) this.resyncRequested = false;
+  }
+  takeResyncRequest(): boolean {
+    const requested = this.resyncRequested;
+    this.resyncRequested = false;
+    return requested;
   }
   start(): void {
     this.active = true;
@@ -62,6 +88,8 @@ export class VideoScheduler<T extends DecodedVideoFrame> {
   }
   stop(): void {
     this.active = false;
+    this.lastTickMs = null;
+    this.resyncRequested = false;
     if (this.request !== null) cancelAnimationFrame(this.request);
     this.request = null;
   }
@@ -69,12 +97,14 @@ export class VideoScheduler<T extends DecodedVideoFrame> {
     if (this.request !== null) return;
     this.request = requestAnimationFrame(() => {
       this.request = null;
-      this.tick();
+      this.tick(performance.now());
     });
   }
-  private tick(): void {
+  private tick(nowMs: number): void {
     if (!this.active) return;
     try {
+      const gap = this.lastTickMs !== null && nowMs - this.lastTickMs >= PRESENTATION_GAP_MS;
+      this.lastTickMs = nowMs;
       const position = this.clock.time();
       const next = this.buffer.nextTimestampUs;
       const deadline =
@@ -82,21 +112,28 @@ export class VideoScheduler<T extends DecodedVideoFrame> {
           ? Math.max(position, next)
           : position;
       const selected = this.buffer.takeDue(deadline, this.epoch, this.targetUs);
-      this.metrics.dropped += selected.dropped;
-      if (selected.dropped) {
+      // Even the newest due frame can be stale when a rendering opportunity was missed.
+      const late = selected.frame !== null && !this.preview && this.hasPresented &&
+        isLateVideoFrame(selected.frame, position);
+      if (gap && late && selected.frame &&
+          position - selected.frame.timestampUs - selected.frame.durationUs >= RESYNC_LAG_US) {
+        this.resyncRequested = true;
+      }
+      this.metrics.dropped += selected.dropped + Number(late);
+      if (selected.dropped || late) {
         this.dropEvents.push({
           epoch: this.epoch,
           clockUs: position,
           targetUs: this.targetUs,
-          firstDroppedUs: selected.firstDroppedUs,
-          selectedUs: selected.frame?.timestampUs ?? null,
+          firstDroppedUs: selected.firstDroppedUs ?? selected.frame?.timestampUs ?? null,
+          selectedUs: late ? null : selected.frame?.timestampUs ?? null,
           presentedBefore: this.metrics.presented,
         });
         if (this.dropEvents.length > 8) this.dropEvents.shift();
       }
       if (selected.frame) {
         try {
-          if (this.present(selected.frame, position)) {
+          if (!late && this.present(selected.frame, position)) {
             this.hasPresented = true;
             this.displayedEndUs = selected.frame.timestampUs + selected.frame.durationUs;
             this.metrics.presented++;

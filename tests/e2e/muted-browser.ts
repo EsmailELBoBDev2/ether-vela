@@ -1,4 +1,4 @@
-import { surfaceOf, web } from '@e2e-dev/web';
+import { surfaceOf, web, type WebOptions } from '@e2e-dev/web';
 
 const surfaces = new Set<NonNullable<ReturnType<typeof surfaceOf>>>();
 
@@ -30,9 +30,13 @@ export function mutePageMedia() {
   });
 }
 
-export function mutedBrowser(browser: 'chromium' | 'webkit', options: { allowSoftwareVisualizer?: boolean } = {}) {
+export function mutedBrowser(browser: 'chromium' | 'webkit', options: {
+  allowSoftwareVisualizer?: boolean;
+  connect?: WebOptions['connect'];
+} = {}) {
   const engine = web({
     browser,
+    connect: options.connect,
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
     // The e2e runner disables service workers whenever it injects headers.

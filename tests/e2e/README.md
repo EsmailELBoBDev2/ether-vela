@@ -21,3 +21,20 @@ Use `--headed` to run the same gate with a visible browser. To check the
 shared sign-in helper in a shorter run, select `tests/e2e/mock/film.e2e.ts`.
 That suite requires a saved session, so the runner executes its sign-in
 setup in `auth.e2e.ts` first.
+
+## Original-file presentation gap
+
+The presentation gap regression needs an Expo export built with a real
+`EXPO_PUBLIC_VELA_PLAYER_ASSETS` digest and the matching `player/` directory
+staged at the export root. It also needs a dedicated, muted Chrome session
+with WebGPU and a loopback CDP endpoint. Use the silent film fixtures generated
+with `VELA_MOCK_SILENT_MEDIA=1`.
+
+```sh
+VELA_E2E_STATIC_ROOT="$export_dir" VELA_MOCK_MEDIA_ROOT="$silent_media_dir" \
+  VELA_E2E_WEBGPU_CDP=http://127.0.0.1:9222 VELA_E2E_BUN="$(command -v bun)" \
+  npx --no-install e2e run --strict-cache --config e2e.mock.config.ts \
+  --target mock-chromium tests/e2e/mock/presentation-gap.e2e.ts
+```
+
+The default mock CI export uses browser-native playback and skips this case.
