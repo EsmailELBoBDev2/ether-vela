@@ -4486,3 +4486,111 @@ test('on Ether, Off picked again after a reopen of the same file is carried when
     c => onFirst && c.idempotencyKey === 'key' ? held : undefined);
   }
 });
+
+test('#72 Ether leaves Forced on an automatic fallback when the old file’s Off is refused as stale', async () => {
+  let deliver!: (value: string) => void;
+  const held = new Promise<string>(resolve => { deliver = resolve; });
+  const fallback: File = { ...forcedTwo, source: 'b', generation: 1, seek: 1, revision: 2,
+    subtitleTracks: [subtitle('5', 'eng', { forced: true })], selectedSubtitleTrackId: '5' };
+  const replacement: File = { ...forcedNineRegularEight, selectedSubtitleTrackId: '8' };
+  await lab([forcedTwo, replacement], async ({ playback, box, files, commands, run }) => {
+    await playback.start({ kind: 'title', id: 'movie' });
+    const off = playback.command('s1', offCommand);
+    await run(0);
+    files.set('s1', fallback);
+    expect(box.get().playback.plan?.selectedSubtitleTrackId).toBe('2');
+    deliver('deliver');
+    const accepted = await off;
+    expect(files.get('s1')!.selectedSubtitleTrackId).toBe('5');
+    expect(accepted).toBe(false);
+    expect(commands.filter(c => c.kind === 'tracks')).toHaveLength(1);
+    await run(5000);
+    playback.recover('s1');
+    await run();
+    expect(box.get().playback.sessionId).toBe('s2');
+    expect(box.get().playback.plan?.selectedSubtitleTrackId).toBe('9');
+  }, c => c.idempotencyKey === 'off' ? held : false);
+});
+
+test('#73 Plex recovers the player-confirmed Regular subtitle across a held French audio reply', async () => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await lab([plexForced, plexReplacement], async ({ playback, box, run }) => {
+    await playback.start({ kind: 'title', id: 'movie' });
+    const french = playback.command('s1', { kind: 'tracks', audioTrackId: '2', sourceGeneration: 0, seekGeneration: 0, idempotencyKey: 'french' });
+    await run(0);
+    expect(box.get().playback.plan?.selectedSubtitleTrackId).toBe('104');
+    playback.snapshot(plexReport({ audioTrackId: '1', subtitleTrackId: '105' }));
+    release();
+    expect(await french).toBe(true);
+    const plan = box.get().playback.plan!;
+    playback.snapshot(plexReport({ audioTrackId: plan.selectedAudioTrackId, subtitleTrackId: plan.selectedSubtitleTrackId }));
+    playback.recover('s1');
+    await run();
+    expect(box.get().playback.sessionId).toBe('s2');
+    expect(box.get().playback.plan?.selectedSubtitleTrackId).toBe('108');
+  }, undefined, c => c.idempotencyKey === 'french' ? held : undefined);
+});
+
+for (const ether of [false, true]) for (const reopens of [1, 2]) {
+  test(`#80 ${ether ? 'Ether' : 'Plex'} keeps the published SDH pick across ${reopens} reopen(s) and a held Regular reply`, async () => {
+    const [regular, forced, sdh] = ether ? ['3', '2', '6'] : ['105', '104', '106'];
+    const base = ether ? forcedTwo : plexForced;
+    const file: File = { ...base, subtitleTracks: [...base.subtitleTracks, subtitle(sdh, 'eng', { hearingImpaired: true })] };
+    let deliver!: (value: string) => void, release!: () => void, releaseSDH!: () => void;
+    const heldRequest = new Promise<string>(resolve => { deliver = resolve; });
+    const heldReply = new Promise<void>(resolve => { release = resolve; });
+    const heldSDH = new Promise<void>(resolve => { releaseSDH = resolve; });
+    let served: Map<string, File>;
+    await lab([file, file], async ({ playback, box, files, run }) => {
+      served = files;
+      await playback.start({ kind: 'title', id: 'movie' });
+      const pick = (id: string, key: string) => {
+        const plan = box.get().playback.plan!;
+        return playback.command('s1', { kind: 'tracks', subtitleTrackId: id, sourceGeneration: plan.sourceGeneration,
+          seekGeneration: plan.seekGeneration, idempotencyKey: key });
+      };
+      const report = (id: string) => playback.snapshot({ ...plexReport({ subtitleTrackId: id }),
+        sourceGeneration: box.get().playback.plan!.sourceGeneration });
+      const old = pick(regular, 'regular');
+      await run(0);
+      for (let generation = 1; generation <= reopens; generation++) {
+        files.set('s1', { ...file, generation, seek: generation, revision: 2 + generation,
+          selectedSubtitleTrackId: generation === 1 ? (reopens === 1 ? sdh : forced) : regular });
+        await run(5000);
+        if (reopens === 2) report(generation === 1 ? forced : regular);
+      }
+      deliver('deliver');
+      await run(0);
+      // Ether advances generations when taking the retry. Publish that plan with SDH
+      // selected so that a picker action can send against the current generations.
+      if (ether || reopens === 2) {
+        files.set('s1', { ...files.get('s1')!, selectedSubtitleTrackId: sdh });
+        await run(5000);
+      }
+      const newer = pick(sdh, 'sdh');
+      await run(5000);
+      expect(box.get().playback.plan?.selectedSubtitleTrackId).toBe(sdh);
+      if (reopens === 1) {
+        report(sdh);
+        report(regular);
+      }
+      release();
+      await old;
+      expect(box.get().playback.plan?.selectedSubtitleTrackId).toBe(sdh);
+      playback.recover('s1');
+      await run();
+      expect(box.get().playback.sessionId).toBe('s2');
+      expect(box.get().playback.plan?.selectedSubtitleTrackId).toBe(sdh);
+      releaseSDH();
+      await newer;
+    }, c => c.idempotencyKey === 'regular' ? heldRequest : false, c => {
+      if (c.idempotencyKey === 'sdh') return heldSDH;
+      if (c.idempotencyKey === (ether ? 'key' : 'regular') && !served.has('s2')) {
+        const taken = served.get('s1');
+        return heldReply.then(() => taken);
+      }
+      return undefined;
+    });
+  });
+}

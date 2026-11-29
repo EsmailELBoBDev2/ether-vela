@@ -258,6 +258,8 @@ export class Playback {
    * whose choice was recorded. A reply records its choice for a kind unless a newer one was (`takeTracks`). */
   private tracksSent = 0;
   private applied = { audio: 0, subtitle: 0 };
+  /** The newest accepted player report of each kind, on the same clock as commands. */
+  private trackReports = { audio: 0, subtitle: 0 };
   /** For each kind, the numbers of the commands sent and player confirmations the server has not refused: a stale command is
    * sent again only for the kinds it is still the newest of (`latest`). */
   private chosen = { audio: new Set<number>(), subtitle: new Set<number>() };
@@ -548,14 +550,14 @@ export class Playback {
             kind: 'tracks', audioTrackId: audio, subtitleTrackId: subtitle,
             sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
             idempotencyKey: this.session.key(),
-          }));
+          }, 'viewer', { trackPlan: plan }));
         } catch {
           // Subtitles off refused together with an audio change are asked for on their own: a
           // stream with burned-in subtitles cannot have them removed by the engine. Not once the
           // viewer has moved on: on Plex, Off is also stored as the part's subtitle preference.
           const off = this.run === run && subtitle === null && audio !== undefined && (plan.selectedSubtitleTrackId ?? null) !== null
             ? await this.send(connection.adapter, plan.sessionId, { kind: 'tracks', subtitleTrackId: null, sourceGeneration: plan.sourceGeneration,
-              seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key() }).catch(() => undefined)
+              seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key() }, 'viewer', { trackPlan: plan }).catch(() => undefined)
             : undefined;
           // Some servers leave track selection to the engines. Their plan still describes the
           // available tracks, so carry the viewer's choices, as matched on the new file, into the new engine session; not when
@@ -1175,11 +1177,9 @@ export class Playback {
     const answered = (plan: V.PlaybackPlan | null) => {
       if (watch && this.stall && current.sessionId === sessionId && this.box.get().playback.sessionId === sessionId) this.stall = engineCommandAnswered(this.stall, plan);
     };
-    // A track command belongs to the file and version it was chosen on: refused as stale, it is sent again only
-    // while no switch of the session awaits its answer and it still plays that file (`stillOn`), and only for the
-    // kinds no newer command the server did not refuse was sent for and no newer choice confirmed since (`latest`), nor those
-    // the player showed and then left. A switch whose request timed out or was lost may have moved the session to its version:
-    // then it is sent again only when a read of the session shows that file and version, at the generations read.
+    // A stale track command is retried at the generations of a fresh read that proves
+    // the session still plays the same file and version. Retry only the kinds still
+    // owned by the command and still wanted by the player.
     const at = current.plan?.sessionId === sessionId ? current.plan : undefined;
     const sent: SentOn = { sessionId, sourceGeneration: at?.sourceGeneration, version: at?.sourceFailure === 'version_unavailable' ? undefined : at?.selectedVersionId,
       file: fileOf(at), versions: this.versionsTaken, plan: at, tracks: command.kind === 'tracks' ? command : undefined };
@@ -1194,16 +1194,10 @@ export class Playback {
     const pick: Pick | undefined = command.kind === 'tracks' && at
       ? { at, sent, command, origin, number, before, left: { audio: false, subtitle: false }, recorded: {}, first: {},
         waiting: true, inFlight: true, confirmed: {}, passed: {} } : undefined;
-    const retry = command.kind === 'tracks' ? async (generations: { sourceGeneration: number; seekGeneration: number }): Promise<V.SessionCommand | undefined> => {
-      const switching = () => this.switches.filter(s => s.sessionId === sessionId && s.number > this.appliedSwitch);
-      const blocked = () => switching().some(s => s.inFlight) || !this.stillOn(sent, this.box.get().playback.plan);
-      if (blocked()) return undefined;
-      if (switching().length) {
-        const read = await this.server.sessionSnapshot(sessionId).then(snapshot => withPlaying(snapshot.plan, snapshot), () => undefined);
-        if (!read || !sent.file || fileOf(read) !== sent.file || read.selectedVersionId !== at?.selectedVersionId
-          || !this.stillOn(sent, read) || blocked()) return undefined;
-        generations = { sourceGeneration: read.sourceGeneration, seekGeneration: read.seekGeneration };
-      }
+    const retry = command.kind === 'tracks' ? (read: V.PlaybackPlan): V.SessionCommand | undefined => {
+      if (this.recovering || this.switches.some(s => s.sessionId === sessionId && s.number > this.appliedSwitch && s.inFlight)
+        || !this.stillOn(sent, this.box.get().playback.plan) || !this.stillOn(sent, read)) return undefined;
+      const generations = { sourceGeneration: read.sourceGeneration, seekGeneration: read.seekGeneration };
       const { audioTrackId, subtitleTrackId, ...rest } = command;
       const again = { ...rest, ...generations,
         ...(audioTrackId !== undefined && (!tracks || this.latest('audio', true) === number) && !pick?.left.audio ? { audioTrackId } : {}),
@@ -1236,7 +1230,7 @@ export class Playback {
       if (pick) pick.waiting = false;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, undefined, retry)
+      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -1309,6 +1303,19 @@ export class Playback {
               ...(from.includes('subtitle') ? { selectedSubtitleTrackId: other.selectedSubtitleTrackId } : {}) };
             if (older) held = joined;
             else nextPlan = joined;
+          }
+          // A full reply includes selections outside the command. Keep a player
+          // confirmation received after sending when it differs from the outgoing plan.
+          if (!older && !took && this.stillOn(sent, nextPlan)) {
+            if (command.audioTrackId === undefined && (number < this.applied.audio || number < this.trackReports.audio)
+              && this.audio !== at?.selectedAudioTrackId && nextPlan.audioTracks.some(track => track.id === this.audio)) {
+              nextPlan = { ...nextPlan, selectedAudioTrackId: this.audio };
+            }
+            if (command.subtitleTrackId === undefined && (number < this.applied.subtitle || number < this.trackReports.subtitle)
+              && this.subtitle !== undefined && this.subtitle !== (at?.selectedSubtitleTrackId ?? null)
+              && (this.subtitle === null || nextPlan.subtitleTracks.some(track => track.id === this.subtitle))) {
+              nextPlan = { ...nextPlan, selectedSubtitleTrackId: this.subtitle };
+            }
           }
           if (this.onVersion(sent, shown, nextPlan)) this.takeTracks(asked, older && from.length ? held! : recordOn, origin, number, before);
         }
@@ -1403,6 +1410,7 @@ export class Playback {
   private resetTrackNumbers(): void {
     this.tracksSent = 0;
     this.applied = { audio: 0, subtitle: 0 };
+    this.trackReports = { audio: 0, subtitle: 0 };
     this.chosen = { audio: new Set(), subtitle: new Set() };
     this.confirmedBy = {};
     this.echoes = {};
@@ -1423,8 +1431,8 @@ export class Playback {
   }
 
   /** The session published a plan of the file a track command not yet answered was sent on, which moved since it was sent
-   * and shows, for a kind, what it asked for, which the plan at sending did not: that kind was taken. For each kind a plan
-   * confirms one command, the oldest it fits, and only a plan newer than the one that confirmed the last. */
+   * and shows what it asked for. A selection already on the outgoing plan can also confirm a pick
+   * that supersedes an outstanding command across a reopen. A plan confirms each kind once. */
   private takePick(plan: V.PlaybackPlan): void {
     if (this.recovering) return;
     const newer = (kind: 'audio' | 'subtitle') => {
@@ -1433,8 +1441,12 @@ export class Playback {
     };
     for (const pick of [...this.picks].sort((a, b) => a.number - b.number)) {
       const moved = plan.sourceGeneration > pick.at.sourceGeneration || (plan.revision ?? 0) > (pick.at.revision ?? 0);
+      const supersedes = (kind: 'audio' | 'subtitle') => this.picks.some(other =>
+        other.number < pick.number && other.at.sourceGeneration < pick.at.sourceGeneration
+        && this.stillOn(other.sent, plan) && (kind === 'audio' ? other.command.audioTrackId : other.command.subtitleTrackId) !== undefined
+        && !showsKind(plan, other.command, kind));
       const kinds = moved && this.stillOn(pick.sent, plan)
-        ? this.eligible(pick).filter(kind => newer(kind) && !showsKind(pick.at, pick.command, kind) && showsKind(plan, pick.command, kind)) : [];
+        ? this.eligible(pick).filter(kind => newer(kind) && showsKind(plan, pick.command, kind) && (!showsKind(pick.at, pick.command, kind) || supersedes(kind))) : [];
       for (const kind of kinds) {
         this.confirmedBy[kind] = plan;
         pick.confirmed[kind] = plan.sourceGeneration;
@@ -1583,7 +1595,7 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    canRetry?: () => Promise<boolean>, again?: (generations: { sourceGeneration: number; seekGeneration: number }) => Promise<V.SessionCommand | undefined>): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined }): Promise<V.PlaybackPlan> {
     try {
       return await sendCommand(api, sessionId, command);
     } catch (error) {
@@ -1598,10 +1610,21 @@ export class Playback {
       const absolute = ['stop', 'seek', 'pause', 'resume', 'tracks', 'goLive'].includes(command.kind);
       const wanted = command.kind === 'switch' && 'pathId' in command && origin === 'viewer' && this.offersPath(sessionId, command.pathId);
       if ((!absolute && !wanted) || !generations) throw error;
-      if (canRetry && !(await canRetry())) throw error;
-      // What to send again, and at which generations, is decided as it is sent: a command may have been superseded meanwhile.
-      const retry = again ? await again(generations) : { ...command, ...generations };
-      if (!retry) throw error;
+      if (options?.canRetry && !(await options.canRetry())) throw error;
+      let retry: V.SessionCommand | undefined = { ...command, ...generations };
+      if (command.kind === 'tracks') {
+        const at = options?.trackPlan;
+        const file = fileOf(at);
+        if (!at || !file) throw error;
+        const read = await api.sessionSnapshot(sessionId)
+          .then(snapshot => withPlaying(snapshot.plan, snapshot)).catch(() => undefined);
+        if (!read || read.sessionId !== sessionId || fileOf(read) !== file || read.selectedVersionId !== at.selectedVersionId
+          || read.sourceGeneration < generations.sourceGeneration || read.seekGeneration < generations.seekGeneration) throw error;
+        // Decide which kinds are still wanted after the read, since another pick may have arrived meanwhile.
+        retry = options?.pickKinds ? options.pickKinds(read)
+          : { ...command, sourceGeneration: read.sourceGeneration, seekGeneration: read.seekGeneration };
+        if (!retry) throw error;
+      }
       return sendCommand(api, sessionId, { ...retry, idempotencyKey: this.session.key() });
     }
   }
@@ -1974,14 +1997,21 @@ export class Playback {
       if (snapshot.subtitleTrackId !== undefined && this.echoes.subtitle?.to === snapshot.subtitleTrackId
         && this.echoedOn(this.echoes.subtitle, current.plan)) this.echoes.subtitle = undefined;
     }
+    // Reports showing an outstanding older pick across a reopen can lag a
+    // newer pick the session already confirmed. They carry the older order.
+    const superseded = (kind: 'audio' | 'subtitle', id: string | null) => this.picks.some(pick =>
+      pick.number < this.applied[kind] && generation !== undefined && generation > pick.at.sourceGeneration
+      && this.stillOn(pick.sent, current.plan) && (kind === 'audio' ? pick.command.audioTrackId : pick.command.subtitleTrackId) === id);
     if (!this.localTracks && presenting && onSource && !stale) {
-      if (snapshot.audioTrackId && !echo('audio', snapshot.audioTrackId)) {
+      if (snapshot.audioTrackId && !superseded('audio', snapshot.audioTrackId) && !echo('audio', snapshot.audioTrackId)) {
+        this.trackReports.audio = ++this.tracksSent;
         leave('audio', snapshot.audioTrackId);
         record('audio', snapshot.audioTrackId);
         this.audio = snapshot.audioTrackId;
         this.audioChoice = trackChoice(current.plan, current.plan?.audioTracks, this.audio);
       }
-      if (snapshot.subtitleTrackId !== undefined && !echo('subtitle', snapshot.subtitleTrackId)) {
+      if (snapshot.subtitleTrackId !== undefined && !superseded('subtitle', snapshot.subtitleTrackId) && !echo('subtitle', snapshot.subtitleTrackId)) {
+        this.trackReports.subtitle = ++this.tracksSent;
         leave('subtitle', snapshot.subtitleTrackId);
         // Off is the viewer's once a subtitle was on this source: reported, or before any report selected by the plan.
         // A report supersedes the choice; none on a source that selected none leaves no choice.
@@ -2180,7 +2210,7 @@ export class Playback {
           sourceGeneration: plan.sourceGeneration,
           seekGeneration: plan.seekGeneration,
           idempotencyKey: `stop-${plan.sessionId}-${plan.sourceGeneration}-${plan.seekGeneration}`,
-        }, 'viewer', canStop);
+        }, 'viewer', { canRetry: canStop });
       }
       release();
       const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
