@@ -34,6 +34,7 @@ internal object OfflineDownloads {
   private var activeKey: String? = null
   /** Why the head is not running (no network, waiting for Wi-Fi, retrying), or null. */
   private var waiting: String? = null
+  private var waitingKey: String? = null
   private var bytes: Pair<Long, Long?> = 0L to null
   /** Title names from the index, for the notification. */
   private val names = HashMap<String, String>()
@@ -155,6 +156,7 @@ internal object OfflineDownloads {
         queue[request.key] = request
         // Fresh credentials try again now, without waiting out a backoff.
         retryAt = 0
+        if (waitingKey == request.key) waitingKey = null
         if (activeKey == request.key && networkBlocks(request) != null) active?.cancel()
         wakeLocked()
         return
@@ -231,6 +233,7 @@ internal object OfflineDownloads {
   private fun stop(key: String, removeQueued: Boolean): Pair<Long, Long?>? {
     val written = synchronized(lock) {
       val request = (if (removeQueued) queue.remove(key) else queue[key]) ?: return null
+      if (waitingKey == key) waitingKey = null
       if (activeKey == key) {
         active?.cancel()
         val deadline = System.currentTimeMillis() + 3_000
@@ -262,6 +265,7 @@ internal object OfflineDownloads {
           val head = queue.values.firstOrNull()
           if (head == null) {
             waiting = null
+            waitingKey = null
             bytes = 0L to null
             changed?.invoke()
             lock.wait()
@@ -269,12 +273,13 @@ internal object OfflineDownloads {
           }
           val blocked = networkBlocks(head)
           if (blocked != null) {
-            if (waiting != blocked) {
-              // Lost network (or no Wi-Fi for a Wi-Fi-only download): paused until it returns, then resumed here.
+            if (waitingKey != head.key || waiting != blocked) {
+              // Keep the request queued and show why it is waiting. The network callback wakes it.
+              waitingKey = head.key
               waiting = blocked
               val written = directory(head.serverId, head.viewerId, head.titleId)
                 ?.let { File(it, "media.${head.container}.part").length() } ?: 0L
-              report(head.key, mapOf("status" to "paused", "errorCode" to "interrupted", "error" to blocked,
+              report(head.key, mapOf("status" to "queued", "error" to blocked,
                 "bytesWritten" to written, "byteLength" to head.byteLength), persist = false)
               changed?.invoke()
             }
@@ -303,6 +308,7 @@ internal object OfflineDownloads {
           }
           request = head
           waiting = null
+          waitingKey = null
           transfer = OfflineTransfer(request, dir) { written, length ->
             synchronized(lock) { bytes = written to length }
             report(request.key, mapOf("status" to "downloading", "bytesWritten" to written, "byteLength" to length), persist = false)

@@ -392,6 +392,33 @@ describe('Downloads slice isolation, lifecycle & replacement', () => {
     expect(visibleDownloads(h.box.get().downloads.allItems, 'srv-plex', 'viewer-1').map(i => i.titleId)).toEqual(['101']);
   });
 
+  test('a queued transfer keeps its Wi-Fi hold visible until the engine starts it', async () => {
+    const h = createHarness();
+    await h.downloads.enqueue('101');
+    expect(h.port.started[0]?.wifiOnly).toBe(true);
+    const event = { serverId: 'srv-plex', viewerId: 'viewer-1', titleId: '101', bytesWritten: 0 };
+    await h.downloads.applyTransferEvent({ ...event, status: 'queued', error: 'Waiting for Wi-Fi' });
+    expect(h.box.get().downloads.items).toMatchObject([{ status: 'queued', error: 'Waiting for Wi-Fi' }]);
+    expect(h.port.snapshot.items[0]?.error).toBe('Waiting for Wi-Fi');
+    await h.downloads.resumeInterrupted();
+    expect(h.port.resumed).toHaveLength(0);
+
+    await h.downloads.applyTransferEvent({ ...event, status: 'downloading', bytesWritten: 1024 });
+    expect(h.downloads.item('101')).toMatchObject({ status: 'downloading', bytesWritten: 1024 });
+    expect(h.downloads.item('101')?.error).toBeUndefined();
+  });
+
+  test('a port that refuses to start or resume leaves a visible retryable failure', async () => {
+    const h = createHarness();
+    h.port.startTransfer = async () => { throw new Error('Transfer was refused'); };
+    h.port.resumeTransfer = async () => { throw new Error('Transfer could not resume'); };
+    expect(await h.downloads.enqueue('101')).toBeNull();
+    expect(h.downloads.item('101')).toMatchObject({ status: 'failed', error: 'Transfer was refused' });
+    expect(await h.downloads.resume('101')).toBe(false);
+    expect(h.port.snapshot.items).toMatchObject([{ status: 'failed', error: 'Transfer could not resume' }]);
+    expect(h.box.get().downloads.error).toBe('Transfer could not resume');
+  });
+
   test('replacing a completed download keeps previousCompleted playable until the new transfer completes', async () => {
     const h = createHarness();
     const existing = sampleRecord({ status: 'completed', mediaPath: 'srv-plex/viewer-1/101/media-old.mkv', sourceId: 'part-old' });
