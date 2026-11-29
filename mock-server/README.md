@@ -377,3 +377,7 @@ instant the fixtures' relative dates count from; `VELA_MOCK_LIKED=<title id>,…
 `VELA_MOCK_PLAYLIST_TRACKS=<track id>,…` adds the music playlist "Evening Drive"
 (`playlist-evening-drive`). `VELA_MOCK_MUSIC_ROOT` can point at a silenced copy of the music files
 (`bun tools/parity/silent-music.ts --to <dir>`).
+
+Set `VELA_MOCK_PLEX_HOME=large` to serve 22 Plex Home profiles, including a restricted
+profile and a protected profile (PIN `1234`). A Vela build with `EXPO_PUBLIC_VELA_MOCK=1`
+can use Sign in with Plex against this fixture without contacting plex.tv.

@@ -3,7 +3,6 @@ import { HostContext, type SkinHost } from '../../host';
 import type { RNode } from '../../resolve';
 import { Connect } from './connect/connect';
 import type { ServerActions, ServersView } from './connect/model';
-import { Stage } from './stage';
 
 /** The session's sign-in state for the selected server (packages/core, `s.auth`). */
 export interface SessionAuth {
@@ -55,7 +54,7 @@ export interface SignedOutProps {
 }
 
 export function SignedOut({ host, auth, actions, servers, serverActions, art, onDownloads }: SignedOutProps) {
-  return <HostContext.Provider value={host}><Stage branding={art}>
-    <Connect serverId={auth.serverId} servers={servers} actions={serverActions} auth={auth} authActions={actions} brandingName={art?.name} standaloneSignIn onDownloads={onDownloads} />
-  </Stage></HostContext.Provider>;
+  return <HostContext.Provider value={host}>
+    <Connect serverId={auth.serverId} servers={servers} actions={serverActions} auth={auth} authActions={actions} branding={art} standaloneSignIn onDownloads={onDownloads} />
+  </HostContext.Provider>;
 }
