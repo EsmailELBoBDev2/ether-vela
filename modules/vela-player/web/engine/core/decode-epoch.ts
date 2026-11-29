@@ -12,6 +12,7 @@ import { decodeVideoPackets, decodeAudioPackets } from './decode-packets';
 import { primeAudioReserve } from './playback-admission';
 import { checkLivePublication, checkCoreEnded } from './live-session';
 import { sameAudioConfiguration } from './decode/audio-configuration';
+import type { VideoBackend } from './decode/video';
 
 export async function startDecodeEpoch(
   context: CoreContext,
@@ -53,6 +54,21 @@ export async function startDecodeEpoch(
   const primed = new Promise<void>((resolve) => {
     resolvePrimed = resolve;
   });
+  const createDecoder = (): VideoBackend => context.dependencies.createVideo({
+    output: (frame) => {
+      if (isCurrentDecodeEpoch(context, run)) {
+        const eligible = frame.timestampUs + frame.durationUs > positionUs;
+        context.scheduler.push(frame);
+        if (eligible) run.resolvePrimed();
+      } else frame.release();
+    },
+    canOutput: () => !context.scheduler.buffer.full,
+    active: () => context.intent.playing,
+    onFailure: (error) => {
+      if (isCurrentDecodeEpoch(context, run))
+        failCore(context, new Error(`Video decode: ${error.message}`));
+    },
+  });
   const run: DecodeEpoch = {
     id,
     abort,
@@ -75,21 +91,7 @@ export async function startDecodeEpoch(
     audioTailReported: false,
     audioBufferedUntilUs: positionUs,
     audioAnchorsRejected: 0,
-    decoder: context.dependencies.createVideo({
-      output: (frame) => {
-        if (isCurrentDecodeEpoch(context, run)) {
-          const eligible = frame.timestampUs + frame.durationUs > positionUs;
-          context.scheduler.push(frame);
-          if (eligible) run.resolvePrimed();
-        } else frame.release();
-      },
-      canOutput: () => !context.scheduler.buffer.full,
-      active: () => context.intent.playing,
-      onFailure: (error) => {
-        if (isCurrentDecodeEpoch(context, run))
-          failCore(context, new Error(`Video decode: ${error.message}`));
-      },
-    }),
+    decoder: createDecoder(),
   };
   context.decode.epoch = run;
   context.decode.epochStartedAt = performance.now();
@@ -167,7 +169,7 @@ export async function startDecodeEpoch(
     run.deliveryMark = (source.kind === 'file' ? source.reader : source.segments).delivery.mark();
     source.audio.setVolume(context.intent.volume, context.intent.muted);
     source.audio.setRate(context.intent.rate);
-    void decodeVideoPackets(context, run, video, positionUs, signal);
+    void decodeVideoPackets(context, run, video, positionUs, signal, createDecoder);
     if (audio) void decodeAudioPackets(context, run, audio, positionUs, signal);
     else run.audioEnded = true;
     // Decode the target frame before starting the physical audio clock. Otherwise

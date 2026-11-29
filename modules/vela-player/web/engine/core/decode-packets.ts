@@ -4,6 +4,7 @@ import type { DecodeEpoch, CoreContext } from './runtime-state';
 import { isCurrentDecodeEpoch } from './decode-epoch';
 import { checkCoreEnded } from './live-session';
 import { failCore } from './lifecycle';
+import type { VideoBackend } from './decode/video';
 
 export async function* observeEncodedPackets(
   context: CoreContext,
@@ -30,32 +31,47 @@ export async function decodeVideoPackets(
   track: VideoTrack,
   positionUs: number,
   signal: AbortSignal,
+  createDecoder: () => VideoBackend,
 ) {
   try {
-    for await (const packet of bufferedPackets(
-      observeEncodedPackets(context, run, track, positionUs, signal),
-      signal,
-      (end) => {
-        if (isCurrentDecodeEpoch(context, run)) run.readAheadEndUs = end;
-      },
-      (sample) => {
-        if (isCurrentDecodeEpoch(context, run)) run.encodedVideo = sample;
-      },
-    )) {
-      if (!isCurrentDecodeEpoch(context, run)) return;
-      run.videoEndUs = Math.max(run.videoEndUs, packet.timestampUs + packet.durationUs);
-      try {
+    // Restart only the video reader and decoder. The demux and source stay
+    // open for audio, whose clock continues to lead the presentation.
+    for (;;) {
+      let resync = false;
+      for await (const packet of bufferedPackets(
+        observeEncodedPackets(context, run, track, positionUs, signal),
+        signal,
+        (end) => {
+          if (isCurrentDecodeEpoch(context, run)) run.readAheadEndUs = end;
+        },
+        (sample) => {
+          if (isCurrentDecodeEpoch(context, run)) run.encodedVideo = sample;
+        },
+      )) {
+        if (!isCurrentDecodeEpoch(context, run)) return;
+        resync = context.scheduler.takeResyncRequest();
+        if (resync) break;
+        run.videoEndUs = Math.max(run.videoEndUs, packet.timestampUs + packet.durationUs);
         await run.decoder.decode(packet, signal);
-      } catch (error) {
-        throw new Error(`Video decode: ${error instanceof Error ? error.message : 'decoder failed'}`);
       }
+      if (!resync) break;
+      if (!isCurrentDecodeEpoch(context, run)) return;
+      positionUs = context.clock.time(); // The packet iterator starts at the preceding keyframe.
+      context.decode.decodedBeforeEpoch += run.decoder.metrics.decoded;
+      run.decoder.dispose();
+      context.scheduler.buffer.clear();
+      run.decoder = createDecoder();
+      await run.decoder.configure(track, run.id, signal);
+      if (!isCurrentDecodeEpoch(context, run)) return;
+      context.scheduler.buffer.resize(run.decoder.frameBound ?? 8);
     }
     await run.decoder.drain(signal);
     if (!isCurrentDecodeEpoch(context, run)) return;
     run.videoEnded = true;
     checkCoreEnded(context);
   } catch (error) {
-    if (isCurrentDecodeEpoch(context, run)) failCore(context, error);
+    if (isCurrentDecodeEpoch(context, run))
+      failCore(context, new Error(`Video decode: ${error instanceof Error ? error.message : 'decoder failed'}`, { cause: error }));
   }
 }
 
