@@ -158,20 +158,38 @@ function ProfileCard({ profile, size, width, disabled, current, preferred, tv, b
   </APressable>;
 }
 
+const PIN_ROWS = [
+  ['1', '2', '3'],
+  ['4', '5', '6'],
+  ['7', '8', '9'],
+  ['', '0', '⌫'],
+];
+const PIN_KEY_SIZE = { width: '78px', height: '48px' };
+
 function PinPad({ profile, pin, busy, tv, onDigit, onDelete, onSubmit, onBack }: { profile: Profile; pin: string; busy: boolean; tv: boolean; onDigit(value: string): void; onDelete(): void; onSubmit(): void; onBack(): void }) {
   const look = useLook();
+  const { height } = useWindowDimensions();
+  const tvGap = Math.round(Math.min(48, height * 32 / 720));
   return <View style={{ gap: 12, alignItems: 'stretch' }}>
-    <View style={{ alignItems: 'center', gap: 8 }}>
-      {tv ? <Heading title={`Enter ${profile.name}’s PIN`} /> : <Label>{`ENTER ${profile.name.toUpperCase()}’S PLEX HOME PIN`}</Label>}
-      <View style={{ flexDirection: 'row', gap: 12 }} accessibilityLabel={`${pin.length} of 4 PIN digits entered`} accessibilityLiveRegion="polite">
-        {[0, 1, 2, 3].map(index => <View key={index} style={look.box({ width: '16px', height: '16px', 'border-radius': '8px', border: '2px solid $ui.accent', 'background-color': index < pin.length ? '$ui.accent' : '#00000000' })} />)}
+    <View style={{ alignItems: 'center', gap: tv ? tvGap : 12 }}>
+      <View style={{ alignItems: 'center', gap: tv ? tvGap : 8 }}>
+        {tv ? <Heading title={`Enter ${profile.name}’s PIN`} /> : <Label>{`ENTER ${profile.name.toUpperCase()}’S PLEX HOME PIN`}</Label>}
+        <View style={{ flexDirection: 'row', gap: 12 }} accessibilityLabel={`${pin.length} of 4 PIN digits entered`} accessibilityLiveRegion="polite">
+          {[0, 1, 2, 3].map(index => <View key={index} style={look.box({ width: '16px', height: '16px', 'border-radius': '8px', border: '2px solid $ui.accent', 'background-color': index < pin.length ? '$ui.accent' : '#00000000' })} />)}
+        </View>
       </View>
-    </View>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', maxWidth: 270, alignSelf: 'center' }}>
-      {['1','2','3','4','5','6','7','8','9'].map(digit => <PinKey key={digit} label={digit} preferred={tv && digit === '1'} disabled={!tv && (busy || pin.length >= 4)} onPress={() => { if (!busy) onDigit(digit); }} />)}
-      <View style={{ width: 78, height: 48 }} />
-      <PinKey label="0" disabled={!tv && (busy || pin.length >= 4)} onPress={() => { if (!busy) onDigit('0'); }} />
-      <PinKey label="⌫" accessibilityLabel="Delete PIN digit" disabled={!tv && (busy || !pin)} onPress={() => { if (!busy) onDelete(); }} />
+      <View style={{ gap: 8 }}>
+        {PIN_ROWS.map(row => <View key={row[1]} style={{ flexDirection: 'row', gap: 8 }}>
+          {row.map(key => {
+            if (!key) return <View key="empty" style={look.box(PIN_KEY_SIZE)} />;
+            const deleting = key === '⌫';
+            return <PinKey key={key} label={key} preferred={tv && key === '1'}
+              accessibilityLabel={deleting ? 'Delete PIN digit' : undefined}
+              disabled={!tv && (busy || (deleting ? !pin : pin.length >= 4))}
+              onPress={() => { if (!busy) deleting ? onDelete() : onDigit(key); }} />;
+          })}
+        </View>)}
+      </View>
     </View>
     <Pill primary label="Continue" disabled={busy || pin.length !== 4} busy={busy} onPress={onSubmit} testID="plex-profile-continue" />
     {!tv ? <Pill label="Choose another profile" disabled={busy} onPress={onBack} testID="plex-profile-back" /> : null}
@@ -183,7 +201,7 @@ function PinKey({ label, accessibilityLabel, disabled, preferred, onPress }: {
 }) {
   const look = useLook();
   const { state, handlers } = useInteraction();
-  const rows = overlaid({ width: '78px', height: '48px', 'border-radius': '14px', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge' }, state, {
+  const rows = overlaid({ ...PIN_KEY_SIZE, 'border-radius': '14px', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge' }, state, {
     hover: { 'background-color': '$ui.controlHover' }, focus: { border: '2px solid $ui.accent', 'background-color': '$ui.controlHover' },
   }, disabled);
   const claim = useFocusClaim(preferred);
