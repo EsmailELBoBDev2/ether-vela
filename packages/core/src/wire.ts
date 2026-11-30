@@ -4,3 +4,4 @@ export type * from '../../protocol/types';
 export type { SkinDocument } from '../../protocol/skin';
 // Renderer 20: the published slot list (slot surfaces), as data.
 export { slotSpec, surfaceSlot, type SlotId } from '../../protocol/experiences';
+export type * from '../../protocol/disc';

@@ -10,6 +10,7 @@ import { Appearance } from './appearance';
 import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
 import { Catalogue } from './catalogue';
+import { Disc, initialDisc, type DiscStoreState } from './disc';
 import { Downloads, initialDownloads, type DownloadsState } from './downloads';
 import { Home, initialHome, reconcilesHome, type HomeState } from './home';
 import { initialLive, Live, type LiveState } from './live';
@@ -54,6 +55,7 @@ export interface VelaState {
   /** The audio app's search, kept to its library: apart from the app's search and its query. */
   musicSearch: SearchState;
   playback: PlaybackState;
+  disc: DiscStoreState;
   /** The audio queue and its engine's state (music, audiobooks). */
   audio: AudioState;
   live: LiveState;
@@ -100,6 +102,7 @@ export interface Vela {
   /** The audio app's search (scopeTo its library), answering in `musicSearch`. */
   musicSearch: Search;
   playback: Playback;
+  disc: Disc;
   live: Live;
   screens: Screens;
   appearance: Appearance;
@@ -132,6 +135,7 @@ const initialState: VelaState = {
   search: initialSearch,
   musicSearch: initialSearch,
   playback: initialPlayback,
+  disc: initialDisc,
   audio: initialAudio,
   live: initialLive,
   screens: initialScreens,
@@ -154,6 +158,7 @@ export function createVela(options: VelaOptions): Vela {
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
+  const disc = new Disc(box, session);
   const downloads = new Downloads(box, session, options);
   const auth = new Auth(box, session, options, downloads);
   const servers = new Servers(box, session, options, downloads);
@@ -214,6 +219,7 @@ export function createVela(options: VelaOptions): Vela {
     search: new Search(box, session, width),
     musicSearch: new Search(box, session, width, TYPING_MS, 'musicSearch'),
     playback,
+    disc,
     live: new Live(box, session, playback),
     screens,
     appearance,

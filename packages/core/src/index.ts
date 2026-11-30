@@ -89,3 +89,8 @@ export { albumInOrder, DEFAULT_SOUND, EQ_BANDS_HZ, EQ_PRESETS, EQ_RANGE_DB, LEVE
 export { childCountsLine, childCountsOf, childrenKey, childSectionLabel, childSections, childSectionsWait, recommendationTabWaits, settledPluginLevels, videoRoleLabel, pluginLevelsOf, recommendationTab, tabCard, type PluginLevels } from './plugin-levels';
 
 export { resultKey, searchServers, type SearchSection, type SearchResult } from './store/multi-search';
+
+export { hasDiscMenus, type DiscMenus } from './adapter/capabilities';
+export { nextButton, spriteFrame, type DiscDirection } from './disc/scene';
+export type { DiscOpenOptions, DiscStoreState } from './store/disc';
+export type { DiscFormat, DiscInput, DiscKey, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, DiscStream, MenuButton, MenuScene, TitleDisc, Rect, Sprite } from './wire';
