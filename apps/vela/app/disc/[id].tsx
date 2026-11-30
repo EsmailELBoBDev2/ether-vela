@@ -4,14 +4,15 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type PointerEvent
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type DiscKey, type DiscState, type DiscStream } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
-import { VelaPlayerView } from '@vela/player';
+import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot } from '@vela/player-api';
 import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
 import { discPointerAvailable } from '../../src/data/platform';
 import { discFrame, discPointer } from '../../src/disc/input';
-import { DiscScene, type DiscSceneHandle } from '../../src/disc/scene';
+import { DiscScene, type DiscSceneHandle } from '@vela/skin';
+import { renderDiscBackdrop } from '../../src/disc/background';
 import { useDiscInput } from '../../src/disc/use-disc-input';
 import { router } from '../../src/router';
 import { useVela } from '../../src/vela';
@@ -123,8 +124,9 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
 
   const sceneView = scene ? (
     <View testID={scene.overlay ? 'disc-popup' : 'disc-scene'} style={styles.layer}>
-      <DiscScene ref={sceneRef} scene={scene} focus={focus} onSelect={id => disc.select(id)}
-        onActivate={id => { void disc.activate(id); }} onKey={sendKey} />
+      <DiscScene ref={sceneRef} scene={scene} focus={focus} pointer={pointer} insets={insets} viewport={viewport}
+        muted={quietPlayback()} renderVideo={renderDiscBackdrop} playSound={playDiscSound}
+        onSelect={id => disc.select(id)} onActivate={id => { void disc.activate(id); }} onKey={sendKey} />
     </View>
   ) : undefined;
   const exit = (pointer || !state) && (
@@ -195,7 +197,7 @@ function Stream({ stream, viewport, pointer, send }: {
   };
   return (
     <View testID="disc-stream" style={[styles.frame, frame]}>
-      <VelaPlayerView plan={plan} command={quietPlayback() ? mute : undefined} style={styles.layer} />
+      <VelaPlayerView plan={plan} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} style={styles.layer} />
       {pointer && stream.pointer && <View style={styles.layer}
         onPointerMove={event => forward(event, 'move')} onPointerDown={event => forward(event, 'press')} />}
     </View>

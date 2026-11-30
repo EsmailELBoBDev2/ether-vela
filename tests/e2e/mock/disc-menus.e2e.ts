@@ -7,7 +7,8 @@ import { signInMockViewer } from './sign-in';
 async function openDisc(app: App, screen: Screen, id: string) {
   await app.open(`/vela/title/${id}`);
   await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
-  await screen.getByRole('button', 'Disc menu').tap();
+  await expect(screen.getByTestId('detail-disc-menu')).toHaveAttribute('aria-label', 'Disc menu');
+  await screen.getByTestId('detail-disc-menu').tap();
   await expect(screen.getByTestId('disc-stage')).toBeVisible();
 }
 
@@ -65,7 +66,42 @@ describe('Disc menus deterministic release gate', () => {
       const deletion = discResponse(page, 'DELETE');
       await scene.press('Escape');
       expect((await deletion).status()).toBe(204);
-      await expect(screen.getByRole('button', 'Disc menu')).toBeVisible();
+      await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+    });
+  });
+
+  test('BD-J renders a stream without chrome and forwards a normalized pointer press', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-bdj', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await openDisc(app, screen, 'disc-bdj');
+      const stream = screen.getByTestId('disc-stream');
+      await expect(stream).toBeVisible();
+      await expect(screen.getByTestId('player-toggle')).toHaveCount(0);
+      await expect.poll(() => page.getByTestId('disc-stream').evaluate(node => {
+        for (const element of node.querySelectorAll('*')) {
+          const video = element.shadowRoot?.querySelector('video');
+          if (video) return video.currentTime > 0 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+        }
+        return false;
+      }), { timeout: 30_000 }).toBe(true);
+      await app.screenshot('disc-bdj-live-menu');
+      const box = await stream.boundingBox();
+      expect(box).not.toBeNull();
+      const input = page.waitForResponse(response =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/input') &&
+        response.request().postDataJSON().kind === 'press');
+      await page.mouse.click(box!.x + box!.width * 0.25, box!.y + box!.height * 0.5);
+      const response = await input;
+      expect(response.status()).toBe(200);
+      const pressed = response.request().postDataJSON();
+      expect(pressed.action).toBe('pointer');
+      expect(pressed.x).toBeCloseTo(0.25, 2);
+      expect(pressed.y).toBeCloseTo(0.5, 2);
+      await expect(screen.getByTestId('disc-play')).toBeVisible();
+      const deletion = discResponse(page, 'DELETE');
+      await screen.getByTestId('disc-stage').press('Escape');
+      expect((await deletion).status()).toBe(204);
     });
   });
 
