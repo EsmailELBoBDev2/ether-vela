@@ -1080,6 +1080,8 @@
   "listening.narrator": "Narrator",
   "listening.shows": "Shows",
   "listening.titles": "Titles",
+  "ui.velaSearchKeyboard": "Vela keyboard",
+  "ui.titleSuggestions": "Matching titles",
   "listening.recentSearches": "Recent searches",
   "listening.clearRecent": "Clear all",
   "listening.forgetSearch": "Remove {query} from recent searches",

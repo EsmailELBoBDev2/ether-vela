@@ -2,6 +2,7 @@
 // chapters or parts, where the viewer left off), a podcast show (hosts, episodes newest first with
 // played state and resume) and any other container a plugin serves. The shell, the bar, the queue
 // and Now Playing are music's; only the words, the lists and what Play means differ.
+import { useAndroidMouse } from '../../android-pointer';
 import { joinMeta } from '../../meta-line';
 import { useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Text, View } from 'react-native';
@@ -516,7 +517,8 @@ function Row({ number: n, title, subtitle, time, current, playing, dim, label, o
   onPlay(): void; onMenu: MenuOpen; focusId: string; testID: string; m: ReturnType<typeof useMediaLook>;
 }) {
   const tv = musicTV();
-  const touch = !tv && (!web || m.width < 980);
+  const mouse = useAndroidMouse();
+  const touch = !tv && (web ? m.width < 980 : !mouse);
   return (
     <Surface onPress={touch || tv ? onPlay : undefined} onDoubleClick={touch || tv ? undefined : onPlay} onMenu={onMenu} focusId={focusId} testID={testID} selected={current} label={label}
       style={(lit, focus) => [{ minHeight: tv ? 68 : 52, borderRadius: tv ? 12 : 8, backgroundColor: lit ? m.ui.control : current ? alpha(m.ui.accent, 0.1) : 'transparent', transform: [{ scale: tv && focus ? 1.02 : 1 }] },
@@ -551,7 +553,8 @@ function EpisodeRow({ episode, current, playing, state, onPlay }: { episode: Car
   const app = useMusic();
   const m = useMediaLook();
   const tv = musicTV();
-  const touch = !tv && (!web || m.width < 980);
+  const mouse = useAndroidMouse();
+  const touch = !tv && (web ? m.width < 980 : !mouse);
   const more = useRef<ComponentRef<typeof View>>(null);
   const openMenu: MenuOpen = (anchor, mode, opener) => app.menu({ card: episode, anchor, mode, opener });
   const fraction = listenedFraction(episode);

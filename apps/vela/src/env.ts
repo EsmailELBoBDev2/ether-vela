@@ -104,7 +104,7 @@ export function createEnvironmentReader() {
     const waitingForResume = !selection && !home && state.home.load !== 'failed' && !title?.value?.nextUp?.length;
     const season = waitingForResume ? '' : selectedDetailSeason(title?.value, selection, resume);
     if (season && !defaults.has(entry)) defaults.set(entry, season);
-    const inputs = [state.auth.viewer, state.auth.plexHomeAvailable, state.home, state.libraries.value, state.search.query,
+    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.home, state.libraries.value, state.search.query,
       state.auth.crossServerSearch, state.auth.phase, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       view.season, view.flags, view.heroIndex, view.still,

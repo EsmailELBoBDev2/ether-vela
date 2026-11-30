@@ -7,10 +7,11 @@ import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { PixelRatio, Platform, StyleSheet, View, type TextStyle, type ViewStyle } from 'react-native';
+import { Keyboard, Platform, StyleSheet, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { ownKeyboard, TvKeyboard } from '../common/tv-keyboard';
 import Svg, { Path } from 'react-native-svg';
+import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
 import { resolveUi } from '../../resolve/ui';
 import { type Focusable } from '../../escape';
@@ -50,7 +51,7 @@ export function SearchField({ ctx }: WidgetProps) {
   // input any smaller makes iOS Safari zoom the page when it takes focus).
   const compact = !!host.env.small && !Platform.isTV;
   // Taller rather than clipped when the viewer's text size (Dynamic Type) outgrows 44pt.
-  const fontScale = PixelRatio.getFontScale();
+  const fontScale = useWindowDimensions().fontScale;
   const size = useMemo(() => compact
     ? { ...COMPACT, height: Math.max(COMPACT.height, Math.ceil(COMPACT.font * fontScale * 1.3 + 16)) }
     : REGULAR, [compact, fontScale]);
@@ -93,10 +94,9 @@ export function SearchField({ ctx }: WidgetProps) {
     if (on) onTvFocus();
   };
 
-  // The search actions (`search`, `focusSearch`) focus the field by its id: the text input itself,
-  // which on Apple TV opens the system keyboard. Android TV types with Vela's own keyboard.
   const [typing, setTyping] = useState(false);
   const openKeyboard = () => {
+    Keyboard.dismiss();
     setTyping(true);
     focus(true);
   };
@@ -105,12 +105,19 @@ export function SearchField({ ctx }: WidgetProps) {
     focus(false);
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
-  const doneFocus = useSearchDoneFocus(frame, query.text, host.env.search);
-  const doneKeyboard = () => {
-    closeKeyboard();
+  const keyboardButton = useRef<Focusable | null>(null);
+  const doneFocus = useSearchDoneFocus(OWN_KEYBOARD ? keyboardButton : frame, query.text, host.env.search);
+  const history = useSearchHistory();
+  const submit = () => {
+    if (OWN_KEYBOARD) history?.remember(query.text);
     doneFocus();
   };
-  const input = useSearchFocus(OWN_KEYBOARD ? openKeyboard : undefined);
+  const doneKeyboard = () => {
+    closeKeyboard();
+    submit();
+  };
+  const input = useSearchFocus();
+
   const placeholder = host.env.home?.descriptiveAvailable
     ? msg('ui.searchPlaceholderDescriptive')
     : msg('ui.searchPlaceholder');
@@ -136,10 +143,11 @@ export function SearchField({ ctx }: WidgetProps) {
   }, [searching]);
   // The entry inside the field takes TV focus, but the field draws the ring (below) around its whole
   // box: the shared focus look on the entry itself would show only as a line cut by the field's edge.
-  const Frame = Platform.isTV ? PlainPressable : View;
-  const tvProps = Platform.isTV
+  const framed = Platform.isTV && !OWN_KEYBOARD;
+  const Frame = framed ? PlainPressable : View;
+  const tvProps = framed
     ? {
-        onPress: () => (OWN_KEYBOARD ? openKeyboard() : input.current?.focus()),
+        onPress: () => input.current?.focus(),
         onFocus: () => {
           setTvFocused(true);
           onTvFocus();
@@ -154,6 +162,7 @@ export function SearchField({ ctx }: WidgetProps) {
     : null;
 
   return (
+    <>
     <View style={[styles.field, field, ring]}>
       {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
       {Platform.OS !== 'android' && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
@@ -171,20 +180,24 @@ export function SearchField({ ctx }: WidgetProps) {
           returnKeyType="search"
           testID={`search-${ctx.index}`}
           nativeID="vela-search"
-          // Android TV: the frame opens Vela's keyboard; the input only shows the query.
-          focusable={!OWN_KEYBOARD}
+          focusable
+          onSubmitEditing={OWN_KEYBOARD ? submit : undefined}
           {...clearOnEscape}
           onFocus={() => focus(true)}
           onBlur={() => focus(false)}
           style={[query.text === '' ? quiet : text, styles.input] as TextStyle[]}
         />
       </Frame>
+      {OWN_KEYBOARD && <VelaKeyboardButton control={keyboardButton} onPress={openKeyboard} />}
       {query.text !== '' ? (
         <Pressable
           onPress={() => {
             query.change('');
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
-            if (Platform.isTV) requestAnimationFrame(() => frame.current?.requestTVFocus?.());
+            if (Platform.isTV) requestAnimationFrame(() => {
+              if (OWN_KEYBOARD) input.current?.focus();
+              else frame.current?.requestTVFocus?.();
+            });
           }}
           accessibilityRole="button"
           accessibilityLabel={msg('ui.clearSearch')}
@@ -217,11 +230,13 @@ export function SearchField({ ctx }: WidgetProps) {
           doneLabel="Done"
           onDone={doneKeyboard}
           onClose={closeKeyboard}
-          returnFocus={frame}
+          returnFocus={keyboardButton}
           testID={`search-${ctx.index}-keyboard`}
         />
       ) : null}
     </View>
+    {OWN_KEYBOARD && <SearchChoices text={query.text} onPick={query.change} />}
+    </>
   );
 }
 

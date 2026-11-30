@@ -53,6 +53,7 @@ export function Line({ look, size, weight = 400, color, lines = 1, tabular, head
   const variant: TextStyle = tabular ? { fontVariant: ['tabular-nums'] } : {};
   return (
     <Text
+      maxFontSizeMultiplier={Platform.OS === 'android' && lines === 1 ? 1.5 : undefined}
       {...(heading ? { accessibilityRole: 'header' as const, ...(Platform.OS === 'web' ? { 'aria-level': heading } : {}) } : {})}
       numberOfLines={lines || undefined}
       style={[face, { fontSize: Platform.isTV ? size * 1.3 : size, color: color ?? look.ink }, variant, style]}

@@ -2,6 +2,7 @@
 // drifting light on the page colour, the brand mark, and a glass card that holds the page,
 // sized to the safe viewport; long lists scroll inside the card and keyboard scrolling stays bounded.
 // Styled from the active document's `ui`.
+import { useAndroidMouse } from '../../android-pointer';
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -83,7 +84,8 @@ export function Stage({ children, branding, plexHome }: {
     viewport.addEventListener('resize', resize);
     return () => viewport.removeEventListener('resize', resize);
   }, []);
-  const layout = authLayout(host.viewport, availableHeight, Platform.isTV, Platform.OS !== 'web' || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches));
+  const mouse = useAndroidMouse();
+  const layout = authLayout(host.viewport, availableHeight, Platform.isTV, Platform.OS === 'web' ? typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches : !mouse);
   const mark = host.image(branding?.wordmark || (luminance(look.ui.page) > 0.5 ? 'assets/brand/vela-stacked-paper.svg' : 'assets/brand/vela-stacked.svg'));
   const card = look.layer(CARD);
   const fullscreen = plexHome && authTV();
