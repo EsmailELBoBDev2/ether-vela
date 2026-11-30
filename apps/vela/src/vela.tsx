@@ -1,5 +1,5 @@
 import { SearchHistoryProvider } from './search-history';
-import { allowsOfflineRoute, isPlayableDownload } from '@vela/core';
+import { allowsOfflineRoute, isPlayableDownload, opensMediaPage } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
 import type { SkinDocument } from '../../../packages/protocol/skin';
 // The app's state for its routes: the core store (sessions, servers, catalogue, search, playback,
@@ -554,11 +554,11 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // env.canVisualize: the shipped visualizer's own check for this device (it turns false if the
   // renderer fails here), which the visualizer block reads.
   const visualizes = useCanVisualize(true);
-  // A pointer over (or focus on) a section's destination reads its first page ahead.
+  // Read ahead for navigation destinations and focused search results.
   const prefetch = useCallback<NonNullable<SkinHost['prefetch']>>((action, arg) => {
     if (action === 'select') {
       const [id, kind] = arg.split('|');
-      if (id && ['movie', 'show', 'season', 'episode'].includes(kind ?? '')) void store.catalogue.title(id);
+      if (id && kind && (opensMediaPage(kind) || ['movie', 'show', 'season', 'episode'].includes(kind))) void store.catalogue.title(id);
     }
     if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
