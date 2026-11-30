@@ -210,6 +210,14 @@ module.exports = function withAndroidTVKeys(config) {
       }
       if (type != null) {
         val focused = currentFocus
+        // The D-pad can focus the editor without opening the IME. Select starts
+        // editing explicitly; a hardware Enter still reaches the editor to submit.
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
+          && focused is com.facebook.react.views.textinput.ReactEditText
+          && focused.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-search") {
+          if (event.action == android.view.KeyEvent.ACTION_UP) focused.showKeyboard()
+          return true
+        }
         if (event.action == android.view.KeyEvent.ACTION_DOWN && velaRestoreFocus(focused)) return true
         // A press moves from where focus is on screen: a control focused as its row was drawn may not be
         // there yet (it is brought on screen before the next frame), and the scroll would jump past it.

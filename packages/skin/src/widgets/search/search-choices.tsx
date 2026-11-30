@@ -1,0 +1,46 @@
+import { createContext, useContext, type RefObject } from 'react';
+import { Keyboard, Text, View } from 'react-native';
+import { msg } from '@vela/core';
+import { FocusPressable as Pressable } from '../../focus';
+import { useHost } from '../../host';
+import type { Focusable } from '../../escape';
+import { resolveUi } from '../../resolve/ui';
+import { titleSuggestions } from './title-suggestions';
+
+export const SearchHistory = createContext<{ recent: string[]; remember(query: string): void } | null>(null);
+export const useSearchHistory = () => useContext(SearchHistory);
+
+export function VelaKeyboardButton({ control, onPress }: { control: RefObject<Focusable | null>; onPress(): void }) {
+  const ui = resolveUi(useHost().doc.document.ui);
+  return (
+    <Pressable ref={control as never} accessibilityRole="button" accessibilityLabel={msg('ui.velaSearchKeyboard')}
+      testID="vela-search-keyboard-button" onPress={onPress} style={{ paddingHorizontal: 12, paddingVertical: 10 }}>
+      <Text style={{ color: ui.ink }}>{msg('ui.velaSearchKeyboard')}</Text>
+    </Pressable>
+  );
+}
+
+export function SearchChoices({ text, onPick }: { text: string; onPick(text: string): void }) {
+  const host = useHost();
+  const ui = resolveUi(host.doc.document.ui);
+  const history = useSearchHistory();
+  const recent = !text.trim();
+  const choices = recent ? history?.recent.slice(0, 4) : titleSuggestions(text, host.env.search);
+  if (!choices?.length) return null;
+  return (
+    <View style={{ gap: 6, marginTop: 12 }} testID={recent ? 'recent-searches' : 'title-suggestions'}>
+      <Text style={{ color: ui.inkSecondary }}>{msg(recent ? 'listening.recentSearches' : 'ui.titleSuggestions')}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {choices.map(title => (
+          <Pressable key={title} accessibilityRole="button" onPress={() => {
+            Keyboard.dismiss();
+            history?.remember(title);
+            onPick(title);
+          }} style={{ borderRadius: ui.radiusControl, backgroundColor: ui.control, padding: 10, maxWidth: '45%' }}>
+            <Text numberOfLines={1} style={{ color: ui.ink }}>{title}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
