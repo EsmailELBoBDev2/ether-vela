@@ -1,6 +1,6 @@
 /** Opt-in profiling uses the same release runtime as ordinary Vela. Query text stays in memory. */
-export const searchTimingEnabled = process.env.EXPO_PUBLIC_VELA_SEARCH_TIMING === '1'
-  || (typeof __DEV__ === 'boolean' && __DEV__);
+const releaseTiming = process.env.EXPO_PUBLIC_VELA_SEARCH_TIMING === '1';
+export const searchTimingEnabled = releaseTiming || (typeof __DEV__ === 'boolean' && __DEV__);
 
 let input: { text: string; at: number } | undefined;
 
@@ -22,7 +22,10 @@ export function markSearchTiming(
   startedAt: number | undefined, generation: number, event: string, fields?: Record<string, number | string | boolean>,
 ): void {
   if (startedAt === undefined) return;
-  console.info('VELA_SEARCH_TIMING ' + JSON.stringify({
+  const line = 'VELA_SEARCH_TIMING ' + JSON.stringify({
     event, generation, ms: Math.round(performance.now() - startedAt), ...fields,
-  }));
+  });
+  // The Apple release app sets React Native's minimum log level to warning.
+  if (releaseTiming) console.warn(line);
+  else console.info(line);
 }
