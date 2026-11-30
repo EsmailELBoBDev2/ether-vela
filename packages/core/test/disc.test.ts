@@ -53,7 +53,7 @@ function gate<T>() {
   return { promise, resolve };
 }
 
-function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeature = feature) {
+function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeature = feature, ready?: Promise<void>) {
   const box = new StateBox({ disc: initialDisc } as VelaState);
   const poll: { after: number; signal?: AbortSignal; reply: ReturnType<typeof gate<DiscSession>> }[] = [];
   const closed: string[] = [];
@@ -76,7 +76,7 @@ function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeatur
   const connection = { record: { origin: 'http://ether.test' }, credentials,
     adapter: { ...adapter, revokeSession: async () => { events.push('revoke'); } } } as unknown as Connection;
   const session = {
-    selected: () => connection, ready: async () => connection,
+    selected: () => connection, ready: async () => { await ready; return connection; },
     onReset: (listener: () => void) => { reset = listener; },
     knowFeatures: async () => {}, features: { discMenus: advertised },
     key: () => `key-${++key}`, tokens: () => credentials.get(),
@@ -213,4 +213,19 @@ test('closing a pending open deletes the late grant without starting a poll', as
   expect(f.closed).toEqual(['disc-id']);
   expect(f.poll).toHaveLength(0);
   expect(f.state()).toEqual(initialDisc);
+});
+
+test('sign-out does not wait for an open that is still checking viewer readiness', async () => {
+  const readiness = gate<void>();
+  const f = fixture({ openDiscSession: async () => { throw new Error('Should not reach create'); } }, feature, readiness.promise);
+  const opened = open(f.disc);
+  await Bun.sleep(0);
+  try {
+    await endSession(f.connection, f.session);
+    expect(f.events).toEqual(['revoke']);
+    expect(f.state()).toEqual(initialDisc);
+  } finally {
+    readiness.resolve();
+    await opened;
+  }
 });

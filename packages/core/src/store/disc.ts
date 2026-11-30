@@ -24,7 +24,7 @@ interface Run {
   abort: AbortController;
   api?: DiscMenus;
   id?: string;
-  opening?: Promise<void>;
+  creation?: Promise<DiscSession>;
   writes: Promise<void>;
   playbackId?: string;
   focus?: { scene: string; button: string };
@@ -52,9 +52,9 @@ export class Disc {
     }
     const run: Run = { connection, abort: new AbortController(), writes: Promise.resolve() };
     this.run = run;
-    run.opening = previous.then(() => this.start(run, titleId, options));
+    const opening = previous.then(() => this.start(run, titleId, options));
     this.box.update('disc', () => ({ status: 'starting' }));
-    await run.opening;
+    await opening;
   }
 
   private async start(run: Run, titleId: string, options: DiscOpenOptions): Promise<void> {
@@ -71,7 +71,8 @@ export class Disc {
         idempotencyKey: this.session.key(), titleId,
       };
       // Keep the create request alive when closing, so a late reply still gives us an ID to delete.
-      const answer = await timed(signal => adapter.openDiscSession(request, signal), 15_000);
+      run.creation = timed(signal => adapter.openDiscSession(request, signal), 15_000);
+      const answer = await run.creation;
       run.id = answer.id;
       if (this.run !== run) return;
       this.accept(run, answer);
@@ -220,8 +221,8 @@ export class Disc {
     this.run = undefined;
     run.abort.abort();
     const done = (async () => {
-      await run.opening;
-      const { id, api } = run;
+      const api = run.api;
+      const id = run.id ?? (await run.creation?.catch(() => undefined))?.id;
       if (id && api) {
         await timed(signal => api.closeDiscSession(id, this.session.key(), signal), 5000).catch(() => {});
       }
