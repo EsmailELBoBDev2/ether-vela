@@ -2,7 +2,8 @@
 // type holds, how its items map to Vela's media classes and roles, and the audio and reading
 // formats Vela plays and reads directly. Pure functions over the servers' own item shapes.
 import type * as V from '../../wire';
-import type { Item } from './types';
+import { mediaBasename } from '../file-name';
+import type { Item, MediaSource } from './types';
 import { skipMarkers } from '../../protocol/markers';
 
 /** What a library (a user view) holds, by its CollectionType. */
@@ -161,4 +162,25 @@ export function jellyfinMarkers(segments: readonly MediaSegment[] | undefined, d
     return kind && typeof s.StartTicks === 'number' && typeof s.EndTicks === 'number' ? [{ kind, startSeconds: s.StartTicks / 10_000_000, endSeconds: s.EndTicks / 10_000_000 }] : [];
   });
   return skipMarkers(ranges, durationSeconds);
+}
+
+/** The source returned by PlaybackInfo, shared by Jellyfin and Emby. */
+export function jellyfinVersion(source: MediaSource): V.VersionItem | undefined {
+  const video = source.MediaStreams?.find(stream => stream.Type === 'Video');
+  const releaseName = mediaBasename(source.Path);
+  const width = video?.Width ?? 0;
+  const height = video?.Height ?? 0;
+  const resolution = width >= 3800 || height >= 2160 ? '4K'
+    : width >= 1900 || height >= 1080 ? '1080p'
+    : width >= 1260 || height >= 720 ? '720p'
+    : height >= 576 ? '576p' : height >= 480 ? '480p' : height > 0 && width > 0 ? 'SD' : undefined;
+  const dynamicRange = video?.DvProfile ? 'dv'
+    : video?.VideoRangeType === 'HDR10Plus' ? 'hdr10+'
+    : video?.VideoRangeType === 'HDR10' || ['smpte2084', 'pq'].includes(video?.ColorTransfer ?? '') ? 'hdr10'
+    : video?.VideoRangeType === 'HLG' || ['arib-std-b67', 'hlg'].includes(video?.ColorTransfer ?? '') ? 'hlg'
+    : video?.VideoRangeType === 'SDR' || video?.ColorTransfer === 'bt709' ? 'sdr' : undefined;
+  const label = mediaBasename(source.Name) || resolution || '';
+  if (!label && !releaseName && !source.Size && !video?.Codec && !dynamicRange) return undefined;
+  return { id: source.Id, label, resolution, dynamicRange, videoCodec: video?.Codec,
+    sizeBytes: source.Size, releaseName, recommended: true, availability: 'instant' };
 }

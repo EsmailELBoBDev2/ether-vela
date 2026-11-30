@@ -1,3 +1,4 @@
+import { mediaBasename } from '../file-name';
 import type { RemoteSubtitle, SubtitleLanguages, SubtitleSearchResult, TitleActions } from '../media-actions';
 import { deviceLanguages, iso6391, KNOWN_SUBTITLE_LANGUAGES, pickSubtitleLanguage } from '../../subtitle-languages';
 import { homeHeroes } from '../home-heroes';
@@ -649,7 +650,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
   /** A movie's or episode's files, when it has several: Plex has no remembered or pinned choice. */
   private versions(n: Node): V.VersionItem[] {
     const media: Node[] = ['movie', 'episode', 'clip'].includes(n.type) ? n.Media ?? [] : [];
-    return media.length > 1 ? media.map(plexVersion) : [];
+    return media.length > 1 ? media.map((file, index) => plexVersion(file, index, n.editionTitle)) : [];
   }
   async titleVersions(id: string): Promise<V.TitleVersions> {
     return { titleId: id, selectedVersionId: null, versions: this.versions(await this.metadata(id)) };
@@ -783,12 +784,14 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     const start = inside(r.positionSeconds ?? seconds(n.viewOffset), duration);
     const sessionId = `vela-${randomId()}`;
     const source = await this.videoSource(r, id, n, media, start, sessionId);
-    const versions = r.titleId ? this.versions(n) : [];
+    const versionIndex = n.Media.indexOf(media);
+    const choices = r.titleId ? this.versions(n) : [];
+    const versions = choices.length ? choices : [plexVersion(media, versionIndex, n.editionTitle)];
     const markers = r.extraId ? undefined : plexMarkers(n);
     const plan: V.PlaybackPlan = { sessionId, revision: 1, sourceGeneration: 0, seekGeneration: 0,
       ...(r.extraId ? { extraId: id } : { titleId: id }), ...(markers ? { markers } : {}), state: 'ready', positionSeconds: start, durationSeconds: duration, ...source.plan, chapters: this.chapters(n),
       fallback: { state: 'unsupported', reason: 'Plex does not expose proactive preparation; select the HLS path to start transcoding' },
-      ...(versions.length ? { selectedVersionId: mediaId(media, n.Media.indexOf(media)), versions } : {}) };
+      selectedVersionId: mediaId(media, versionIndex), versions };
     this.sessions.set(sessionId, { plan, part: source.part, metadata: n, sequence: -1, pending: Promise.resolve(), sessionWork: new AbortController(), mutations: new Map([[r.idempotencyKey, structuredClone(plan)]]),
       request: { client: r.client, allowTranscode: r.allowTranscode }, ...(source.stack ? { stack: source.stack } : {}), ...(source.deferred ? { deferred: source.deferred } : {}),
       ...(source.partAudio ? { partAudio: source.partAudio } : {}),
@@ -822,7 +825,8 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     // Plex part stream selection is viewer state; perform only explicit preferences.
     if (r.audioTrackId !== undefined || r.subtitleTrackId !== undefined) await this.request(`/library/parts/${enc(String(part.id))}`, { audioStreamID: r.audioTrackId, subtitleStreamID: r.subtitleTrackId === null ? 0 : r.subtitleTrackId, allParts: 1 }, 'PUT', true, signal);
     const paths: V.PlaybackPath[] = [];
-    if (direct) paths.push({ id: 'original', kind: 'direct', transport: 'file', mimeType: media.container === 'mp4' ? 'video/mp4' : media.container === 'webm' ? 'video/webm' : 'video/x-matroska',
+    const releaseName = mediaBasename(part.file);
+    if (direct) paths.push({ releaseName, id: 'original', kind: 'direct', transport: 'file', mimeType: media.container === 'mp4' ? 'video/mp4' : media.container === 'webm' ? 'video/webm' : 'video/x-matroska',
       readiness: 'ready', url: this.mediaURL(part.key), original: true, range: true, byteLength: Number(part.size) || undefined, sourceId: String(part.id), timelineId: String(part.id), timelineOriginSeconds: 0,
       originalVideo: { codec: media.videoCodec, width: media.width, height: media.height }, qualities: [], boundaries: [] });
     let deferred: Record<string, string> | undefined, streamed: string | undefined;
@@ -831,7 +835,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
         session: transcodeId, offset: stacked ? at.inPart : 0, fastSeek: 1, 'X-Plex-Client-Identifier': this.config.clientIdentifier,
         maxVideoBitrate: Math.floor((r.client.maxBitrate || 20000000) / 1000), videoResolution: `${r.client.maxWidth || 1920}x${r.client.maxHeight || 1080}`,
         subtitleStreamID: subtitle || 0, subtitles: burnSubtitle ? 'burn' : 'auto', subtitleSize: 100, audioBoost: 100 }).map(([key, value]) => [key, String(value)]));
-      const hls = { id: 'plex-hls', kind: 'transcode' as const, transport: 'hls' as const, mimeType: 'application/vnd.apple.mpegurl',
+      const hls = { releaseName, id: 'plex-hls', kind: 'transcode' as const, transport: 'hls' as const, mimeType: 'application/vnd.apple.mpegurl',
         sourceId: String(part.id), timelineId: String(part.id), timelineOriginSeconds: stacked ? start : 0, qualities: [], boundaries: [] };
       if (direct && !capped) {
         // The original plays: the stream stays a choice, decided when a switch or a track first needs it.
@@ -955,7 +959,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     s.plan.paths = s.plan.paths.map(p => {
       if (p.id !== 'plex-hls') return p;
       const { quality: _, ...rest } = p;
-      return { ...rest, readiness: 'ready' as const, ...stream.path, sourceId: String(s.part.id), timelineId: String(s.part.id), timelineOriginSeconds: at };
+      return { ...rest, readiness: 'ready' as const, ...stream.path, releaseName: mediaBasename(s.part.file), sourceId: String(s.part.id), timelineId: String(s.part.id), timelineOriginSeconds: at };
     });
     s.plan.selectedPathId = 'plex-hls';
     s.plan.positionSeconds = at;

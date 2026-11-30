@@ -340,6 +340,9 @@ export interface VersionItem {
   audio?: { codec: string; channels?: string; atmos?: true };
   source?: 'Remux' | 'Blu-ray' | 'WEB-DL' | 'WEBRip' | 'HDTV' | 'DVD' | 'Local';
   edition?: string; sizeBytes?: number; languages?: string[];
+  /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
+   * Sent to signed-in viewers. Never a server path, URL or token. */
+  releaseName?: string;
   availability: 'instant' | 'cached' | 'fetch' | 'unavailable'; note?: string;
 }
 export interface RememberedVersionChoice { scope: 'title' | 'show'; active: boolean; label: string }
@@ -370,6 +373,9 @@ export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: bo
   adaptiveUnavailable?: AdaptiveUnavailable | string; adaptiveUnavailableMessage?: string;
   mimeType: string; sourceId?: ID; timelineId?: ID; edition?: string;
   timelineOriginSeconds?: number; initialRenditionId?: ID; audioRenditions?: AudioRendition[];
+  /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
+   * Sent to signed-in viewers. Never a server path, URL or token. */
+  releaseName?: string;
   /** Output target metadata; readiness remains independent. */
   quality?: QualityTarget;
   qualities: Quality[]; boundaries: SwitchBoundary[] }

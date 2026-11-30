@@ -86,6 +86,7 @@ export interface Stream {
     Height?: number;
     BitDepth?: number;
     ColorTransfer?: string;
+    VideoRangeType?: string;
     DvProfile?: number;
     IsDefault?: boolean;
     IsForced?: boolean;

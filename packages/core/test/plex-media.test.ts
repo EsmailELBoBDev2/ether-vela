@@ -18,7 +18,8 @@ const album = { ratingKey: '8', type: 'album', title: 'Northern Static', parentR
 const track = { ratingKey: '9', type: 'track', title: 'Opening', index: 1, parentIndex: 1, parentRatingKey: '8', grandparentRatingKey: '7', parentTitle: 'Northern Static', grandparentTitle: 'Aurora Lines',
   duration: 25051, Media: [{ id: 5, container: 'mp3', audioCodec: 'mp3', Part: [{ id: 6, key: '/library/parts/6/1795467461/file.mp3', container: 'mp3', size: 407566, duration: 25051 }] }] };
 const twofold = { ratingKey: '1', type: 'movie', title: 'Twofold', duration: 60000, Media: [{ id: 1, container: 'mp4', videoCodec: 'h264', audioCodec: 'aac', duration: 60000,
-  Part: [{ id: 1, key: '/library/parts/1/1/file.mp4', duration: 30000 }, { id: 2, key: '/library/parts/2/1/file.mp4', duration: 30000 }] }] };
+  Part: [{ id: 1, key: '/library/parts/1/1/file.mp4', file: '/library/Twofold/Part 1.mp4', duration: 30000 },
+    { id: 2, key: '/library/parts/2/1/file.mp4', file: '/library/Twofold/Part 2.mp4', duration: 30000 }] }] };
 const client = { device: { id: 'd', name: 'd', platform: 'web', appVersion: '1' }, containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: [], hls: true, mse: true } as never;
 /** Lets detached work (a stop not waited for, and the timeline after it) run. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -114,11 +115,13 @@ describe('Plex audio and stacked titles', () => {
     expect(plan.durationSeconds).toBe(60);
     expect(plan.paths).toHaveLength(1);
     expect(part(plan)).toEqual(['hls', '0', '0', 0]);
+    expect(plan.paths[0]?.releaseName).toBe('Part 1.mp4');
     // The first part ends: the session moves on to the second without ending or being marked watched.
     await adapter.reportObservation(plan.sessionId, { sequence: 1, state: 'ended', positionSeconds: 30, sourceGeneration: 0, seekGeneration: 0 } as never);
     const next = (await adapter.sessionSnapshot(plan.sessionId)).plan;
     expect([next.state, next.sourceGeneration, next.positionSeconds]).toEqual(['playing', 1, 30]);
     expect(part(next)).toEqual(['hls', '1', '0', 30]);
+    expect(next.paths[0]?.releaseName).toBe('Part 2.mp4');
     expect(seen.some(r => r.url.pathname === '/:/scrobble')).toBe(false);
     // A seek back into the first part restarts its stream there.
     const back = await adapter.command(plan.sessionId, { kind: 'seek', positionSeconds: 12, idempotencyKey: 's', sourceGeneration: 1, seekGeneration: 0 });

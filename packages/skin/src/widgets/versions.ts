@@ -15,8 +15,8 @@ function codec(value: string | undefined): string {
 
 // Sizes count in 1024³ bytes with one decimal, as the server's own version labels do ("1080p Remux ·
 // DD 5.1 · 7.3 GB"), so a version's chip never contradicts its title.
-function sizeChip(bytes: number | undefined): string {
-  if (!bytes || bytes <= 0) return '';
+export function sizeChip(bytes: number | undefined): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '';
   const gb = bytes / 1024 ** 3;
   return `${gb.toFixed(gb >= 100 ? 0 : 1)} GB`;
 }

@@ -5,7 +5,7 @@
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View, Text } from 'react-native';
+import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text } from 'react-native';
 import { clampSeek, stepLandsLive, msg } from '@vela/core';
 import { useHost } from '../../host';
 import { BottomBar, TopBar, bottomFade, type Opened, type Reveal, type TickerToggle } from './bars';
@@ -217,7 +217,10 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
     setOpened(current => (current === menu ? null : menu));
   };
-  const toggleInfo = () => setInfo(on => !on);
+  const toggleInfo = () => {
+    setOpened(null);
+    setInfo(on => !on);
+  };
   // While a double click's undo waits, the picture is about to be back as it was before the double
   // click: a toggle starts from there, and an explicit play or pause is sent even when the view
   // already reads that way, since the undo it replaces would have changed it.
@@ -324,7 +327,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
     (height - frame.top - frame.bottom) * 0.55,
     portrait ? Math.max(44, panelBottom - video.top - Math.min(128, (video.bottom - video.top) * 0.55)) : Infinity,
   ));
-  const wide = opened === 'quality' && !!state.plan?.versions?.length;
+  const wide = opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1;
   const panelWidth = menuLayout?.menu === opened ? menuLayout.width :
     portrait && !wide ? panelRight - frame.left - look.gutter : look.size(wide ? 420 : 320);
   const panelHeight = menuLayout?.menu === opened ? Math.min(menuHeight, menuLayout.height) : menuHeight;
@@ -373,6 +376,16 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
   });
+  const closeInfo = () => { setInfo(false); wake('toggle'); };
+  const infoCard = info && !failed ? <InfoCard look={look} view={view} top={top}
+    maxHeight={Math.max(44, Math.min(controlsTop, barBottom) - frame.top - top - look.size(12))}
+    onClose={closeInfo} onLayout={event => {
+      const { x, y, width, height } = event.nativeEvent.layout;
+      setInfoBounds(previous => previous?.left === x && previous.top === y &&
+        previous.right === x + width && previous.bottom === y + height
+        ? previous : { left: x, top: y, right: x + width, bottom: y + height });
+  }} /> : null;
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome">
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
@@ -401,7 +414,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts look={look} top={chromeUp ? top : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
-      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && !!state.plan?.versions?.length && !failed && styles.menuAboveStatus]}
+      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && !failed && styles.menuAboveStatus]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
         <BottomBar
           look={look}
@@ -462,13 +475,16 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
           <Text style={look.text(14, 500, look.ink)}>{state.liveRecoveryNotice || state.versionMessage || state.qualityNotice}</Text>
         </View>
       ) : null}
-      {info && !failed ? <InfoCard look={look} view={view} top={top} onLayout={event => {
-        const { x, y, width, height } = event.nativeEvent.layout;
-        setInfoBounds(previous => previous?.left === x && previous.top === y &&
-          previous.right === x + width && previous.bottom === y + height
-          ? previous : { left: x, top: y, right: x + width, bottom: y + height });
-      }} /> : null}
+      {!tv ? infoCard : null}
       </View>
+      {tv && infoCard ? (
+        <Modal transparent animationType="none" onRequestClose={closeInfo}>
+          <TVFocusGuideView autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight
+            style={[StyleSheet.absoluteFill, frame]}>
+            {infoCard}
+          </TVFocusGuideView>
+        </Modal>
+      ) : null}
     </View>
   );
 }
