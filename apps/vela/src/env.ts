@@ -3,12 +3,12 @@ import { searchServers } from '@vela/core';
 // view state. A value the store has not read yet is honest about it: loading, or absent.
 import { Platform } from 'react-native';
 import { isLandscapePhone } from '@vela/skin/src/widgets/guide/geometry';
-import { detailDateDisplay, viewerLibraryOrder, type VelaState } from '@vela/core';
+import { detailDateDisplay, manageableLibraries, viewerLibraryOrder, type VelaState } from '@vela/core';
 import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela/skin';
 import type { LiveView } from '@vela/skin/src/widgets/guide';
 import { waitForResumeSeason, detailSeason, selectedDetailSeason } from './detail-season';
 import { screenDestinationId, withScreens } from './plugin-screens';
-import { canManageLibraries, navigationOf } from './navigation';
+import { canManageLibraries, homeForNavigation, navigationOf } from './navigation';
 import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
 import { appRenderTier } from './render-tier';
@@ -38,6 +38,8 @@ function load(value: { load: string; value?: unknown } | undefined): Env['load']
 
 export function environment({ state, view, live, route, entry, library, width, height, skinCount, skinName, app, canVisualize }: EnvInput): Env {
   const home = state.home;
+  const navigation = navigationOf(state);
+  const canLive = navigation.some(item => item.kind === 'live');
   const title = route === 'title' || route === 'watch' ? state.titles[entry] : undefined;
   const source = title?.value;
   const waitingForResume = waitForResumeSeason(source, view.season, !home.value && home.load !== 'failed');
@@ -57,16 +59,16 @@ export function environment({ state, view, live, route, entry, library, width, h
     tv: width >= 1600 || Platform.isTV,
     still: view.still,
     lite: appRenderTier() === 'lite',
-    canLive: home.value?.liveAvailable ?? false,
+    canLive,
     canPlaylists: home.value?.playlistsAvailable ?? false,
     canSwitchProfile: state.auth.phase === 'signed-in' && state.auth.plexHomeAvailable,
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
     width,
-    home: home.value,
+    home: homeForNavigation(home.value, canLive),
     heroIndex: home.value ? view.heroIndex % Math.max(1, home.value.hero.length) : 0,
-    libraries: withScreens(state.libraries.value ?? [], home.value?.screens),
-    navigation: navigationOf(state),
+    libraries: withScreens(manageableLibraries(state), home.value?.screens),
+    navigation,
     skinCount,
     skinName,
     about: aboutOf(state, app),

@@ -790,7 +790,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       }
     }
   }
-  if (method === 'GET' && path === '/libraries') return cached(req, page(visibleLibraries, url, g, `libraries:${viewer.policyRevision}:${mac(JSON.stringify(visibleLibraries))}`), g.id);
+  if (method === 'GET' && path === '/libraries') {
+    const listed = faults.noLiveLibrary ? visibleLibraries.filter(library => library.kind !== 'live') : visibleLibraries;
+    return cached(req, page(listed, url, g, `libraries:${viewer.policyRevision}:${mac(JSON.stringify(listed))}`), g.id);
+  }
   const facetsMatch = /^\/libraries\/([^/]+)\/facets\/([^/]+)$/.exec(path);
   if (method === 'GET' && facetsMatch) {
     const library = libraries.find(l => l.id === decodeURIComponent(facetsMatch[1]!));
@@ -1216,12 +1219,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     endGroup(g.id, decodeURIComponent(multiviewMatch[1]!), fail, id => { const s = sessions.get(id); if (s && s.plan.state !== 'ended') applyCommand(s, { kind: 'stop', idempotencyKey: 'multiview-end', sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration }); });
     return json({ accepted: true });
   }
-  if (method === 'GET' && path === '/live/channels') return cached(req, page(channels, url, g, 'channels'), g.id);
+  if (method === 'GET' && path === '/live/channels') return cached(req, page(faults.noLiveChannels ? [] : channels, url, g, `channels:${faults.noLiveChannels}`), g.id);
   if (method === 'GET' && path === '/live/guide') {
     const from = Date.parse(url.searchParams.get('from') ?? ''), until = Date.parse(url.searchParams.get('until') ?? '');
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from || until - from > 86400000) fail('request', 'invalid_window', 'Guide window must be positive and <=24h');
     const ids = (url.searchParams.get('channelIds') ?? '').split(',').filter(Boolean);
-    return cached(req, { ...page(guide(from, until, ids), url, g, `guide:${from}:${until}:${ids.join(',')}`), from: new Date(from).toISOString(), until: new Date(until).toISOString() }, g.id);
+    return cached(req, { ...page(faults.noLiveChannels ? [] : guide(from, until, ids), url, g, `guide:${from}:${until}:${ids.join(',')}`), from: new Date(from).toISOString(), until: new Date(until).toISOString() }, g.id);
   }
   if (method === 'POST' && path === '/live/guide/window' && capabilities.liveGuideWindow) {
     const from = Date.parse(body.from), until = Date.parse(body.until);

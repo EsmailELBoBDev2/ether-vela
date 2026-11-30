@@ -414,9 +414,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.canSwitchProfile': (_, e) => yes(e.canSwitchProfile),
   'env.canManageLibraries': (_, e) => yes(e.canManageLibraries),
   'env.canDownloads': (_, e) => yes(e.canDownloads === true),
-  /** Live TV in the navigation: the server has it, and the viewer has not hidden its Live TV library
-   * (env.navigation leaves hidden libraries out). env.canLive stays for content (a live home's monitor,
-   * in-page guide buttons). */
+  /** The app supplies Live TV through the ordered destinations, alongside the content visibility flag. */
   'nav.showLive': (_, e) => yes(e.canLive && (!(e.libraries ?? []).some(l => l.kind === 'live') || (e.navigation ?? []).some(l => l.kind === 'live'))),
   'env.heroCount': (_, e) => (e.home ? String(e.home.hero.length) : ''),
   'env.heroIndex': (_, e) => String(e.heroIndex),

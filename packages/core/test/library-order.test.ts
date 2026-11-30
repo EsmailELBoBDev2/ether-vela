@@ -9,7 +9,7 @@ import {
   storedLibraryOrders,
   type LibraryOrder,
 } from '../src/library-order';
-import { LibraryOrders, viewerLibraryOrder } from '../src/store/library-orders';
+import { LibraryOrders, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder } from '../src/store/library-orders';
 import { StateBox, ready } from '../src/store/state';
 import { libraryQualifiers, type VelaState } from '../src';
 
@@ -113,6 +113,7 @@ describe('library orders store', () => {
   const state = (serverId: string, viewerId: string, libraryOrders = {}) => ({
     auth: { serverId, viewerId },
     libraries: ready(server),
+    home: ready({ liveAvailable: false }),
     libraryOrders,
   }) as unknown as VelaState;
   const setup = (serverId: string, viewerId: string, libraryOrders = {}) => {
@@ -144,6 +145,22 @@ describe('library orders store', () => {
     back.store.reset();
     expect(Object.keys(back.box.get().libraryOrders)).toEqual([libraryOrderKey('srv-1', 'viewer-b'), libraryOrderKey('srv-2', 'viewer-a')]);
     expect(viewerLibraryOrder(back.box.get())).toBeUndefined();
+  });
+
+  test('the guide-only destination keeps its place and hidden preference when channels disappear', () => {
+    const { box, store } = setup('srv-1', 'viewer-a');
+    box.update('home', home => ({ ...home, value: { ...home.value!, liveAvailable: true }, liveChannels: 'present' }));
+    const id = LIVE_TV_DESTINATION_ID;
+    store.moveUp(id);
+    store.setHidden(id, true);
+    expect(viewerLibraryOrder(box.get())).toEqual({ order: ['movies', 'shows', 'music', id, 'live'], hidden: [id] });
+    box.update('home', home => ({ ...home, liveChannels: 'empty' }));
+    expect(ids(manageableLibraries(box.get()))).not.toContain(id);
+    store.moveUp('live');
+    box.update('home', home => ({ ...home, liveChannels: 'present' }));
+    expect(ids(arrangeLibraries(manageableLibraries(box.get()), viewerLibraryOrder(box.get())))).toEqual(['movies', 'shows', 'live', 'music']);
+    store.setHidden(id, false);
+    expect(ids(arrangeLibraries(manageableLibraries(box.get()), viewerLibraryOrder(box.get())))).toEqual(['movies', 'shows', 'live', id, 'music']);
   });
 
   test('a press that changes nothing stores nothing; no viewer, nothing is kept', () => {

@@ -1,12 +1,12 @@
 // Manage libraries, from the profile menu: the viewer's order for the libraries in the navigation,
 // and which ones it shows, kept on this device for this server and viewer (core
 // store/library-orders.ts). Up and Down move a library one place, so a remote works as well as
-// touch; a change applies at once. Search and the home rows still read every library.
+// touch. Hiding Live TV also removes its content from Home.
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { router } from '../router';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
-import { libraryQualifiers, orderLibraries, viewerLibraryOrder } from '@vela/core';
+import { libraryQualifiers, manageableLibraries, orderLibraries, viewerLibraryOrder } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
@@ -19,15 +19,16 @@ const BARS: Edge[] = Platform.isTV || Platform.OS === 'android' ? [] : ['top', '
 export function LibrariesScreen() {
   const { store } = useVela();
   const list = useVelaState(state => state.libraries);
-  const libraries = list.value;
+  const home = useVelaState(state => state.home);
+  const libraries = useMemo(() => list.value ? manageableLibraries({ home, libraries: list }) : [], [home, list]);
   const preference = useVelaState(viewerLibraryOrder);
-  const rows = useMemo(() => orderLibraries(libraries ?? [], preference), [libraries, preference]);
+  const rows = useMemo(() => orderLibraries(libraries, preference), [libraries, preference]);
   const [confirming, setConfirming] = useState(false);
   // The control that takes focus after the list changes under it: `<library id>:up`, `:down`, 'reset'.
   const [refocus, setRefocus] = useState('');
   const claimed = useCallback(() => setRefocus(''), []);
   // From the server's list, so a library keeps its number when the viewer moves it.
-  const qualifiers = useMemo(() => libraryQualifiers(libraries ?? []), [libraries]);
+  const qualifiers = useMemo(() => libraryQualifiers(libraries), [libraries]);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const move = (id: string, step: -1 | 1) => {
     const to = rows.findIndex(row => row.library.id === id) + step;
@@ -42,11 +43,11 @@ export function LibrariesScreen() {
       <View style={{ flex: 1 }}><Text style={styles.eyebrow}>ON THIS DEVICE</Text><Text accessibilityRole="header" style={styles.title}>Manage libraries</Text></View>
     </View>
     <Text style={styles.hint}>Choose the order of your libraries in the menu, and hide the ones you don’t use. Search still finds everything.</Text>
-    {list.load === 'failed' && !libraries ? <View style={styles.failed}>
+    {list.load === 'failed' && !list.value ? <View style={styles.failed}>
       <Text accessibilityRole="alert" style={styles.error}>Couldn’t load the libraries from this server.</Text>
       <Control label="Try again" onPress={() => void store.home.libraries()} style={[styles.button, styles.retry]}><Text style={styles.buttonText}>Try again</Text></Control>
     </View>
-      : !libraries ? <ActivityIndicator color="#d5a676" size="large" />
+      : !list.value ? <ActivityIndicator color="#d5a676" size="large" />
       : !libraries.length ? <Text style={styles.empty}>This server has no libraries to show yet.</Text> : null}
     <ScrollView style={styles.list} contentContainerStyle={styles.rows}>
       {rows.map(({ library, hidden }, index) => {

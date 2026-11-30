@@ -55,7 +55,7 @@ export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
-import { canManageLibraries } from './navigation';
+import { canManageLibraries, isLiveDestination } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -208,7 +208,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   usePlayerSettings(store);
   useSeriesTracks(store);
   useLibraryOrders(store);
-  const live = useLiveController(store, signedIn ? auth.revision : null);
+  const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
   useTopShelf(auth, state.home);
@@ -585,7 +585,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         ? previous.host.dispatch : (action, arg) => dispatch({ route, entry, library }, action, arg),
       // A route's tree redraws whole when its host's functions change; keep them while what they read is the same.
       href: previous && previous.libraries === state.libraries.value ? previous.host.href : Platform.OS === 'web' ? (action, arg) => {
-        const liveLibrary = action === 'library' && state.libraries.value?.find(item => item.id === arg)?.kind === 'live';
+        const liveLibrary = action === 'library' && isLiveDestination(state.libraries.value, arg);
         const screen = action === 'library' ? screenOf(arg) : '';
         const href = liveLibrary ? '/live' : screen ? screenPath(screen) : actionHref({ route, entry, library }, action, arg);
         return href && webHref(href);

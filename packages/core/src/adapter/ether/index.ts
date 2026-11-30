@@ -738,8 +738,8 @@ export class EtherAdapter implements ServerAdapter, PasswordSignIn, WebCodeSignI
 
   // Live TV
 
-  channels(cursor?: string, limit?: number) {
-    return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, CACHED);
+  channels(cursor?: string, limit?: number, signal?: AbortSignal) {
+    return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal });
   }
 
   guide(guideQuery: V.GuideQuery) {
