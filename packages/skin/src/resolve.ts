@@ -100,7 +100,7 @@ export interface RPress {
 }
 
 export type RNode = Common & (
-  | { kind: 'box'; children: RNode[]; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; readingStop?: true;
+  | { kind: 'box'; children: RNode[]; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; readingStop?: true; profileMenu?: true;
     /** Screens: a reading stop only while these hold (`vela:panel` with a bound `focusable`). */
     readingStopWhen?: Test[]; controlStates: boolean }
   | { kind: 'text'; text: Template; summary?: boolean; avatar?: boolean;
@@ -411,7 +411,11 @@ function convert(node: Node, depth: number, r: Context, rowItem = false): RNode 
   if (++r.count > MAX_NODES) throw new Error(`A skin document draws at most ${MAX_NODES} nodes`);
   if (depth > MAX_DEPTH) throw new Error(`A skin document nests at most ${MAX_DEPTH} deep`);
   // Renderer 22: the profile menu primitive, expanded into the document's own nodes.
-  if (node.type === 'profileMenu') return convert(expandProfileMenu(node, r.doc, velaProfileMenu), depth, r);
+  if (node.type === 'profileMenu') {
+    const panel = convert(expandProfileMenu(node, r.doc, velaProfileMenu), depth, r);
+    if (panel.kind !== 'box') throw new Error('Expected a profile menu panel');
+    return { ...panel, profileMenu: true };
+  }
   if (node.type === 'use' && r.screen) return useScreen(node, depth, r);
   if (node.type === 'use') {
     const template = r.doc.templates?.[node.template];

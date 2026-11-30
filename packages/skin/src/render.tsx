@@ -1477,7 +1477,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   if (node.escape?.length) {
     const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
     element = (
-      <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}>
+      <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
+        androidTVModal={androidTV && node.profileMenu && style.position === 'absolute'}>
         {element}
       </EscapeScope>
     );
