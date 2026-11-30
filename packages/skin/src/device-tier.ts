@@ -59,8 +59,7 @@ export function deviceFacts(tv: boolean, profile: Record<string, unknown> | null
   };
 }
 
-/** The tier this process renders in (a device constant): set once by the app, before the first render, so
- * translated styles never need it in their cache keys. */
+/** The tier selected for the current screen. */
 let lite = false;
 export function setLiteRender(on: boolean): void { lite = on; }
 export function liteRender(): boolean { return lite; }

@@ -2,6 +2,7 @@
 // types (the store's musicSearch, kept to this library), grouped by what the library holds
 // (search-results.ts), and this library's recent searches while the field is empty. Wide, phone
 // and TV draw the same page; on a TV the field opens Vela's keyboard (Android TV) or the system's.
+import { useAndroidMouse } from '../../android-pointer';
 import { joinMeta } from '../../meta-line';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, Pressable as PlainPressable, Text, View, type TextStyle } from 'react-native';
@@ -338,7 +339,8 @@ function TopResult({ card }: { card: Card }) {
   const line = joinMeta([release || what, round ? '' : card.media?.byline]);
   const open = () => (leaf ? app.playCard(card) : app.go(placeOf(card)));
   // Touch keeps the play button in reach; a pointer raises it on hover, as a tile's does.
-  const touch = !tv && (!web || m.width < 980);
+  const mouse = useAndroidMouse();
+  const touch = !tv && (web ? m.width < 980 : !mouse);
   return (
     <Surface onPress={release && leaf ? undefined : open} onMenu={(anchor, mode, opener) => app.menu({ card, anchor, mode, opener })} focusId={`top:${card.id}`} testID={`music-search-top-${card.id}`} label={[card.name, line].filter(Boolean).join(', ')}
       style={(lit, focus) => [{ borderRadius: Number(m.ui.radiusCard) || 12, backgroundColor: lit ? m.ui.controlHover : m.ui.control, marginTop: 10 },

@@ -1,13 +1,7 @@
-// Configuration changes the activity handles itself instead of being relaunched. A relaunch rebuilds
-// the whole React tree (playback stops, the page and its focus reset), and briefly runs two roots at
-// once (issue #76). Neither change below alters anything Vela draws:
-// - navigation: a TV remote or game pad connecting or disconnecting (a Shield remote reconnecting
-//   after it sleeps);
-// - colorMode: the display's wide-colour or HDR mode, which a TV switches with its display mode.
-// Density and locale still relaunch the activity: those should rebuild the interface.
-const { withAndroidManifest } = require('expo/config-plugins');
+// Keep the React tree and playback alive through DeX and display configuration changes.
+const { AndroidConfig, withAndroidManifest } = require('expo/config-plugins');
 
-const CONFIG_CHANGES = ['navigation', 'colorMode'];
+const CONFIG_CHANGES = ['navigation', 'colorMode', 'density', 'keyboard', 'keyboardHidden', 'uiMode', 'fontScale'];
 
 /** The activity's `android:configChanges` value with `changes` added, keeping existing entries and order. */
 function withConfigChanges(value, changes = CONFIG_CHANGES) {
@@ -22,6 +16,7 @@ function withAndroidConfigChanges(config) {
     const activity = application?.activity?.find(item => item.$['android:name'] === '.MainActivity');
     if (!activity) throw new Error('Config changes need the .MainActivity declaration');
     activity.$['android:configChanges'] = withConfigChanges(activity.$['android:configChanges']);
+    AndroidConfig.Manifest.addMetaDataItemToMainApplication(application, 'com.samsung.android.keepalive.density', 'true');
     return mod;
   });
 }

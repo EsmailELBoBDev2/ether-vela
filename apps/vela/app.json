@@ -80,6 +80,7 @@
       "./plugins/android-hardware-bitmaps",
       "./plugins/android-picture-in-picture",
       "./plugins/android-config-changes",
+      "./plugins/android-display-metrics",
       "./plugins/android-profileable",
       "./plugins/apple-player",
       "@vela/top-shelf"

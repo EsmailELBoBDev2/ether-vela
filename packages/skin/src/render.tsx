@@ -634,6 +634,7 @@ function rowsFor(node: RNode, c: Ctx, e: Env, ui: Interaction, group: GroupState
 
 const cache = new Map<string, unknown>();
 function cached<T>(key: string, make: () => T): T {
+  key = `${liteRender()}:${key}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit as T;
   const value = make();
@@ -1947,7 +1948,7 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
   const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
-  const lines = { numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
+  const lines = { maxFontSizeMultiplier: Platform.OS === 'android' && (drawn.numberOfLines === 1 || typeof style.height === 'number') ? 1.3 : undefined, numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
   if (node.summary && (env.route === 'title' || env.route === 'person')) {
     return <ExpandableSummary key={env.entry} value={value} lines={drawn.numberOfLines ?? 3}
       style={style as ViewStyle} textStyle={drawn.style} />;

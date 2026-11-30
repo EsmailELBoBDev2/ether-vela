@@ -8,6 +8,7 @@
 // Every tile's picture is a full-screen view moved into its slot by a native-driven transform
 // (layout.ts), so layout changes and full screen animate without resizing a playing surface. The
 // focusable press targets are plain views at the slots' rects, so TV focus sees real geometry.
+import { useAndroidMouse } from '../../android-pointer';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { AccessibilityInfo, Animated, Easing, PixelRatio, Platform, ScrollView, StyleSheet, View, useTVEventHandler, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { VelaPlayerViewProps } from '@vela/player-api';
@@ -24,7 +25,6 @@ import type { LiveEventRef, MultiviewController, MultiviewTile, MultiviewView } 
 import { featureBand, placement, slotRects, type MultiviewLayout, type Rect, type Size } from './layout';
 
 const TV = Platform.isTV;
-const TOUCH = !TV && Platform.OS !== 'web';
 /** Tile motion: a long, soft ease-out, the same for layout, full screen and entry. */
 const MOVE = { duration: 460, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 const FADE = { duration: 320, easing: Easing.out(Easing.cubic) };
@@ -424,6 +424,8 @@ function TileTarget({ tile, rect, look, focusable, preferred, channelName, targe
 }) {
   // The pointer moving from the tile onto its options button leaves the tile's press target: the
   // button stays while the pointer is over either.
+  const mouse = useAndroidMouse();
+  const touch = !TV && Platform.OS !== 'web' && !mouse;
   const [hovered, setHovered] = useState(false);
   const leave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hover = (on: boolean) => {
@@ -432,7 +434,7 @@ function TileTarget({ tile, rect, look, focusable, preferred, channelName, targe
     else leave.current = setTimeout(() => setHovered(false), 250);
   };
   useEffect(() => () => clearTimeout(leave.current), []);
-  const keep = Platform.OS === 'web' ? { onPointerEnter: () => hover(true), onPointerLeave: () => hover(false) } : {};
+  const keep = Platform.OS === 'web' || mouse ? { onPointerEnter: () => hover(true), onPointerLeave: () => hover(false) } : {};
   return (
     <View style={{ position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height, zIndex: 3 }}>
       <Pressable
@@ -441,7 +443,7 @@ function TileTarget({ tile, rect, look, focusable, preferred, channelName, targe
         hasTVPreferredFocus={preferred}
         accessibilityRole="button"
         accessibilityLabel={channelName}
-        accessibilityHint={msg(TOUCH ? 'multiview.hintTouch' : 'multiview.hint')}
+        accessibilityHint={msg(touch ? 'multiview.hintTouch' : 'multiview.hint')}
         onFocus={onFocus}
         onPress={onPress}
         onLongPress={onLongPress}
@@ -451,7 +453,7 @@ function TileTarget({ tile, rect, look, focusable, preferred, channelName, targe
         tvParallaxProperties={{ enabled: false }}
         style={[StyleSheet.absoluteFill, Platform.OS === 'web' ? ({ outlineStyle: 'none', cursor: 'pointer' } as never) : null]}
       />
-      {!TV && (hovered || TOUCH) && tile.state !== 'waiting' ? (
+      {!TV && (hovered || touch) && tile.state !== 'waiting' ? (
         <View style={{ position: 'absolute', right: 8, top: 8 }} {...keep}>
           <Press label={msg('multiview.title')} onPress={onOptions} style={({ hovered: over }) => ({
             width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
@@ -489,6 +491,8 @@ function Notice({ look, text }: { look: GuideLook; text: string }) {
 
 /** How to use the screen, shown for a moment when the tiles first play. */
 function useHint(look: GuideLook, still: boolean, ready: boolean) {
+  const mouse = useAndroidMouse();
+  const touch = !TV && Platform.OS !== 'web' && !mouse;
   const opacity = useRef(new Animated.Value(0)).current;
   const shown = useRef(false);
   useEffect(() => {
@@ -504,7 +508,7 @@ function useHint(look: GuideLook, still: boolean, ready: boolean) {
   return (
     <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: TV ? 44 : 18, alignItems: 'center', opacity, zIndex: 4 }}>
       <View style={{ paddingVertical: TV ? 10 : 7, paddingHorizontal: TV ? 22 : 14, borderRadius: 999, backgroundColor: 'rgba(11, 15, 26, 0.82)' }}>
-        <Line look={look} size={TV ? 14 : 12} weight={600} color={look.ink}>{msg(TOUCH ? 'multiview.hintTouch' : 'multiview.hint')}</Line>
+        <Line look={look} size={TV ? 14 : 12} weight={600} color={look.ink}>{msg(touch ? 'multiview.hintTouch' : 'multiview.hint')}</Line>
       </View>
     </Animated.View>
   );
