@@ -115,8 +115,8 @@ test('a TV or desktop never steps below its floor; handhelds can use the lower r
 });
 
 test('a session can restore its previous rung after sustained recovery with headroom', () => {
-  const source = plan({ selectedPathId: 'quality-1080p20000k' });
-  const target = 'primary';
+  const source = plan({ selectedPathId: 'quality-1080p12000k' });
+  const target = 'quality-1080p20000k';
   const playing = () => 'playing';
   expect(recoveredPath(feed(deliveryWatch(), 0, 59, playing, 50_000_000), source, target, 59_000)).toBeNull();
   expect(recoveredPath(feed(deliveryWatch(), 0, 65, playing, 28_000_000), source, target, 65_000)).toBeNull();
@@ -124,6 +124,11 @@ test('a session can restore its previous rung after sustained recovery with head
   expect(recoveredPath(feed(deliveryWatch(), 0, 65, starved, 50_000_000), source, target, 65_000)).toBeNull();
   const smooth = feed(deliveryWatch(), 0, 65, playing, 50_000_000);
   expect(recoveredPath(smooth, source, target, 65_000)).toBe(target);
+  expect(recoveredPath(smooth, source, 'primary', 65_000)).toBeNull();
+  const master = { ...source.paths[1]!, id: 'adaptive', adaptive: true };
+  const adaptive = { ...source, paths: [...source.paths, master] };
+  expect(recoveredPath(smooth, { ...adaptive, selectedPathId: master.id }, target, 65_000)).toBeNull();
+  expect(recoveredPath(smooth, adaptive, master.id, 65_000)).toBeNull();
   expect(recoveredPath(smooth, { ...source, sessionId: 'new-watch' }, target, 65_000)).toBeNull();
 });
 

@@ -170,7 +170,7 @@ export interface StepOptions {
 /** The plan's adaptive HLS path offered beside what plays (a multi-variant master the player adapts across, Ether
  * 0.3.25 `adaptive`), or undefined. */
 export function adaptivePath(plan: PlaybackPlan | null): PlaybackPath | undefined {
-  return plan?.paths.find(path => path.id !== plan.selectedPathId && path.transport === 'hls' && path.adaptive === true
+  return plan?.paths?.find(path => path.id !== plan.selectedPathId && path.transport === 'hls' && path.adaptive === true
     && (path.readiness === 'ready' || path.readiness === 'on-demand'));
 }
 
@@ -211,11 +211,16 @@ export function stepDown(watch: DeliveryWatch, plan: PlaybackPlan | null, now: n
   return adaptive ? { pathId: adaptive.id, adaptive: true, throughputBps } : null;
 }
 
-/** Restore the previous rung after a stall-free minute and enough measured room for it. */
+function fixedRung(path: PlaybackPath): boolean {
+  return path.kind === 'transcode' && !!path.quality && !path.original && !path.adaptive && switchable(path);
+}
+
+/** Restore a fixed rung left by step-down after a stall-free minute with enough room for it. */
 export function recoveredPath(watch: DeliveryWatch, plan: PlaybackPlan, previousPathId: string, now: number): string | null {
   if (plan.live || plan.selectedPathId === previousPathId || !sameGenerations(watch, plan) || watch.playedAt === null || now - watch.playedAt < RECOVERY_MS
     || watch.marks.at(-1)?.state !== 'playing' || watch.marks.some(mark => mark.state === 'buffering')) return null;
-  const previous = plan.paths.find(path => path.id === previousPathId && switchable(path));
+  if (!plan.paths.some(path => path.id === plan.selectedPathId && fixedRung(path))) return null;
+  const previous = plan.paths.find(path => path.id === previousPathId && fixedRung(path));
   const rate = previous ? pathRate(previous, plan.durationSeconds) : null;
   const throughput = measuredThroughput(watch, now);
   return rate !== null && throughput !== null && rate <= throughput * HEADROOM ? previousPathId : null;
@@ -227,6 +232,6 @@ export function recoveredPath(watch: DeliveryWatch, plan: PlaybackPlan, previous
  * not step down.
  */
 export function playerAdapts(plan: PlaybackPlan | null): boolean {
-  const path = plan?.paths.find(candidate => candidate.id === plan.selectedPathId);
+  const path = plan?.paths?.find(candidate => candidate.id === plan.selectedPathId);
   return path?.transport === 'hls' && path.adaptive === true;
 }

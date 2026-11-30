@@ -1,4 +1,5 @@
 import type { Downloads } from './downloads';
+import { adaptivePath, playerAdapts } from '../delivery';
 // Playback: the plan for a title, extra or channel; following the session while it plays (the
 // server's event stream, or snapshot reads for a server without one); the player's session
 // commands and observations; and stopping. Media credentials never enter state: the trusted host
@@ -148,6 +149,7 @@ interface Intent {
   /** Asked again under a new key after the server answered with a session that had already ended. */
   fresh?: boolean;
   liveResume?: LiveResume;
+  resumeAutomatic?: boolean;
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
 }
@@ -612,6 +614,37 @@ export class Playback {
         }
       }
     }
+    // The server can start a replacement on Original. Resolve its Automatic path before
+    // publishing the replacement to the engine, so the old mode survives the restart.
+    if (intent.resumeAutomatic && !playerAdapts(plan)) {
+      const unavailable = new VelaError({ class: 'request', code: 'quality_unavailable',
+        message: msg('player.quality.adaptiveUnavailable'), retry: { allowed: false } }, 422);
+      let failure: { error: unknown } | undefined;
+      try {
+        const automatic = adaptivePath(plan);
+        if (!automatic) throw unavailable;
+        plan = connection.plan(await this.send(connection.adapter, plan.sessionId, {
+          kind: 'switch', pathId: automatic.id, atSeconds: plan.positionSeconds ?? (target.kind === 'title' ? target.positionSeconds ?? 0 : 0),
+          sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
+          idempotencyKey: `${intent.key}-automatic`,
+        }, 'engine'));
+        if (!playerAdapts(plan)) throw unavailable;
+      } catch (error) {
+        failure = { error };
+      }
+      if (failure || this.run !== run || epoch !== this.session.epoch) {
+        this.stopped(plan.sessionId);
+        try {
+          await this.send(connection.adapter, plan.sessionId, { kind: 'stop', sourceGeneration: plan.sourceGeneration,
+            seekGeneration: plan.seekGeneration, idempotencyKey: `cancel-${intent.key}` });
+          this.held.delete(plan.sessionId);
+        } catch { /* Keep it held for cleanup if the server could not be reached. */ }
+        if (failure && this.run === run && epoch === this.session.epoch) {
+          this.failed({ ...intent, key: `recover-${randomId()}` }, failure.error, attempt, preparation);
+        }
+        return;
+      }
+    }
     if (this.seriesTracks && this.recovering && target.kind === 'title' && !target.audio) {
       this.sessionContext = this.sessionContext
         ? { ...this.sessionContext, sessionId: plan.sessionId, connection }
@@ -991,7 +1024,8 @@ export class Playback {
       : restart?.target ?? current.target;
     this.abandoned = current.plan;
     this.patch({ phase: 'preparing', plan: null, error: '', errorClass: '', retryAfterSeconds: 1, versions: null });
-    this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume, atRestart: current.target.kind === 'title' });
+    this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
+      resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: current.target.kind === 'title' });
   }
 
   private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned): void {
@@ -1169,6 +1203,15 @@ export class Playback {
       }
       // File seeks and pause/resume happen in the native player.
       return true;
+    }
+    const active = current.plan;
+    const engineFallback = command.kind === 'prepare-fallback' || (command.kind === 'switch' && origin === 'engine');
+    if (active?.sessionId === sessionId && current.target?.kind === 'title' && engineFallback && playerAdapts(active)) {
+      // An engine fallback would leave Automatic. Reopen the master from the current position instead.
+      if (command.sourceGeneration === active.sourceGeneration && command.seekGeneration === active.seekGeneration) {
+        this.recover(sessionId, 'adaptive path failed');
+      }
+      return false;
     }
     if (current.sessionId === sessionId && current.error) this.patch({ error: '' });
     // The engine recovering on its own (a path switch, a fallback) is not progress (stall.ts).
