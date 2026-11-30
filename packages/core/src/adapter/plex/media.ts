@@ -1,6 +1,7 @@
 // Plex sections beyond movies and shows (docs/media-kinds.md): music (artist, album, track),
 // photos (albums of photos and clips) and the multi-part movies Plex stacks from several files.
 // Pure functions over Plex's own metadata shapes.
+import { mediaBasename } from '../file-name';
 import type * as V from '../../wire';
 import { photoFacts } from '../jellyfin/media';
 import { skipMarkers } from '../../protocol/markers';
@@ -85,7 +86,7 @@ const codecName = (codec: string) => CODEC_NAMES[codec.toLowerCase().replace(/[^
  * flag, `proxyType` 42). The first file is the one Plex plays by default; one without a part has
  * nothing to play.
  */
-export function plexVersion(media: Node, index: number): V.VersionItem {
+export function plexVersion(media: Node, index: number, titleEdition?: string): V.VersionItem {
   const parts: Node[] = media.Part ?? [];
   const video = (parts[0]?.Stream ?? []).find((s: Node) => Number(s.streamType) === 1);
   const resolution = RESOLUTIONS[String(media.videoResolution ?? '').toLowerCase()];
@@ -94,12 +95,15 @@ export function plexVersion(media: Node, index: number): V.VersionItem {
   const channels = LAYOUTS[String(media.audioChannels ?? '')];
   const sizes = parts.map(p => Number(p.size));
   const sizeBytes = sizes.length && sizes.every(n => n > 0) ? sizes.reduce((a, b) => a + b, 0) : undefined;
+  const edition = media.editionTitle || titleEdition;
+  const releaseName = parts.length === 1 ? mediaBasename(parts[0]?.file) : undefined;
   const label = [
     [resolution, RANGE_NAMES[dynamicRange ?? ''], media.videoCodec && codecName(String(media.videoCodec))].filter(Boolean).join(' '),
     Number(media.proxyType) === 42 ? 'Optimized' : '',
     [media.audioCodec && codecName(String(media.audioCodec)), channels].filter(Boolean).join(' '),
   ].filter(Boolean).join(' · ') || `Version ${index + 1}`;
   return { id: mediaId(media, index), label, recommended: index === 0,
+    ...(edition ? { edition } : {}), ...(releaseName ? { releaseName } : {}),
     ...(resolution ? { resolution } : {}), ...(dynamicRange ? { dynamicRange } : {}), ...(media.videoCodec ? { videoCodec: String(media.videoCodec) } : {}),
     ...(audioCodec ? { audio: { codec: audioCodec, ...(channels ? { channels } : {}) } } : {}),
     ...(sizeBytes ? { sizeBytes } : {}), availability: parts.length ? 'instant' : 'unavailable',

@@ -7,7 +7,7 @@ import type { ClientDeclaration, DownloadResolution, LibraryRecommendations, Liv
 import { VelaError } from '../errors';
 import { seriesOrder } from '../series';
 import type { Item, Result, User, Auth, Info, MediaSource, Stream } from './types';
-import { audioMime, DIRECT_AUDIO, foldAudiobooks, isAudioItem, jellyfinMarkers, readingFormat, readingMime, shelfOf, titleProjection, type MediaHint, type MediaSegment, type Shelf } from './media';
+import { audioMime, DIRECT_AUDIO, foldAudiobooks, isAudioItem, jellyfinMarkers, jellyfinVersion, readingFormat, readingMime, shelfOf, titleProjection, type MediaHint, type MediaSegment, type Shelf } from './media';
 import { jellyfinTrickplay } from '../../protocol/trickplay';
 /** The wire offer, without the media source it was read for. */
 const offerOf = ({ sourceId: _source, ...offer }: V.TrickplayMetadata & { sourceId: string }): V.TrickplayMetadata => offer;
@@ -1101,7 +1101,9 @@ export class JellyfinAdapter
         });
         const trickplay = r.channelId ? null : jellyfinTrickplay(item.Trickplay, source.Id);
         const markers = jellyfinMarkers(await segments, seconds(source.RunTimeTicks ?? item.RunTimeTicks));
+        const version = r.channelId ? undefined : jellyfinVersion(source);
         const plan: V.PlaybackPlan = {
+            ...(version ? { selectedVersionId: version.id, versions: [version] } : {}),
             sessionId, revision: 1, sourceGeneration: 0, seekGeneration: 0, ...(audio ? { media: 'audio' as const } : {}), ...(trickplay ? { trickplay: offerOf(trickplay) } : {}), ...(markers ? { markers } : {}), ...(r.channelId ? {
                 channelId: id
             } : r.extraId ? {
@@ -1280,6 +1282,11 @@ export class JellyfinAdapter
                 if (!source || !raw) throw this.error('playback', 'no_playable_source', 'Server did not provide the selected tracks');
                 const url = this.mediaURL(raw);
                 await this.request('DELETE', `Videos/ActiveEncodings${query({ DeviceId: this.credentials.device.id, PlaySessionId: s.playSessionId })}`);
+                const version = s.plan.channelId ? undefined : jellyfinVersion(source);
+                if (version || source.Id !== s.source.Id) {
+                    s.plan.selectedVersionId = version?.id;
+                    s.plan.versions = version ? [version] : undefined;
+                }
                 s.source = source;
                 s.playSessionId = info.PlaySessionId ?? s.playSessionId;
                 s.plan = { ...s.plan, paths: [{ ...path!, readiness: 'ready', url, mimeType: source.TranscodingUrl ? 'application/vnd.apple.mpegurl' : 'video/mp4', sourceId: source.Id, transport: source.TranscodingUrl ? 'hls' : 'file', kind: source.SupportsDirectStream ? 'remux' : 'transcode', timelineOriginSeconds: s.plan.positionSeconds }], sourceGeneration: s.plan.sourceGeneration + 1 };

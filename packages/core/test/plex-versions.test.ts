@@ -221,13 +221,14 @@ describe('Plex versions', () => {
     expect((await adapter.sessionSnapshot(plan.sessionId)).plan).toEqual(plan);
   });
 
-  test('a title with one file offers no choice: an empty list, and a plan without versions', async () => {
+  test('a title with one file describes it in playback without offering a catalogue choice', async () => {
     route();
     const adapter = plex();
     expect(await adapter.titleVersions('6')).toEqual({ titleId: '6', selectedVersionId: null, versions: [] });
     const plan = await adapter.startPlayback({ titleId: '6', client, idempotencyKey: 'o' } as never);
     expect(original(plan)).toBe('/library/parts/521/1/file.mp4');
-    expect([plan.versions, plan.selectedVersionId]).toEqual([undefined, undefined]);
+    expect(plan.selectedVersionId).toBe('52');
+    expect(plan.versions?.map(version => version.id)).toEqual(['52']);
   });
 });
 

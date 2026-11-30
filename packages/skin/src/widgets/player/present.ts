@@ -5,6 +5,7 @@
 import { languageLabel, msg, number, playingRelease, second } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
 import type { Command, PlaybackPlan, Snapshot } from '@vela/player-api';
+import { selectedVersion, sizeChip } from '../versions';
 import { formatLines, type FormatLines } from './format';
 
 type Path = PlaybackPlan['paths'][number];
@@ -114,6 +115,7 @@ export interface PlayerView {
   playingLabel: string;
   playingVersionId: string | null | undefined;
   chapters: ChapterMark[];
+  source?: PlaybackSourceInfo;
   stats: PlayerStats;
   /** Source → output video and audio, from the engine's format facts. */
   format: FormatLines;
@@ -174,6 +176,62 @@ function codecName(codec: string | undefined): string {
   if (!codec) return '';
   const family = /^(avc1|avc3)/i.test(codec) ? 'h264' : /^(hvc1|hev1)/i.test(codec) ? 'hevc' : /^av01/i.test(codec) ? 'av1' : /^vp09/i.test(codec) ? 'vp9' : codec;
   return CODECS[family] ?? codec.toUpperCase();
+}
+
+export interface PlaybackSourceInfo {
+  label: string;
+  releaseName: string;
+  details: string;
+  delivery: string;
+}
+
+/** Identify the active release, including when Ether's Auto choice has moved to another file. */
+export function playbackSourceInfo(
+  plan: PlaybackPlan | null,
+  path?: Path,
+  output?: Pick<PlayerStats, 'resolution' | 'video'>,
+  renditionId?: string,
+): PlaybackSourceInfo | undefined {
+  if (!plan) return undefined;
+  const selectedPath = plan.paths.find(item => item.id === plan.selectedPathId);
+  path ??= selectedPath;
+  const versionId = plan.playingVersionId === undefined ? plan.selectedVersionId : plan.playingVersionId;
+  const version = selectedVersion(plan.versions, versionId ?? undefined);
+  const label = plan.playingLabel?.trim() || version?.label.trim() || '';
+  const releaseName = selectedPath?.releaseName?.trim() || version?.releaseName?.trim() || '';
+  if (!version && !label && !releaseName) return undefined;
+
+  const original = path?.originalVideo;
+  const originalFacts = original && videoInfo(original);
+  const originalSize = original?.width && original.height
+    ? resolutionOf({ width: original.width, height: original.height }) : '';
+  const video = [
+    version?.resolution || labelResolution(label) || originalSize,
+    codecName(version?.videoCodec || original?.codec),
+    version?.dynamicRange === 'hdr10+' ? 'HDR10+' : rangeName(version?.dynamicRange ?? originalFacts?.dynamicRange ?? undefined),
+  ];
+  // Ether and Plex labels often already include the resolution, source, or size.
+  const words = (value: string) => ` ${value.toLowerCase().replace(/[^\p{L}\p{N}+]+/gu, ' ').trim()} `;
+  const labelWords = words(label);
+  const details = [
+    ...video,
+    version?.source,
+    version?.edition ?? path?.edition,
+    sizeChip(version?.sizeBytes),
+  ].filter(value => value && !labelWords.includes(words(value))).join(' · ');
+
+  let delivery = '';
+  if (path?.kind === 'remux' || path?.kind === 'transcode') {
+    const quality = path.qualities.find(item => item.id === renditionId) ?? path.quality;
+    const target = quality
+      ? [resolutionOf(quality), codecName(quality.videoCodec ?? quality.codec), rangeName(quality.dynamicRange), rate(quality.bitrate)]
+      : [output?.resolution, output?.video, ...(!output?.resolution && !output?.video && path.kind === 'remux' ? video : [])];
+    const conversion = msg(path.kind === 'remux' ? 'data.remux' : 'player.info.transcode');
+    delivery = [conversion, ...target].filter(Boolean).join(' · ');
+  } else if (path?.kind === 'direct' && (path.original ?? path.transport === 'file')) {
+    delivery = msg('player.info.originalFile');
+  }
+  return { label, releaseName: releaseName === label ? '' : releaseName, details, delivery };
 }
 
 /** A track from the plan (named) or the engine (labelled). */
@@ -731,6 +789,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
     playingLabel: playing?.label ?? '',
     playingVersionId: playing ? playing.versionId : undefined,
     chapters: chapterMarks(plan?.chapters, duration),
+    source: playbackSourceInfo(plan, path, facts, reportedQualityId),
     stats: facts,
     format: formatOf(snapshot?.format),
     output: outputChoices(snapshot?.outputPreferencesAvailable, snapshot?.outputPreferences),

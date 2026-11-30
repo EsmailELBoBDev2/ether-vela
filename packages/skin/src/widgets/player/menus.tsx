@@ -224,7 +224,7 @@ interface QualityProps extends Props {
 export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, info, onInfo, pendingQualityId, streaming }: QualityProps): ReactNode[] {
   const groups = versionMenuGroups(plan?.versions, view.qualities);
   const selectedVersionId = plan?.selectedVersionId;
-  const hasVersions = groups.versions.length > 0;
+  const hasVersions = groups.versions.length > 1;
   const originals = groups.converted.filter(option => option.original);
   const converted = groups.converted.filter(option => !option.original);
   const qualityRow = (option: QualityOption) => {
@@ -270,7 +270,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   ];
   const source = convertedFrom(groups.versions, selectedVersionId, view.playingLabel);
   const elsewhere = playingElsewhere(groups.versions, view.playingVersionId, view.playingLabel);
-  const autoReason = selectedVersionId && selectedVersionId === groups.versions[0]?.id ? plan?.autoSelectionReason?.message?.trim() ?? '' : '';
+  const autoReason = hasVersions && selectedVersionId && selectedVersionId === groups.versions[0]?.id ? plan?.autoSelectionReason?.message?.trim() ?? '' : '';
   const adaptiveReason = adaptiveUnavailableNote(plan);
   const convertedTitle = source ? msg('player.quality.convertedFrom', { version: source }) : msg('player.quality.convertedFromCurrent');
   const hasConversions = view.qualityAuto || converted.length > 0 || !!serverStream;
