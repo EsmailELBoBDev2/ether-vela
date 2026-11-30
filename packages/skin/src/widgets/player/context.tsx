@@ -48,6 +48,8 @@ export interface NextEpisode {
 export interface PlayerChromeState {
   /** The heading: the title, or "Season 1, Episode 2: Name". */
   title: string;
+  /** Whether a pushed watch can take Back; another watch may cover it. */
+  routeFocused?: boolean;
   /** What the route asked to play (absent for a host that only has a plan). */
   target?: ChromeTarget;
   plan: PlaybackPlan | null;
