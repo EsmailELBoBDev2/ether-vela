@@ -26,9 +26,9 @@ All requests use the Vela bearer credential and device header. Mutations carry `
 - `POST /vela/v0/disc-sessions` takes `DiscSessionRequest` and returns `DiscSession`.
 - `GET /vela/v0/disc-sessions/{id}/state?after={revision}` is a long-poll. It answers as soon as `revision > after`, otherwise after 15 s with the same state. Use it for server-driven changes: menu timeouts, auto-action buttons, a BD-J stream switching to `play`, or a VM jump at the end of a title.
 - `POST /vela/v0/disc-sessions/{id}/input` takes `DiscInput` and returns `DiscSession`. It answers with the resulting state immediately, so activation never waits on the poll.
-- `DELETE /vela/v0/disc-sessions/{id}` ends the session and releases server resources (also on idle expiry, 10 min without a poll or input).
+- `DELETE /vela/v0/disc-sessions/{id}` (optional `{ idempotencyKey }` body) ends the session and releases server resources. It is idempotent: deleting an ended or unknown session succeeds. Sessions also end on idle expiry, after 10 minutes without a poll or input.
 
-Responses use `Cache-Control: no-store`. Stale input (`revision` older than the current state's) returns `409 stale_revision` with the current `DiscSession` in `detail.session`.
+Responses use `Cache-Control: no-store`. Stale input (`revision` older than the current state's) returns `409 stale_revision` with the current `DiscSession` in `detail.session`. The client adopts that session, and if the input still applies (the button exists in the new scene), retries it against the new revision with a **fresh** `idempotencyKey`.
 
 ## Scenes
 
@@ -37,7 +37,7 @@ The coordinate space is the disc's (720×480/576 for DVD, 1920×1080 for Blu-ray
 - **Background:** a looping video segment, played by the normal player in a muted or audio-on preview surface, or a still image. Menu audio, when separate from the video, is `audio`.
 - **Sprites:** PNG atlases with frame rects. The DVD subpicture highlight colours and HDMV IG objects are pre-rendered by the server, pixel exact, with alpha. Animated button states (HDMV effects) are frame lists with durations. `loop` repeats them.
 - **Focus:** the client moves focus along `neighbours` with no server round trip, plays the `select` sound and sends `{ action: 'select' }` (fire and forget) so the VM's selected-button register stays right. `ok` or a tap sends `{ action: 'activate', button }`. On touch and pointer devices, buttons are hit-tested from their rects.
-- **Timing:** `autoActivate` buttons activate as soon as they're selected. `timeoutMs` belongs to the server: the poll delivers what happens next.
+- **Timing:** `autoActivate` buttons activate as soon as they're selected. Menu timeouts (still timers, DVD/HDMV timeouts) are server-owned and never sent to the client: the poll delivers what happens next.
 
 ## Types
 
