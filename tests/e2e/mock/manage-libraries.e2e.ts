@@ -276,12 +276,18 @@ test('guide-only Live TV checks channels and follows the viewer’s order and vi
   try {
     expect(await faults(true, false)).toBe(true);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const [response] = await Promise.all([
-      page.waitForResponse(response => new URL(response.url()).pathname === '/vela/v0/live/channels'
-        && new URL(response.url()).searchParams.get('limit') === '1', { timeout: 30_000 }),
-      app.open('/vela/'),
-    ]);
-    expect((await response.json()).items).toEqual([]);
+    const reloadAndProbe = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse(response => {
+          const url = new URL(response.url());
+          return url.pathname === '/vela/v0/live/channels' && url.searchParams.get('limit') === '1';
+        }, { timeout: 30_000 }),
+        app.open('/vela/'),
+      ]);
+      expect(response.ok()).toBe(true);
+      return (await response.json()).items;
+    };
+    expect(await reloadAndProbe()).toEqual([]);
     await expect(home).toBeVisible({ timeout: 30_000 });
     await expect(live).toBeHidden();
     await openManager(screen);
@@ -290,7 +296,7 @@ test('guide-only Live TV checks channels and follows the viewer’s order and vi
     await app.screenshot('manage-libraries-no-channels');
 
     expect(await faults(false, true)).toBe(true);
-    await app.open('/vela/');
+    expect(await reloadAndProbe()).toHaveLength(1);
     await browser.setViewport({ width: 1920, height: 1080 });
     await expect(home).toBeVisible({ timeout: 30_000 });
     await openManager(screen);
@@ -323,7 +329,8 @@ test('guide-only Live TV checks channels and follows the viewer’s order and vi
 
     await browser.setViewport({ width: 1440, height: 900 });
     await app.open('/vela/live');
-    await expect(screen.getByTestId('guide-watch')).toBeVisible({ timeout: 30_000 });
+    // Both the programme hero and the channel hero in a listings gap offer live Watch.
+    await expect(screen.getByRole('button', { name: 'Watch live', exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(live).toBeHidden();
   } finally {
     await clearPreference(browser);
