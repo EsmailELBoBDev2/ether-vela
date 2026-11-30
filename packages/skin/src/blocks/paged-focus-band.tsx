@@ -83,6 +83,7 @@ export function PagedFocusBand({ children, scroller, style, compact = false }: {
 function PagerArrow({ direction, compact, onPress }: { direction: -1 | 1; compact: boolean; onPress(): void }) {
   const look = useLook();
   const [hover, setHover] = useState(false);
+  const previous = direction < 0;
   const style = pagerArrowStyle(direction);
   const background = mixColours(style['background-color'].replace('$ui.page', look.ui.page));
   const { position, left, right, zIndex, ...button } = look.box({
@@ -94,13 +95,18 @@ function PagerArrow({ direction, compact, onPress }: { direction: -1 | 1; compac
   });
   return (
     <View pointerEvents="box-none"
-      style={{ position, left, right, zIndex, top: 0, bottom: 0, justifyContent: 'center' }}>
+      style={{ position, [previous ? 'left' : 'right']: 0, zIndex, top: 0, bottom: 0, width: 64,
+        alignItems: previous ? 'flex-start' : 'flex-end', justifyContent: 'center' }}>
+      <View pointerEvents="none" style={{
+        position: 'absolute', top: 0, bottom: 0, left: 0, right: 0,
+        backgroundImage: `linear-gradient(to ${previous ? 'right' : 'left'}, ${look.ui.page} 25%, transparent)`,
+      }} />
       <Pressable onPress={onPress} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
-        accessibilityRole="button" accessibilityLabel={msg(direction < 0 ? 'ui.scrollBack' : 'ui.scrollOn')}
-        focusable={false} tabIndex={-1} testID={direction < 0 ? 'row-page-prev' : 'row-page-next'}
+        accessibilityRole="button" accessibilityLabel={msg(previous ? 'ui.scrollBack' : 'ui.scrollOn')}
+        focusable={false} tabIndex={-1} testID={previous ? 'row-page-prev' : 'row-page-next'}
         {...{ onMouseDown: (event: { preventDefault(): void }) => event.preventDefault() }}
-        style={button}>
-        <View style={direction < 0 ? { transform: [{ rotate: '180deg' }] } : undefined}>
+        style={[button, { marginLeft: left, marginRight: right }]}>
+        <View style={previous ? { transform: [{ rotate: '180deg' }] } : undefined}>
           <Glyph symbol={pagerArrowSymbol} size={pagerArrowIconSize} color={look.ui.ink} />
         </View>
       </Pressable>
