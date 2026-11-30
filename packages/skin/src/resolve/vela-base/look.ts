@@ -107,7 +107,7 @@ export const wordmark = (size: number, small: number): Node => ({
 
 // The keyboard ring for pill and icon buttons.
 export const focusRing = '0px 0px 0px 2px $ui.page, 0px 0px 0px 4px $ui.accent';
-export const navFocus: Style = { 'background-color': '$ui.controlHover', color: '$ui.ink', outline: 'none' };
+export const navFocus: Style = { 'background-color': '$ui.focusFill', color: '$ui.ink', outline: 'none' };
 
 export const small: Condition = { test: 'env.small' };
 export const shortLandscape: Condition = { test: 'env.shortLandscape' };

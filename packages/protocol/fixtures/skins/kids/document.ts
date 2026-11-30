@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.27';
+const version = '1.2.28';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -31,7 +31,7 @@ const kindIcon = (size: number): Node[] => [
   { type: 'image', when: [{ test: 'dest.kind', is: 'eq', value: 'movies' }], src: art('movies.svg'), alt: '', style: { width: `${size}px`, height: `${size}px`, position: 'relative' } },
   { type: 'image', when: [{ test: 'dest.kind', is: 'ne', value: 'shows' }, { test: 'dest.kind', is: 'ne', value: 'movies' }], src: art('toys.svg'), alt: '', style: { width: `${size}px`, height: `${size}px`, position: 'relative' } },
 ];
-const navFocus: Style = { outline: 'none', 'background-color': '$sky-soft', color: '$ink' };
+const navFocus: Style = { outline: 'none', 'background-color': '$ui.focusFill', color: '$ink' };
 const kindFill = (on: Style): Node[] => [
   { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'eq', value: 'shows' }], groupFocus: { opacity: '0' }, style: { ...on, 'background-color': '$sky' } },
   { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'eq', value: 'movies' }], groupFocus: { opacity: '0' }, style: { ...on, 'background-color': '$coral' } },
@@ -502,7 +502,7 @@ const kids: SkinDocument = {
   ui: {
     page: '#fff8ee', raised: '#ffffff', ink: '#1b2550', inkSecondary: '#4a5580', inkQuiet: '#6e78a0',
     inkInverse: '#ffffff', inkHover: '#2b3a78', accent: '#1f7fc4', onAccent: '#ffffff', control: '#fff3df',
-    controlHover: '#ffe59a', glass: '#ffffffd9', glassEdge: '#1b25501f', glassEdgeStrong: '#1b255038',
+    controlHover: '#ffe59a', focusFill: '#8bc5f5', glass: '#ffffffd9', glassEdge: '#1b25501f', glassEdgeStrong: '#1b255038',
     popover: '#fffffff7', scrim: '#1b255080', track: '#1b25501f', trackStrong: '#1b255038',
     focusHalo: '#3fa9f540', shadow: '#1b255029', skeleton: '#fff3df', skeletonLight: '#ffffff',
     alert: '#ff6b5726', live: '#ff6b57',

@@ -4,7 +4,7 @@ import type { Action, Condition, Node, Style } from '../../../skin';
 export type Press = { action: Action; arg?: string; focus?: string };
 
 export const id = 'jellytwin';
-export const version = '1.0.19';
+export const version = '1.0.20';
 export const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 export const sans = '"Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -223,7 +223,7 @@ export const tabNode = (
     group: true,
     style: tab,
     hover: { color: '$accent' },
-    focus: { outline: 'none', color: '$ink', 'background-color': '$ui.controlHover' },
+    focus: { outline: 'none', color: '$ink', 'background-color': '$ui.focusFill' },
     states: [
       {
         when: [on],

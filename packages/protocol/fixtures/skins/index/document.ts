@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.19';
+const version = '1.0.20';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 /** A rule under a box (and nothing on its other sides). */
@@ -41,7 +41,7 @@ const inkWash = {
   controlStates: false,
 };
 
-const navFocus: Style = { 'background-color': '$ui.controlHover', color: '$ink', outline: 'none' };
+const navFocus: Style = { 'background-color': '$ui.focusFill', color: '$ink', outline: 'none' };
 
 // The rail's primary links.
 const plain = (text: string, press: { action: 'home' | 'search' | 'live' | 'manageLibraries' | 'signOut' }, when: Condition[]): Node => ({
@@ -1299,7 +1299,7 @@ export default {
   ui: {
     page: '#f3f0e8', raised: '#ffffff', ink: '#22221e', inkSecondary: '#55554d', inkQuiet: '#76746b',
     inkInverse: '#f3f0e8', inkHover: '#3d3d36', accent: '#813b31', onAccent: '#f3f0e8', control: '#22221e0f',
-    controlHover: '#22221e1a', glass: '#f3f0e8d9', glassEdge: '#d6d1c6', glassEdgeStrong: '#bcb8ae',
+    controlHover: '#22221e1a', focusFill: '#22221e59', glass: '#f3f0e8d9', glassEdge: '#d6d1c6', glassEdgeStrong: '#bcb8ae',
     popover: '#fffffff7', scrim: '#22221e66', track: '#22221e1f', trackStrong: '#22221e38',
     focusHalo: '#813b3133', shadow: '#22221e33', skeleton: '#e9e1d3', skeletonLight: '#f7f3ea',
     alert: '#813b311a', live: '#b3261e',

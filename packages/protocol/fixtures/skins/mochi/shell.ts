@@ -99,7 +99,7 @@ export const navItem = (
     ],
     a11y: { current: on },
     hover: { 'border-color': '$ink' },
-    focus: { outline: 'none', 'background-color': '$lavender-soft', 'border-color': 'transparent', 'box-shadow': 'none' },
+    focus: { outline: 'none', 'background-color': '$ui.focusFill', 'border-color': 'transparent', 'box-shadow': 'none' },
     active: press94,
     children: [
       ...iconName(on),

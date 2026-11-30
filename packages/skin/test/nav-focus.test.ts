@@ -29,3 +29,20 @@ test('Cinematic destinations keep their marker mounted and hide it during keyboa
     expect(marker?.base.style.opacity).toBeUndefined();
   }
 });
+
+test('filled navigation controls use the skin focus token independently of hover', () => {
+  const focusFill = '#805d51';
+  const controlHover = '#282c32';
+  const skin = { ...cinematicDoc, ui: { ...cinematicDoc.ui, focusFill, controlHover } };
+  const nodes = [...descendants(resolveDocument(skin, 1440).shell!)];
+  const search = nodes.find(node => node.kind === 'box' &&
+    node.press?.action === 'search' && node.base.hover?.['background-color'] === controlHover);
+  const profile = nodes.find(node => node.testId === 'profile-menu');
+  const compact = nodes.find(node => node.testId === 'mobile-navigation');
+
+  expect(search?.base.focus?.['background-color']).toBe(focusFill);
+  expect(profile?.base.focus?.['background-color']).toBe(focusFill);
+  expect(nodes.some(node => node.base.groupFocus?.['background-color'] === focusFill &&
+    node.base.groupHover?.['background-color'] === controlHover)).toBe(true);
+  expect(compact?.kind === 'box' && compact.children[0]?.base.groupFocus?.['background-color']).toBe(focusFill);
+});

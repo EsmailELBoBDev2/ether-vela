@@ -14,6 +14,7 @@ export const uiDefaults = {
   onAccent: '#111419',
   control: '#ffffff16',
   controlHover: '#ffffff26',
+  focusFill: '#ffffff5c',
   glass: '#12151bb3',
   glassEdge: '#ffffff1a',
   glassEdgeStrong: '#ffffff33',
