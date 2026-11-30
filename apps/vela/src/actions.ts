@@ -2,6 +2,7 @@
 // store; view state through the view-state hook. An action this app does not carry out yet is
 // logged, never silently swallowed.
 import { router } from './router';
+import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
 import { Platform } from 'react-native';
 import { opensMediaPage, type Vela as Store } from '@vela/core';
@@ -175,7 +176,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
         return switchSection(options => router.push('/live', options));
       case 'library':
         actions.resetFlags();
-        if (place.route === 'live' && store.getState().libraries.value?.find(d => d.id === arg)?.kind === 'live' && requestGuideTop()) return;
+        if (place.route === 'live' && isLiveDestination(store.getState().libraries.value, arg) && requestGuideTop()) return;
         return openLibrary(store, arg, place.route);
       case 'playExtra':
         return playExtra(arg);

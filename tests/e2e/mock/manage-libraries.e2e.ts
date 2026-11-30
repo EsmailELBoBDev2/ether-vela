@@ -1,6 +1,7 @@
 import { expect, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
+import { runningBrowserPage } from '../muted-browser';
 
 const PREFERENCE = 'vela.pref.library-order';
 // The manager's rows in order, a hidden one marked.
@@ -139,7 +140,8 @@ describe('Manage libraries release gate', () => {
       });
       await app.open('/vela/');
       await expect(screen.getByTestId('home-still-loading')).toBeVisible({ timeout: 30_000 });
-      await expect.poll(offered).toEqual(['shows', 'movies', ...later]);
+      // Live TV waits for the server's capability and channel check.
+      await expect.poll(offered).toEqual(['shows', 'movies', ...later.slice(1)]);
     } finally {
       release();
       await browser.unroute(bootstrap);
@@ -214,7 +216,7 @@ describe('Manage libraries release gate', () => {
   test('Broadcast and Index offer the manager, and a hidden Live TV leaves their navigation while Home still loads', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1440, height: 900 });
-    // Broadcast's home draws the live monitor and its in-page Full guide controls (env.canLive).
+    // Broadcast's monitor and in-page guide controls follow the Live TV preference.
     const fullGuide = () => browser.evaluate(() => [...document.querySelectorAll('[aria-label="Full guide"]')].filter(item => item.getBoundingClientRect().width > 0).length);
     try {
       await openManager(screen);
@@ -226,9 +228,9 @@ describe('Manage libraries release gate', () => {
       await screen.getByTestId('profile-menu').tap();
       await screen.getByTestId('skin-picker').tap();
       await pickSkin(screen, 'Broadcast');
-      await expect(screen.getByRole('link', 'Live')).toBeVisible({ timeout: 30_000 });
-      await expect.poll(fullGuide, { timeout: 30_000 }).toBeGreaterThan(0);
-      await expect(screen.getByRole('link', 'Guide')).toBeHidden();
+      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+      await expect.poll(fullGuide).toBe(0);
+      await expect(screen.getByRole('link', 'Live TV')).toBeHidden();
       await screen.getByTestId('profile-menu').tap();
       await screen.getByTestId('manage-libraries').tap();
       await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 30_000 });
@@ -257,4 +259,74 @@ describe('Manage libraries release gate', () => {
       await clearSkin(browser);
     }
   });
+});
+
+test('guide-only Live TV checks channels and follows the viewer’s order and visibility', async ({ app, browser, screen }) => {
+  const faults = (noLiveChannels: boolean, noLiveLibrary: boolean) => browser.evaluate(async flags => {
+    const response = await fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(flags),
+    });
+    return response.ok;
+  }, { noLiveChannels, noLiveLibrary });
+  const live = screen.getByRole('link', 'Live TV');
+  const hide = screen.getByRole('button', 'Hide Live TV');
+  const show = screen.getByRole('button', 'Show Live TV');
+  const home = screen.getByTestId('hero-primary');
+  await signInMockViewer(app, screen);
+  try {
+    expect(await faults(true, false)).toBe(true);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const [response] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/vela/v0/live/channels'
+        && new URL(response.url()).searchParams.get('limit') === '1', { timeout: 30_000 }),
+      app.open('/vela/'),
+    ]);
+    expect((await response.json()).items).toEqual([]);
+    await expect(home).toBeVisible({ timeout: 30_000 });
+    await expect(live).toBeHidden();
+    await openManager(screen);
+    await expect.poll(() => managerRows(browser)).toEqual(['movies', 'shows', 'documentaries', ...later.slice(1)]);
+    await expect(hide).toBeHidden();
+    await app.screenshot('manage-libraries-no-channels');
+
+    expect(await faults(false, true)).toBe(true);
+    await app.open('/vela/');
+    await browser.setViewport({ width: 1920, height: 1080 });
+    await expect(home).toBeVisible({ timeout: 30_000 });
+    await openManager(screen);
+    await expect(hide).toBeVisible();
+    const ordinary = ['movies', 'shows', 'documentaries', ...later.slice(1)];
+    const moveUp = screen.getByRole('button', 'Move Live TV up');
+    for (const _ of ordinary) await moveUp.tap();
+    await expect.poll(() => managerRows(browser)).toEqual(['vela:live-tv', ...ordinary]);
+    await app.screenshot('manage-libraries-live-first');
+    await screen.getByRole('button', 'Back').tap();
+    await expect(live).toBeVisible();
+    await expect.poll(() => browser.evaluate(() => Array.from(document.querySelectorAll('nav a, [role=navigation] a'))
+      .filter(item => item.getBoundingClientRect().width > 0 && /\/vela\/(?:live|library\/movies)$/.test(item.getAttribute('href') ?? ''))
+      .map(item => item.getAttribute('href')))).toEqual(['/vela/live', '/vela/library/movies']);
+    await app.screenshot('live-tv-first-wide-nav');
+
+    await openManager(screen);
+    await hide.tap();
+    await expect(show).toBeVisible();
+    await app.screenshot('manage-libraries-live-hidden');
+    await screen.getByRole('button', 'Back').tap();
+    await expect(home).toBeVisible();
+    await expect(live).toBeHidden();
+    await browser.setViewport({ width: 390, height: 844 });
+    await screen.getByTestId('mobile-navigation').tap();
+    const navigation = screen.getByRole('navigation', 'Main navigation');
+    await expect(navigation).toBeVisible();
+    await expect(live).toBeHidden();
+    await app.screenshot('live-tv-hidden-phone-menu');
+
+    await browser.setViewport({ width: 1440, height: 900 });
+    await app.open('/vela/live');
+    await expect(screen.getByTestId('guide-watch')).toBeVisible({ timeout: 30_000 });
+    await expect(live).toBeHidden();
+  } finally {
+    await clearPreference(browser);
+    expect(await faults(false, false)).toBe(true);
+  }
 });

@@ -2,9 +2,10 @@
 // hid (apps/vela/src/navigation.ts), while everything else reads every library.
 import { describe, expect, test } from 'bun:test';
 import { ready } from '../../core/src/store/state';
+import { LIVE_TV_DESTINATION_ID, manageableLibraries } from '../../core/src/store/library-orders';
 import { libraryOrderKey, type LibraryOrder } from '../../core/src/library-order';
 import type { Destination, ScreenNav, VelaState } from '@vela/core';
-import { navigationOf } from '../../../apps/vela/src/navigation';
+import { homeForNavigation, navigationOf } from '../../../apps/vela/src/navigation';
 import { withScreens } from '../../../apps/vela/src/plugin-screens';
 import { accessor, collection, type Ctx, type Env } from '../src/vocabulary';
 
@@ -14,14 +15,18 @@ const sports = [{ id: 'sports', title: 'Sports' }] as ScreenNav[];
 const state = (preference?: LibraryOrder, screens?: ScreenNav[]) => ({
   auth: { serverId: 'srv-1', viewerId: 'viewer-a' },
   libraries: ready(server),
-  home: { value: screens ? { screens } : undefined },
+  home: ready({ screens, liveAvailable: true }),
   libraryOrders: preference ? { [libraryOrderKey('srv-1', 'viewer-a')]: preference } : {},
 }) as unknown as VelaState;
 // The environment as env.ts builds it: every library, and the navigation beside it.
-const env = (preference?: LibraryOrder, screens?: ScreenNav[], extra: Partial<Env> = {}) => ({
-  section: 'home', flags: [], canLive: true,
-  libraries: withScreens(server, screens), navigation: navigationOf(state(preference, screens)), ...extra,
-}) as unknown as Env;
+const fromState = (s: VelaState, extra: Partial<Env> = {}) => {
+  const navigation = navigationOf(s);
+  return {
+    section: 'home', flags: [], canLive: navigation.some(item => item.kind === 'live'),
+    libraries: withScreens(manageableLibraries(s), s.home.value?.screens), navigation, ...extra,
+  } as Env;
+};
+const env = (preference?: LibraryOrder, screens?: ScreenNav[], extra?: Partial<Env>) => fromState(state(preference, screens), extra);
 const destinations = (e: Env) => collection('nav.destinations', { index: 0 }, e, 100).map(c => c.dest!.id);
 const read = (key: string, e: Env, dest?: Ctx['dest']) => accessor(key)!({ index: 0, dest }, e);
 
@@ -77,19 +82,43 @@ describe('Live TV in the navigation (nav.showLive)', () => {
     expect(read('nav.showLive', env({ order: ['live'], hidden: ['shows'] }))).toBe('true');
   });
 
-  test('a hidden Live TV library takes Live TV out of the navigation, and env.canLive stays', () => {
+  test('a hidden Live TV library takes Live TV out of navigation and Home', () => {
     const e = env({ order: [], hidden: ['live'] });
     expect(read('nav.showLive', e)).toBe('false');
-    expect(read('env.canLive', e)).toBe('true');
+    expect(read('env.canLive', e)).toBe('false');
   });
 
-  test('a server with live TV but no Live TV library keeps its own entry', () => {
-    const libraries = server.filter(item => item.kind !== 'live');
-    const e = { section: 'home', flags: [], canLive: true, libraries, navigation: libraries } as unknown as Env;
-    expect(read('nav.showLive', e)).toBe('true');
-    expect(read('nav.showLive', { ...e, canLive: false })).toBe('false');
-    // An environment built without the lists reads them as empty.
-    expect(read('nav.showLive', { section: 'home', flags: [], canLive: true } as unknown as Env)).toBe('true');
+  test('an offered guide gets one ordered destination even without a Live TV library', () => {
+    const id = LIVE_TV_DESTINATION_ID;
+    const guideOnly = (preference?: LibraryOrder) => ({
+      ...state(preference), libraries: ready(server.filter(item => item.kind !== 'live')),
+    });
+    const shown = fromState(guideOnly({ order: ['movies', id], hidden: [] }));
+    expect(destinations(shown)).toEqual(['movies', id, 'shows', 'music']);
+    expect(read('nav.showLive', shown)).toBe('true');
+    const hidden = fromState(guideOnly({ order: [id], hidden: [id] }));
+    expect(destinations(hidden)).toEqual(['movies', 'shows', 'music']);
+    expect(read('nav.showLive', hidden)).toBe('false');
+  });
+
+  test('an empty guide or absent capability suppresses a listed Live TV library', () => {
+    const s = state();
+    for (const home of [{ ...s.home, liveChannels: 'empty' as const }, { ...s.home, value: { ...s.home.value!, liveAvailable: false } }]) {
+      const e = fromState({ ...s, home });
+      expect(destinations(e)).toEqual(['movies', 'shows', 'music']);
+      expect(read('nav.showLive', e)).toBe('false');
+    }
+  });
+
+  test('hidden Live TV removes live shelves and channel rows from Home', () => {
+    const home = { rows: [
+      { id: 'ordinary', purpose: 'recent', items: [{ kind: 'movie' }] },
+      { id: 'on-now', purpose: 'live', items: [{ kind: 'movie' }] },
+      { id: 'channels', purpose: 'recommendation', items: [{ kind: 'channel' }] },
+    ] } as VelaState['home']['value'];
+    expect(homeForNavigation(home, true)).toBe(home);
+    expect(homeForNavigation(home, false)?.rows.map(row => row.id)).toEqual(['ordinary']);
+    expect(home?.rows).toHaveLength(3);
   });
 
   test('Sports stays in the navigation while Live TV is hidden', () => {

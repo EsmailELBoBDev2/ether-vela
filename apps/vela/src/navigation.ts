@@ -1,7 +1,7 @@
 // The shell's navigation (env.navigation): the server's libraries in the viewer's order without
-// the ones they hid (core's library-order.ts), with the plugin screens after Live TV. Search, the
-// guide and whether Live TV is a library read every library (env.libraries).
-import { arrangeLibraries, viewerLibraryOrder, type Destination, type VelaState } from '@vela/core';
+// the ones they hid, with plugin screens after Live TV. Guide-only servers get a Live TV
+// destination in the same ordered list.
+import { arrangeLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, type Destination, type VelaState } from '@vela/core';
 import { withScreens } from './plugin-screens';
 
 /** Manage libraries is offered to a signed-in viewer with a viewer id, which their choices are kept
@@ -12,5 +12,15 @@ export function canManageLibraries(auth: Pick<VelaState['auth'], 'phase' | 'view
 }
 
 export function navigationOf(state: VelaState): Destination[] {
-  return withScreens(arrangeLibraries(state.libraries.value ?? [], viewerLibraryOrder(state)), state.home.value?.screens);
+  return withScreens(arrangeLibraries(manageableLibraries(state), viewerLibraryOrder(state)), state.home.value?.screens);
+}
+
+export function isLiveDestination(libraries: Destination[] | undefined, id: string): boolean {
+  return id === LIVE_TV_DESTINATION_ID || libraries?.some(item => item.id === id && item.kind === 'live') === true;
+}
+
+export function homeForNavigation(home: VelaState['home']['value'], showLive: boolean): VelaState['home']['value'] {
+  if (!home || showLive) return home;
+  const rows = home.rows.filter(row => row.purpose !== 'live' && !row.items.some(item => item.kind === 'channel'));
+  return rows.length === home.rows.length ? home : { ...home, rows };
 }

@@ -5,6 +5,7 @@ import { startTransition } from 'react';
 import { router } from '../router';
 import type { Vela as Store } from '@vela/core';
 import { screenOf } from '../plugin-screens';
+import { isLiveDestination } from '../navigation';
 
 /** Row entries that open as a collection page rather than a title. */
 export const COLLECTION_KINDS = ['collection', 'directory', 'playlist'];
@@ -25,8 +26,7 @@ export function openLibrary(store: Store, id: string, fromRoute: string): void {
     else switchSection(options => router.push(target, options));
     return;
   }
-  const destination = store.getState().libraries.value?.find(d => d.id === id);
-  if (destination?.kind === 'live') {
+  if (isLiveDestination(store.getState().libraries.value, id)) {
     switchSection(options => router.push('/live', options));
     return;
   }

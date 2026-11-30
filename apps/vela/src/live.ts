@@ -34,7 +34,7 @@ function openCatchUp(channelId: string, programmeId: string, from: 'start' | und
 }
 
 /** `session` changes with the server and viewer (the auth revision); null while signed out. */
-export function useLiveController(store: Store, session: number | null): LiveController | null {
+export function useLiveController(store: Store, session: number | null, offered?: boolean): LiveController | null {
   const [controller, setController] = useState<LiveController | null>(null);
   useEffect(() => {
     if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
@@ -43,7 +43,7 @@ export function useLiveController(store: Store, session: number | null): LiveCon
     return () => { delete root.__velaGuideUIFrames; void sampleUIFrames(false); };
   }, []);
   useEffect(() => {
-    if (session === null) return;
+    if (session === null || offered === false) return;
     let made: LiveController | null = null;
     let current = true;
     store.live.access().then(
@@ -68,6 +68,6 @@ export function useLiveController(store: Store, session: number | null): LiveCon
       made?.dispose();
       setController(null);
     };
-  }, [store, session]);
+  }, [store, session, offered]);
   return controller;
 }

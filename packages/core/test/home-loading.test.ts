@@ -383,3 +383,44 @@ test('ambient Home reads are throttled per session and confirmed writes bypass t
   await home.refresh('mutation', time + 60_001);
   expect(reads).toEqual([false, true, true, true]);
 });
+
+test('Ether checks one channel in the background and checks again on refresh', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  let offered = true;
+  const answers: ((items: object[]) => void)[] = [];
+  const api = {
+    home: async () => ({
+      ...bootstrap,
+      capabilities: { ...bootstrap.capabilities, features: offered ? { liveTV: { available: true } } : {} },
+    }),
+    channels: (cursor: string | undefined, limit: number | undefined) => {
+      expect(cursor).toBeUndefined();
+      expect(limit).toBe(1);
+      return new Promise(resolve => answers.push(items => resolve({ items, continuation: 'exhausted' })));
+    },
+    guide: () => {},
+  };
+  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, check() {},
+    ready: async () => ({ record: { kind: 'ether' }, adapter: api, images: async () => undefined }) };
+  const home = new Home(box, session as unknown as Session, () => 640);
+  await home.ensure();
+  expect(box.get().home.load).toBe('ready');
+  expect(box.get().home.liveChannels).toBe('checking');
+  answers[0]!([]);
+  await home.ensure();
+  expect(box.get().home.liveChannels).toBe('empty');
+  expect(answers).toHaveLength(1);
+
+  await home.refresh('ambient', Date.now() + 61_000);
+  expect(answers).toHaveLength(2);
+  expect(box.get().home.liveChannels).toBe('empty');
+  answers[1]!([{ id: 'a-channel' }]);
+  await home.ensure();
+  expect(box.get().home.liveChannels).toBe('present');
+
+  offered = false;
+  await home.refresh('mutation');
+  expect(answers).toHaveLength(2);
+  expect(box.get().home.value?.liveAvailable).toBe(false);
+  expect(box.get().home.liveChannels).toBeUndefined();
+});

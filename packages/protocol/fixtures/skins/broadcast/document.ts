@@ -9,7 +9,7 @@ type Press = NonNullable<BoxNode['press']>;
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/,
 // and only that version's files are published and bundled.
-const id = 'broadcast', version = '1.0.9';
+const id = 'broadcast', version = '1.0.10';
 const ASSETS = `/vela/v0/appearance/skins/${id}/${version}`;
 const display = '"Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const sans = 'system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif';
@@ -33,9 +33,8 @@ const tab = (label: string, press: Press, on: Node['when'], testId?: string): No
     { type: 'box', when: on, style: { position: 'absolute', left: '14px', right: '14px', bottom: '0px', height: '3px', 'background-color': '$signal' }, small: { left: '12px', right: '12px' } },
   ],
 });
-const homeTab = tab('{s:live}', { action: 'home' }, [{ test: 'env.section', is: 'eq', value: 'home' }]);
-const guideTab: Node = { ...tab('{s:guide}', { action: 'live' }, [{ test: 'env.section', is: 'eq', value: 'live' }]), when: [{ test: 'nav.showLive' }] };
-const destTab: Node = { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }], item: tab('{dest.name}', { action: 'library', arg: '{dest.id}' }, [{ test: 'dest.on' }]) };
+const homeTab = tab('{s:home}', { action: 'home' }, [{ test: 'env.section', is: 'eq', value: 'home' }]);
+const destTab: Node = { type: 'repeat', over: 'nav.destinations', item: tab('{dest.name}', { action: 'library', arg: '{dest.id}' }, [{ test: 'dest.on' }]) };
 
 // More: the bar keeps the sections it has room for (the renderer measures them) and the rest wait in a
 // panel under this tab, which carries the red bar while the section on show is one of them.
@@ -53,7 +52,7 @@ const moreTab: Node = { type: 'box', when: [{ test: 'nav.more' }], style: { posi
     style: { position: 'absolute', top: '100%', right: '0px', 'margin-top': '6px', 'z-index': '30', width: '280px', 'max-height': '70vh', 'overflow-y': 'auto', 'box-sizing': 'border-box', padding: '12px', ...col('2px'),
       'border-radius': '4px', 'background-color': '$panel', 'box-shadow': '0px 24px 60px rgba(0, 0, 0, 0.6), inset 0px 3px 0px $signal' } as Style,
     children: [
-      { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }, { test: 'dest.more' }], item: moreRow('{dest.name}', { action: 'library', arg: '{dest.id}' }, [{ test: 'dest.on' }], 'nav-more-{dest.id}') },
+      { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.more' }], item: moreRow('{dest.name}', { action: 'library', arg: '{dest.id}' }, [{ test: 'dest.on' }], 'nav-more-{dest.id}') },
     ] },
 ] };
 
@@ -106,7 +105,7 @@ const shell: Node = { type: 'box', style: { display: 'flex', 'flex-direction': '
       // The sections keep to the room they have (`fit`); those that do not fit wait behind More.
       { type: 'box', style: { position: 'relative', ...row('0px'), flex: '1', 'min-width': '0px' }, small: { display: 'none' }, children: [
         { type: 'box', fit: 'nav', style: { ...row('0px'), 'max-width': '100%' }, children: [
-          homeTab, guideTab,
+          homeTab,
           { ...destTab, item: { ...(destTab as { item: Node }).item, when: [{ test: 'dest.more', not: true }] } } as Node,
           moreTab,
         ] },
@@ -121,7 +120,7 @@ const shell: Node = { type: 'box', style: { display: 'flex', 'flex-direction': '
         ] },
     ] },
     // Phones: the sections as a scrolling strip under the bar.
-    { type: 'box', style: { display: 'none' }, small: { ...row('0px'), 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none', 'padding-left': '4px', 'padding-right': '4px', 'box-shadow': '0px -1px 0px $line' }, children: [homeTab, guideTab, destTab] },
+    { type: 'box', style: { display: 'none' }, small: { ...row('0px'), 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none', 'padding-left': '4px', 'padding-right': '4px', 'box-shadow': '0px -1px 0px $line' }, children: [homeTab, destTab] },
   ] },
   { type: 'slot', slot: 'children', style: { display: 'flex', 'flex-direction': 'column', flex: '1', 'min-height': '0px' }, inner: { display: 'flex', 'flex-direction': 'column', 'flex-grow': '1', 'min-height': '0px', height: '100%', width: '100%' } as Style },
   // The profile menu (the app's entries, the profile menu primitive): a dark panel cued in signal red.
@@ -431,7 +430,7 @@ const broadcastDoc: SkinDocument = {
     signal: '#ff3d2e', cue: '#ffc23d',
   },
   strings: { en: {
-    velaHome: 'Vela home', live: 'Live', guide: 'Guide', more: 'More', moreSections: 'More sections', search: 'Search', profile: 'Profile and appearance', appearance: 'Appearance', manageLibraries: 'Manage libraries', skinName: 'Broadcast',
+    velaHome: 'Vela home', home: 'Home', more: 'More', moreSections: 'More sections', search: 'Search', profile: 'Profile and appearance', appearance: 'Appearance', manageLibraries: 'Manage libraries', skinName: 'Broadcast',
     install: 'Install Vela', update: 'Update ready, reload', signOut: 'Sign out', clockLabel: 'Time now, {env.clock}',
     onAir: 'On air', lineup: '{env.channelCount} channels', liveBug: 'Live', monitor: 'Now playing on {tile.channelName}', monitorControls: 'Monitor controls',
     tuneInTo: 'Tune in to {tile.channelName}', tuning: 'Tuning {tile.channelNumber}', noPicture: 'No picture on {tile.channelNumber}', noPictureHint: 'Pick another channel, or try again from the guide.',

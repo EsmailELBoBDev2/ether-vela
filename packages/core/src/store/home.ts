@@ -4,6 +4,7 @@
 import type * as V from '../wire';
 import { libraryExperience } from '../library-presentation';
 import { mediaClass } from '../media';
+import { hasLiveTv } from '../adapter/capabilities';
 import { advertise } from '../adapter/advertise';
 import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
@@ -24,6 +25,8 @@ export interface HomeRetry {
 
 export interface HomeState extends Loadable<HomeModel> {
   retry: HomeRetry | null;
+  /** Ether can advertise Live TV with no channels. Unknown after an unsuccessful probe. */
+  liveChannels?: 'checking' | 'empty' | 'present';
   /** The first Home answer has taken long enough that the viewer needs choices, not only a skeleton. */
   slow: boolean;
   /** Rows whose next items are being read. */
@@ -78,6 +81,7 @@ export class Home {
   private reading: Promise<void> | undefined;
   private controller: AbortController | undefined;
   private refreshController: AbortController | undefined;
+  private liveProbe?: AbortController;
   private refreshedAt = Number.NEGATIVE_INFINITY;
   private refreshRevision = 0;
   private reconcilePending: Watched | undefined;
@@ -107,6 +111,8 @@ export class Home {
       this.artworkReads.clear();
       this.refreshController?.abort();
       this.refreshController = undefined;
+      this.liveProbe?.abort();
+      this.liveProbe = undefined;
       this.refreshedAt = Number.NEGATIVE_INFINITY;
       this.refreshRevision++;
       this.reconcilePending = undefined;
@@ -177,7 +183,10 @@ export class Home {
       this.settleExperiences();
       const images = await connection.images();
       const model = homeModel(bootstrap, images, this.artWidth());
+      if (signal.aborted || epoch !== this.session.epoch) return;
+      if (model.liveAvailable) this.checkLiveChannels(connection, true);
       this.box.update('home', home => ({ ...home, ...ready(model), slow: false, rowsLoading: [], moreRows: 'idle' }));
+      if (!model.liveAvailable) this.checkLiveChannels(connection, false);
     } catch (error) {
       if (signal.aborted || epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
@@ -191,6 +200,33 @@ export class Home {
       clearTimeout(slowTimer);
       if (this.slowTimer === slowTimer) this.slowTimer = undefined;
     }
+  }
+
+  private checkLiveChannels({ record, adapter }: Connection, offered: boolean): void {
+    if (!offered) {
+      this.liveProbe?.abort();
+      this.liveProbe = undefined;
+      this.box.update('home', home => home.liveChannels === undefined ? home : { ...home, liveChannels: undefined });
+      return;
+    }
+    if (record.kind !== 'ether' || !hasLiveTv(adapter) || this.liveProbe) return;
+    const probe = new AbortController();
+    this.liveProbe = probe;
+    if (!this.box.get().home.liveChannels) this.box.update('home', home => ({ ...home, liveChannels: 'checking' }));
+    const settle = (result?: 'empty' | 'present') => {
+      if (this.liveProbe !== probe) return;
+      this.liveProbe = undefined;
+      this.box.update('home', home => {
+        const liveChannels = result ?? (home.liveChannels === 'checking' ? undefined : home.liveChannels);
+        return liveChannels === home.liveChannels ? home : { ...home, liveChannels };
+      });
+    };
+    const timeout = setTimeout(() => { probe.abort(); settle(); }, 10_000);
+    void adapter.channels(undefined, 1, probe.signal).then(
+      page => settle(!Array.isArray(page?.items) ? undefined
+        : page.items.length ? 'present' : page.continuation === 'exhausted' ? 'empty' : undefined),
+      () => settle(),
+    ).finally(() => clearTimeout(timeout));
   }
 
   /** A quiet Home read, shared by lifecycle events and confirmed viewer mutations. */
@@ -209,11 +245,14 @@ export class Home {
       const connection = await this.session.ready();
       const fresh = await this.readFresh(connection, controller.signal, true);
       if (controller.signal.aborted || epoch !== this.session.epoch) return;
+      if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
       this.box.update('home', home => {
         if (!home.value) return home;
-        const value = adoptHome(home.value, fresh);
+        const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
+        const value = adoptHome(current, fresh);
         return value === home.value ? home : { ...home, value, ...this.paged(home, value) };
       });
+      if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
     } catch {
       // A background correction leaves the current Home usable if the server is unavailable.
     } finally {
@@ -379,7 +418,8 @@ export class Home {
     // is exactly when a re-read happens: asked again on the server's terms before giving up.
     const bootstrap = await withReadRetry(() => connection.adapter.home(true, signal), { signal, sleep: this.retrySleep });
     const images = await connection.images();
-    let fresh = homeModel({ ...bootstrap, capabilities: advertise(connection.adapter, bootstrap.capabilities) }, images, this.artWidth());
+    const capabilities = advertise(connection.adapter, bootstrap.capabilities);
+    let fresh = homeModel({ ...bootstrap, capabilities }, images, this.artWidth());
     const shown = this.box.get().home.value?.rows ?? [];
     const coversShown = () => keepDepth ? matchRows(shown, fresh.rows).size >= shown.length : fresh.rows.length >= shown.length;
     for (let page = 1; page < HOME_PAGES && fresh.nextCursor && !coversShown(); page++) {
@@ -409,6 +449,9 @@ export class Home {
       }
       return next;
     }));
+    if (!signal.aborted && this.session.features) {
+      this.session.features = { ...this.session.features, liveTV: capabilities.features.liveTV };
+    }
     return { ...fresh, rows };
   }
 

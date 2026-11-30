@@ -10,6 +10,7 @@ import {
   type LibraryOrder,
   type LibraryOrderMap,
 } from '../library-order';
+import type { Destination } from '../models';
 import type { Session } from './session';
 import type { StateBox } from './state';
 import type { VelaState } from './index';
@@ -22,6 +23,21 @@ export const initialLibraryOrders: LibraryOrdersState = {};
 export function viewerLibraryOrder(state: Pick<VelaState, 'auth' | 'libraryOrders'>): LibraryOrder | undefined {
   const { serverId, viewerId } = state.auth;
   return serverId && viewerId ? state.libraryOrders[libraryOrderKey(serverId, viewerId)] : undefined;
+}
+
+export const LIVE_TV_DESTINATION_ID = 'vela:live-tv';
+const liveTvDestination: Destination = { id: LIVE_TV_DESTINATION_ID, name: 'Live TV', kind: 'live', dateDisplay: 'year', backdrop: '' };
+
+function offersLiveTv(home: VelaState['home']): boolean {
+  return home.value?.liveAvailable === true && home.liveChannels !== 'empty' && home.liveChannels !== 'checking';
+}
+
+/** Keep a real library's id so existing preferences continue to apply. */
+export function manageableLibraries(state: Pick<VelaState, 'home' | 'libraries'>): Destination[] {
+  const libraries = state.libraries.value ?? [];
+  const hasLiveLibrary = libraries.some(item => item.kind === 'live');
+  if (!offersLiveTv(state.home)) return hasLiveLibrary ? libraries.filter(item => item.kind !== 'live') : libraries;
+  return hasLiveLibrary ? libraries : [...libraries, liveTvDestination];
 }
 
 export class LibraryOrders {
@@ -39,15 +55,15 @@ export class LibraryOrders {
   }
 
   moveUp(id: string): void {
-    this.change(preference => moveLibrary(this.box.get().libraries.value ?? [], preference, id, -1));
+    this.change(preference => moveLibrary(manageableLibraries(this.box.get()), preference, id, -1));
   }
 
   moveDown(id: string): void {
-    this.change(preference => moveLibrary(this.box.get().libraries.value ?? [], preference, id, 1));
+    this.change(preference => moveLibrary(manageableLibraries(this.box.get()), preference, id, 1));
   }
 
   setHidden(id: string, hidden: boolean): void {
-    this.change(preference => setLibraryHidden(this.box.get().libraries.value ?? [], preference, id, hidden));
+    this.change(preference => setLibraryHidden(manageableLibraries(this.box.get()), preference, id, hidden));
   }
 
   /** Back to the server's order with every library shown, for the active viewer only. */
