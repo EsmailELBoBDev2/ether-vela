@@ -26,6 +26,7 @@ interface Run {
   id?: string;
   opening?: Promise<void>;
   writes: Promise<void>;
+  playbackId?: string;
   focus?: { scene: string; button: string };
 }
 
@@ -120,7 +121,12 @@ export class Disc {
     }
     const state = resolveState(run.connection, answer.state);
     const scene = state.mode === 'scene' ? state.scene : undefined;
-    const focus = run.focus?.scene === scene?.id && run.focus ? run.focus.button : scene?.focus;
+    if (state.mode === 'play') run.playbackId = state.plan.sessionId;
+    else if (!scene?.overlay) run.playbackId = undefined;
+    const pendingFocus = run.focus;
+    const focus = pendingFocus && scene?.id === pendingFocus.scene
+      && scene.buttons.some(button => button.id === pendingFocus.button && !button.disabled)
+      ? pendingFocus.button : scene?.focus;
     this.box.update('disc', () => ({ status: 'active', session: { ...answer, state }, focus }));
   }
 
@@ -163,12 +169,17 @@ export class Disc {
     const run = this.run;
     const { id, api } = run ?? {};
     if (!run || !state || !id || !api || !applies(state, intent)) return Promise.resolve();
+    const playbackId = run.playbackId;
+    const buttonInput = intent.action === 'select' || intent.action === 'activate';
     const write = run.writes.then(async () => {
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
           const current = this.box.get().disc.session;
-          if (this.run !== run || !current || !applies(current.state, intent)
-            || (attempt === 0 && !samePage(state, current.state))) return;
+          if (this.run !== run || !current || !applies(current.state, intent)) return;
+          // A popup and the feature beneath it are the same target for a playback event.
+          if (intent.action === 'playback') {
+            if (!playbackId || playbackId !== run.playbackId) return;
+          } else if ((attempt === 0 || !buttonInput) && !samePage(state, current.state)) return;
           try {
             const answer = await timed(signal => api.discSessionInput(id, {
               ...intent, revision: current.revision, idempotencyKey: this.session.key(),
@@ -180,9 +191,7 @@ export class Disc {
             const latest = staleSession(error);
             if (!latest || latest.id !== id) throw error;
             this.accept(run, latest);
-            // A rejected operation was never applied. Retry with a fresh key only while its
-            // target still exists. Other inputs remain attached to their original page.
-            if (intent.action !== 'activate' && intent.action !== 'select' && !samePage(state, latest.state)) return;
+            // A rejected operation was never applied. Re-check its target before retrying with a fresh key.
           }
         }
       } catch (error) {
