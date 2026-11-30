@@ -13,7 +13,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
-import { clearHeaderPaint, headerFill, heroBehindHeader, shellHeader } from './shell-header';
+import { clearHeaderPaint, headerFill, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import {
@@ -703,7 +703,8 @@ function stableRadiusFor(node: RNode): boolean {
 }
 
 function translatedBox(rows: Css, viewport: Viewport, fontSize: number, stableRadius = false) {
-  return cached(`b${viewport.width}x${viewport.height}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
+  const { top, right, bottom, left } = viewport.insets;
+  return cached(`b${viewport.width}x${viewport.height}|${top},${right},${bottom},${left}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
     () => boxStyle(rows, measure(viewport, fontSize), stableRadius));
 }
 
@@ -1086,6 +1087,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const navColour = (opacity: number) => `rgba(${rgb >>> 16}, ${(rgb >>> 8) & 255}, ${rgb & 255}, ${opacity})`;
   if (overHero) clearHeaderPaint(rows);
   if (drawSolid) rows['background-color'] = navColour(1);
+  if (drawScrim) rows['text-shadow'] ??= '0px 1px 3px rgba(0, 0, 0, 0.85)';
   if (inHeader && node.press) {
     rows['min-width'] = `max(44px, ${rows['min-width'] ?? '0px'})`;
     rows['min-height'] = `max(44px, ${rows['min-height'] ?? '0px'})`;
@@ -1093,15 +1095,18 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
+  const navigationTop = mainHeader ? viewport.navigationTop : undefined;
+  const boxViewport = navigationTop === undefined ? viewport : { ...viewport, insets: { ...viewport.insets, top: navigationTop } };
+  const translated = translatedBox(own, boxViewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
-  if (mainHeader && viewport.navigationTop !== undefined && !rows['padding-top']?.includes('safe-area-inset-top')) {
-    const clearance = Math.max(0, viewport.navigationTop - (typeof style.top === 'number' ? style.top : 0));
-    // Translate the new padding as an extra inset so fixed-height skins keep their control row.
+  if (navigationTop !== undefined) {
     const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
-    style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
-      ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
+    const clearance = headerTopClearance(navigationTop, style.top, padding);
+    if (clearance > 0) {
+      style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
+        ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
+    }
   }
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
   const instant = useContext(InstantContent);
@@ -1231,8 +1236,12 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
   const layers = (
     <>
-      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.92), navColour(0.66), navColour(0)]}
-        locations={[0, 0.58, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -48 }} /> : null}
+      {drawScrim ? <>
+        <LinearGradient pointerEvents="none" colors={[navColour(0.55), navColour(0.2)]}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
+        <LinearGradient pointerEvents="none" colors={[navColour(0.2), navColour(0)]}
+          style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: 32 }} />
+      </> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
       {fx.backgroundUrl ? <BackgroundImage src={fx.backgroundUrl} /> : null}
     </>

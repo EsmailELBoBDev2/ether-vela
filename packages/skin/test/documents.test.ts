@@ -10,7 +10,7 @@ import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
-import { headerFill, heroBehindHeader, shellHeader } from '../src/shell-header';
+import { headerFill, headerTopClearance, heroBehindHeader, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
 
 const fixtures = join(import.meta.dir, '../../protocol/fixtures/skins');
@@ -585,4 +585,11 @@ test('the header switches to solid when the hero bottom clears it and restores o
   expect(heroBehindHeader(700, 602, 98)).toBe(false);
   expect(heroBehindHeader(700, 0, 98)).toBe(true);
   expect(heroBehindHeader(0, 0, 98)).toBe(true);
+});
+
+test('iPad header clearance accounts for the authored position and padding', () => {
+  expect(headerTopClearance(24, 0, 10)).toBe(14);
+  expect(headerTopClearance(36, 12, 8)).toBe(16);
+  expect(headerTopClearance(24, 0, 30)).toBe(0);
+  expect(headerTopClearance(24, undefined, undefined)).toBe(24);
 });

@@ -39,3 +39,8 @@ export function clearHeaderPaint(style: Css): void {
 export function heroBehindHeader(heroEnd: number, scrollY: number, headerHeight: number): boolean {
   return heroEnd <= 0 || heroEnd - scrollY > headerHeight;
 }
+
+/** Extend the bar only by the safe-area clearance its skin has yet to provide. */
+export function headerTopClearance(inset: number, top: unknown, padding: unknown): number {
+  return Math.max(0, inset - (typeof top === 'number' ? top : 0) - (typeof padding === 'number' ? padding : 0));
+}

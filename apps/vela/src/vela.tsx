@@ -31,6 +31,7 @@ import { LiveProvider, useLiveView } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
+import { iPadNavigationTop } from './ipad-navigation';
 import { config } from './data/config';
 import { parityAudioSpec, startParityAudio } from './parity';
 import { setQuietPlayback } from '@vela/skin/src/quiet-playback';
@@ -314,9 +315,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const safeArea = useScreenInsets();
   const iPad = Platform.OS === 'ios' && Platform.isPad;
   const cornerArea = useSafeAreaInsets(iPad ? { cornerAdaptation: 'vertical' } : undefined);
-  // UIKit supplies the window's safe area, including the top edge in windowed mode.
-  // Keep the controls a little farther down on iPad, even when the window has no status bar.
-  const navigationTop = iPad ? Math.max(safeArea.top, cornerArea.top) + 12 : undefined;
+  const navigationTop = iPad ? iPadNavigationTop(windowSize, Dimensions.get('screen'), safeArea.top, cornerArea.top) : undefined;
   // Screens are padded by the side insets (useSideInsets): a document lays out in the width between
   // them, and its env(safe-area-inset-left/right) is then zero. A phone's notch in landscape, or the
   // Dynamic Island on the right edge of an unfolded iPhone, never covers a control.
