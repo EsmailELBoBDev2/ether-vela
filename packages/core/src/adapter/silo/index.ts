@@ -24,11 +24,16 @@ interface Playing {
 }
 
 const accepted: V.Ack = { accepted: true };
-const version = (file: NativeVersion, index: number): V.VersionItem => ({
-  id: file.file_id, label: [file.resolution, file.codec_video, file.codec_audio].filter(Boolean).join(' · ') || file.file_name,
-  releaseName: file.file_name, sizeBytes: file.file_size, videoCodec: file.codec_video,
-  recommended: index === 0, availability: 'instant', source: 'Local',
-});
+function versionItems(files: NativeVersion[]): V.VersionItem[] {
+  const labels = files.map(file => [file.resolution, file.codec_video, file.codec_audio].filter(Boolean).join(' · '));
+  return files.map((file, index) => {
+    const format = labels[index]!;
+    const duplicate = labels.indexOf(format) !== labels.lastIndexOf(format);
+    const label = duplicate && format ? `${file.file_name} · ${format}` : format || file.file_name;
+    return { id: file.file_id, label, releaseName: file.file_name, sizeBytes: file.file_size, videoCodec: file.codec_video,
+      recommended: index === 0, availability: 'instant', source: 'Local' };
+  });
+}
 
 function declaration(client: V.ClientCapabilities, allowTranscode: boolean) {
   const hls = allowTranscode && (client.hls || client.mse);
@@ -96,7 +101,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
     return result.items;
   }
   async titleVersions(id: string): Promise<V.TitleVersions> {
-    const versions = (await this.files(id)).map(version);
+    const versions = versionItems(await this.files(id));
     return { titleId: id, selectedVersionId: versions[0]?.id ?? null, versions };
   }
   async clearVersionChoice(id: string): Promise<V.ClearVersionChoiceResponse> {
@@ -106,7 +111,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
     const item = await this.item(id);
     return { watched: true, favorite: true, watchlist: true, notInterested: true,
       removeFromContinue: item.type === 'movie' || item.type === 'episode', watch: this.watch(item),
-      versions: (item.versions ?? []).map((file, index) => ({ id: file.file_id, name: version(file, index).label })) };
+      versions: versionItems(item.versions ?? []).map(file => ({ id: file.id, name: file.label })) };
   }
   async setTitleWatch(id: string, request: V.WatchRequest): Promise<void> {
     const key = segment(id);
@@ -195,7 +200,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       paths: [path], selectedPathId: path.id, audioTracks, subtitleTracks,
       selectedAudioTrackId: !Number.isInteger(audioIndex) ? audioTracks.find(track => track.default)?.id ?? audioTracks[0]?.id : `audio:${audioIndex}`,
       selectedSubtitleTrackId: selectedSubtitle < 0 ? null : `subtitle:${native.subtitle?.inventory[selectedSubtitle]?.combined_index ?? selectedSubtitle}`,
-      chapters: [], fallback: { state: 'unsupported' }, selectedVersionId: sourceId, versions: versions.map(version) };
+      chapters: [], fallback: { state: 'unsupported' }, selectedVersionId: sourceId, versions: versionItems(versions) };
   }
 
   private session(id: string): Playing {

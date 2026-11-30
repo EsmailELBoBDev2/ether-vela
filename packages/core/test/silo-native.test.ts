@@ -110,6 +110,9 @@ test('maps signed native HLS and direct file plans and keeps progress on the act
     audioCodecs: ['aac'], subtitleFormats: ['vtt'], hls: true, mse: true };
   const first = await adapter.startPlayback({ titleId, client, idempotencyKey: 'first-playback' });
   expect(first.paths[0]).toMatchObject({ transport: 'hls', kind: 'remux', url: base + hls.playback_plan.stream.url });
+  expect(first.versions?.map(version => version.label)).toEqual([
+    'Vela Fixture (2026).mp4 · 480p · h264 · aac', 'Vela Fixture Alternate (2026).mp4 · 480p · h264 · aac',
+  ]);
   expect(first.audioTracks.map(track => track.language)).toEqual(['en', 'fr']);
   const command = { kind: 'version' as const, versionId: '2', idempotencyKey: 'second-playback',
     sourceGeneration: first.sourceGeneration, seekGeneration: first.seekGeneration, positionSeconds: 16 };
