@@ -13,6 +13,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
+import { clearHeaderPaint, headerFill, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import {
@@ -30,7 +31,7 @@ import { Image } from 'expo-image';
 import type { ComponentRef, ComponentType } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, memo, cloneElement, startTransition, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
-import { Animated as RNAnimated, DeviceEventEmitter, Dimensions, findNodeHandle, Platform, Pressable, RefreshControl, StyleSheet, Text, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated as RNAnimated, DeviceEventEmitter, Dimensions, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, Text, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Viewport } from './css';
@@ -153,6 +154,7 @@ interface RouteLayoutValue {
   /** The route scrolled: grids drawing ahead of the viewer hear of it. */
   scrolled(): void;
   onScroll(listener: () => void): () => void;
+  heroEnds: Map<object, number>;
 }
 const RouteLayout = createContext<RouteLayoutValue | null>(null);
 /** What a host draws first in a route's own scroll, before the document's nodes (SkinRoute's `lead`). */
@@ -164,6 +166,14 @@ const LoadingLibraryNav = createContext(false);
 const HiddenLibraryNav = createContext(false);
 /** The shell's navigation row (`fit: 'nav'`) reports the destinations it has no room for here. */
 const NavFit = createContext<((out: string[]) => void) | null>(null);
+const ShellHeader = createContext<{
+  headers: RNode[];
+  height: number;
+  setHeight(height: number): void;
+  heroBehind: boolean;
+  setHeroBehind(behind: boolean): void;
+} | null>(null);
+const InHeader = createContext(false);
 /** Inside the hidden copy that measures a navigation row: boxes draw their layout only. */
 const Measuring = createContext(false);
 /** Scroll views of row pagers, by row id, so pageNext/pagePrev can move them. */
@@ -193,11 +203,15 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   // The destinations the navigation row has no room for (nav.more, dest.more): the shell's own state.
   const [navOut, setNavOut] = useState<string[]>([]);
   const reportNav = useCallback((out: string[]) => setNavOut(old => (sameOverflow(old, out) ? old : out)), []);
+  const headers = useMemo(() => host.viewport.navigationTop !== undefined && node === host.doc.shell ? shellHeader(node) : [], [host.viewport.navigationTop, host.doc.shell, node]);
+  const [height, setHeight] = useState(0);
+  const [heroBehind, setHeroBehind] = useState(true);
+  const header = useMemo(() => headers.length ? { headers, height, setHeight, heroBehind, setHeroBehind } : null, [headers, height, heroBehind]);
   const drawn = useMemo(() => (navOut.length ? { ...host, env: { ...host.env, navOut } } : host), [host, navOut]);
   return (
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>
-        <SkinNode node={node} ctx={ctx} />
+        <ShellHeader.Provider value={header}><SkinNode node={node} ctx={ctx} /></ShellHeader.Provider>
       </NavFit.Provider>
     </TrackedHost>
   );
@@ -293,6 +307,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   if (section && host.env.load === 'loading') loading.current = host;
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
+    heroEnds: new Map(),
     grid() { gridWaiting.current = true; },
     drawn() {
       if (!loading.current) return;
@@ -975,6 +990,33 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const reveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
   const offsetY = useRef(0);
+  const header = useContext(ShellHeader);
+  const inHeader = useContext(InHeader);
+  const mainHeader = header?.headers.includes(node) === true;
+  const homeHeader = header && (route || hero) && env.route === 'home' ? header : null;
+  const homeLayout = homeHeader ? use(RouteLayout) : null;
+  const homeActive = homeLayout ? use(ScreenActive) : false;
+  const heroLayoutKey = useRef({});
+  const setHeroBehind = homeHeader?.setHeroBehind;
+  const headerHeight = homeHeader?.height ?? 0;
+  const updateHeroBehind = useCallback(() => {
+    if (!homeActive || !homeLayout || !route) return;
+    const heroEnd = Math.max(0, ...homeLayout.heroEnds.values());
+    setHeroBehind?.(heroBehindHeader(heroEnd, offsetY.current, headerHeight));
+  }, [homeActive, homeLayout, route, setHeroBehind, headerHeight]);
+  useLayoutEffect(() => {
+    if (!route || !homeLayout) return;
+    updateHeroBehind();
+    return homeLayout.onScroll(updateHeroBehind);
+  }, [route, homeLayout, updateHeroBehind]);
+  useLayoutEffect(() => {
+    if (!hero || !homeLayout) return;
+    const key = heroLayoutKey.current;
+    return () => {
+      homeLayout.heroEnds.delete(key);
+      homeLayout.scrolled();
+    };
+  }, [hero, homeLayout]);
   // A route scrolled off its top sets flag keep-page-scrolled (kept through flag resets), so a
   // shell can back its bar once the page moves under it (cleared as the route leaves).
   const scrolled = useRef(false);
@@ -1035,12 +1077,32 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && Platform.OS !== 'ios')) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
+  const overHero = mainHeader && rows.position === 'absolute' && env.route === 'home'
+    && !!env.home?.hero.length && env.query === '' && !env.flags.includes('search-focused');
+  const drawScrim = overHero && header.heroBehind;
+  const drawSolid = overHero && !header.heroBehind;
+  const colour = overHero ? processColor(resolveUi(host.doc.document.ui).page) : null;
+  const rgb = typeof colour === 'number' ? colour & 0xffffff : 0x101216;
+  const navColour = (opacity: number) => `rgba(${rgb >>> 16}, ${(rgb >>> 8) & 255}, ${rgb & 255}, ${opacity})`;
+  if (overHero) clearHeaderPaint(rows);
+  if (drawSolid) rows['background-color'] = navColour(1);
+  if (inHeader && node.press) {
+    rows['min-width'] = `max(44px, ${rows['min-width'] ?? '0px'})`;
+    rows['min-height'] = `max(44px, ${rows['min-height'] ?? '0px'})`;
+  }
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
   const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
-  const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  if (mainHeader && viewport.navigationTop !== undefined && !rows['padding-top']?.includes('safe-area-inset-top')) {
+    const clearance = Math.max(0, viewport.navigationTop - (typeof style.top === 'number' ? style.top : 0));
+    // Translate the new padding as an extra inset so fixed-height skins keep their control row.
+    const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
+    style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
+      ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
+  }
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
   const instant = useContext(InstantContent);
   const leaving = useContext(Leaving) && !!node.escape?.length;
@@ -1062,9 +1124,10 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (on && node.press) host.prefetch?.(node.press.action, cardArg);
   };
 
-  // Opening search folds the route (home's hero) and pins the field at its top: the route starts
-  // from its top again, as compiled Cinematic brought search up, whatever it was scrolled to.
-  const searching = !!route && env.query !== '';
+  // The hero folds as search takes focus. On iPad the pinned Search can open it from far down
+  // the page, so bring the field into view as soon as it is focused.
+  const searching = !!route && (env.query !== '' || (viewport.navigationTop !== undefined
+    && env.route === 'home' && env.flags.includes('search-focused')));
   useEffect(() => {
     if (searching) scrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [searching]);
@@ -1113,9 +1176,12 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const focusRing = cardUi.focus && (!!node.press || stop) && !focusLook(node) ? focusStyle(style.transform, env.still, !node.press && marked) : undefined;
   const vertical = !!route || (!!fx.scrollY && !fx.scrollX);
   const stops = Platform.isTV && vertical ? readingStops(node) : undefined;
-  const children = node.children.map((child, i) => stops?.has(i)
-    ? <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>
-    : <SkinNode key={i} node={child} ctx={ctx} />);
+  const children = node.children.map((child, i) => {
+    if (overHero && headerFill(child)) return null;
+    if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} /></InHeader.Provider>;
+    if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>;
+    return <SkinNode key={i} node={child} ctx={ctx} />;
+  });
   if (after) children.push(<SkinNode key="after" node={after} ctx={ctx} />);
   if (route && lead) children.unshift(<Fragment key="lead">{lead}</Fragment>);
   let content: ReactNode = children;
@@ -1165,6 +1231,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
   const layers = (
     <>
+      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.92), navColour(0.66), navColour(0)]}
+        locations={[0, 0.58, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -48 }} /> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
       {fx.backgroundUrl ? <BackgroundImage src={fx.backgroundUrl} /> : null}
     </>
@@ -1242,7 +1310,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const routeLayout = audience === 'route' ? use(RouteLayout) : null;
     const rowScroll = audience === 'row' ? rowScrolls : null;
     const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (routeReveal) offsetY.current = e.nativeEvent.contentOffset.y;
+      if (routeReveal || homeLayout) offsetY.current = e.nativeEvent.contentOffset.y;
       noteScrolled(e.nativeEvent.contentOffset.y);
       routeLayout?.scrolled();
     } : rowScroll ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1451,8 +1519,16 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       accessibilityRole: 'summary' as const,
       accessibilityLabel: a11y.accessibilityLabel ?? sectionText(node, ctx, env),
     } : {};
-    const barLayout = revealing && node.role === 'navigation'
-      ? { onLayout: (e: LayoutChangeEvent) => noteTopBar(e.nativeEvent.layout.height, style.position === 'absolute') }
+    const barLayout = mainHeader || (hero && homeLayout) || (revealing && node.role === 'navigation')
+      ? { onLayout: (e: LayoutChangeEvent) => {
+        const { y, height } = e.nativeEvent.layout;
+        if (mainHeader) header.setHeight(y + height);
+        if (hero && homeLayout) {
+          homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
+          homeLayout.scrolled();
+        }
+        if (revealing && node.role === 'navigation') noteTopBar(height, style.position === 'absolute');
+      } }
       : {};
     // Keep UIKit from moving horizontally before the remote click reaches the hero handler.
     // Programmatic focus and vertical navigation still use the native focus engine.

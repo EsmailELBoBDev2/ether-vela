@@ -312,6 +312,11 @@ interface AppHostProps {
 function AppHost({ store, state, live, children }: AppHostProps) {
   const windowSize = useWindowDimensions();
   const safeArea = useScreenInsets();
+  const iPad = Platform.OS === 'ios' && Platform.isPad;
+  const cornerArea = useSafeAreaInsets(iPad ? { cornerAdaptation: 'vertical' } : undefined);
+  // UIKit supplies the window's safe area, including the top edge in windowed mode.
+  // Keep the controls a little farther down on iPad, even when the window has no status bar.
+  const navigationTop = iPad ? Math.max(safeArea.top, cornerArea.top) + 12 : undefined;
   // Screens are padded by the side insets (useSideInsets): a document lays out in the width between
   // them, and its env(safe-area-inset-left/right) is then zero. A phone's notch in landscape, or the
   // Dynamic Island on the right edge of an unfolded iPhone, never covers a control.
@@ -525,14 +530,17 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // divides. Flat, the viewport is as on any phone or tablet.
   const fold = useFold();
   const viewport: Viewport = useMemo(
-    () => ({ width, height, insets, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
-    [width, height, insets, safeArea.left, safeArea.right, fold],
+    () => ({ width, height, insets, navigationTop, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
+    [width, height, insets, navigationTop, safeArea.left, safeArea.right, fold],
   );
   // Android's content navigator already consumes the system bars. Only watch is
   // full-display; passing the bars to other documents reserves that space twice.
   const contentViewport: Viewport = useMemo(() => Platform.OS === 'android' && !Platform.isTV
     ? { ...viewport, height: height - insets.top - insets.bottom, insets: NO_INSETS, windowInsets: insets }
     : viewport, [viewport, height, insets]);
+  const sectionViewport = useMemo<Viewport>(() => navigationTop === undefined ? contentViewport : {
+    ...contentViewport, insets: { ...contentViewport.insets, top: navigationTop },
+  }, [contentViewport, navigationTop]);
   const image = useCallback<SkinHost['image']>(path => {
     const source = assetData[path] ?? assetSource(path, origin);
     if (source === undefined) return undefined;
@@ -578,7 +586,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       canVisualize: visualizes,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
-    const routeViewport = route === 'watch' ? viewport : contentViewport;
+    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
     const previous = hosts.current.get(key);
     if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
@@ -612,7 +620,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     };
     hosts.current.set(key, { inputs, host: result, libraries: state.libraries.value });
     return result;
-  }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, dispatch, image, setQuery, loadMore, prefetch, visualizes]);
+  }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, loadMore, prefetch, visualizes]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(

@@ -282,6 +282,7 @@ const barStart: Node = {
 export const glassBar: Style = { 'background-color': '$chrome-glass', 'backdrop-filter': 'blur(18px)' };
 const topBar: Node = {
   type: 'box',
+  role: 'navigation',
   when: [set('env.viewer')],
   escape: 'menu',
   returnFocus: 'marquee-account',

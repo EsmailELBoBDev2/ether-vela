@@ -29,12 +29,17 @@ export default function Layout() {
   );
 }
 
-function SystemBar() {
+const isIPad = Platform.OS === 'ios' && Platform.isPad;
+
+function usePageStatusBarStyle() {
   const { doc } = useVela();
   const colour = doc ? processColor(resolveUi(doc.document.ui).page) : undefined;
-  const style = Platform.OS === 'android'
-    ? systemBarStyle(typeof colour === 'number' ? colour : undefined) : 'light';
-  return <StatusBar style={style} />;
+  return systemBarStyle(typeof colour === 'number' ? colour : undefined);
+}
+
+function SystemBar() {
+  const style = usePageStatusBarStyle();
+  return isIPad ? null : <StatusBar style={Platform.OS === 'android' ? style : 'light'} />;
 }
 
 const sides0 = { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 };
@@ -42,11 +47,14 @@ const sides0 = { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 
 function Screens() {
   // Content screens keep clear of system bars; playback owns a full-display surface.
   const sides = useSideInsets();
+  const barStyle = usePageStatusBarStyle();
   const insets = useSafeAreaInsets();
   const bars = Platform.OS === 'android' && !Platform.isTV
     ? { paddingTop: insets.top, paddingBottom: insets.bottom } : {};
+  // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade' }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
+      ...(isIPad ? { statusBarStyle: barStyle } : {}) }}>
       <Stack.Screen name="(auth)/sign-in" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen name="(auth)/connect" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen
