@@ -1072,7 +1072,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
-  const searchCard = ctx.card && (ctx.searchResult || ctx.searchSource || env.search?.titles.items[ctx.index] === ctx.card)
+  const searchCard = ctx.card && (ctx.searchResult || ctx.searchSource || ctx.searchTitle)
     && (node.press?.action === 'openSearchResult' || cardPrimary?.action === 'select');
   const searchLayout = useSearchCardLayout(searchCard && ctx.index === 0 ? env.search : undefined, ctx.card?.id);
   const openAnchoredMenu = useCallback((mode: CardMenuOpenMode) => {

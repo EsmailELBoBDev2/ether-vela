@@ -155,7 +155,9 @@ export function searchCollection(over: string, c: Ctx, e: Env, limit: number): C
   if (!over.startsWith('search.')) return undefined;
   const s = e.search;
   if (!s) return [];
-  const cards = (list: Ctx['card'][]) => list.slice(0, limit).map((card, index) => ({ ...c, card, index, key: card && JSON.stringify([card.kind, card.id]) }));
+  const cards = (list: Ctx['card'][], searchTitle?: boolean) => list.slice(0, limit).map((card, index) => (
+    { ...c, card, index, searchTitle, key: card && JSON.stringify([card.kind, card.id]) }
+  ));
   const hits = (list: Hit[]) => list.slice(0, limit).map((h, index) => ({ ...c, hit: h, index }));
   const programme = (p: LiveProgrammeHit): Hit => ({ kind: 'programme', programme: p });
   switch (over) {
@@ -174,7 +176,7 @@ export function searchCollection(over: string, c: Ctx, e: Env, limit: number): C
       ({ ...c, searchSection, index, key: searchSection.id }));
     case 'search.sectionResults': return (c.searchSection?.results ?? []).slice(0, limit).map((searchResult, index) =>
       ({ ...c, searchResult, card: searchResult.card, index, key: resultKey(c.searchSection!.id, searchResult) }));
-    case 'search.titles': return cards(titles(s));
+    case 'search.titles': return cards(titles(s), true);
     case 'search.descriptive': return cards(descriptive(s));
     case 'search.ai': return cards(discovered(s));
     case 'search.onNow': return hits([

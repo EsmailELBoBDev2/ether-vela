@@ -131,6 +131,8 @@ export interface Ctx {
   /** A season's compact selector label; absent when the same card appears outside a selector. */
   seasonLabel?: string;
   hit?: Hit;
+  /** Card from the main search results collection. */
+  searchTitle?: boolean;
   searchSource?: NonNullable<import('@vela/core').SearchState['sources']>[number];
   searchSection?: import('@vela/core').SearchSection;
   searchResult?: import('@vela/core').SearchResult;
