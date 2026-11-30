@@ -48,7 +48,7 @@ const vanish = (duration: number) => ({
 });
 
 // A holding state replaces the node's overlays too: give each state the node's own hover,
-// focus and group looks unless it names its own (the current nav pill keeps its ring).
+// focus and group looks unless it names its own.
 type Overlays = { hover?: Style; focus?: Style; groupHover?: Style; groupFocus?: Style; active?: Style };
 function keepOverlays(n: Node): Node {
   const node = n as Node &

@@ -12,6 +12,7 @@ export const tab = (
   controlStates: false,
   label,
   testId,
+  group: true,
   a11y: { current: on },
   style: {
     position: 'relative',
@@ -33,8 +34,7 @@ export const tab = (
   focus: {
     'background-color': '$ink',
     color: '$ground',
-    scale: '1.08',
-    'box-shadow': '0px 14px 34px -10px rgba(0, 0, 0, 0.7)',
+    outline: 'none',
   },
   hover: { color: '$ink', 'background-color': 'rgba(255, 255, 255, 0.12)' },
   small: { height: '40px', padding: '0px 14px', 'font-size': '15px' },
@@ -43,12 +43,12 @@ export const tab = (
     {
       type: 'box',
       when: on,
+      groupFocus: { opacity: '0' },
       style: {
         position: 'absolute',
         inset: '0px',
         'border-radius': '999px',
         'background-color': 'rgba(255, 255, 255, 0.16)',
-        'box-shadow': 'inset 0px 0px 0px 1px rgba(255, 255, 255, 0.14)',
       },
     },
     { type: 'text', text: label, style: { position: 'relative' } },
@@ -94,13 +94,14 @@ const moreRow = (
   controlStates: false,
   label,
   testId,
+  group: true,
   a11y: { current: on },
   style: { ...sheetRow(), 'font-size': 'clamp(17px, 1.25vw, 24px)', 'font-weight': '650' },
   focus: sheetFocus(),
   hover: { 'background-color': 'rgba(255, 255, 255, 0.10)' },
   children: [
     { type: 'text', text: label, style: { flex: '1', 'line-clamp': '1' } },
-    { type: 'box', when: on, style: { width: '10px', height: '10px', 'border-radius': '5px', 'background-color': '$amber', 'flex-shrink': '0' } },
+    { type: 'box', when: on, groupFocus: { opacity: '0' }, style: { width: '10px', height: '10px', 'border-radius': '5px', 'background-color': '$amber', 'flex-shrink': '0' } },
   ],
 });
 
@@ -192,6 +193,7 @@ const destination = (
   controlStates: false,
   label,
   testId,
+  group: true,
   a11y: { current: on },
   style: { ...sheetRow(), 'min-height': '52px', 'font-size': '17px', 'font-weight': '650' },
   focus: sheetFocus(),
@@ -199,7 +201,7 @@ const destination = (
   children: [
     { type: 'text', text: label, style: { flex: '1', 'line-clamp': '1' } },
     // The current section keeps Lounge's amber mark.
-    { type: 'box', when: on, style: { width: '8px', height: '8px', 'border-radius': '4px', 'background-color': '$amber', 'flex-shrink': '0' } },
+    { type: 'box', when: on, groupFocus: { opacity: '0' }, style: { width: '8px', height: '8px', 'border-radius': '4px', 'background-color': '$amber', 'flex-shrink': '0' } },
   ],
 });
 

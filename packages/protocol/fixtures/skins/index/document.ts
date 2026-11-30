@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.18';
+const version = '1.0.19';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 /** A rule under a box (and nothing on its other sides). */
@@ -41,13 +41,16 @@ const inkWash = {
   controlStates: false,
 };
 
-// A plain text button as Exact draws one: unset, a block, 4 px of padding, centred text.
+const navFocus: Style = { 'background-color': '$ui.controlHover', color: '$ink', outline: 'none' };
+
+// The rail's primary links.
 const plain = (text: string, press: { action: 'home' | 'search' | 'live' | 'manageLibraries' | 'signOut' }, when: Condition[]): Node => ({
   type: 'box',
   press,
   label: text,
   when,
-  style: { display: 'flex', 'flex-direction': 'column', padding: '4px', 'text-align': 'center' },
+  style: { display: 'flex', 'flex-direction': 'column', padding: '4px', 'border-radius': '6px', 'text-align': 'center' },
+  focus: navFocus,
   children: [{ type: 'text', text }],
 });
 
@@ -81,8 +84,9 @@ const nav: Node = {
     // their menu: the profile menu primitive, printed plain below.
     { type: 'box', id: 'index-profile', when: [{ test: 'env.viewer' }], press: { action: 'toggle', arg: 'menu' }, label: '{s:profile}', testId: 'profile-menu',
       a11y: { expanded: [{ test: 'flag:menu' }], haspopup: 'dialog' },
-      style: { display: 'flex', 'flex-direction': 'row', gap: '8px', 'align-items': 'center', padding: '4px' },
+      style: { display: 'flex', 'flex-direction': 'row', gap: '8px', 'align-items': 'center', padding: '4px', 'border-radius': '6px' },
       ...inkWash,
+      focus: navFocus,
       children: [
         { type: 'text', text: '{env.viewerInitial}', style: { width: '22px', height: '22px', 'flex-shrink': '0', display: 'flex', 'align-items': 'center', 'justify-content': 'center', 'box-sizing': 'border-box', border: '1px solid $line', 'background-color': '$field', 'font-size': '12px' } },
         { type: 'text', text: '{env.viewer}', style: { 'font-size': '12px' } },
@@ -98,7 +102,8 @@ const libraries: Node = {
   small: { 'flex-direction': 'row', 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none', padding: '0px 12px 10px', gap: '12px' },
   children: [{ type: 'repeat', over: 'nav.destinations', item: {
     type: 'box', press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}',
-    style: { position: 'relative', padding: '4px', 'flex-shrink': '0', 'white-space': 'nowrap' },
+    style: { position: 'relative', padding: '4px', 'border-radius': '6px', 'flex-shrink': '0', 'white-space': 'nowrap' },
+    focus: navFocus,
     children: [{ type: 'text', text: '{dest.name}' }],
   } }],
 };

@@ -9,7 +9,7 @@ type Press = NonNullable<BoxNode['press']>;
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/,
 // and only that version's files are published and bundled.
-const id = 'broadcast', version = '1.0.10';
+const id = 'broadcast', version = '1.0.11';
 const ASSETS = `/vela/v0/appearance/skins/${id}/${version}`;
 const display = '"Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const sans = 'system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif';
@@ -27,10 +27,10 @@ const caps = (size: string, extra: Style = {}): Style => ({ 'font-family': displ
 
 const tab = (label: string, press: Press, on: Node['when'], testId?: string): Node => ({
   type: 'box', group: true, press, label, testId, style: { position: 'relative', ...row('8px'), height: '64px', padding: '0px 14px', color: '$ink2', ...caps('16px', { 'letter-spacing': '0.06em' }), 'white-space': 'nowrap', transition: 'color 160ms linear' },
-  hover: { color: '$ink' }, focus: { color: '$ink', 'background-color': '$panel' }, small: { height: '44px', padding: '0px 12px', 'font-size': '15px' },
+  hover: { color: '$ink' }, focus: { color: '$ink', 'background-color': '$panel-hi', outline: 'none' }, small: { height: '44px', padding: '0px 12px', 'font-size': '15px' },
   children: [
     { type: 'text', text: label },
-    { type: 'box', when: on, style: { position: 'absolute', left: '14px', right: '14px', bottom: '0px', height: '3px', 'background-color': '$signal' }, small: { left: '12px', right: '12px' } },
+    { type: 'box', when: on, groupFocus: { opacity: '0' }, style: { position: 'absolute', left: '14px', right: '14px', bottom: '0px', height: '3px', 'background-color': '$signal' }, small: { left: '12px', right: '12px' } },
   ],
 });
 const homeTab = tab('{s:home}', { action: 'home' }, [{ test: 'env.section', is: 'eq', value: 'home' }]);
@@ -39,11 +39,11 @@ const destTab: Node = { type: 'repeat', over: 'nav.destinations', item: tab('{de
 // More: the bar keeps the sections it has room for (the renderer measures them) and the rest wait in a
 // panel under this tab, which carries the red bar while the section on show is one of them.
 const moreOn: Node['when'] = [{ test: 'nav.moreOn' }];
-const moreRow = (label: string, press: Press, on: Node['when'], testId: string): Node => ({ type: 'box', press, label, testId, a11y: { current: on },
+const moreRow = (label: string, press: Press, on: Node['when'], testId: string): Node => ({ type: 'box', group: true, press, label, testId, a11y: { current: on },
   style: { position: 'relative', ...row('12px'), 'min-height': '44px', padding: '0px 12px', 'border-radius': '3px', color: '$ink2', ...caps('16px', { 'letter-spacing': '0.06em' }) },
-  hover: { color: '$ink', 'background-color': '$panel-hi' }, focus: { color: '$ink', 'background-color': '$panel-hi', ...ring }, children: [
+  hover: { color: '$ink', 'background-color': '$panel-hi' }, focus: { color: '$ink', 'background-color': '$panel-hi', outline: 'none' }, children: [
     { type: 'text', text: label, style: { flex: '1', 'line-clamp': '1' } },
-    { type: 'box', when: on, style: { width: '3px', height: '18px', 'background-color': '$signal', 'flex-shrink': '0' } },
+    { type: 'box', when: on, groupFocus: { opacity: '0' }, style: { width: '3px', height: '18px', 'background-color': '$signal', 'flex-shrink': '0' } },
   ] });
 const moreTab: Node = { type: 'box', when: [{ test: 'nav.more' }], style: { position: 'relative', ...row('0px'), 'flex-shrink': '0' }, children: [
   { ...tab('{s:more}', { action: 'only', arg: 'more', focus: 'broadcast-more-menu' }, moreOn, 'nav-more'), id: 'broadcast-more', label: '{s:moreSections}',

@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.26';
+const version = '1.2.27';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -31,10 +31,11 @@ const kindIcon = (size: number): Node[] => [
   { type: 'image', when: [{ test: 'dest.kind', is: 'eq', value: 'movies' }], src: art('movies.svg'), alt: '', style: { width: `${size}px`, height: `${size}px`, position: 'relative' } },
   { type: 'image', when: [{ test: 'dest.kind', is: 'ne', value: 'shows' }, { test: 'dest.kind', is: 'ne', value: 'movies' }], src: art('toys.svg'), alt: '', style: { width: `${size}px`, height: `${size}px`, position: 'relative' } },
 ];
+const navFocus: Style = { outline: 'none', 'background-color': '$sky-soft', color: '$ink' };
 const kindFill = (on: Style): Node[] => [
-  { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'eq', value: 'shows' }], style: { ...on, 'background-color': '$sky' } },
-  { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'eq', value: 'movies' }], style: { ...on, 'background-color': '$coral' } },
-  { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'ne', value: 'shows' }, { test: 'dest.kind', is: 'ne', value: 'movies' }], style: { ...on, 'background-color': '$grape' } },
+  { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'eq', value: 'shows' }], groupFocus: { opacity: '0' }, style: { ...on, 'background-color': '$sky' } },
+  { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'eq', value: 'movies' }], groupFocus: { opacity: '0' }, style: { ...on, 'background-color': '$coral' } },
+  { type: 'box', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'ne', value: 'shows' }, { test: 'dest.kind', is: 'ne', value: 'movies' }], groupFocus: { opacity: '0' }, style: { ...on, 'background-color': '$grape' } },
 ];
 const pillFill: Style = { position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', 'border-radius': '999px' };
 const pill: Style = { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '10px', height: '60px', 'box-sizing': 'border-box', padding: '0px 24px 0px 10px',
@@ -43,26 +44,26 @@ const pill: Style = { position: 'relative', display: 'flex', 'flex-direction': '
 const pillText: Style = { position: 'relative', 'line-clamp': '1', 'max-width': '14rem' };
 
 // Watch is home; Shows and Movies are the server's libraries, each drawn by kind. Live TV stays out.
-const navWatch: Node = { type: 'box', press: { action: 'home' }, label: '{s:watch}', a11y: { current: [{ test: 'env.section', is: 'eq', value: 'home' }] }, testId: 'kids-nav-watch', style: pill, hover: lift, focus: ringed(ledge('rgba(27, 37, 80, 0.10)')), children: [
-  { type: 'box', when: [{ test: 'env.section', is: 'eq', value: 'home' }], style: { ...pillFill, 'background-color': '$sun' } },
+const navWatch: Node = { type: 'box', group: true, press: { action: 'home' }, label: '{s:watch}', a11y: { current: [{ test: 'env.section', is: 'eq', value: 'home' }] }, testId: 'kids-nav-watch', style: pill, hover: lift, focus: navFocus, children: [
+  { type: 'box', when: [{ test: 'env.section', is: 'eq', value: 'home' }], groupFocus: { opacity: '0' }, style: { ...pillFill, 'background-color': '$sun' } },
   { type: 'image', src: art('watch.svg'), alt: '', style: { width: '40px', height: '40px', position: 'relative' } },
   { type: 'text', text: '{s:watch}', style: pillText },
 ] };
-const navLibrary: Node = { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }], item: { type: 'box', when: [{ test: 'dest.more', not: true }], press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, testId: 'kids-nav-{dest.id}', style: pill, hover: lift, focus: ringed(ledge('rgba(27, 37, 80, 0.10)')), children: [
+const navLibrary: Node = { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }], item: { type: 'box', group: true, when: [{ test: 'dest.more', not: true }], press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, testId: 'kids-nav-{dest.id}', style: pill, hover: lift, focus: navFocus, children: [
   ...kindFill(pillFill), ...kindIcon(40), { type: 'text', text: '{dest.name}', style: pillText },
 ] } };
 
 // More: the bar keeps the pills it has room for (the renderer measures them) and the rest wait in a
 // little card under this pill, which lights up while the library on show is one of them.
 const moreOn: Condition[] = [{ test: 'nav.moreOn' }];
-const moreRow: Node = { type: 'box', press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, testId: 'kids-more-{dest.id}',
-  style: { ...pill, height: '60px', 'box-shadow': 'none', 'background-color': '$cream' }, hover: { ...lift, 'background-color': '$sun-soft' }, focus: { ...lift, 'background-color': '$sun-soft', 'box-shadow': ring }, children: [
+const moreRow: Node = { type: 'box', group: true, press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, testId: 'kids-more-{dest.id}',
+  style: { ...pill, height: '60px', 'box-shadow': 'none', 'background-color': '$cream' }, hover: { ...lift, 'background-color': '$sun-soft' }, focus: navFocus, children: [
   ...kindFill(pillFill), ...kindIcon(40), { type: 'text', text: '{dest.name}', style: { ...pillText, 'max-width': 'none', flex: '1' } },
 ] };
 const navMore: Node = { type: 'box', when: [{ test: 'nav.more' }], style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'flex-shrink': '0' }, children: [
-  { type: 'box', id: 'kids-more', press: { action: 'only', arg: 'more', focus: 'kids-more-menu' }, label: '{s:moreWaysIn}', testId: 'kids-nav-more',
-    a11y: { current: moreOn, expanded: [{ test: 'flag:more' }], haspopup: 'menu' }, style: { ...pill, padding: '0px 18px 0px 10px' }, hover: lift, focus: ringed(ledge('rgba(27, 37, 80, 0.10)')), children: [
-    { type: 'box', when: moreOn, style: { ...pillFill, 'background-color': '$mint' } },
+  { type: 'box', group: true, id: 'kids-more', press: { action: 'only', arg: 'more', focus: 'kids-more-menu' }, label: '{s:moreWaysIn}', testId: 'kids-nav-more',
+    a11y: { current: moreOn, expanded: [{ test: 'flag:more' }], haspopup: 'menu' }, style: { ...pill, padding: '0px 18px 0px 10px' }, hover: lift, focus: navFocus, children: [
+    { type: 'box', when: moreOn, groupFocus: { opacity: '0' }, style: { ...pillFill, 'background-color': '$mint' } },
     { type: 'box', style: { position: 'relative', display: 'flex', 'align-items': 'center', 'justify-content': 'center', width: '40px', height: '40px', 'border-radius': '999px', 'background-color': '$sun-soft' }, children: [
       { type: 'icon', paths: ['M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z'], viewBox: '0 0 24 24', style: { width: '20px', height: '20px', color: '$ink' } }] },
     { type: 'text', text: '{s:more}', style: pillText },
@@ -80,12 +81,12 @@ const dockBubble: Style = { position: 'absolute', top: '4px', left: '50%', width
 const dockText: Style = { position: 'relative', 'line-clamp': '1', 'max-width': '100%', 'text-align': 'center' };
 const dock: Node = { type: 'box', role: 'navigation', label: '{s:mainNav}', when: [{ test: 'env.viewer' }, { test: 'env.small' }], style: { color: '$ink', position: 'absolute', left: '10px', right: '10px', bottom: 'calc(10px + env(safe-area-inset-bottom))', 'z-index': '20', display: 'flex', 'flex-direction': 'row', height: '76px', 'box-sizing': 'border-box', padding: '0px 6px',
   'border-radius': '30px', 'background-color': '$card', 'box-shadow': '0px 6px 0px rgba(27, 37, 80, 0.08), 0px 18px 40px -12px rgba(27, 37, 80, 0.4)' }, children: [
-  { type: 'box', press: { action: 'home' }, label: '{s:watch}', a11y: { current: [{ test: 'env.section', is: 'eq', value: 'home' }] }, style: dockItem, focus: { 'background-color': '$sky-soft' }, children: [
-    { type: 'box', when: [{ test: 'env.section', is: 'eq', value: 'home' }], style: { ...dockBubble, 'background-color': '$sun' } },
+  { type: 'box', group: true, press: { action: 'home' }, label: '{s:watch}', a11y: { current: [{ test: 'env.section', is: 'eq', value: 'home' }] }, style: dockItem, focus: navFocus, children: [
+    { type: 'box', when: [{ test: 'env.section', is: 'eq', value: 'home' }], groupFocus: { opacity: '0' }, style: { ...dockBubble, 'background-color': '$sun' } },
     { type: 'image', src: art('watch.svg'), alt: '', style: { width: '34px', height: '34px', position: 'relative' } },
     { type: 'text', text: '{s:watch}', style: dockText },
   ] },
-  { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }], item: { type: 'box', press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, style: dockItem, focus: { 'background-color': '$sky-soft' }, children: [
+  { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }], item: { type: 'box', group: true, press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, style: dockItem, focus: navFocus, children: [
     ...kindFill(dockBubble), ...kindIcon(34), { type: 'text', text: '{dest.name}', style: dockText },
   ] } },
 ] };
