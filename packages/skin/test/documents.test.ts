@@ -612,3 +612,26 @@ test('iPad header clearance accounts for the authored position and padding', () 
   expect(headerTopClearance(24, 0, 30)).toBe(0);
   expect(headerTopClearance(24, undefined, undefined)).toBe(24);
 });
+
+test('built-in title action rows expose one capability-gated Disc menu beside Play', async () => {
+  const { holds } = await import('../src/resolve');
+  const find = (node: RNode): RNode[] => {
+    if (node.kind !== 'box' && node.kind !== 'sections') return [];
+    const actions = node.children.filter(child => child.kind === 'box' && child.press?.action === 'openDiscMenu');
+    if (actions.length) {
+      expect(actions).toHaveLength(1);
+      const index = node.children.indexOf(actions[0]!);
+      const previous = node.children[index - 1];
+      expect(previous?.kind === 'box' && previous.press?.action === 'play').toBe(true);
+    }
+    return [...actions, ...node.children.flatMap(find)];
+  };
+  for (const [name, doc] of documents) for (const width of WIDTHS) {
+    const actions = find(resolveDocument(doc, width).routes.title!);
+    expect(actions.length, `${name} at ${width}px`).toBeGreaterThan(0);
+    for (const action of actions) {
+      expect(holds(action.when, { index: 0 }, { detail: {} } as Env)).toBe(false);
+      expect(holds(action.when, { index: 0 }, { detail: { canOpenDiscMenu: true } } as Env)).toBe(true);
+    }
+  }
+});

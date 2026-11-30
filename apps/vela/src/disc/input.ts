@@ -1,9 +1,9 @@
 import type { DiscStream } from '@vela/core';
 
 export function discFrame(viewport: { width: number; height: number }, stream: Pick<DiscStream, 'width' | 'height'>) {
-  const scale = Math.min(viewport.width / stream.width, viewport.height / stream.height);
-  const width = stream.width * scale;
-  const height = stream.height * scale;
+  const aspect = stream.width / stream.height;
+  const width = Math.min(viewport.width, viewport.height * aspect);
+  const height = Math.min(viewport.height, viewport.width / aspect);
   return { width, height, left: (viewport.width - width) / 2, top: (viewport.height - height) / 2 };
 }
 

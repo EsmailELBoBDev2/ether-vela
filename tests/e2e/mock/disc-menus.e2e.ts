@@ -63,7 +63,7 @@ describe('Disc menus deterministic release gate', () => {
         return height > 0 && position > 0 && position < 1.25;
       }).toBe(true);
       await scene.press('ArrowDown');
-      await expect(scenes).toHaveAttribute('aria-selected', 'true');
+      await expect(scenes).toHaveAttribute('data-disc-state', 'selected');
       await scene.press('Enter');
       await expect(screen.getByRole('button', 'Chapter 1')).toBeVisible();
       const playback = discResponse(page, 'POST', '/input');

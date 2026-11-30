@@ -14,6 +14,7 @@ function pagePart(pathname: string, query: URLSearchParams, state: Titles): stri
     case 'library': return state.libraries.value?.find(library => library.id === id)?.name ?? '';
     case 'title':
     case 'read':
+    case 'disc':
     case 'watch': return state.titles[id]?.value?.title[0]?.name ?? '';
     case 'collection': return state.collections[id]?.value?.name ?? '';
     case 'row': return state.rows[id]?.value?.name ?? '';
