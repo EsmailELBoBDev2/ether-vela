@@ -690,9 +690,9 @@ export class Screens {
   }
 
   /** Every https href that reached this page inside a `$link` envelope: the only ones openLink opens. */
-  links(key: string): ReadonlySet<string> {
+  links(key: string, read = this.records.get): ReadonlySet<string> {
     const page = this.page(key);
-    return page ? linkHrefs(page.sources, this.records.get) : new Set();
+    return page ? linkHrefs(page.sources, read) : new Set();
   }
 
   private gcSoon(): void {

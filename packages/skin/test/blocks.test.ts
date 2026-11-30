@@ -458,6 +458,13 @@ describe('action-validation (navigate, setParam, play, multiview, plugin, openLi
     });
   });
 
+  test('a sports link bound to url.href requires a rewritten envelope', () => {
+    const url = 'https://www.espn.com/nfl/boxscore/_/gameId/401';
+    expect(validateOpenLinkHref(undefined, new Set())).toBeNull();
+    expect(validateOpenLinkHref(url, new Set())).toBeNull();
+    expect(validateOpenLinkHref(url, new Set([url]))).toBe(url);
+  });
+
   test('validateOpenLinkHref enforces https, non-TV, and presence in the page $link envelope set', () => {
     const allowed = new Set(['https://www.espn.com/nfl/game/_/gameId/401']);
 

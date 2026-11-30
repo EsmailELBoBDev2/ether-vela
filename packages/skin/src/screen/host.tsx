@@ -22,6 +22,7 @@ import { resolveUi } from '../resolve/ui';
 import { SkinNodeFor, SkinRoot, SkinRoute } from '../render';
 import { ScreenBlockRuntimeProvider, createScreenBlockRuntime, samePageWithoutRev, useBlockLook, type ScreenBlockRuntime } from '../blocks';
 import { screenRoot } from './items';
+import { openLinkRefusal } from '../blocks/action-validation';
 
 /** Where a `navigate` goes: a page of a plugin screen, or one of the app's built-in routes. */
 export type ScreenDestination =
@@ -196,6 +197,11 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     actions.navigate({ kind: 'page', screen, page: pageName, href: nextHref, params: without(args, 'page', 'screen') });
   }, [actions, href, target]);
 
+  const screenLinkRefusal = useCallback<NonNullable<SkinHost['screenLinkRefusal']>>(
+    (href, read) => openLinkRefusal(href, () => vela.screens.links(pageKey, read), Platform.isTV),
+    [pageKey, vela],
+  );
+
   const press = useCallback((p: ScreenPress) => {
     // Text for the app's own actions; plugin actions get the typed values (ScreenActionArg).
     const args: Record<string, string> = Object.fromEntries(Object.entries(p.args).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : String(v)]));
@@ -231,8 +237,11 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
       case 'play': actions.play(args); return;
       case 'multiview': if (args.channel || p.arg) actions.multiview?.(args.channel || p.arg); return;
       case 'openLink': {
-        const target = args.href ?? '';
-        if (!Platform.isTV && /^https:\/\//.test(target) && vela.screens.links(pageKey).has(target)) actions.openLink(target);
+        const href = args.href ?? '';
+        const reason = screenLinkRefusal(href);
+        if (reason) {
+          if (__DEV__) console.warn(`[Vela] openLink refused for ${p.control}: ${reason}`);
+        } else actions.openLink(href);
         return;
       }
       case 'back': actions.back(); return;
@@ -263,7 +272,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
         // A skin action pressed inside a screen (none in documents Ether validates).
         host.dispatch(p.action, p.arg);
     }
-  }, [actions, doc, host, navigate, drawnPage, pageKey, vela]);
+  }, [actions, doc, host, navigate, drawnPage, pageKey, vela, screenLinkRefusal]);
 
   const screenHost = useMemo<SkinHost>(() => ({
     ...host,
@@ -271,7 +280,8 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
       form: formFactor({ width: host.viewport.width, height: host.viewport.height, tv: Platform.isTV, fold: foldOpen(host.viewport) }),
       fold: foldOpen(host.viewport) ? host.viewport.fold!.posture as 'book' | 'tabletop' : '' },
     screenPress: press,
-  }), [host, actions.multiview, press]);
+    screenLinkRefusal,
+  }), [host, actions.multiview, press, screenLinkRefusal]);
   // env.canVisualize is the app's to say (host.env.canVisualize): false where it does not say.
   // A page in an experience's shell scrolls by its root `sections`; any other root gets a second scroller.
   useEffect(() => {

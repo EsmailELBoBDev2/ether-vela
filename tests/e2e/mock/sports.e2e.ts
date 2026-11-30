@@ -3,6 +3,7 @@ import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
+import { runningBrowserPage } from '../muted-browser';
 
 describe('Sports deterministic release gate', () => {
   test('mouse arrows page overflowing Sports rows', async ({ app, browser, screen }) => {
@@ -99,6 +100,40 @@ describe('Sports deterministic release gate', () => {
     await home.tap();
     await expect(screen.getByTestId('section-home:home')).toBeVisible();
     expect(await browser.evaluate(() => location.pathname)).toBe('/vela/');
+  });
+
+  test('a game external link opens its authorized URL in a new tab', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const event = 'sports:sports:nfl-nyg-phi';
+    const href = 'https://example.invalid/sports/' + encodeURIComponent(event);
+    const origin = await browser.evaluate(() => location.origin);
+    const page = runningBrowserPage(origin);
+    const context = page.context();
+    const setPlainLink = (plainGameLink: boolean) => browser.evaluate(async plainGameLink => {
+      const response = await fetch('/__admin/sports', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plainGameLink }) });
+      return (await response.json() as { plainGameLink: boolean }).plainGameLink;
+    }, plainGameLink);
+    await context.route(href, route => route.fulfill({ contentType: 'text/html', body: '<title>Game centre stub</title>' }));
+    try {
+      expect(await setPlainLink(true)).toBe(true);
+      await app.open('/vela/screen/sports/game?event=' + encodeURIComponent('event:' + event));
+      const link = screen.getByRole('button', 'Game centre');
+      await expect(link).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('button', 'Box Score')).toBeHidden();
+      const [tab] = await Promise.all([context.waitForEvent('page', { timeout: 15_000 }), link.tap()]);
+      try {
+        await tab.waitForURL(href);
+        expect(tab.url()).toBe(href);
+        expect(await tab.title()).toBe('Game centre stub');
+        await expect(screen.getByTestId('sports-game')).toBeVisible();
+      } finally {
+        await tab.close();
+      }
+    } finally {
+      await context.unroute(href);
+      expect(await setPlainLink(false)).toBe(false);
+    }
   });
 
   test('Tonight opens a game and its stream starts only once', async ({ app, browser, screen }) => {
