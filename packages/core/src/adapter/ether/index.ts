@@ -633,7 +633,11 @@ export class EtherAdapter implements ServerAdapter, PasswordSignIn, WebCodeSignI
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {
-    return this.http.request<V.Ack>('POST', `/sessions/${segment(sessionId)}/observations`, observation);
+    const { throughputBps, ...report } = observation;
+    // mpv reports zero while its cache is full. Ether rejects an out-of-range measurement
+    // before recording progress or refreshing the session, so omit it from this sample.
+    return this.http.request<V.Ack>('POST', `/sessions/${segment(sessionId)}/observations`,
+      throughputBps !== undefined && throughputBps > 0 && throughputBps <= 10_000_000_000 ? observation : report);
   }
 
   command(sessionId: string, command: TransportCommand) {
