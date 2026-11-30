@@ -495,6 +495,20 @@ function useChangeMotion(node: RNode, still: boolean): Record<string, unknown> |
   return node.onChange && changes > 0 ? animation(node.onChange.motion, {}, still, 0) : undefined;
 }
 
+function OpenLinkControl({ press, node, ctx: given, children }: { press: RPress; node: RNode; ctx: Ctx; children: ReactNode }) {
+  const ctx = useScopedReads(given);
+  const host = useHost();
+  const action = screenPress(press, fill(press.arg, ctx, host.env), node, ctx, host.env);
+  const href = action.args.href;
+  const reason = host.screenLinkRefusal
+    ? host.screenLinkRefusal(typeof href === 'string' ? href : undefined, ctx.screen?.record)
+    : 'no screen link handler';
+  useEffect(() => {
+    if (__DEV__ && reason) console.warn(`[Vela] openLink refused for ${action.control}: ${reason}`);
+  }, [action.control, reason]);
+  return reason === null ? children : null;
+}
+
 function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node: RNode; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; changed?: boolean }) {
   // Screens: this node reads records through its own reader, so a push redraws only its readers.
   const ctx = useScopedReads(given);
@@ -548,14 +562,16 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   }
   // A menu or drawer that opens with a motion also leaves with one (not on TV, whose focus motion
   // is the only one).
-  if (node.kind === 'box' && node.escape?.length && node.motion && !Platform.isTV) {
+  if (node.kind === 'box' && node.press?.action !== 'openLink' && node.escape?.length && node.motion && !Platform.isTV) {
     return <MenuPresence shown={holds(node.when, ctx, env)} still={env.still}><Box node={node} ctx={ctx} route={route} after={after} hero={hero} /></MenuPresence>;
   }
   if (!holds(node.when, ctx, env)) return null;
   // Screens: a node whose bound value changes plays its onChange motion (a score pops).
   if (node.onChange && !changed) return <Changed node={node} ctx={ctx} route={route} after={after} hero={hero} />;
   switch (node.kind) {
-    case 'box': return plainBoxes && !route && !after && !hero && plainBox(node)
+    case 'box': return node.press?.action === 'openLink'
+      ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box node={node} ctx={ctx} route={route} after={after} hero={hero} /></OpenLinkControl>
+      : plainBoxes && !route && !after && !hero && plainBox(node)
       ? <PlainBox node={node} ctx={ctx} /> : <Box node={node} ctx={ctx} route={route} after={after} hero={hero} />;
     case 'text': return <TextNode node={node} ctx={ctx} />;
     case 'image': return <ImageNode node={node} ctx={ctx} />;

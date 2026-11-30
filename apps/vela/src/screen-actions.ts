@@ -60,8 +60,13 @@ export function useAppScreenActions({ host, back, setParams }: {
     },
     ...(multiview ? { multiview: (channel: string) => multiview(bare(channel)) } : {}),
     openLink(href) {
-      if (Platform.isTV || !/^https:\/\//.test(href)) return;
-      void Linking.openURL(href).catch(() => {});
+      if (Platform.isTV || !/^https:\/\//.test(href)) {
+        if (__DEV__) console.warn('[Vela] openLink refused: external links require HTTPS and a non-TV device');
+        return;
+      }
+      void Linking.openURL(href).catch(() => {
+        if (__DEV__) console.warn('[Vela] openLink failed: the platform could not open the URL');
+      });
     },
     back,
     confirm,

@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import type * as V from '../packages/protocol/types';
 import { faults } from './media';
 import { mediaChildren, mediaTitle } from '../packages/protocol/fixtures/media';
-import { entityKey, sportsEnabled, sportsGate, sportsModel, sportsNow, type SportsSim } from './sports';
+import { entityKey, sportsEnabled, sportsGate, sportsKnobs, sportsModel, sportsNow, type SportsSim } from './sports';
 
 type Fail = (cls: V.ProtocolError['class'], code: string, message: string, extra?: Partial<V.ProtocolError>, status?: number) => never;
 type Json = Record<string, unknown>;
@@ -334,11 +334,16 @@ export function detailView(detail: V.LiveEventDetail, abbrs: ReadonlySet<string>
   // Oldest first on the wire, unless the periods already run backwards.
   const first = plays[0]?.period, last = plays.at(-1)?.period;
   const oldest = plays.length > 1 && first !== undefined && last !== undefined && first > last ? [...plays].reverse() : plays;
+  const links: { label: string; url: string | { href: string; host: string } }[] = detail.links.flatMap(link => {
+    const url = linkOf(link.url);
+    return url ? [{ label: link.label, url }] : [];
+  });
+  if (sportsKnobs.plainGameLink) links.push({ label: 'Box Score', url: 'https://example.invalid/boxscore' });
   return {
     id: detail.id, plays: oldest, playsNewest: [...oldest].reverse(),
     tables: detail.tables.map(table => tableView(table, row => row.some(cell => abbrs.has(cell)))),
     probabilitySeries: detail.probabilitySeries,
-    links: detail.links.flatMap(link => { const value = linkOf(link.url); return value ? [{ label: link.label, url: value }] : []; }),
+    links,
   };
 }
 

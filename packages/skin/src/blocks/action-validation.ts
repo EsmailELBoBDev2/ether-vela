@@ -91,18 +91,26 @@ export function validateOpenLinkHref(
   allowedLinks: ReadonlySet<string> | undefined,
   isTV = false,
 ): string | null {
-  if (isTV) return null;
-  const candidate = (href ?? '').trim();
-  if (!candidate) return null;
-  if (!/^https:\/\//i.test(candidate)) return null;
+  return openLinkRefusal(href, () => allowedLinks, isTV) === null ? href ?? null : null;
+}
+
+/** A reason safe to log without including a server-supplied URL. */
+export function openLinkRefusal(
+  href: string | undefined,
+  allowedLinks: () => ReadonlySet<string> | undefined,
+  isTV = false,
+): string | null {
+  if (isTV) return 'external links are unavailable on TV';
+  if (!href) return 'missing href (expected a rewritten $link envelope)';
+  if (!/^https:\/\//.test(href)) return 'href must use HTTPS';
   try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'https:') return null;
+    const parsed = new URL(href);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return 'href must use HTTPS without credentials';
   } catch {
-    return null;
+    return 'invalid href';
   }
-  if (!allowedLinks || !allowedLinks.has(candidate)) return null;
-  return candidate;
+  if (!allowedLinks()?.has(href)) return 'href is absent from the page $link envelopes';
+  return null;
 }
 
 export interface ValidateActionContext {

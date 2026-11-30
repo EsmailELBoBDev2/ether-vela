@@ -10,7 +10,7 @@
 // clocks, plays, probability and start times are identical in every capture;
 // VELA_MOCK_SPOILER_FREE=1 makes the viewer spoiler-free for every started event;
 // VELA_MOCK_PROVIDER_CAP=n refuses a multiview tile past n channels of one provider.
-// POST /__admin/sports {providerCap, spoilerFree, screenDelayMs, screenFail, favourites, alert}
+// POST /__admin/sports {providerCap, spoilerFree, screenDelayMs, screenFail, plainGameLink, favourites, alert}
 // changes them at runtime.
 import type * as V from '../packages/protocol/types';
 
@@ -26,6 +26,7 @@ export const sportsKnobs = {
   /** Plugin-screen data reads answer this late (the loading views), or fail (the failure views). */
   screenDelayMs: 0,
   screenFail: false,
+  plainGameLink: false,
 };
 
 /** The frozen instant, when VELA_MOCK_SPORTS_FREEZE=1. */
@@ -478,10 +479,11 @@ export function liveEventOnChannel(channelId: string | undefined): V.LiveEventRe
 }
 
 /** Admin: change the knobs, or push an alert for an event to every alert listener. */
-export function sportsAdmin(body: { providerCap?: number; spoilerFree?: boolean; screenDelayMs?: number; screenFail?: boolean; favourites?: string[] | null; alert?: { kind: V.LiveAlertKind; eventId: string } }): typeof sportsKnobs & { now: string; frozen: boolean } {
+export function sportsAdmin(body: { providerCap?: number; spoilerFree?: boolean; screenDelayMs?: number; screenFail?: boolean; plainGameLink?: boolean; favourites?: string[] | null; alert?: { kind: V.LiveAlertKind; eventId: string } }): typeof sportsKnobs & { now: string; frozen: boolean } {
   if (Number.isFinite(body.providerCap) && body.providerCap! >= 0) sportsKnobs.providerCap = Math.floor(body.providerCap!);
   if (Number.isFinite(body.screenDelayMs) && body.screenDelayMs! >= 0) sportsKnobs.screenDelayMs = Math.min(600_000, Math.floor(body.screenDelayMs!));
   if (typeof body.screenFail === 'boolean') sportsKnobs.screenFail = body.screenFail;
+  if (typeof body.plainGameLink === 'boolean') sportsKnobs.plainGameLink = body.plainGameLink;
   // Every viewer starts again from these favourites (null: the defaults); reveals are forgotten too.
   if (body.favourites === null || Array.isArray(body.favourites)) {
     startingFavourites = body.favourites?.filter(id => TEAMS.some(t => t.id === id)) ?? DEFAULT_FAVOURITES;

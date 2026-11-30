@@ -79,9 +79,16 @@ test('an optimistic path is set by copying only along it', () => {
 });
 
 test('openLink hrefs are only those Ether rewrote from $link: https, matching host, in sources or records', () => {
-  const pool: Record<string, V.RecordEntry> = { 'event:a': { rev: 1, value: { links: [{ label: 'Game centre', url: { href: 'https://espn.example/g/1', host: 'espn.example' } }] } } };
+  const pool: Record<string, V.RecordEntry> = {
+    'detail:a': { rev: 1, value: { links: [
+      { label: 'Gamecast', url: { href: 'https://espn.example/g/1', host: 'espn.example' } },
+      { label: 'Box Score', url: 'https://espn.example/boxscore/1' },
+      { label: 'Play-by-Play', url: 'https://espn.example/playbyplay/1' },
+      { label: 'Team Stats', url: 'https://espn.example/matchup/1' },
+    ] } },
+  };
   const links = linkHrefs({
-    game: { event: { $record: 'event:a' } },
+    game: { detail: { $record: 'detail:a' } },
     story: { href: 'https://news.example/s', host: 'news.example' },
     spoof: { href: 'http://evil.example/', host: 'evil.example' },
     mismatch: { href: 'https://evil.example/', host: 'news.example' },
