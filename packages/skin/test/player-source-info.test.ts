@@ -34,11 +34,37 @@ test('Ether reports the playing release instead of the Auto selection and prefer
     label: '4K HDR10+ theatrical', releaseName: 'Resolved release',
     details: 'HEVC · WEB-DL · 8.0 GB', delivery: 'Original file',
   });
-  expect(playbackSourceInfo(p, original)?.releaseName).toBe('Version release');
-  expect(playbackSourceInfo({ ...p, playingVersionId: null }, original)).toMatchObject({
+  expect(playbackSourceInfo({ ...p, paths: [original] })?.releaseName).toBe('Version release');
+  expect(playbackSourceInfo({ ...p, playingVersionId: null, paths: [original] })).toMatchObject({
     label: '4K HDR10+ theatrical', releaseName: '', details: '',
   });
   expect(playbackSourceInfo(plan())).toBeUndefined();
+});
+
+test('Ether release names follow the latest selected path across a version switch and failover', () => {
+  const previous = { ...original, releaseName: 'First.mkv' };
+  const switched = { ...original, id: 'second', releaseName: 'Second.mkv' };
+  const failover = { ...original, id: 'recovery', releaseName: 'Failover.mkv' };
+  const versions: NonNullable<PlaybackPlan['versions']> = [
+    { id: 'first', label: 'First version', releaseName: 'First row', recommended: true, availability: 'instant' },
+    { id: 'second', label: 'Second version', releaseName: 'Second row', recommended: false, availability: 'instant' },
+    { id: 'backup', label: 'Backup version', releaseName: 'Backup row', recommended: false, availability: 'cached' },
+  ];
+  const initial = plan({ selectedVersionId: 'first', playingVersionId: 'first', versions, paths: [previous] });
+  const next = {
+    ...initial, revision: 2, sourceGeneration: 1, selectedVersionId: 'second', playingVersionId: 'second',
+    selectedPathId: switched.id, paths: [previous, switched],
+  };
+  const recovered = {
+    ...next, revision: 3, sourceGeneration: 2, playingVersionId: 'backup', selectedPathId: failover.id,
+    paths: [switched, failover],
+  };
+
+  expect(playbackSourceInfo(initial)?.releaseName).toBe('First.mkv');
+  expect(playbackSourceInfo(next, previous)).toMatchObject({ label: 'Second version', releaseName: 'Second.mkv' });
+  expect(playbackSourceInfo(recovered, switched)).toMatchObject({ label: 'Backup version', releaseName: 'Failover.mkv' });
+  expect(playbackSourceInfo({ ...recovered, paths: [switched, { ...failover, releaseName: undefined }] }, switched)?.releaseName)
+    .toBe('Backup row');
 });
 
 test('Plex keeps server directories private and names a remux independently of its source edition', () => {

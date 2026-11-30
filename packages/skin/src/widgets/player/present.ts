@@ -188,15 +188,17 @@ export interface PlaybackSourceInfo {
 /** Identify the active release, including when Ether's Auto choice has moved to another file. */
 export function playbackSourceInfo(
   plan: PlaybackPlan | null,
-  path = plan?.paths.find(item => item.id === plan.selectedPathId),
+  path?: Path,
   output?: Pick<PlayerStats, 'resolution' | 'video'>,
   renditionId?: string,
 ): PlaybackSourceInfo | undefined {
   if (!plan) return undefined;
+  const selectedPath = plan.paths.find(item => item.id === plan.selectedPathId);
+  path ??= selectedPath;
   const versionId = plan.playingVersionId === undefined ? plan.selectedVersionId : plan.playingVersionId;
   const version = selectedVersion(plan.versions, versionId ?? undefined);
   const label = plan.playingLabel?.trim() || version?.label.trim() || '';
-  const releaseName = path?.releaseName?.trim() || version?.releaseName?.trim() || '';
+  const releaseName = selectedPath?.releaseName?.trim() || version?.releaseName?.trim() || '';
   if (!version && !label && !releaseName) return undefined;
 
   const original = path?.originalVideo;
