@@ -1,4 +1,5 @@
 /** Vela v0. All durations/positions are seconds, rates bits/second, timestamps RFC3339 UTC. */
+import type { DiscMenusFeature, TitleDisc } from './disc';
 import type { LiveEventRef, MultiviewTile, ProviderCapDetails } from './live-events';
 import type { ScreenNavigationEntry, SurfaceContribution, SurfaceRow } from './screen';
 export type * from './live-events';
@@ -75,6 +76,8 @@ export interface ServerCapabilities {
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
     descriptiveSearch: Feature; aiSearch: Feature;
     /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */
+    /** Disc menus (docs/disc-menus.md): Ether runs DVD/Blu-ray navigation; clients draw scenes or a stream. */
+    discMenus?: DiscMenusFeature;
     unifiedSearch?: Feature; proactiveFallback: Feature; liveTV: Feature; livePreview?: LivePreviewFeature; libraryLive?: Feature; removeFromContinue?: Feature; extras: Feature; trailerPreview?: Feature; themeMusic?: Feature; audioFallback?: Feature; initialTrackSelection?: Feature; sessionTrackChanges?: Feature; extraPlayback?: Feature; versions?: Feature;
     notInterested?: Feature & { thumbsUp: boolean };
     /** YouTube trailers in YouTube's privacy-enhanced embed on the client (Extra.clientPlayback). */
@@ -211,6 +214,7 @@ export interface TitleRating { source: string; kind: 'critic' | 'audience'; valu
 export interface ThemeMusic { url: string; expiresAt: Timestamp; durationSeconds?: number;
   /** Measured integrated loudness in LUFS; omitted when unmeasured. */ loudness?: number }
 export interface Title {
+  /** A disc image whose menus can run (features.discMenus). */ disc?: TitleDisc;
   id: ID; kind: TitleKind; name: string; summary: string; year?: number; /** Original air/release date, YYYY-MM-DD. */ airDate?: string; dateDisplay?: 'date'; genres: string[];
   durationSeconds?: number; rating?: string;
   /** The country `rating` is from (ISO 3166-1 alpha-2), when the server knows it; optional. */ ratingCountry?: string;
