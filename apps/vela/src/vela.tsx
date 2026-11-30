@@ -10,7 +10,6 @@ import { usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
 import { VelaPlayerView } from '@vela/player';
@@ -31,7 +30,7 @@ import { LiveProvider, useLiveView } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
-import { iPadNavigationTop } from './ipad-navigation';
+import { navigatorPadsSystemBars, NO_INSETS, useScreenInsets, useViewportInsets } from './screen-insets';
 import { config } from './data/config';
 import { parityAudioSpec, startParityAudio } from './parity';
 import { setQuietPlayback } from '@vela/skin/src/quiet-playback';
@@ -107,14 +106,6 @@ export function useVela(): Vela {
   return vela;
 }
 
-/** The safe area a screen keeps clear of. A TV's (tvOS reports its overscan margins) is no hardware
- * in the way: there, as on every other TV, pictures run to the edges, the header stands at the top
- * and documents keep their own TV gutters, so it is zero. */
-const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
-function useScreenInsets(): { top: number; right: number; bottom: number; left: number } {
-  const safeArea = useSafeAreaInsets();
-  return Platform.isTV ? NO_INSETS : safeArea;
-}
 
 /** A screen's padding for the safe area at its sides, filled with the active document's page.
  * Documents lay out between the side insets (AppHost gives them that width), so the padding is
@@ -312,10 +303,7 @@ interface AppHostProps {
 /** The active document and the hosts routes draw with. Inside LiveProvider, so env.live reads it. */
 function AppHost({ store, state, live, children }: AppHostProps) {
   const windowSize = useWindowDimensions();
-  const safeArea = useScreenInsets();
-  const iPad = Platform.OS === 'ios' && Platform.isPad;
-  const cornerArea = useSafeAreaInsets(iPad ? { cornerAdaptation: 'vertical' } : undefined);
-  const navigationTop = iPad ? iPadNavigationTop(windowSize, Dimensions.get('screen'), safeArea.top, cornerArea.top) : undefined;
+  const { safeArea, headerTop } = useViewportInsets(windowSize);
   // Screens are padded by the side insets (useSideInsets): a document lays out in the width between
   // them, and its env(safe-area-inset-left/right) is then zero. A phone's notch in landscape, or the
   // Dynamic Island on the right edge of an unfolded iPhone, never covers a control.
@@ -529,17 +517,19 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // divides. Flat, the viewport is as on any phone or tablet.
   const fold = useFold();
   const viewport: Viewport = useMemo(
-    () => ({ width, height, insets, navigationTop, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
-    [width, height, insets, navigationTop, safeArea.left, safeArea.right, fold],
+    () => ({ width, height, insets, headerTop, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
+    [width, height, insets, headerTop, safeArea.left, safeArea.right, fold],
   );
-  // Android's content navigator already consumes the system bars. Only watch is
-  // full-display; passing the bars to other documents reserves that space twice.
-  const contentViewport: Viewport = useMemo(() => Platform.OS === 'android' && !Platform.isTV
+  // Ordinary content screens can have their system bars consumed by the navigator.
+  const contentViewport: Viewport = useMemo(() => navigatorPadsSystemBars
     ? { ...viewport, height: height - insets.top - insets.bottom, insets: NO_INSETS, windowInsets: insets }
     : viewport, [viewport, height, insets]);
-  const sectionViewport = useMemo<Viewport>(() => navigationTop === undefined ? contentViewport : {
-    ...contentViewport, insets: { ...contentViewport.insets, top: navigationTop },
-  }, [contentViewport, navigationTop]);
+  // The shell owns the section's top inset so art can extend behind the header.
+  const sectionViewport = useMemo<Viewport>(() => ({
+    ...viewport,
+    ...navigatorPadsSystemBars && { height: height - insets.bottom, windowInsets: insets },
+    insets: { ...insets, top: headerTop, bottom: navigatorPadsSystemBars ? 0 : insets.bottom },
+  }), [viewport, height, insets, headerTop]);
   const image = useCallback<SkinHost['image']>(path => {
     const source = assetData[path] ?? assetSource(path, origin);
     if (source === undefined) return undefined;
@@ -570,6 +560,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const hosts = useRef(new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>());
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
+    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
@@ -578,14 +569,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       entry,
       library,
       width,
-      height: contentViewport.height,
+      height: routeViewport.height,
       skinCount: documents.length,
       skinName: resolved.doc.name,
       app: ABOUT_APP,
       canVisualize: visualizes,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
-    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
     const previous = hosts.current.get(key);
     if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;

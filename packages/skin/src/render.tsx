@@ -1109,20 +1109,20 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   if (drawScrim) rows['text-shadow'] ??= luminance(page) > 0.5
     ? '0px 1px 3px rgba(255, 255, 255, 0.85)' : '0px 1px 3px rgba(0, 0, 0, 0.85)';
   if (inHeader && node.press) {
-    rows['min-width'] = `max(44px, ${rows['min-width'] ?? '0px'})`;
-    rows['min-height'] = `max(44px, ${rows['min-height'] ?? '0px'})`;
+    rows['min-width'] = `max(44, 44px, ${rows['min-width'] ?? '0px'})`;
+    rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
   }
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const navigationTop = mainHeader ? viewport.navigationTop ?? viewport.insets.top : undefined;
-  const boxViewport = navigationTop === undefined ? viewport : { ...viewport, insets: { ...viewport.insets, top: navigationTop } };
+  const headerTop = mainHeader ? viewport.headerTop : undefined;
+  const boxViewport = headerTop === undefined ? viewport : { ...viewport, insets: { ...viewport.insets, top: headerTop } };
   const translated = translatedBox(own, boxViewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
-  if (navigationTop !== undefined) {
+  if (headerTop !== undefined) {
     const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
-    const clearance = headerTopClearance(navigationTop, style.top, padding);
+    const clearance = headerTopClearance(headerTop, style.top, padding);
     if (clearance > 0) {
       style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
         ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
@@ -1149,10 +1149,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (on && node.press) host.prefetch?.(node.press.action, cardArg);
   };
 
-  // The hero folds as search takes focus. On iPad the pinned Search can open it from far down
+  // The hero folds as search takes focus. The pinned Search can open it from far down
   // the page, so bring the field into view as soon as it is focused.
-  const searching = !!route && (env.query !== '' || (viewport.navigationTop !== undefined
-    && env.route === 'home' && env.flags.includes('search-focused')));
+  const searching = !!route && (env.query !== '' || (!!homeHeader && env.flags.includes('search-focused')));
   useEffect(() => {
     if (searching) scrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [searching]);
