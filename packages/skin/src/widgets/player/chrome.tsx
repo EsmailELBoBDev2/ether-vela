@@ -13,6 +13,7 @@ import { usePlayerChrome, type CommandInput, type PlayerChromeState } from './co
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
+import { playerBackAction } from './back-action';
 import { InfoCard } from './info-card';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
@@ -249,6 +250,11 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
     if (!idle.visible) setReveal('toggle');
   }, [idle.visible]);
 
+  const androidTV = Platform.isTV && Platform.OS === 'android';
+  const backAction = androidTV
+    ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, idle.visible && !failed)
+    : opened !== null ? 'menu' : 'exit';
+
   useShortcuts({
     visible: idle.visible,
     wake,
@@ -264,6 +270,9 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
       if (view.fullscreen) send({ type: 'fullscreen' });
     },
     closeMenu: () => setOpened(null),
+    backAction,
+    closeInfo: () => setInfo(false),
+    hideControls: idle.hide,
     liveKey: live.live || live.archive ? live.key : undefined,
     liveSteps: !!rewind,
     alertKey: takeToastKey,

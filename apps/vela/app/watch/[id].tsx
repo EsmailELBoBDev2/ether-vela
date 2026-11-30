@@ -106,9 +106,10 @@ function WatchPlayer() {
     live.controller.enterWatch(id);
     return () => { setTimeout(() => live.controller.leaveWatch(id), 0); };
   }, [live, focused, target.kind, id]);
-  // Back with a player menu open closes the menu. tvOS's Menu also reaches the native stack,
-  // which would pop the player: its removal waits while a menu holds Back.
-  usePreventRemove(useBackHeld(), backFromNavigation);
+  const [closing, setClosing] = useState(false);
+  // A remote Back dismisses the chrome. The player's explicit Close can leave with chrome showing.
+  const backHeld = useBackHeld();
+  const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
 
   const local = session.view.plan?.sessionId.startsWith('local-') === true;
   const offline = useVelaState(state => state.auth.phase === 'offline');
@@ -167,10 +168,12 @@ function WatchPlayer() {
 
   const { stop } = session;
   const close = useCallback(() => {
+    setClosing(true);
+    allowClose();
     stop();
     if (router.canGoBack()) router.back();
     else router.replace(offline || local ? '/downloads' : '/');
-  }, [stop, offline, local]);
+  }, [allowClose, stop, offline, local]);
 
   const liveChannelId = session.view.plan?.channelId || (target.kind === 'channel' ? id : '');
   const channel = liveChannelId ? channels?.find(c => c.id === liveChannelId) : undefined;
@@ -187,7 +190,7 @@ function WatchPlayer() {
   const metadata = { title, ...(poster ? { artworkUrl: poster } : {}) };
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan ? (
         <View pointerEvents={Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

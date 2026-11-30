@@ -16,7 +16,7 @@ internal interface PlayerHost {
   fun videoSize(width: Int, height: Int)
   fun subtitles(cues: androidx.media3.common.text.CueGroup)
   /** Display mode matching for the window the view is in. */
-  fun preferDisplay(facts: VideoFacts?)
+  fun preferDisplay(facts: VideoFacts?, onModeSwitch: () -> Unit = {})
   fun describeDisplay(): String
   /** The display mode and frame-rate match state for the info card. */
   fun displayOutput(frameRate: Double?): Map<String, Any>
@@ -227,7 +227,7 @@ internal class PlayerController(
   fun surfaceCreated(surface: Surface) {
     engine?.attach(surface)
     if (ownsDisplay) {
-      host.preferDisplay(displayFacts)
+      preferPlaybackDisplay()
     }
   }
 
@@ -331,7 +331,7 @@ internal class PlayerController(
     host.surface?.let { client.attach(it) }
     displayFacts = if (path.isOriginalFile) DisplayMatching.facts(path.originalFrameRate) else null
     if (path.isOriginalFile) client.state.format.declaredFrameRate = path.originalFrameRate
-    if (ownsDisplay) host.preferDisplay(displayFacts)
+    if (ownsDisplay) preferPlaybackDisplay()
     client.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
     client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
     client.play(wantsPlay)
@@ -383,6 +383,10 @@ internal class PlayerController(
     }
   }
 
+  private fun preferPlaybackDisplay() {
+    host.preferDisplay(displayFacts) { (engine as? Media3Engine)?.displayModeSwitch() }
+  }
+
   private fun videoChanged() {
     val width = (state.videoParams["w"] as? Long)?.toInt() ?: 0
     val height = (state.videoParams["h"] as? Long)?.toInt() ?: 0
@@ -390,7 +394,7 @@ internal class PlayerController(
     if (displayFacts == null && ownsDisplay) {
       // A path without verified facts (the server's HLS) matches once the video is decoded.
       displayFacts = DisplayMatching.facts(state.frameRate)
-      host.preferDisplay(displayFacts)
+      preferPlaybackDisplay()
     }
     if (state.videoParams.isNotEmpty() && !loggedOutput) {
       loggedOutput = true

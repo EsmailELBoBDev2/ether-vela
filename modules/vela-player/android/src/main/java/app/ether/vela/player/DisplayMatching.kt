@@ -23,7 +23,7 @@ internal object DisplayMatching {
   fun facts(frameRate: Double?): VideoFacts? = frameRate?.takeIf { it > 0 }?.let(::VideoFacts)
 
   /** Asks for the display mode and frame rate that suit `facts`; null clears the request. */
-  fun prefer(facts: VideoFacts?, surface: Surface?, activity: Activity?) {
+  fun prefer(facts: VideoFacts?, surface: Surface?, activity: Activity?, onModeSwitch: () -> Unit) {
     activity ?: return
     val tv = isTv(activity)
     val rate = facts?.frameRate?.let(DisplayModes::exactRate)
@@ -35,6 +35,7 @@ internal object DisplayMatching {
       val attributes = activity.window.attributes
       val id = wanted?.id ?: 0
       if (attributes.preferredDisplayModeId != id) {
+        if (wanted != null && id != display.mode.modeId) onModeSwitch()
         attributes.preferredDisplayModeId = id
         activity.window.attributes = attributes
       }

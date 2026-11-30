@@ -4,11 +4,12 @@
 // separate play, pause, rewind and fast-forward keys do what they say), Back (Menu on tvOS)
 // closes an open menu; directional input wakes hidden controls and otherwise belongs to focus.
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { holdBack } from '../../menu-key';
 import { pressed, useRemote } from './remote';
 import { remotePress } from './remote-actions';
+import type { PlayerBackAction } from './back-action';
 import { keyboardControl } from './key-target';
 
 export interface Shortcuts {
@@ -27,6 +28,9 @@ export interface Shortcuts {
   toggleInfo(): void;
   fullscreen(): void;
   closeMenu(): void;
+  backAction: PlayerBackAction;
+  closeInfo(): void;
+  hideControls(): void;
   /** Live watch takes its own keys first (up and down dial channels); answers whether it took one. */
   liveKey?(key: string): boolean;
   /** A live channel with a rewind window: the side presses step through it as on a film. */
@@ -120,15 +124,21 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Back closes the open menu rather than leaving the player.
-  const menuOpen = shortcuts.menuOpen;
-  useEffect(() => {
-    if (!menuOpen) return;
+  // The native menu dialog handles its own Back once presented. Hold it at the
+  // route too, including while the chrome is still positioning that dialog.
+  const holdsBack = shortcuts.backAction !== 'exit';
+  useLayoutEffect(() => {
+    if (!holdsBack) return;
     return holdBack(() => {
-      latest.current.closeMenu();
-      return true;
+      const s = latest.current;
+      switch (s.backAction) {
+        case 'menu': s.closeMenu(); return true;
+        case 'info': s.closeInfo(); return true;
+        case 'controls': s.hideControls(); return true;
+        case 'exit': return false;
+      }
     });
-  }, [menuOpen]);
+  }, [holdsBack]);
 
   useRemote(event => {
     if (pressed(event)) remotePress(event.eventType, latest.current, event.focus);

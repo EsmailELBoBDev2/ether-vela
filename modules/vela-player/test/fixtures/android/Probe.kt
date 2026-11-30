@@ -14,6 +14,8 @@ private fun plan(selected: String = "original", session: String = "one", fallbac
 ))!!
 
 fun main() {
+  audioSinkRecovery()
+
   val subtitle = SubtitleWindowClock(60_500_000)
   check(subtitle.fromMillis(2_500_700, null) == 63_000L)
   check(subtitle.mediaMicros(60_000_000) == -500_000L)
@@ -360,4 +362,27 @@ private fun localDownloads() {
     LocalMedia.scope = null
     check(runCatching { ScopedMediaDataSource(null).open(DataSpec(Uri.parse("$base/server/viewer/title/media.mkv"))) }.isFailure)
   } finally { scratch.deleteRecursively() }
+}
+
+private fun audioSinkRecovery() {
+  val recovery = AudioSinkRecovery()
+  recovery.requestPlay(true)
+  check(!recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 0))
+  recovery.hdmiTransition(nowMs = 10)
+  check(!recovery.onPlaybackStopped(audioBecomingNoisy = false, nowMs = 11))
+  check(recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 12))
+  check(recovery.takeResumeAfterNoisy())
+  check(!recovery.takeResumeAfterNoisy())
+
+  check(recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 13))
+  recovery.requestPlay(false)
+  check(!recovery.takeResumeAfterNoisy())
+  check(!recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 14))
+  recovery.requestPlay(true)
+  check(!recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 5_010))
+
+  check(!recovery.decodeOnly)
+  check(recovery.rejectEncodedOutput())
+  check(recovery.decodeOnly)
+  check(!recovery.rejectEncodedOutput())
 }

@@ -389,8 +389,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     subtitleLayer.setCues(cues.cues)
   }
 
-  override fun preferDisplay(facts: VideoFacts?) =
-    DisplayMatching.prefer(facts, surface, appContext.currentActivity)
+  override fun preferDisplay(facts: VideoFacts?, onModeSwitch: () -> Unit) =
+    DisplayMatching.prefer(facts, surface, appContext.currentActivity, onModeSwitch)
 
   override fun describeDisplay() = DisplayMatching.describe(appContext.currentActivity)
 
