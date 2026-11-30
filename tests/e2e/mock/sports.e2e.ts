@@ -3,7 +3,6 @@ import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
-import { runningBrowserPage } from '../muted-browser';
 
 describe('Sports deterministic release gate', () => {
   test('mouse arrows page overflowing Sports rows', async ({ app, browser, screen }) => {
