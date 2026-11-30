@@ -35,10 +35,11 @@ const rich = (n: RNode) => n as Extract<RNode, { kind: 'rich' }>;
 
 describe('renderer 20 and the renderer-bump rule', () => {
   test('the renderer is 24', () => expect(RENDERER_VERSION).toBe(24));
-  test('a renderer-24 document is refused whole on its version, never half-drawn', () => {
-    const over = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/renderer-24-page.json'), 'utf8')) as ScreenDocument;
-    expect(() => checkScreenDocument(over)).toThrow('needs renderer 24; this client draws 23');
-    expect(() => resolveScreenDocument(over, at())).toThrow('needs renderer 24');
+  test('a document requiring a newer renderer is refused whole', () => {
+    const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/renderer-24-page.json'), 'utf8')) as ScreenDocument;
+    const over = { ...fixture, renderer: RENDERER_VERSION + 1 };
+    expect(() => checkScreenDocument(over)).toThrow(`needs renderer ${over.renderer}; this client draws ${RENDERER_VERSION}`);
+    expect(() => resolveScreenDocument(over, at())).toThrow(`needs renderer ${over.renderer}`);
   });
   test('every renderer-19 plugin document (Sports, the news desk) still resolves unchanged in shape', () => {
     const fixtures = join(import.meta.dir, '../../protocol/fixtures/screens');
