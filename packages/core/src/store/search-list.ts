@@ -97,7 +97,10 @@ export function searchList(state: Pick<SearchState, 'query' | 'fast' | 'descript
   const { query, fast, descriptive, match } = state;
   const none = { items: [], byDescription: false, description: 'off' as const, canRetry: false };
   if (fast.status === 'failed') return { ...none, state: 'failed' };
-  if (fast.status !== 'ready') return { ...none, state: 'loading', byDescription: readsAsDescription(query) };
+  if (fast.status !== 'ready') {
+    if (fast.items.length) return { ...none, state: 'ready', items: fast.items, byDescription: match === 'description' };
+    return { ...none, state: 'loading', byDescription: readsAsDescription(query) };
+  }
   const titles: SearchList = { ...none, state: 'ready', items: fast.items, more: pages(fast, 'fast') };
   if (match !== undefined) {
     // The server's one ranked list; the note only when description matches make it up.

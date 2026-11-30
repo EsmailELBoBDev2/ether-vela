@@ -148,7 +148,7 @@ export function searchCollection(over: string, c: Ctx, e: Env, limit: number): C
   if (!over.startsWith('search.')) return undefined;
   const s = e.search;
   if (!s) return [];
-  const cards = (list: Ctx['card'][]) => list.slice(0, limit).map((card, index) => ({ ...c, card, index }));
+  const cards = (list: Ctx['card'][]) => list.slice(0, limit).map((card, index) => ({ ...c, card, index, key: card && JSON.stringify([card.kind, card.id]) }));
   const hits = (list: Hit[]) => list.slice(0, limit).map((h, index) => ({ ...c, hit: h, index }));
   const programme = (p: LiveProgrammeHit): Hit => ({ kind: 'programme', programme: p });
   switch (over) {

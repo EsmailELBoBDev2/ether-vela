@@ -555,6 +555,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const visualizes = useCanVisualize(true);
   // A pointer over (or focus on) a section's destination reads its first page ahead.
   const prefetch = useCallback<NonNullable<SkinHost['prefetch']>>((action, arg) => {
+    if (action === 'select') {
+      const [id, kind] = arg.split('|');
+      if (id && ['movie', 'show', 'season', 'episode'].includes(kind ?? '')) void store.catalogue.title(id);
+    }
     if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
   const hosts = useRef(new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>());

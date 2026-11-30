@@ -74,7 +74,7 @@ const titleList: Node = {
   children: [
     {
       ...titleGrid,
-      children: [{ type: 'repeat', over: 'search.titles', item: { ...gridCard, motion: 'velaCard', stagger: { step: 30, cap: 18 } } as Node }],
+      children: [{ type: 'repeat', over: 'search.titles', item: gridCard }],
     } as Node,
   ],
 };
@@ -519,7 +519,13 @@ export const groupedSearch: Node = {
         style: column('12px'),
         children: [
           laneHeading('{search.serverName}'),
-          serverNote([is('search.serverStatus', 'loading')], '{t:search.serverSearching}'),
+          {
+            type: 'box',
+            when: [is('search.serverStatus', 'loading'), { test: 'search.serverHasResults', not: true }],
+            label: '{t:search.serverSearching}', role: 'status',
+            style: { ...gutter, width: '150px', height: '225px', 'background-color': '$ui.control', 'border-radius': '12px' },
+            small: { ...gutterSmall, width: '104px', height: '156px' },
+          },
           serverNote([is('search.serverStatus', 'timed-out')], '{t:search.serverTimeout}'),
           serverNote([is('search.serverStatus', 'failed')], '{t:search.serverFailed}'),
           serverNote([{ test: 'search.serverEmpty' }], '{t:search.serverEmpty}'),

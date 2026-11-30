@@ -35,6 +35,7 @@ import { Animated as RNAnimated, DeviceEventEmitter, Dimensions, findNodeHandle,
 import Animated from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Viewport } from './css';
+import { useSearchPaint } from './widgets/search/paint';
 import { GroupContext, HostContext, InheritedContext, TrackedHost, WidgetInteractionContext, measure, useHost, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
 import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { SYMBOLS } from './icons';
@@ -315,6 +316,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   openingFocus?: boolean;
 }) {
   useFocusStyles();
+  useSearchPaint(host.env.search, 'settled');
   const opening = useRouteFocus(opensWithFocus(host.env.route, Platform.isTV, Platform.OS));
   const focus = openingFocus ? opening : null;
   const episodeNav = useMemo(episodeNavigation, []);
@@ -1070,6 +1072,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
+  const searchCard = ctx.card && (ctx.searchResult || env.search?.titles.items[ctx.index] === ctx.card)
+    && (node.press?.action === 'openSearchResult' || cardPrimary?.action === 'select');
+  useSearchPaint(searchCard && ctx.index === 0 ? env.search : undefined, 'first-card');
   const openAnchoredMenu = useCallback((mode: CardMenuOpenMode) => {
     if (!cardPrimary) return;
     if (mode !== 'keyboard') {
@@ -1146,7 +1151,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const set = (kind: keyof Interaction, on: boolean) => {
     setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
     if (kind !== 'active') groupValue?.report(kind, on);
-    if (on && node.press) host.prefetch?.(node.press.action, cardArg);
+    if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
   // The hero folds as search takes focus. The pinned Search can open it from far down
@@ -1505,6 +1510,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
           set('focus', visible);
+          if (searchCard && ctx.index === 0 && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
             header.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
           }

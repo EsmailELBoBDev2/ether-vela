@@ -30,6 +30,12 @@ export function searchView(state: SearchState, canSearchAll = false): SearchView
   const descriptive: DescriptiveLane = { state: list.description, items: [], canRetry: list.canRetry };
   return {
     query: state.query,
+    timing: state.startedAt === undefined ? undefined : {
+      generation: state.generation,
+      startedAt: state.startedAt,
+      settled: state.sections ? state.sections.every(section => section.status !== 'loading')
+        : !state.refreshing && list.state !== 'loading',
+    },
     canSearchAll,
     sections: state.sections,
     controls: state,

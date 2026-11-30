@@ -20,7 +20,7 @@ import { initialPreviews, Previews, type PreviewState } from './previews';
 import { initialPlaylists, Playlists, type PlaylistsState } from './playlists';
 import { initialMusic, Music, type MusicState } from './music';
 import { Receipts } from './receipts';
-import { initialSearch, Search, TYPING_MS, type SearchState } from './search';
+import { initialSearch, Search, SEARCH_INTERVAL_MS, type SearchState } from './search';
 import { Media, type ChildrenModel } from './media';
 import { Audio, initialAudio, type AudioState } from './audio';
 import { initialServers, Servers, type ServersState } from './servers';
@@ -212,7 +212,7 @@ export function createVela(options: VelaOptions): Vela {
     music,
     rows: new Rows(box, session, width, row => home.resolveRow(row)),
     search: new Search(box, session, width),
-    musicSearch: new Search(box, session, width, TYPING_MS, 'musicSearch'),
+    musicSearch: new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch'),
     playback,
     live: new Live(box, session, playback),
     screens,
