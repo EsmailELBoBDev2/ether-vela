@@ -16,7 +16,7 @@ import { strings } from './strings';
 
 export default {
   schema: 1,
-  renderer: 23,
+  renderer: 24,
   id,
   name: 'Jelly Twin',
   version,

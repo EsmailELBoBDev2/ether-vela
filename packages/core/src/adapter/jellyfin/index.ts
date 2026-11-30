@@ -17,6 +17,10 @@ const isTextSubtitle = (s: Stream) => s.IsTextSubtitleStream || ['srt', 'subrip'
 const videoMime = (container?: string) => container === 'mp4' || container === 'm4v' ? 'video/mp4' : container === 'webm' ? 'video/webm'
     : container === 'ts' || container === 'mpegts' || container === 'm2ts' ? 'video/mp2t' : 'video/x-matroska';
 const e = encodeURIComponent;
+const defaultHomeSections = ['resume', 'nextup', 'latestmedia'];
+const homeMediaSections = new Set(['smalllibrarytiles', 'librarytiles', 'librarybuttons']);
+const homeRowIds = new Map([['resume', 'resume'], ['nextup', 'nextup'], ['latestmedia', 'latest']]);
+
 const offered: V.Feature = { available: true };
 const fields = 'Overview,Genres,MediaSources,Chapters,People,PrimaryImageAspectRatio,UserData,Path,ChildCount,DateCreated,ParentId,ProductionYear,PremiereDate';
 const kinds: Record<string, V.TitleKind> = {
@@ -323,15 +327,51 @@ export class JellyfinAdapter
             StartIndex: start, Limit: limit
         };
     }
+    private async userConfiguration(): Promise<User['Configuration']> {
+        return (await this.request<User>('GET', 'Users/Me').catch(() => undefined))?.Configuration;
+    }
+    private async homeSections(userId: string): Promise<string[] | undefined> {
+        const prefs = await this.request<{ CustomPrefs?: Record<string, string> }>('GET',
+            `DisplayPreferences/usersettings${query({ userId, client: 'emby' })}`).catch(() => undefined);
+        const sections = Object.entries(prefs?.CustomPrefs ?? {}).flatMap(([key, value]) => {
+            const index = /^homesection(\d+)$/i.exec(key);
+            return index && typeof value === 'string' && value.trim() ? [{ order: Number(index[1]), value: value.trim().toLowerCase() }] : [];
+        }).sort((a, b) => a.order - b.order);
+        return sections.length ? [...new Set(sections.map(section => section.value))] : undefined;
+    }
+    private async views(configuration?: User['Configuration']): Promise<Item[]> {
+        const result = await this.request<Result>('GET', `${await this.userPath()}/Views`);
+        const order = configuration?.OrderedViews;
+        if (!order?.length) return result.Items;
+        const positions = new Map(order.map((id, index) => [id, index]));
+        const position = (id: string) => positions.get(id) ?? order.length;
+        return [...result.Items].sort((a, b) => position(a.Id) - position(b.Id));
+    }
+    private async homeRows(configuration: User['Configuration'], sections: string[] | undefined, cursor?: string, limit = 20): Promise<V.Row[]> {
+        const ids = (sections ?? defaultHomeSections).flatMap(section => homeRowIds.get(section) ?? []);
+        const excluded = configuration?.LatestItemsExcludes;
+        if (excluded?.length && ids.includes('latest')) {
+            // A global Items query cannot identify the library for nested episodes.
+            const views = await this.views(configuration);
+            const latest = views.filter(view => !excluded.includes(view.Id) &&
+                ['movies', 'shows', 'mixed'].includes(shelfOf(view.CollectionType)))
+                .map(view => `library:${view.Id}:latest`);
+            return Promise.all(ids.flatMap(id => id === 'latest' ? latest : [id]).map(id => this.row(id, cursor, limit)));
+        }
+        return Promise.all(ids.map(id => this.row(id, cursor, limit)));
+    }
     async home(): Promise<Home> {
         const token = await this.credentials.get();
         if (!token)
             throw this.error('auth', 'sign_in_required', 'Sign in required', 401);
-        const [capabilities, rows] = await Promise.all([this.describe(), this.rows({})]);
-        const featured = homeHeroes(rows.items, 'jellyfin', (path, width, height) => {
+        const [capabilities, configuration, sections] = await Promise.all([this.describe(), this.userConfiguration(), this.homeSections(token.viewer.id)]);
+        const rows = await this.homeRows(configuration, sections);
+        const featured = homeHeroes(rows, 'jellyfin', (path, width, height) => {
             const url = new URL(path); url.searchParams.set('maxWidth', String(width)); url.searchParams.set('maxHeight', String(height)); url.searchParams.set('quality', '90'); return url.href;
         });
-        return { viewer: token.viewer, capabilities, defaultSkinId: 'cinematic', ...featured };
+        return { viewer: token.viewer, capabilities, defaultSkinId: 'cinematic', ...featured,
+            homeMediaExcludes: configuration?.MyMediaExcludes ?? undefined,
+            showHomeMedia: sections?.some(section => homeMediaSections.has(section)) };
     }
     async rows(q: V.RowsQuery): Promise<V.Page<V.Row>> {
         if (q.placement === 'detail' && q.titleId) {
@@ -344,9 +384,9 @@ export class JellyfinAdapter
                     }], continuation: 'exhausted'
             };
         }
-        return {
-            items: await Promise.all(['resume', 'nextup', 'latest'].map(id => this.row(id, q.cursor, q.limit ?? 20))), continuation: 'exhausted'
-        };
+        const [configuration, sections] = await Promise.all([this.userConfiguration(),
+            this.homeSections((await this.credentials.get())?.viewer.id ?? '')]);
+        return { items: await this.homeRows(configuration, sections, q.cursor, q.limit), continuation: 'exhausted' };
     }
     async row(id: string, cursor?: string, limit = 20): Promise<V.Row> {
         const user = await this.userPath();
@@ -371,7 +411,7 @@ export class JellyfinAdapter
         };
     }
     /** A media library's shelves: what was added, what is under way, what was played last. */
-    private async mediaRows(id: string, shelf: Shelf): Promise<V.Row[]> {
+    private async mediaRows(id: string, shelf: Shelf, showLatest: boolean): Promise<V.Row[]> {
         const user = await this.userPath();
         const base = { ParentId: id, Recursive: true, Fields: fields, Limit: 20, EnableTotalRecordCount: false };
         const row = async (key: string, name: string, purpose: V.Row['purpose'], params: Record<string, unknown>, audiobook = false): Promise<V.Row> => {
@@ -388,29 +428,30 @@ export class JellyfinAdapter
             .catch(() => ({ id: `library:${id}:resume`, name: '', purpose: 'continue' as const, receiptToken: '', items: [], continuation: 'exhausted' as const }));
         switch (shelf) {
             case 'music': return Promise.all([
-                row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'MusicAlbum' }),
+                ...(showLatest ? [row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'MusicAlbum' })] : []),
                 row('played', 'Recently Played', 'recommendation', { ...played, IncludeItemTypes: 'Audio' }),
                 row('favorites', 'Favourites', 'recommendation', { SortBy: 'SortName', Filters: 'IsFavorite', IncludeItemTypes: 'MusicAlbum,Audio,MusicArtist' }),
             ]);
             case 'books': case 'audiobooks': {
                 const counts = shelf === 'books' ? await this.bookCountsOf(id) : { books: 0, audiobooks: 1 };
                 return Promise.all([
-                    ...(counts.books ? [resume('Book'), row('latest-books', 'Recently Added Books', 'recentlyAdded', { ...added, IncludeItemTypes: 'Book' })] : []),
-                    ...(counts.audiobooks ? [resume(audio), row('latest-audiobooks', 'Recently Added Audiobooks', 'recentlyAdded', { ...added, IncludeItemTypes: audio, Limit: 60 }, true)] : []),
+                    ...(counts.books ? [resume('Book'), ...(showLatest ? [row('latest-books', 'Recently Added Books', 'recentlyAdded', { ...added, IncludeItemTypes: 'Book' })] : [])] : []),
+                    ...(counts.audiobooks ? [resume(audio), ...(showLatest ? [row('latest-audiobooks', 'Recently Added Audiobooks', 'recentlyAdded', { ...added, IncludeItemTypes: audio, Limit: 60 }, true)] : [])] : []),
                 ]);
             }
-            case 'photos': return Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'Photo,Video' })]);
-            default: return Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: shelf === 'musicvideos' ? 'MusicVideo' : 'Movie,Series,Video,MusicVideo' })]);
+            case 'photos': return showLatest ? Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'Photo,Video' })]) : [];
+            default: return showLatest ? Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: shelf === 'musicvideos' ? 'MusicVideo' : 'Movie,Series,Video,MusicVideo' })]) : [];
         }
     }
     async libraryRows(id: string, kind: V.Library['kind']): Promise<V.Row[]> {
         // Movies and shows libraries are what they say; any other kind may be a media library.
         const shelf = kind === 'movies' || kind === 'shows' ? kind : await this.shelf(id);
+        const showLatest = !(await this.userConfiguration())?.LatestItemsExcludes?.includes(id);
         if (!['movies', 'shows', 'mixed', 'live'].includes(shelf))
-            return (await this.mediaRows(id, shelf)).filter(row => row.items.length > 0);
+            return (await this.mediaRows(id, shelf, showLatest)).filter(row => row.items.length > 0);
         const user = await this.userPath();
         const userId = (await this.credentials.get())?.viewer.id;
-        const rows: V.Row[] = [await this.row(`library:${id}:latest`)];
+        const rows: V.Row[] = showLatest ? [await this.row(`library:${id}:latest`)] : [];
         if (kind === 'movies') {
             const suggestions = await this.request<{ BaselineItemName?: string; CategoryId?: string; RecommendationType?: string; Items: Item[] }[]>('GET', `Movies/Recommendations${query({ ParentId: id, UserId: userId, Fields: fields, CategoryLimit: 5, ItemLimit: 20 })}`);
             rows.push(...suggestions.map((group, index): V.Row => ({ id: `library:${id}:suggestion:${group.CategoryId ?? index}`, name: group.BaselineItemName || 'Suggested for you', purpose: 'recommendation', receiptToken: '', items: (group.Items ?? []).filter(i => this.isTitle(i)).map(i => this.entry(i)), continuation: 'exhausted' })));
@@ -489,13 +530,13 @@ export class JellyfinAdapter
         return this.emby;
     }
     async libraries(q: V.LibrariesQuery): Promise<V.Page<V.Library>> {
-        const result = await this.request<Result>('GET', `${await this.userPath()}/Views`);
+        const views = await this.views(await this.userConfiguration());
         const p = this.paging(q.cursor, q.limit);
-        const items = result.Items.slice(p.StartIndex, p.StartIndex + p.Limit);
-        for (const i of result.Items) this.shelves.set(i.Id, shelfOf(i.CollectionType));
+        const items = views.slice(p.StartIndex, p.StartIndex + p.Limit);
+        for (const i of views) this.shelves.set(i.Id, shelfOf(i.CollectionType));
         const counts = await Promise.all(items.map(i => shelfOf(i.CollectionType) === 'books' ? this.bookCountsOf(i.Id).catch(() => undefined) : undefined));
         return this.page(items.map((i, n) => this.libraryModel(i, counts[n])), {
-            Items: items, TotalRecordCount: result.Items.length
+            Items: items, TotalRecordCount: views.length
         }, p.StartIndex);
     }
     async library(id: string, q: V.LibraryBrowseQuery): Promise<V.LibraryContents> {

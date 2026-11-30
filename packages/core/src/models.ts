@@ -131,6 +131,8 @@ export interface HomeModel {
   heroPreviewIds: string[];
   previews: PreviewGrant[];
   rows: Row[];
+  homeMediaExcludes?: readonly string[];
+  showHomeMedia?: boolean;
   nextCursor: string;
   liveAvailable: boolean;
   libraryLiveAvailable: boolean;
