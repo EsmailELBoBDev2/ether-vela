@@ -33,6 +33,13 @@ describe('player chrome snapshot pacing', () => {
     expect(drawSnapshot(last, snapshot({ failure: { kind: 'network', message: 'x', recoverable: true } } as Partial<Snapshot>), 1010)).toBe(true);
   });
 
+  test('an AVPlayer variant change redraws immediately when only the indicated bitrate changes', () => {
+    const fields = { backend: 'aether-hls' as const, currentBitrateBps: 1_700_000 };
+    const last = { facts: snapshotFacts(snapshot(fields)), at: 1000 };
+    expect(drawSnapshot(last, snapshot({ ...fields, currentBitrateBps: 9_830_000 }), 1250)).toBe(true);
+    expect(drawSnapshot(last, snapshot({ ...fields, throughputBps: 63_756_577 }), 1250)).toBe(false);
+  });
+
   test('the facts leave out the clock, so equal facts compare equal across ticks', () => {
     expect(snapshotFacts(snapshot({ position: 1 }))).toBe(snapshotFacts(snapshot({ position: 2, duration: 601 })));
     // The native event's own stamp changes with every report.

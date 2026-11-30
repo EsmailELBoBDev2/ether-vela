@@ -363,7 +363,9 @@ internal class Media3Engine(
       state.droppedFrames = counters.droppedBufferCount.toLong()
       state.totalFrames = counters.renderedOutputBufferCount.toLong() + counters.droppedBufferCount
     }
-    player.videoFormat?.let { format ->
+    val videoFormat = player.videoFormat
+    state.videoBitrate = videoFormat?.bitrate?.takeIf { it > 0 }
+    videoFormat?.let { format ->
       state.videoCodec = format.sampleMimeType
       state.frameRate = format.frameRate.toDouble().takeIf { it > 0 }
       val gamma = when (format.colorInfo?.colorTransfer) { C.COLOR_TRANSFER_ST2084 -> "pq"; C.COLOR_TRANSFER_HLG -> "hlg"; else -> "sdr" }

@@ -247,6 +247,7 @@ final class PlaybackClient {
             self.formatDescription = nil
             self.presentation.reset(keepingPosition: self.reloading)
             self.engineLoaded = false
+            self.emit("hls-variant", nil)
             self.frames.clear()
             self.engineBuffering = false
             self.readerStalled = false
@@ -414,6 +415,7 @@ final class PlaybackClient {
                 guard !self.dead, !self.failed else { return }
                 self.reloading = false
                 self.engineLoaded = true
+                self.readHLSVariant()
                 self.startPresentationTimer()
                 self.reportPresentation()
                 if self.isLive, let player = engine.currentAVPlayer {
@@ -702,11 +704,30 @@ final class PlaybackClient {
         reportedStarved = starved
     }
 
+    /// Remote HLS is adaptive inside AVPlayer. Aether's source metadata can retain the
+    /// dimensions of the first variant, so sample the current item on the presentation timer.
+    private func readHLSVariant() {
+        guard engineLoaded, !dead, !failed, remoteHLS, !preview else { return }
+        let item = engine?.videoRoute == .remoteBypass ? engine?.currentAVPlayer?.currentItem : nil
+        let size = item?.presentationSize ?? .zero
+        let indicated = item?.accessLog()?.events.last?.indicatedBitrate ?? 0
+        let presented = size.width.isFinite && size.height.isFinite && size.width >= 1 && size.height >= 1
+        let variant = item.map { _ in
+            HLSVariant(width: presented ? Int64(size.width.rounded()) : nil,
+                       height: presented ? Int64(size.height.rounded()) : nil,
+                       bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+        }
+        if variant != (properties["hls-variant"] as? HLSVariant) {
+            emit("hls-variant", variant)
+        }
+    }
+
     /// A clock that stands still publishes nothing, so the picture is also checked four times a second.
     private func startPresentationTimer() {
         presentationTimer?.invalidate()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.readHLSVariant()
                 self?.reportPresentation()
                 #if os(iOS) || os(tvOS)
                 if self?.windowedSubtitles != nil { self?.drawCaptions() }

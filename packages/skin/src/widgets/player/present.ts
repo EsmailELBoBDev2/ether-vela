@@ -299,6 +299,24 @@ function adapts(path: Path | undefined): boolean {
   return path?.transport === 'hls' && path.adaptive === true;
 }
 
+/** AVPlayer's indicated bitrate is the HLS variant's advertised peak. Media3 supplies
+ * decoder dimensions and a video-only rate, so match its dimensions first. */
+function adaptiveRung(path: Path, snapshot: Snapshot) {
+  const ladder = path.qualities;
+  const video = snapshot.video;
+  if (snapshot.backend === 'aether-hls' && snapshot.currentBitrateBps) {
+    const bitrate = snapshot.currentBitrateBps;
+    const byRate = ladder.filter(q => q.bitrate > 0 && Math.abs(q.bitrate - bitrate) / bitrate <= 0.05)
+      .sort((a, b) => Math.abs(a.bitrate - bitrate) - Math.abs(b.bitrate - bitrate));
+    const closest = byRate[0], next = byRate[1];
+    if (closest && (!next || Math.abs(closest.bitrate - bitrate) < Math.abs(next.bitrate - bitrate))) return closest;
+    const matchingSize = byRate.find(q => q.height === video?.height && q.width === video?.width);
+    if (matchingSize) return matchingSize;
+  }
+  return ladder.find(q => q.height === video?.height && q.width === video?.width)
+    ?? ladder.find(q => q.height === video?.height);
+}
+
 /** The plan's server path of one quality a rung of an adaptive ladder stands for: of the rung's height, its rate the
  * nearest to the rung's. A player that adapts across the master itself cannot hold one rung of it (AVPlayer, Media3
  * here): a viewer's rung leaves the adaptive path for that server path, as the protocol has explicit choices do. */
@@ -403,7 +421,9 @@ function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapsho
   if (!held) ladder.forEach((q, i) => { if (renditions[i]!.id !== q.id) renditions[i]!.aliases.push(q.id); });
   for (const option of [...renditions, ...switchable]) {
     const chosen = byResolution.get(option.resolution)!;
-    if (!chosen.aliases.includes(option.id)) chosen.aliases.push(option.id);
+    for (const alias of option.aliases) {
+      if (!chosen.aliases.includes(alias)) chosen.aliases.push(alias);
+    }
   }
   for (const limitation of plan.qualityLimitations ?? []) {
     // A height of 0 is a session-wide denial (conversion off, service down, owner policy): one
@@ -487,7 +507,7 @@ function playingQuality(snapshot: Snapshot | null, s: PlayerStats, path: Path | 
 }
 
 function lockedQuality(snapshot: Snapshot | null, path: Path | undefined): string {
-  const fixedPath = path && (path.original || (!path.qualities.length && (path.id === 'primary' || path.quality)));
+  const fixedPath = path && !adapts(path) && (path.original || (!path.qualities.length && (path.id === 'primary' || path.quality)));
   return fixedPath ? `path:${path.id}` : (snapshot?.lockedQuality ?? '');
 }
 
@@ -635,18 +655,21 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
     (p.readiness === 'ready' || p.readiness === 'on-demand') && !p.quality && !p.qualities.length &&
     !(p.id === path?.id && snapshot?.renditions?.some(q => q.width && q.height)));
   const state: Snapshot['state'] = snapshot?.seekTarget != null ? 'buffering' : (snapshot?.state ?? 'loading');
-  const facts = stats(snapshot);
+  const decoded = stats(snapshot);
   const style = snapshot?.subtitleStyle;
   const rendition = snapshot?.backend === 'mse' || snapshot?.diagnostics?.implementation === 'vela-core';
   const playing = playingRelease(plan);
   const native = snapshot?.backend === 'aether-original' || snapshot?.backend === 'aether-hls'
     || snapshot?.backend?.startsWith('media3-') === true;
   const auto = automatic(plan, path, rendition, snapshot?.renditions?.length ?? 0);
-  const reportedQualityId = snapshot?.renditions?.some(q => q.id === snapshot.renditionId) || path?.qualities.some(q => q.id === snapshot?.renditionId)
-    ? snapshot!.renditionId! : path ? `path:${path.id}` : '';
+  const activeRung = native && path && adapts(path) && snapshot ? adaptiveRung(path, snapshot) : undefined;
+  const facts = activeRung ? { ...decoded, resolution: resolutionOf(activeRung) } : decoded;
+  const reportedQualityId = activeRung?.id ?? (snapshot?.renditions?.some(q => q.id === snapshot.renditionId) || path?.qualities.some(q => q.id === snapshot?.renditionId)
+    ? snapshot!.renditionId! : path ? `path:${path.id}` : '');
   let rows = qualityOptions(plan, path, snapshot?.renditions, snapshot?.unplayablePaths, !native, native ? snapshot?.video ?? null : null);
   let qualityId = reportedQualityId;
-  const quality = playingQuality(snapshot, facts, path, playing?.label ?? '');
+  const quality = activeRung ? [facts.resolution, facts.bitrate].filter(Boolean).join(' · ')
+    : playingQuality(snapshot, facts, path, playing?.label ?? '');
   const cap = rate(pathCap(path));
   const currentQuality = [quality, cap ? `≤ ${cap}` : ''].filter(Boolean).join(' · ');
   if (native && path?.kind === 'transcode' && !adapts(path) && facts.resolution) {

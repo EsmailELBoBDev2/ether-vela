@@ -190,7 +190,7 @@ internal class PlayerReport(
       "lockedQuality" to null,
       "video" to video(state),
       "format" to if (previewing) null else format(state),
-      "currentBitrateBps" to null,
+      "currentBitrateBps" to state.videoBitrate,
       "requiredBandwidthBps" to null,
       "bufferAheadSeconds" to state.cacheAhead,
       "loadProgress" to state.receivedBytes,
