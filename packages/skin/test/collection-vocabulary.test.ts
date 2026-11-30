@@ -13,7 +13,13 @@ test('My Media omits excluded libraries while navigation still lists them', () =
     { id: 'shows', name: 'Shows', kind: 'shows', backdrop: '' },
     { id: 'movies', name: 'Movies', kind: 'movies', backdrop: '' },
   ];
-  const home = { showHomeMedia: true, homeMediaExcludes: ['shows'] } as NonNullable<Env['home']>;
+  const home: NonNullable<Env['home']> = {
+    viewer: '', viewerAvatar: '', defaultSkinId: 'jellytwin', skins: [], hero: [], heroActions: [],
+    heroPreviewIds: [], previews: [], rows: [], nextCursor: '', liveAvailable: false,
+    libraryLiveAvailable: false, aiAvailable: false, descriptiveAvailable: false,
+    trailerPreviewAvailable: false, playlistsAvailable: false, screens: [], surfaces: [],
+    showHomeMedia: true, homeMediaExcludes: ['shows'],
+  };
   const state = { navigation, home } as Env;
   const context = { index: 0 };
   expect(collection('home.media', context, state, 10).map(item => item.dest?.id)).toEqual(['movies']);
