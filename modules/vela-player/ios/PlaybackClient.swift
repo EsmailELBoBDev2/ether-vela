@@ -23,6 +23,7 @@ final class PlaybackClient {
     private let rendering: PlaybackRendering
     private let preview: Bool
     private let isLive: Bool
+    private let lowLatencySeconds: Double?
     private let remoteHLS: Bool
     private let loops: Bool
     /// The picture fills the view (cropping) instead of fitting it; a full-screen watch changes it as it plays.
@@ -110,7 +111,8 @@ final class PlaybackClient {
 
     init(rendering: PlaybackRendering, preview: Bool = false, paused: Bool = false, muted: Bool = false,
          loops: Bool = false, aspectFill: Bool = false, isLive: Bool = false, remoteHLS: Bool = false, retainPausedPicture: Bool = false,
-         tile: Int? = nil) {
+         tile: Int? = nil, lowLatencySeconds: Double? = nil) {
+        self.lowLatencySeconds = lowLatencySeconds
         self.retainPausedPicture = retainPausedPicture
         self.tile = tile
         self.rendering = rendering
@@ -419,10 +421,15 @@ final class PlaybackClient {
                 self.startPresentationTimer()
                 self.reportPresentation()
                 if self.isLive, let player = engine.currentAVPlayer {
+                    let target = self.lowLatencySeconds
+                    if target != nil { player.automaticallyWaitsToMinimizeStalling = false }
                     self.liveItemObservation = player.observe(\.currentItem, options: [.initial, .new]) { player, _ in
                         Task { @MainActor in
                             player.currentItem?.automaticallyPreservesTimeOffsetFromLive = false
-                            player.currentItem?.configuredTimeOffsetFromLive = .invalid
+                            player.currentItem?.configuredTimeOffsetFromLive = target.map {
+                                CMTime(seconds: $0, preferredTimescale: 1000)
+                            } ?? .invalid
+                            if let target { player.currentItem?.preferredForwardBufferDuration = target }
                         }
                     }
                     self.liveRateObservation = player.observe(\.rate, options: [.initial, .new]) { player, _ in

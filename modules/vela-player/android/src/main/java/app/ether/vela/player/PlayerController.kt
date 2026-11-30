@@ -273,7 +273,7 @@ internal class PlayerController(
     loggedOutput = false
     report.pathId = path.id
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
-    val client = Media3Engine(context, ambient, plan.live, tile != null, output)
+    val client = Media3Engine(context, ambient, plan.live, tile != null, output, lowLatency = plan.lowLatencySeconds != null)
     engine = client
     state = client.state
     client.subtitleOffset(report.subtitleLook.offsetSeconds)

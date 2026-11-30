@@ -56,6 +56,7 @@ internal class Media3Engine(
   live: Boolean = false,
   private val shared: Boolean = false,
   output: OutputPreferences = OutputPreferences(),
+  lowLatency: Boolean = false,
 ) : PlaybackEngine {
   override val state = PlayerState()
   override var onChange: () -> Unit = {}
@@ -66,7 +67,7 @@ internal class Media3Engine(
   private val grant = MediaAccessStore.current
   /** Media bytes this engine has received (the snapshot's loadProgress). */
   private val received = java.util.concurrent.atomic.AtomicLong()
-  private val buffering = playbackBuffering(preview || shared, live)
+  private val buffering = playbackBuffering(preview || shared, live, lowLatency)
   private val subtitleDelay = SubtitleDelay()
   /** A full-screen player on a TV tunnels its video at 1× (a tunneled AudioTrack cannot change speed). */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
@@ -279,7 +280,7 @@ internal class Media3Engine(
     // Disable Media3's automatic live offset correction; explicit seeks still work.
     if (plan?.live == true) builder.setLiveConfiguration(
       MediaItem.LiveConfiguration.Builder()
-        .setTargetOffsetMs(18_000)
+        .setTargetOffsetMs(plan.lowLatencySeconds?.times(1000)?.toLong()?.coerceAtLeast(250) ?: 18_000)
         .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
 
     if (plan?.selectedPath?.transport == "hls") builder.setMimeType(MimeTypes.APPLICATION_M3U8)
