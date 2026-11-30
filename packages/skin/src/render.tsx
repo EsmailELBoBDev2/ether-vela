@@ -657,8 +657,22 @@ function shrinkFor<T extends object>(style: T, own: Css, parent: 'row' | 'column
   return { ...style, flexShrink: 0 };
 }
 
-function translatedBox(rows: Css, viewport: Viewport, fontSize: number) {
-  return cached(`b${viewport.width}x${viewport.height}|${fontSize}|${JSON.stringify(rows)}`, () => boxStyle(rows, measure(viewport, fontSize)));
+const nativeRadius = new WeakMap<RNode, boolean>();
+function stableRadiusFor(node: RNode): boolean {
+  if (Platform.OS !== 'android') return false;
+  const known = nativeRadius.get(node);
+  if (known !== undefined) return known;
+  const hasRadius = (css?: CssT) => css?.['border-radius'] !== undefined;
+  const found = hasRadius(node.active) || hasRadius(node.disabledStyle)
+    || [node.base, ...node.states.map(state => state.layer)].some(layer =>
+      [layer.style, layer.hover, layer.focus, layer.groupHover, layer.groupFocus].some(hasRadius));
+  nativeRadius.set(node, found);
+  return found;
+}
+
+function translatedBox(rows: Css, viewport: Viewport, fontSize: number, stableRadius = false) {
+  return cached(`b${viewport.width}x${viewport.height}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
+    () => boxStyle(rows, measure(viewport, fontSize), stableRadius));
 }
 
 /** The web ARIA a pressable box's own state carries, on the button that takes its focus. */
@@ -839,7 +853,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
   const text = inheritFrom(parentText, inherited, viewport);
-  const translated = translatedBox(own, viewport, text.fontSize);
+  const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   if (translated.fx.hidden) return null;
   const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
@@ -1007,7 +1021,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const translated = translatedBox(own, viewport, text.fontSize);
+  const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
   const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
@@ -1927,7 +1941,7 @@ function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const { style, fx } = translatedBox(own, viewport, text.fontSize);
+  const { style, fx } = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   const instant = useContext(InstantContent);
   const motion = animation(node.motion, doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true);
   const change = useChangeMotion(node, env.still);

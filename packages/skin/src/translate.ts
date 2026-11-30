@@ -61,8 +61,21 @@ export interface Transitions {
   transitionTimingFunction?: ReturnType<typeof easing>[];
 }
 
+/** Android receives a null reset if a corner prop disappears between renders. Keep the four
+ * corners present on controls whose style can change, including when a token resolves to no size. */
+export function radiusStyle(raw: string | null | undefined, m: Measure, stable: boolean): ViewStyle {
+  const corners = splitTop(raw?.trim() ?? '', 'space').map(corner => {
+    const size = points(corner, { ...m, axis: 'x' });
+    return size !== undefined && Number.isFinite(size) ? Math.max(0, size) : 0;
+  });
+  if (!corners.length && !stable) return {};
+  if (corners.length === 1 && !stable) return { borderRadius: corners[0] };
+  const [tl = 0, tr = tl, br = tl, bl = tr] = corners;
+  return { borderTopLeftRadius: tl, borderTopRightRadius: tr, borderBottomRightRadius: br, borderBottomLeftRadius: bl };
+}
+
 /** Box rows: the element's own layout and paint. */
-export function boxStyle(css: Css, m: Measure): { style: ViewStyle & Transitions; fx: Effects } {
+export function boxStyle(css: Css, m: Measure, stableRadius = false): { style: ViewStyle & Transitions; fx: Effects } {
   // CSS flex items shrink by default; React Native's do not. (A route's content has a fixed height
   // only where the document sets one, a frame on the web (scroll-styles.ts); elsewhere its children
   // are not squeezed: CSS would keep them at their content size.)
@@ -73,7 +86,7 @@ export function boxStyle(css: Css, m: Measure): { style: ViewStyle & Transitions
   const refuse = (row: string) => (fx.unsupported ??= []).push(row);
 
   for (const [row, raw] of Object.entries(css)) {
-    const v = raw.trim();
+    const v = raw?.trim() ?? '';
     if (v === '' || INHERITED.has(row)) continue;
     switch (row) {
       case 'display':
@@ -163,15 +176,7 @@ export function boxStyle(css: Css, m: Measure): { style: ViewStyle & Transitions
       case 'border-top-color': case 'border-bottom-color': case 'border-left-color': case 'border-right-color':
         s[camel(row)] = colour(v);
         break;
-      case 'border-radius': {
-        const corners = splitTop(v, 'space').map(c => points(c, { ...m, axis: 'x' }) ?? 0);
-        if (corners.length === 1) s.borderRadius = corners[0];
-        else {
-          const [tl, tr = tl, br = tl, bl = tr] = corners;
-          Object.assign(s, { borderTopLeftRadius: tl, borderTopRightRadius: tr, borderBottomRightRadius: br, borderBottomLeftRadius: bl });
-        }
-        break;
-      }
+      case 'border-radius': break; // applied below with a consistent set of native props
       case 'corner-shape': if (v === 'squircle' && Platform.OS === 'ios') s.borderCurve = 'continuous'; break;
       case 'outline': {
         if (v === 'none' || v === '0') { s.outlineWidth = 0; break; }
@@ -257,6 +262,7 @@ export function boxStyle(css: Css, m: Measure): { style: ViewStyle & Transitions
   if (transform.length) s.transform = transform;
   // A gradient mask over a plain colour is that colour as a gradient: drawn as a fill, it costs
   // nothing, where a mask renders the box offscreen.
+  Object.assign(s, radiusStyle(css['border-radius'], m, stableRadius));
   if ((fx.mask || fx.radialMask) && typeof s.backgroundColor === 'string' && !s.backgroundImage && !fx.backgroundUrl) {
     fx.maskedFill = withTokens(css['mask-image']).replace(/\b(black|#000000|#000)\b/g, s.backgroundColor);
   }
