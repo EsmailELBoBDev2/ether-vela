@@ -2036,18 +2036,21 @@ function ImageNode({ node, ctx }: { node: Extract<RNode, { kind: 'image' }>; ctx
   if (fx.hidden) return null;
   const src = fill(node.src, ctx, host.env);
   const source = host.image(ctx.screen ? screenImageSrc(src) : src);
-  // Screens: the fallback draws in the image's place when the source is empty, refused or fails;
-  // one positioned absolutely (a crest's initials over its disc) also shows until the image loads.
+  // Keep the skin's image frame when swapping in text or alternative artwork. Screen fallbacks
+  // own their geometry, and absolute screen fallbacks can also show during loading.
   const state = loadState?.src === src ? loadState.ok : undefined;
-  if (node.fallback && (!source || state === false)) return <SkinNode node={node.fallback} ctx={ctx} />;
-  const fallback = node.fallback && state === undefined && node.fallback.base.style.position === 'absolute' ? <SkinNode node={node.fallback} ctx={ctx} /> : null;
+  const failed = !source || state === false;
+  if (ctx.screen && node.fallback && failed) return <SkinNode node={node.fallback} ctx={ctx} />;
+  const replacement = !ctx.screen && failed ? node.fallback : undefined;
+  const fallback = ctx.screen && node.fallback && state === undefined && node.fallback.base.style.position === 'absolute' ? <SkinNode node={node.fallback} ctx={ctx} /> : null;
   const alt = node.alt ? fill(node.alt, ctx, host.env) : '';
   const hidden = labelContent || !alt;
   // The box carries the node's style and motion; the image fills it.
   const image = (
-    <Frame style={style as ViewStyle} pointerEvents="none" accessible={!hidden} accessibilityLabel={hidden ? undefined : alt} accessibilityRole={!hidden ? 'image' : undefined}
-      accessibilityElementsHidden={hidden || undefined} importantForAccessibility={hidden ? 'no-hide-descendants' : undefined} {...(web && hidden ? { 'aria-hidden': true } : {})}>
-      {source ? (
+    <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
+      accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
+      {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
+      {replacement ? <SkinNode node={replacement} ctx={ctx} /> : source ? (
         <Image
           source={source}
           style={StyleSheet.absoluteFill}

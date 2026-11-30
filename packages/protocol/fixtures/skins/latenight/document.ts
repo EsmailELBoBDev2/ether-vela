@@ -7,7 +7,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.20';
+const id = 'latenight', version = '1.0.21';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -248,14 +248,16 @@ const heroInfo = (primary: boolean): Node => ({ type: 'box', press: { action: 's
     { type: 'text', text: '{s:moreInfo}', style: { ...osdText('26px', 'inherit'), 'text-shadow': 'none' } },
   ] });
 
+const lateNightHeroTitle: Node = { type: 'text', text: '{hero.name}', role: 'heading', level: 1, style: { 'font-family': print, 'font-size': '58px', 'line-height': '1.04', 'letter-spacing': '0.01em', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, wide: { 'font-size': '66px' }, small: { 'font-size': '32px' } };
+
 const heroCopy: Node = { type: 'repeat', over: 'home.hero', when: [{ test: 'env.searching', not: true }], item: { type: 'box', style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '14px 14px', 'max-width': '50rem' }, small: { ...gutterSmall, gap: '12px 12px', 'max-width': 'none' }, children: [
   { type: 'widget', widget: 'observe', params: { receipt: '{hero.receipt}' } },
   { type: 'box', motion: 'osd1', style: { display: 'flex', 'flex-direction': 'row', gap: '10px 10px', 'align-items': 'center' }, children: [
     { type: 'text', text: '▶ {s:play}', style: { ...osdText('22px'), padding: '3px 8px 1px', 'background-color': '$osd-plate', 'text-shadow': 'none', 'white-space': 'nowrap', 'flex-shrink': '0' }, small: { 'font-size': '18px' } },
     { type: 'text', text: '{heroAct.reasonLabel}', style: { ...osdText('22px', '$ink'), padding: '3px 8px 1px', 'background-color': '$osd-plate', 'text-shadow': 'none', 'white-space': 'nowrap', 'line-clamp': '1', 'min-width': '0px' }, small: { 'font-size': '18px' } },
   ] },
-  { type: 'image', when: [{ test: 'hero.logo' }], src: '{hero.logo}', alt: '{hero.name}', role: 'heading', level: 1, motion: 'osd2', style: { height: '140px', width: 'min(520px, 72%)', 'max-width': 'min(520px, 72%)', 'object-fit': 'contain', 'align-self': 'flex-start', filter: 'drop-shadow(-2px 0px 0px $chroma-red) drop-shadow(2px 0px 0px $chroma-cyan)' }, small: { height: '92px', 'max-width': '80%' } },
-  { type: 'text', when: [{ test: 'hero.logo', not: true }], text: '{hero.name}', role: 'heading', level: 1, motion: 'osd2', style: { 'font-family': print, 'font-size': '58px', 'line-height': '1.04', 'letter-spacing': '0.01em', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, wide: { 'font-size': '66px' }, small: { 'font-size': '32px' } },
+  { type: 'image', when: [{ test: 'hero.logo' }], src: '{hero.logo}', alt: '{hero.name}', role: 'heading', level: 1, motion: 'osd2', style: { height: '140px', width: 'min(520px, 72%)', 'max-width': 'min(520px, 72%)', 'object-fit': 'contain', 'align-self': 'flex-start', filter: 'drop-shadow(-2px 0px 0px $chroma-red) drop-shadow(2px 0px 0px $chroma-cyan)' }, small: { height: '92px', 'max-width': '80%' }, fallback: lateNightHeroTitle },
+  { ...lateNightHeroTitle, when: [{ test: 'hero.logo', not: true }], motion: 'osd2' },
   { type: 'text', text: '{hero.factsLine}', motion: 'osd3', style: { ...osdText('24px', '$ink-dim'), 'text-transform': 'none', 'letter-spacing': '0.02em', 'font-variant-numeric': 'tabular-nums' }, small: { 'font-size': '20px' } },
   { type: 'text', when: [{ test: 'hero.summary' }], text: '{hero.summary}', motion: 'osd3', style: { 'font-size': '16px', color: '$ink-dim', 'line-height': '1.55', 'line-clamp': '3', 'max-width': '36rem', 'text-shadow': '0px 1px 14px $shadow' }, small: { 'font-size': '14px', 'line-clamp': '2' } },
   { type: 'box', motion: 'osd4', style: { display: 'flex', 'flex-direction': 'row', gap: '14px 14px', 'align-items': 'center', 'flex-wrap': 'wrap', 'margin-top': '10px' } as Style, small: { 'margin-top': '4px', gap: '10px 10px' } as Style, children: [heroPlay, heroInfo(false), heroInfo(true)] },
@@ -282,6 +284,13 @@ const presets: Node = { type: 'box', role: 'group', label: '{s:featured}', motio
 const copyColumn: Node = { type: 'box', when: [{ test: 'env.heroCount', is: 'gt', value: '0' }, { test: 'env.searching', not: true }], style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'justify-content': 'flex-end', 'box-sizing': 'border-box', 'min-height': 'calc(clamp(500px, 62vh, 700px) - 90px)', 'padding-top': 'calc(78px + 40px)' },
   small: { 'min-height': '420px', 'padding-top': 'calc(98px + 30px + env(safe-area-inset-top))' }, children: [heroCopy, presets] };
 
+const cardArtStyle: Style = { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', transition: 'opacity 260ms linear' };
+const cardBackdrop: Node = { type: 'image', src: '{card.backdrop}', alt: '', fade: true, style: cardArtStyle,
+  fallback: { type: 'box', style: { position: 'absolute', ...inset('0px'), display: 'flex', 'flex-direction': 'column', 'justify-content': 'center', padding: '12px', 'background-image': 'linear-gradient(180deg, $tape-shell 0%, $tape-shell-deep 100%)' }, children: [
+    { type: 'text', text: '{card.name}', style: { padding: '22px 10px 12px', 'background-color': '$label', 'border-radius': '2px', 'box-shadow': 'inset 0px 6px 0px $tape-red, inset 0px 10px 0px $tape-orange, inset 0px 14px 0px $tape-yellow', 'font-family': marker, 'font-size': '20px', 'line-height': '1.05', color: '$ink-on-label', 'line-clamp': '4' }, small: { 'font-size': '17px' } },
+  ] },
+};
+
 // A title on the shelf: the poster, crisp. Hover or focus lights an OSD frame with a hint
 // of RGB misregistration; progress is a segmented tape counter.
 const card: Node = { type: 'box', group: true, press: { action: 'select', arg: '{card.kindId}' }, label: '{card.label}', testId: 'title-{card.id}',
@@ -291,13 +300,8 @@ const card: Node = { type: 'box', group: true, press: { action: 'select', arg: '
         'box-shadow': '0px 0px 0px 1px $hairline, 0px 14px 28px -16px $shadow', transition: 'translate 160ms steps(3), box-shadow 160ms steps(3)' },
       groupHover: { translate: '0px -5px', 'box-shadow': `0px 0px 0px 2px $ink, ${split(4)}, 0px 22px 40px -14px $shadow` },
       groupFocus: { translate: '0px -5px', 'box-shadow': `0px 0px 0px 3px $osd, ${split(4)}, 0px 22px 40px -14px $shadow` }, children: [
-        { type: 'image', when: [{ test: 'card.poster' }], src: '{card.poster}', alt: '', fade: true, style: { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', transition: 'opacity 260ms linear' } },
-        // No poster: the landscape art (an episode's still) cropped to the portrait frame.
-        { type: 'image', when: [{ test: 'card.poster', not: true }, { test: 'card.backdrop' }], src: '{card.backdrop}', alt: '', fade: true, style: { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', transition: 'opacity 260ms linear' } },
-        // No art at all: a hand-labelled tape.
-        { type: 'box', when: [{ test: 'card.poster', not: true }, { test: 'card.backdrop', not: true }], style: { position: 'absolute', ...inset('0px'), display: 'flex', 'flex-direction': 'column', 'justify-content': 'center', padding: '12px', 'background-image': 'linear-gradient(180deg, $tape-shell 0%, $tape-shell-deep 100%)' }, children: [
-          { type: 'text', text: '{card.name}', style: { padding: '22px 10px 12px', 'background-color': '$label', 'border-radius': '2px', 'box-shadow': 'inset 0px 6px 0px $tape-red, inset 0px 10px 0px $tape-orange, inset 0px 14px 0px $tape-yellow', 'font-family': marker, 'font-size': '20px', 'line-height': '1.05', color: '$ink-on-label', 'line-clamp': '4' }, small: { 'font-size': '17px' } },
-        ] },
+        { ...cardBackdrop, when: [{ test: 'card.poster', not: true }] },
+        { type: 'image', when: [{ test: 'card.poster' }], src: '{card.poster}', alt: '', fade: true, style: cardArtStyle, fallback: cardBackdrop },
         { type: 'box', when: [{ test: 'card.played' }], style: { position: 'absolute', top: '7px', left: '7px', padding: '2px 6px 0px', 'background-color': '$osd-plate', ...osdText('17px'), 'text-shadow': 'none' }, children: [
           { type: 'text', text: '✓ {s:watched}' },
         ] },
@@ -341,9 +345,21 @@ const row: Node = { type: 'box', style: { position: 'relative', display: 'flex',
 const home: Node = { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'background-color': '$page', 'min-height': '100%' }, children: [
   stage,
   copyColumn,
-  { type: 'slot', slot: 'searchField', states: [
-    { when: [{ test: 'env.heroCount', is: 'eq', value: '0' }], style: { 'padding-top': '112px' } },
+  { type: 'widget', widget: 'contentLoader', when: [{ test: 'env.load', is: 'eq', value: 'loading' }, { test: 'env.homeSlow', not: true }] },
+  { type: 'box', testId: 'latenight-home-failed', when: [{ test: 'env.load', is: 'eq', value: 'failed' }],
+    role: 'status', style: { ...gutter, 'padding-top': '112px', gap: '12px' }, children: [
+      { type: 'text', text: '{t:ui.yourLibraryCouldnTBeReachedCheckYourServerConnection}', style: osdText('28px') },
+      { type: 'box', press: { action: 'retry' }, label: '{t:ui.tryAgain}', style: { ...vcrButton(false), 'align-self': 'flex-start' },
+        focus: pressed, children: [{ type: 'text', text: '{t:ui.tryAgain}', style: osdText('24px') }] },
+    ] },
+  { type: 'box', testId: 'latenight-home-empty',
+    when: [{ test: 'env.load', is: 'eq', value: 'ready' }, { test: 'env.heroCount', is: 'eq', value: '0' },
+      { test: 'env.rowCount', is: 'eq', value: '0' }, { test: 'env.searching', not: true }],
+    role: 'status', style: { ...gutter, 'padding-top': '112px' },
+    children: [{ type: 'text', text: '{t:ui.nothingHereYet}', style: osdText('28px') }] },
+  { type: 'slot', slot: 'searchField', when: [{ test: 'env.load', is: 'eq', value: 'ready' }], states: [
     { when: [{ test: 'env.searching' }], style: { 'padding-top': '112px' } },
+    { when: [{ test: 'env.heroCount', is: 'eq', value: '0' }, { test: 'env.rowCount', is: 'gt', value: '0' }], style: { 'padding-top': '112px' } },
   ], style: { display: 'flex', 'flex-direction': 'column', 'padding-top': '34px', 'padding-bottom': '14px', 'padding-left': 'max(30px, 3.6vw)', 'padding-right': 'max(30px, 3.6vw)', 'align-items': 'center' } as Style,
     small: { 'padding-top': '24px', 'padding-bottom': '8px', 'padding-left': '16px', 'padding-right': '16px' } as Style, inner: { width: '100%', 'max-width': '720px', animation: 'vr-dissolve 300ms steps(3) 360ms both' } },
   // Rows sit in one container: a repeat's own style (and so its flex order) belongs to its item.
