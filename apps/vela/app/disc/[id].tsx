@@ -1,11 +1,11 @@
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type PointerEvent } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type DiscKey, type DiscState, type DiscStream } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
-import type { Command, Snapshot } from '@vela/player-api';
+import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
@@ -21,7 +21,7 @@ type Playing = Extract<DiscState, { mode: 'play' }>;
 
 export default function Disc() {
   const { id, versionId } = useLocalSearchParams<{ id: string; versionId?: string }>();
-  return <SafeAreaProvider><DiscScreen key={id} id={id} versionId={versionId} /></SafeAreaProvider>;
+  return <DiscScreen key={id} id={id} versionId={versionId} />;
 }
 
 function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
@@ -197,7 +197,7 @@ function Stream({ stream, viewport, pointer, send }: {
   };
   return (
     <View testID="disc-stream" style={[styles.frame, frame]}>
-      <VelaPlayerView plan={plan} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} style={styles.layer} />
+      <DiscPicture plan={plan} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
       {pointer && stream.pointer && <View style={styles.layer}
         onPointerMove={event => forward(event, 'move')} onPointerDown={event => forward(event, 'press')} />}
     </View>
@@ -237,16 +237,23 @@ function DiscFeature({ id, play, onSnapshot, onClose, sendKey, stop, overlay, fo
       <WatchSurface host={skin} overlay={overlay}
         state={{ ...session.chrome, title, close: onClose, disc: actions, routeFocused: focused }}>
         {captionInsets => session.view.plan?.sessionId === play.plan.sessionId
-          ? <VelaPlayerView {...session.view} metadata={{ title }} captionInsets={captionInsets} style={styles.layer} />
+          ? <DiscPicture {...session.view} metadata={{ title }} captionInsets={captionInsets} />
           : null}
       </WatchSurface>
     </View>
   );
 }
 
+/** Input stays with the disc or player controls above the native picture. */
+function DiscPicture(props: VelaPlayerProps) {
+  return <View pointerEvents="none" style={styles.layer}>
+    <VelaPlayerView {...props} style={styles.layer} />
+  </View>;
+}
+
 const mute: Command = { id: 1, type: 'mute', muted: true };
 const styles = StyleSheet.create({
-  stage: { flex: 1, backgroundColor: '#000' },
+  stage: { flex: 1 },
   layer: { ...StyleSheet.absoluteFillObject },
   frame: { position: 'absolute' },
   waiting: { flex: 1, alignItems: 'center', justifyContent: 'center' },
