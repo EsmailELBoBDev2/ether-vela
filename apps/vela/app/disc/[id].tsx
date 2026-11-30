@@ -121,8 +121,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   }, close);
 
   const sceneView = scene ? (
-    <View testID={scene.overlay ? 'disc-popup' : 'disc-scene'} style={styles.layer}>
-      <DiscScene ref={sceneRef} scene={scene} focus={focus} pointer={pointer} insets={insets} viewport={viewport}
+    <View pointerEvents="box-none" style={styles.layer}>
+      <DiscScene testID={scene.overlay ? 'disc-popup' : 'disc-scene'} ref={sceneRef} scene={scene} focus={focus} pointer={pointer} insets={insets} viewport={viewport}
         muted={quietPlayback()} renderVideo={renderDiscBackdrop} playSound={playDiscSound}
         onSelect={id => disc.select(id)} onActivate={id => { void disc.activate(id); }} onKey={sendKey} />
     </View>

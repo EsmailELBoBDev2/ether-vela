@@ -1,7 +1,7 @@
 import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
-import { waitForVideoPlayback } from './player-ready';
+import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 async function openDisc(app: App, screen: Screen, id: string) {
@@ -43,10 +43,25 @@ describe('Disc menus deterministic release gate', () => {
     await withWatchState(browser, 'disc-dvd', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       await openDisc(app, screen, 'disc-dvd');
-      const scene = screen.getByTestId('disc-scene');
+      const scene = screen.getByRole('menu', 'Disc menu');
       const scenes = screen.getByRole('button', 'Scene Selection');
       await expect(scenes).toBeVisible();
+      const background = page.getByTestId('disc-scene-video');
+      const menuVideo = () => background.evaluate(node => {
+        for (const element of node.querySelectorAll('*')) {
+          const video = element.shadowRoot?.querySelector('video');
+          if (video) return { position: video.currentTime, height: video.videoHeight, duration: video.duration };
+        }
+        return { position: 0, height: 0, duration: 0 };
+      });
+      await expect.poll(async () => (await menuVideo()).position).toBeGreaterThan(1.5);
+      expect((await menuVideo()).height).toBeGreaterThan(0);
       await app.screenshot('disc-dvd-top-menu');
+      // The fixture is three seconds long. A lower running position means it started a new loop.
+      await expect.poll(async () => {
+        const { position, height } = await menuVideo();
+        return height > 0 && position > 0 && position < 1.25;
+      }).toBe(true);
       await scene.press('ArrowDown');
       await expect(scenes).toHaveAttribute('aria-selected', 'true');
       await scene.press('Enter');
@@ -112,8 +127,9 @@ describe('Disc menus deterministic release gate', () => {
       await openDisc(app, screen, 'disc-hdmv');
       await screen.getByRole('button', 'Play Movie').tap();
       const play = page.getByTestId('disc-play');
-      await expect(screen.getByTestId('disc-play')).toBeVisible();
+      await waitForVideoPlayback(browser, screen);
       const original = await play.elementHandle();
+      const beforePopup = (await videoState(browser)).position;
       try {
         const popupButton = screen.getByRole('button', 'Popup menu');
         await expect(popupButton).toBeVisible();
@@ -121,6 +137,7 @@ describe('Disc menus deterministic release gate', () => {
         await expect(screen.getByTestId('disc-popup')).toBeVisible();
         await expect(screen.getByRole('button', 'Resume')).toBeVisible();
         expect(await play.evaluate((node, original) => node === original, original)).toBe(true);
+        await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(beforePopup + 0.15);
         await app.screenshot('disc-bluray-popup');
         await screen.getByRole('button', 'Resume').tap();
         await expect(screen.getByTestId('disc-popup')).toBeHidden();

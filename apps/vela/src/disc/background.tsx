@@ -8,14 +8,16 @@ const mute: Command = { id: 1, type: 'mute', muted: true };
 
 export function DiscBackdrop({ plan, loop, muted }: DiscSceneBackgroundProps) {
   const [cycle, setCycle] = useState(0);
-  return <VelaPlayerView key={`${plan.sessionId}:${cycle}`} plan={plan} ambient={muted}
+  const [visibleCycle, setVisibleCycle] = useState<string>();
+  const key = `${plan.sessionId}:${cycle}`;
+  return <VelaPlayerView key={key} plan={plan} ambient={muted}
     command={muted ? mute : undefined}
     onSnapshot={snapshot => {
-      if (loop && snapshot.sessionId === plan.sessionId && snapshot.state === 'ended') {
-        setCycle(current => current === cycle ? current + 1 : current);
-      }
+      if (snapshot.sessionId !== plan.sessionId) return;
+      if (snapshot.state === 'playing' || snapshot.state === 'paused') setVisibleCycle(key);
+      if (loop && snapshot.state === 'ended') setCycle(current => current === cycle ? current + 1 : current);
     }}
-    style={StyleSheet.absoluteFill} />;
+    style={[StyleSheet.absoluteFill, visibleCycle !== key && { opacity: 0 }]} />;
 }
 
 export function renderDiscBackdrop(props: DiscSceneBackgroundProps) {
