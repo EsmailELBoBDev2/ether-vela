@@ -79,6 +79,7 @@ export interface PlayerChromeState {
   /** The quality menu opened: re-read the session's versions (the plan prop shows the result). */
   refreshVersions?(): void;
   close(): void;
+  disc?: { topMenu?: () => void; popupMenu?: () => void; stop(): void };
   retry(): void;
   /** Counts a live channel's returns to the foreground that should play at the edge again (0 until one). */
   returnedLive?: number;

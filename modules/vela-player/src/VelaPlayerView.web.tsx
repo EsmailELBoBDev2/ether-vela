@@ -23,6 +23,26 @@ export const VelaPlayer: VelaPlayerModule = {
   audioCapabilities,
 };
 
+/** Menu sound effects use the browser's own audio element, separately from the feature. */
+export function playDiscSound(url: string, { loop = false }: { loop?: boolean } = {}): () => void {
+  const audio = new Audio();
+  audio.loop = loop;
+  const grant = currentMediaAccess();
+  let stopped = false;
+  void (async () => {
+    const source = grant?.nativeURL ? await grant.nativeURL(url) : url;
+    if (stopped || grant !== currentMediaAccess()) return;
+    audio.src = source;
+    await audio.play();
+  })().catch(() => {});
+  return () => {
+    stopped = true;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  };
+}
+
 /** What a view mounts into its DOM node: the playback host or a preview. */
 interface Mounted {
   update(props: VelaPlayerProps): void;

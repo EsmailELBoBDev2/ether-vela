@@ -17,6 +17,7 @@ export type PlayerIconName =
   | 'audio'
   | 'quality'
   | 'speed'
+  | 'stop'
   | 'chapters'
   | 'pip'
   | 'fullscreen'
@@ -124,6 +125,8 @@ function Shape({ name, color }: { name: PlayerIconName; color: string }) {
           <Circle cx={12} cy={14.5} r={1.6} fill={color} />
         </>
       );
+    case 'stop':
+      return <Rect x="6" y="6" width="12" height="12" rx="1.5" fill={color} />;
     case 'chapters':
       return <Path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" stroke={color} {...STROKE} strokeWidth={2} />;
     case 'pip':

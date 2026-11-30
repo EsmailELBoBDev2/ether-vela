@@ -27,6 +27,7 @@ export interface PlaybackSession {
 
 /** A live channel whose session another owner (the live controller's tile) starts and holds. */
 export interface LiveSessionOwner {
+  kind?: 'disc';
   plan: PlaybackPlan | null;
   /** Why the owner could not start the channel, once it gave up. */
   failure: StartRefusal | null;
@@ -119,9 +120,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   useEffect(() => {
     if (!external || !ownedPlan) return;
-    void vela.playback.attach(target, ownedPlan).catch(error => console.warn('Live session attach failed', error));
+    void vela.playback.attach(target, ownedPlan, owner?.kind).catch(error => console.warn('Playback attach failed', error));
     return () => vela.playback.detach(ownedPlan.sessionId);
-  }, [vela, external, ownedId, kind, id]);
+  }, [vela, external, ownedId, kind, id, owner?.kind]);
 
   useEffect(() => {
     if (external && playback.plan && playback.target?.id === id) ownerRef.current?.updatePlan(playback.plan);
@@ -193,7 +194,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const viewerPaused = useRef(false);
   const [returnedLive, setReturnedLive] = useState(0);
   useEffect(() => {
-    if (!id || !external || Platform.OS === 'web') return;
+    if (!id || !external || owner?.kind === 'disc' || Platform.OS === 'web') return;
     let left = false;
     let pausedThen = false;
     const subscription = AppState.addEventListener('change', state => {
@@ -206,7 +207,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
     });
     return () => subscription.remove();
-  }, [vela, id, external]);
+  }, [vela, id, external, owner?.kind]);
 
   // The server ended the session under the player (it heard nothing from it for two minutes, or it restarted):
   // a new session starts where this one was, once per session, and stays paused if it was paused.

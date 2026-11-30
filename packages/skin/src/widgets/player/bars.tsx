@@ -456,6 +456,12 @@ function Controls(props: BottomProps) {
             onPress={overlay.toggleTicker}
           />
         ) : null}
+        {state.disc?.topMenu ? <ChromeButton look={look} icon="chapters" compact label={msg('ui.discTopMenu')}
+          testID="player-disc-top-menu" onPress={state.disc.topMenu} /> : null}
+        {state.disc?.popupMenu ? <ChromeButton look={look} icon="more" compact label={msg('ui.discPopupMenu')}
+          testID="player-disc-popup-menu" onPress={state.disc.popupMenu} /> : null}
+        {state.disc ? <ChromeButton look={look} icon="stop" compact label={msg('ui.discStop')}
+          testID="player-disc-stop" onPress={state.disc.stop} /> : null}
         {captions}
         <ChromeButton
           look={look}
@@ -579,6 +585,9 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
         () => multiview.open(live.channelId, { replace: true })) : null}
       {!timeline && overlay?.available ? action(overlay.ticker ? 'tickerOn' : 'ticker',
         msg(overlay.ticker ? 'player.hideOverlay' : 'player.showOverlay', { name: overlay.label }), 'player-ticker-button', overlay.toggleTicker) : null}
+      {state.disc?.topMenu ? action('chapters', msg('ui.discTopMenu'), 'player-disc-top-menu', state.disc.topMenu) : null}
+      {state.disc?.popupMenu ? action('more', msg('ui.discPopupMenu'), 'player-disc-popup-menu', state.disc.popupMenu) : null}
+      {state.disc ? action('stop', msg('ui.discStop'), 'player-disc-stop', state.disc.stop) : null}
       {submenu('audio', msg('ui.audio'), 'audio', 'player-audio-button')}
       {submenu('quality', msg('ui.quality'), 'quality', 'player-quality-button')}
       {timeline ? <>

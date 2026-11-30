@@ -11,11 +11,12 @@ import { watchFrames } from './fold-layout';
 interface Props {
   host: SkinHost;
   state: PlayerChromeState;
+  overlay?: ReactNode;
   /** The player view, drawn under the chrome. */
   children: ReactNode | ((insets: CaptionInsets | undefined) => ReactNode);
 }
 
-export function WatchSurface({ host, state, children }: Props) {
+export function WatchSurface({ host, state, children, overlay }: Props) {
   const [insets, setInsets] = useState<CaptionInsets>();
   const picture = watchFrames(host.viewport).picture;
   return (
@@ -28,7 +29,7 @@ export function WatchSurface({ host, state, children }: Props) {
           {/* The chrome spans the stage for taps on the picture; its controls keep to the safe
               area and clear of a tabletop's fold (chrome.tsx). */}
           <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
-            <WatchPlayerChrome onCaptionInsets={setInsets} />
+            {overlay ?? <WatchPlayerChrome onCaptionInsets={setInsets} />}
           </View>
         </View>
       </PlayerChromeContext.Provider>

@@ -22,6 +22,7 @@ export interface Shortcuts {
   togglePlay(): void;
   play(): void;
   pause(): void;
+  stop?(): void;
   seekBy(seconds: number): void;
   volumeBy(delta: number): void;
   toggleMute(): void;

@@ -274,6 +274,7 @@ export class Playback {
   /** Series-track context for the active title session: server, viewer, title and series ID. */
   private sessionContext: { sessionId: string; serverId: string; viewerId: string; titleId: string; showId?: string; connection: Connection } | undefined;
   private externalId: string | undefined;
+  private discOwned = false;
   private follow: AbortController | undefined;
   /** Read the followed session's snapshot now (servers without an event stream), not at the next poll. */
   private followNow: ((sessionId: string) => void) | undefined;
@@ -371,13 +372,14 @@ export class Playback {
     await this.request({ run, target, key: `play-${target.kind}-${target.id}-${randomId()}` }, 0, 0);
   }
 
-  /** Follow a live owner's existing plan without taking responsibility for stopping it. */
-  async attach(target: PlaybackTarget, existing: V.PlaybackPlan): Promise<void> {
+  /** Follow an existing plan whose owner is responsible for stopping it. */
+  async attach(target: PlaybackTarget, existing: V.PlaybackPlan, owner?: 'disc'): Promise<void> {
     const recovery = this.pendingTimeshiftRecovery;
     this.end();
     const run = {};
     this.run = run;
     this.externalId = existing.sessionId;
+    this.discOwned = owner === 'disc';
     const connection = await this.session.ready();
     if (this.run !== run) return;
     const plan = connection.plan(existing);
@@ -988,6 +990,11 @@ export class Playback {
     // Only an established session is recovered: a start that never reached one (no session id)
     // already ended in its own failed or retrying state.
     if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return;
+    // Only the disc program can issue a new playback plan for this part of the disc.
+    if (this.discOwned) {
+      this.giveUp(true);
+      return;
+    }
     const attempt = this.stall?.attempt ?? this.watch?.restarts ?? 0;
     if (stallVerdict({ attempt }) === 'give-up') {
       console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
@@ -1934,6 +1941,11 @@ export class Playback {
     return sent;
   }
 
+  /** A disc transition can release the media session as soon as the VM receives its input. */
+  async flushObservation(): Promise<void> {
+    await this.reporting;
+  }
+
   private clearLiveRecoveryNotice(sessionId: string, notice: string): void {
     setTimeout(() => {
       if (this.liveRecoveryNotice?.sessionId === sessionId) this.liveRecoveryNotice = undefined;
@@ -2313,6 +2325,7 @@ export class Playback {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;
     this.externalId = undefined;
+    this.discOwned = false;
     this.run = undefined;
     this.follow?.abort();
     this.follow = undefined;

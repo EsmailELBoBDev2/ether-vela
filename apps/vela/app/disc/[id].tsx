@@ -1,0 +1,253 @@
+import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type PointerEvent } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { msg, type DiscKey, type DiscState, type DiscStream } from '@vela/core';
+import { useVelaState } from '@vela/core/react';
+import { VelaPlayerView } from '@vela/player';
+import type { Command, Snapshot } from '@vela/player-api';
+import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-key';
+import { quietPlayback } from '@vela/skin/src/quiet-playback';
+import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
+import { discPointerAvailable } from '../../src/data/platform';
+import { discFrame, discPointer } from '../../src/disc/input';
+import { DiscScene, type DiscSceneHandle } from '../../src/disc/scene';
+import { useDiscInput } from '../../src/disc/use-disc-input';
+import { router } from '../../src/router';
+import { useVela } from '../../src/vela';
+
+type Playing = Extract<DiscState, { mode: 'play' }>;
+
+export default function Disc() {
+  const { id, versionId } = useLocalSearchParams<{ id: string; versionId?: string }>();
+  return <SafeAreaProvider><DiscScreen key={id} id={id} versionId={versionId} /></SafeAreaProvider>;
+}
+
+function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
+  const { store, openTitle } = useVela();
+  const { disc } = store;
+  const { status, session, focus, error } = useVelaState(state => state.disc);
+  const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
+  const state = session?.titleId === id ? session.state : undefined;
+  const scene = state?.mode === 'scene' ? state.scene : undefined;
+  const sceneRef = useRef<DiscSceneHandle>(null);
+  const insets = useSafeAreaInsets();
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const pointer = discPointerAvailable();
+  const focused = useIsFocused();
+  const [closing, setClosing] = useState(false);
+  const closed = useRef<Promise<void> | null>(null);
+  const started = useRef(false);
+  const activated = useRef(false);
+  const last = useRef<Snapshot | null>(null);
+  const terminal = useRef<{ id: string; sent: Promise<void> } | null>(null);
+  const latestPlay = useRef<Playing | null>(null);
+  const [retained, setRetained] = useState<Playing | null>(null);
+  const play = state?.mode === 'play' ? state : scene?.overlay ? retained : null;
+  if (play !== retained) setRetained(play);
+  latestPlay.current = play;
+
+  const report = useCallback((event: 'ended' | 'stopped') => {
+    const plan = latestPlay.current?.plan;
+    if (!plan) return Promise.resolve();
+    if (terminal.current?.id === plan.sessionId) return terminal.current.sent;
+    const snapshot = last.current;
+    const position = snapshot?.sessionId === plan.sessionId ? snapshot.position : plan.positionSeconds;
+    const sent = store.playback.flushObservation().then(() => disc.playback(event, position));
+    terminal.current = { id: plan.sessionId, sent };
+    return sent;
+  }, [disc, store]);
+
+  const dispose = useCallback(() => {
+    closed.current ??= report('stopped').finally(() => disc.close());
+    return closed.current;
+  }, [disc, report]);
+
+  const backHeld = useBackHeld();
+  const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
+  const close = useCallback(() => {
+    if (closed.current) return;
+    setClosing(true);
+    void dispose().finally(() => {
+      allowClose();
+      if (router.canGoBack()) router.back();
+      else router.replace({ pathname: '/title/[id]', params: { id } });
+    });
+  }, [allowClose, dispose, id]);
+
+  useLayoutEffect(() => focused && !closing ? holdBack(() => { close(); return true; }) : undefined, [close, focused, closing]);
+
+  useEffect(() => {
+    if (!signedIn || !viewport.width || !viewport.height || started.current || closing) return;
+    started.current = true;
+    void disc.open(id, { start: 'topMenu', versionId, viewport, pointer });
+  }, [disc, id, versionId, pointer, viewport, signedIn, closing]);
+  useEffect(() => () => { if (started.current) void dispose(); }, [dispose]);
+  useEffect(() => signedIn ? openTitle(id) : undefined, [id, openTitle, signedIn]);
+
+  useEffect(() => {
+    if (status === 'active') activated.current = true;
+    if (status === 'idle' && activated.current && !closing) close();
+  }, [status, closing, close]);
+
+  useEffect(() => {
+    if (!play) {
+      terminal.current = null;
+      last.current = null;
+    }
+  }, [play]);
+
+  const onSnapshot = useCallback((snapshot: Snapshot) => {
+    const plan = latestPlay.current?.plan;
+    if (!plan || snapshot.sessionId !== plan.sessionId) return;
+    last.current = snapshot;
+    if (snapshot.state === 'ended') queueMicrotask(() => {
+      if (snapshot.sessionId === latestPlay.current?.plan.sessionId) void report('ended');
+    });
+  }, [report]);
+
+  const sendKey = useCallback((key: DiscKey) => { void disc.key(key); }, [disc]);
+  useDiscInput(focused && !closing, key => {
+    if (scene) return sceneRef.current?.handleKey(key) ?? false;
+    if (state?.mode === 'stream') { sendKey(key); return true; }
+    if (play) {
+      if (key === 'stop') { void report('stopped'); return true; }
+      if ((key === 'topMenu' && play.menus.top) || (key === 'popupMenu' && play.menus.popup) ||
+        ['red', 'green', 'yellow', 'blue'].includes(key) || key.startsWith('digit')) {
+        sendKey(key);
+        return true;
+      }
+    }
+    return false;
+  }, close);
+
+  const sceneView = scene ? (
+    <View testID={scene.overlay ? 'disc-popup' : 'disc-scene'} style={styles.layer}>
+      <DiscScene ref={sceneRef} scene={scene} focus={focus} onSelect={id => disc.select(id)}
+        onActivate={id => { void disc.activate(id); }} onKey={sendKey} />
+    </View>
+  ) : undefined;
+  const exit = (pointer || !state) && (
+    <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
+      style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
+      <Text style={styles.text}>{msg('ui.discExit')}</Text>
+    </Pressable>
+  );
+  return (
+    <View testID="disc-stage" style={styles.stage} onLayout={event => {
+      const { width, height } = event.nativeEvent.layout;
+      setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
+    }}>
+      {play ? <DiscFeature id={id} play={play} onSnapshot={onSnapshot} onClose={close}
+        sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused} />
+        : sceneView ?? (state?.mode === 'stream'
+          ? <Stream stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
+          : <View style={styles.waiting}>
+              {signedIn && !error ? <ActivityIndicator color="#fff" /> : <Text style={styles.text}>{error ?? msg('ui.discUnavailable')}</Text>}
+            </View>)}
+      {(!play || scene?.overlay) && exit}
+    </View>
+  );
+}
+
+function Stream({ stream, viewport, pointer, send }: {
+  stream: DiscStream;
+  viewport: { width: number; height: number };
+  pointer: boolean;
+  send(x: number, y: number, kind: 'move' | 'press'): Promise<void>;
+}) {
+  const frame = discFrame(viewport, stream);
+  const latestMove = useRef<{ x: number; y: number } | undefined>(undefined);
+  const moving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const plan = useMemo(() => ({
+    ...stream.plan,
+    live: { ...stream.plan.live, mode: 'low-delay' as const },
+    livePolicy: { latencyProfile: 'low' as const, targetLatencySeconds: stream.plan.livePolicy?.targetLatencySeconds ?? 1 },
+  }), [stream.plan]);
+  const forward = (event: PointerEvent, kind: 'move' | 'press') => {
+    const { offsetX, offsetY } = event.nativeEvent;
+    const point = discPointer(offsetX, offsetY, frame);
+    if (!point) return;
+    if (kind === 'press') {
+      latestMove.current = undefined;
+      void send(point.x, point.y, kind);
+      return;
+    }
+    latestMove.current = point;
+    if (moving.current) return;
+    moving.current = true;
+    void (async () => {
+      try {
+        while (mounted.current && latestMove.current) {
+          const move = latestMove.current;
+          latestMove.current = undefined;
+          await send(move.x, move.y, 'move');
+        }
+      } finally {
+        moving.current = false;
+      }
+    })();
+  };
+  return (
+    <View testID="disc-stream" style={[styles.frame, frame]}>
+      <VelaPlayerView plan={plan} command={quietPlayback() ? mute : undefined} style={styles.layer} />
+      {pointer && stream.pointer && <View style={styles.layer}
+        onPointerMove={event => forward(event, 'move')} onPointerDown={event => forward(event, 'press')} />}
+    </View>
+  );
+}
+
+function DiscFeature({ id, play, onSnapshot, onClose, sendKey, stop, overlay, focused }: {
+  id: string;
+  play: Playing;
+  onSnapshot(snapshot: Snapshot): void;
+  onClose(): void;
+  sendKey(key: DiscKey): void;
+  stop(): void;
+  overlay?: React.ReactNode;
+  focused: boolean;
+}) {
+  const { host } = useVela();
+  const session = usePlaybackSession({ kind: 'title', id }, {
+    kind: 'disc',
+    plan: play.plan,
+    failure: null,
+    retrying: null,
+    snapshot: onSnapshot,
+    retry: stop,
+    updatePlan: () => {},
+  });
+  const skin = host('watch', id);
+  if (!skin) return null;
+  const title = play.plan.title ?? skin.env.detail?.title[0]?.name ?? msg('ui.nowPlaying');
+  const actions = {
+    topMenu: play.menus.top ? () => sendKey('topMenu') : undefined,
+    popupMenu: play.menus.popup ? () => sendKey('popupMenu') : undefined,
+    stop,
+  };
+  return (
+    <View style={styles.stage} testID="disc-play">
+      <WatchSurface host={skin} overlay={overlay}
+        state={{ ...session.chrome, title, close: onClose, disc: actions, routeFocused: focused }}>
+        {captionInsets => session.view.plan?.sessionId === play.plan.sessionId
+          ? <VelaPlayerView {...session.view} metadata={{ title }} captionInsets={captionInsets} style={styles.layer} />
+          : null}
+      </WatchSurface>
+    </View>
+  );
+}
+
+const mute: Command = { id: 1, type: 'mute', muted: true };
+const styles = StyleSheet.create({
+  stage: { flex: 1, backgroundColor: '#000' },
+  layer: { ...StyleSheet.absoluteFillObject },
+  frame: { position: 'absolute' },
+  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
+  text: { color: '#fff', fontSize: 16 },
+});
