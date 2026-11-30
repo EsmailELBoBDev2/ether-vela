@@ -13,7 +13,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
-import { clearHeaderPaint, headerFill, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
+import { clearHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import {
@@ -63,6 +63,7 @@ import { INHERITED, boxStyle, textStyle, type Css, type Effects } from './transl
 import { itemKey as vocabularyKey, type Card, type Ctx, type Env } from './vocabulary';
 import { itemKey, items } from './screen/items';
 import { deref as derefValue, screenImageSrc } from './screen/scope';
+import { luminance } from './screen/colour';
 import { BlockView } from './screen/block-view';
 import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
@@ -170,9 +171,13 @@ const ShellHeader = createContext<{
   headers: RNode[];
   height: number;
   bottom: number;
-  setLayout(y: number, height: number): void;
+  flowHeight: number;
+  setLayout(y: number, height: number, overlapsHome: boolean): void;
+  hero: boolean;
   heroBehind: boolean;
   setHeroBehind(behind: boolean): void;
+  rowFocused: boolean;
+  setRowFocused(focused: boolean): void;
 } | null>(null);
 const InHeader = createContext(false);
 /** Inside the hidden copy that measures a navigation row: boxes draw their layout only. */
@@ -204,14 +209,22 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   // The destinations the navigation row has no room for (nav.more, dest.more): the shell's own state.
   const [navOut, setNavOut] = useState<string[]>([]);
   const reportNav = useCallback((out: string[]) => setNavOut(old => (sameOverflow(old, out) ? old : out)), []);
-  const headers = useMemo(() => host.viewport.navigationTop !== undefined && node === host.doc.shell ? shellHeader(node) : [], [host.viewport.navigationTop, host.doc.shell, node]);
-  const [layout, setLayout] = useState({ height: 0, bottom: 0 });
-  const reportHeader = useCallback((y: number, height: number) => {
+  const headers = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env) : [], [host.doc.shell, node, ctx, host.env]);
+  const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0 });
+  const reportHeader = useCallback((y: number, height: number, overlapsHome: boolean) => {
     const bottom = y + height;
-    setLayout(old => old.height === height && old.bottom === bottom ? old : { height, bottom });
+    const flowHeight = overlapsHome ? height : 0;
+    setLayout(old => old.height === height && old.bottom === bottom && old.flowHeight === flowHeight
+      ? old : { height, bottom, flowHeight });
   }, []);
+  const rendersHero = useMemo(() => hasHomeHero(host.doc.routes.home), [host.doc.routes.home]);
+  const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
+    && host.env.query === '' && !host.env.flags.includes('search-focused');
   const [heroBehind, setHeroBehind] = useState(true);
-  const header = useMemo(() => headers.length ? { headers, ...layout, setLayout: reportHeader, heroBehind, setHeroBehind } : null, [headers, layout, reportHeader, heroBehind]);
+  const [rowFocused, setRowFocused] = useState(false);
+  const header = useMemo(() => headers.length
+    ? { headers, ...layout, setLayout: reportHeader, hero, heroBehind, setHeroBehind, rowFocused, setRowFocused } : null,
+  [headers, layout, reportHeader, hero, heroBehind, rowFocused]);
   const drawn = useMemo(() => (navOut.length ? { ...host, env: { ...host.env, navOut } } : host), [host, navOut]);
   return (
     <TrackedHost host={drawn}>
@@ -996,8 +1009,10 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const reveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
   const offsetY = useRef(0);
-  const header = useContext(ShellHeader);
   const inHeader = useContext(InHeader);
+  const inHero = !!heroParent || !!hero;
+  const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
+  const header = route || hero || node.role === 'navigation' || canFocusHome ? use(ShellHeader) : null;
   const mainHeader = header?.headers.includes(node) === true;
   const homeHeader = header && (route || hero) && env.route === 'home' ? header : null;
   const homeLayout = homeHeader ? use(RouteLayout) : null;
@@ -1044,8 +1059,6 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (!routeHomeFocus || !homeRows) return;
     return routeHomeFocus.restore(homeRows.map(row => ({ key: drawnAs(row), cards: row.items.map(card => card.id) })));
   }, [routeHomeFocus, homeRows]);
-  const inHero = !!heroParent || !!hero;
-
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const menuCard = ctx.card
     ?? (ctx.ch ? channelCard(ctx.ch) : undefined)
@@ -1083,16 +1096,18 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && Platform.OS !== 'ios')) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
-  const overHero = mainHeader && rows.position === 'absolute' && env.route === 'home'
-    && !!env.home?.hero.length && env.query === '' && !env.flags.includes('search-focused');
-  const drawScrim = overHero && header.heroBehind;
-  const drawSolid = overHero && !header.heroBehind;
-  const colour = overHero ? processColor(resolveUi(host.doc.document.ui).page) : null;
+  const headerMode = mainHeader ? heroHeaderMode(header.hero, header.heroBehind, header.rowFocused) : 'skin';
+  const overHero = headerMode !== 'skin';
+  const drawScrim = headerMode === 'scrim';
+  const drawSolid = headerMode === 'solid';
+  const page = overHero ? uiOf(host.doc).page : '';
+  const colour = overHero ? processColor(page) : null;
   const rgb = typeof colour === 'number' ? colour & 0xffffff : 0x101216;
   const navColour = (opacity: number) => `rgba(${rgb >>> 16}, ${(rgb >>> 8) & 255}, ${rgb & 255}, ${opacity})`;
   if (overHero) clearHeaderPaint(rows);
   if (drawSolid) rows['background-color'] = navColour(1);
-  if (drawScrim) rows['text-shadow'] ??= '0px 1px 3px rgba(0, 0, 0, 0.85)';
+  if (drawScrim) rows['text-shadow'] ??= luminance(page) > 0.5
+    ? '0px 1px 3px rgba(255, 255, 255, 0.85)' : '0px 1px 3px rgba(0, 0, 0, 0.85)';
   if (inHeader && node.press) {
     rows['min-width'] = `max(44px, ${rows['min-width'] ?? '0px'})`;
     rows['min-height'] = `max(44px, ${rows['min-height'] ?? '0px'})`;
@@ -1100,7 +1115,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const navigationTop = mainHeader ? viewport.navigationTop : undefined;
+  const navigationTop = mainHeader ? viewport.navigationTop ?? viewport.insets.top : undefined;
   const boxViewport = navigationTop === undefined ? viewport : { ...viewport, insets: { ...viewport.insets, top: navigationTop } };
   const translated = translatedBox(own, boxViewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
@@ -1276,7 +1291,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     return typeof value === 'number' ? -value : 0;
   };
   // The transparent button sits inside the visible border. Include the border in the hit box
-  // to preserve the control's authored size on web and the 44 pt minimum in the iPad header.
+  // to preserve the control's authored size on web and the header's 44 pt minimum.
   const buttonHitBox = web || inHeader ? {
     top: hitEdge('Top'), right: hitEdge('Right'), bottom: hitEdge('Bottom'), left: hitEdge('Left'),
   } : undefined;
@@ -1491,6 +1506,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
           set('focus', visible);
+          if (header?.hero && canFocusHome) {
+            header.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
+          }
           if (androidTV) {
             if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
               parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
@@ -1503,7 +1521,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           if (gridCell && cardPrimary) gridCell.grid.focused(gridCell.index);
           if (reveal && buttonRef.current) reveal(buttonRef.current);
         }}
-        onBlur={() => { set('focus', false); if (gridCell && cardPrimary) gridCell.grid.blurred(gridCell.index); if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false); if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV); }}
+        onBlur={() => {
+          set('focus', false);
+          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.setRowFocused(false);
+          if (gridCell && cardPrimary) gridCell.grid.blurred(gridCell.index);
+          if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
+          if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
+        }}
         onPointerDown={event => {
           set('focus', false);
           if (web && node.directionalFocus === false) (event as unknown as { preventDefault?(): void }).preventDefault?.();
@@ -1535,7 +1559,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const barLayout = mainHeader || (hero && homeLayout) || (revealing && node.role === 'navigation')
       ? { onLayout: (e: LayoutChangeEvent) => {
         const { y, height } = e.nativeEvent.layout;
-        if (mainHeader) header.setLayout(y, height);
+        // A raised in-flow bar can cover the route. An unpositioned navigation
+        // group belongs to its column and keeps the route below it.
+        if (mainHeader) header.setLayout(y, height, style.position === 'relative' && Number(style.zIndex) > 0);
         if (hero && homeLayout) {
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();
@@ -2196,6 +2222,7 @@ function Icon({ node, ctx }: { node: Extract<RNode, { kind: 'icon' }>; ctx: Ctx 
 function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx }) {
   const host = useHost();
   const { style, text, fx } = useLeafStyle(node, ctx);
+  const header = node.slot === 'children' ? use(ShellHeader) : null;
   const inner = node.inner ? translatedBox(split(filled(node.inner, ctx, host.env, false)).own, host.viewport, text.fontSize).style : undefined;
   const Frame = frameFor(node);
   const surfaceSlots = useContext(SurfaceSlots);
@@ -2223,7 +2250,9 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
     : box;
   return (
     <Inherited.Provider value={text}>
-      <Frame style={style as ViewStyle}>{reachable}</Frame>
+      {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
+      <Frame style={[style as ViewStyle, header?.hero && header.flowHeight > 0
+        ? { marginTop: -header.flowHeight } : undefined]}>{reachable}</Frame>
     </Inherited.Provider>
   );
 }
