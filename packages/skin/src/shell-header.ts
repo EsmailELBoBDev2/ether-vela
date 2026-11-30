@@ -1,25 +1,44 @@
-import type { RNode } from './resolve';
+import { holds, type RNode } from './resolve';
 import type { Css } from './translate';
+import type { Ctx, Env } from './vocabulary';
 
 type Box = Extract<RNode, { kind: 'box' }>;
 
-// The first navigation landmark before the route slot is the shell's main navigation.
-// Skip drawers and the phone's bottom dock when looking for a top header.
-export function shellHeader(root: RNode): Box[] {
+// The first top navigation landmark before the route slot is the shell's header.
+// A horizontal region beside the route contains a rail, and a bottom-anchored
+// overlay is a dock. Neither is the top bar.
+export function shellHeader(root: RNode, ctx: Ctx, env: Env): Box[] {
   const headers: Box[] = [];
-  function visit(node: RNode): boolean {
+  function visit(node: RNode, besideRoute = false): boolean {
     if (node.kind === 'slot') return node.slot === 'children';
     if (node.kind !== 'box') return false;
-    const style = node.base.style;
-    if (node.role === 'navigation' && (style.position !== 'absolute' || style.top && style.bottom !== '0px')) {
+    const style = (node.states.find(state => holds(state.when, ctx, env))?.layer ?? node.base).style;
+    if (style.display === 'none') return false;
+    if (node.role === 'navigation' && !besideRoute && isTopHeader(style)) {
       headers.push(node);
       // Continue past an overlay to support breakpoint-specific alternative bars.
       return style.position !== 'absolute';
     }
-    return node.children.some(visit);
+    const horizontal = besideRoute || String(style['flex-direction']).startsWith('row');
+    return node.children.some(child => visit(child, horizontal));
   }
   visit(root);
   return headers;
+}
+
+function isTopHeader(style: Box['base']['style']): boolean {
+  return style.position !== 'absolute'
+    || (!!style.top && style.top !== 'auto' && (style.bottom === undefined || style.bottom === 'auto'));
+}
+
+export function heroHeaderMode(hero: boolean, behind: boolean, rowFocused: boolean): 'skin' | 'scrim' | 'solid' {
+  if (!hero) return 'skin';
+  return behind && !rowFocused ? 'scrim' : 'solid';
+}
+
+export function hasHomeHero(node: RNode | undefined): boolean {
+  if (node?.kind === 'repeat') return node.over === 'home.hero' || hasHomeHero(node.item);
+  return node?.kind === 'box' && node.children.some(hasHomeHero);
 }
 
 /** A skin can paint the bar on the navigation box or on a decorative fill inside it. */

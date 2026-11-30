@@ -10,8 +10,9 @@ import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
-import { headerFill, headerTopClearance, heroBehindHeader, shellHeader } from '../src/shell-header';
+import { hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
+import type { Env } from '../src/vocabulary';
 
 const fixtures = join(import.meta.dir, '../../protocol/fixtures/skins');
 const folders = readdirSync(fixtures, { withFileTypes: true })
@@ -569,14 +570,32 @@ test('Home artwork frames use the declared row aspect at TV width', async () => 
   }
 });
 
-test('the iPad header policy recognizes full-width overlays and in-flow navigation', () => {
+test.each([
+  ['phone', 390], ['tablet', 1024], ['desktop', 1440], ['TV', 1920],
+] as const)('the %s shell recognizes top bars and skips rails, drawers and docks', (_device, width) => {
   const overlays = new Set(['cinematic', 'kids', 'latenight', 'lounge']);
   for (const [name, doc] of documents) {
-    const [header] = shellHeader(resolveDocument(doc, 1024).shell!);
-    expect(header?.role).toBe('navigation');
+    const resolved = resolveDocument(doc, width);
+    const headers = shellHeader(resolved.shell!, { index: 0 }, { small: width < 600, flags: [] } as unknown as Env);
+    if (name === 'index' && width > 390) {
+      expect(headers, name).toHaveLength(0);
+      continue;
+    }
+    expect(headers, name).toHaveLength(1);
+    const [header] = headers;
     expect(header?.base.style.position === 'absolute').toBe(overlays.has(name));
-    if (overlays.has(name)) expect(header?.children.some(headerFill)).toBe(true);
+    if (overlays.has(name) || name === 'mochi') expect(header?.children.some(headerFill)).toBe(true);
   }
+});
+
+test('Home header paint follows hero visibility and row focus', () => {
+  const broadcast = documents.find(([id]) => id === 'broadcast')![1];
+  expect(hasHomeHero(resolveDocument(broadcast, 1440).routes.home)).toBe(false);
+  expect(hasHomeHero(resolveDocument(cinematicDoc, 1440).routes.home)).toBe(true);
+  expect(heroHeaderMode(false, true, false)).toBe('skin');
+  expect(heroHeaderMode(true, true, false)).toBe('scrim');
+  expect(heroHeaderMode(true, false, false)).toBe('solid');
+  expect(heroHeaderMode(true, true, true)).toBe('solid');
 });
 
 test('the header switches to solid when the hero bottom clears it and restores on return', () => {

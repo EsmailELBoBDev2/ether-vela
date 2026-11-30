@@ -9,6 +9,7 @@ import { AudioDock } from '../src/media/audio';
 import { SurfaceProvider, SurfaceToasts } from '../src/surfaces';
 import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
+import { navigatorPadsSystemBars } from '../src/screen-insets';
 
 // The render tier is a device constant the renderer reads from its first style on (device-tier.ts).
 appRenderTier();
@@ -49,12 +50,13 @@ function Screens() {
   const sides = useSideInsets();
   const barStyle = usePageStatusBarStyle();
   const insets = useSafeAreaInsets();
-  const bars = Platform.OS === 'android' && !Platform.isTV
+  const bars = navigatorPadsSystemBars
     ? { paddingTop: insets.top, paddingBottom: insets.bottom } : {};
   // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
       ...(isIPad ? { statusBarStyle: barStyle } : {}) }}>
+      {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}
       <Stack.Screen name="(auth)/sign-in" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen name="(auth)/connect" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen
