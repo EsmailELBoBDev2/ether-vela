@@ -7,6 +7,7 @@ export type { Fold, Viewport } from './css';
 export { aboutLine, aboutOf, type About } from './about';
 export type { Accessor, Card, Ctx, Destination, DetailModel, Env, HomeModel } from './vocabulary';
 export * from './widgets/player';
+export * from './widgets/disc';
 export { searchView } from './widgets/search/view';
 export type { Hit, SearchView } from './widgets/search/model';
 export { LiveProvider, useLiveContext, useLiveSurface, useLiveView } from './widgets/guide';
