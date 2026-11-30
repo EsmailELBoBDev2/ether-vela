@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
-import { adaptiveUnavailableNote, nextSubtitleOffset, type PlayerView, type QualityOption } from './present';
+import { adaptiveUnavailableNote, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionMenuChips, versionMenuGroups, versionRowStatus } from '../versions';
 
@@ -222,8 +222,6 @@ interface QualityProps extends Props {
 }
 
 export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, info, onInfo, pendingQualityId, streaming }: QualityProps): ReactNode[] {
-  const chosen = (option: QualityOption) =>
-    option.aliases.includes(view.lockedQuality) || (!view.lockedQuality && !view.qualityAuto && option.aliases.includes(view.qualityId));
   const groups = versionMenuGroups(plan?.versions, view.qualities);
   const selectedVersionId = plan?.selectedVersionId;
   const hasVersions = groups.versions.length > 0;
@@ -231,6 +229,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   const converted = groups.converted.filter(option => !option.original);
   const qualityRow = (option: QualityOption) => {
     const originalQuality = hasVersions && option.original;
+    const row = qualityRowState(view, option, blocked, pendingQualityId);
     return <ChoiceRow
       key={option.id}
       look={look}
@@ -238,11 +237,11 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
         ? [option.resolution, option.traits].filter(Boolean).join(' · ') : option.resolution}
       detail={option.disabledReason || (blocked ? msg('player.qualityUnavailable') : '') ||
         (originalQuality ? msg('player.quality.noConversion') :
-          [option.original ? '' : option.traits, option.rate, hasVersions ? '' : option.needs].filter(Boolean).join(' · '))}
-      selected={chosen(option)}
-      pending={!!pendingQualityId && option.aliases.includes(pendingQualityId)}
-      enabled={!blocked && !option.disabledReason}
-      onChoose={() => { if (!chosen(option)) send({ type: 'quality', renditionId: option.id }); }}
+          [option.original ? '' : option.traits, option.rate, row.selected ? view.qualityCap : '', hasVersions ? '' : option.needs].filter(Boolean).join(' · '))}
+      selected={row.selected}
+      pending={row.pending}
+      enabled={row.enabled}
+      onChoose={() => { if (row.command) send(row.command); }}
     />;
   };
   const serverStream = view.serverStream;
@@ -252,12 +251,15 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       <ChoiceRow key="auto" look={look}
         name={hasVersions ? msg('player.quality.automatic') : msg('player.auto')}
         detail={blocked ? msg('player.qualityUnavailable') : view.lockedQuality ? '' : view.quality}
-        selected={!view.lockedQuality}
+        selected={automaticQualitySelected(view)}
         pending={pendingQualityId === 'auto' || (!!view.qualityAutoId && pendingQualityId === view.qualityAutoId)}
         enabled={!blocked}
         testID="player-quality-auto"
         // The engine's own choice (null), or the plan's adaptive path a native player adapts across.
-        onChoose={() => { if (view.lockedQuality) send({ type: 'quality', renditionId: view.qualityAutoId }); }}
+        onChoose={() => {
+          const command = automaticQualityCommand(view, blocked, pendingQualityId);
+          if (command) send(command);
+        }}
       />
     ) : null,
     ...(hasVersions ? converted : groups.converted).map(qualityRow),

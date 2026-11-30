@@ -101,6 +101,9 @@ export interface PlayerView {
    * HLS path, which a native player adapts across (Ether 0.3.25). */
   qualityAutoId: string | null;
   lockedQuality: string;
+  /** The native source currently playing, when quality changes require a server path. */
+  nativeQualityPath?: string;
+  qualityCap?: string;
   /** The quality playing: a rendition id, or `path:<id>` for a path of one quality. */
   qualityId: string;
   /** The quality playing, in words ("1080p · 8 Mbps"). */
@@ -273,18 +276,19 @@ function needs(bitrate: number | undefined): string {
 /** Several paths may play the same title: the one playing, and those it can switch to. */
 function siblings(plan: PlaybackPlan, current: Path | undefined): Path[] {
   if (!current?.sourceId || !current.timelineId) return [];
-  return plan.paths.filter(
-    p =>
-      p.sourceId === current.sourceId &&
-      p.timelineId === current.timelineId &&
-      (p.edition ?? '') === (current.edition ?? ''),
-  );
+  return plan.paths.filter(p => p.sourceId === current.sourceId && p.timelineId === current.timelineId && sameQualitySource(p, current));
+}
+
+function sameQualitySource(path: Path, current: Path): boolean {
+  return (!path.sourceId || !current.sourceId || path.sourceId === current.sourceId)
+    && (!path.timelineId || !current.timelineId || path.timelineId === current.timelineId)
+    && (path.edition ?? '') === (current.edition ?? '');
 }
 
 /** Why the engine cannot play a path on this page (Snapshot.unplayablePaths), in the viewer's
  * words: an original file over plain http (no WebCodecs), or a file the browser has no player for.
  * Empty where it can, or where the engine does not say. */
-export function unplayableReason(pathId: string, snapshot: Snapshot | null): string {
+export function unplayableReason(pathId: string, snapshot: Pick<Snapshot, 'unplayablePaths'> | null): string {
   const reason = snapshot?.unplayablePaths?.find(entry => entry.id === pathId)?.reason;
   if (!reason) return '';
   return msg(reason === 'insecure-page' ? 'player.qualityReason.insecurePage' : 'player.qualityReason.browser');
@@ -303,17 +307,17 @@ export function fixedPathFor(plan: PlaybackPlan, current: Path, rung: { height: 
   return plan.paths
     .filter(p => p.id !== current.id && !adapts(p) && !p.original && p.quality?.height === rung.height
       && (p.readiness === 'ready' || p.readiness === 'on-demand')
-      && (!p.sourceId || !current.sourceId || p.sourceId === current.sourceId) && (p.edition ?? '') === (current.edition ?? ''))
+      && sameQualitySource(p, current))
     .sort((a, b) => Math.abs(rate(a) - (rung.bitrate ?? 0)) - Math.abs(rate(b) - (rung.bitrate ?? 0)))[0];
 }
 
 /** `pinsRenditions`: the engine holds one rendition of an HLS ladder itself (the web's); otherwise a rung of an
  * adaptive path is offered as the server path of its height (fixedPathFor), or unavailable without one. */
-function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapshot: Snapshot | null, pinsRenditions = true): QualityOption[] {
+function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapshot: Pick<Snapshot, 'renditions' | 'unplayablePaths' | 'video'>, pinsRenditions: boolean): QualityOption[] {
   if (!plan) return [];
   const unplayable = (p: Path) => !!unplayableReason(p.id, snapshot);
   const originals = plan.paths
-    .filter(p => p.original || p.id === 'primary' || p.kind === 'direct' && p.transport === 'file')
+    .filter(p => p.original || (p.id === 'primary' && (pinsRenditions || p.kind !== 'transcode')) || p.kind === 'direct' && p.transport === 'file')
     .filter(p => p.readiness === 'ready' || p.readiness === 'on-demand')
     .filter(p => !current || ((!p.sourceId || !current.sourceId || p.sourceId === current.sourceId)
       && (!p.timelineId || !current.timelineId || p.timelineId === current.timelineId)
@@ -347,8 +351,8 @@ function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapsho
     else ladder.push(entry);
   }
   // A rung of an adaptive path the engine cannot hold is the server path of its height (fixedPathFor).
-  const held = pinsRenditions || !adapts(current);
-  const fixed = new Map(held ? [] : ladder.map(q => [q.id, fixedPathFor(plan, current!, q)] as const));
+  const held = pinsRenditions;
+  const fixed = new Map(held || !current ? [] : ladder.map(q => [q.id, fixedPathFor(plan, current, q)] as const));
   const renditions = ladder.map(
     (q): QualityOption => {
       const path = fixed.get(q.id);
@@ -364,8 +368,8 @@ function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapsho
       };
     },
   );
-  const switchable = siblings(plan, current)
-    .filter(p => !p.original && p.id !== 'primary' && !(p.kind === 'direct' && p.transport === 'file'))
+  const switchable = (current && !pinsRenditions ? plan.paths.filter(p => sameQualitySource(p, current)) : siblings(plan, current))
+    .filter(p => !p.original && (p.id !== 'primary' || (!pinsRenditions && p.kind === 'transcode')) && !(p.kind === 'direct' && p.transport === 'file'))
     .filter(p => (p.readiness === 'on-demand' || p.readiness === 'ready') && p.quality)
     .map(
       (p): QualityOption => ({
@@ -386,7 +390,12 @@ function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapsho
   for (const option of [...switchable, ...renditions]) {
     const existing = byResolution.get(option.resolution);
     const rendition = ladder.find(q => q.id === option.id);
-    if (!existing || (rendition && rendition.codecStatus !== 'pending') || (existing.disabledReason && !option.disabledReason))
+    const activeFixed = !held && option.id === `path:${current?.id}`;
+    const actual = snapshot.video;
+    const activeMatches = !actual || current?.quality?.width === actual.width || option.resolution === resolutionOf(actual);
+    const replacesWrongActive = !held && !activeFixed && existing?.id === `path:${current?.id}` && !activeMatches;
+    const mappedRung = !held && !option.disabledReason && renditions.includes(option) && existing?.id !== `path:${current?.id}`;
+    if (!existing || (activeFixed && activeMatches) || replacesWrongActive || mappedRung || (rendition && rendition.codecStatus !== 'pending') || (existing.disabledReason && !option.disabledReason))
       byResolution.set(option.resolution, option);
   }
   for (const option of [...originals, ...renditions, ...switchable]) option.aliases = [option.id];
@@ -493,11 +502,43 @@ export function belongs(snapshot: Snapshot | null, plan: PlaybackPlan | null): s
   );
 }
 
+export function qualityRowState(view: PlayerView, option: QualityOption, blocked: boolean, pendingId?: string) {
+  const selected = view.nativeQualityPath
+    ? view.nativeQualityPath !== view.qualityAutoId && option.aliases.includes(view.qualityId)
+    : option.aliases.includes(view.lockedQuality) || (!view.lockedQuality && !view.qualityAuto && option.aliases.includes(view.qualityId));
+  const pending = !!pendingId && option.aliases.includes(pendingId);
+  const enabled = !blocked && !option.disabledReason && option.id !== 'current-output';
+  const command = enabled && !pending && (!selected || (!!view.nativeQualityPath && view.nativeQualityPath !== option.id))
+    ? { type: 'quality' as const, renditionId: option.id } : null;
+  return { selected, pending, enabled, command };
+}
+
+export function automaticQualitySelected(view: PlayerView): boolean {
+  return view.qualityAuto && !view.lockedQuality;
+}
+
+export function automaticQualityCommand(view: PlayerView, blocked: boolean, pendingId?: string) {
+  if (blocked || !view.qualityAuto || (automaticQualitySelected(view) && !view.qualityCap)
+    || pendingId === (view.qualityAutoId ?? 'auto')) return null;
+  return { type: 'quality' as const, renditionId: view.qualityAutoId };
+}
+
+function pathCap(path: Path | undefined): number | undefined {
+  return path && 'maxBitrate' in path && typeof path.maxBitrate === 'number' && path.maxBitrate > 0 ? path.maxBitrate : undefined;
+}
+
+/** Ether keeps a path's cap when restarting that same path. A new watch restores its default budget. */
+export function cappedAutomaticSelected(plan: PlaybackPlan, renditionId: string | null): boolean {
+  if (renditionId !== `path:${plan.selectedPathId}`) return false;
+  const path = plan.paths.find(candidate => candidate.id === plan.selectedPathId);
+  return adapts(path) && pathCap(path) !== undefined;
+}
+
 /** The command a view is handed: a track command names a track of the file of the session it was
  * sent on (`sentOn`), so a view mounted for a replacement session does not replay it there, and a
  * queued transport command belongs to the engine that received it. */
 export function viewCommand(command: Command | undefined, sentOn: string, sessionId: string): Command | undefined {
-  return command && ['audio', 'subtitle', 'play', 'pause', 'seek', 'seekBy', 'catchUp'].includes(command.type) && sentOn !== sessionId ? undefined : command;
+  return command && ['audio', 'subtitle', 'quality', 'play', 'pause', 'seek', 'seekBy', 'catchUp'].includes(command.type) && sentOn !== sessionId ? undefined : command;
 }
 
 /** An audio or subtitle pick awaiting the player: the session and the file (`planSource`) it was made
@@ -565,7 +606,8 @@ function lastFor<A extends unknown[], R>(make: (...args: A) => R): (...args: A) 
 const audioOptions = lastFor((planned: AnyTrack[], observed: AnyTrack[]) => trackOptions(planned, observed));
 const subtitleOptions = lastFor((planned: AnyTrack[], observed: AnyTrack[]) => trackOptions(planned, observed, true));
 const qualityOptions = lastFor((plan: PlaybackPlan | null, path: Path | undefined, renditions: Snapshot['renditions'] | undefined,
-  unplayable: Snapshot['unplayablePaths'], pinsRenditions: boolean) => qualities(plan, path, { renditions, unplayablePaths: unplayable } as Snapshot, pinsRenditions));
+  unplayable: Snapshot['unplayablePaths'], pinsRenditions: boolean, video: Snapshot['video']) =>
+  qualities(plan, path, { renditions: renditions ?? [], unplayablePaths: unplayable, video }, pinsRenditions));
 const formatOf = lastFor((format: Snapshot['format']) => formatLines(format));
 const chapterMarks = lastFor((chapters: PlaybackPlan['chapters'] | undefined, duration: number): ChapterMark[] => (chapters ?? []).map(c => ({
   id: c.id,
@@ -597,7 +639,30 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
   const style = snapshot?.subtitleStyle;
   const rendition = snapshot?.backend === 'mse' || snapshot?.diagnostics?.implementation === 'vela-core';
   const playing = playingRelease(plan);
+  const native = snapshot?.backend === 'aether-original' || snapshot?.backend === 'aether-hls'
+    || snapshot?.backend?.startsWith('media3-') === true;
   const auto = automatic(plan, path, rendition, snapshot?.renditions?.length ?? 0);
+  const reportedQualityId = snapshot?.renditions?.some(q => q.id === snapshot.renditionId) || path?.qualities.some(q => q.id === snapshot?.renditionId)
+    ? snapshot!.renditionId! : path ? `path:${path.id}` : '';
+  let rows = qualityOptions(plan, path, snapshot?.renditions, snapshot?.unplayablePaths, !native, native ? snapshot?.video ?? null : null);
+  let qualityId = reportedQualityId;
+  const quality = playingQuality(snapshot, facts, path, playing?.label ?? '');
+  const cap = rate(pathCap(path));
+  const currentQuality = [quality, cap ? `≤ ${cap}` : ''].filter(Boolean).join(' · ');
+  if (native && path?.kind === 'transcode' && !adapts(path) && facts.resolution) {
+    const selected = rows.find(row => row.aliases.includes(reportedQualityId));
+    const advertised = path.quality ?? path.qualities.find(rung => rung.id === snapshot?.renditionId);
+    // Decoded width also recognizes scope content whose height is smaller than its nominal rung.
+    if (!selected || (selected.resolution !== facts.resolution && advertised?.width !== snapshot?.video?.width)) {
+      const actual = rows.find(row => !row.original && row.resolution === facts.resolution);
+      if (actual) qualityId = actual.id;
+      else {
+        qualityId = 'current-output';
+        rows = [...rows, { id: qualityId, aliases: [qualityId], resolution: facts.resolution, traits: facts.video,
+          rate: facts.bitrate, needs: '', disabledReason: '', original: false }];
+      }
+    }
+  }
   return {
     state,
     playing: state === 'playing',
@@ -630,19 +695,15 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
     subtitleError: snapshot?.subtitleError ?? '',
     subtitleLook: subtitleLookOf(snapshot?.subtitleStyleAvailable, style),
     subtitleOffset: style && Number.isFinite(style.offsetSeconds) ? style.offsetSeconds : null,
-    // Of the report, only its renditions and unplayable paths make the rows.
-    qualities: qualityOptions(plan, path, snapshot?.renditions, snapshot?.unplayablePaths, rendition),
+    qualities: rows,
     serverStream: unnamed ? serverStreamOf(`path:${unnamed.id}`, path?.id === unnamed.id) : undefined,
     qualityAuto: auto.offered,
     qualityAutoId: auto.id,
-    // Automatic as the adaptive path: any other path playing (the original, a fixed rung) is a quality held.
     lockedQuality: auto.id && path && !adapts(path) ? `path:${path.id}` : lockedQuality(snapshot, path),
-    qualityId: snapshot?.renditions?.some(q => q.id === snapshot.renditionId) || path?.qualities.some(q => q.id === snapshot?.renditionId)
-      ? snapshot!.renditionId!
-      : path
-        ? `path:${path.id}`
-        : '',
-    quality: playingQuality(snapshot, facts, path, playing?.label ?? ''),
+    nativeQualityPath: native && path ? `path:${path.id}` : undefined,
+    qualityId,
+    qualityCap: cap ? `≤ ${cap}` : undefined,
+    quality: currentQuality,
     path: snapshot?.strategy || path?.kind ? msg(`data.${snapshot?.strategy ?? path?.kind}`) : '',
     playingLabel: playing?.label ?? '',
     playingVersionId: playing ? playing.versionId : undefined,

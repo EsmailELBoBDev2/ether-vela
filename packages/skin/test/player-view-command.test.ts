@@ -22,3 +22,9 @@ test('other commands still reach a remounted view', () => {
   expect(viewCommand(mute, '', 's1')).toBe(mute);
   expect(viewCommand(undefined, 's1', 's2')).toBeUndefined();
 });
+
+test('a pending quality switch cannot replay on a replacement session', () => {
+  const command = { id: 4, type: 'quality', renditionId: 'path:1080p' } as const;
+  expect(viewCommand(command, 's1', 's1')).toBe(command);
+  expect(viewCommand(command, 's1', 's2')).toBeUndefined();
+});

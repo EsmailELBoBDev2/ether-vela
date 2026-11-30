@@ -162,7 +162,7 @@ interface Choice {
 
 /** One choice: a check on the active item (a spinner while the engine switches), its name and one muted detail. */
 export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, focus: preferred }: Choice) {
-  const claim = useFocusClaim(selected || preferred);
+  const claim = useFocusClaim(enabled && (selected || preferred));
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const lit = look.tv && focus;

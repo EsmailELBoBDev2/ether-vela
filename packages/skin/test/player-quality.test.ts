@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { labelResolution, present, qualityReached } from '../src/widgets/player/present';
+import { automaticQualityCommand, cappedAutomaticSelected, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
 
 function plan(): PlaybackPlan {
   const base = { sourceId: 'file', timelineId: 'timeline', edition: '1080p release', transport: 'hls', kind: 'transcode', qualities: [], boundaries: [] };
@@ -286,4 +286,49 @@ test('without an adaptive path a native player has no Automatic row; the web kee
   const webAdaptive = present(adaptivePlan(), aether('adaptive-hls', { backend: 'mse' } as Partial<Snapshot>));
   expect(webAdaptive.qualityAutoId).toBeNull();
   expect(webAdaptive.qualities.find(q => q.resolution === '720p')!.id).toBe('rung-720');
+});
+
+test('a native transcode checks the decoded rung and sends higher quality as a server path', () => {
+  const source = plan();
+  source.paths[1] = { ...source.paths[1]!, quality: source.paths[2]!.quality, maxBitrate: 800_000 } as unknown as typeof source.paths[number];
+  const view = present(source, aether('hls', { video: { width: 640, height: 360, codec: 'h264' } } as Partial<Snapshot>));
+  const row = (resolution: string, blocked = false, pending?: string) =>
+    qualityRowState(view, view.qualities.find(option => option.resolution === resolution)!, blocked, pending);
+  expect(view.quality).toContain('360p');
+  expect(view.quality).toContain('0.8 Mbps');
+  expect(row('360p')).toMatchObject({ selected: true, command: { type: 'quality', renditionId: 'path:convert-360' } });
+  const higher = row('1080p');
+  expect(higher.selected).toBe(false);
+  expect(higher.command?.renditionId).toStartWith('path:');
+  expect(row('1080p', true).command).toBeNull();
+  expect(row('1080p', false, higher.command!.renditionId)).toMatchObject({ pending: true, command: null });
+  expect(row('Original').command).toEqual({ type: 'quality', renditionId: 'path:primary' });
+});
+
+test('native HLS without fixed paths reports its output and disables unselectable renditions', () => {
+  const source = plan();
+  source.paths = source.paths.slice(0, 2);
+  const view = present(source, aether('hls', { video: { width: 640, height: 360, codec: 'h264' } } as Partial<Snapshot>));
+  const low = view.qualities.find(option => option.resolution === '360p')!;
+  const high = view.qualities.find(option => option.resolution === '1080p')!;
+  expect(qualityRowState(view, low, false)).toMatchObject({ selected: true, enabled: false, command: null });
+  expect(qualityRowState(view, high, false)).toMatchObject({ selected: false, enabled: false, command: null });
+});
+
+test('native fixed paths can switch back to Automatic; the active Automatic choice is idle', () => {
+  const fixed = present(adaptivePlan('quality-720p4640'), aether('quality-720p4640'));
+  expect(automaticQualityCommand(fixed, false)).toEqual({ type: 'quality', renditionId: 'path:adaptive-hls' });
+  expect(automaticQualityCommand(fixed, false, 'path:adaptive-hls')).toBeNull();
+  expect(automaticQualityCommand(present(adaptivePlan(), aether('adaptive-hls')), false)).toBeNull();
+});
+
+test('Automatic restarts only when the active native adaptive path carries a session cap', () => {
+  const plan = adaptivePlan();
+  plan.paths[1] = { ...plan.paths[1]!, maxBitrate: 800_000 } as unknown as typeof plan.paths[number];
+  const view = present(plan, aether('adaptive-hls', { video: { width: 640, height: 360, codec: 'h264' } } as Partial<Snapshot>));
+  expect(view.quality).toContain('0.8 Mbps');
+  expect(automaticQualityCommand(view, false)).toEqual({ type: 'quality', renditionId: 'path:adaptive-hls' });
+  expect(cappedAutomaticSelected(plan, 'path:adaptive-hls')).toBe(true);
+  expect(cappedAutomaticSelected(plan, 'path:primary')).toBe(false);
+  expect(cappedAutomaticSelected(adaptivePlan(), 'path:adaptive-hls')).toBe(false);
 });

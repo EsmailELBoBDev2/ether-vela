@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { adaptivePath, deliveryEvidence, deliveryWatch, heardDelivery, measuredThroughput, pathRate, playerAdapts, SERVER_HANDOFF_GRACE_MS, stepDown, type DeliverySample, type DeliveryWatch } from '../src/delivery';
+import { adaptivePath, deliveryEvidence, deliveryWatch, heardDelivery, measuredThroughput, pathRate, playerAdapts, recoveredPath, SERVER_HANDOFF_GRACE_MS, stepDown, TV_DESKTOP_FLOOR_BPS, type DeliverySample, type DeliveryWatch } from '../src/delivery';
 import type { PlaybackPath, PlaybackPlan } from '../src/wire';
 
 const transcode = (id: string, average: number, peak = average * 1.2): PlaybackPath => ({
@@ -32,14 +32,13 @@ function feed(watch: DeliveryWatch, from: number, seconds: number, pattern: (t: 
 /** A starved remux: plays 2 s, waits 2 s. */
 const starved = (t: number) => (Math.floor(t / 2) % 2 === 0 ? 'playing' : 'buffering');
 
-test('a remux the network cannot carry steps down to the best transcode within the measured throughput', () => {
+test('a starved remux steps down one rung even if several lower rungs fit', () => {
   const watch = feed(deliveryWatch(), 0, 45, starved, 18_000_000);
   const evidence = deliveryEvidence(watch);
   expect(evidence.stalls).toBeGreaterThanOrEqual(2);
   expect(evidence.stalledShare).toBeGreaterThan(0.4);
   expect(Math.round(evidence.throughputBps! / 1e6)).toBe(18);
-  // 0.65 × 18 Mbit/s = 11.7: the 8 Mbit/s transcode (8.6 average), not the 12 (12.6).
-  expect(stepDown(watch, plan(), 45_000)).toEqual({ pathId: 'quality-1080p8000k', rateBps: 8_640_000, throughputBps: 18_000_000 });
+  expect(stepDown(watch, plan(), 45_000)).toEqual({ pathId: 'quality-1080p20000k', rateBps: 20_640_000, throughputBps: 18_000_000 });
 });
 
 test('no step without enough evidence: early, few waits, or a short share', () => {
@@ -64,9 +63,9 @@ test('the wait of a start, a seek or a switch is never evidence', () => {
   expect(stepDown(after, plan({ seekGeneration: 2 }), 61_000)).toBeNull();
 });
 
-test('a slow network below every transcode takes the lowest; nothing lower than playing, no step', () => {
+test('a slow network below every transcode still steps down one rung', () => {
   const watch = feed(deliveryWatch(), 0, 45, starved, 3_000_000);
-  expect(stepDown(watch, plan(), 45_000)).toMatchObject({ pathId: 'quality-720p4000k' });
+  expect(stepDown(watch, plan(), 45_000)).toMatchObject({ pathId: 'quality-1080p20000k' });
   // Already on the lowest transcode: nothing below it.
   const lowest = plan({ selectedPathId: 'quality-720p4000k' });
   expect(stepDown(watch, lowest, 45_000)).toBeNull();
@@ -87,28 +86,45 @@ test('a path\'s rate: its quality, its top rung, or its size over the duration',
   expect(pathRate({ id: 'f', kind: 'direct', qualities: [] } as unknown as PlaybackPath)).toBeNull();
 });
 
-test('a plan without a ladder asks the server for its best rung under the cap, when the server takes it', () => {
-  const watch = feed(deliveryWatch(), 0, 45, starved, 18_000_000);
-  const direct = plan({ paths: [plan().paths[0]!] });
-  expect(stepDown(watch, direct, 45_000)).toBeNull();
-  expect(stepDown(watch, direct, 45_000, { bitrateSwitch: true })).toEqual({ maxBitrate: 11_700_000, throughputBps: 18_000_000 });
-  // A plan with a ladder keeps naming the path.
-  expect(stepDown(watch, plan(), 45_000, { bitrateSwitch: true })).toMatchObject({ pathId: 'quality-1080p8000k' });
-  // A plan whose playlist adapts is the player's to step down.
-  expect(stepDown(watch, plan(), 45_000, { adaptive: true, bitrateSwitch: true })).toBeNull();
+test('a plan without a ladder never guesses a bitrate cap', () => {
+  const watch = feed(deliveryWatch(), 0, 45, starved, 1_230_000);
+  expect(stepDown(watch, plan({ paths: [plan().paths[0]!] }), 45_000)).toBeNull();
 });
 
-test('the server is told the active download rate: bytes while loading over the last 20 s, start included', () => {
-  // Loading before the first play counts here (not for the step-down's evidence).
-  const loading = feed(deliveryWatch(), 0, 8, () => 'loading', 12_000_000);
-  expect(Math.round(measuredThroughput(loading, 8000)! / 1e6)).toBe(12);
-  // Under 5 s of loading in the stretch: no measurement yet.
-  expect(measuredThroughput(feed(deliveryWatch(), 0, 3, () => 'loading', 12_000_000), 3000)).toBeNull();
-  // A full buffer is the player idling, not the network.
-  expect(measuredThroughput(feed(deliveryWatch(), 0, 30, () => 'playing', 12_000_000, 45), 30_000)).toBeNull();
-  // Only the last 20 s.
-  const old = feed(deliveryWatch(), 0, 30, () => 'playing', 12_000_000);
-  expect(measuredThroughput(old, 80_000)).toBeNull();
+test('only sustained low-buffer downloads after startup can be measured', () => {
+  const speed = 12_000_000;
+  const starting = feed(deliveryWatch(), 0, 38, () => 'buffering', speed, 0, { preparation: 'initial-buffer' });
+  expect(measuredThroughput(starting, 38_000)).toBeNull();
+  const playing = feed(starting, 38_250, 3, () => 'playing', speed);
+  expect(measuredThroughput(playing, 41_250)).toBeNull();
+  const active = feed(playing, 41_500, 5, () => 'playing', speed);
+  expect(measuredThroughput(active, 46_500)).toBe(speed);
+  expect(measuredThroughput(feed(active, 46_750, 8, () => 'playing', 1000, 45), 54_750)).toBeNull();
+  expect(measuredThroughput(feed(active, 46_750, 8, () => 'paused', 1000), 54_750)).toBeNull();
+  expect(measuredThroughput(feed(deliveryWatch(), 0, 45, starved, 0), 45_000)).toBeNull();
+  expect(measuredThroughput(active, 80_000)).toBeNull();
+});
+
+test('a TV or desktop never steps below its floor; handhelds can use the lower rung', () => {
+  const source = plan({ selectedPathId: 'quality-720p4000k', paths: [
+    ...plan().paths, transcode('low', 1_500_000), transcode('lowest', 800_000),
+  ] });
+  const watch = feed(deliveryWatch(), 0, 45, starved, 1_230_000);
+  expect(stepDown(watch, source, 45_000)).toMatchObject({ pathId: 'low' });
+  expect(stepDown(watch, source, 45_000, { minimumRateBps: TV_DESKTOP_FLOOR_BPS })).toBeNull();
+});
+
+test('a session can restore its previous rung after sustained recovery with headroom', () => {
+  const source = plan({ selectedPathId: 'quality-1080p20000k' });
+  const target = 'primary';
+  const playing = () => 'playing';
+  expect(recoveredPath(feed(deliveryWatch(), 0, 59, playing, 50_000_000), source, target, 59_000)).toBeNull();
+  expect(recoveredPath(feed(deliveryWatch(), 0, 65, playing, 28_000_000), source, target, 65_000)).toBeNull();
+  expect(recoveredPath(feed(deliveryWatch(), 0, 65, playing, 50_000_000, 45), source, target, 65_000)).toBeNull();
+  expect(recoveredPath(feed(deliveryWatch(), 0, 65, starved, 50_000_000), source, target, 65_000)).toBeNull();
+  const smooth = feed(deliveryWatch(), 0, 65, playing, 50_000_000);
+  expect(recoveredPath(smooth, source, target, 65_000)).toBe(target);
+  expect(recoveredPath(smooth, { ...source, sessionId: 'new-watch' }, target, 65_000)).toBeNull();
 });
 
 test('a plan whose playing HLS path is an adaptive master is the player\'s to step down', () => {
@@ -119,11 +135,11 @@ test('a plan whose playing HLS path is an adaptive master is the player\'s to st
   expect(playerAdapts(null)).toBe(false);
 });
 
-test('an adaptive path offered beside what plays is preferred over any fixed rung', () => {
+test('an offered fixed ladder allows a one-rung change', () => {
   const watch = feed(deliveryWatch(), 0, 45, starved, 18_000_000);
   const master = { ...plan().paths[1]!, id: 'adaptive', kind: 'transcode', readiness: 'ready', url: 'u', adaptive: true, quality: undefined } as PlaybackPath;
   const offered = plan({ paths: [...plan().paths, master] });
-  expect(stepDown(watch, offered, 45_000)).toEqual({ pathId: 'adaptive', adaptive: true, throughputBps: 18_000_000 });
+  expect(stepDown(watch, offered, 45_000)).toEqual({ pathId: 'quality-1080p20000k', rateBps: 20_640_000, throughputBps: 18_000_000 });
   // Playing it already: the player adapts, nothing to step to.
   expect(stepDown(watch, plan({ paths: offered.paths, selectedPathId: 'adaptive' }), 45_000, { adaptive: playerAdapts(plan({ paths: offered.paths, selectedPathId: 'adaptive' })) })).toBeNull();
 });
@@ -134,7 +150,7 @@ const starvedFile = (t: number) => (t % 24 < 6 ? 'playing' : 'buffering');
 const appleDirect = () => {
   const master = { ...plan().paths[1]!, id: 'adaptive-hls', kind: 'transcode', readiness: 'ready', url: 'u', adaptive: true, quality: undefined } as PlaybackPath;
   const primary = { id: 'primary', kind: 'direct', transport: 'file', readiness: 'ready', url: 'f', original: true, mimeType: 'video/x-matroska', qualities: [], boundaries: [] } as unknown as PlaybackPath;
-  return plan({ paths: [primary, master, ...plan().paths.slice(1)] });
+  return plan({ paths: [primary, master] });
 };
 const unmeasured = (seconds: number, pattern: (t: number) => DeliverySample['state']) => {
   let watch = deliveryWatch();
@@ -143,10 +159,10 @@ const unmeasured = (seconds: number, pattern: (t: number) => DeliverySample['sta
   return watch;
 };
 
-test('stalls alone move a starved stream onto the adaptive path offered beside it; no throughput is needed', () => {
+test('without a fixed ladder, only measured stalls can move playback to an uncapped adaptive path', () => {
   const watch = unmeasured(60, starvedFile);
   expect(deliveryEvidence(watch).throughputBps).toBeNull();
-  expect(stepDown(watch, appleDirect(), 60_000)).toEqual({ pathId: 'adaptive-hls', adaptive: true, throughputBps: null });
+  expect(stepDown(watch, appleDirect(), 60_000)).toBeNull();
   // A measured link is passed along with it.
   expect(stepDown(feed(deliveryWatch(), 0, 45, starved, 1_200_000), appleDirect(), 45_000)).toEqual({ pathId: 'adaptive-hls', adaptive: true, throughputBps: 1_200_000 });
   // Without an adaptive path, a fixed rung still needs a measurement to pick by.
@@ -169,7 +185,7 @@ test('the stall rule still holds for the adaptive takeover: early, smooth or one
 test('a quality the viewer chose is never overridden, however starved', () => {
   const watch = unmeasured(60, starvedFile);
   expect(stepDown(watch, appleDirect(), 60_000, { viewerChose: true })).toBeNull();
-  expect(stepDown(feed(deliveryWatch(), 0, 45, starved, 18_000_000), plan(), 45_000, { viewerChose: true, bitrateSwitch: true })).toBeNull();
+  expect(stepDown(feed(deliveryWatch(), 0, 45, starved, 18_000_000), plan(), 45_000, { viewerChose: true })).toBeNull();
 });
 
 test('the adaptive path is one offered beside what plays, ready or on demand', () => {
@@ -208,30 +224,30 @@ test('waits after seeks the engine makes itself (the TV chrome\'s 10 s steps) ar
   // A starved stream whose position moves only while it plays still steps down.
   watch = deliveryWatch(); position = 0; bytes = 0; last = 0;
   for (let t = 0; t <= 45; t += 0.25) hear(t, starved(t));
-  expect(stepDown(watch, plan(), at(45))).toMatchObject({ pathId: 'quality-720p4000k' });
+  expect(stepDown(watch, plan(), at(45))).toMatchObject({ pathId: 'quality-1080p20000k' });
 });
 
-test('a pending server handoff defers adaptive, fixed and bitrate steps until the grace expires', () => {
+test('a pending server handoff defers adaptive and fixed steps until the grace expires', () => {
   const pending = { serverHandoff: 'pending' } as const;
   const watch = feed(deliveryWatch(), 0, 47, starved, 18_000_000);
   const adaptive = { ...appleDirect(), ...pending };
   const fixed = plan(pending);
   const capped = plan({ ...pending, paths: [fixed.paths[0]!] });
-  const options = { serverHandoff: true, bitrateSwitch: true };
+  const options = { serverHandoff: true };
   const boundary = 2000 + SERVER_HANDOFF_GRACE_MS; // First buffering mark at 2 s.
   for (const candidate of [adaptive, fixed, capped]) {
     expect(stepDown(watch, candidate, boundary - 1, options)).toBeNull();
   }
   expect(stepDown(watch, adaptive, boundary, options)).toMatchObject({ pathId: 'adaptive-hls' });
-  expect(stepDown(watch, fixed, boundary, options)).toMatchObject({ pathId: 'quality-1080p8000k' });
-  expect(stepDown(watch, capped, boundary, options)).toMatchObject({ maxBitrate: 11_700_000 });
+  expect(stepDown(watch, fixed, boundary, options)).toMatchObject({ pathId: 'quality-1080p20000k' });
+  expect(stepDown(watch, capped, boundary, options)).toBeNull();
   expect(stepDown(watch, adaptive, boundary, { ...options, viewerChose: true })).toBeNull();
 });
 
 test('grace starts with buffering even when the original has already played for a long time', () => {
   const smooth = feed(deliveryWatch(), 0, 120, () => 'playing', 18_000_000);
   const watch = feed(smooth, 120_250, 28, starved, 18_000_000);
-  expect(stepDown(watch, plan(), 148_250)).toMatchObject({ pathId: 'quality-1080p8000k' });
+  expect(stepDown(watch, plan(), 148_250)).toMatchObject({ pathId: 'quality-1080p20000k' });
   expect(stepDown(watch, plan({ serverHandoff: 'pending' }), 148_250, { serverHandoff: true })).toBeNull();
 });
 
@@ -240,14 +256,14 @@ test('a new stretch of buffering gets a fresh grace period after playback recove
     if ((t >= 2 && t < 9) || (t >= 41 && t < 48) || t >= 51) return 'buffering';
     return 'playing';
   }, 18_000_000);
-  expect(stepDown(watch, plan(), 54_000)).toMatchObject({ pathId: 'quality-1080p8000k' });
+  expect(stepDown(watch, plan(), 54_000)).toMatchObject({ pathId: 'quality-1080p20000k' });
   expect(stepDown(watch, plan({ serverHandoff: 'pending' }), 54_000, { serverHandoff: true })).toBeNull();
 });
 
 test('the grace does not restart when a sustained stretch outlasts the evidence window', () => {
   const watch = feed(deliveryWatch(), 0, 65, t => t % 20 >= 2 && t % 20 < 10 ? 'buffering' : 'playing', 18_000_000);
   const pending = plan({ serverHandoff: 'pending' });
-  expect(stepDown(watch, pending, 65_000, { serverHandoff: true })).toMatchObject({ pathId: 'quality-1080p8000k' });
+  expect(stepDown(watch, pending, 65_000, { serverHandoff: true })).toMatchObject({ pathId: 'quality-1080p20000k' });
 });
 
 test('failure or absent capability allows the normal step while completion starts fresh evidence', () => {

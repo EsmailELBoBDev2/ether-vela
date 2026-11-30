@@ -5,13 +5,14 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AWAKE, commandOrigin, deliveryWatch, heardDelivery, measuredThroughput, msg, playerAdapts, stepDown, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AWAKE, commandOrigin, deliveryWatch, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '../../../../protocol/types';
 import type { Command, Failure, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
-import { belongs, planSource, presentedAfter, qualityReached, restartAt, settlePick, viewCommand, type PendingPick } from './present';
+import { belongs, cappedAutomaticSelected, planSource, presentedAfter, qualityReached, restartAt, settlePick, viewCommand, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
+import { nativeDeliveryObservation } from './session-delivery';
 import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { preparingRetry } from '../versions';
@@ -47,9 +48,6 @@ const STEP_CHECK_MS = 1000;
 /** How long the step-down notice stands. */
 const QUALITY_NOTICE_MS = 6000;
 
-function withThroughput<T extends { throughputBps?: number }>(observation: T, bps: number | null): T {
-  return bps === null ? observation : { ...observation, throughputBps: bps };
-}
 
 /** Native phones and tablets offer both picture modes. The watch route opts in on compact web. */
 const PICTURE_CHOICE = (Platform.OS === 'ios' || Platform.OS === 'android') && !Platform.isTV;
@@ -78,6 +76,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const [sent, setSent] = useState<{ command: Command | undefined; on: string }>(() => ({ command: quietPlayback() ? { id: 1, type: 'mute', muted: true } as Command : undefined, on: '' }));
   const nextId = useRef(quietPlayback() ? 1 : 0);
   const pendingQuality = useRef(0);
+  const pendingQualitySource = useRef<number | undefined>(undefined);
   const [pendingQualityId, setPendingQualityId] = useState<string>();
   /** The viewer's quality pick awaiting the engine, read synchronously when the engine asks the server. */
   const qualityPick = useRef<string | undefined>(undefined);
@@ -98,8 +97,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const delivery = useRef(deliveryWatch());
   const deliveryChecked = useRef(0);
   const viewerQuality = useRef('');
-  /** The session whose server refused a switch by bitrate. */
-  const bitrateRefused = useRef('');
+  const automated = useRef<{ sessionId: string; pathId: string; previous: string[] } | null>(null);
+  const deliverySwitch = useRef<string | null>(null);
   const [qualityNotice, setQualityNotice] = useState('');
   const presented = useRef(false);
   const reported = useRef<Snapshot | null>(null);
@@ -129,7 +128,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [external, playback.plan, playback.sessionId, ownedId, id]);
 
   const begin = useCallback(
-    (positionSeconds?: number) => {
+    (positionSeconds?: number, versionId?: string) => {
+      automated.current = null;
+      delivery.current = deliveryWatch();
       paced.current = null;
       shownSnapshot.current = null;
       latest.current = null;
@@ -137,13 +138,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       setFailure(null);
       setRefused('');
       pendingQuality.current = 0;
+      pendingQualitySource.current = undefined;
       setPendingQualityId(undefined);
       pendingAudio.current = null;
       pendingSubtitle.current = null;
       // A start at the item's own position (a new request for it) is not where the last session presented.
       if (positionSeconds === undefined) presented.current = false;
       const from = (kind === 'title' || kind === 'programme') && positionSeconds !== undefined ? { positionSeconds } : {};
-      void vela.playback.start({ ...target, ...from } as PlaybackTarget);
+      const version = kind === 'title' && versionId ? { versionId } : {};
+      void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget);
     },
     [vela, kind, id, target.kind === 'title' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined],
   );
@@ -225,6 +228,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
     if (input.type === 'mute' && !input.muted && forcedMute()) return;
     const current = vela.getState().playback.plan;
+    if (input.type === 'quality' && current?.sessionId === sessionIdRef.current && current
+      && !external && cappedAutomaticSelected(current, input.renditionId)) {
+      resumePaused.current = paused.current;
+      begin(position.current, current.selectedVersionId);
+      return;
+    }
     const live = current?.live;
     if (current && live && current.sessionId === sessionIdRef.current && (live.timeshift || live.mode === 'startOver')) {
       const transport = input.type === 'catchUp' ? { kind: 'goLive' as const }
@@ -249,14 +258,20 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     else if (input.type === 'play' || input.type === 'catchUp') viewerPaused.current = false;
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') presented.current = false;
-    if (input.type === 'quality') { viewerQuality.current = sessionIdRef.current; pendingQuality.current = nextId.current; qualityPick.current = input.renditionId ?? 'auto'; setPendingQualityId(qualityPick.current); }
+    if (input.type === 'quality') {
+      viewerQuality.current = sessionIdRef.current;
+      pendingQuality.current = nextId.current;
+      pendingQualitySource.current = current && input.renditionId === `path:${current.selectedPathId}` ? current.sourceGeneration : undefined;
+      qualityPick.current = input.renditionId ?? 'auto';
+      setPendingQualityId(qualityPick.current);
+    }
     if (input.type === 'audio' && sessionIdRef.current) {
       pendingAudio.current = { commandId: nextId.current, sessionId: sessionIdRef.current, source: sourceRef.current, trackId: input.trackId };
     } else if (input.type === 'subtitle' && sessionIdRef.current) {
       pendingSubtitle.current = { commandId: nextId.current, sessionId: sessionIdRef.current, source: sourceRef.current, trackId: input.trackId };
     }
     setSent({ command: { ...input, id: nextId.current } as Command, on: sessionIdRef.current });
-  }, [vela]);
+  }, [vela, begin, external]);
 
   // The sleep timer (core sleep.ts, as spoken audio has it): an ordinary pause after some minutes, or at
   // the end of what plays, which also holds back anything that would start after it. Each watch starts awake.
@@ -305,6 +320,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const switchVersion = useCallback((versionId: string) => {
     if (!sessionId || pendingVersionId) return;
     const token = ++versionAttempt.current;
+    automated.current = null;
+    delivery.current = deliveryWatch();
     setPendingVersionId(versionId); setVersionMessage(msg('player.version.preparing'));
     const attempt = async (number: number) => {
       try {
@@ -345,7 +362,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
   useEffect(() => {
-    if (pendingQualityId && qualityReached(pendingQualityId, snapshot, plan)) setPendingQualityId(undefined);
+    if (pendingQualityId && snapshot?.sourceGeneration !== pendingQualitySource.current && qualityReached(pendingQualityId, snapshot, plan))
+      setPendingQualityId(undefined);
   }, [pendingQualityId, snapshot, plan]);
   useEffect(() => {
     if (playback.error) {
@@ -361,39 +379,39 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     send({ type: 'pause' });
   }, [sessionId, send]);
 
-  // A stream the network cannot carry: the best server transcode the measured throughput carries, chosen as
-  // an automatic switch (the engine's own, like a recovery's, so a stale one is dropped), and said so briefly.
-  const stepDownIfStarved = (next: Snapshot) => {
+  const adjustDelivery = (next: Snapshot) => {
     const now = Date.now();
     delivery.current = heardDelivery(delivery.current, next, now);
-    // The evidence is kept either way (it measures the throughput the observations report); a quality the viewer
-    // picked is never overridden (viewerChose).
-    if (now - deliveryChecked.current < STEP_CHECK_MS) return;
+    if (!plan || viewerQuality.current === sessionId || deliverySwitch.current === sessionId || pendingVersionId
+      || now - deliveryChecked.current < STEP_CHECK_MS) return;
     deliveryChecked.current = now;
-    const step = stepDown(delivery.current, plan, now, { adaptive: playerAdapts(plan), bitrateSwitch: bitrateRefused.current !== sessionId,
-      serverHandoff: vela.playback.serverHandoff, viewerChose: viewerQuality.current === sessionId });
-    if (!step || !plan) return;
-    // Once per source: the switch brings new generations, and with them fresh evidence.
+    const last = automated.current;
+    const previous = last?.sessionId === plan.sessionId && last.pathId === plan.selectedPathId ? last.previous : [];
+    const restore = previous.at(-1);
+    const recovered = restore && recoveredPath(delivery.current, plan, restore, now);
+    const step = recovered ? null : stepDown(delivery.current, plan, now, {
+      adaptive: playerAdapts(plan), serverHandoff: vela.playback.serverHandoff,
+      minimumRateBps: Platform.isTV ? TV_DESKTOP_FLOOR_BPS : undefined,
+    });
+    const pathId = recovered || step?.pathId;
+    if (!pathId) return;
+    const target = plan.sessionId;
+    const version = versionAttempt.current;
+    deliverySwitch.current = target;
     delivery.current = deliveryWatch();
-    const mbps = (bps: number) => Math.round(bps / 1e5) / 10;
-    if ('maxBitrate' in step) {
-      // No ladder on the plan: the server picks its best rung under the cap (Ether 0.3.25). A server that refuses
-      // the form is not asked again in this session.
-      console.info(`Vela playback: stepping down to at most ${mbps(step.maxBitrate)} Mbit/s at ${mbps(step.throughputBps)} Mbit/s measured`);
-      const target = plan.sessionId;
-      void vela.playback.command(target, { kind: 'switch', maxBitrate: step.maxBitrate, sourceGeneration: plan.sourceGeneration,
-        seekGeneration: plan.seekGeneration, idempotencyKey: `${target}:step:${plan.sourceGeneration}:${plan.seekGeneration}` }, 'engine')
-        .then(accepted => { if (!accepted) bitrateRefused.current = target; }, () => { bitrateRefused.current = target; });
-      setQualityNotice(msg('player.quality.steppedDown', { quality: `≤ ${mbps(step.maxBitrate)} Mb/s` }));
-      return;
-    }
-    const measured = step.throughputBps === null ? 'no throughput measured' : `${mbps(step.throughputBps)} Mbit/s measured`;
-    console.info(`Vela playback: stepping down to ${step.pathId} (${step.adaptive ? 'adaptive' : `${mbps(step.rateBps)} Mbit/s`}) at ${measured}`);
-    nextId.current += 1;
-    setSent({ command: { id: nextId.current, type: 'quality', renditionId: `path:${step.pathId}` }, on: plan.sessionId });
-    if (step.adaptive) { setQualityNotice(msg('player.quality.steppedDownAdaptive')); return; }
-    const quality = plan.paths.find(path => path.id === step.pathId)?.quality;
-    setQualityNotice(msg('player.quality.steppedDown', { quality: quality ? `${quality.height}p · ${mbps(step.rateBps)} Mb/s` : '' }));
+    void vela.playback.command(target, {
+      kind: 'switch', pathId, atSeconds: next.position, sourceGeneration: plan.sourceGeneration,
+      seekGeneration: plan.seekGeneration, idempotencyKey: `${target}:delivery:${plan.sourceGeneration}:${plan.seekGeneration}:${pathId}`,
+    }, 'engine').then(accepted => {
+      if (!accepted || sessionIdRef.current !== target || viewerQuality.current === target || versionAttempt.current !== version) return;
+      automated.current = { sessionId: target, pathId, previous: recovered ? previous.slice(0, -1) : [...previous, plan.selectedPathId] };
+      if (!step) return;
+      const quality = plan.paths.find(path => path.id === pathId)?.quality;
+      setQualityNotice(step.adaptive ? msg('player.quality.steppedDownAdaptive')
+        : msg('player.quality.steppedDown', { quality: quality ? `${quality.height}p · ${Math.round(step.rateBps / 1e5) / 10} Mb/s` : '' }));
+    }).finally(() => {
+      if (deliverySwitch.current === target) deliverySwitch.current = null;
+    });
   };
   useEffect(() => {
     if (!qualityNotice) return;
@@ -438,7 +456,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           if (settled !== 'wait') pending.current = null;
           if (chosen && settled === 'confirm') vela.playback.rememberTrack(chosen.sessionId, track, chosen.trackId);
         }
-        if (STEPS_DOWN && !external) stepDownIfStarved(next);
+        if (STEPS_DOWN && !external) adjustDelivery(next);
         const asleep = sleepRef.current;
         // The end came first: an end-of-item sleep has done its work (nothing follows), a timer has none left.
         if (asleep.mode !== 'off' && next.state === 'ended') setSleepState(AWAKE);
@@ -464,11 +482,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     },
     onObservation: event => {
       if (event.sessionId !== sessionId) return;
-      // The active download rate the server weighs for Auto and its own down-failover (Ether 0.3.25), when the
-      // engine reports none and there is a fresh measurement: omitted otherwise.
-      const observation = STEPS_DOWN && event.observation.throughputBps === undefined
-        && (event.observation.state === 'playing' || event.observation.state === 'buffering')
-        ? withThroughput(event.observation, measuredThroughput(delivery.current, Date.now())) : event.observation;
+      const observation = STEPS_DOWN && !external && !plan?.live
+        ? nativeDeliveryObservation(event.sessionId, event.observation, delivery.current, Date.now())
+        : event.observation;
       vela.playback.observe(event.sessionId, observation).catch(error => {
         const gone = error instanceof VelaError && (error.status === 404 || error.status === 410);
         if (gone) startOver(event.sessionId);

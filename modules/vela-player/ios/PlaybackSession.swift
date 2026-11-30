@@ -736,7 +736,7 @@ final class PlaybackSession {
             guard let pathId = plan?.switchTarget(value) else {
                 return "That quality is not available on this player"
             }
-            guard pathId != report.pathId else { return nil }
+            // The quality menu can retry the active path if its decoded output differs from the offer.
             report.sessionCommand(["kind": "switch", "pathId": pathId, "atSeconds": state.position])
         case "speed":
             guard plan?.isLive != true else {
