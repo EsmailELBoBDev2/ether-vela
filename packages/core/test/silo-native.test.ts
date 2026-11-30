@@ -129,6 +129,10 @@ test('maps signed native HLS and direct file plans and keeps progress on the act
   expect(progress[0]).toMatchObject({ url: new URL(base + `/api/v2/playback/${direct.session_id}/progress`), body: { position: 20, sequence: 1 } });
   await adapter.command(first.sessionId, { ...generation, kind: 'stop', idempotencyKey: 'stop-playback' });
   expect((await adapter.sessionSnapshot(first.sessionId)).plan.state).toBe('ended');
-  expect(calls.filter(call => call.method === 'DELETE').map(call => call.url.pathname))
-    .toEqual([`/api/v2/playback/${hls.session_id}`, `/api/v2/playback/${direct.session_id}`]);
+  const stops = calls.filter(call => call.method === 'DELETE');
+  expect(stops.map(call => call.url.pathname)).toEqual([`/api/v2/playback/${hls.session_id}`, `/api/v2/playback/${direct.session_id}`]);
+  const stopIds = stops.map(call => (call.body as { stop_id: string }).stop_id);
+  expect(stopIds[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(stopIds[1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(new Set(stopIds).size).toBe(2);
 });

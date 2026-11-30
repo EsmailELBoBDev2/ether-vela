@@ -1,6 +1,7 @@
 import type { ServerAdapter, TransportCommand } from '..';
 import type { TitleActions, TrackCommand, Versions } from '../capabilities';
 import type * as V from '../../wire';
+import { randomId } from '../../protocol/id';
 import { segment, SiloCatalogue, type NativeVersion } from './catalog';
 import { siloError } from './client';
 
@@ -18,7 +19,7 @@ interface NativePlan {
 }
 interface Decision { session_id?: string; playback_plan?: NativePlan }
 interface Playing {
-  upstreamId: string; native: NativePlan; plan: V.PlaybackPlan; request: V.PlaybackRequest; installation: string; versions: NativeVersion[];
+  upstreamId: string; stopId: string; native: NativePlan; plan: V.PlaybackPlan; request: V.PlaybackRequest; installation: string; versions: NativeVersion[];
   sequence: number; observation: number; serial: Promise<unknown>; mutations: Map<string, V.PlaybackPlan>;
 }
 
@@ -148,7 +149,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
     });
     const [sessionId, native] = this.decision(decision);
     const plan = this.plan(sessionId, native, request.titleId, versions);
-    this.sessions.set(sessionId, { upstreamId: sessionId, native, plan, request, installation: capability.installation_id, versions,
+    this.sessions.set(sessionId, { upstreamId: sessionId, stopId: randomId(), native, plan, request, installation: capability.installation_id, versions,
       sequence: 0, observation: -1, serial: Promise.resolve(), mutations: new Map() });
     if (this.sessions.size > 32) this.sessions.delete(this.sessions.keys().next().value!);
     return structuredClone(plan);
@@ -226,9 +227,9 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       installation_id: session.installation, sequence: ++session.sequence, position, is_paused: paused,
     });
   }
-  private async stop(session: Playing, key: string, position = session.plan.positionSeconds): Promise<void> {
+  private async stop(session: Playing, position = session.plan.positionSeconds): Promise<void> {
     await this.client.request(`playback/${segment(session.upstreamId)}`, 'DELETE', {
-      installation_id: session.installation, stop_id: key, sequence: ++session.sequence,
+      installation_id: session.installation, stop_id: session.stopId, sequence: ++session.sequence,
       position, is_paused: session.plan.state === 'paused',
     });
     session.plan = { ...session.plan, state: 'ended', positionSeconds: position, revision: session.plan.revision + 1 };
@@ -239,7 +240,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       if (session.plan.state === 'ended' || observation.sequence <= session.observation
         || observation.sourceGeneration !== session.plan.sourceGeneration || observation.seekGeneration !== session.plan.seekGeneration) return accepted;
       const position = Math.max(0, observation.positionSeconds);
-      if (observation.state === 'ended') await this.stop(session, observation.idempotencyKey, position);
+      if (observation.state === 'ended') await this.stop(session, position);
       else {
         await this.progress(session, position, observation.state === 'paused');
         session.plan = { ...session.plan, positionSeconds: position, state: observation.state === 'paused' ? 'paused' : 'playing' };
@@ -251,7 +252,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
   async command(id: string, command: TransportCommand): Promise<V.PlaybackPlan> {
     const session = this.session(id);
     return this.mutation(session, command, async () => {
-      if (command.kind === 'stop') await this.stop(session, command.idempotencyKey);
+      if (command.kind === 'stop') await this.stop(session);
       else if (command.kind === 'seek') {
         if (!session.native.timeline.can_seek_anywhere) await this.replan(session, command.idempotencyKey, 'seek_reanchor', command.positionSeconds);
         session.plan = { ...session.plan, positionSeconds: command.positionSeconds, seekGeneration: session.plan.seekGeneration + 1,
@@ -308,14 +309,14 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       const replacement = this.session(next.sessionId);
       if (replacement === session) return structuredClone(session.plan);
       this.sessions.delete(next.sessionId);
-      const previousId = session.upstreamId;
-      Object.assign(session, { upstreamId: replacement.upstreamId, request: replacement.request, native: replacement.native,
+      const previousId = session.upstreamId, previousStopId = session.stopId;
+      Object.assign(session, { upstreamId: replacement.upstreamId, stopId: replacement.stopId, request: replacement.request, native: replacement.native,
         versions: replacement.versions, installation: replacement.installation, sequence: 0,
         plan: this.plan(id, replacement.native, session.plan.titleId!, replacement.versions, session.plan) });
       // A version switch opens a new upstream session. Keep Vela's session and
       // generations stable across the change and close the old route without a final position.
       await this.client.request(`playback/${segment(previousId)}`, 'DELETE', {
-        installation_id: replacement.installation, stop_id: command.idempotencyKey,
+        installation_id: replacement.installation, stop_id: previousStopId,
       }).catch(() => {});
       return structuredClone(session.plan);
     });
