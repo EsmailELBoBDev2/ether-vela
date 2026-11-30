@@ -176,10 +176,12 @@ export const DiscScene = forwardRef<DiscSceneHandle, DiscSceneProps>(function Di
         setOutgoing(prev);
         fadeOpacity.stopAnimation();
         fadeOpacity.setValue(0);
+        // Feature-detect DOM absence for native animated driver without platform branches.
+        const useNativeDriver = typeof document === 'undefined';
         Animated.timing(fadeOpacity, {
           toValue: 1,
           duration: SCENE_CROSSFADE_MS,
-          useNativeDriver: true,
+          useNativeDriver,
         }).start(({ finished }) => {
           if (finished) setOutgoing(null);
         });
@@ -515,6 +517,7 @@ function SceneCanvas({
               accessibilityRole="button"
               accessibilityLabel={label}
               accessibilityState={{ selected: isSelected || isActivated, disabled: false }}
+              aria-selected={isSelected || isActivated}
               {...({
                 dataSet: {
                   discButton: button.id,
@@ -539,6 +542,7 @@ function SceneCanvas({
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityState={{ selected: isSelected || isActivated, disabled }}
+            aria-selected={isSelected || isActivated}
             {...({
               dataSet: {
                 discButton: button.id,
