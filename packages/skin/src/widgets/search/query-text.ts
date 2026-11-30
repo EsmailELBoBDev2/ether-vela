@@ -1,5 +1,6 @@
 // Hold the field's text separately so that a late store echo cannot reset characters already typed.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { markSearchInput } from '@vela/core';
 import { useHost } from '../../host';
 
 export function useQueryText(): { text: string; change(text: string): void } {
@@ -18,6 +19,7 @@ export function useQueryText(): { text: string; change(text: string): void } {
   }, [query]);
 
   const change = useCallback((next: string) => {
+    markSearchInput(next);
     setText(next);
     pending.current.push(next);
     setQuery(next);

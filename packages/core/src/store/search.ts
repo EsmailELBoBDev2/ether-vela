@@ -21,6 +21,7 @@ import type { Card } from '../models';
 import { resultKey, resultViewer, searchDeadline, searchServer, searchServers, SearchTimeout, type SearchSection } from './multi-search';
 import { searchList, wantsDescription } from './search-list';
 import { mergeSearchUpdates, typeAheadCard, type SearchSource, type SearchUpdates } from './search-updates';
+import { markSearchTiming, searchStartedAt } from './search-timing';
 import { narrowResults, reconcileResults, retryDelay, SearchCache } from './search-preview';
 import type { Session } from './session';
 import { message, type Load, type StateBox } from './state';
@@ -56,6 +57,8 @@ export interface SearchState extends V.SearchOptions {
   ai: SearchLane;
   /** The first page or a refinement is still outstanding. */
   refreshing?: boolean;
+  /** This exact query has a settled empty answer in the session cache. */
+  cachedEmpty?: boolean;
   /** Local-only input timestamp, captured for development diagnostics. */
   startedAt?: number;
   /** What the server's ranked page matched. */
@@ -90,7 +93,7 @@ export class Search {
   private pause: ReturnType<typeof setTimeout> | undefined;
   private sendTimer: ReturnType<typeof setTimeout> | undefined;
   private queued?: { run: () => Promise<unknown>; immediate: boolean };
-  private inFlight = false;
+  private inFlight?: AbortSignal;
   private lastSend = -Infinity;
   private readonly cache = new SearchCache<{ items: Card[]; match?: SearchState['match'] }>();
   private readonly sectionCache = new SearchCache<SearchSection[]>();
@@ -127,10 +130,10 @@ export class Search {
     private readonly slice: SearchSlice = 'search',
   ) {
     session.onReset(() => {
+      this.stopTimers();
       this.controller.abort();
       this.all = false;
       this.openReturn = undefined;
-      this.stopTimers();
       this.cache.clear();
       this.sectionCache.clear();
       this.previewScope = '';
@@ -244,12 +247,13 @@ export class Search {
       return;
     }
     const generation = previous.generation + 1;
-    const startedAt = typeof __DEV__ === 'boolean' && __DEV__ ? performance.now() : undefined;
+    const startedAt = searchStartedAt(query);
+    markSearchTiming(startedAt, generation, 'store');
+    this.stopTimers();
     this.controller.abort();
     this.controller = new AbortController();
     const caps = this.session.searchCapabilities;
     const options = this.options(previous, caps);
-    this.stopTimers();
     const text = query.trim();
     this.confirmed = false;
     this.typeAheadFor = 0;
@@ -310,6 +314,7 @@ export class Search {
       query,
       generation,
       refreshing: true,
+      cachedEmpty: cached && !items.length ? true : undefined,
       startedAt,
       match: cached?.match,
       fast: { ...initialSearch.fast, status: 'loading', items },
@@ -367,12 +372,19 @@ export class Search {
       return;
     }
     this.queued = undefined;
-    this.inFlight = true;
+    const signal = this.controller.signal;
+    this.inFlight = signal;
     this.lastSend = Date.now();
-    void run().finally(() => {
-      this.inFlight = false;
+    const finish = () => {
+      signal.removeEventListener('abort', finish);
+      if (this.inFlight !== signal) return;
+      this.inFlight = undefined;
       this.sendQueued();
-    });
+    };
+    // Some preparatory work shares promises with other store callers. It can outlive a
+    // cancelled query, but its completion must not dictate when the latest query can send.
+    signal.addEventListener('abort', finish, { once: true });
+    void run().finally(finish);
   }
 
   private searchArtWidth(): number {
@@ -390,7 +402,7 @@ export class Search {
   private remember(query: string): void {
     const state = this.box.get()[this.slice];
     const list = searchList(state);
-    if (state.refreshing || list.state !== 'ready') return;
+    if (state.refreshing || list.state !== 'ready' || state.fast.liveChannels.length || state.fast.liveProgrammes.length) return;
     this.cache.set(this.cacheKey(this.cacheScope(state), query), {
       items: list.items, match: list.byDescription ? 'description' : state.match,
     });
@@ -510,9 +522,12 @@ export class Search {
       // A first page is asked once per generation; asking again (a pending answer) is a new request.
       const idempotencyKey = cursor || phase !== 'initial' ? this.session.key() : `search-${this.scope}-${generation}`;
       const request = { ...options, query, generation, cursor, idempotencyKey };
+      const trace = (event: string, fields?: Record<string, number | string | boolean>) => markSearchTiming(asked.startedAt, generation, event, fields);
       if (this.typeAheadFor === generation && hasTypeAheadSearch(api)) {
         const intent = phase === 'submit' || (cursor && this.submitted) ? 'submitted' : 'typing';
+        trace('send', { phase, mode: 'typeahead' });
         const result = await api.searchTypeAhead({ ...request, intent }, signal);
+        trace('response', { count: result.items.length, pending: !!result.updates });
         if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
         const images = await connection.images();
         if (signal.aborted || !this.current(generation)) return;
@@ -526,6 +541,7 @@ export class Search {
             return {
               ...state,
               typeAhead: true,
+              cachedEmpty: items.length || live.liveChannels.length || live.liveProgrammes.length ? undefined : state.cachedEmpty,
               match: result.match ?? (cursor ? state.match : items.length ? 'title' : 'none'),
               sources: state.sources && this.updates.sources,
               fast: { ...state.fast, ...live, status: 'ready', items, nextCursor: result.nextCursor, loadingMore: false, error: '' },
@@ -534,21 +550,26 @@ export class Search {
           if (!cursor && this.submitRequested) this.submitTypeAhead(query, generation);
         } else if (result.updates?.sources.length) {
           this.updates = { deliveries: new Set(), sources: result.updates.sources.map(source => ({ ...source, state: 'loading', items: [] })) };
-          this.box.update(this.slice, state => ({ ...state, sources: this.updates.sources }));
+          this.box.update(this.slice, state => ({ ...state, cachedEmpty: undefined, sources: this.updates.sources }));
           void this.pollUpdates(api, result.updates.handle, generation, signal, project);
         } else this.finishTypeAhead(query);
         return;
       }
+      trace('send', { phase, mode: unified ? 'auto' : 'fast' });
       const result = await (unified && hasUnifiedSearch(api) ? api.searchAuto(request, signal) : api.search(request, signal));
+      trace('response', { count: result.items.length, pending: result.state === 'pending', retrySeconds: result.retry?.afterSeconds ?? 0 });
+      if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const images = await connection.images();
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const live = liveSearch(result.live, images, Date.now());
       const dateDisplay = this.dateDisplay(options.library);
       const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth()));
+      trace('projected', { count: items.length });
       if (unified && !cursor) return this.ranked(query, generation, result, items, live);
       this.box.update(this.slice, state => ({
         ...state,
         refreshing: false,
+        cachedEmpty: undefined,
         fast: { status: 'ready', items: reconcileResults(state.fast.items, items, !!cursor), nextCursor: result.nextCursor, loadingMore: false, error: '', ...live },
       }));
       if (!cursor) {
@@ -572,7 +593,7 @@ export class Search {
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
       if (!signal.aborted && epoch === this.session.epoch && this.current(generation)) {
         this.box.update(this.slice, state => ({
-          ...state, refreshing: false,
+          ...state, refreshing: false, cachedEmpty: undefined,
           fast: { ...state.fast, loadingMore: false, status: state.fast.items.length ? 'ready' : 'failed', error: message(error) },
         }));
       }
@@ -580,7 +601,7 @@ export class Search {
   }
 
   private finishTypeAhead(query: string): void {
-    this.box.update(this.slice, state => ({ ...state, refreshing: false }));
+    this.box.update(this.slice, state => ({ ...state, refreshing: false, cachedEmpty: undefined }));
     this.remember(query);
   }
 
@@ -658,6 +679,7 @@ export class Search {
       return {
         ...search,
         refreshing: pending,
+        cachedEmpty: pending && !hasResults ? search.cachedEmpty : undefined,
         match: result.match ?? (next.length ? 'title' : 'none'),
         fast: { status: !pending || hasResults ? 'ready' : 'loading', items: next, nextCursor: pending ? undefined : result.nextCursor, error: '', ...live },
       };

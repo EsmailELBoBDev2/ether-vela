@@ -21,7 +21,7 @@ export function searchView(state: SearchState, canSearchAll = false): SearchView
   const list = searchList(state);
   const live = list.state === 'ready' && state.fast.status === 'ready';
   const titles: TitleLane = {
-    state: state.typeAhead && state.refreshing && !state.sources?.length && !list.items.length
+    state: state.typeAhead && state.refreshing && !state.cachedEmpty && !state.sources?.length && !list.items.length
       && !state.fast.liveChannels.length && !state.fast.liveProgrammes.length ? 'loading' : list.state,
     items: list.items,
     channels: live ? state.fast.liveChannels : [],

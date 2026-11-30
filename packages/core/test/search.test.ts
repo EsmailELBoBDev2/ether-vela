@@ -161,11 +161,11 @@ describe('Search', () => {
     await settle();
     search.setQuery('inception');
     await settle();
-    expect(requests.map(r => r.generation)).toEqual([1]);
-    pending[0]!(answer(requests[0]!, [title('old', 'Interstellar')]));
-    await settle();
+    // The old adapter has yet to honor cancellation. It cannot delay or publish over the new one.
     expect(requests.map(r => r.generation)).toEqual([1, 2]);
     pending[1]!(answer(requests[1]!, [title('new', 'Inception')]));
+    await settle();
+    pending[0]!(answer(requests[0]!, [title('old', 'Interstellar')]));
     await settle();
     expect(state().generation).toBe(2);
     expect(state().fast.items.map(c => c.id)).toEqual(['new']);
@@ -684,6 +684,36 @@ describe('a unified-search server', () => {
     await settle();
     expect(searchList(state())).toMatchObject({ state: 'ready', byDescription: true, description: 'ready' });
     expect(searchList(state()).items.map(c => c.id)).toEqual(['h', 'lj']);
+    expect(state().refreshing).toBe(false);
+  });
+
+  test('an empty pending answer waits for the advertised retry and caches only the final miss', async () => {
+    let requests = 0;
+    const { search, state } = harness({
+      search: async r => answer(r, []),
+      searchAuto: async r => ++requests % 2 === 1
+        ? ranked(r, [], { match: 'none', state: 'pending', retry: { allowed: true, afterSeconds: 0.4 } })
+        : ranked(r, [], { match: 'none', state: 'complete' }),
+    }, false, undefined, true);
+    search.setQuery('qxz');
+    await settle();
+    expect(searchList(state()).state).toBe('loading');
+    jest.advanceTimersByTime(399);
+    await settle();
+    expect(requests).toBe(1);
+    jest.advanceTimersByTime(1);
+    await settle();
+    expect(searchList(state())).toMatchObject({ state: 'ready', items: [] });
+    expect(state().refreshing).toBe(false);
+    search.clear();
+    search.setQuery('qxz');
+    expect(searchList(state())).toMatchObject({ state: 'ready', items: [] });
+    await settle();
+    expect(state().refreshing).toBe(true);
+    expect(searchList(state()).state).toBe('ready');
+    jest.advanceTimersByTime(400);
+    await settle();
+    expect(requests).toBe(4);
     expect(state().refreshing).toBe(false);
   });
 

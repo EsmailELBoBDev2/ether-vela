@@ -35,7 +35,7 @@ import { Animated as RNAnimated, DeviceEventEmitter, Dimensions, findNodeHandle,
 import Animated from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Viewport } from './css';
-import { useSearchPaint } from './widgets/search/paint';
+import { useSearchCardLayout, useSearchPaint } from './widgets/search/paint';
 import { GroupContext, HostContext, InheritedContext, TrackedHost, WidgetInteractionContext, measure, useHost, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
 import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { SYMBOLS } from './icons';
@@ -1074,7 +1074,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     : null;
   const searchCard = ctx.card && (ctx.searchResult || ctx.searchSource || env.search?.titles.items[ctx.index] === ctx.card)
     && (node.press?.action === 'openSearchResult' || cardPrimary?.action === 'select');
-  useSearchPaint(searchCard && ctx.index === 0 ? env.search : undefined, 'first-card');
+  const searchLayout = useSearchCardLayout(searchCard && ctx.index === 0 ? env.search : undefined, ctx.card?.id);
   const openAnchoredMenu = useCallback((mode: CardMenuOpenMode) => {
     if (!cardPrimary) return;
     if (mode !== 'keyboard') {
@@ -1506,7 +1506,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           target?.measureInWindow((_x, y, _width, height) => {
             if (height > 0 && y >= 0) titleChrome(titleControl, y + height);
           });
-        } : undefined}
+        } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
           set('focus', visible);

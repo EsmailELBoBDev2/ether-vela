@@ -93,9 +93,10 @@ function describedState(lane: SearchState['descriptive']): SearchList['descripti
 const pages = (lane: SearchLane, name: 'fast' | 'descriptive') => (lane.nextCursor && !lane.loadingMore ? name : undefined);
 
 /** The open query's one list, from the lanes' raw state. */
-export function searchList(state: Pick<SearchState, 'query' | 'fast' | 'descriptive' | 'match'>): SearchList {
+export function searchList(state: Pick<SearchState, 'query' | 'fast' | 'descriptive' | 'match' | 'cachedEmpty'>): SearchList {
   const { query, fast, descriptive, match } = state;
   const none = { items: [], byDescription: false, description: 'off' as const, canRetry: false };
+  if (state.cachedEmpty) return { ...none, state: 'ready', byDescription: match === 'description' };
   if (fast.status === 'failed') return { ...none, state: 'failed' };
   if (fast.status !== 'ready') {
     if (fast.items.length) return { ...none, state: 'ready', items: fast.items, byDescription: match === 'description' };

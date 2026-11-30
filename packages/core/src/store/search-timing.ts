@@ -1,0 +1,28 @@
+/** Opt-in profiling uses the same release runtime as ordinary Vela. Query text stays in memory. */
+export const searchTimingEnabled = process.env.EXPO_PUBLIC_VELA_SEARCH_TIMING === '1'
+  || (typeof __DEV__ === 'boolean' && __DEV__);
+
+let input: { text: string; at: number } | undefined;
+
+export function markSearchInput(text: string, nativeTime?: number): void {
+  if (!searchTimingEnabled) return;
+  const bridgeMs = nativeTime === undefined ? 0 : Math.max(0, Date.now() - nativeTime);
+  input = { text, at: performance.now() - bridgeMs };
+  if (text.trim()) markSearchTiming(input.at, 0, 'input', { bridgeMs });
+}
+
+export function searchStartedAt(text: string): number | undefined {
+  if (!searchTimingEnabled) return undefined;
+  const recent = input;
+  input = undefined;
+  return recent?.text === text ? recent.at : performance.now();
+}
+
+export function markSearchTiming(
+  startedAt: number | undefined, generation: number, event: string, fields?: Record<string, number | string | boolean>,
+): void {
+  if (startedAt === undefined) return;
+  console.info('VELA_SEARCH_TIMING ' + JSON.stringify({
+    event, generation, ms: Math.round(performance.now() - startedAt), ...fields,
+  }));
+}

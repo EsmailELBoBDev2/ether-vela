@@ -10,7 +10,7 @@ import { useIsFocused, useNavigation } from 'expo-router';
 import { router } from './router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { msg } from '@vela/core';
+import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
 import { PX } from '@vela/skin/src/css';
 import { HostContext, InheritedContext } from '@vela/skin/src/host';
@@ -85,7 +85,8 @@ export function AppleTvSearch() {
           focusResults={focusRequest}
           onChangeText={event => {
             setSubmitted(null);
-            const { text } = event.nativeEvent;
+            const { text, emittedAt } = event.nativeEvent;
+            markSearchInput(text, emittedAt);
             if (store.getState().search.query !== text) store.search.setQuery(text);
           }}
           onSubmit={event => {
