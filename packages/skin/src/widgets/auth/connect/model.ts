@@ -54,6 +54,7 @@ export interface PlexLink {
 /** A Jellyfin or Emby Quick Connect code waiting for approval on the server. */
 export interface QuickCode {
   serverId: string;
+  verificationUrl?: string;
   code: string;
   expiresLabel: string;
   status: 'pending' | 'expired' | 'denied';

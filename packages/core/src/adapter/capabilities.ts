@@ -43,6 +43,16 @@ export interface WebCodeSignIn {
   redeemWebCode(request: V.WebCodeRedeemRequest): Promise<V.Tokens>;
 }
 
+export interface ViewerProfile { id: string; name: string; protected: boolean; restricted?: boolean }
+export interface ViewerProfileSwitch {
+  viewerProfiles(): Promise<ViewerProfile[]>;
+  selectViewerProfile(id: string, pin?: string): Promise<V.Tokens>;
+}
+export function hasViewerProfileSwitch(adapter: ServerAdapter): adapter is ServerAdapter & ViewerProfileSwitch {
+  return 'viewerProfiles' in adapter && typeof adapter.viewerProfiles === 'function'
+    && 'selectViewerProfile' in adapter && typeof adapter.selectViewerProfile === 'function';
+}
+
 /** A code shown here and approved at a verification address. */
 export interface DeviceGrantSignIn {
   startDeviceGrant(request: V.DeviceGrantRequest): Promise<V.DeviceGrant>;

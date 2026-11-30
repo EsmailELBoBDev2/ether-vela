@@ -631,7 +631,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, authArt: art }),
     [store, host, resolved, openTitle, art],
   );
-  const overlayHost = state.auth.plexSwitching ? host('home', '') : null;
+  const profiles = state.auth.localProfiles;
+  const overlayHost = state.auth.plexSwitching || profiles ? host('home', '') : null;
   return (
     <VelaContext.Provider value={value}>
       {Platform.OS === 'web' && <DocumentTitle pathname={pathname} />}
@@ -643,6 +644,11 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         </Previews>
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
         {shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
+        {profiles && overlayHost ? <HostContext.Provider value={overlayHost}>
+          <PlexProfileDialog provider="Silo" profiles={profiles.items} currentProfileId={state.auth.viewerId} error={profiles.error}
+            onChoose={(id, pin) => store.auth.chooseViewerProfile(id, pin)} onRestart={() => store.auth.openViewerProfiles()}
+            onClose={() => store.auth.closeViewerProfiles()} />
+        </HostContext.Provider> : null}
         {state.auth.plexSwitching && overlayHost ? <HostContext.Provider value={overlayHost}>
           <PlexProfileDialog profiles={state.auth.plex?.profiles ?? []} currentProfileId={state.auth.viewerId} error={state.auth.error}
             onChoose={(id, pin) => store.auth.choosePlexProfile(id, pin)} onRestart={() => store.auth.startPlexProfileSwitch()} onClose={() => store.auth.cancelPlex()}

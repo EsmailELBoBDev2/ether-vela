@@ -3,9 +3,9 @@
 // Jellyfin/Emby sign-in (password or Quick Connect) for a chosen server. Presentation records
 // only: no credential reaches this state.
 import type { Connection } from '../adapter/connection';
-import { hasPasswordSignIn, hasQuickConnectSignIn } from '../adapter/capabilities';
+import { hasDeviceGrantSignIn, hasPasswordSignIn, hasQuickConnectSignIn } from '../adapter/capabilities';
 import { PlexLink, type PlexLinkState, type PlexProfileChoice } from '../adapter/plex/link';
-import { probeEther, probePlexMachine, probeServer } from '../adapter/probe';
+import { probeEther, probePlexMachine, probeSavedSilo, probeServer } from '../adapter/probe';
 import type * as V from '../wire';
 import { ServerCredentials, type ServerKind, type ServerRecord } from '../session/servers';
 import { msg, time } from '../i18n';
@@ -86,6 +86,7 @@ export function kindLabel(kind: ServerKind | ''): string {
   if (kind === 'jellyfin') return 'Jellyfin';
   if (kind === 'emby') return 'Emby';
   if (kind === 'plex') return 'Plex';
+  if (kind === 'silo') return 'Silo';
   return '';
 }
 
@@ -119,6 +120,29 @@ export class Servers {
   }
 
   private refreshRun = 0;
+  private readonly siloProbes = new Map<string, Promise<void>>();
+
+  private upgradeSilo(record: ServerRecord): Promise<void> {
+    const known = this.siloProbes.get(record.id);
+    if (known) return known;
+    const work = (async () => {
+      const base = record.origin + (record.basePath === '/' ? '' : record.basePath);
+      const detected = await probeSavedSilo(base, pageSecure(this.platform));
+      const registry = this.session.servers;
+      if (!detected || !registry.read().servers.some(saved => JSON.stringify(saved) === JSON.stringify(record))) return;
+      const old = this.session.connection(record.id);
+      if (!registry.upgradeSilo(record, detected.name, detected.url)) return;
+      // Silo issues separate credentials in each protocol. Keep the saved server ID,
+      // and dispose of the compatibility credential without forwarding it.
+      await old.credentials.set(null);
+      this.session.names.delete(record.id);
+      if (registry.read().selectedId === record.id) this.session.resetSelectedServer();
+      else this.session.serverSessionChanged(record.id);
+    })();
+    this.siloProbes.set(record.id, work);
+    void work.finally(() => this.siloProbes.delete(record.id)).catch(() => {});
+    return work;
+  }
   private readonly forgetting = new Map<string, Promise<void>>();
   private readonly plexIdentity = new Map<string, Promise<string | undefined>>();
 
@@ -214,7 +238,8 @@ export class Servers {
       this.patch({ list: [], selectedId: '' });
       return;
     }
-    await this.reconcileEther();
+    await Promise.all([this.reconcileEther(), ...this.session.servers.read().servers
+      .filter(record => record.kind === 'jellyfin' || record.kind === 'emby').map(record => this.upgradeSilo(record))]);
     if (run !== this.refreshRun) return;
     const selected = this.session.selected();
     const registry = this.session.servers.read();
@@ -304,7 +329,7 @@ export class Servers {
   async add(kind: ServerKind, name: string, url: string, machineIdentifier?: string): Promise<ServerResult> {
     try {
       const ether = kind === 'ether' && this.session.servers.canAddEther(url);
-      if (kind !== 'jellyfin' && kind !== 'emby' && kind !== 'plex' && !ether) throw new Error(msg('server.probe.unsupported'));
+      if (kind !== 'jellyfin' && kind !== 'emby' && kind !== 'plex' && kind !== 'silo' && !ether) throw new Error(msg('server.probe.unsupported'));
       if (pageSecure(this.platform) && /^http:/i.test(url.trim())) {
         throw new Error(msg('server.probe.insecure', { url: url.trim() }));
       }
@@ -525,7 +550,7 @@ export class Servers {
   private jellyfinConnection(id: string): Connection {
     const connection = this.session.connection(id);
     const kind = connection.record.kind;
-    if (kind !== 'jellyfin' && kind !== 'emby') throw new Error('Not a Jellyfin or Emby server');
+    if (kind !== 'jellyfin' && kind !== 'emby' && kind !== 'silo') throw new Error('Server does not use direct sign-in');
     return connection;
   }
 
@@ -552,14 +577,18 @@ export class Servers {
     try {
       const connection = this.jellyfinConnection(id);
       const adapter = connection.adapter;
-      if (!hasQuickConnectSignIn(adapter)) throw new Error('Quick Connect is not offered by this server');
-      const grant = await adapter.startQuickConnect({ device: this.session.device, idempotencyKey: this.session.key() });
+      const request = { device: this.session.device, idempotencyKey: this.session.key() };
+      const native = hasDeviceGrantSignIn(adapter) ? await adapter.startDeviceGrant(request) : undefined;
+      const grant = native ? { ...native, code: native.userCode, secret: native.deviceCode }
+        : hasQuickConnectSignIn(adapter) ? await adapter.startQuickConnect(request) : undefined;
+      if (!grant) throw new Error('Device sign-in is not offered by this server');
       const current = { serverId: id, secret: grant.secret, expiresAt: Date.parse(grant.expiresAt) };
       this.jellyfin = current;
       this.patch({
         jellyfinQuick: {
           serverId: id,
           code: grant.code,
+          verificationUrl: native?.verificationUrl,
           expiresAt: grant.expiresAt,
           expiresLabel: time(Date.parse(grant.expiresAt)),
           status: 'pending',
@@ -586,12 +615,10 @@ export class Servers {
     try {
       const connection = this.jellyfinConnection(current.serverId);
       const adapter = connection.adapter;
-      if (!hasQuickConnectSignIn(adapter)) throw new Error('Quick Connect is not offered by this server');
-      const result = await adapter.pollQuickConnect({
-        secret: current.secret,
-        device: this.session.device,
-        idempotencyKey: this.session.key(),
-      });
+      const request = { device: this.session.device, idempotencyKey: this.session.key() };
+      const result = hasDeviceGrantSignIn(adapter) ? await adapter.pollDeviceGrant({ ...request, deviceCode: current.secret })
+        : hasQuickConnectSignIn(adapter) ? await adapter.pollQuickConnect({ ...request, secret: current.secret }) : undefined;
+      if (!result) throw new Error('Device sign-in is not offered by this server');
       if (this.jellyfin !== current) return;
       if (result.status === 'pending') {
         this.scheduleJellyfinPoll(current, seconds);
