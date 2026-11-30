@@ -138,6 +138,19 @@ const titleSupplement: Node[] = [
   },
 ];
 
+export const discMenuAction: BoxNode = {
+  type: 'box',
+  when: [{ test: 'detail.canOpenDiscMenu' }],
+  press: { action: 'openDiscMenu', arg: '{detail.id}' },
+  label: '{t:ui.discMenu}',
+  testId: 'detail-disc-menu',
+  style: { ...ghost, height: '58px', 'padding-left': '22px', 'padding-right': '22px', 'align-items': 'center', 'justify-content': 'center', 'flex-shrink': '0' },
+  small: { ...pillSmall(false), 'padding-left': '14px', 'padding-right': '14px' },
+  hover: { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
+  focus: { 'box-shadow': focusRing },
+  children: [{ type: 'text', text: '{t:ui.discMenu}', style: { 'font-size': '15px', 'white-space': 'nowrap' } }],
+};
+
 export const band: Node = {
   type: 'box',
   when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
@@ -405,6 +418,7 @@ export const band: Node = {
                 },
               ],
             },
+            discMenuAction,
             {
               type: 'box',
               when: [{ test: 'detail.trailerReady' }],

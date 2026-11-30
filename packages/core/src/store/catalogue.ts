@@ -352,6 +352,8 @@ export class Catalogue {
       hasPersonFilmography(connection.adapter),
       trailerEmbedAllowed(this.platformEmbedsTrailers, features.trailerEmbed),
     );
+    if (answer.title.disc && answer.title.disc.menus !== 'none' &&
+      features.discMenus?.available === true && features.discMenus.version === 1) model.canOpenDiscMenu = true;
     this.pending.answered(id, answer);
     return { model, answer };
   }

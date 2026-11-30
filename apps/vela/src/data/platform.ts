@@ -62,3 +62,8 @@ export function platform(): VelaPlatform {
 export function listenWebHandoff(_receive: (value: { code?: string; consoleUrl?: string }) => void): () => void {
   return () => {};
 }
+
+/** Whether this host offers touch or a pointer to fullscreen surfaces. */
+export function discPointerAvailable(): boolean {
+  return !Platform.isTV;
+}

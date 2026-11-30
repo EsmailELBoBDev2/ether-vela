@@ -496,6 +496,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.trailerId': detail(d => d.trailerId),
   'detail.trailerReady': detail(d => yes(d.trailerId !== '' && d.trailerReady), 'false'),
   'detail.castLine': detail(d => joinMeta(d.cast)),
+  'detail.canOpenDiscMenu': detail(d => yes(d.canOpenDiscMenu === true), 'false'),
   'detail.canPlay': detail(d => yes(!!detailPlaybackCard(d)), 'false'),
   'detail.playLabel': detail(d => {
     const card = detailPlaybackCard(d);

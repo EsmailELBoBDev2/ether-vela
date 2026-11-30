@@ -39,6 +39,7 @@
         "pickHero",
         "play",
         "playExtra",
+        "openDiscMenu",
         "playlists",
         "plugin",
         "preview",

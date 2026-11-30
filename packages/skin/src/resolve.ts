@@ -17,6 +17,7 @@ import { RICH_BLOCKS, type RichBlockName, type RichBlockSpec } from '../../proto
 import { SCREEN_LIMITS } from '../../protocol/screen';
 import { kitDefaults } from './screen/kit';
 import { velaBase } from './resolve/base';
+import { discMenuAction } from './resolve/vela-base/title';
 import { withBase } from './resolve/inherit';
 import { resolveUi, withUi } from './resolve/ui';
 import { mixColours } from './resolve/colour-mix';
@@ -867,6 +868,16 @@ function collectionContinuation(tree: RNode, r: Context): RNode {
   return add(tree);
 }
 
+/** Older title documents can opt into the shared action by placing it beside their primary Play. */
+function withDiscMenu(node: RNode, action: () => RNode): RNode {
+  if (node.kind !== 'box' && node.kind !== 'sections') return node;
+  const children = node.children.map(child => withDiscMenu(child, action));
+  if (children.some(child => child.kind === 'box' && child.press?.action === 'openDiscMenu')) return { ...node, children };
+  const play = children.findLastIndex(child => child.kind === 'box' && child.testId === 'detail-play' && child.press?.action === 'play');
+  if (play >= 0) children.splice(play + 1, 0, action());
+  return { ...node, children };
+}
+
 /** Resolve a document for a viewport width and locale. A document that needs a newer renderer
  * is refused on its version, never half-drawn.
  *
@@ -885,6 +896,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   const home = doc.slots?.home ?? doc.routes?.home;
   const route = (name: string, tree: Node) => {
     const resolved = convert(tree, 1, r);
+    if (name === 'title') return withDiscMenu(resolved, () => convert(discMenuAction, 1, r));
     return name === 'collection' ? collectionContinuation(resolved, r) : resolved;
   };
   const media = () => {
