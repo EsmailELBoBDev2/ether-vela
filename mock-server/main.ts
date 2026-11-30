@@ -996,6 +996,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     }
     const home = homeRows(g, firstPage, surfaceRows, snapshot);
     const bootstrap = { viewer, capabilities, defaultSkinId: capabilities.defaultSkinId, heroes, rows: home.items, ...(home.nextCursor ? { nextCursor: home.nextCursor } : {}), ...(navigation ? { navigation } : {}), ...(surfaces ? { surfaces } : {}) } satisfies V.Bootstrap;
+    if (faults.bootstrapEmpty) return json({ ...bootstrap, heroes: [], rows: [], nextCursor: undefined });
     return stale ? json(bootstrap) : cached(req, bootstrap, `${g.id}:${req.headers.get('x-vela-screen-renderer') ?? ''}:${req.headers.get('x-vela-screen-preview') ?? ''}`);
   }
   if (method === 'GET' && path === '/rows') {

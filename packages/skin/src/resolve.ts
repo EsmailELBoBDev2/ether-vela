@@ -100,13 +100,13 @@ export interface RPress {
 }
 
 export type RNode = Common & (
-  | { kind: 'box'; children: RNode[]; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; readingStop?: true;
+  | { kind: 'box'; children: RNode[]; press?: RPress; pager?: { inset?: number; peek?: number }; fit?: 'nav'; readingStop?: true; profileMenu?: true;
     /** Screens: a reading stop only while these hold (`vela:panel` with a bound `focusable`). */
     readingStopWhen?: Test[]; controlStates: boolean }
   | { kind: 'text'; text: Template; summary?: boolean; avatar?: boolean;
     /** Renderer 20: inline runs after the text, each with its own text rows. */
     spans?: { text: Template; style: CssT; when: Test[] }[] }
-  | { kind: 'image'; src: Template; alt?: Template; fade: boolean; /** Screens: drawn until the image loads, and instead of an empty, refused or failed one. */ fallback?: RNode }
+  | { kind: 'image'; src: Template; alt?: Template; fade: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
   | { kind: 'icon'; symbol?: string; paths?: string[]; viewBox?: string; fillRule?: 'nonzero' | 'evenodd' }
   | { kind: 'repeat'; over: string; limit: number; implicitLimit?: boolean; item: RNode; /** Screens: a data collection (screen/items.ts). */ items?: Items }
   | { kind: 'slot'; slot: SlotNode['slot'] | 'mediaTitleActions'; inner?: CssT;
@@ -411,7 +411,11 @@ function convert(node: Node, depth: number, r: Context, rowItem = false): RNode 
   if (++r.count > MAX_NODES) throw new Error(`A skin document draws at most ${MAX_NODES} nodes`);
   if (depth > MAX_DEPTH) throw new Error(`A skin document nests at most ${MAX_DEPTH} deep`);
   // Renderer 22: the profile menu primitive, expanded into the document's own nodes.
-  if (node.type === 'profileMenu') return convert(expandProfileMenu(node, r.doc, velaProfileMenu), depth, r);
+  if (node.type === 'profileMenu') {
+    const panel = convert(expandProfileMenu(node, r.doc, velaProfileMenu), depth, r);
+    if (panel.kind !== 'box') throw new Error('Expected a profile menu panel');
+    return { ...panel, profileMenu: true };
+  }
   if (node.type === 'use' && r.screen) return useScreen(node, depth, r);
   if (node.type === 'use') {
     const template = r.doc.templates?.[node.template];
@@ -496,7 +500,7 @@ function convert(node: Node, depth: number, r: Context, rowItem = false): RNode 
       avatar: node.text.trim() === '{env.viewerInitial}',
       ...(node.spans?.length ? { spans: node.spans.map(span => ({ text: compile(span.text, r)!, style: css(span.style, r), when: tests(span.when, r) })) } : {}) };
     case 'image': return { ...common, kind: 'image', src: compile(node.src, r, true)!, alt: compile(node.alt, r), fade: node.fade === true,
-      ...(r.screen && node.fallback ? { fallback: convert(node.fallback, depth + 1, r) } : {}) };
+      ...(node.fallback ? { fallback: convert(node.fallback, depth + 1, r) } : {}) };
     case 'icon': return { ...common, kind: 'icon', symbol: r.screen ? screenSymbol(node.symbol, r) : node.symbol, paths: node.paths, viewBox: node.viewBox, fillRule: node.fillRule };
     case 'repeat': {
       if (r.screen) {

@@ -673,8 +673,22 @@ function shrinkFor<T extends object>(style: T, own: Css, parent: 'row' | 'column
   return { ...style, flexShrink: 0 };
 }
 
-function translatedBox(rows: Css, viewport: Viewport, fontSize: number) {
-  return cached(`b${viewport.width}x${viewport.height}|${fontSize}|${JSON.stringify(rows)}`, () => boxStyle(rows, measure(viewport, fontSize)));
+const nativeRadius = new WeakMap<RNode, boolean>();
+function stableRadiusFor(node: RNode): boolean {
+  if (Platform.OS !== 'android') return false;
+  const known = nativeRadius.get(node);
+  if (known !== undefined) return known;
+  const hasRadius = (css?: CssT) => css?.['border-radius'] !== undefined;
+  const found = hasRadius(node.active) || hasRadius(node.disabledStyle)
+    || [node.base, ...node.states.map(state => state.layer)].some(layer =>
+      [layer.style, layer.hover, layer.focus, layer.groupHover, layer.groupFocus].some(hasRadius));
+  nativeRadius.set(node, found);
+  return found;
+}
+
+function translatedBox(rows: Css, viewport: Viewport, fontSize: number, stableRadius = false) {
+  return cached(`b${viewport.width}x${viewport.height}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
+    () => boxStyle(rows, measure(viewport, fontSize), stableRadius));
 }
 
 /** The web ARIA a pressable box's own state carries, on the button that takes its focus. */
@@ -855,7 +869,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
   const text = inheritFrom(parentText, inherited, viewport);
-  const translated = translatedBox(own, viewport, text.fontSize);
+  const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   if (translated.fx.hidden) return null;
   const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
@@ -1023,7 +1037,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const translated = translatedBox(own, viewport, text.fontSize);
+  const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
   const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
@@ -1493,7 +1507,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   if (node.escape?.length) {
     const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
     element = (
-      <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}>
+      <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
+        androidTVModal={androidTV && node.profileMenu && style.position === 'absolute'}>
         {element}
       </EscapeScope>
     );
@@ -1942,7 +1957,7 @@ function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const { style, fx } = translatedBox(own, viewport, text.fontSize);
+  const { style, fx } = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   const instant = useContext(InstantContent);
   const motion = animation(node.motion, doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true);
   const change = useChangeMotion(node, env.still);
@@ -2037,18 +2052,21 @@ function ImageNode({ node, ctx }: { node: Extract<RNode, { kind: 'image' }>; ctx
   if (fx.hidden) return null;
   const src = fill(node.src, ctx, host.env);
   const source = host.image(ctx.screen ? screenImageSrc(src) : src);
-  // Screens: the fallback draws in the image's place when the source is empty, refused or fails;
-  // one positioned absolutely (a crest's initials over its disc) also shows until the image loads.
+  // Keep the skin's image frame when swapping in text or alternative artwork. Screen fallbacks
+  // own their geometry, and absolute screen fallbacks can also show during loading.
   const state = loadState?.src === src ? loadState.ok : undefined;
-  if (node.fallback && (!source || state === false)) return <SkinNode node={node.fallback} ctx={ctx} />;
-  const fallback = node.fallback && state === undefined && node.fallback.base.style.position === 'absolute' ? <SkinNode node={node.fallback} ctx={ctx} /> : null;
+  const failed = !source || state === false;
+  if (ctx.screen && node.fallback && failed) return <SkinNode node={node.fallback} ctx={ctx} />;
+  const replacement = !ctx.screen && failed ? node.fallback : undefined;
+  const fallback = ctx.screen && node.fallback && state === undefined && node.fallback.base.style.position === 'absolute' ? <SkinNode node={node.fallback} ctx={ctx} /> : null;
   const alt = node.alt ? fill(node.alt, ctx, host.env) : '';
   const hidden = labelContent || !alt;
   // The box carries the node's style and motion; the image fills it.
   const image = (
-    <Frame style={style as ViewStyle} pointerEvents="none" accessible={!hidden} accessibilityLabel={hidden ? undefined : alt} accessibilityRole={!hidden ? 'image' : undefined}
-      accessibilityElementsHidden={hidden || undefined} importantForAccessibility={hidden ? 'no-hide-descendants' : undefined} {...(web && hidden ? { 'aria-hidden': true } : {})}>
-      {source ? (
+    <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
+      accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
+      {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
+      {replacement ? <SkinNode node={replacement} ctx={ctx} /> : source ? (
         <Image
           source={source}
           style={StyleSheet.absoluteFill}
