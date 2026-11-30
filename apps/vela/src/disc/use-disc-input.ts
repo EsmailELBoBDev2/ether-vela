@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { pressed, useRemote } from '@vela/skin/src/widgets/player/remote';
 import type { DiscKey } from '../../../../packages/protocol/disc';
-import { discKey } from './input';
+import { mapKeyboardKey, mapRemoteKey } from '@vela/skin';
 
 export function useDiscInput(active: boolean, handle: (key: DiscKey) => boolean, close: () => void) {
   const latest = useRef({ active, handle, close });
@@ -9,8 +9,9 @@ export function useDiscInput(active: boolean, handle: (key: DiscKey) => boolean,
 
   useRemote(event => {
     if (!latest.current.active || !pressed(event)) return;
-    const key = discKey(event.eventType);
-    if (key) latest.current.handle(key);
+    const key = mapRemoteKey(event.eventType);
+    // Back is held by the route so tvOS's Menu and Android's Back exit exactly once.
+    if (key && key !== 'back') latest.current.handle(key);
   });
 
   useEffect(() => {
@@ -21,7 +22,7 @@ export function useDiscInput(active: boolean, handle: (key: DiscKey) => boolean,
       const target = event.target as HTMLElement | null;
       // Interactive controls keep their own Enter and Space handling.
       if ((event.key === 'Enter' || event.key === ' ') && target?.closest?.('button, [role="button"], input')) return;
-      const key = discKey(event.key);
+      const key = mapKeyboardKey(event.key);
       if (event.key === 'Escape') close();
       else if (!key || !handle(key)) return;
       event.preventDefault();

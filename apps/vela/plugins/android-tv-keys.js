@@ -203,7 +203,7 @@ module.exports = function withAndroidTVKeys(config) {
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
         android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
         android.view.KeyEvent.KEYCODE_MEDIA_STOP -> "stop"
-        android.view.KeyEvent.KEYCODE_MENU -> "menu"
+        android.view.KeyEvent.KEYCODE_MENU -> "discMenu"
         android.view.KeyEvent.KEYCODE_MEDIA_TOP_MENU -> "topMenu"
         android.view.KeyEvent.KEYCODE_PROG_RED -> "red"
         android.view.KeyEvent.KEYCODE_PROG_GREEN -> "green"

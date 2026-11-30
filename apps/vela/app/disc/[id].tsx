@@ -39,7 +39,6 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const [closing, setClosing] = useState(false);
   const closed = useRef<Promise<void> | null>(null);
   const started = useRef(false);
-  const activated = useRef(false);
   const last = useRef<Snapshot | null>(null);
   const terminal = useRef<{ id: string; sent: Promise<void> } | null>(null);
   const latestPlay = useRef<Playing | null>(null);
@@ -87,9 +86,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   useEffect(() => signedIn ? openTitle(id) : undefined, [id, openTitle, signedIn]);
 
   useEffect(() => {
-    if (status === 'active') activated.current = true;
-    if (status === 'idle' && activated.current && !closing) close();
-  }, [status, closing, close]);
+    if (status === 'idle' && started.current && !closing && store.getState().disc.status === 'idle') close();
+  }, [status, closing, close, store]);
 
   useEffect(() => {
     if (!play) {
@@ -109,10 +107,10 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
 
   const sendKey = useCallback((key: DiscKey) => { void disc.key(key); }, [disc]);
   useDiscInput(focused && !closing, key => {
+    if (key === 'stop' && play) { void report('stopped'); return true; }
     if (scene) return sceneRef.current?.handleKey(key) ?? false;
     if (state?.mode === 'stream') { sendKey(key); return true; }
     if (play) {
-      if (key === 'stop') { void report('stopped'); return true; }
       if ((key === 'topMenu' && play.menus.top) || (key === 'popupMenu' && play.menus.popup) ||
         ['red', 'green', 'yellow', 'blue'].includes(key) || key.startsWith('digit')) {
         sendKey(key);
@@ -148,6 +146,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
               {signedIn && !error ? <ActivityIndicator color="#fff" /> : <Text style={styles.text}>{error ?? msg('ui.discUnavailable')}</Text>}
             </View>)}
       {(!play || scene?.overlay) && exit}
+      {!pointer && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus
+        style={styles.remoteTarget} /> : null}
     </View>
   );
 }
@@ -252,4 +252,5 @@ const styles = StyleSheet.create({
   waiting: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
   text: { color: '#fff', fontSize: 16 },
+  remoteTarget: { position: 'absolute', width: 1, height: 1 },
 });

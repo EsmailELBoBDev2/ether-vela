@@ -1,16 +1,5 @@
 import { expect, test } from 'bun:test';
-import { discFrame, discKey, discPointer } from '../src/disc/input';
-
-test('disc input maps menu, colour, number and transport keys without consuming unrelated keys', () => {
-  expect(discKey('ArrowDown')).toBe('down');
-  expect(discKey('Home')).toBe('topMenu');
-  expect(discKey('menu')).toBe('popupMenu');
-  expect(discKey('ColorF1Green')).toBe('green');
-  expect(discKey('7')).toBe('digit7');
-  expect(discKey('stop')).toBe('stop');
-  expect(discKey('Escape')).toBeUndefined();
-  expect(discKey('toString')).toBeUndefined();
-});
+import { discFrame, discPointer } from '../src/disc/input';
 
 test('pointer coordinates are relative to the fitted stream picture', () => {
   const frame = discFrame({ width: 1000, height: 800 }, { width: 1920, height: 1080 });

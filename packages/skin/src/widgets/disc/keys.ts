@@ -28,6 +28,12 @@ export function mapKeyboardKey(key: string): DiscKey | null {
     case 'Backspace':
     case 'GoBack':
       return 'back';
+    case 'Home': return 'topMenu';
+    case 'ContextMenu': return 'popupMenu';
+    case 'ColorF0Red': return 'red';
+    case 'ColorF1Green': return 'green';
+    case 'ColorF2Yellow': return 'yellow';
+    case 'ColorF3Blue': return 'blue';
     case 'MediaPlayPause':
     case 'MediaPlay':
       return 'play';
@@ -59,6 +65,13 @@ export function mapRemoteKey(eventType: string): DiscKey | null {
     case 'swipeRight':
       return 'right';
     case 'select': return 'ok';
+    case 'discMenu':
+    case 'popupMenu': return 'popupMenu';
+    case 'topMenu': return 'topMenu';
+    case 'red': return 'red';
+    case 'green': return 'green';
+    case 'yellow': return 'yellow';
+    case 'blue': return 'blue';
     case 'menu':
     case 'back':
       return 'back';
