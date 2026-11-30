@@ -1,9 +1,77 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 describe('Sports deterministic release gate', () => {
+  test('mouse arrows page overflowing Sports rows', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/screen/sports');
+    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+
+    for (const [name, width, itemId] of [
+      ['live', 960, /^sports-live-sports:/],
+      ['schedule', 960, /^sports-day-\d{4}-\d{2}-\d{2}-sports:/],
+      ['dates', 520, /^sports-day-\d{4}-\d{2}-\d{2}$/],
+    ] as const) {
+      await browser.setViewport({ width, height: 900 });
+      const items = page.getByTestId(itemId);
+      const row = page.getByTestId('paged-row').filter({ has: items });
+      const scroll = row.locator(':scope > :first-child');
+      const next = row.getByTestId('row-page-next');
+      const prev = row.getByTestId('row-page-prev');
+
+      await row.scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      expect(await next.count()).toBe(0);
+      const initial = await scroll.evaluate(el => ({ x: el.scrollLeft, width: el.clientWidth, end: el.scrollWidth - el.clientWidth }));
+      expect(initial.x).toBe(0);
+      expect(initial.end).toBeGreaterThan(0);
+
+      const visibleItems = () => row.evaluate((el, pattern) => {
+        const viewport = el.firstElementChild!.getBoundingClientRect();
+        return Array.from(el.querySelectorAll('[data-testid]')).flatMap(item => {
+          const id = item.getAttribute('data-testid')!;
+          if (!new RegExp(pattern).test(id)) return [];
+          const card = item.getBoundingClientRect();
+          return card.width > 0 && card.left >= viewport.left - 1 && card.right <= viewport.right + 1 ? [id] : [];
+        });
+      }, itemId.source);
+      const before = await visibleItems();
+
+      if (name === 'live') {
+        await items.first().focus();
+        for (let i = 0; i < before.length; i++) await page.keyboard.press('Tab');
+        const focusedId = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+        expect(focusedId).toBe(await items.nth(before.length).getAttribute('data-testid'));
+        await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+        await expect.poll(visibleItems).toContain(focusedId);
+        await scroll.evaluate(el => { el.scrollLeft = 0; });
+        await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBe(0);
+      }
+
+      await row.hover();
+      await expect.poll(() => next.isVisible()).toBe(true);
+      expect(await prev.count()).toBe(0);
+      await app.screenshot(`sports-${name}-hover`);
+      await next.click();
+      await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(initial.x);
+      await expect.poll(async () => (await visibleItems()).some(id => !before.includes(id))).toBe(true);
+
+      for (let step = 1; step < Math.ceil(initial.end / initial.width); step++) {
+        await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(step * initial.width - 2);
+        await next.click();
+      }
+      await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThanOrEqual(1);
+      await expect.poll(() => next.count()).toBe(0);
+      expect(await prev.isVisible()).toBe(true);
+      await prev.click();
+      await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeLessThan(initial.end);
+    }
+  });
+
   test('the phone Sports landing link uses the section menu and can return Home', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 402, height: 874 });

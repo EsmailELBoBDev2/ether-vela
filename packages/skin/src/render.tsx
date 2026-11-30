@@ -1,5 +1,5 @@
 import { ScreenActive } from './screen-active';
-import { pagerState, readsPager, reportPager, subscribePager } from './pager-book';
+import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
 import { GRID_DRAWN, GRID_OPEN, gridFocus, type GridFocus, type GridKey } from './grid-focus';
@@ -1069,7 +1069,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       pagerMetrics.current.contentWidth = element.scrollWidth;
       const pager = pagers.get(rowId);
       if (pager) { pager.width = element.clientWidth; pager.contentWidth = element.scrollWidth; }
-      reportPager(rowId, { atStart: element.scrollLeft <= 1, atEnd: element.scrollLeft + element.clientWidth >= element.scrollWidth - 1 });
+      reportPager(rowId, pagerEnds(element.scrollLeft, element.clientWidth, element.scrollWidth));
     }) : 0;
     return () => { if (frame) cancelAnimationFrame(frame); pagers.delete(rowId); };
   }, [node.pager, fx.scrollX, rowId, viewport.width]);
@@ -1184,7 +1184,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       pagerMetrics.current = { x: contentOffset.x, width: layoutMeasurement.width, contentWidth: contentSize.width };
       const pager = pagers.get(rowId);
       if (pager) { pager.x = contentOffset.x; pager.width = layoutMeasurement.width; pager.contentWidth = contentSize.width; }
-      reportPager(rowId, { atStart: contentOffset.x <= 1, atEnd: contentOffset.x + layoutMeasurement.width >= contentSize.width - 1 });
+      reportPager(rowId, pagerEnds(contentOffset.x, layoutMeasurement.width, contentSize.width));
     } : undefined;
     const onPagerLayout = node.pager && rowId ? (e: LayoutChangeEvent) => {
       // A hidden scene (a retained section behind another) lays out at no width: its row has not
@@ -1194,7 +1194,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       const pager = pagers.get(rowId);
       if (pager) pager.width = pagerMetrics.current.width;
       const metrics = pager ?? pagerMetrics.current;
-      if (metrics.contentWidth) reportPager(rowId, { atStart: metrics.x <= 1, atEnd: metrics.x + metrics.width >= metrics.contentWidth - 1 });
+      if (metrics.contentWidth) reportPager(rowId, pagerEnds(metrics.x, metrics.width, metrics.contentWidth));
     } : undefined;
     const onPagerContent = node.pager && rowId ? (width: number) => {
       if (!width) return;
@@ -1202,7 +1202,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       const pager = pagers.get(rowId);
       if (pager) pager.contentWidth = width;
       const metrics = pager ?? pagerMetrics.current;
-      reportPager(rowId, { atStart: metrics.x <= 1, atEnd: metrics.x + metrics.width >= width - 1 });
+      reportPager(rowId, pagerEnds(metrics.x, metrics.width, width));
     } : undefined;
     // The route hears its own scroll and that of a vertical box scrolling inside it (a title or
     // person modal's body), so its grids and lazily drawn rows draw ahead as either moves. On
@@ -2146,7 +2146,7 @@ function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>; ctx: 
 export function page(rowId: string, direction: 1 | -1, inset = 0, peek = 0): void {
   const pager = pagers.get(rowId);
   if (!pager) return;
-  const step = Math.max(200, pager.width - 2 * inset - peek);
+  const step = pagerStep(pager.width, inset, peek);
   pager.view.scrollTo({ x: Math.max(0, pager.x + direction * step), animated: true });
 }
 

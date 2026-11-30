@@ -1,4 +1,5 @@
 import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
+import { pagerArrowHover, pagerArrowIconSize, pagerArrowStyle, pagerArrowSymbol } from '../../pager-appearance';
 import { cardRadius, display, focusRing, gutter, gutterSmall, is, placeholder, pulse, small, veil } from './look';
 
 // A muted trailer preview: a landscape card that opens over the poster while the card's preview
@@ -478,28 +479,14 @@ const pageButton = (direction: 'pagePrev' | 'pageNext'): Node => ({
   press: { action: direction, arg: '{row.id}' },
   label: direction === 'pagePrev' ? '{t:ui.scrollBack}' : '{t:ui.scrollOn}',
   disabled: [{ test: direction === 'pagePrev' ? 'pager.atStart' : 'pager.atEnd' }],
-  style: {
-    position: 'absolute',
-    top: '46%',
-    [direction === 'pagePrev' ? 'left' : 'right']: 'max(8px, 1.2vw)',
-    'z-index': '12',
-    display: 'flex',
-    width: '42px',
-    height: '58px',
-    'align-items': 'center',
-    'justify-content': 'center',
-    'border-radius': '999px',
-    'background-color': 'color-mix(in srgb, $ui.page 82%, transparent)',
-    'box-shadow': '0px 8px 24px $ui.shadow',
-    color: '$ui.ink',
-  },
-  hover: { scale: '1.08', 'background-color': '$ui.raised' },
+  style: { ...pagerArrowStyle(direction === 'pagePrev' ? -1 : 1), top: '46%' },
+  hover: pagerArrowHover,
   focus: { 'box-shadow': focusRing },
   disabledStyle: { opacity: '0' },
   children: [{
     type: 'icon',
-    symbol: 'forward-chevron',
-    style: { width: '22px', height: '22px', ...(direction === 'pagePrev' ? { rotate: '180deg' } : {}) },
+    symbol: pagerArrowSymbol,
+    style: { width: `${pagerArrowIconSize}px`, height: `${pagerArrowIconSize}px`, ...(direction === 'pagePrev' ? { rotate: '180deg' } : {}) },
   }],
 });
 
