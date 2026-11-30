@@ -169,7 +169,8 @@ const NavFit = createContext<((out: string[]) => void) | null>(null);
 const ShellHeader = createContext<{
   headers: RNode[];
   height: number;
-  setHeight(height: number): void;
+  bottom: number;
+  setLayout(y: number, height: number): void;
   heroBehind: boolean;
   setHeroBehind(behind: boolean): void;
 } | null>(null);
@@ -204,9 +205,13 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const [navOut, setNavOut] = useState<string[]>([]);
   const reportNav = useCallback((out: string[]) => setNavOut(old => (sameOverflow(old, out) ? old : out)), []);
   const headers = useMemo(() => host.viewport.navigationTop !== undefined && node === host.doc.shell ? shellHeader(node) : [], [host.viewport.navigationTop, host.doc.shell, node]);
-  const [height, setHeight] = useState(0);
+  const [layout, setLayout] = useState({ height: 0, bottom: 0 });
+  const reportHeader = useCallback((y: number, height: number) => {
+    const bottom = y + height;
+    setLayout(old => old.height === height && old.bottom === bottom ? old : { height, bottom });
+  }, []);
   const [heroBehind, setHeroBehind] = useState(true);
-  const header = useMemo(() => headers.length ? { headers, height, setHeight, heroBehind, setHeroBehind } : null, [headers, height, heroBehind]);
+  const header = useMemo(() => headers.length ? { headers, ...layout, setLayout: reportHeader, heroBehind, setHeroBehind } : null, [headers, layout, reportHeader, heroBehind]);
   const drawn = useMemo(() => (navOut.length ? { ...host, env: { ...host.env, navOut } } : host), [host, navOut]);
   return (
     <TrackedHost host={drawn}>
@@ -999,12 +1004,12 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
   const setHeroBehind = homeHeader?.setHeroBehind;
-  const headerHeight = homeHeader?.height ?? 0;
+  const headerBottom = homeHeader?.bottom ?? 0;
   const updateHeroBehind = useCallback(() => {
     if (!homeActive || !homeLayout || !route) return;
     const heroEnd = Math.max(0, ...homeLayout.heroEnds.values());
-    setHeroBehind?.(heroBehindHeader(heroEnd, offsetY.current, headerHeight));
-  }, [homeActive, homeLayout, route, setHeroBehind, headerHeight]);
+    setHeroBehind?.(heroBehindHeader(heroEnd, offsetY.current, headerBottom));
+  }, [homeActive, homeLayout, route, setHeroBehind, headerBottom]);
   useLayoutEffect(() => {
     if (!route || !homeLayout) return;
     updateHeroBehind();
@@ -1234,14 +1239,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   }
   if (node.press) content = <PressLabelContent.Provider value>{content}</PressLabelContent.Provider>;
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
+  const scrimTail = 32;
+  const scrimBarHeight = header?.height || 80;
   const layers = (
     <>
-      {drawScrim ? <>
-        <LinearGradient pointerEvents="none" colors={[navColour(0.55), navColour(0.2)]}
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} />
-        <LinearGradient pointerEvents="none" colors={[navColour(0.2), navColour(0)]}
-          style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: 32 }} />
-      </> : null}
+      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.55), navColour(0.2), navColour(0)]}
+        locations={[0, scrimBarHeight / (scrimBarHeight + scrimTail), 1]}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -scrimTail }} /> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
       {fx.backgroundUrl ? <BackgroundImage src={fx.backgroundUrl} /> : null}
     </>
@@ -1271,9 +1275,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const value = boxStyleFinal[`border${side}Width`] ?? boxStyleFinal.borderWidth;
     return typeof value === 'number' ? -value : 0;
   };
-  // The transparent web button is absolutely positioned inside its box's padding edge. Extend it
-  // across any visible border so a 44px authored control retains a 44px interactive target.
-  const buttonHitBox = web ? {
+  // The transparent button sits inside the visible border. Include the border in the hit box
+  // to preserve the control's authored size on web and the 44 pt minimum in the iPad header.
+  const buttonHitBox = web || inHeader ? {
     top: hitEdge('Top'), right: hitEdge('Right'), bottom: hitEdge('Bottom'), left: hitEdge('Left'),
   } : undefined;
   const hoverProps = web && (node.base.hover || node.group || node.states.some(s => s.layer.hover))
@@ -1531,7 +1535,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const barLayout = mainHeader || (hero && homeLayout) || (revealing && node.role === 'navigation')
       ? { onLayout: (e: LayoutChangeEvent) => {
         const { y, height } = e.nativeEvent.layout;
-        if (mainHeader) header.setHeight(y + height);
+        if (mainHeader) header.setLayout(y, height);
         if (hero && homeLayout) {
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();
