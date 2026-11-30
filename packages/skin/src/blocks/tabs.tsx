@@ -4,14 +4,14 @@
 // trailing `after` nodes inside the same horizontal ScrollView (such as the Hide-scores switch).
 // Renders each option using W1's resolved kit template `node.chip` (`vela:tab` by default, or
 // `vela:chip`) with `$tab` bound via `bindTabCtx` and `role: 'tab'` / `press` cloned onto the root box.
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ComponentRef } from 'react';
 import { Platform, ScrollView, View, type ViewStyle } from 'react-native';
 import { measure, useHost } from '../host';
 import { selectEnv } from '../host-source';
 import { fill, type RNode, type RPress, type Template } from '../resolve';
 import { boxStyle } from '../translate';
 import type { Ctx, Env } from '../vocabulary';
-import { FocusBand } from './focus';
+import { PagedFocusBand } from './paged-focus-band';
 import { parsePoints, pinnedParamValue, resolveActiveTabValue } from './layout-math';
 import { useBlockLook } from './look';
 import { useScreenBlockRuntime, type TabsBlockNode } from './types';
@@ -68,6 +68,7 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
   const look = useBlockLook();
   const runtime = useScreenBlockRuntime();
   const { px } = look;
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const rawItems = runtime ? runtime.evalItems(node, ctx, host.env) : [];
   const allLabel = node.all ? fill(node.all as Template, ctx, host.env).trim() : '';
@@ -142,8 +143,9 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
   const { outerStyle, contentStyle } = splitTabsStyle(node, ctx, host.env, host, look.gutter, px(8));
 
   return (
-    <FocusBand style={outerStyle}>
+    <PagedFocusBand scroller={scroller} style={outerStyle} compact>
       <ScrollView
+        ref={scroller}
         horizontal
         showsHorizontalScrollIndicator={false}
         accessibilityRole={Platform.OS === 'web' ? ('tablist' as 'header') : undefined}
@@ -198,6 +200,6 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
           </View>
         ))}
       </ScrollView>
-    </FocusBand>
+    </PagedFocusBand>
   );
 }

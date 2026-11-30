@@ -6,6 +6,14 @@
 
 export interface PagerState { atStart: boolean; atEnd: boolean }
 
+export function pagerEnds(x: number, width: number, contentWidth: number): PagerState {
+  return { atStart: x <= 1, atEnd: x + width >= contentWidth - 1 };
+}
+
+export function pagerStep(width: number, inset = 0, peek = 0): number {
+  return Math.max(200, width - 2 * inset - peek);
+}
+
 const states = new Map<string, PagerState>();
 const listeners = new Map<string, Set<() => void>>();
 

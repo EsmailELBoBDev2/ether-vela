@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Node } from '../../protocol/skin';
 import kids from '../../protocol/fixtures/skins/kids/document';
+import { pagerEnds, pagerStep } from '../src/pager-book';
 import { relatedRow, row } from '../src/resolve/vela-base/cards';
 
 function collect(node: Node, predicate: (candidate: Node) => boolean): Node[] {
@@ -23,4 +24,17 @@ test('the Kids row keeps the shared pager contract in its custom presentation', 
   expect(collect(kidsRow!, candidate => candidate.type === 'box' && !!candidate.pager)).toHaveLength(1);
   expect(collect(kidsRow!, candidate => candidate.type === 'box' && candidate.press?.action === 'pagePrev')).toHaveLength(1);
   expect(collect(kidsRow!, candidate => candidate.type === 'box' && candidate.press?.action === 'pageNext')).toHaveLength(1);
+});
+
+test('a page advances by a viewport, with room for insets and a peek when requested', () => {
+  expect(pagerStep(900)).toBe(900);
+  expect(pagerStep(900, 48, 24)).toBe(780);
+  expect(pagerStep(190, 12)).toBe(200);
+});
+
+test('pager ends account for fitting content and fractional scroll offsets', () => {
+  expect(pagerEnds(0, 800, 700)).toEqual({ atStart: true, atEnd: true });
+  expect(pagerEnds(0.75, 800, 1600)).toEqual({ atStart: true, atEnd: false });
+  expect(pagerEnds(400, 800, 1600)).toEqual({ atStart: false, atEnd: false });
+  expect(pagerEnds(799.5, 800, 1600)).toEqual({ atStart: false, atEnd: true });
 });

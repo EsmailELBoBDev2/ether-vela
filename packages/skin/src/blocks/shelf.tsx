@@ -13,7 +13,7 @@ import { measure, useHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { boxStyle } from '../translate';
 import type { Ctx, Env } from '../vocabulary';
-import { FocusBand } from './focus';
+import { PagedFocusBand } from './paged-focus-band';
 import { applyStableOrder, parseItemWidth, parsePoints, resolveShelfItemWidth } from './layout-math';
 import { useBlockLook } from './look';
 import { ScopedRecordNode } from './record-scope';
@@ -70,6 +70,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
   const look = useBlockLook();
   const runtime = useScreenBlockRuntime();
   const { px } = look;
+  const scroller = useRef<FlatList<ShelfEntry>>(null);
   const seenOrder = useRef<Map<string, number>>(new Map());
   const lastScopeKey = useRef<string>('');
 
@@ -159,8 +160,9 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
     : Math.min(entries.length, 6);
 
   return (
-    <FocusBand>
+    <PagedFocusBand scroller={scroller}>
       <FlatList
+        ref={scroller}
         horizontal
         data={entries}
         keyExtractor={item => item.key}
@@ -185,6 +187,6 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
           </View>
         )}
       />
-    </FocusBand>
+    </PagedFocusBand>
   );
 }
