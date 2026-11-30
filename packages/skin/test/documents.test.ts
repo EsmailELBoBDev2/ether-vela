@@ -10,6 +10,7 @@ import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
+import { headerFill, heroBehindHeader, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
 
 const fixtures = join(import.meta.dir, '../../protocol/fixtures/skins');
@@ -566,4 +567,22 @@ test('Home artwork frames use the declared row aspect at TV width', async () => 
       }
     }
   }
+});
+
+test('the iPad header policy recognizes full-width overlays and in-flow navigation', () => {
+  const overlays = new Set(['cinematic', 'kids', 'latenight', 'lounge']);
+  for (const [name, doc] of documents) {
+    const [header] = shellHeader(resolveDocument(doc, 1024).shell!);
+    expect(header?.role).toBe('navigation');
+    expect(header?.base.style.position === 'absolute').toBe(overlays.has(name));
+    if (overlays.has(name)) expect(header?.children.some(headerFill)).toBe(true);
+  }
+});
+
+test('the header switches to solid when the hero bottom clears it and restores on return', () => {
+  expect(heroBehindHeader(700, 25, 98)).toBe(true);
+  expect(heroBehindHeader(700, 601, 98)).toBe(true);
+  expect(heroBehindHeader(700, 602, 98)).toBe(false);
+  expect(heroBehindHeader(700, 0, 98)).toBe(true);
+  expect(heroBehindHeader(0, 0, 98)).toBe(true);
 });

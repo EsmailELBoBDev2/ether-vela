@@ -1,4 +1,4 @@
-/** Choose the stronger black/white contrast against an Android ARGB page colour. */
+/** Choose the stronger black/white contrast against an ARGB page colour. */
 export function systemBarStyle(colour: number | undefined): 'dark' | 'light' {
   if (colour === undefined) return 'light';
   const channels = [16, 8, 0].map(shift => ((colour >>> shift) & 255) / 255);
