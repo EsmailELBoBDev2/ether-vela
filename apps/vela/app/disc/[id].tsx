@@ -247,7 +247,7 @@ function DiscFeature({ id, play, onSnapshot, onClose, sendKey, stop, overlay, fo
 const mute: Command = { id: 1, type: 'mute', muted: true };
 const styles = StyleSheet.create({
   stage: { flex: 1, backgroundColor: '#000' },
-  layer: { ...StyleSheet.absoluteFillObject },
+  layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   frame: { position: 'absolute' },
   waiting: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },

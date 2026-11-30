@@ -176,12 +176,10 @@ export const DiscScene = forwardRef<DiscSceneHandle, DiscSceneProps>(function Di
         setOutgoing(prev);
         fadeOpacity.stopAnimation();
         fadeOpacity.setValue(0);
-        // Feature-detect DOM absence for native animated driver without platform branches.
-        const useNativeDriver = typeof document === 'undefined';
         Animated.timing(fadeOpacity, {
           toValue: 1,
           duration: SCENE_CROSSFADE_MS,
-          useNativeDriver,
+          useNativeDriver: true,
         }).start(({ finished }) => {
           if (finished) setOutgoing(null);
         });
