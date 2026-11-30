@@ -25,6 +25,7 @@ struct PlayerState {
     var audioId: Int64?
     var subtitleId: Int64?
     var videoParams: [String: Any] = [:]
+    var hlsVariant: HLSVariant?
     var frameRate: Double?
     var videoCodec: String?
     var audioCodec: String?
@@ -80,6 +81,7 @@ struct PlayerState {
         case "aid": audioId = value as? Int64
         case "sid": subtitleId = value as? Int64
         case "video-params": videoParams = value as? [String: Any] ?? [:]
+        case "hls-variant": hlsVariant = value as? HLSVariant
         case "container-fps": frameRate = value as? Double
         case "video-codec-name": videoCodec = value as? String
         case "audio-codec-name": audioCodec = value as? String
@@ -123,6 +125,12 @@ struct PlayerState {
         }
     }
 
+}
+
+struct HLSVariant: Equatable {
+    let width: Int64?
+    let height: Int64?
+    let bitrate: Double?
 }
 
 /// A live stream's retained window as the engine reports it, on the same axis as `time-pos`.

@@ -382,6 +382,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const adjustDelivery = (next: Snapshot) => {
     const now = Date.now();
     delivery.current = heardDelivery(delivery.current, next, now);
+    if (playerAdapts(plan)) {
+      automated.current = null;
+      return;
+    }
     if (!plan || viewerQuality.current === sessionId || deliverySwitch.current === sessionId || pendingVersionId
       || now - deliveryChecked.current < STEP_CHECK_MS) return;
     deliveryChecked.current = now;
@@ -390,7 +394,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     const restore = previous.at(-1);
     const recovered = restore && recoveredPath(delivery.current, plan, restore, now);
     const step = recovered ? null : stepDown(delivery.current, plan, now, {
-      adaptive: playerAdapts(plan), serverHandoff: vela.playback.serverHandoff,
+      serverHandoff: vela.playback.serverHandoff,
       minimumRateBps: Platform.isTV ? TV_DESKTOP_FLOOR_BPS : undefined,
     });
     const pathId = recovered || step?.pathId;
@@ -404,6 +408,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       seekGeneration: plan.seekGeneration, idempotencyKey: `${target}:delivery:${plan.sourceGeneration}:${plan.seekGeneration}:${pathId}`,
     }, 'engine').then(accepted => {
       if (!accepted || sessionIdRef.current !== target || viewerQuality.current === target || versionAttempt.current !== version) return;
+      if (vela.getState().playback.plan?.selectedPathId !== pathId) return;
       automated.current = { sessionId: target, pathId, previous: recovered ? previous.slice(0, -1) : [...previous, plan.selectedPathId] };
       if (!step) return;
       const quality = plan.paths.find(path => path.id === pathId)?.quality;

@@ -500,7 +500,7 @@ final class PlaybackSession {
             pendingLiveStart = nil
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
-        report.publish(state, seekTarget: pendingSeek)
+        report.publish(state, seekTarget: pendingSeek, force: name == "hls-variant")
         updateNowPlaying()
     }
 

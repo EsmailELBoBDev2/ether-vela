@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { automaticQualityCommand, cappedAutomaticSelected, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
+import { automaticQualityCommand, automaticQualitySelected, cappedAutomaticSelected, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
 
 function plan(): PlaybackPlan {
   const base = { sourceId: 'file', timelineId: 'timeline', edition: '1080p release', transport: 'hls', kind: 'transcode', qualities: [], boundaries: [] };
@@ -233,7 +233,7 @@ function adaptivePlan(selected = 'adaptive-hls'): PlaybackPlan {
   return { sessionId: 's', sourceGeneration: 1, seekGeneration: 1, selectedPathId: selected, paths: [
     { ...base, id: 'primary', kind: 'direct', transport: 'file', readiness: 'ready', original: true, originalVideo: { codec: 'h264', width: 1920, height: 1080 } },
     { kind: 'transcode', transport: 'hls', id: 'adaptive-hls', adaptive: true, readiness: 'ready', boundaries: [],
-      qualities: [[720, 4_200_000], [480, 1_700_000], [360, 1_000_000]].map(([height, bitrate]) => ({ id: `rung-${height}`, width: height! * 16 / 9, height, bitrate, videoCodec: 'avc1.64001f' })) },
+      qualities: [[1080, 9_830_000], [720, 4_200_000], [480, 1_700_000], [360, 1_000_000]].map(([height, bitrate]) => ({ id: `rung-${height}`, width: height! * 16 / 9, height, bitrate, videoCodec: 'avc1.64001f' })) },
     fixed(1080, 8640), fixed(720, 6640), fixed(720, 4640), fixed(480, 2140),
   ], audioTracks: [], subtitleTracks: [] } as unknown as PlaybackPlan;
 }
@@ -248,6 +248,32 @@ test('while the adaptive path plays on a native player, Automatic is offered and
   expect(view.quality).toContain('480p');
   // Before the first report too.
   expect(present(adaptivePlan(), null).qualityAuto).toBe(true);
+});
+
+test('Automatic follows AVPlayer’s indicated variant through switches with stale dimensions', () => {
+  const plan = adaptivePlan();
+  const video = { width: 852, height: 480, codec: 'h264', dynamicRange: null };
+  for (const [bitrate, resolution, id] of [[9_830_000, '1080p', 'rung-1080'], [4_200_000, '720p', 'rung-720']] as const) {
+    const view = present(plan, aether('adaptive-hls', { video, currentBitrateBps: bitrate, throughputBps: 63_756_577 }));
+    expect(view.qualityId).toBe(id);
+    expect(view.quality).toContain(resolution);
+    expect(view.stats.resolution).toBe(resolution);
+    expect(automaticQualitySelected(view)).toBe(true);
+    const row = view.qualities.find(q => q.resolution === resolution)!;
+    expect(row.aliases).toContain(id);
+    expect(qualityRowState(view, row, false).selected).toBe(false);
+  }
+});
+
+test('Automatic falls back to dimensions for missing or unmatched peak rates and Media3 video-only rates', () => {
+  const plan = adaptivePlan();
+  const video = { width: 1280, height: 720, codec: 'h264', dynamicRange: null };
+  for (const extra of [{ currentBitrateBps: null }, { currentBitrateBps: 63_756_577 },
+    { backend: 'media3-hls' as Snapshot['backend'], currentBitrateBps: 1_700_000 }]) {
+    const view = present(plan, aether('adaptive-hls', { video, ...extra }));
+    expect(view.qualityId).toBe('rung-720');
+    expect(view.quality).toContain('720p');
+  }
 });
 
 test('a rung of the adaptive ladder is the server path of its height on a native player, the nearest rate', () => {

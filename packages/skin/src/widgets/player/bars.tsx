@@ -17,7 +17,7 @@ import { playerUsesHandheldGeometry, type PlayerLook } from './look';
 import { PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH } from './phone-layout';
 import { MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
-import { scrubberReach, type PlayerView } from './present';
+import { automaticQualitySelected, scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import { Volume } from './volume';
@@ -442,7 +442,8 @@ function Controls(props: BottomProps) {
             },
           ]}
         >
-          {view.quality || view.path}
+          {view.nativeQualityPath && automaticQualitySelected(view) && view.quality
+            ? `${msg('player.quality.automatic')} (${view.quality})` : view.quality || view.path}
         </Text>
         {!timeline && overlay?.available ? (
           <ChromeButton

@@ -13,15 +13,22 @@ const subtitle = (id: string, language: string, more: Partial<Track> = {}): Trac
 
 /** `ether`: as on Ether, a track command must name the file's current generations and advances both. `unavailable`: the plan shows
  * its version as `version_unavailable`. */
-interface File { source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
+interface File { adaptivePathId?: string; automatic?: boolean; source?: string; version?: string; generation?: number; seek?: number; revision?: number; position?: number; ether?: boolean; transcode?: boolean; unavailable?: boolean; audioTracks: Track[]; subtitleTracks: Track[]; selectedAudioTrackId?: string; selectedSubtitleTrackId?: string | null }
 
 const stale = (file: File) => new VelaError({ class: 'conflict', code: 'stale_generation', message: 'stale generation',
   currentGenerations: { sourceGeneration: file.generation ?? 0, seekGeneration: file.seek ?? 0 }, retry: { allowed: false } } as never, 409);
 
 const planOf = (sessionId: string, file: File): PlaybackPlan => ({
   sessionId, revision: file.revision ?? 1, state: 'playing', positionSeconds: file.position ?? 0, sourceGeneration: file.generation ?? 0, seekGeneration: file.seek ?? 0, chapters: [], fallback: { state: 'unsupported' },
-  paths: [{ id: 'p', ...(file.transcode ? { kind: 'transcode', transport: 'hls', mimeType: 'application/vnd.apple.mpegurl' } as const : { kind: 'direct', transport: 'file', mimeType: 'video/mp4' } as const), readiness: 'ready', url: 'https://media.test/f', qualities: [], boundaries: [], ...(file.source ? { sourceId: file.source } : {}) }],
-  selectedPathId: 'p', audioTracks: file.audioTracks, subtitleTracks: file.subtitleTracks,
+  paths: [
+    { id: 'p', ...(file.transcode ? { kind: 'transcode', transport: 'hls', mimeType: 'application/vnd.apple.mpegurl' } as const : { kind: 'direct', transport: 'file', mimeType: 'video/mp4' } as const),
+      readiness: 'ready', url: 'https://media.test/f', qualities: [], boundaries: [], ...(file.source ? { sourceId: file.source } : {}) },
+    ...(file.adaptivePathId ? [{
+      id: file.adaptivePathId, kind: 'transcode', transport: 'hls', mimeType: 'application/vnd.apple.mpegurl', adaptive: true, qualities: [], boundaries: [],
+      ...(file.automatic ? { readiness: 'ready', url: 'https://media.test/master.m3u8' } as const : { readiness: 'on-demand' } as const),
+    } satisfies PlaybackPlan['paths'][number]] : []),
+  ],
+  selectedPathId: file.automatic ? file.adaptivePathId! : 'p', audioTracks: file.audioTracks, subtitleTracks: file.subtitleTracks,
   ...(file.selectedAudioTrackId ? { selectedAudioTrackId: file.selectedAudioTrackId } : {}), selectedSubtitleTrackId: file.selectedSubtitleTrackId ?? null,
   ...(file.version ? { selectedVersionId: file.version } : {}), ...(file.unavailable ? { sourceFailure: 'version_unavailable' } as const : {}),
 });
@@ -92,7 +99,17 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
       startPlayback: async (request: any) => { starts.push(request); const id = `s${++n}`; files.set(id, queue[n - 1]!); return plan(id); },
       sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
       changeTracks: async (id: string, c: any) => tracks(id, c),
-      command: async (id: string, c: any) => { if (c.kind === 'stop') { stops.push(id); stopCommands.push({ sessionId: id, ...c }); } return c.kind === 'tracks' ? tracks(id, c) : plan(id); },
+      command: async (id: string, c: any) => {
+        if (c.kind === 'stop') { stops.push(id); stopCommands.push({ sessionId: id, ...c }); }
+        return c.kind === 'tracks' ? tracks(id, c) : plan(id);
+      },
+      switchPath: async (id: string, c: any) => {
+        commands.push({ sessionId: id, ...c });
+        const file = files.get(id)!;
+        if (file.adaptivePathId !== c.pathId && c.pathId !== 'p') throw new Error('Unknown path');
+        files.set(id, { ...file, automatic: c.pathId === file.adaptivePathId, generation: (file.generation ?? 0) + 1 });
+        return plan(id);
+      },
       ...(versions ? { titleVersions: async () => [], clearVersionChoice: async () => {},
         switchVersion: async (id: string, c: any) => {
           const refused = refuse(c);
@@ -116,6 +133,47 @@ async function lab(queue: File[], body: (lab: Lab) => Promise<void>, refuse: (co
     await playback.stop();
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; }
 }
+
+test('playback recovery selects the replacement session’s Automatic path before showing it', async () => {
+  const first = { adaptivePathId: 'old-master', automatic: true, audioTracks: [], subtitleTracks: [] };
+  const second = { ...first, adaptivePathId: 'new-master', automatic: false, position: 60, generation: 3, seek: 2 };
+  await lab([first, second], async ({ playback, box, commands, stops, run }) => {
+    await playback.start({ kind: 'title', id: 'movie' });
+    playback.snapshot({ sessionId: 's1', live: null, position: 60, state: 'playing' });
+    const fallback = { kind: 'switch', pathId: 'p', atSeconds: 60, idempotencyKey: 'engine-fallback',
+      sourceGeneration: 0, seekGeneration: 0 } as const;
+    expect(await playback.command('s1', { ...fallback, sourceGeneration: 1 }, 'engine')).toBe(false);
+    expect(box.get().playback.plan?.selectedPathId).toBe('old-master');
+    expect(await playback.command('s1', fallback, 'engine')).toBe(false);
+    expect(box.get().playback.plan).toBeNull();
+    const shown: string[] = [];
+    const unsubscribe = box.subscribe(() => {
+      const plan = box.get().playback.plan;
+      if (plan) shown.push(plan.selectedPathId);
+    });
+    await run();
+    unsubscribe();
+    expect(stops).toEqual(['s1']);
+    expect(new Set(shown)).toEqual(new Set(['new-master']));
+    expect(commands).toEqual([expect.objectContaining({ kind: 'switch', sessionId: 's2',
+      pathId: 'new-master', atSeconds: 60, sourceGeneration: 3, seekGeneration: 2 })]);
+    expect(box.get().playback.plan?.selectedPathId).toBe('new-master');
+    expect(await playback.command('s2', { ...fallback, sourceGeneration: 4, seekGeneration: 2 }, 'viewer')).toBe(true);
+    expect(box.get().playback.plan?.selectedPathId).toBe('p');
+  });
+});
+
+test('playback recovery closes an Original replacement when it cannot resume Automatic', async () => {
+  const first = { adaptivePathId: 'old-master', automatic: true, audioTracks: [], subtitleTracks: [] };
+  await lab([first, { audioTracks: [], subtitleTracks: [] }], async ({ playback, box, commands, stops, run }) => {
+    await playback.start({ kind: 'title', id: 'movie' });
+    playback.recover('s1');
+    await run();
+    expect(stops).toEqual(['s1', 's2']);
+    expect(commands).toEqual([]);
+    expect(box.get().playback).toMatchObject({ phase: 'failed', plan: null, errorCode: 'quality_unavailable' });
+  });
+});
 
 /** Plays `first`, the viewer picks `choice`, the session fails and is replaced by one playing `second`: the track commands sent. */
 async function recoverOnto(first: File, choice: { audioTrackId?: string; subtitleTrackId?: string | null }, second: File): Promise<any[]> {

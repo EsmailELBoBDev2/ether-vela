@@ -244,7 +244,7 @@ final class PlayerReport {
             "lockedQuality": nil,
             "video": video(state),
             "format": state.format,
-            "currentBitrateBps": nil,
+            "currentBitrateBps": state.hlsVariant?.bitrate,
             "requiredBandwidthBps": nil,
             "bufferAheadSeconds": state.cacheAhead,
             "loadProgress": state.loadProgress,
@@ -294,7 +294,8 @@ final class PlayerReport {
     }
 
     private func video(_ state: PlayerState) -> [String: Any]? {
-        guard let width = state.videoParams["w"] as? Int64, let height = state.videoParams["h"] as? Int64 else {
+        guard let width = state.hlsVariant?.width ?? state.videoParams["w"] as? Int64,
+              let height = state.hlsVariant?.height ?? state.videoParams["h"] as? Int64 else {
             return nil
         }
         return [

@@ -26,6 +26,8 @@ export function snapshotFacts(snapshot: Snapshot): string {
   for (const [key, value] of Object.entries(snapshot)) {
     if (!(CLOCK_FIELDS as readonly string[]).includes(key) && !EVENT_FIELDS.includes(key)) facts[key] = value;
   }
+  // AVPlayer's advertised peak can identify a new HLS variant before its dimensions change.
+  if (snapshot.backend === 'aether-hls') facts.currentBitrateBps = snapshot.currentBitrateBps ?? null;
   return JSON.stringify(facts);
 }
 

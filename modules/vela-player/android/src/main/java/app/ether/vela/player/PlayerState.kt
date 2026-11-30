@@ -33,6 +33,7 @@ internal class PlayerState {
   var subtitleId: Long? = null
   var videoParams: Map<String, Any?> = emptyMap()
   var frameRate: Double? = null
+  var videoBitrate: Int? = null
   var videoCodec: String? = null
   /** Source and output facts for the info card. */
   val format = PlaybackFormatFacts()
