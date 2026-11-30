@@ -1,3 +1,4 @@
+import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
 import { renderArtwork } from './artwork';
@@ -79,6 +80,17 @@ const viewer: V.Viewer = { id: 'viewer-demo', name: 'Demo Viewer', policyRevisio
 let viewerRevision = 1;
 const yes = { available: true }, no = { available: false, reason: 'Not implemented by this mock' };
 const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', plexHomeProfiles: ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''), features: { passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' }, playlists: { available: true, maxEntries: 5000 } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
+if (discMenusEnabled) {
+  capabilities.features.discMenus = discMenusFeature;
+  allTitles.push(...discTitles);
+  titles.push(...discTitles);
+}
+const discEntries = discTitles.map(title => ({ kind: 'title' as const, id: title.id, receiptToken: title.id, title }));
+const discRows: V.Row[] = discMenusEnabled ? [{
+  id: 'disc-fixtures', name: 'Disc Menu Fixtures', purpose: 'collection',
+  receiptToken: 'disc-fixtures', continuation: 'exhausted', items: discEntries,
+}] : [];
+
 // Music, books and audiobooks (docs/media-kinds.md). VELA_MOCK_OLD=1 is a server from before them,
 // and the VELA_MOCK_LAB=1 preset mirrors a lab server's video-only libraries.
 const mediaEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_LAB !== '1';
@@ -144,7 +156,10 @@ const libraries: V.Library[] = [...videoLibraries.map(library => experiencesEnab
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
 const libraryEntries = (id: string, level?: string): V.RowEntry[] => isMedia(id) ? mediaLibraryEntries(id, level) ?? []
-  : fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id);
+  : [
+    ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
+    ...((labPreset ? id === '1' : id === 'movies') ? discEntries : []),
+  ];
 const findMediaTitle = (id: string) => mediaEnabled ? mediaTitle(id) : undefined;
 const findTitle = (id: string): V.Title | undefined => allTitles.find(title => title.id === id) ?? findMediaTitle(id);
 const libraryLiveItems = Array.from({ length: 75 }, (_, index): V.LibraryLiveItem => ({
@@ -480,10 +495,10 @@ const labHomeRows: V.Row[] = [
 /** Home's page in order: progress rows, media rows, the catalogue's rows, and a plugin's surface
  * row where the page places it (after Top 10), as Ether lists them. */
 function homeRows(g: Grant, url: URL, surfaces: V.SurfaceRow[] = [], snapshot = rowSnapshot): V.Page<V.Row | V.SurfaceRow> {
-  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...rows, squareCollections];
+  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...discRows, ...rows, squareCollections];
   const top = ordered.findIndex(row => row.id === 'row-top10');
   ordered.splice(top + 1, 0, ...surfaces);
-  const result = page(labPreset ? labHomeRows : ordered, url, g, `home-rows:${homeScope(g)}:${surfaces.map(row => row.id).join(',')}`, labPreset ? 5 : 2);
+  const result = page(labPreset ? [...discRows, ...labHomeRows] : ordered, url, g, `home-rows:${homeScope(g)}:${surfaces.map(row => row.id).join(',')}`, labPreset ? 5 : 2);
   const firstItems = new URL(url); firstItems.search = '';
   return { ...result, items: result.items.map(row => 'kind' in row ? row : minted(homeRow(g, row, firstItems), row.id, snapshot)) };
 }
@@ -571,7 +586,7 @@ function unprocessable(code: string, message: string): never {
   throw Response.json({ error: { class: 'request', code, message, retry: { allowed: false } } } satisfies V.ErrorResponse,
     { status: 422, headers: { 'Cache-Control': 'no-store' } });
 }
-function revoke(g: Grant) { g.revoked = true; for (const p of previewSessions.values()) if (p.owner === g.id) p.ended = true; for (const s of sessions.values()) if (s.owner === g.id) { for (const close of s.listeners.values()) close(); s.listeners.clear(); } }
+function revoke(g: Grant) { g.revoked = true; closeViewerDiscs(g.id); for (const p of previewSessions.values()) if (p.owner === g.id) p.ended = true; for (const s of sessions.values()) if (s.owner === g.id) { for (const close of s.listeners.values()) close(); s.listeners.clear(); } }
 const plexSelections = new Map<string, { expires: number; deviceId: string; old?: Grant; consumed: boolean; attempts: number }>();
 const plexProfiles: V.PlexHomeProfile[] = [
   { id: 'owner', name: 'Demo Owner', protected: true, avatarUrl: '/vela/v0/images/plexavatar-owner' },
@@ -661,6 +676,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return json({ capabilities, client: body.client });
   }
   const g = authenticate(req);
+  if (path === '/disc-sessions' || path.startsWith('/disc-sessions/')) return discEndpoint(req, url, g.id, body);
   if (capabilities.features.historyRecap?.available && method === 'GET' && path === '/history/recap') {
     const periodParam = url.searchParams.get('period') ?? 'month';
     if (!isRecapPeriod(periodParam)) fail('request', 'invalid_period', 'Period must be week, month, year or all');
@@ -1036,7 +1052,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   const rowMatch = /^\/rows\/([^/]+)$/.exec(path);
   if (method === 'GET' && rowMatch) {
     const id = decodeURIComponent(rowMatch[1]!);
-    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...rows, squareCollections, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
+    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...discRows, ...rows, squareCollections, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
     const response = cached(req, minted(homeRow(g, r, url)), `${g.id}:${rowSnapshot}`);
     if (remintObservation?.staleReads && remintObservation.oldRowId.startsWith(r.id + '~')) {
       remintObservation.recovered = true;
@@ -1282,6 +1298,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (requestedVersion?.availability === 'unavailable') fail('source', 'version_unavailable', requestedVersion.note || 'Version unavailable', {}, 409);
     if (body.multiview !== undefined) admitTile(g.id, body.multiview, channel?.id, id => { const s = sessions.get(id); return !!s && s.plan.state !== 'ended'; }, fail);
     if (faults.capacityExhausted) fail('capacity', 'capacity_exhausted', 'Mock capacity exhausted');
+    if (title?.disc && !channel && !extra) {
+      const position = body.positionSeconds ?? title.watch?.positionSeconds ?? 0;
+      if (!Number.isFinite(position) || position < 0 || position > 8) fail('request', 'invalid_position', 'Disc feature is eight seconds');
+      return json(discFeaturePlan(g.id, title.id, position).plan);
+    }
     if (!await Bun.file(`${mediaRoot}/master.m3u8`).exists()) fail('source', 'media_not_generated', 'Run mock-server/scripts/make-media.ts first');
     if (body.positionSeconds === undefined) body = { ...body, positionSeconds: title?.watch?.positionSeconds ?? 0 };
     if (body.positionSeconds !== undefined && (!Number.isFinite(body.positionSeconds) || body.positionSeconds < 0 || body.positionSeconds > fixtureDurationSeconds)) fail('request', 'invalid_position', `Synthetic fixture is ${fixtureDurationSeconds} seconds`);
@@ -1507,6 +1528,7 @@ async function dispatch(req: Request): Promise<Response> {
     }
     const s = sessions.get(media[1]), g = s && grants.get(s.owner);
     if (!s || !g || g.revoked || g.expires < Date.now() || s.expires <= Date.now() || s.mediaToken !== media[2] || s.plan.state === 'ended') fail('auth', 'invalid_media_grant', 'Invalid media grant');
+    if (media[3].startsWith('disc/') && (req.method === 'GET' || req.method === 'HEAD')) return discMedia(req, s, media[3].slice(5));
     if (s.plan.media === 'audio') return serveAudioSession(req, s, media[3]);
     const found = /^found-subtitles\/([^/]+)\.vtt$/.exec(media[3]);
     if (found) {
@@ -1579,7 +1601,8 @@ async function dispatch(req: Request): Promise<Response> {
   if (packFile) return packFile;
   if (!url.pathname.startsWith('/vela/v0/')) fail('not-found', 'endpoint_not_found', 'Endpoint not found');
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PATCH' && req.method !== 'PUT') return api(req, url, undefined);
-  let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); body = JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
+  let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); if (!raw && req.method === 'DELETE' && /^\/vela\/v0\/disc-sessions\/[^/]+$/.test(url.pathname)) return api(req, url, undefined);
+    body = JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
   if (url.pathname === '/vela/v0/live/guide/window') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);

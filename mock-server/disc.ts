@@ -1,0 +1,311 @@
+import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
+import type { PlaybackPlan, Title } from '../packages/protocol/types';
+import { artwork } from '../packages/protocol/fixtures/catalogue';
+import { publish, sessions, type Session } from './sessions';
+
+export const discMenusEnabled = process.env.VELA_MOCK_DISC_MENUS === '1';
+export const discMenusFeature: DiscMenusFeature = { available: true, version: 1, formats: ['dvd', 'hdmv', 'bdj'] };
+const names: Record<DiscFormat, string> = { dvd: 'Copper Horizon', hdmv: 'Blue Meridian', bdj: 'Prism Station' };
+export const discTitles: Title[] = discMenusEnabled ? discMenusFeature.formats.map(format => ({
+  id: `disc-${format}`, kind: 'movie', name: names[format], year: 2026, durationSeconds: 8,
+  summary: `Synthetic ${format.toUpperCase()} disc menu and short feature.`, genres: ['Adventure'],
+  artwork: [artwork(`disc-${format}`), artwork(`disc-${format}`, 'backdrop')],
+  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene' },
+})) : [];
+
+type Page = 'top' | 'chapters' | 'popup';
+interface Run {
+  owner: string;
+  session: DiscSession;
+  pointer: boolean;
+  expires: number;
+  idleTimer?: ReturnType<typeof setTimeout>;
+  menuTimer?: ReturnType<typeof setTimeout>;
+  wake: Set<() => void>;
+  menu: Session;
+  movie?: Session;
+}
+const runs = new Map<string, Run>();
+const streamClocks = new Map<string, number>();
+const idleMs = 600_000;
+const noStore = { 'Cache-Control': 'no-store' };
+const json = (value: unknown) => Response.json(value, { headers: noStore });
+const refusal = (status: number, code: string, message: string, session?: DiscSession) => Response.json({
+  error: { class: status === 409 ? 'conflict' : status === 404 ? 'not-found' : 'request',
+    code, message, retry: { allowed: false }, ...(session ? { detail: { session } } : {}) },
+}, { status, headers: noStore });
+const base = (media: Session) => `/sessions/media/${media.plan.sessionId}/${media.mediaToken}`;
+
+function mediaSession(owner: string, titleId: string, file: string, durationSeconds?: number, positionSeconds = 0): Session {
+  const id = crypto.randomUUID();
+  const mediaToken = crypto.randomUUID();
+  const live = file === 'bdj.m3u8';
+  const path = { id: 'disc', mimeType: live ? 'application/vnd.apple.mpegurl' : 'video/mp4',
+    url: `/sessions/media/${id}/${mediaToken}/disc/${file}`, qualities: [], boundaries: [], readiness: 'ready' as const };
+  const plan: PlaybackPlan = {
+    sessionId: id, titleId, revision: 1, sourceGeneration: 1, seekGeneration: 1, state: 'ready',
+    positionSeconds, durationSeconds, selectedPathId: path.id,
+    paths: [live ? { ...path, kind: 'remux', transport: 'hls' } : { ...path, kind: 'direct', transport: 'file', range: true }],
+    audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
+    fallback: { state: 'unsupported' },
+    ...(live ? { live: { mode: 'low-delay' }, purpose: 'preview' } : {}),
+  };
+  const media: Session = { owner, mediaToken, plan, expires: Date.now() + idleMs, sequence: 0, history: [], listeners: new Map() };
+  sessions.set(id, media);
+  if (live) streamClocks.set(id, Date.now());
+  return media;
+}
+
+function releaseMedia(media: Session): void {
+  if (media.plan.state !== 'ended') {
+    media.plan.state = 'ended';
+    publish(media);
+  }
+  sessions.delete(media.plan.sessionId);
+  streamClocks.delete(media.plan.sessionId);
+}
+
+export function discFeaturePlan(owner: string, titleId: string, positionSeconds = 0): Session {
+  const movie = mediaSession(owner, titleId, 'feature.mp4', 8, positionSeconds);
+  movie.plan.chapters = [
+    { id: 'chapter-1', name: 'Departure', startSeconds: 0, endSeconds: 4 },
+    { id: 'chapter-2', name: 'Arrival', startSeconds: 4, endSeconds: 8 },
+  ];
+  return movie;
+}
+
+const layout = {
+  dvd: { width: 720, height: 480, aspect: '4:3', x: 58, y: 198, w: 260, h: 42, gap: 12,
+    atlas: ['Play Movie', 'Scene Selection', 'Bonus Feature', 'Exit', 'Chapter 1', 'Chapter 2', 'Back'] },
+  hdmv: { width: 1920, height: 1080, aspect: '16:9', x: 154, y: 470, w: 490, h: 84, gap: 26,
+    atlas: ['Play Movie', 'Scene Selection', 'Exit', 'Chapter 1', 'Chapter 2', 'Back', 'Resume', 'Top Menu'] },
+} as const;
+
+function menu(run: Run, page: Page): DiscState {
+  if (run.session.format === 'bdj') {
+    return { mode: 'stream', stream: { plan: run.menu.plan, width: 640, height: 360, pointer: run.pointer } };
+  }
+  const dvd = run.session.format === 'dvd';
+  const theme = dvd ? 'dvd' : 'hdmv';
+  const { width, height, aspect, x, y, w, h, gap, atlas } = layout[theme];
+  const url = `${base(run.menu)}/disc`;
+  const overlay = page === 'popup';
+  const entries = page === 'chapters' ? [['chapter-1', 'Chapter 1'], ['chapter-2', 'Chapter 2'], ['back', 'Back']]
+    : overlay ? [['resume', 'Resume'], ['popup-top', 'Top Menu']]
+    : [['play', 'Play Movie'], ['chapters', 'Scene Selection'], ...(dvd ? [['bonus', 'Bonus Feature']] : []), ['exit', 'Exit']];
+  const buttons: MenuButton[] = entries.map(([id, label], index) => {
+    const row = (atlas as readonly string[]).indexOf(label!);
+    const sprite = (columns: number[], loop = false): Sprite => ({
+      atlas: `${url}/${theme}-buttons.png`, loop,
+      frames: columns.map(column => ({ rect: { x: column * w, y: row * h, width: w, height: h }, durationMs: 280 })),
+    });
+    return {
+      id: id!, label, number: index + 1,
+      rect: { x, y: overlay ? height - (entries.length + 1) * (h + gap) + index * (h + gap) : y + index * (h + gap), width: w, height: h },
+      normal: sprite([0]), selected: dvd ? sprite([1]) : sprite([1, 2], true), activated: sprite([3]),
+      neighbours: { up: entries[(index + entries.length - 1) % entries.length]![0], down: entries[(index + 1) % entries.length]![0] },
+      ...(dvd ? {} : { selectSound: 'select', activateSound: 'activate', ...(id === 'chapters' ? { autoActivate: true } : {}) }),
+    };
+  });
+  const still = `${url}/${theme}-still.png`;
+  const scene: MenuScene = {
+    id: `${theme}-${page}`, width, height, aspect, overlay, layers: [], buttons, focus: buttons[0]?.id,
+    ...(overlay ? {} : { background: dvd ? { kind: 'video', loop: true, plan: run.menu.plan, still } : { kind: 'still', url: still } }),
+    ...(dvd ? {} : { sounds: { select: `${url}/select.wav`, activate: `${url}/activate.wav` } }),
+  };
+  return { mode: 'scene', scene };
+}
+
+function wake(run: Run) { for (const notify of run.wake) notify(); }
+
+function remove(run: Run) {
+  if (!runs.delete(run.session.id)) return;
+  clearTimeout(run.idleTimer);
+  clearTimeout(run.menuTimer);
+  releaseMedia(run.menu);
+  if (run.movie) releaseMedia(run.movie);
+  wake(run);
+}
+
+export function closeViewerDiscs(owner: string): void {
+  for (const run of runs.values()) if (run.owner === owner) remove(run);
+}
+
+function touch(run: Run) {
+  run.expires = Date.now() + idleMs;
+  run.menu.expires = run.expires;
+  if (run.movie) run.movie.expires = run.expires;
+  clearTimeout(run.idleTimer);
+  run.idleTimer = setTimeout(() => remove(run), idleMs);
+}
+
+function update(run: Run, state: DiscState) {
+  clearTimeout(run.menuTimer);
+  run.session = { ...run.session, revision: run.session.revision + 1, state };
+  wake(run);
+}
+
+function play(run: Run, position = 0): DiscState {
+  if (run.movie) releaseMedia(run.movie);
+  run.movie = discFeaturePlan(run.owner, run.session.titleId, position);
+  return playing(run);
+}
+
+function playing(run: Run): DiscState {
+  return { mode: 'play', plan: run.movie!.plan, menus: { top: true, popup: run.session.format === 'hdmv' } };
+}
+
+function top(run: Run): DiscState {
+  if (run.movie) releaseMedia(run.movie);
+  run.movie = undefined;
+  return menu(run, 'top');
+}
+
+function activate(run: Run, id: string): DiscState {
+  switch (id) {
+    case 'play':
+    case 'chapter-1': return play(run);
+    case 'bonus':
+    case 'chapter-2': return play(run, 4);
+    case 'chapters': return menu(run, 'chapters');
+    case 'back':
+    case 'popup-top': return top(run);
+    case 'resume': return playing(run);
+    case 'exit': return { mode: 'ended', reason: 'stopped' };
+    default: return run.session.state;
+  }
+}
+
+function input(run: Run, command: DiscInput): DiscState | undefined {
+  const { state } = run.session;
+  if (state.mode === 'ended') return state;
+  if (command.action === 'playback') {
+    if (!['ended', 'stopped'].includes(command.event) || !Number.isFinite(command.positionSeconds) || command.positionSeconds < 0) return;
+    return state.mode === 'play' || (state.mode === 'scene' && state.scene.overlay) ? top(run) : state;
+  }
+  if (command.action === 'select' || command.action === 'activate') {
+    if (state.mode !== 'scene') return state;
+    const button = state.scene.buttons.find(item => item.id === command.button && !item.disabled);
+    if (!button) return state;
+    if (command.action === 'activate' || button.autoActivate) return activate(run, button.id);
+    return state.scene.focus === button.id ? state : { ...state, scene: { ...state.scene, focus: button.id } };
+  }
+  if (command.action === 'pointer') {
+    if (![command.x, command.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
+        || !['move', 'press'].includes(command.kind)) return;
+    return state.mode === 'stream' && state.stream.pointer && command.kind === 'press'
+      && command.x >= 50 / 640 && command.x <= 270 / 640 && command.y >= 155 / 360 && command.y <= 209 / 360
+      ? play(run) : state;
+  }
+  if (command.action !== 'key' || typeof command.key !== 'string') return;
+  switch (command.key) {
+    case 'topMenu': return top(run);
+    case 'popupMenu':
+      if (state.mode === 'play' && state.menus.popup) return menu(run, 'popup');
+      return state.mode === 'scene' && state.scene.overlay ? playing(run) : state;
+    case 'back':
+      if (state.mode === 'scene' && state.scene.overlay) return playing(run);
+      if (state.mode === 'scene' && state.scene.id.endsWith('-chapters')) return top(run);
+      return { mode: 'ended', reason: 'stopped' };
+    case 'stop': return { mode: 'ended', reason: 'stopped' };
+    case 'play':
+    case 'ok':
+      if (state.mode === 'stream') return play(run);
+      if (state.mode === 'scene' && state.scene.focus) return activate(run, state.scene.focus);
+      return state;
+    default: return state;
+  }
+}
+
+export async function discEndpoint(req: Request, url: URL, owner: string, body: unknown): Promise<Response> {
+  if (!discMenusEnabled) return refusal(404, 'endpoint_not_found', 'Disc menus are unavailable');
+  const path = url.pathname;
+  if (path === '/vela/v0/disc-sessions' && req.method === 'POST') {
+    const request = body as Partial<import('../packages/protocol/disc').DiscSessionRequest>;
+    const title = discTitles.find(title => title.id === request.titleId);
+    if (!title) return refusal(404, 'disc_not_found', 'Disc title not found');
+    if ((request.start !== 'firstPlay' && request.start !== 'topMenu') || typeof request.pointer !== 'boolean'
+      || !request.viewport || ![request.viewport.width, request.viewport.height].every(value => Number.isFinite(value) && value > 0)) {
+      return refusal(400, 'invalid_disc_request', 'Start mode, viewport and pointer capability are required');
+    }
+    const id = crypto.randomUUID();
+    const format = title.id.slice(5) as DiscFormat;
+    const media = mediaSession(owner, title.id, format === 'bdj' ? 'bdj.m3u8' : 'dvd-loop.mp4', format === 'bdj' ? undefined : 3);
+    if (format !== 'bdj') media.plan.purpose = 'preview';
+    const run: Run = { owner, pointer: request.pointer, menu: media, wake: new Set(), expires: 0,
+      session: { id, titleId: title.id, format, revision: 1, title: { number: 1, chapters: 2 }, state: { mode: 'ended', reason: 'stopped' } } };
+    run.session.state = menu(run, 'top');
+    runs.set(id, run);
+    touch(run);
+    // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
+    if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
+    return json(run.session);
+  }
+  const match = /^\/vela\/v0\/disc-sessions\/([^/]+)(?:\/(state|input))?$/.exec(path);
+  if (!match) return refusal(404, 'endpoint_not_found', 'Disc endpoint not found');
+  const id = match[1]!;
+  const run = runs.get(id);
+  if (req.method === 'DELETE' && !match[2]) {
+    if (run?.owner === owner) remove(run);
+    return new Response(null, { status: 204, headers: noStore });
+  }
+  if (!run || run.owner !== owner || run.expires <= Date.now()) return refusal(404, 'disc_session_not_found', 'Disc session not found');
+  if (req.method === 'GET' && match[2] === 'state') {
+    const after = Number(url.searchParams.get('after') ?? 0);
+    if (!Number.isSafeInteger(after) || after < 0) return refusal(400, 'invalid_revision', 'Revision must be a nonnegative integer');
+    touch(run);
+    if (run.session.revision <= after) await waitForChange(req.signal, run);
+    if (!runs.has(id)) return refusal(404, 'disc_session_not_found', 'Disc session closed');
+    return json(run.session);
+  }
+  if (req.method === 'POST' && match[2] === 'input') {
+    const command = body as DiscInput;
+    if (!Number.isSafeInteger(command.revision) || command.revision < 0) return refusal(400, 'invalid_revision', 'Revision must be a nonnegative integer');
+    touch(run);
+    if (command.revision !== run.session.revision) return refusal(409, 'stale_revision', 'Disc session revision changed', run.session);
+    const next = input(run, command);
+    if (!next) return refusal(400, 'invalid_disc_input', 'Invalid disc input');
+    if (next !== run.session.state) update(run, next);
+    return json(run.session);
+  }
+  return refusal(404, 'endpoint_not_found', 'Disc endpoint not found');
+}
+
+function waitForChange(signal: AbortSignal, run: Run): Promise<void> {
+  return new Promise(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      run.wake.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, 15_000);
+    run.wake.add(done);
+    signal.addEventListener('abort', done, { once: true });
+    if (signal.aborted) done();
+  });
+}
+
+const assets: Record<string, string> = {
+  'feature.mp4': 'video/mp4', 'dvd-loop.mp4': 'video/mp4',
+  'dvd-still.png': 'image/png', 'dvd-buttons.png': 'image/png',
+  'hdmv-still.png': 'image/png', 'hdmv-buttons.png': 'image/png',
+  'select.wav': 'audio/wav', 'activate.wav': 'audio/wav',
+};
+
+export async function discMedia(req: Request, session: Session, resource: string): Promise<Response> {
+  const id = session.plan.sessionId;
+  const start = streamClocks.get(id);
+  if (resource === 'bdj.m3u8' && start !== undefined) {
+    const end = Math.floor((Date.now() - start) / 1000) + 3;
+    const first = end - 3;
+    const parts = Array.from({ length: 3 }, (_, i) => `#EXT-X-DISCONTINUITY\n#EXTINF:1.000,\nbdj-${first + i}.mpegts`);
+    return new Response(`#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-DISCONTINUITY-SEQUENCE:${first}\n${parts.join('\n')}\n`,
+      { headers: { ...noStore, 'Content-Type': 'application/vnd.apple.mpegurl' } });
+  }
+  const segment = start !== undefined && /^bdj-\d+\.mpegts$/.test(resource);
+  const contentType = segment ? 'video/mp2t' : Object.hasOwn(assets, resource) ? assets[resource] : undefined;
+  if (!contentType) return new Response(null, { status: 404, headers: noStore });
+  const file = Bun.file(`${import.meta.dir}/fixtures/disc/${segment ? 'bdj-segment.mpegts' : resource}`);
+  return new Response(file, { headers: { ...noStore, 'Content-Type': contentType, 'Accept-Ranges': 'bytes' } });
+}
