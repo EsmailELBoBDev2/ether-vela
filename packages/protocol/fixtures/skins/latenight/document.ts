@@ -7,7 +7,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.21';
+const id = 'latenight', version = '1.0.22';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -44,11 +44,11 @@ const wordmark = (h: number): Node => ({ type: 'image', src: 'assets/brand/vela-
 const channel = (num: string, name: string, on: Node['when'], press: { action: 'home' | 'library' | 'live'; arg?: string }, testId?: string, tall = false): Node => ({
   type: 'box', group: true, press, label: name, testId, a11y: { current: on },
   style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'baseline', gap: '7px 7px', height: tall ? '44px' : '36px', 'box-sizing': 'border-box', padding: tall ? '13px 12px 0px 10px' : '9px 12px 0px 10px', 'border-radius': '3px', color: '$ink-dim', 'white-space': 'nowrap', 'flex-shrink': '0', transition: 'background-color 120ms linear, color 120ms linear' },
-  hover: { color: '$ink', 'background-color': '$glass' }, focus: { color: '$ink', 'background-color': '$vcr-blue' },
+  hover: { color: '$ink', 'background-color': '$glass' }, focus: { color: '$ink', 'background-color': '$vcr-blue', outline: 'none' },
   children: [
     { type: 'text', text: num, style: { ...osdText('17px', 'inherit'), 'text-shadow': 'none', opacity: '0.6', 'font-variant-numeric': 'tabular-nums' } },
     { type: 'text', text: name, style: { ...osdText('21px', 'inherit'), 'text-shadow': 'none', 'letter-spacing': '0.06em' } },
-    { type: 'box', when: on, style: { position: 'absolute', left: '10px', right: '12px', bottom: '3px', height: '2px', 'background-color': '$osd', 'box-shadow': '0px 0px 8px $osd-glow' } },
+    { type: 'box', when: on, groupFocus: { opacity: '0' }, style: { position: 'absolute', left: '10px', right: '12px', bottom: '3px', height: '2px', 'background-color': '$osd', 'box-shadow': '0px 0px 8px $osd-glow' } },
   ] });
 
 // Live TV on the dial, when the server has it and no library already stands for it.

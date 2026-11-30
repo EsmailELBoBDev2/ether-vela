@@ -37,6 +37,8 @@ const rail = (full: Style, slim: Style, extra: Condition[] = [], hover?: Style):
 export const notSmall = unset('env.small');
 const railLayout = '200ms ease-out';
 
+const navFocus: Style = { outline: 'none', 'background-color': '$amber', color: '$ui.onAccent' };
+
 const navRow = (
   full: boolean,
   name: string,
@@ -48,7 +50,6 @@ const navRow = (
 ): Node => {
   const row = (lit: boolean, slim: boolean): Style => ({
     position: 'relative',
-    outline: 'auto',
     display: 'flex',
     'flex-direction': 'row',
     gap: '14px',
@@ -75,10 +76,11 @@ const navRow = (
     press,
     label: name,
     testId,
+    group: true,
     when: extraWhen,
     style: row(false, false),
     hover: { 'background-color': '$hover', color: '$ink' },
-    focus: { 'box-shadow': 'inset 0px 0px 0px 2px $amber' },
+    focus: navFocus,
     states: full
       ? [{ when: [on], style: row(true, false), hover: litHover }]
       : [
@@ -87,7 +89,7 @@ const navRow = (
         ],
     a11y: { current: [on], ...(full ? {} : { title: name }) },
     children: [
-      { ...icon, states: [{ when: [on], style: { color: '$amber' } }] } as Node,
+      { ...icon, groupFocus: { color: '$ui.onAccent' }, states: [{ when: [on], style: { color: '$amber' } }] } as Node,
       {
         type: 'text',
         text: name,
@@ -396,7 +398,7 @@ export const accountMenuLook: ProfileMenuLook = {
       type: 'box',
       style: menuRowStyle,
       hover: { 'background-color': '$hover' },
-      focus: { 'box-shadow': 'inset 0px 0px 0px 2px $amber' },
+      focus: navFocus,
       children: [
         { type: 'icon', symbol: '{entry.icon}', style: { width: '18px', height: '18px', 'flex-shrink': '0' } },
         { type: 'text', text: '{entry.label}', style: { flex: '1', 'line-clamp': '1' } },

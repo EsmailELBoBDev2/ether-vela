@@ -6576,6 +6576,16 @@
                 }
               ]
             },
+            "focusFill": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
             "focusHalo": {
               "anyOf": [
                 {

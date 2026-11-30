@@ -4,7 +4,7 @@ import type { Action, Condition, Node, Style } from '../../../skin';
 export type Press = { action: Action; arg?: string; focus?: string };
 
 export const id = 'jellytwin';
-export const version = '1.0.18';
+export const version = '1.0.20';
 export const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 export const sans = '"Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -220,15 +220,15 @@ export const tabNode = (
     type: 'box',
     press,
     label,
+    group: true,
     style: tab,
     hover: { color: '$accent' },
-    focus: { outline: 'auto', color: '$accent' },
+    focus: { outline: 'none', color: '$ink', 'background-color': '$ui.focusFill' },
     states: [
       {
         when: [on],
         style: { ...tab, color: '$accent', 'font-weight': '600' },
         hover: { color: '$accent' },
-        focus: { outline: 'auto', color: '$accent' },
       },
     ],
     a11y: { role: 'tab', selected: [on] },
@@ -238,6 +238,7 @@ export const tabNode = (
       {
         type: 'box',
         when: [on],
+        groupFocus: { opacity: '0' },
         sharedElement: bar.name,
         layoutTransition: '300ms ease-out',
         style: {
