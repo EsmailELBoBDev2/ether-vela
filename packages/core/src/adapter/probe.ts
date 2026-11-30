@@ -51,14 +51,18 @@ export async function probeServer(input: string, device: PlexDevice, pageSecure:
     // The browser refuses plain HTTP from an HTTPS page; say so instead of reporting silence.
     if (pageSecure && address.origin.startsWith('http:')) { blocked ||= address.origin + (address.basePath === '/' ? '' : address.basePath); continue; }
     const base = address.origin + (address.basePath === '/' ? '' : address.basePath);
-    const [jellyfin, plex, vela] = await Promise.all([
+    const [jellyfin, plex, vela, silo] = await Promise.all([
       read(`${base}/System/Info/Public`, { Accept: 'application/json' }),
       address.basePath === '/' ? read(`${address.origin}/identity`, plexHeaders(device)) : Promise.resolve(undefined),
       address.basePath === '/' ? read(`${address.origin}/vela/v0/capabilities`, { Accept: 'application/json' }) : Promise.resolve(undefined),
+      nativeSilo(base),
     ]);
     const server = (vela?.server ?? undefined) as Record<string, unknown> | undefined;
     if (server && vela?.protocolVersion === 0) return { state: ether ? 'found' : 'unsupported', kind: 'ether', name: text(server.name), version: text(server.version, 40), url: address.origin };
+    if (silo) return silo;
     if (jellyfin && text(jellyfin.Id) && text(jellyfin.Version)) {
+      const native = await siloFromCompat(base, jellyfin);
+      if (native) return native;
       // Jellyfin names itself; Emby's public info carries no Jellyfin product name.
       const kind: ServerKind = /jellyfin/i.test(text(jellyfin.ProductName)) ? 'jellyfin' : 'emby';
       return { state: 'found', kind, name: text(jellyfin.ServerName), version: text(jellyfin.Version, 40), url: base };
@@ -97,4 +101,35 @@ export async function probeEther(origin: string, timeoutMs = 3000): Promise<{ or
     if (!value || typeof value !== 'object' || typeof value.protocolVersion !== 'number' || !value.server || typeof value.server.id !== 'string' || !value.server.id || typeof value.server.name !== 'string' || !value.server.name || !value.features || typeof value.features !== 'object' || Array.isArray(value.features)) return null;
     return { origin: url.origin, id: value.server.id, name: value.server.name, plexAccountSignIn: value.plexAccountSignIn === true };
   } catch { return null; } finally { clearTimeout(timer); }
+}
+
+async function nativeSilo(base: string): Promise<Probe | undefined> {
+  const headers = { Accept: 'application/json' };
+  const [identity, info] = await Promise.all([
+    read(`${base}/api/v2/system/identity`, headers),
+    read(`${base}/api/v2/system/info`, headers),
+  ]);
+  const links = info?.links as { identity?: unknown; openapi?: unknown } | undefined;
+  if (!text(identity?.server_id) || info?.api_major !== 2 || links?.identity !== '/api/v2/system/identity'
+    || links?.openapi !== '/api/v2/openapi.json' || (info.request_origin && info.request_origin !== new URL(base).origin)) return;
+  const branding = await read(`${base}/api/v2/theme/branding`, headers);
+  return { state: 'found', kind: 'silo', name: text(branding?.server_name) || 'Silo', version: text(info.server_version, 40), url: base };
+}
+
+async function siloFromCompat(base: string, publicInfo: Record<string, unknown>): Promise<Probe | undefined> {
+  const candidate = new URL(base);
+  // The compatibility identity is intentionally Jellyfin-shaped. Only use Silo's
+  // default local port pair with its default compatibility name as a discovery hint.
+  if (candidate.port !== '8096' || text(publicInfo.ServerName) !== 'Silo') return;
+  candidate.port = '8090';
+  return nativeSilo(candidate.href.replace(/\/$/, ''));
+}
+
+/** Re-probe a saved compatibility address without sending its stored credentials. */
+export async function probeSavedSilo(base: string, secure: boolean): Promise<Probe | undefined> {
+  if (secure && base.startsWith('http:')) return;
+  const direct = await nativeSilo(base);
+  if (direct || new URL(base).port !== '8096') return direct;
+  const info = await read(`${base}/System/Info/Public`, { Accept: 'application/json' });
+  return info && siloFromCompat(base, info);
 }

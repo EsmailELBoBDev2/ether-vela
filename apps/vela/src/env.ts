@@ -61,7 +61,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     lite: appRenderTier() === 'lite',
     canLive,
     canPlaylists: home.value?.playlistsAvailable ?? false,
-    canSwitchProfile: state.auth.phase === 'signed-in' && state.auth.plexHomeAvailable,
+    canSwitchProfile: state.auth.phase === 'signed-in' && (state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'),
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
     width,
@@ -105,7 +105,7 @@ export function createEnvironmentReader() {
     const season = waitingForResume ? '' : selectedDetailSeason(title?.value, selection, resume);
     if (season && !defaults.has(entry)) defaults.set(entry, season);
     const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.home, state.libraries.value, state.search.query,
-      state.auth.crossServerSearch, state.auth.phase, state.servers,
+      state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       view.season, view.flags, view.heroIndex, view.still,
       input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, route === 'home' ? state.previews.heroId : '', input.canVisualize,

@@ -3,6 +3,7 @@ import type { Credentials, MediaAccess, ServerAdapter } from './index';
 import type { EtherAdapter } from './ether';
 import { JellyfinAdapter } from './jellyfin';
 import { PlexAdapter } from './plex';
+import { SiloAdapter } from './silo';
 import type { ServerRecord } from '../session/servers';
 import type { Images } from '../discovery/artwork';
 import { mediaPlan, scopedPlan } from '../protocol/media';
@@ -38,6 +39,13 @@ export function etherConnection(record: ServerRecord, adapter: EtherAdapter, cre
 /** Jellyfin, Emby and Plex. Authenticated requests stay pinned to the record's origin and base path. */
 export function nativeConnection(record: ServerRecord, credentials: Credentials, onSessionRejected: () => void): Connection {
   const base = record.origin + (record.basePath === '/' ? '' : record.basePath);
+  if (record.kind === 'silo') {
+    const adapter = new SiloAdapter(base, credentials, onSessionRejected);
+    const media: MediaAccess = { origin: record.origin, pathPrefix: (record.basePath === '/' ? '' : record.basePath) + '/api/v2/',
+      headers: async () => ({}), nativeURL: async url => adapter.mediaURL(url) };
+    return { record, adapter, credentials, media, images: async () => ({ origin: record.origin, fitProxyWidth: false }),
+      plan: plan => scopedPlan(plan, media) };
+  }
   if (record.kind === 'plex') {
     const adapter = new PlexAdapter({ origin: record.origin, credentials, clientIdentifier: credentials.device.id, name: record.name });
     const media: MediaAccess = { origin: record.origin, pathPrefix: '/', headers: () => adapter.mediaHeaders(), nativeURL: url => adapter.transientMediaURL(url) };

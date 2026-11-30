@@ -7,7 +7,7 @@ import { beginPlexHomeSignIn, exchangePlexAccount, selectPlexHomeProfile } from 
 import type * as V from '../wire';
 import type { Connection } from '../adapter/connection';
 import { capabilitiesOf } from '../adapter/advertise';
-import { hasEventStream, hasPasswordSignIn, hasQuickConnectSignIn, hasWebCodeSignIn } from '../adapter/capabilities';
+import { hasEventStream, hasPasswordSignIn, hasQuickConnectSignIn, hasViewerProfileSwitch, hasWebCodeSignIn, type ViewerProfile } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { EtherAdapter } from '../adapter/ether';
 import { refusesSession, serverWait } from '../adapter/ether/transport';
@@ -40,6 +40,7 @@ export type AuthPhase = 'starting' | 'redeeming' | 'signed-out' | 'signed-in' | 
 
 export interface QuickCode {
   code: string;
+  verificationUrl?: string;
   expiresAt: string;
   expiresLabel: string;
   status: 'pending' | 'expired' | 'denied';
@@ -59,6 +60,7 @@ export interface AuthState {
   plexAvailable: boolean;
   plexHomeAvailable: boolean;
   plexSwitching: boolean;
+  localProfiles?: { items: ViewerProfile[]; error: string };
   /** A directly linked Plex server's account was refused by plex.tv: switching needs Plex linked again. */
   plexRelink: boolean;
   plex: null | { code: string; linkUrl: string; state: 'waiting' | 'expired' | 'failed' | 'profiles'; choices: never[]; profiles: V.PlexHomeProfile[] };
@@ -107,6 +109,7 @@ const SNAPSHOT_POLL_SECONDS = 5;
 
 export class Auth {
   private plexGeneration = 0;
+  private profileGeneration = 0;
   private plexTimer?: ReturnType<typeof setTimeout>;
   private plexAuthorization?: { navigate(url: string): void; close(): void };
   /** An open profile choice: Ether's selection token, or for a directly linked Plex server the
@@ -140,6 +143,7 @@ export class Auth {
       if (kind === 'server') this.linkGeneration++;
       this.cancelReconnect();
       this.cancelPlex();
+      this.closeViewerProfiles();
       // A session the server refused ends here, whichever read found it: the viewer is told why.
       if (this.box.get().auth.phase !== 'redeeming') {
         const pending = this.refresh(refused ? msg('server.sessionEnded') : '').catch(() => {});
@@ -404,7 +408,7 @@ export class Auth {
       plexAvailable: connection.record.kind === 'ether' && capabilities.plexAccountSignIn === true,
       plexHomeAvailable: connection.record.kind === 'ether' ? capabilities.plexHomeProfiles === true : home?.offered ?? false,
       passwordAvailable: capabilities.features.passwordSignIn.available,
-      quickAvailable: capabilities.features.quickConnect.available,
+      quickAvailable: capabilities.features.quickConnect.available || (connection.record.kind === 'silo' && capabilities.features.deviceGrant.available),
       secureOrigin: secure,
     };
   }
@@ -464,6 +468,40 @@ export class Auth {
       void asking.catch(() => {});
     }
     return undefined;
+  }
+
+  async openViewerProfiles(): Promise<void> {
+    const connection = this.session.selected();
+    if (!hasViewerProfileSwitch(connection.adapter) || this.box.get().auth.phase !== 'signed-in') return;
+    const generation = ++this.profileGeneration;
+    this.patch({ localProfiles: { items: [], error: '' } });
+    try {
+      const items = await connection.adapter.viewerProfiles();
+      if (generation === this.profileGeneration) this.patch({ localProfiles: { items, error: items.length ? '' : 'No profiles are available.' } });
+    } catch (error) {
+      if (generation === this.profileGeneration) this.patch({ localProfiles: { items: [], error: message(error, 'Could not load profiles') } });
+    }
+  }
+
+  closeViewerProfiles(): void {
+    this.profileGeneration++;
+    if (this.box.get().auth.localProfiles) this.patch({ localProfiles: undefined });
+  }
+
+  async chooseViewerProfile(id: string, pin?: string): Promise<void> {
+    const profiles = this.box.get().auth.localProfiles;
+    const connection = this.session.selected();
+    if (!profiles || !hasViewerProfileSwitch(connection.adapter)) return;
+    const generation = this.profileGeneration;
+    try {
+      const tokens = await connection.adapter.selectViewerProfile(id, pin);
+      if (generation !== this.profileGeneration) return;
+      await connection.credentials.set(tokens);
+      this.closeViewerProfiles();
+      this.session.resetSession();
+    } catch (error) {
+      if (generation === this.profileGeneration) this.patch({ localProfiles: { items: profiles.items, error: message(error, 'Could not switch profiles') } });
+    }
   }
 
   /** Open a fresh profile challenge for the currently signed-in Plex account. */

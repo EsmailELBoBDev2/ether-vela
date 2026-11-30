@@ -187,7 +187,8 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
         return openPicker();
       case 'switchProfile':
         actions.resetFlags();
-        void store.auth.startPlexProfileSwitch();
+        if (store.getState().auth.serverKind === 'silo') void store.auth.openViewerProfiles();
+        else void store.auth.startPlexProfileSwitch();
         return;
       case 'playlists':
         actions.resetFlags();
