@@ -90,6 +90,8 @@ internal object AudioRoute {
   /** An HDMI source's output reported as its speaker: nothing is known about the sink behind it. */
   private fun unknownSink(kind: String) = kind == "speaker" && hdmiSource
 
+  fun isHdmi(context: Context): Boolean = currentKind(context) == "hdmi"
+
   /** Whether the sink may send encoded audio undecoded on the current route (VelaRenderersFactory). */
   fun takesBitstream(context: Context): Boolean = !bitstreamStalled &&
     runCatching { context.getSystemService(AudioManager::class.java)?.let(::routedDevice)?.let { !unknownSink(kind(it.type)) } }.getOrNull() != false

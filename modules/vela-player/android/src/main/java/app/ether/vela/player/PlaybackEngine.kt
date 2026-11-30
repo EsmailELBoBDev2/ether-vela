@@ -101,6 +101,9 @@ internal class Media3Engine(
   /** Decoded PCM shaped for a low-RAM device or an unknown sink (PcmFit.kt); previews carry no audio. */
   private val pcmLimit = if (preview) null else runCatching { AudioRoute.pcmLimit(context) }.getOrNull()
   private val bitstreamStall = BitstreamStall()
+  private val audioRecovery = AudioSinkRecovery()
+  private var audioFallbackPending = false
+  private var released = false
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
       // A preview's TextureView is always SDR; a full-screen surface is SDR where the display has no such HDR.
@@ -115,7 +118,8 @@ internal class Media3Engine(
       },
       subtitleDelay = subtitleDelay.takeIf { !preview },
       decodeAll = output.decodeAll && !preview,
-      takesBitstream = { AudioRoute.takesBitstream(context) },
+      takesBitstream = { !audioRecovery.decodeOnly && AudioRoute.takesBitstream(context) },
+      onEncodedSinkError = if (preview || shared) null else ::onEncodedSinkError,
       pcmLimit = pcmLimit,
     ).setEnableDecoderFallback(true)
       // Float PCM keeps 24-bit lossless sources (FLAC, ALAC, FFmpeg-decoded TrueHD and DTS-HD MA) whole;
@@ -207,6 +211,18 @@ internal class Media3Engine(
     })
     player.addListener(object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) { update() }
+      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (playWhenReady) return
+        val noisy = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+        if (audioRecovery.onPlaybackStopped(noisy, android.os.SystemClock.elapsedRealtime())) {
+          main.post {
+            if (!released && player.playerError == null && audioRecovery.takeResumeAfterNoisy()) {
+              Log.i("vela-media3", "resuming after HDMI audio route changed")
+              player.play()
+            }
+          }
+        }
+      }
       override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         if (plan?.live != true || loggedLiveWindow || timeline.isEmpty) return
         val window = timeline.getWindow(player.currentMediaItemIndex, Timeline.Window())
@@ -233,6 +249,8 @@ internal class Media3Engine(
         } else update()
       }
       override fun onPlayerError(error: PlaybackException) {
+        if (audioFallbackPending && error.errorCode in listOf(
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)) return
         val refused = generateSequence(error as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
         val truncated = generateSequence(error as Throwable?) { it.cause }.any { it is OriginalLostFailure }
         onFailure(refused?.status ?: error.errorCode, refused?.status in listOf(401, 403), refused?.originalLost == true || truncated)
@@ -416,7 +434,37 @@ internal class Media3Engine(
     player.prepare()
   }
 
-  override fun play(playing: Boolean) { player.playWhenReady = playing }
+  fun displayModeSwitch() {
+    if (state.format.route?.route == "hdmi" || AudioRoute.isHdmi(context)) {
+      audioRecovery.hdmiTransition(android.os.SystemClock.elapsedRealtime())
+    }
+  }
+
+  private fun onEncodedSinkError() {
+    if (!audioRecovery.rejectEncodedOutput()) return
+    main.post {
+      if (released) return@post
+      audioFallbackPending = true
+      if (state.format.route?.route == "hdmi") audioRecovery.hdmiTransition(android.os.SystemClock.elapsedRealtime())
+      // Let the in-flight renderer error reach the application before preparing the same item.
+      main.post recover@{
+        if (released) return@recover
+        audioFallbackPending = false
+        val position = player.currentPosition
+        val playing = audioRecovery.takeResumeAfterNoisy() || player.playWhenReady
+        Log.w("vela-media3", "encoded audio sink failed; preparing PCM from ${position} ms")
+        player.stop()
+        player.seekTo(position)
+        player.prepare()
+        player.playWhenReady = playing
+      }
+    }
+  }
+
+  override fun play(playing: Boolean) {
+    audioRecovery.requestPlay(playing)
+    player.playWhenReady = playing
+  }
   override fun volume(value: Float) { player.volume = value }
   override fun subtitleOffset(seconds: Double) {
     subtitleDelay.set(seconds)
@@ -482,13 +530,21 @@ internal class Media3Engine(
     val time = if (player.isPlaying && framePts >= 0 && since in -100..250) framePts / 1000 + since else player.currentPosition
     return ass?.render(track, time - subtitleDelay.offsetUs / 1000, bitmap, width, height, force) ?: -1
   }
-  override fun release() { main.removeCallbacks(tick); windowed.release(); player.release(); fontLoader?.shutdownNow(); ass?.release() }
+  override fun release() {
+    released = true
+    main.removeCallbacks(tick)
+    windowed.release()
+    player.release()
+    fontLoader?.shutdownNow()
+    ass?.release()
+  }
 
   // ExoPlayer.release() waits for its playback thread to release the decoder, tens of milliseconds
   // that held the main thread whenever a trailer preview stopped (its hero scrolled away while the
   // viewer was scrolling). stop() hands the decoder's release to that thread instead; the player
   // itself is released once that is done, when release() no longer waits.
   override fun releaseSoon() {
+    released = true
     onChange = {}
     onFailure = { _, _, _ -> }
     onSubtitleCues = {}

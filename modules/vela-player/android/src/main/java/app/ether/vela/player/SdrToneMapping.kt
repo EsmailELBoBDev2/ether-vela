@@ -12,6 +12,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
@@ -38,6 +39,7 @@ internal class VelaRenderersFactory(
   private val takesBitstream: () -> Boolean = { true },
   /** Decoded PCM shaped for a low-RAM device or an unknown sink (PcmFit.kt), or null. */
   private val pcmLimit: PcmLimit? = null,
+  private val onEncodedSinkError: (() -> Unit)? = null,
 ) : DefaultRenderersFactory(context) {
   override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
     val first = out.size
@@ -60,13 +62,29 @@ internal class VelaRenderersFactory(
         super.getOutputConfig(if (formatConfig.format.sampleMimeType == MimeTypes.AUDIO_RAW) formatConfig
           else formatConfig.buildUpon().setEnablePlaybackParameters(false).build())
     }
-    return DefaultAudioSink.Builder(context)
+    val sink = DefaultAudioSink.Builder(context)
       // The limit's processors run only on the sink's 16-bit path.
       .setEnableFloatOutput(enableFloatOutput && pcmLimit == null)
       .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
       .setAudioOutputProvider(provider)
       .apply { pcmLimit?.let { setAudioProcessors(it.processors()) } }
       .build()
+    val reportError = onEncodedSinkError ?: return sink
+    return object : ForwardingAudioSink(sink) {
+      override fun setListener(listener: AudioSink.Listener) {
+        super.setListener(object : AudioSink.Listener by listener {
+          override fun onAudioSinkError(audioSinkError: Exception) {
+            val format = when (audioSinkError) {
+              is AudioSink.InitializationException -> audioSinkError.format
+              is AudioSink.WriteException -> audioSinkError.format
+              else -> null
+            }
+            if (format?.sampleMimeType?.let { it != MimeTypes.AUDIO_RAW } == true) reportError()
+            listener.onAudioSinkError(audioSinkError)
+          }
+        })
+      }
+    }
   }
 
   override fun buildVideoRenderers(
