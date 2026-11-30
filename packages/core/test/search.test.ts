@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { Search, initialSearch, type SearchState } from '../src/store/search';
+import { mergeSearchUpdates, typeAheadCard } from '../src/store/search-updates';
+import { VelaError } from '../src/adapter/errors';
 import { SearchCache } from '../src/store/search-preview';
 import { searchList } from '../src/store/search-list';
 import { StateBox } from '../src/store/state';
@@ -15,16 +17,19 @@ type Request = Omit<V.SearchRequest, 'mode'>;
 interface FakeAdapter {
   search: (r: Request, signal?: AbortSignal) => Promise<V.SearchResponse>;
   searchByDescription?: (r: Request) => Promise<V.SearchResponse>;
+  searchTypeAhead?: (r: Omit<V.TypeAheadSearchRequest, 'mode'>, signal?: AbortSignal) => Promise<V.TypeAheadSearchResponse>;
+  searchUpdates?: (handle: string, after?: string, signal?: AbortSignal) => Promise<V.TypeAheadUpdatesResponse>;
   searchAuto?: (r: Request, signal?: AbortSignal) => Promise<V.SearchResponse>;
 }
 
 /** A session holding one connection to a fake adapter; `descriptive` turns the feature on. */
-function harness(adapter: FakeAdapter, descriptive = true, caps?: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'>, unified = false, requestIntervalMs = 0) {
+function harness(adapter: FakeAdapter, descriptive = true, caps?: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'>, unified = false, requestIntervalMs = 0, typeAheadVersion?: number) {
   const resets: (() => void)[] = [];
   const connection = { adapter, images: async () => ({ origin: 'https://server.example' }) };
   const session = {
     searchCapabilities: caps,
-    features: { descriptiveSearch: { available: descriptive }, ...(unified ? { unifiedSearch: { available: true } } : {}) },
+    features: { descriptiveSearch: { available: descriptive }, ...(unified ? { unifiedSearch: { available: true } } : {}),
+      ...(typeAheadVersion ? { typeAheadSearch: { available: true, version: typeAheadVersion, maxCards: 12 } } : {}) },
     selected: () => connection,
     ready: async () => connection,
     key: () => crypto.randomUUID(),
@@ -716,5 +721,129 @@ describe('a unified-search server', () => {
     await settle();
     expect(asked).toBe(2);
     expect(searchList(state()).items.map(c => c.id)).toEqual(['g']);
+  });
+});
+
+const lean = (id: string): V.TypeAheadCard => ({ id, kind: 'movie', name: id, artwork: [] });
+const updates = {
+  handle: 'first',
+  sources: [
+    { id: 'lead', kind: 'description', label: 'Description', placement: 'lead' },
+    { id: 'after', kind: 'plugin', label: 'More', placement: 'after' },
+  ] satisfies V.TypeAheadSource[],
+};
+
+describe('type-ahead search v1', () => {
+  test('Enter submits one fresh key for the same generation and retains the local page and cursor', async () => {
+    const asks: Omit<V.TypeAheadSearchRequest, 'mode'>[] = [];
+    const polls: (string | undefined)[] = [];
+    const { search, state } = harness({
+      search: async r => answer(r, []),
+      searchTypeAhead: async r => {
+        asks.push(r);
+        return { generation: r.generation, query: r.query, items: [lean(r.intent === 'typing' ? 'local' : 'ignored')],
+          nextCursor: r.intent === 'typing' ? 'local-cursor' : 'ignored-cursor',
+          updates: r.intent === 'submitted' ? updates : undefined };
+      },
+      searchUpdates: async (_handle, after) => {
+        polls.push(after);
+        return { generation: 1, after: 'two', terminal: after === 'two', batches: [
+          { sourceId: 'lead', deliveryId: 'unique', items: [lean('local'), lean('refinement')], state: 'complete' },
+        ] };
+      },
+    }, false, undefined, true, 0, 1);
+    search.setQuery('scope');
+    await settle();
+    const local = state().fast.items;
+    search.submit();
+    search.submit();
+    await settle();
+    expect(asks.map(r => [r.intent, r.generation, r.query])).toEqual([['typing', 1, 'scope'], ['submitted', 1, 'scope']]);
+    expect(asks[0]?.idempotencyKey).not.toBe(asks[1]?.idempotencyKey);
+    expect(state().fast.items).toBe(local);
+    expect(state().fast.nextCursor).toBe('local-cursor');
+    expect(state().sources?.map(source => source.items.map(card => card.id))).toEqual([['refinement'], []]);
+    expect(polls).toEqual([undefined, 'two']);
+    expect(state().refreshing).toBe(false);
+  });
+
+  test('settle submits and the next query aborts its aggregate poll', async () => {
+    const asks: V.SearchIntent[] = [];
+    let pendingSignal: AbortSignal | undefined;
+    let response: ((value: V.TypeAheadUpdatesResponse) => void) | undefined;
+    const { search, state } = harness({
+      search: async r => answer(r, []),
+      searchTypeAhead: async r => {
+        asks.push(r.intent);
+        return { generation: r.generation, query: r.query, items: [lean(r.query)], updates: r.intent === 'submitted' ? updates : undefined };
+      },
+      searchUpdates: async (_handle, _after, signal) => {
+        pendingSignal = signal;
+        return new Promise(resolve => { response = resolve; });
+      },
+    }, false, undefined, false, 0, 1);
+    search.setQuery('one');
+    await settle();
+    jest.advanceTimersByTime(599); await settle();
+    expect(asks).toEqual(['typing']);
+    jest.advanceTimersByTime(1); await settle();
+    expect(asks).toEqual(['typing', 'submitted']);
+    expect(pendingSignal?.aborted).toBe(false);
+    search.setQuery('two');
+    await settle();
+    expect(pendingSignal?.aborted).toBe(true);
+    response!({ generation: 1, terminal: true, batches: [] });
+    await settle();
+    expect(state().sources).toBeUndefined();
+    expect(state().fast.items.map(card => card.id)).toEqual(['two']);
+  });
+
+  test('unrecognized advertised versions fall back to Auto', async () => {
+    const { search, state } = harness({
+      search: async r => answer(r, []),
+      searchAuto: async r => answer(r, [title('auto')]),
+      searchTypeAhead: async () => { throw new Error('unexpected type-ahead'); },
+      searchUpdates: async () => { throw new Error('unexpected updates'); },
+    }, false, undefined, true, 0, 2);
+    search.setQuery('test');
+    await settle();
+    expect(state().fast.items.map(card => card.id)).toEqual(['auto']);
+  });
+
+  test('an expired cursor silently starts another generation and returns to submitted', async () => {
+    const asks: Omit<V.TypeAheadSearchRequest, 'mode'>[] = [];
+    const { search, state } = harness({
+      search: async r => answer(r, []),
+      searchTypeAhead: async r => {
+        asks.push(r);
+        if (r.cursor) throw new VelaError({ class: 'request', code: 'cursor_expired', message: 'expired', retry: { allowed: false } }, 409);
+        return { generation: r.generation, query: r.query, items: [lean('local')], nextCursor: 'cursor' };
+      },
+      searchUpdates: async () => { throw new Error('unexpected updates'); },
+    }, false, undefined, false, 0, 1);
+    search.setQuery('test');
+    await settle();
+    search.submit();
+    await settle();
+    search.more();
+    await settle();
+    expect(asks.map(r => [r.generation, r.intent, r.cursor])).toEqual([
+      [1, 'typing', undefined], [1, 'submitted', undefined], [1, 'submitted', 'cursor'],
+      [2, 'typing', undefined], [2, 'submitted', undefined],
+    ]);
+    expect(state().fast.status).toBe('ready');
+    expect(state().fast.items.map(card => card.id)).toEqual(['local']);
+  });
+
+  test('merge deduplicates within and across deliveries while local pages and existing source cards keep order', () => {
+    const project = (item: V.TypeAheadCard) => typeAheadCard(item, 480);
+    const local = [project(lean('local'))];
+    const start = { deliveries: new Set<string>(), sources: updates.sources.map(source => ({ ...source, state: 'loading' as const, items: [] })) };
+    const first = { sourceId: 'after', deliveryId: 'a', items: [lean('local'), lean('a'), lean('a')], state: 'complete' } satisfies V.TypeAheadSourceBatch;
+    const second = { sourceId: 'lead', deliveryId: 'b', items: [lean('a'), lean('b')], state: 'complete' } satisfies V.TypeAheadSourceBatch;
+    const merged = mergeSearchUpdates(start, local, [first, second], project);
+    expect(merged.sources.map(source => source.items.map(card => card.id))).toEqual([['b'], ['a']]);
+    expect(mergeSearchUpdates(merged, local, [first, second], project).sources).toBe(merged.sources);
+    expect(mergeSearchUpdates(merged, [...local, project(lean('a'))], [], project).sources.map(source => source.items.map(card => card.id))).toEqual([['b'], []]);
   });
 });

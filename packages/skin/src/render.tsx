@@ -1072,7 +1072,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
-  const searchCard = ctx.card && (ctx.searchResult || env.search?.titles.items[ctx.index] === ctx.card)
+  const searchCard = ctx.card && (ctx.searchResult || ctx.searchSource || env.search?.titles.items[ctx.index] === ctx.card)
     && (node.press?.action === 'openSearchResult' || cardPrimary?.action === 'select');
   useSearchPaint(searchCard && ctx.index === 0 ? env.search : undefined, 'first-card');
   const openAnchoredMenu = useCallback((mode: CardMenuOpenMode) => {
@@ -1510,7 +1510,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
           set('focus', visible);
-          if (searchCard && ctx.index === 0 && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
+          if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
             header.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
           }

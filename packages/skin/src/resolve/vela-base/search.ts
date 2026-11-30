@@ -5,7 +5,7 @@ import { chipGroup, libChip, glassSelect } from './library';
 // up. The list stays a skeleton until the lane it shows has answered, so a fallback never moves a
 // list already shown. Titles lie in the library's multi-row grid, not a sideways shelf.
 import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
-import { gridCard, searchGridCard, titleGrid } from './cards';
+import { card, gridCard, searchGridCard, titleGrid } from './cards';
 import { display, emptyState, enter, gutter, gutterSmall, is, pill, placeholder, rowSkeleton } from './look';
 
 const some = (test: string): Condition => ({ test, is: 'gt', value: '0' });
@@ -13,7 +13,8 @@ const none = (test: string): Condition => ({ test, is: 'gt', value: '0', not: tr
 const isNot = (test: string, value: string): Condition => ({ test, is: 'ne', value });
 
 /** Nothing further down answers: no live hits. */
-const quiet: Condition[] = [none('search.onNowCount'), none('search.comingUpCount')];
+const quiet: Condition[] = [none('search.onNowCount'), none('search.comingUpCount'),
+  none('search.sourceCount'), { test: 'search.waitingForSources', not: true }];
 
 const column = (gap: string): Style => ({ display: 'flex', 'flex-direction': 'column', gap });
 const secondary = (size: string): Style => ({ 'font-size': size, color: '$ui.inkSecondary' });
@@ -63,6 +64,17 @@ const shelf = (over: string, item: Node): Node => ({
   },
   small: { gap: '12px', 'padding-top': '14px', 'padding-bottom': '18px', ...gutterSmall },
   children: [{ type: 'repeat', over, item }],
+});
+
+const searchSources = (over: string): Node => ({
+  type: 'repeat', over, limit: 12, item: {
+    type: 'box', style: column('4px'),
+    children: [
+      laneHeading('{search.sourceName}'),
+      { ...rowSkeleton, when: [{ test: 'search.sourceLoading' }] },
+      { ...shelf('search.sourceCards', card), when: [{ test: 'search.sourceHasCards' }] },
+    ],
+  },
 });
 
 /** The one list: the library's grid of cards, rising in turn. */
@@ -390,7 +402,9 @@ export const search: Node = {
         },
       ],
     },
+    searchSources('search.leadSources'),
     ...titles,
+    searchSources('search.afterSources'),
     ...failedBelow,
     liveLane('{t:live.onNow}', 'search.onNow', 'search.onNowCount'),
     liveLane('{t:search.live.comingUp}', 'search.comingUp', 'search.comingUpCount'),

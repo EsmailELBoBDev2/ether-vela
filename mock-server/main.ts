@@ -17,6 +17,7 @@ import { buildHistoryRecap, getPlaylistImport, isHiddenDuplicateTitle, isRecapPe
 import { renderCover } from './covers';
 import { downloadSubtitle, foundSubtitleVtt, searchSubtitles, subtitleLanguages } from './subtitle-search';
 
+import { beginTypeAheadUpdates, getTypeAheadUpdates, leanCard, typeAheadFeature, typeAheadIds, typeAheadQuery } from './typeahead-search';
 import { seedGalleryParity } from './gallery-parity';
 import { scaleGuide } from './guide-fixture';
 import { archivePlan, archiveRange, catchUpFeature, checkTimeshiftCommand, eventProgramme, flagProgramme, goLive, withArchives } from './catch-up';
@@ -78,7 +79,7 @@ const viewer: V.Viewer = { id: 'viewer-demo', name: 'Demo Viewer', policyRevisio
   avatar: { id: 'viewer-demo', kind: 'person', tag: '1', sizes: [{ width: 240, height: 240, url: '/vela/v0/images/plexavatar-viewer-demo' }] } };
 let viewerRevision = 1;
 const yes = { available: true }, no = { available: false, reason: 'Not implemented by this mock' };
-const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', plexHomeProfiles: ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''), features: { passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' }, playlists: { available: true, maxEntries: 5000 } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
+const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', plexHomeProfiles: ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''), features: { get typeAheadSearch() { return faults.typeAheadSearch ? typeAheadFeature : undefined; }, passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' }, playlists: { available: true, maxEntries: 5000 } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
 // Music, books and audiobooks (docs/media-kinds.md). VELA_MOCK_OLD=1 is a server from before them,
 // and the VELA_MOCK_LAB=1 preset mirrors a lab server's video-only libraries.
 const mediaEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_LAB !== '1';
@@ -1168,8 +1169,14 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (method === 'GET' && !titleMatch[2] && coldTitle(d.title.id)) return partial({ ...d, extras: [], pending: ['extras'], refreshAfterMs: 2000 });
     if (method === 'GET' && titleMatch[2] !== 'download') return cached(req, titleMatch[2] === 'children' ? page(d.seasons ?? d.episodes ?? [], url, g, d.title.id) : titleMatch[2] === 'extras' ? { items: servedExtras(d).extras } : servedExtras(d), g.id);
   }
+  const searchOwner = () => JSON.stringify([g.viewer.id, g.device.id]);
+  if (method === 'GET' && path === '/search/updates' && faults.typeAheadSearch) {
+    const answer = await getTypeAheadUpdates(searchOwner(), url.searchParams.get('handle') ?? '', url.searchParams.get('after'), req.signal);
+    if (typeof answer === 'number') fail('request', 'search_updates_unavailable', 'Search updates unavailable', {}, answer);
+    return json(answer);
+  }
   if (method === 'POST' && path === '/search') {
-    if (typeof body.query !== 'string' || !Number.isInteger(body.generation) || !['fast', 'descriptive', ...(capabilities.features.unifiedSearch ? ['auto'] : [])].includes(body.mode)) fail('request', 'invalid_search', 'Query, generation and mode required');
+    if (typeof body.query !== 'string' || !Number.isInteger(body.generation) || !['fast', 'descriptive', ...(capabilities.features.unifiedSearch ? ['auto'] : []), ...(faults.typeAheadSearch ? ['typeahead'] : [])].includes(body.mode)) fail('request', 'invalid_search', 'Query, generation and mode required');
     if (body.sort && !capabilities.searchSorts!.some(s => s.id === body.sort)) fail('request', 'invalid_sort', 'Invalid sort');
     if (body.direction !== undefined && !['asc', 'desc'].includes(body.direction)) fail('request', 'invalid_direction', 'Invalid direction');
     if (body.kind !== undefined && !capabilities.searchKinds!.some(k => (typeof k === 'string' ? k : k.id) === body.kind)) fail('request', 'invalid_kind', 'Invalid kind');
@@ -1186,12 +1193,17 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const named = (t: V.Title) => mediaScope ? `${t.name} ${(t.media?.credits ?? []).map(credit => credit.name).join(' ')} ${(t.media?.parents ?? []).filter(parent => parent.role === 'artist').map(parent => parent.name).join(' ')}` : t.name;
     const found = (byName: boolean) => searchable.filter(t => (!libraryIds || libraryIds.has(t.id)) && (!body.kind || t.kind === body.kind) && terms.every((term: string) => (byName ? named(t) : `${t.name} ${t.summary} ${t.genres.join(' ')}`).toLowerCase().includes(term)));
     // Auto (unified search): titles by name; description matches only when no name matches.
+    const typeAhead = body.mode === 'typeahead';
+    if (typeAhead && !['typing', 'submitted'].includes(body.intent)) fail('request', 'invalid_search_intent', 'Search intent required');
+    const typeAheadFixture = typeAhead && body.query === typeAheadQuery;
+    const fixture = typeAheadFixture ? typeAheadIds.flatMap(id => searchable.filter(t => t.id === id && (!libraryIds || libraryIds.has(id)) && (!body.kind || t.kind === body.kind))) : [];
     const byName = body.mode === 'descriptive' ? [] : found(true);
-    const items = body.mode === 'fast' || byName.length ? byName : found(false);
+    const items = typeAheadFixture ? fixture.slice(0, 1) : body.mode === 'fast' || typeAhead || byName.length ? byName : found(false);
     const match = body.mode !== 'auto' ? undefined : byName.length ? 'title' : items.length ? 'description' : 'none';
     if (body.sort && body.sort !== 'relevance') items.sort((a, b) => (body.direction === 'desc' ? -1 : 1) * (body.sort === 'title' ? a.name.localeCompare(b.name) : (a.year ?? 0) - (b.year ?? 0)));
     const paging = new URL(url); if (body.cursor) paging.searchParams.set('cursor', body.cursor); if (body.limit) paging.searchParams.set('limit', String(body.limit));
-    const titlePage = page(items, paging, g, `search:${body.mode}:${body.query}:${body.sort ?? ""}:${body.direction ?? ""}:${body.kind ?? ""}:${body.library ?? ""}`);
+    if (typeAhead) paging.searchParams.set('limit', String(Math.min(typeAheadFeature.maxCards, Math.max(1, Number(body.limit) || typeAheadFeature.maxCards))));
+    const titlePage = page(items, paging, g, `search:${body.mode}:${typeAhead ? body.generation : ""}:${body.query}:${body.sort ?? ""}:${body.direction ?? ""}:${body.kind ?? ""}:${body.library ?? ""}`);
     const limit = Number(paging.searchParams.get('limit') ?? 50);
     const matches = (text: string) => terms.length > 0 && terms.every((term: string) => text.toLowerCase().includes(term));
     const now = Date.now();
@@ -1202,6 +1214,14 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       programmes,
       programmeChannels: channels.filter(c => parentIds.has(c.id)),
     } : undefined;
+    if (typeAhead) {
+      const updates = typeAheadFixture && body.intent === 'submitted' && !body.cursor
+        ? beginTypeAheadUpdates(searchOwner(), body, fixture, faults.typeAheadUpdateDelayMs) : undefined;
+      return json({
+        query: body.query, generation: body.generation, match: items.length ? 'title' : 'none',
+        items: titlePage.items.map(leanCard), nextCursor: titlePage.nextCursor, live, updates,
+      } satisfies V.TypeAheadSearchResponse);
+    }
     return json({ ...titlePage, query: body.query, generation: body.generation, ...(live ? { live } : {}), ...(match ? { match, state: 'complete' as const } : {}) } satisfies V.SearchResponse);
   }
   if (path.startsWith('/search/ai')) fail('policy', 'feature_unavailable', 'AI search unavailable');

@@ -65,7 +65,9 @@ export function useListenSearch(): { text: string; query: string; change(next: s
 export function SearchField() {
   const app = useMusic();
   const { text, change } = useListenSearch();
-  return <SearchBox value={text} onChange={change} placeholder={msg(listeningWords(app.listening).searchPlaceholder)} onSubmit={() => app.noteSearch(text)} />;
+  const store = useVela();
+  return <SearchBox value={text} onChange={change} placeholder={msg(listeningWords(app.listening).searchPlaceholder)}
+    onSubmit={() => { store.musicSearch.submit(text); app.noteSearch(text); }} />;
 }
 
 /** This library's recent searches, or the intro, while the field is empty (the `recentSearches` block). */
@@ -213,7 +215,11 @@ function Results({ query }: { query: string }) {
   const { playlists } = usePlaylists();
   const own = useMemo(() => (app.listening === 'music' ? playlists.map(playlistCard) : []), [app.listening, playlists]);
   const matches = search.query.trim() === query && list.state === 'ready';
-  const items = matches ? list.items : undefined;
+  const items = useMemo(() => matches ? [
+    ...(search.sources?.filter(source => source.placement === 'lead').flatMap(source => source.items) ?? []),
+    ...list.items,
+    ...(search.sources?.filter(source => source.placement !== 'lead').flatMap(source => source.items) ?? []),
+  ] : undefined, [matches, search.sources, list.items]);
   const first = useMemo(() => items && listeningResults(items, query, app.listening, scoped, { playlists: own }),
     [items, query, app.listening, scoped, own]);
   // The top artist's own albums join Albums: a name search finds the artist, not each record.
@@ -240,7 +246,7 @@ function Results({ query }: { query: string }) {
       </View>
     );
   }
-  if (!results) return (
+  if (!results || (results.empty && search.typeAhead && search.refreshing)) return (
     <View accessibilityLabel={msg('listening.searching')} testID="music-search-loading"
       style={{ flexDirection: 'row', gap: 12, overflow: 'hidden' }}>
       {[0, 1, 2, 3].map(index => (

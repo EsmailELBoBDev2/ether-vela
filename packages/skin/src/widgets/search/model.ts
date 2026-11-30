@@ -36,6 +36,9 @@ export interface DiscoveryLane {
 
 export interface SearchView {
   query: string;
+  sources?: import('@vela/core').SearchState['sources'];
+  typeAhead?: true;
+  refreshing?: boolean;
   timing?: { generation: number; startedAt: number; settled: boolean };
   canSearchAll?: boolean;
   sections?: import('@vela/core').SearchSection[];

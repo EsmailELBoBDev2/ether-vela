@@ -502,6 +502,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // Typing stays on the screen it began on: the address follows the query in place (#21), as a
   // route change per keystroke remounted home and dropped the field's focus.
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
+  const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const multiviewContext = useMultiview();
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
@@ -607,13 +608,14 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : `/row/${encodeURIComponent(row.id)}`) : undefined,
       refreshHeroArtwork: previous?.host.refreshHeroArtwork ?? (id => store.home.refreshArtwork(id)),
       setQuery,
+      submitSearch,
       setFlag: view.setFlag,
       loadMore,
       prefetch,
     };
     hosts.current.set(key, { inputs, host: result, libraries: state.libraries.value });
     return result;
-  }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, loadMore, prefetch, visualizes]);
+  }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(

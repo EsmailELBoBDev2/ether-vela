@@ -34,6 +34,7 @@ export interface SkinHost {
   rowHref?(row: import('@vela/core').Row): string;
   refreshHeroArtwork?(id: string): Promise<{ backdrop: string; poster: string } | undefined>;
   setQuery(query: string): void;
+  submitSearch?(query: string): void;
   setFlag(flag: string, on: boolean): void;
   /** Ask for the next page of a row, home, a library or a collection (the `sentinel` widget). */
   loadMore(on: 'row' | 'home' | 'library' | 'collection', id: string): void;
