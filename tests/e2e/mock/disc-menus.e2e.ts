@@ -7,6 +7,7 @@ import { signInMockViewer } from './sign-in';
 async function openDisc(app: App, screen: Screen, id: string) {
   await app.open(`/vela/title/${id}`);
   await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', `/vela/watch/${id}`);
   await expect(screen.getByTestId('detail-disc-menu')).toHaveAttribute('aria-label', 'Disc menu');
   await screen.getByTestId('detail-disc-menu').tap();
   await expect(screen.getByTestId('disc-stage')).toBeVisible();
@@ -114,8 +115,12 @@ describe('Disc menus deterministic release gate', () => {
       expect(pressed.x).toBeCloseTo(0.25, 2);
       expect(pressed.y).toBeCloseTo(0.5, 2);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
+      const stopped = discResponse(page, 'POST', '/input');
       const deletion = discResponse(page, 'DELETE');
       await screen.getByTestId('disc-stage').press('Escape');
+      const report = await stopped;
+      expect(report.status()).toBe(200);
+      expect(report.request().postDataJSON()).toMatchObject({ action: 'playback', event: 'stopped' });
       expect((await deletion).status()).toBe(204);
     });
   });
@@ -143,6 +148,9 @@ describe('Disc menus deterministic release gate', () => {
         await expect(screen.getByTestId('disc-popup')).toBeHidden();
         await expect(screen.getByTestId('disc-play')).toBeVisible();
         expect(await play.evaluate((node, original) => node === original, original)).toBe(true);
+        await screen.getByRole('button', 'Top menu').tap();
+        await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
+        await expect(screen.getByTestId('disc-play')).toBeHidden();
       } finally {
         await original?.dispose();
         if (await screen.getByTestId('disc-stage').isVisible()) {
