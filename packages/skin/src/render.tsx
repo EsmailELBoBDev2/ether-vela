@@ -13,7 +13,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
-import { clearHeaderPaint, headerFill, heroBehindHeader, shellHeader } from './shell-header';
+import { clearHeaderPaint, headerFill, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import {
@@ -169,7 +169,8 @@ const NavFit = createContext<((out: string[]) => void) | null>(null);
 const ShellHeader = createContext<{
   headers: RNode[];
   height: number;
-  setHeight(height: number): void;
+  bottom: number;
+  setLayout(y: number, height: number): void;
   heroBehind: boolean;
   setHeroBehind(behind: boolean): void;
 } | null>(null);
@@ -204,9 +205,13 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const [navOut, setNavOut] = useState<string[]>([]);
   const reportNav = useCallback((out: string[]) => setNavOut(old => (sameOverflow(old, out) ? old : out)), []);
   const headers = useMemo(() => host.viewport.navigationTop !== undefined && node === host.doc.shell ? shellHeader(node) : [], [host.viewport.navigationTop, host.doc.shell, node]);
-  const [height, setHeight] = useState(0);
+  const [layout, setLayout] = useState({ height: 0, bottom: 0 });
+  const reportHeader = useCallback((y: number, height: number) => {
+    const bottom = y + height;
+    setLayout(old => old.height === height && old.bottom === bottom ? old : { height, bottom });
+  }, []);
   const [heroBehind, setHeroBehind] = useState(true);
-  const header = useMemo(() => headers.length ? { headers, height, setHeight, heroBehind, setHeroBehind } : null, [headers, height, heroBehind]);
+  const header = useMemo(() => headers.length ? { headers, ...layout, setLayout: reportHeader, heroBehind, setHeroBehind } : null, [headers, layout, reportHeader, heroBehind]);
   const drawn = useMemo(() => (navOut.length ? { ...host, env: { ...host.env, navOut } } : host), [host, navOut]);
   return (
     <TrackedHost host={drawn}>
@@ -703,7 +708,8 @@ function stableRadiusFor(node: RNode): boolean {
 }
 
 function translatedBox(rows: Css, viewport: Viewport, fontSize: number, stableRadius = false) {
-  return cached(`b${viewport.width}x${viewport.height}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
+  const { top, right, bottom, left } = viewport.insets;
+  return cached(`b${viewport.width}x${viewport.height}|${top},${right},${bottom},${left}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
     () => boxStyle(rows, measure(viewport, fontSize), stableRadius));
 }
 
@@ -998,12 +1004,12 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
   const setHeroBehind = homeHeader?.setHeroBehind;
-  const headerHeight = homeHeader?.height ?? 0;
+  const headerBottom = homeHeader?.bottom ?? 0;
   const updateHeroBehind = useCallback(() => {
     if (!homeActive || !homeLayout || !route) return;
     const heroEnd = Math.max(0, ...homeLayout.heroEnds.values());
-    setHeroBehind?.(heroBehindHeader(heroEnd, offsetY.current, headerHeight));
-  }, [homeActive, homeLayout, route, setHeroBehind, headerHeight]);
+    setHeroBehind?.(heroBehindHeader(heroEnd, offsetY.current, headerBottom));
+  }, [homeActive, homeLayout, route, setHeroBehind, headerBottom]);
   useLayoutEffect(() => {
     if (!route || !homeLayout) return;
     updateHeroBehind();
@@ -1086,6 +1092,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const navColour = (opacity: number) => `rgba(${rgb >>> 16}, ${(rgb >>> 8) & 255}, ${rgb & 255}, ${opacity})`;
   if (overHero) clearHeaderPaint(rows);
   if (drawSolid) rows['background-color'] = navColour(1);
+  if (drawScrim) rows['text-shadow'] ??= '0px 1px 3px rgba(0, 0, 0, 0.85)';
   if (inHeader && node.press) {
     rows['min-width'] = `max(44px, ${rows['min-width'] ?? '0px'})`;
     rows['min-height'] = `max(44px, ${rows['min-height'] ?? '0px'})`;
@@ -1093,15 +1100,18 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
+  const navigationTop = mainHeader ? viewport.navigationTop : undefined;
+  const boxViewport = navigationTop === undefined ? viewport : { ...viewport, insets: { ...viewport.insets, top: navigationTop } };
+  const translated = translatedBox(own, boxViewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
-  if (mainHeader && viewport.navigationTop !== undefined && !rows['padding-top']?.includes('safe-area-inset-top')) {
-    const clearance = Math.max(0, viewport.navigationTop - (typeof style.top === 'number' ? style.top : 0));
-    // Translate the new padding as an extra inset so fixed-height skins keep their control row.
+  if (navigationTop !== undefined) {
     const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
-    style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
-      ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
+    const clearance = headerTopClearance(navigationTop, style.top, padding);
+    if (clearance > 0) {
+      style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
+        ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
+    }
   }
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
   const instant = useContext(InstantContent);
@@ -1229,10 +1239,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   }
   if (node.press) content = <PressLabelContent.Provider value>{content}</PressLabelContent.Provider>;
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
+  const scrimTail = 32;
+  const scrimBarHeight = header?.height || 80;
   const layers = (
     <>
-      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.92), navColour(0.66), navColour(0)]}
-        locations={[0, 0.58, 1]} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -48 }} /> : null}
+      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.55), navColour(0.2), navColour(0)]}
+        locations={[0, scrimBarHeight / (scrimBarHeight + scrimTail), 1]}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -scrimTail }} /> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
       {fx.backgroundUrl ? <BackgroundImage src={fx.backgroundUrl} /> : null}
     </>
@@ -1262,9 +1275,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const value = boxStyleFinal[`border${side}Width`] ?? boxStyleFinal.borderWidth;
     return typeof value === 'number' ? -value : 0;
   };
-  // The transparent web button is absolutely positioned inside its box's padding edge. Extend it
-  // across any visible border so a 44px authored control retains a 44px interactive target.
-  const buttonHitBox = web ? {
+  // The transparent button sits inside the visible border. Include the border in the hit box
+  // to preserve the control's authored size on web and the 44 pt minimum in the iPad header.
+  const buttonHitBox = web || inHeader ? {
     top: hitEdge('Top'), right: hitEdge('Right'), bottom: hitEdge('Bottom'), left: hitEdge('Left'),
   } : undefined;
   const hoverProps = web && (node.base.hover || node.group || node.states.some(s => s.layer.hover))
@@ -1522,7 +1535,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const barLayout = mainHeader || (hero && homeLayout) || (revealing && node.role === 'navigation')
       ? { onLayout: (e: LayoutChangeEvent) => {
         const { y, height } = e.nativeEvent.layout;
-        if (mainHeader) header.setHeight(y + height);
+        if (mainHeader) header.setLayout(y, height);
         if (hero && homeLayout) {
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();
