@@ -1,0 +1,112 @@
+{
+  "nativeBefore": {
+    "user": {
+      "Configuration": {
+        "LatestItemsExcludes": [],
+        "MyMediaExcludes": [],
+        "OrderedViews": []
+      }
+    },
+    "display": {
+      "Id": "usersettings",
+      "Client": "emby",
+      "CustomPrefs": {
+        "enableNextVideoInfoOverlay": "true",
+        "skipBackLength": "10000",
+        "skipForwardLength": "30000",
+        "subtitleMode": "auto"
+      }
+    }
+  },
+  "nativeHidden": {
+    "user": {
+      "Configuration": {
+        "LatestItemsExcludes": [],
+        "MyMediaExcludes": [],
+        "OrderedViews": []
+      }
+    },
+    "display": {
+      "Id": "usersettings",
+      "Client": "emby",
+      "CustomPrefs": {
+        "enableNextVideoInfoOverlay": "true",
+        "skipBackLength": "10000",
+        "skipForwardLength": "30000",
+        "subtitleMode": "auto"
+      }
+    }
+  },
+  "compatHidden": {
+    "user": {
+      "Configuration": {
+        "LatestItemsExcludes": [
+          "01000000-0000-0000-0000-000000000001"
+        ],
+        "MyMediaExcludes": [],
+        "OrderedViews": []
+      }
+    },
+    "display": {
+      "Id": "usersettings",
+      "Client": "emby",
+      "CustomPrefs": {
+        "enableNextVideoInfoOverlay": "true",
+        "homesection0": "smalllibrarytiles",
+        "homesection1": "resume",
+        "homesection2": "nextup",
+        "homesection3": "none",
+        "skipBackLength": "10000",
+        "skipForwardLength": "30000",
+        "subtitleMode": "auto"
+      }
+    }
+  },
+  "compatShown": {
+    "user": {
+      "Configuration": {
+        "LatestItemsExcludes": [],
+        "MyMediaExcludes": [],
+        "OrderedViews": []
+      }
+    },
+    "display": {
+      "Id": "usersettings",
+      "Client": "emby",
+      "CustomPrefs": {
+        "enableNextVideoInfoOverlay": "true",
+        "homesection0": "smalllibrarytiles",
+        "homesection1": "resume",
+        "homesection2": "nextup",
+        "homesection3": "latestmedia",
+        "skipBackLength": "10000",
+        "skipForwardLength": "30000",
+        "subtitleMode": "auto"
+      }
+    }
+  },
+  "views": {
+    "Items": [
+      {
+        "Id": "01000000-0000-0000-0000-000000000001",
+        "Name": "Movies",
+        "CollectionType": "movies"
+      }
+    ]
+  },
+  "items": {
+    "Items": [
+      {
+        "Id": "02c4ce9b-080b-791d-4577-a6c8344ff448",
+        "Name": "Green Alder",
+        "Type": "Movie"
+      },
+      {
+        "Id": "02c45a31-49d5-74f0-50ce-e0183b7ba206",
+        "Name": "Blue Spruce",
+        "Type": "Movie"
+      }
+    ],
+    "TotalRecordCount": 2
+  }
+}

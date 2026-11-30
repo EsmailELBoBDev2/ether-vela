@@ -51,14 +51,14 @@ describe('JellyfinAdapter requests', () => {
     expect(rows.map(row => [row.name, row.purpose, row.items[0]?.id])).toEqual([
       ['Recently Added', 'recentlyAdded', 'm1'], ['Crime', 'recommendation', 'm1'],
     ]);
-    expect(seen.every(call => call.url.searchParams.get('ParentId') === 'l1')).toBe(true);
+    expect(seen.filter(call => !call.url.pathname.endsWith('/Users/Me')).map(call => call.url.searchParams.get('ParentId'))).toEqual(['l1', 'l1']);
   });
 
   test('show recommendations use library-scoped next up and latest', async () => {
     const seen = routeFetch({ 'GET /jf/Users/viewer-1/Items': { Items: [episode] }, 'GET /jf/Shows/NextUp': { Items: [episode] } });
     const rows = await new JellyfinAdapter(BASE, new FakeCredentials()).libraryRows('l2', 'shows');
     expect(rows.map(row => row.purpose)).toEqual(['nextUp', 'recentlyAdded']);
-    expect(seen.every(call => call.url.searchParams.get('ParentId') === 'l2')).toBe(true);
+    expect(seen.filter(call => !call.url.pathname.endsWith('/Users/Me')).map(call => call.url.searchParams.get('ParentId'))).toEqual(['l2', 'l2']);
   });
 
   test('collections and genres use the selected library as parent', async () => {

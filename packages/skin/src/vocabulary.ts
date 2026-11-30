@@ -438,6 +438,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.serverVersion': (_, e) => e.about?.serverVersion ?? '',
   'env.aboutLine': (_, e) => aboutLine(e.about),
   'env.aboutLabel': (_, e) => aboutLabel(e.about),
+  'env.homeMediaCount': (_, e) => String(homeMedia(e).length),
   'env.libraryCount': (_, e) => String(e.navigation.length),
   'env.homeMoreLoading': (_, e) => yes(e.homeLoading),
   'env.homeSlow': (_, e) => yes(e.homeSlow),
@@ -531,6 +532,12 @@ export function accessor(key: string): Accessor | undefined {
   return VOCABULARY[key];
 }
 
+function homeMedia(e: Env): Destination[] {
+  if (e.home?.showHomeMedia === false) return [];
+  const excluded = e.home?.homeMediaExcludes;
+  return excluded?.length ? e.navigation.filter(dest => !excluded.includes(dest.id)) : e.navigation;
+}
+
 /** The items a `repeat` draws, each with the context it extends. */
 export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
   const at = <T,>(list: readonly T[], make: (x: T, i: number) => Omit<Ctx, 'index'>) =>
@@ -565,6 +572,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
       const hero = e.home?.hero[e.heroIndex];
       return hero ? [{ ...c, hero, heroAct: heroAct(hero.id), index: e.heroIndex }] : [];
     }
+    case 'home.media': return at(homeMedia(e), dest => ({ dest }));
     case 'nav.destinations': return at(e.navigation, dest => ({ dest }));
     case 'hero.genres': return at(c.hero?.genres ?? [], fact => ({ fact }));
     case 'detail.seasons': return at(d?.seasons ?? [], card => ({ card, seasonLabel: seasonDisplayName(card) }));

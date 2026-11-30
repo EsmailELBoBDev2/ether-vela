@@ -34,7 +34,7 @@ const children = (n: RNode) => (n as Extract<RNode, { kind: 'box' }>).children;
 const rich = (n: RNode) => n as Extract<RNode, { kind: 'rich' }>;
 
 describe('renderer 20 and the renderer-bump rule', () => {
-  test('the renderer is 23', () => expect(RENDERER_VERSION).toBe(23));
+  test('the renderer is 24', () => expect(RENDERER_VERSION).toBe(24));
   test('a renderer-24 document is refused whole on its version, never half-drawn', () => {
     const over = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/renderer-24-page.json'), 'utf8')) as ScreenDocument;
     expect(() => checkScreenDocument(over)).toThrow('needs renderer 24; this client draws 23');

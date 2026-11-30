@@ -332,13 +332,15 @@ export function viewerAvatar(avatar: ArtworkRef | undefined, images?: Images): s
   } catch { return ''; }
 }
 
-export function homeModel(data: Bootstrap, images?: Images, artWidth = 2560): HomeModel {
+export function homeModel(data: Bootstrap & Pick<HomeModel, 'homeMediaExcludes' | 'showHomeMedia'>, images?: Images, artWidth = 2560): HomeModel {
   const heroes = (data.heroes ?? []).slice(0, 6);
   const previews: PreviewGrant[] = [];
   const features = data.capabilities.features;
   const surfaces = surfaceContributions(data.surfaces);
   return {
     viewer: data.viewer.name,
+    ...(data.homeMediaExcludes && { homeMediaExcludes: data.homeMediaExcludes }),
+    ...(data.showHomeMedia !== undefined && { showHomeMedia: data.showHomeMedia }),
     viewerAvatar: viewerAvatar(data.viewer.avatar, images),
     defaultSkinId: data.defaultSkinId,
     skins: data.capabilities.skins.map(s => s.id),

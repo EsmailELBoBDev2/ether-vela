@@ -45,7 +45,12 @@ export type ServerDescription = Omit<V.ServerCapabilities, 'features'> & {
 };
 
 /** The v0 bootstrap, carrying the server's own description rather than advertised capabilities. */
-export type Home = Omit<V.Bootstrap, 'capabilities'> & { capabilities: ServerDescription };
+export type Home = Omit<V.Bootstrap, 'capabilities'> & {
+  capabilities: ServerDescription;
+  /** Libraries omitted from the Home library tiles. */
+  homeMediaExcludes?: readonly string[];
+  showHomeMedia?: boolean;
+};
 
 export type CatalogueSearch = Omit<V.SearchRequest, 'mode'>;
 

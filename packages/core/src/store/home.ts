@@ -176,7 +176,7 @@ export class Home {
       const api = connection.adapter;
       await this.session.negotiate(api);
       const home = await api.home(false, signal);
-      const bootstrap: V.Bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
+      const bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
       this.session.check(epoch, 'home');
       this.session.features = bootstrap.capabilities.features;
       this.session.searchCapabilities = bootstrap.capabilities;
