@@ -243,7 +243,9 @@ export const DiscScene = forwardRef<DiscSceneHandle, DiscSceneProps>(function Di
           selectButton(resolution.button);
           return true;
         case 'activate':
-          if (resolution.selectFirst) selectButton(resolution.button);
+          // Auto-activate sends one activation directly (playing selectSound locally first) so the
+          // server does not receive a duplicate select + activate pair for the same transition.
+          if (resolution.selectFirst) triggerSound(resolution.button.selectSound);
           activateButton(resolution.button);
           return true;
         case 'key':
@@ -253,7 +255,7 @@ export const DiscScene = forwardRef<DiscSceneHandle, DiscSceneProps>(function Di
           return false;
       }
     },
-    [scene, effectiveFocus, nextButton, selectButton, activateButton, onKey],
+    [scene, effectiveFocus, nextButton, selectButton, activateButton, triggerSound, onKey],
   );
 
   useImperativeHandle(ref, () => ({ handleKey }), [handleKey]);
@@ -261,10 +263,14 @@ export const DiscScene = forwardRef<DiscSceneHandle, DiscSceneProps>(function Di
   const handleButtonHover = useCallback(
     (button: MenuButton) => {
       if (button.disabled || button.id === effectiveFocus) return;
+      if (button.autoActivate) {
+        triggerSound(button.selectSound);
+        activateButton(button);
+        return;
+      }
       selectButton(button);
-      if (button.autoActivate) activateButton(button);
     },
-    [effectiveFocus, selectButton, activateButton],
+    [effectiveFocus, selectButton, activateButton, triggerSound],
   );
 
   const handleButtonPress = useCallback(
