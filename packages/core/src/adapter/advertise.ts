@@ -5,6 +5,7 @@ import {
   hasAudioFallback,
   hasDescriptiveSearch,
   hasDeviceGrantSignIn,
+  hasDiscMenus,
   hasHistoryRecap,
   hasLibraryDuplicates,
   hasMediaDownloads,
@@ -62,6 +63,7 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       themeMusic: stated('themeMusic'),
       initialTrackSelection: stated('initialTrackSelection'),
       versions: operation('versions', hasVersions(adapter)),
+      ...(hasDiscMenus(adapter, description.features.discMenus) ? { discMenus: description.features.discMenus } : {}),
       ...(hasViewerPlaylists(adapter) && description.features.playlists
         ? { playlists: description.features.playlists }
         : {}),

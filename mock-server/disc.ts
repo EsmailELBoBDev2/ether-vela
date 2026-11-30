@@ -1,4 +1,4 @@
-import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
+import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
 import type { PlaybackPlan, Title } from '../packages/protocol/types';
 import { artwork } from '../packages/protocol/fixtures/catalogue';
 import { publish, sessions, type Session } from './sessions';
@@ -32,7 +32,8 @@ const noStore = { 'Cache-Control': 'no-store' };
 const json = (value: unknown) => Response.json(value, { headers: noStore });
 const refusal = (status: number, code: string, message: string, session?: DiscSession) => Response.json({
   error: { class: status === 409 ? 'conflict' : status === 404 ? 'not-found' : 'request',
-    code, message, retry: { allowed: false }, ...(session ? { detail: { session } } : {}) },
+    code, message, retry: { allowed: false } },
+  ...(session ? { detail: { session } } : {}),
 }, { status, headers: noStore });
 const base = (media: Session) => `/sessions/media/${media.plan.sessionId}/${media.mediaToken}`;
 
@@ -221,7 +222,7 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
   if (!discMenusEnabled) return refusal(404, 'endpoint_not_found', 'Disc menus are unavailable');
   const path = url.pathname;
   if (path === '/vela/v0/disc-sessions' && req.method === 'POST') {
-    const request = body as Partial<import('../packages/protocol/disc').DiscSessionRequest>;
+    const request = body as Partial<DiscSessionRequest>;
     const title = discTitles.find(title => title.id === request.titleId);
     if (!title) return refusal(404, 'disc_not_found', 'Disc title not found');
     if ((request.start !== 'firstPlay' && request.start !== 'topMenu') || typeof request.pointer !== 'boolean'

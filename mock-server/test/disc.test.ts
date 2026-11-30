@@ -45,7 +45,7 @@ test('DVD exposes a looping menu, wakes a poll with scene selection and returns 
     expect(await polled).toEqual(chapters);
     const failure = await send(dvd, { action: 'activate', button: 'play' }).catch(error => error);
     expect(failure).toBeInstanceOf(VelaError);
-    expect(failure).toMatchObject({ status: 409, detail: { code: 'stale_revision', detail: { session: chapters } } });
+    expect(failure).toMatchObject({ status: 409, detail: { code: 'stale_revision', details: { session: chapters } } });
     const play = await send(chapters, { action: 'activate', button: 'chapter-1' });
     expect(play.state).toMatchObject({ mode: 'play', plan: { durationSeconds: 8 } });
     if (play.state.mode !== 'play') throw new Error('Missing feature plan');
