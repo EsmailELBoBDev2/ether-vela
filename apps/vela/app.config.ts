@@ -7,7 +7,9 @@ import { playVersionCode } from './plugins/play-version.js';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...(config as ExpoConfig),
-  ...(process.env.VELA_PLAY_BUNDLE === '1' && {
+  // TV builds carry the TV version code everywhere (Play bundle and GitHub APK alike), so a TV that
+  // installed from Play can still take a newer sideloaded TV APK and the other way round.
+  ...((process.env.VELA_PLAY_BUNDLE === '1' || process.env.EXPO_TV === '1') && {
     android: {
       ...config.android,
       versionCode: playVersionCode(config.android?.versionCode, process.env.EXPO_TV === '1'),
