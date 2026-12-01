@@ -18,7 +18,7 @@ const WEB_SLIDES: Record<string, ReturnType<typeof slide>> = {
   in1: slide(slideInForward), 'in-1': slide(slideInBackward), out1: slide(slideOutForward), 'out-1': slide(slideOutBackward),
 };
 const WEB_SCENE = { flex: 1 } as const;
-const HIDDEN_WEB_SCENE = { flex: 1, visibility: 'hidden' } as const;
+const HIDDEN_WEB_SCENE = { flex: 1, opacity: 0, visibility: 'hidden' } as const;
 
 /** One scene in the directional slide shared by top-level sections and in-page library tabs. */
 export function SectionScene({ children, current, visible = true, animated, direction, offset, testID, transitionKey, fade = false }: {
