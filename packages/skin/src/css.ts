@@ -287,6 +287,10 @@ export function radialGradient(raw: string): RadialGradient | undefined {
   if (!stops) return undefined;
   const at = /\bat\s+(-?\d*\.?\d+)%\s+(-?\d*\.?\d+)%/.exec(shape);
   const centre = { x: at ? Number(at[1]) / 100 : 0.5, y: at ? Number(at[2]) / 100 : 0.5 };
+  const explicit = /^(?:ellipse\s+)?(\d*\.?\d+)%\s+(\d*\.?\d+)%/.exec(shape);
+  if (explicit) {
+    return { ...stops, centre, radius: { x: Number(explicit[1]) / 100, y: Number(explicit[2]) / 100 } };
+  }
   const closest = shape.includes('closest-side');
   const reach = (c: number) => (closest ? Math.min(c, 1 - c) : Math.max(c, 1 - c) * Math.SQRT2);
   return { ...stops, centre, radius: { x: reach(centre.x), y: reach(centre.y) } };

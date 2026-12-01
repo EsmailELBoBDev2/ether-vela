@@ -8,6 +8,7 @@ const defaults = getDefaultConfig(__dirname);
 const aliases = new Map(Object.entries({
   'expo-router': './src/router',
   'expo-blur': './src/presentation',
+  'expo-linear-gradient': './src/gradient',
   'expo-image': './src/presentation',
   'expo-font': './src/presentation',
   'expo-asset': './src/presentation',
@@ -36,12 +37,12 @@ const systemPackages = new Map(Object.entries({
   '@react-native-masked-view/masked-view': 'react-native-masked-view__masked-view',
   '@react-navigation/native': 'react-navigation__native',
   '@react-navigation/native-stack': 'react-navigation__native-stack',
-  'expo-linear-gradient': 'expo-linear-gradient',
   'expo-crypto': 'expo-crypto',
 }));
 const sharedFiles = new Map([
   [local('../vela/src/launch'), './src/launch'],
   [local('../../packages/skin/src/motion'), './src/motion'],
+  [local('../../packages/skin/src/background-paint'), './src/gradient'],
   [local('../vela/src/data/platform'), './src/platform'],
   [local('../vela/src/data/preferences'), './src/storage'],
   [local('../vela/src/data/config'), './src/config'],

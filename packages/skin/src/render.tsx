@@ -1,3 +1,4 @@
+import { paintBackground } from './background-paint';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
@@ -918,6 +919,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   let element: ReactNode = (
     <Frame style={{ ...style, pointerEvents: pointer.box } as ViewStyle} {...a11yProps(node, ctx, env)}>
+      {paintBackground(style.backgroundImage)}
       {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
     </Frame>
   );
@@ -1596,6 +1598,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
         {...(press ? { nativeID: a11y.nativeID } : a11y)} {...stopProps}
         {...(focusFrame ? { collapsable: false } : {})}>
+        {paintBackground(boxStyleFinal.backgroundImage)}
         {layers}
         {content}
         {button}
@@ -2132,6 +2135,7 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   if (avatar || (!web && (style.backgroundImage || style.boxShadow))) {
     return (
       <Frame style={(avatar ? { ...style, overflow: 'hidden' } : style) as ViewStyle} {...a11yProps(node, ctx, env)} {...presentation}>
+        {paintBackground(style.backgroundImage)}
         <Text style={[drawn.style, centredLine(own, text.rows)]} {...lines}>{value}</Text>
         {avatar ? <ViewerAvatar src={avatar} /> : null}
       </Frame>
