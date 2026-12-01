@@ -22,6 +22,7 @@ export interface ServerOption {
   name: string;
   kind: ServerKind;
   kindLabel: string;
+  allowsEmptyPassword: boolean;
   origin: string;
   basePath: string;
   selected: boolean;
@@ -275,6 +276,7 @@ export class Servers {
       name: this.session.names.get(record.id) ?? record.name,
       kind: record.kind,
       kindLabel: kindLabel(record.kind),
+      allowsEmptyPassword: hasPasswordSignIn(connection.adapter) && connection.adapter.allowsEmptyPassword === true,
       origin: record.origin,
       basePath: record.basePath,
       selected: record.id === selectedId,

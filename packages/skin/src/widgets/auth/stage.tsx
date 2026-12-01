@@ -69,8 +69,8 @@ export function authTV() {
     && new URLSearchParams(window.location.search).get('tv') === '1');
 }
 
-export function Stage({ children, branding, plexHome }: {
-  children: ReactNode; branding?: {wordmark: string; name?: string}; plexHome?: boolean;
+export function Stage({ children, branding, plexHome, fitCard = false }: {
+  children: ReactNode; branding?: {wordmark: string; name?: string}; plexHome?: boolean; fitCard?: boolean;
 }) {
   const look = useLook();
   const host = useHost();
@@ -140,7 +140,7 @@ export function Stage({ children, branding, plexHome }: {
         keyboardShouldPersistTaps="handled"
       >
         {branding?.name && !branding.wordmark ? <Text style={{color: look.ui.ink, fontSize: 28, fontWeight: '700'}}>{branding.name}</Text> : mark && layout.logoHeight ? <Image source={mark} contentFit="contain" style={{ width: branding?.wordmark ? 220 : layout.logoHeight * 60 / 104, height: layout.logoHeight }} accessibilityElementsHidden /> : null}
-        <Animated.View testID="auth-card" style={[card.style, { maxHeight: !layout.compact || availableHeight < host.viewport.height - 100 ? undefined : layout.cardHeight }, layout.tight && { padding: layout.padding }, layout.compact && { maxWidth: '100%', width: '100%' }, look.motion('velaEnter0')]}>
+        <Animated.View testID="auth-card" style={[card.style, { maxHeight: fitCard && layout.compact && availableHeight >= host.viewport.height - 100 ? layout.cardHeight : undefined }, layout.tight && { padding: layout.padding }, layout.compact && { maxWidth: '100%', width: '100%' }, look.motion('velaEnter0')]}>
           {card.blur && Platform.OS !== 'web' ? (
             <BlurView
               intensity={Math.min(100, Math.round(card.blur * 2.5))}
