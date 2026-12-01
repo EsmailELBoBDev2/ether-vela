@@ -7,17 +7,19 @@ import { setTimeout as delay } from 'node:timers/promises';
 const deadline = Date.now() + 60_000;
 const output = process.argv[2];
 let target;
+let observed;
 while (!target && Date.now() < deadline) {
   try {
     const response = await fetch('http://127.0.0.1:9222/json/list', { signal: AbortSignal.timeout(1000) });
     const pages = await response.json();
+    observed = pages.map(({ type, url }) => ({ type, url }));
     target = pages.find(page => page.type === 'page' && page.url.startsWith('http://vela.localhost/vela/'));
-  } catch {
-    // The WebView2 process may still be starting.
+  } catch (error) {
+    observed = error.cause?.message ?? error.message;
   }
   if (!target) await delay(500);
 }
-assert.ok(target, 'Vela WebView2 did not navigate to the bundled page');
+assert.ok(target, `Vela WebView2 did not navigate to the bundled page: ${JSON.stringify(observed)}`);
 
 const watchdog = setTimeout(() => {
   console.error('Timed out waiting for WebView2 DevTools');
