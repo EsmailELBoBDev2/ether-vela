@@ -71,6 +71,7 @@ test('a version-specific disc session uses the requested disc even when Blu-ray 
   expect(versions.versions.map(({ id, disc }) => ({ id, disc }))).toEqual([
     { id: 'disc-hdmv-bluray', disc: { format: 'bluray', menus: 'scene' } },
     { id: 'disc-hdmv-dvd', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-file', disc: undefined },
   ]);
   const { disc } = (await api.detail(titleId)).title;
   expect(disc).toEqual({ format: 'bluray', menus: 'scene', versionId: 'disc-hdmv-bluray' });
@@ -82,6 +83,7 @@ test('a version-specific disc session uses the requested disc even when Blu-ray 
   try {
     expect(dvd).toMatchObject({ titleId, format: 'dvd', state: { mode: 'scene', scene: { id: 'dvd-top' } } });
     await expect(open('disc-dvd')).rejects.toMatchObject({ status: 404 });
+    await expect(open('disc-hdmv-file')).rejects.toMatchObject({ status: 404 });
   } finally {
     await api.closeDiscSession(dvd.id, crypto.randomUUID());
   }

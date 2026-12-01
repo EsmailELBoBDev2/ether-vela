@@ -14,7 +14,8 @@ export const multiDiscVersions: TitleVersions = {
   selectedVersionId: hdmvVersionId,
   versions: [
     { id: hdmvVersionId, label: '1080p Blu-ray', recommended: true, availability: 'instant', disc: { format: 'bluray', menus: 'scene' } },
-    { id: 'disc-hdmv-dvd', label: 'SD DVD9', recommended: false, availability: 'instant', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-dvd', label: 'SD · 9.4 GB · DVD9 · 9.4 GB', sizeBytes: 10_093_173_146, recommended: false, availability: 'instant', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-file', label: '720p WEB-DL', recommended: false, availability: 'instant' },
   ],
 };
 export const discTitles: Title[] = discMenusEnabled ? discMenusFeature.formats.map(format => ({
@@ -243,7 +244,7 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
     const version = title.id === multiDiscVersions.titleId
       ? multiDiscVersions.versions.find(item => item.id === (request.versionId ?? multiDiscVersions.selectedVersionId))
       : undefined;
-    if (request.versionId !== undefined && !version) return refusal(404, 'disc_not_found', 'Disc version not found');
+    if (request.versionId !== undefined && !version?.disc) return refusal(404, 'disc_not_found', 'Disc version not found');
     if (faults.discCreateDelayMs > 0) await Bun.sleep(faults.discCreateDelayMs);
     if (faults.discCreateTimeouts > 0) {
       faults.discCreateTimeouts--;

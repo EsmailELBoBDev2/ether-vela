@@ -68,6 +68,15 @@ describe('Disc menus deterministic release gate', () => {
       await screen.getByTestId('detail-versions').tap();
       await expect(screen.getByRole('button', 'Blu-ray menu')).toBeVisible();
       await expect(screen.getByRole('radio', 'Play 1080p Blu-ray. Ready')).toBeVisible();
+      await expect(screen.getByRole('radio', 'Play SD · 9.4 GB · DVD9. Ready')).toBeVisible();
+      await expect(screen.getByText('SD · 9.4 GB · DVD9', { exact: true })).toBeVisible();
+      await expect(screen.getByRole('radio', '720p WEB-DL. Ready')).toBeVisible();
+      const widths = await page.getByTestId('versions-sheet').evaluate(sheet => {
+        const width = (selector: string) => Array.from(sheet.querySelectorAll(selector), item => item.getBoundingClientRect().width);
+        return { cards: width('[role="radio"]'), menus: width('[aria-label="Blu-ray menu"], [aria-label="DVD menu"]') };
+      });
+      expect(widths.cards).toEqual(Array(3).fill(widths.cards[0]));
+      expect(widths.menus).toEqual(Array(2).fill(widths.menus[0]));
       const setDelay = (discCreateDelayMs: number) => page.request.post(new URL('/__admin/faults', page.url()).href, { data: { discCreateDelayMs } });
       expect((await setDelay(16_000)).status()).toBe(200);
       try {

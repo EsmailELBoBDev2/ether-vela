@@ -7,6 +7,19 @@ export function versionBadge(version: VersionItem): string {
 const ranges: Record<string, string> = { sdr: 'SDR', hdr10: 'HDR10', 'hdr10+': 'HDR10+', hlg: 'HLG', dv: 'Dolby Vision' };
 const codecs: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital+', truehd: 'TrueHD', dts: 'DTS' };
 
+/** Some server labels contain the same size in more than one fact. Keep its first occurrence. */
+export function versionLabel(version: VersionItem): string {
+  const sizes = new Set<string>();
+  return version.label.split(' · ').filter(fact => {
+    const size = fact.match(/^(\d+(?:[.,]\d+)?)\s*(bytes?|[kmgt]i?b)$/i);
+    if (!size) return true;
+    const key = `${Number(size[1]!.replace(',', '.'))} ${size[2]!.toLowerCase()}`;
+    if (sizes.has(key)) return false;
+    sizes.add(key);
+    return true;
+  }).join(' · ');
+}
+
 /** A short version label for the title's action row. */
 export function versionSummary(version: VersionItem): string {
   const range = version.dynamicRange === 'dv' ? 'DV' : ranges[version.dynamicRange ?? ''];
