@@ -681,6 +681,7 @@
   "ratings.metacritic": "Metacritic",
   "ratings.tmdb": "TMDB",
   "ratings.letterboxd": "Letterboxd",
+  "ratings.trakt": "Trakt",
   "data.statsDirect": "Direct",
   "data.statsConverted": "Converted",
   "data.frameCount": "{dropped} of {decoded}",

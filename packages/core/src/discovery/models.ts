@@ -458,6 +458,7 @@ const RATING_LABELS: Record<string, string> = {
   metacritic: 'ratings.metacritic',
   tmdb: 'ratings.tmdb',
   letterboxd: 'ratings.letterboxd',
+  trakt: 'ratings.trakt',
 };
 
 const RATING_ORDER: Record<string, number> = {
@@ -469,20 +470,24 @@ const RATING_ORDER: Record<string, number> = {
   metacritic: 3,
   letterboxd: 4,
   tmdb: 5,
+  trakt: 6,
 };
+
+/** The scale each source is read on, whatever scale the server sent it in (MDBList sends TMDB out of 100). */
+const DISPLAY_SCALE: Record<string, number> = { imdb: 10, tmdb: 10, letterboxd: 5 };
 
 function ratings(title: Title): Rating[] {
   const valid = (title.ratings ?? []).filter(r =>
     Number.isFinite(r.value) && Number.isFinite(r.scale) && r.scale > 0 && r.value >= 0 && r.value <= r.scale);
   const mapped = valid.map((r, index) => {
-    const tomatoes = r.source === 'tomatoes' || r.source === 'popcorn' || r.source === 'rt-critics' || r.source === 'rt-audience';
-    const tenths = r.source === 'imdb' || r.source === 'tmdb' || r.source === 'letterboxd';
+    const percentage = r.source === 'tomatoes' || r.source === 'popcorn' || r.source === 'rt-critics' || r.source === 'rt-audience' || r.source === 'trakt';
+    const displayScale = DISPLAY_SCALE[r.source];
     let source: string = r.source;
     if (r.source === 'tomatoes' && r.kind === 'critic') source = 'rt-critics';
     if (r.source === 'popcorn' && r.kind === 'audience') source = 'rt-audience';
     let value: string;
-    if (tomatoes) value = percent(r.value / r.scale);
-    else if (tenths) value = number(r.value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    if (percentage) value = percent(r.value / r.scale);
+    else if (displayScale) value = number(r.value / r.scale * displayScale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     else value = number(r.value, { maximumFractionDigits: r.source === 'metacritic' ? 0 : 20 });
     const labelKey = RATING_LABELS[r.source]
       ?? (source === 'rt-critics' ? 'ratings.tomatoes' : source === 'rt-audience' ? 'ratings.popcorn' : undefined);
@@ -492,7 +497,7 @@ function ratings(title: Title): Rating[] {
   const nonTmdb = mapped.filter(entry => entry.item.source !== 'tmdb').length;
   const visible = nonTmdb >= 2 ? mapped.filter(entry => entry.item.source !== 'tmdb') : mapped;
   return visible
-    .sort((a, b) => (RATING_ORDER[a.item.source] ?? 6) - (RATING_ORDER[b.item.source] ?? 6) || a.index - b.index)
+    .sort((a, b) => (RATING_ORDER[a.item.source] ?? 7) - (RATING_ORDER[b.item.source] ?? 7) || a.index - b.index)
     .map(entry => entry.item);
 }
 

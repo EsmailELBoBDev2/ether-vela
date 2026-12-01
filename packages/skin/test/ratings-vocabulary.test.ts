@@ -126,6 +126,24 @@ describe('title ratings vocabulary and canonical model', () => {
     ]);
   });
 
+  test('reads TMDB, IMDb and Letterboxd on their own scales whatever the server sends, and Trakt as a percent', () => {
+    const detail = detailWith([
+      { source: 'tmdb', kind: 'audience', value: 73, scale: 100 },
+      { source: 'trakt', kind: 'audience', value: 81, scale: 100 },
+      { source: 'letterboxd', kind: 'audience', value: 3.9, scale: 5 },
+    ]);
+    const env = { detail } as Env;
+    const items = collection('detail.ratings', { index: 0 }, env, 10);
+    expect(items.map(item => [accessor('rating.source')!(item, env), accessor('rating.display')!(item, env)])).toEqual([
+      ['letterboxd', '3.9'],
+      ['trakt', 'Trakt 81%'],
+    ]);
+    const tmdbOnly = { detail: detailWith([{ source: 'tmdb', kind: 'audience', value: 73, scale: 100 }]) } as Env;
+    expect(collection('detail.ratings', { index: 0 }, tmdbOnly, 10).map(item => accessor('rating.display')!(item, tmdbOnly))).toEqual(['7.3']);
+    const imdbOutOf100 = { detail: detailWith([{ source: 'imdb', kind: 'audience', value: 78, scale: 100 }]) } as Env;
+    expect(collection('detail.ratings', { index: 0 }, imdbOutOf100, 10).map(item => accessor('rating.display')!(item, imdbOutOf100))).toEqual(['7.8']);
+  });
+
   test('every rating symbol has valid layers and viewBoxAspect handles wide marks', () => {
     const ratingSymbols = [
       'rating-tomato', 'rating-splat', 'rating-certified',
