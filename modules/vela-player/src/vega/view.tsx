@@ -276,6 +276,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       setSurface(video);
       emit();
       const begin = mediaTime(startingPosition, origin);
+      let progressivePlay: Promise<void> | undefined;
       if (path.transport === 'hls') {
         const audio = initial.audioTracks.find(track => track.id === initial.selectedAudioTrackId);
         player = adaptivePlayer(video, audio);
@@ -292,16 +293,23 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           fileReady = () => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; resolve(); };
           fileFailed = error => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; reject(error); };
           video.src = source;
+          // URL mode can defer the native read until play() is requested.
+          // Request it muted, then apply the resume position at metadata.
+          progressivePlay = video.play();
+          void progressivePlay.catch(error => fileFailed?.(error));
         });
         if (begin > 0 && !disposed) video.currentTime = begin;
       }
       if (disposed) return;
       ready = true;
       if (queuedSeek) seek(queuedSeek.seconds, queuedSeek.id);
-      if (pause.paused) emit('paused');
-      else {
+      if (pause.paused) {
+        video.pause();
+        emit('paused');
+      } else {
         emit('buffering');
-        await video.play();
+        await (progressivePlay ?? video.play());
+        if (state === 'buffering' && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
       }
     })().catch(error => recover(error));
     const tick = setInterval(() => { if (initialized && !failure && !renewing) emit(); }, 1000);
