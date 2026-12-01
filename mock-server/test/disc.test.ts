@@ -64,6 +64,31 @@ test('DVD exposes a looping menu, wakes a poll with scene selection and returns 
   expect(deletedAgain.headers.get('cache-control')).toBe('no-store');
 });
 
+test('a version-specific disc session uses the requested disc even when Blu-ray ranks first', async () => {
+  const titleId = 'disc-hdmv';
+  const versions = await api.titleVersions(titleId);
+  expect(versions.selectedVersionId).toBe('disc-hdmv-bluray');
+  expect(versions.versions.map(({ id, disc }) => ({ id, disc }))).toEqual([
+    { id: 'disc-hdmv-bluray', disc: { format: 'bluray', menus: 'scene' } },
+    { id: 'disc-hdmv-dvd', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-file', disc: undefined },
+  ]);
+  const { disc } = (await api.detail(titleId)).title;
+  expect(disc).toEqual({ format: 'bluray', menus: 'scene', versionId: 'disc-hdmv-bluray' });
+  const open = (versionId: string) => api.openDiscSession({
+    titleId, versionId, idempotencyKey: crypto.randomUUID(), start: 'topMenu',
+    viewport: { width: 960, height: 540 }, pointer: true,
+  });
+  const dvd = await open('disc-hdmv-dvd');
+  try {
+    expect(dvd).toMatchObject({ titleId, format: 'dvd', state: { mode: 'scene', scene: { id: 'dvd-top' } } });
+    await expect(open('disc-dvd')).rejects.toMatchObject({ status: 404 });
+    await expect(open('disc-hdmv-file')).rejects.toMatchObject({ status: 404 });
+  } finally {
+    await api.closeDiscSession(dvd.id, crypto.randomUUID());
+  }
+});
+
 test('HDMV animates its selected button, auto-activates, and preserves playback under a popup', async () => {
   const hdmv = await start('hdmv');
   try {

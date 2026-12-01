@@ -1,4 +1,4 @@
-import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles } from './disc';
+import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
 import { renderArtwork } from './artwork';
@@ -568,6 +568,7 @@ function versionsFor(titleId: string, owner: string): V.TitleVersions {
   const title = allTitles.find(candidate => candidate.id === titleId);
   if (!title) fail('not-found', 'title_not_found', 'Title not found');
   if (!['movie', 'episode'].includes(title.kind)) fail('request', 'not_playable', 'Versions are available for movies and episodes');
+  if (titleId === multiDiscVersions.titleId) return multiDiscVersions;
   const cold = titleId === 'title-1-3';
   const remembered = !clearedVersionChoices.has(`${owner}:${titleId}`) && (titleId === 'title-1-1' || title.kind === 'episode');
   const pinned = titleId === 'title-1-2';

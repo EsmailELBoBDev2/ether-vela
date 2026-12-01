@@ -1,17 +1,28 @@
 import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
-import type { PlaybackPlan, Title } from '../packages/protocol/types';
+import type { PlaybackPlan, Title, TitleVersions } from '../packages/protocol/types';
 import { artwork } from '../packages/protocol/fixtures/catalogue';
+import { faults } from './media';
 import { rebaseFragment } from './live-fragment';
 import { publish, sessions, type Session } from './sessions';
 
 export const discMenusEnabled = process.env.VELA_MOCK_DISC_MENUS === '1';
 export const discMenusFeature: DiscMenusFeature = { available: true, version: 1, formats: ['dvd', 'hdmv', 'bdj'] };
 const names: Record<DiscFormat, string> = { dvd: 'Copper Horizon', hdmv: 'Blue Meridian', bdj: 'Prism Station' };
+const hdmvVersionId = 'disc-hdmv-bluray';
+export const multiDiscVersions: TitleVersions = {
+  titleId: 'disc-hdmv',
+  selectedVersionId: hdmvVersionId,
+  versions: [
+    { id: hdmvVersionId, label: '1080p Blu-ray', recommended: true, availability: 'instant', disc: { format: 'bluray', menus: 'scene' } },
+    { id: 'disc-hdmv-dvd', label: 'SD · 9.4 GB · DVD9 · 9.4 GB', sizeBytes: 10_093_173_146, recommended: false, availability: 'instant', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-file', label: '720p WEB-DL', recommended: false, availability: 'instant' },
+  ],
+};
 export const discTitles: Title[] = discMenusEnabled ? discMenusFeature.formats.map(format => ({
   id: `disc-${format}`, kind: 'movie', name: names[format], year: 2026, durationSeconds: 8,
   summary: `Synthetic ${format.toUpperCase()} disc menu and short feature.`, genres: ['Adventure'],
   artwork: [artwork(`disc-${format}`), artwork(`disc-${format}`, 'backdrop')],
-  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene' },
+  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene', ...(format === 'hdmv' ? { versionId: hdmvVersionId } : {}) },
 })) : [];
 
 type Page = 'top' | 'chapters' | 'popup';
@@ -230,17 +241,50 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
       || !request.viewport || ![request.viewport.width, request.viewport.height].every(value => Number.isFinite(value) && value > 0)) {
       return refusal(400, 'invalid_disc_request', 'Start mode, viewport and pointer capability are required');
     }
+    const version = title.id === multiDiscVersions.titleId
+      ? multiDiscVersions.versions.find(item => item.id === (request.versionId ?? multiDiscVersions.selectedVersionId))
+      : undefined;
+    if (request.versionId !== undefined && !version?.disc) return refusal(404, 'disc_not_found', 'Disc version not found');
+    if (faults.discCreateDelayMs > 0) await Bun.sleep(faults.discCreateDelayMs);
+    if (faults.discCreateTimeouts > 0) {
+      faults.discCreateTimeouts--;
+      return refusal(504, 'disc_start_timeout', 'signal is aborted without reason');
+    }
     const id = crypto.randomUUID();
-    const format = title.id.slice(5) as DiscFormat;
+    const format = version?.disc?.format === 'dvd' ? 'dvd' : title.id.slice(5) as DiscFormat;
     const media = mediaSession(owner, title.id, format === 'bdj' ? 'bdj.m3u8' : 'dvd-loop.mp4', format === 'bdj' ? undefined : 3);
     if (format !== 'bdj') media.plan.purpose = 'preview';
     const run: Run = { owner, pointer: request.pointer, menu: media, wake: new Set(), expires: 0,
       session: { id, titleId: title.id, format, revision: 1, title: { number: 1, chapters: 2 }, state: { mode: 'ended', reason: 'stopped' } } };
-    run.session.state = menu(run, 'top');
     runs.set(id, run);
     touch(run);
-    // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
-    if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
+    const firstPlay = () => {
+      // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
+      if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
+    };
+    if (faults.discPrepareDelayMs > 0) {
+      const timeout = faults.discPrepareTimeouts > 0;
+      if (timeout) faults.discPrepareTimeouts--;
+      run.session.state = {
+        mode: 'scene', preparing: true, progressHint: 'opening_disc',
+        scene: { id: 'preparing', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], buttons: [],
+          background: { kind: 'still', url: `${base(media)}/disc/dvd-still.png` } },
+      };
+      run.menuTimer = setTimeout(() => {
+        if (timeout) {
+          update(run, { mode: 'ended', reason: 'error', error: {
+            class: 'transient', code: 'disc_start_timeout', message: 'signal is aborted without reason',
+            retry: { allowed: true }, detail: { phase: 'preparing' },
+          } });
+        } else {
+          update(run, menu(run, 'top'));
+          firstPlay();
+        }
+      }, faults.discPrepareDelayMs);
+    } else {
+      run.session.state = menu(run, 'top');
+      firstPlay();
+    }
     return json(run.session);
   }
   const match = /^\/vela\/v0\/disc-sessions\/([^/]+)(?:\/(state|input))?$/.exec(path);

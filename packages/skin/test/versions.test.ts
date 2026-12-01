@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, versionAvailability, versionBadge, versionChips, versionMenuChips, versionMenuGroups, versionPlayArg, versionRowStatus, versionSummary } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, versionAvailability, versionBadge, versionChips, versionLabel, versionMenuChips, versionMenuGroups, versionPlayArg, versionRowStatus, versionSheetFacts, versionSummary } from '../src/widgets/versions';
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
@@ -85,4 +85,20 @@ test('a version size chip counts as the server label does, so it never contradic
   expect(versionChips({ ...base, sizeBytes: 7_838_000_000 } as never)).toContain('7.3 GB');
   expect(versionChips({ ...base, sizeBytes: 12_560_000_000 } as never)).toContain('11.7 GB');
   expect(versionChips({ ...base, sizeBytes: 150 * 1024 ** 3 } as never)).toContain('150 GB');
+});
+
+test('the Versions sheet preserves the server label with each size fact shown once', () => {
+  expect(versionLabel({ ...top, label: 'SD · 9.4 GB · AndreMor · 9.4 GB' })).toBe('SD · 9.4 GB · AndreMor');
+  expect(versionLabel({ ...top, label: '4K · 10 GB · 1080p · 2 GB · 10.0 gb' })).toBe('4K · 10 GB · 1080p · 2 GB');
+  expect(versionLabel(top)).toBe(top.label);
+});
+
+test('the compact version row puts range, audio and size on the same line as the release name', () => {
+  expect(versionSheetFacts({ ...top, label: 'SD · 9.4 GB · AndreMor · 9.4 GB', audio: undefined, dynamicRange: 'sdr' })).toEqual({
+    name: 'SD · AndreMor', chips: ['9.4 GB'],
+  });
+  expect(versionSheetFacts({ ...top, label: '1080p Blu-ray · TrueHD 7.1 · 24.5 GB' })).toEqual({
+    name: '1080p Blu-ray', chips: ['24.5 GB', 'Dolby Vision', 'TrueHD 7.1'],
+  });
+  expect(versionSheetFacts(auto)).toEqual({ name: 'Auto', chips: [] });
 });

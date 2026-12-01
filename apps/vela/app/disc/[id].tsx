@@ -7,6 +7,7 @@ import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-key';
+import { FocusPressable } from '@vela/skin/src/focus';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
 import { discPointerAvailable } from '../../src/data/platform';
@@ -29,7 +30,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { disc } = store;
   const { status, session, focus, error } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
-  const state = session?.titleId === id ? session.state : undefined;
+  const state = session?.titleId === id && !session.state.preparing ? session.state : undefined;
   const scene = state?.mode === 'scene' ? state.scene : undefined;
   const sceneRef = useRef<DiscSceneHandle>(null);
   const insets = useSafeAreaInsets();
@@ -59,29 +60,33 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   }, [disc, store]);
 
   const dispose = useCallback(() => {
-    closed.current ??= report('stopped').finally(() => disc.close());
+    closed.current ??= latestPlay.current ? report('stopped').finally(() => disc.close()) : disc.close();
     return closed.current;
   }, [disc, report]);
 
   const backHeld = useBackHeld();
   const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
-  const close = useCallback(() => {
+  const close = useCallback(async () => {
     if (closed.current) return;
     setClosing(true);
-    void dispose().finally(() => {
-      allowClose();
-      if (router.canGoBack()) router.back();
-      else router.replace({ pathname: '/title/[id]', params: { id } });
-    });
-  }, [allowClose, dispose, id]);
+    const active = store.getState().disc.status === 'active';
+    const cleanup = dispose();
+    if (active) await cleanup;
+    allowClose();
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/title/[id]', params: { id } });
+  }, [allowClose, dispose, id, store]);
 
   useLayoutEffect(() => focused && !closing ? holdBack(() => { close(); return true; }) : undefined, [close, focused, closing]);
 
+  const open = useCallback(() => {
+    void disc.open(id, { start: 'topMenu', versionId, viewport, pointer });
+  }, [disc, id, versionId, viewport, pointer]);
   useEffect(() => {
     if (!signedIn || !viewport.width || !viewport.height || started.current || closing) return;
     started.current = true;
-    void disc.open(id, { start: 'topMenu', versionId, viewport, pointer });
-  }, [disc, id, versionId, pointer, viewport, signedIn, closing]);
+    open();
+  }, [open, viewport, signedIn, closing]);
   useEffect(() => () => { if (started.current) void dispose(); }, [dispose]);
   useEffect(() => signedIn ? openTitle(id) : undefined, [id, openTitle, signedIn]);
 
@@ -127,7 +132,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         onSelect={id => disc.select(id)} onActivate={id => { void disc.activate(id); }} onKey={sendKey} />
     </View>
   ) : undefined;
-  const exit = (pointer || !state) && (
+  const exit = pointer && state && (
     <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
       style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
       <Text style={styles.text}>{msg('ui.discExit')}</Text>
@@ -143,13 +148,29 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         : sceneView ?? (state?.mode === 'stream'
           ? <Stream stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
           : <View style={styles.waiting}>
-              {signedIn && !error ? <ActivityIndicator color="#fff" /> : <Text style={styles.text}>{error ?? msg('ui.discUnavailable')}</Text>}
+              {signedIn && !error ? <ActivityIndicator color="#fff" /> : null}
+              <Text accessibilityLiveRegion="polite" style={styles.text}>
+                {error ?? msg(signedIn ? 'ui.discOpening' : 'ui.discUnavailable')}
+              </Text>
+              <View style={styles.waitingActions}>
+                {signedIn && error ? <DiscStatusButton label={msg('ui.discRetry')} onPress={open} preferred /> : null}
+                <DiscStatusButton label={msg('ui.cancel')} onPress={close} preferred={!error || !signedIn} />
+              </View>
             </View>)}
       {(!play || scene?.overlay) && exit}
-      {!pointer && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus
+      {!pointer && state && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus
         style={styles.remoteTarget} /> : null}
     </View>
   );
+}
+
+function DiscStatusButton({ label, onPress, preferred }: { label: string; onPress(): void; preferred?: boolean }) {
+  const [focused, setFocused] = useState(false);
+  return <FocusPressable accessibilityRole="button" hasTVPreferredFocus={preferred}
+    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onPress}
+    style={[styles.statusButton, focused && styles.statusButtonFocus]}>
+    <Text style={styles.text}>{label}</Text>
+  </FocusPressable>;
 }
 
 function Stream({ stream, viewport, pointer, send }: {
@@ -257,7 +278,10 @@ const styles = StyleSheet.create({
   stage: { flex: 1 },
   layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   frame: { position: 'absolute' },
-  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
+  waitingActions: { flexDirection: 'row', gap: 12 },
+  statusButton: { backgroundColor: '#252525', borderColor: '#252525', borderWidth: 2, borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
+  statusButtonFocus: { borderColor: '#fff' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
   text: { color: '#fff', fontSize: 16 },
   remoteTarget: { position: 'absolute', width: 1, height: 1 },

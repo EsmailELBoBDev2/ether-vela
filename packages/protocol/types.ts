@@ -370,6 +370,7 @@ export interface QualityTarget { width: number; height: number;
 export interface Quality extends QualityTarget { id: ID; videoCodec: string; audioCodec?: string; url: string; audioGroupId?: ID }
 export interface VersionItem {
   id: ID; label: string; recommended: boolean; remembered?: true; pinned?: true;
+  disc?: Omit<TitleDisc, 'versionId'>;
   resolution?: '4K' | '1080p' | '720p' | '576p' | '480p' | 'SD';
   dynamicRange?: 'sdr' | 'hdr10' | 'hdr10+' | 'hlg' | 'dv'; videoCodec?: string;
   audio?: { codec: string; channels?: string; atmos?: true };

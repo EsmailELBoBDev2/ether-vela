@@ -7,6 +7,21 @@ export function versionBadge(version: VersionItem): string {
 const ranges: Record<string, string> = { sdr: 'SDR', hdr10: 'HDR10', 'hdr10+': 'HDR10+', hlg: 'HLG', dv: 'Dolby Vision' };
 const codecs: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital+', truehd: 'TrueHD', dts: 'DTS' };
 
+const versionSize = /^(\d+(?:[.,]\d+)?)\s*(bytes?|[kmgt]i?b)$/i;
+
+/** Some server labels contain the same size in more than one fact. Keep its first occurrence. */
+export function versionLabel(version: VersionItem): string {
+  const sizes = new Set<string>();
+  return version.label.split(' · ').filter(fact => {
+    const size = fact.match(versionSize);
+    if (!size) return true;
+    const key = `${Number(size[1]!.replace(',', '.'))} ${size[2]!.toLowerCase()}`;
+    if (sizes.has(key)) return false;
+    sizes.add(key);
+    return true;
+  }).join(' · ');
+}
+
 /** A short version label for the title's action row. */
 export function versionSummary(version: VersionItem): string {
   const range = version.dynamicRange === 'dv' ? 'DV' : ranges[version.dynamicRange ?? ''];
@@ -35,6 +50,19 @@ export function versionChips(version: VersionItem): string[] {
     audio?.atmos ? 'Dolby Atmos' : '', codec(audio?.codec), audio?.channels ?? '',
     version.source ?? '', version.edition ?? '', ...(version.languages ?? []), sizeChip(version.sizeBytes),
   ].filter((value, index, all): value is string => !!value && all.indexOf(value) === index);
+}
+
+/** A compact title-sheet row keeps its release name and shows size, range and audio as facts. */
+export function versionSheetFacts(version: VersionItem): { name: string; chips: string[] } {
+  const [leading, ...parts] = versionLabel(version).split(' · ');
+  const size = parts.find(part => versionSize.test(part)) ?? sizeChip(version.sizeBytes);
+  const range = version.dynamicRange === 'sdr' ? '' : ranges[version.dynamicRange ?? ''] ?? '';
+  const audio = version.audio;
+  const audioPart = audio && parts.find(part => /^(?:Dolby|TrueHD|Atmos|DTS|AAC|DD[+ ]|AC-3|E-AC-3)/i.test(part));
+  const audioLabel = audioPart || (audio?.atmos ? 'Atmos' : [codec(audio?.codec), audio?.channels].filter(Boolean).join(' '));
+  const name = [leading, ...parts.filter(part => !versionSize.test(part) && part !== range && part !== audioPart)].join(' · ');
+  const chips = [size, range, audioLabel].filter(fact => fact && !name.toLowerCase().includes(fact.toLowerCase()));
+  return { name, chips };
 }
 
 /** The smaller fact set that stays legible inside the player's compact quality menu. */

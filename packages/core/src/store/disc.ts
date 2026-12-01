@@ -3,10 +3,11 @@ import { hasDiscMenus, type DiscMenus } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { serverWait } from '../adapter/ether/transport';
 import { nextButton } from '../disc/scene';
-import type { DiscInput, DiscKey, DiscSession, DiscSessionRequest, DiscState, Sprite } from '../wire';
+import type { DiscInput, DiscKey, DiscSession, DiscSessionRequest, DiscState, ProtocolError, Sprite } from '../wire';
 import type { VelaState } from './index';
 import type { Session } from './session';
-import { message, type StateBox } from './state';
+import { msg } from '../i18n';
+import type { StateBox } from './state';
 
 export interface DiscStoreState {
   status: 'idle' | 'starting' | 'active' | 'error';
@@ -46,8 +47,8 @@ export class Disc {
     let connection: Connection;
     try {
       connection = this.session.selected();
-    } catch (error) {
-      this.fail(error);
+    } catch {
+      this.fail('ui.discSignIn');
       return;
     }
     const run: Run = { connection, abort: new AbortController(), writes: Promise.resolve() };
@@ -64,14 +65,18 @@ export class Disc {
       if (this.run !== run) return;
       await this.session.knowFeatures(adapter);
       if (this.run !== run) return;
-      if (!hasDiscMenus(adapter, this.session.features?.discMenus)) throw new Error('Disc menus are unavailable on this server');
+      if (!hasDiscMenus(adapter, this.session.features?.discMenus)) {
+        void this.close();
+        this.fail('ui.discUnavailable');
+        return;
+      }
       run.api = adapter;
       const request = {
         viewport: { width: 1920, height: 1080 }, pointer: false, ...options,
         idempotencyKey: this.session.key(), titleId,
       };
       // Keep the create request alive when closing, so a late reply still gives us an ID to delete.
-      run.creation = timed(signal => adapter.openDiscSession(request, signal), 15_000);
+      run.creation = timed(signal => adapter.openDiscSession(request, signal), 90_000);
       const answer = await run.creation;
       run.id = answer.id;
       if (this.run !== run) return;
@@ -80,7 +85,7 @@ export class Disc {
     } catch (error) {
       if (this.run === run) {
         void this.close();
-        this.fail(error);
+        this.fail(discErrorKey(error));
       }
     }
   }
@@ -99,7 +104,7 @@ export class Disc {
         if (this.run !== run) return;
         if (error instanceof VelaError && [401, 403, 404, 410].includes(error.status)) {
           void this.close();
-          this.fail(error);
+          this.fail(discErrorKey(error));
           return;
         }
         const delay = Math.max(Math.min(500 * 2 ** failures++, 8000), serverWait(error));
@@ -108,8 +113,8 @@ export class Disc {
     }
   }
 
-  private fail(error: unknown): void {
-    this.box.update('disc', () => ({ status: 'error', error: message(error, 'Disc menu failed') }));
+  private fail(key: string): void {
+    this.box.update('disc', () => ({ status: 'error', error: msg(key) }));
   }
 
   private accept(run: Run, answer: DiscSession): void {
@@ -117,7 +122,11 @@ export class Disc {
     if (answer.id !== run.id || (current && answer.revision <= current.revision)) return;
     if (answer.state.mode === 'ended') {
       void this.close();
-      if (answer.state.reason === 'error') this.fail(new Error(answer.state.message || 'The disc stopped with an error'));
+      if (answer.state.reason === 'error') this.fail(discProblemKey(answer.state.error));
+      return;
+    }
+    if (answer.state.preparing) {
+      this.box.update('disc', () => ({ status: 'starting', session: answer }));
       return;
     }
     const state = resolveState(run.connection, answer.state);
@@ -145,6 +154,7 @@ export class Disc {
 
   key(key: DiscKey): Promise<void> {
     const { session, focus } = this.box.get().disc;
+    if (session?.state.preparing) return Promise.resolve();
     if (session?.state.mode === 'scene') {
       if (key === 'ok' && focus !== undefined) return this.activate(focus);
       if (key === 'up' || key === 'down' || key === 'left' || key === 'right') {
@@ -195,9 +205,9 @@ export class Disc {
             // A rejected operation was never applied. Re-check its target before retrying with a fresh key.
           }
         }
-      } catch (error) {
+      } catch {
         if (this.run === run && intent.action !== 'select') {
-          this.box.update('disc', disc => ({ ...disc, error: message(error, 'Disc input failed') }));
+          this.box.update('disc', disc => ({ ...disc, error: msg('ui.discInputFailed') }));
         }
       } finally {
         if (this.run === run && focus && run.focus === focus) {
@@ -220,7 +230,9 @@ export class Disc {
     }
     this.run = undefined;
     run.abort.abort();
+    const previous = this.cleanup?.done;
     const done = (async () => {
+      await previous;
       const api = run.api;
       const id = run.id ?? (await run.creation?.catch(() => undefined))?.id;
       if (id && api) {
@@ -239,6 +251,21 @@ export class Disc {
   }
 }
 
+function discErrorKey(error: unknown): string {
+  if (error instanceof Error && (['AbortError', 'TimeoutError'].includes(error.name) ||
+    /\baborted\b|\btimed out\b/i.test(error.message))) return 'ui.discOpenTimeout';
+  return error instanceof VelaError ? discProblemKey(error.detail, error.status) : 'ui.discOpenFailed';
+}
+
+function discProblemKey(problem?: ProtocolError, status?: number): string {
+  if (status === 408 || status === 504 || (problem &&
+    (/timeout|timed?[_ -]out|abort/i.test(problem.code) || /\baborted\b|\btimed out\b/i.test(problem.message)))) return 'ui.discOpenTimeout';
+  if (status === 401 || problem?.class === 'auth') return 'ui.discSignIn';
+  if (status === 403 || problem?.class === 'policy') return 'ui.discForbidden';
+  if (status === 404 || status === 410 || problem?.class === 'not-found') return 'ui.discUnavailable';
+  return 'ui.discOpenFailed';
+}
+
 function staleSession(error: unknown): DiscSession | undefined {
   if (!(error instanceof VelaError) || error.status !== 409 || error.detail.code !== 'stale_revision') return undefined;
   const detail = error.detail as typeof error.detail & { detail?: { session?: DiscSession } };
@@ -247,6 +274,7 @@ function staleSession(error: unknown): DiscSession | undefined {
 }
 
 function applies(state: DiscState, input: Intent): boolean {
+  if (state.preparing) return false;
   switch (input.action) {
     case 'select':
     case 'activate':
@@ -296,10 +324,12 @@ async function timed<T>(work: (signal: AbortSignal) => Promise<T>, timeout: numb
   parent?.throwIfAborted();
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  const timer = setTimeout(cancel, timeout);
+  const timer = setTimeout(() => controller.abort(new DOMException('Disc request timed out', 'TimeoutError')), timeout);
   parent?.addEventListener('abort', cancel, { once: true });
   try {
     return await work(controller.signal);
+  } catch (error) {
+    throw controller.signal.reason ?? error;
   } finally {
     clearTimeout(timer);
     parent?.removeEventListener('abort', cancel);
