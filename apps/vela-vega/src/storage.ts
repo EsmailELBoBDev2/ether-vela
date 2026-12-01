@@ -1,5 +1,6 @@
 import AsyncStorage from '@amazon-devices/react-native-async-storage__async-storage';
-import { TurboModuleRegistry } from 'react-native';
+import { TurboModuleRegistry as KeplerTurboModuleRegistry } from '@amazon-devices/keplerscript-turbomodule-api';
+import { TurboModuleRegistry as RNTurboModuleRegistry } from 'react-native';
 import type { SecretStore } from '@vela/core';
 import { createSecretVault, type NativeVelaKeystore, type SecretVaultBackend } from './secret-vault';
 
@@ -25,22 +26,41 @@ export const preferences: SecretStore = {
 
 function resolveNativeKeystore(): NativeVelaKeystore | null {
   try {
-    return (TurboModuleRegistry.get('VelaKeystore') as NativeVelaKeystore | null) ?? null;
+    const viaKepler = KeplerTurboModuleRegistry?.get?.('VelaKeystore') as NativeVelaKeystore | null | undefined;
+    if (viaKepler) return viaKepler;
+  } catch {
+    // Try fallback lookups below.
+  }
+  try {
+    const proxy = (globalThis as { __turboModuleProxy?: (name: string) => unknown }).__turboModuleProxy;
+    const viaProxy = typeof proxy === 'function' ? (proxy('VelaKeystore') as NativeVelaKeystore | null) : null;
+    if (viaProxy) return viaProxy;
+  } catch {
+    // Try RN registry fallback below.
+  }
+  try {
+    return (RNTurboModuleRegistry?.get?.('VelaKeystore') as NativeVelaKeystore | null) ?? null;
   } catch {
     return null;
   }
 }
 
-const vault = createSecretVault(AsyncStorage, resolveNativeKeystore());
+const vault = createSecretVault(AsyncStorage, resolveNativeKeystore);
 
 export async function loadSecrets(): Promise<SecretVaultBackend> {
   const native = resolveNativeKeystore();
   const backend = await vault.load();
   const diagnostics = native?.getDiagnostics?.();
-  console.info('Vela Vega secret store initialized', JSON.stringify({
+  const summary = JSON.stringify({
     backend,
+    nativePresent: Boolean(native),
     ...(diagnostics ? { native: diagnostics } : {}),
-  }));
+  });
+  if (backend === 'memory-only') {
+    console.warn('Vela Vega secret store running memory-only', summary);
+  } else {
+    console.info('Vela Vega secret store initialized', summary);
+  }
   return backend;
 }
 

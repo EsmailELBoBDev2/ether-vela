@@ -67,8 +67,15 @@ jobs:
               'id = "com.amazon.audio.system"',
               'id = "com.amazon.devconf.privilege.accessibility"',
               'id = "/com.amazon.kepler.security@IKeplerSecurityModule"',
+              'id = "/com.amazon.kepler.keystore@IKeystoreModule"',
+              'id = "/com.amazon.kepler.crypto@ICrypto"',
           ):
               assert token in manifest, f"manifest.toml missing {token}"
+          for disallowed in (
+              'com.amazon.keyvault.privilege.access',
+              'com.amazon.kepler.keyvault.service.main',
+          ):
+              assert disallowed not in manifest, f"manifest.toml must not request 1P {disallowed}"
 
           expected_pngs = {
               "assets/image/vela_icon_512.png": (512, 512),
@@ -131,12 +138,12 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/vega-signing"
 
-      - name: Upload VPKG, checksum, and stability report
+      - name: Upload VPKG, checksum, and package metadata
         uses: actions/upload-artifact@v4
         with:
           name: vela-vega-armv7-release
           path: |
             apps/vela-vega/build/armv7-release/vela-vega_armv7.vpkg
             apps/vela-vega/build/armv7-release/vela-vega_armv7.vpkg.sha256
-            apps/vela-vega/build/armv7-release/stability-report.txt
+            apps/vela-vega/build/armv7-release/vpkg-info.json
           retention-days: 30

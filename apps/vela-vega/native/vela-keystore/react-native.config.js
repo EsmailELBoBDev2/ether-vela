@@ -5,7 +5,7 @@ module.exports = {
         autolink: {
           VelaKeystore: {
             libraryName: 'libVelaKeystore.so',
-            linkDynamic: true,
+            linkDynamic: false,
             provider: 'application',
             components: [],
             turbomodules: ['VelaKeystore'],

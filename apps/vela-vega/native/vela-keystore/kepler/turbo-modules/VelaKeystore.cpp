@@ -1,5 +1,6 @@
 #include "VelaKeystore.h"
 
+#include <Kepler/turbomodule/TMLog.h>
 #include <apmf/iface/com/amazon/apmf/ICredential.h>
 #include <apmf/iface/com/amazon/kepler/crypto/ICipherContextBuilder.h>
 #include <apmf/iface/com/amazon/kepler/crypto/IDecryptionContext.h>
@@ -16,8 +17,15 @@
 #include <apmf/iface/com/amazon/kepler/keystore/SecurityLevel.h>
 #include <apmf/iface/com/amazon/kepler/security/IKeplerSecurityModule.h>
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <array>
+#include <cerrno>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -37,9 +45,153 @@ using apmf::iface::com::amazon::kepler::keystore::NoSuchKeyError;
 using apmf::iface::com::amazon::kepler::keystore::SecurityLevel;
 using apmf::iface::com::amazon::kepler::security::IKeplerSecurityModule;
 
+constexpr size_t kAes256KeyBytes = 32;
 constexpr size_t kGcmIvBytes = 12;
 constexpr int32_t kGcmTagBytes = 16;
 constexpr const char* kEnvelopePrefix = "v1:";
+constexpr const char* kSandboxKeyDir = "/data/.vela-keystore";
+
+void secureZero(void* ptr, size_t len) {
+  if (!ptr || len == 0) return;
+  volatile uint8_t* p = static_cast<volatile uint8_t*>(ptr);
+  while (len-- > 0) {
+    *p++ = 0;
+  }
+}
+
+std::string sanitizeKeyAlias(const std::string& alias) {
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(alias.size() + 8);
+  for (unsigned char c : alias) {
+    const bool safe =
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '_' || c == '-';
+    if (safe) {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('_');
+      out.push_back(kHex[(c >> 4) & 0x0F]);
+      out.push_back(kHex[c & 0x0F]);
+    }
+  }
+  if (out.empty()) {
+    throw std::runtime_error("Key alias must not be empty");
+  }
+  return out;
+}
+
+bool ensurePrivateDir(const std::string& path, std::string& errorOut) {
+  struct stat st {};
+  if (stat(path.c_str(), &st) == 0) {
+    if (!S_ISDIR(st.st_mode)) {
+      errorOut = "Keystore path exists and is not a directory: " + path;
+      return false;
+    }
+    chmod(path.c_str(), 0700);
+    if (access(path.c_str(), R_OK | W_OK | X_OK) != 0) {
+      errorOut = "Keystore directory not accessible: " + std::string(strerror(errno));
+      return false;
+    }
+    return true;
+  }
+  if (mkdir(path.c_str(), 0700) != 0 && errno != EEXIST) {
+    errorOut = "Failed to create keystore directory " + path + ": " + strerror(errno);
+    return false;
+  }
+  chmod(path.c_str(), 0700);
+  if (access(path.c_str(), R_OK | W_OK | X_OK) != 0) {
+    errorOut = "Created keystore directory not accessible: " + std::string(strerror(errno));
+    return false;
+  }
+  return true;
+}
+
+bool readExactKeyFile(const std::string& path, std::array<uint8_t, kAes256KeyBytes>& out) {
+  const int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW);
+  if (fd < 0) {
+    if (errno == ENOENT) return false;
+    throw std::runtime_error("Failed to open key file: " + std::string(strerror(errno)));
+  }
+  struct stat st {};
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+      static_cast<size_t>(st.st_size) != kAes256KeyBytes) {
+    close(fd);
+    throw std::runtime_error("Invalid key file size or type");
+  }
+  size_t total = 0;
+  while (total < kAes256KeyBytes) {
+    const ssize_t n = read(fd, out.data() + total, kAes256KeyBytes - total);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      close(fd);
+      secureZero(out.data(), out.size());
+      throw std::runtime_error("Failed reading key file: " + std::string(strerror(errno)));
+    }
+    if (n == 0) break;
+    total += static_cast<size_t>(n);
+  }
+  close(fd);
+  if (total != kAes256KeyBytes) {
+    secureZero(out.data(), out.size());
+    throw std::runtime_error("Truncated key file");
+  }
+  return true;
+}
+
+void writeKeyFileAtomic(const std::string& dirPath,
+                        const std::string& finalPath,
+                        const uint8_t* data,
+                        size_t len) {
+  const std::string tmpPath = finalPath + ".tmp";
+  const int fd = open(tmpPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+  if (fd < 0) {
+    throw std::runtime_error("Failed to create key file: " + std::string(strerror(errno)));
+  }
+  fchmod(fd, 0600);
+  size_t written = 0;
+  while (written < len) {
+    const ssize_t n = write(fd, data + written, len - written);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      close(fd);
+      unlink(tmpPath.c_str());
+      throw std::runtime_error("Failed writing key file: " + std::string(strerror(errno)));
+    }
+    written += static_cast<size_t>(n);
+  }
+  if (fsync(fd) != 0) {
+    const int err = errno;
+    close(fd);
+    unlink(tmpPath.c_str());
+    throw std::runtime_error("Failed syncing key file: " + std::string(strerror(err)));
+  }
+  close(fd);
+  if (rename(tmpPath.c_str(), finalPath.c_str()) != 0) {
+    const int err = errno;
+    unlink(tmpPath.c_str());
+    throw std::runtime_error("Failed committing key file: " + std::string(strerror(err)));
+  }
+  const int dirFd = open(dirPath.c_str(), O_RDONLY | O_DIRECTORY);
+  if (dirFd >= 0) {
+    fsync(dirFd);
+    close(dirFd);
+  }
+}
+
+bool shredAndUnlinkFile(const std::string& path) {
+  const int fd = open(path.c_str(), O_WRONLY | O_NOFOLLOW);
+  if (fd >= 0) {
+    std::array<uint8_t, kAes256KeyBytes> zeros{};
+    ssize_t ignored = write(fd, zeros.data(), zeros.size());
+    (void)ignored;
+    fsync(fd);
+    close(fd);
+  } else if (errno == ENOENT) {
+    return false;
+  }
+  return unlink(path.c_str()) == 0;
+}
 
 std::string base64Encode(const uint8_t* data, size_t len) {
   static constexpr char kAlphabet[] =
@@ -123,8 +275,10 @@ apmf::Ptr<Iface> findComponentInterface(
       if (!component) continue;
       auto iface = component.template TryQueryInterface<Iface>();
       if (iface) return iface;
+    } catch (const std::exception& ex) {
+      TMWARN(std::string("VelaKeystore: getComponent(") + id + ") failed: " + ex.what());
     } catch (...) {
-      // Try next candidate component ID.
+      TMWARN(std::string("VelaKeystore: getComponent(") + id + ") failed with unknown exception");
     }
   }
   return {};
@@ -151,7 +305,9 @@ std::string jsonEscape(const std::string& s) {
 }  // namespace
 
 VelaKeystore::VelaKeystore()
-    : TM_API_NAMESPACE::KeplerTurboModule("VelaKeystore") {}
+    : TM_API_NAMESPACE::KeplerTurboModule("VelaKeystore") {
+  TMINFO("VelaKeystore TurboModule constructed");
+}
 
 void VelaKeystore::aggregateMethods(
     TM_API_NAMESPACE::MethodAggregator<TM_API_NAMESPACE::KeplerTurboModule>&
@@ -165,116 +321,239 @@ void VelaKeystore::aggregateMethods(
 }
 
 bool VelaKeystore::ensureInitializedLocked() {
-  if (initAttempted_) return keystore_ && crypto_;
+  if (initAttempted_) return backend_ != Backend::None && crypto_;
   initAttempted_ = true;
   try {
     auto const process = apmf::GetProcessObject();
     if (!process) {
       lastError_ = "APMF process object unavailable";
-      return false;
-    }
-
-    auto security = findComponentInterface<IKeplerSecurityModule>(
-        process, {"/com.amazon.kepler.security",
-                  "/com.amazon.kepler.app_framework.security"});
-    if (!security) {
-      lastError_ = "IKeplerSecurityModule unavailable";
-      return false;
-    }
-
-    auto cred = security->getCurrentContextCredential();
-    if (!cred) {
-      lastError_ = "Current context credential unavailable";
-      return false;
-    }
-
-    auto keystoreModule = findComponentInterface<IKeystoreModule>(
-        process, {"/com.amazon.kepler.keystore",
-                  "/com.amazon.kepler.crypto.keystore"});
-    if (!keystoreModule) {
-      lastError_ = "IKeystoreModule unavailable";
+      TMERROR("VelaKeystore init failed: " + lastError_);
       return false;
     }
 
     crypto_ = findComponentInterface<ICrypto>(
-        process, {"/com.amazon.kepler.crypto",
-                  "/com.amazon.kepler.keplercrypto"});
+        process, {"/com.amazon.kepler.crypto", "/com.amazon.kepler.keplercrypto"});
     if (!crypto_) {
       lastError_ = "ICrypto unavailable";
+      TMERROR("VelaKeystore init failed: " + lastError_);
       return false;
     }
 
-    try {
-      keystore_ = keystoreModule->getMostSecurePrivateKeystore(cred);
-    } catch (...) {
-      keystore_ = keystoreModule->getFastestPrivateKeystore(cred);
+    // Prefer a TEE / OS private keystore whenever Vega OS exposes one to 3P apps.
+    auto security = findComponentInterface<IKeplerSecurityModule>(
+        process, {"/com.amazon.kepler.security",
+                  "/com.amazon.kepler.app_framework.security"});
+    auto keystoreModule = findComponentInterface<IKeystoreModule>(
+        process, {"/com.amazon.kepler.keystore",
+                  "/com.amazon.kepler.crypto.keystore"});
+
+    if (security && keystoreModule) {
+      try {
+        auto cred = security->getCurrentContextCredential();
+        if (cred) {
+          auto tryAcquire = [&](const char* label, auto fn) -> bool {
+            if (keystore_) return true;
+            try {
+              keystore_ = fn();
+              if (keystore_) {
+                TMINFO(std::string("VelaKeystore acquired OS keystore via ") + label);
+                return true;
+              }
+            } catch (const std::exception& ex) {
+              TMINFO(std::string("VelaKeystore ") + label + " unavailable: " + ex.what());
+            } catch (...) {
+              TMINFO(std::string("VelaKeystore ") + label + " unavailable");
+            }
+            return false;
+          };
+
+          tryAcquire("getMostSecurePrivateKeystore", [&]() {
+            return keystoreModule->getMostSecurePrivateKeystore(cred);
+          });
+          tryAcquire("getPrivateKeystore(TEE)", [&]() {
+            return keystoreModule->getPrivateKeystore(cred, SecurityLevel::SECURITY_LEVEL_TEE);
+          });
+          tryAcquire("getFastestPrivateKeystore", [&]() {
+            return keystoreModule->getFastestPrivateKeystore(cred);
+          });
+        }
+      } catch (const std::exception& ex) {
+        TMINFO(std::string("VelaKeystore OS private keystore probe skipped: ") + ex.what());
+      }
     }
-    if (!keystore_) {
-      lastError_ = "Private keystore unavailable";
+
+    if (keystore_) {
+      backend_ = Backend::OsKeystore;
+      auto level = keystore_->getSecurityLevel();
+      if (level && level->value >= SecurityLevel::SECURITY_LEVEL_TEE.value) {
+        securityLevel_ = "tee";
+      } else {
+        securityLevel_ = "software";
+      }
+      lastError_.clear();
+      TMINFO("VelaKeystore initialized successfully with securityLevel=" +
+             securityLevel_ + " (os-keystore)");
+      return true;
+    }
+
+    // On Vega OS 2.1, 3P apps receive NotSupportedError for private keystores
+    // and lack the 1P keyvault privilege. Fall back to native OS ICrypto
+    // (AES-256-GCM + CSPRNG) backed by an app-sandboxed 0600 key file in /data.
+    std::string dirError;
+    if (!ensurePrivateDir(kSandboxKeyDir, dirError)) {
+      lastError_ = dirError;
       crypto_.reset();
+      backend_ = Backend::None;
+      securityLevel_ = "unavailable";
+      TMERROR("VelaKeystore init failed: " + lastError_);
       return false;
     }
 
-    auto level = keystore_->getSecurityLevel();
-    if (level && level->value >= SecurityLevel::SECURITY_LEVEL_TEE.value) {
-      securityLevel_ = "tee";
-    } else {
-      securityLevel_ = "software";
-    }
+    keyDir_ = kSandboxKeyDir;
+    backend_ = Backend::AppSandboxCrypto;
+    securityLevel_ = "software";
     lastError_.clear();
+    TMINFO("VelaKeystore initialized successfully with securityLevel=software (icrypto-sandbox)");
     return true;
   } catch (const std::exception& ex) {
     lastError_ = ex.what();
     keystore_.reset();
     crypto_.reset();
+    backend_ = Backend::None;
     securityLevel_ = "unavailable";
+    TMERROR("VelaKeystore init exception: " + lastError_);
     return false;
   } catch (...) {
     lastError_ = "Unknown keystore initialization failure";
     keystore_.reset();
     crypto_.reset();
+    backend_ = Backend::None;
     securityLevel_ = "unavailable";
+    TMERROR("VelaKeystore init unknown exception");
     return false;
   }
 }
 
-apmf::Ptr<ISymmetricKey> VelaKeystore::getExistingKeyLocked(
-    const std::string& keyAlias) {
-  auto stored = keystore_->getKey(keyAlias);
-  if (!stored) {
-    throw std::runtime_error("Keystore returned empty key");
-  }
-  auto symKey = stored.TryQueryInterface<ISymmetricKey>();
-  if (!symKey) {
-    throw std::runtime_error("Stored key is not a symmetric key");
-  }
-  return symKey;
+std::string VelaKeystore::sandboxKeyPathLocked(const std::string& keyAlias) const {
+  return keyDir_ + "/" + sanitizeKeyAlias(keyAlias) + ".key";
 }
 
-apmf::Ptr<ISymmetricKey> VelaKeystore::getOrCreateKeyLocked(
-    const std::string& keyAlias) {
-  try {
-    return getExistingKeyLocked(keyAlias);
-  } catch (const NoSuchKeyError&) {
-    // Generate a new non-exportable AES-256-GCM key scoped to this app.
-  }
+apmf::Ptr<ISymmetricKey> VelaKeystore::importRawAes256KeyLocked(
+    const uint8_t* rawKey,
+    size_t len) {
   auto alg = crypto_->getSymmetricAlgorithmByName(ISymmetricAlgorithm::AES256);
   apmf::detail::Array<apmf::detail::String> purposes(2);
   purposes[0] = IKeyWithPurpose::ENCRYPT;
   purposes[1] = IKeyWithPurpose::DECRYPT;
 
-  auto builder = keystore_->makeSymmetricKeyBuilder();
-  builder->name(keyAlias);
-  builder->addBlockMode(BlockMode::GCM);
-  auto generated = builder->algorithm(alg)
-                       ->bits(256)
-                       ->purposes(purposes)
-                       ->exportable(false)
-                       ->buildGenerated();
-  if (!generated) {
-    throw std::runtime_error("Keystore failed to generate AES-256-GCM key");
+  auto symKey = crypto_->makeSymmetricKeyBuilder()
+                    ->algorithm(alg)
+                    ->bits(256)
+                    ->purposes(purposes)
+                    ->exportable(false)
+                    ->buildFromRaw(apmf::detail::ArrayView<uint8_t const>(rawKey, len));
+  if (!symKey) {
+    throw std::runtime_error("ICrypto failed to import AES-256 key");
   }
-  return generated;
+  return symKey;
+}
+
+apmf::Ptr<ISymmetricKey> VelaKeystore::getExistingKeyLocked(
+    const std::string& keyAlias) {
+  if (backend_ == Backend::OsKeystore) {
+    auto stored = keystore_->getKey(keyAlias);
+    if (!stored) {
+      throw std::runtime_error("Keystore returned empty key");
+    }
+    auto symKey = stored.TryQueryInterface<ISymmetricKey>();
+    if (!symKey) {
+      throw std::runtime_error("Stored key is not a symmetric key");
+    }
+    return symKey;
+  }
+
+  auto it = sandboxKeyCache_.find(keyAlias);
+  if (it != sandboxKeyCache_.end() && it->second) {
+    return it->second;
+  }
+
+  std::array<uint8_t, kAes256KeyBytes> rawKey{};
+  const std::string path = sandboxKeyPathLocked(keyAlias);
+  if (!readExactKeyFile(path, rawKey)) {
+    throw std::runtime_error("Key does not exist for alias");
+  }
+  apmf::Ptr<ISymmetricKey> symKey;
+  try {
+    symKey = importRawAes256KeyLocked(rawKey.data(), rawKey.size());
+  } catch (...) {
+    secureZero(rawKey.data(), rawKey.size());
+    throw;
+  }
+  secureZero(rawKey.data(), rawKey.size());
+  sandboxKeyCache_[keyAlias] = symKey;
+  return symKey;
+}
+
+apmf::Ptr<ISymmetricKey> VelaKeystore::getOrCreateKeyLocked(
+    const std::string& keyAlias) {
+  if (backend_ == Backend::OsKeystore) {
+    try {
+      return getExistingKeyLocked(keyAlias);
+    } catch (const NoSuchKeyError&) {
+      // Generate a new non-exportable AES-256-GCM key scoped to this app.
+    }
+    auto alg = crypto_->getSymmetricAlgorithmByName(ISymmetricAlgorithm::AES256);
+    apmf::detail::Array<apmf::detail::String> purposes(2);
+    purposes[0] = IKeyWithPurpose::ENCRYPT;
+    purposes[1] = IKeyWithPurpose::DECRYPT;
+
+    auto builder = keystore_->makeSymmetricKeyBuilder();
+    builder->name(keyAlias);
+    builder->addBlockMode(BlockMode::GCM);
+    auto generated = builder->algorithm(alg)
+                         ->bits(256)
+                         ->purposes(purposes)
+                         ->exportable(false)
+                         ->buildGenerated();
+    if (!generated) {
+      throw std::runtime_error("Keystore failed to generate AES-256-GCM key");
+    }
+    TMINFO("VelaKeystore generated OS keystore AES-256-GCM key for alias=" + keyAlias);
+    return generated;
+  }
+
+  auto it = sandboxKeyCache_.find(keyAlias);
+  if (it != sandboxKeyCache_.end() && it->second) {
+    return it->second;
+  }
+
+  std::array<uint8_t, kAes256KeyBytes> rawKey{};
+  const std::string path = sandboxKeyPathLocked(keyAlias);
+  if (!readExactKeyFile(path, rawKey)) {
+    auto randomBytes = crypto_->getRandom(static_cast<int32_t>(kAes256KeyBytes));
+    if (randomBytes.size() != kAes256KeyBytes) {
+      throw std::runtime_error("Unexpected CSPRNG key length");
+    }
+    std::memcpy(rawKey.data(), randomBytes.data(), kAes256KeyBytes);
+    try {
+      writeKeyFileAtomic(keyDir_, path, rawKey.data(), rawKey.size());
+    } catch (...) {
+      secureZero(rawKey.data(), rawKey.size());
+      throw;
+    }
+    TMINFO("VelaKeystore generated app-sandboxed AES-256 key for alias=" + keyAlias);
+  }
+
+  apmf::Ptr<ISymmetricKey> symKey;
+  try {
+    symKey = importRawAes256KeyLocked(rawKey.data(), rawKey.size());
+  } catch (...) {
+    secureZero(rawKey.data(), rawKey.size());
+    throw;
+  }
+  secureZero(rawKey.data(), rawKey.size());
+  sandboxKeyCache_[keyAlias] = symKey;
+  return symKey;
 }
 
 bool VelaKeystore::isAvailable() {
@@ -291,8 +570,15 @@ std::string VelaKeystore::getSecurityLevel() {
 std::string VelaKeystore::getDiagnostics() {
   std::lock_guard<std::mutex> lock(mu_);
   const bool ok = ensureInitializedLocked();
+  const char* backendName = "none";
+  if (backend_ == Backend::OsKeystore) {
+    backendName = "os-keystore";
+  } else if (backend_ == Backend::AppSandboxCrypto) {
+    backendName = "icrypto-sandbox";
+  }
   return std::string("{\"available\":") + (ok ? "true" : "false") +
          ",\"securityLevel\":\"" + jsonEscape(securityLevel_) +
+         "\",\"backend\":\"" + backendName +
          "\",\"error\":\"" + jsonEscape(lastError_) + "\"}";
 }
 
@@ -378,14 +664,18 @@ std::string VelaKeystore::unseal(std::string keyAlias,
 bool VelaKeystore::deleteKey(std::string keyAlias) {
   std::lock_guard<std::mutex> lock(mu_);
   if (!ensureInitializedLocked() || keyAlias.empty()) return false;
-  try {
-    auto key = keystore_->getKey(keyAlias);
-    if (!key) return false;
-    keystore_->removeKey(key);
-    return true;
-  } catch (const NoSuchKeyError&) {
-    return false;
+  if (backend_ == Backend::OsKeystore) {
+    try {
+      auto key = keystore_->getKey(keyAlias);
+      if (!key) return false;
+      keystore_->removeKey(key);
+      return true;
+    } catch (const NoSuchKeyError&) {
+      return false;
+    }
   }
+  sandboxKeyCache_.erase(keyAlias);
+  return shredAndUnlinkFile(sandboxKeyPathLocked(keyAlias));
 }
 
 }  // namespace vela

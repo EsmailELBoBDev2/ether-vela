@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
     --sign-cert) SIGN_CERT="$2"; shift 2 ;;
     --skip-reset-cache) RESET_CACHE=0; shift ;;
     -h|--help)
-      sed -n '3,16p' "$0"
+      sed -n '3,14p' "$0"
       exit 0
       ;;
     *)
@@ -62,9 +62,21 @@ node -e '
     "com.amazon.media.server",
     "com.amazon.audio.system",
     "com.amazon.devconf.privilege.accessibility",
+    "/com.amazon.kepler.security@IKeplerSecurityModule",
+    "/com.amazon.kepler.keystore@IKeystoreModule",
+    "/com.amazon.kepler.crypto@ICrypto",
   ]) {
     if (!manifest.includes(required)) {
       console.error(`Refusing release build: manifest.toml missing ${required}`);
+      process.exit(1);
+    }
+  }
+  for (const disallowed of [
+    "com.amazon.keyvault.privilege.access",
+    "com.amazon.kepler.keyvault.service.main",
+  ]) {
+    if (manifest.includes(disallowed)) {
+      console.error(`Refusing release build: manifest.toml must not request 1P ${disallowed}`);
       process.exit(1);
     }
   }
@@ -97,25 +109,6 @@ if [[ ! -f "$KEYSTORE_SO" ]]; then
 fi
 
 echo "==> [4/6] Building signed Release VPKG (armv7)"
-BUILD_ARGS=(
-  -t armv7
-  -b Release
-  --check-manifest
-)
-if [[ "$RESET_CACHE" -eq 1 ]]; then
-  BUILD_ARGS+=(--reset-cache)
-fi
-if [[ -n "$PROFILE" ]]; then
-  BUILD_ARGS+=(--profile "$PROFILE")
-fi
-if [[ -n "$BUILD_VERSION" ]]; then
-  BUILD_ARGS+=(--build-version "$BUILD_VERSION")
-fi
-if [[ -n "$BUILD_NUMBER" ]]; then
-  BUILD_ARGS+=(--build-number "$BUILD_NUMBER")
-fi
-
-# Bundle JS with system JS bundles enabled (matching build:app) and package via Vega CLI.
 npx react-native build-vega --target armv7 --build-type Release --max-workers 4 --use-system-js-bundles true \
   $([[ "$RESET_CACHE" -eq 1 ]] && echo "--reset-cache") \
   $([[ -n "$PROFILE" ]] && echo "--profile" "$PROFILE") \
@@ -141,21 +134,18 @@ else
   echo "==> [5/6] Using Vega build signing profile (${PROFILE:-default})"
 fi
 
-echo "==> [6/6] Validating VPKG (vpt validate, verify, stability-report, sha256)"
+echo "==> [6/6] Validating VPKG (vpt validate, info, signature, sha256)"
 vega exec vpt validate --validate-third-party "$VPKG"
-vega exec vpt verify "$VPKG" || true
-vega exec vpt stability-report "$VPKG" > "$APP_DIR/build/armv7-release/stability-report.txt" || true
+vega exec vpt info "$VPKG" > "$APP_DIR/build/armv7-release/vpkg-info.json"
 
-# Verify libVelaKeystore.so and app icon are embedded in the VPKG.
+# Verify libVelaKeystore.so, app icon, and package signature are embedded in the VPKG.
 VPKG_CONTENTS=$(vega exec vpt show-contents "$VPKG")
-echo "$VPKG_CONTENTS" | grep -q "libVelaKeystore.so" || {
-  echo "Error: libVelaKeystore.so missing from VPKG!" >&2
-  exit 1
-}
-echo "$VPKG_CONTENTS" | grep -q "vela_icon_512.png" || {
-  echo "Error: vela_icon_512.png missing from VPKG!" >&2
-  exit 1
-}
+for expected in "libVelaKeystore.so" "vela_icon_512.png" "meta-info/signature/digest.sig"; do
+  echo "$VPKG_CONTENTS" | grep -q "$expected" || {
+    echo "Error: $expected missing from VPKG!" >&2
+    exit 1
+  }
+done
 
 (
   cd "$(dirname "$VPKG")"

@@ -15,6 +15,8 @@ export interface NativeVelaKeystore {
   deleteKey?(keyAlias: string): boolean;
 }
 
+export type NativeKeystoreProvider = NativeVelaKeystore | null | (() => NativeVelaKeystore | null);
+
 export interface SecretBackingStorage {
   getAllKeys(): Promise<readonly string[]>;
   multiGet(keys: readonly string[]): Promise<readonly [string, string | null][]>;
@@ -46,7 +48,7 @@ function normalizeLevel(raw: string | undefined): KeystoreSecurityLevel {
  */
 export function createSecretVault(
   backing: SecretBackingStorage,
-  native: NativeVelaKeystore | null,
+  nativeOrProvider: NativeKeystoreProvider,
   options?: { keyAlias?: string; prefix?: string; warn?: (message: string, detail?: unknown) => void },
 ): SecretVault {
   const keyAlias = options?.keyAlias ?? SECRET_KEY_ALIAS;
@@ -55,9 +57,25 @@ export function createSecretVault(
 
   const cache = new Map<string, string>();
   const pendingWrites = new Map<string, Promise<void>>();
+  let resolvedNative: NativeVelaKeystore | null =
+    typeof nativeOrProvider === 'function' ? null : nativeOrProvider;
   let currentBackend: SecretVaultBackend = 'memory-only';
 
+  function resolveNative(): NativeVelaKeystore | null {
+    if (resolvedNative) return resolvedNative;
+    if (typeof nativeOrProvider === 'function') {
+      try {
+        resolvedNative = nativeOrProvider();
+      } catch (error) {
+        warn('Vela Vega keystore lookup failed; keeping secrets in memory only', error);
+        resolvedNative = null;
+      }
+    }
+    return resolvedNative;
+  }
+
   function probeBackend(): SecretVaultBackend {
+    const native = resolveNative();
     if (!native) return 'memory-only';
     try {
       if (!native.isAvailable()) return 'memory-only';
@@ -82,6 +100,7 @@ export function createSecretVault(
 
   async function load(): Promise<SecretVaultBackend> {
     currentBackend = probeBackend();
+    const native = resolveNative();
     if (currentBackend === 'memory-only' || !native) {
       return currentBackend;
     }
@@ -119,6 +138,7 @@ export function createSecretVault(
       }
 
       cache.set(key, value);
+      const native = resolveNative();
       if (currentBackend === 'memory-only' || !native) {
         // Strict invariant: never persist plaintext when device keystore is unavailable.
         return;

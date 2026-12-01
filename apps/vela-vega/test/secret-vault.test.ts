@@ -71,6 +71,20 @@ describe('Vega device-backed secret vault', () => {
     expect(second.store.get('vela.session')).toBe('{"accessToken":"tok-secret-123"}');
   });
 
+  test('resolves a lazy native keystore provider when load() runs after TurboModule init', async () => {
+    const { data, storage } = makeBacking();
+    let available: NativeVelaKeystore | null = null;
+    const vault = createSecretVault(storage, () => available, { warn: () => {} });
+
+    // TurboModule finishes registering after module evaluation but before load().
+    available = makeFakeKeystore('tee');
+    expect(await vault.load()).toBe('tee');
+
+    vault.store.set('vela.session', 'lazy-secret');
+    await vault.flush();
+    expect(data.get(SECRET_STORAGE_PREFIX + 'vela.session')?.startsWith('v1:')).toBe(true);
+  });
+
   test('rejects ciphertext transplanted across storage keys (AAD binding)', async () => {
     const { data, storage } = makeBacking();
     const keystore = makeFakeKeystore('tee');

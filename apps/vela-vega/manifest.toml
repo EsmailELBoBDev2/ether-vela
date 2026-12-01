@@ -20,6 +20,10 @@ id = "/com.amazon.vega.os@IVega_1_2"
 id = "/com.amazon.kepler.net.net_manager@INetManager"
 [[wants.module]]
 id = "/com.amazon.kepler.security@IKeplerSecurityModule"
+[[wants.module]]
+id = "/com.amazon.kepler.keystore@IKeystoreModule"
+[[wants.module]]
+id = "/com.amazon.kepler.crypto@ICrypto"
 
 [[wants.privilege]]
 id = "com.amazon.devconf.privilege.accessibility"
