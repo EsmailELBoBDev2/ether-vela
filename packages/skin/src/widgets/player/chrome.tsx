@@ -250,8 +250,8 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
     if (!idle.visible) setReveal('toggle');
   }, [idle.visible]);
 
-  const androidTV = Platform.isTV && Platform.OS === 'android';
-  const backAction = androidTV
+  const steppedBack = Platform.isTV && Platform.OS !== 'ios';
+  const backAction = steppedBack
     ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, idle.visible && !failed)
     : opened !== null ? 'menu' : 'exit';
 

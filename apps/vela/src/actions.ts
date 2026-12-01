@@ -183,7 +183,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
       case 'openHit':
         return openHit(store, arg);
       case 'openPicker':
-        if (Platform.OS === 'android' && Platform.isTV) actions.setFlag('menu', false);
+        if (Platform.isTV && Platform.OS !== 'ios') actions.setFlag('menu', false);
         return openPicker();
       case 'switchProfile':
         actions.resetFlags();

@@ -38,10 +38,10 @@ export function GuideWidget({ params }: WidgetProps) {
 export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; layout?: 'cinematic'; active?: boolean }) {
   const host = useHost();
   const [area, setArea] = useState({ width: host.viewport.width, height: host.viewport.height });
-  if (!Platform.isTV || Platform.OS !== 'android') return <GuideContent focus={focus} layout={layout} active={active} />;
-  // The guide's authored geometry is a 1080-point TV canvas. Android's dp canvas is
-  // commonly 540 points; scale the whole widget, including grid measurements and focus.
+  // The guide's authored geometry is a 1080-point TV canvas. Density-scaled TV canvases (such as
+  // 540-point dp) scale the whole widget, including grid measurements and focus.
   const scale = tvPixelScale(host.viewport.width, host.viewport.height) / 1.25;
+  if (!Platform.isTV || Math.abs(scale - 1) < 0.01) return <GuideContent focus={focus} layout={layout} active={active} />;
   const viewport = { ...host.viewport, width: area.width / scale, height: area.height / scale };
   return (
     <View style={{ flex: 1, overflow: 'hidden' }} onLayout={event => {

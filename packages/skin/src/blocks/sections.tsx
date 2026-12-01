@@ -144,7 +144,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const { px } = look;
 
   const isPage = runtime?.presentation === 'page';
-  const androidTV = Platform.isTV && Platform.OS === 'android';
+  const androidTV = Platform.isTV && Platform.OS !== 'ios';
   // A page inside an experience's shell (renderer 20) lays out its own column: the shell keeps it
   // clear of its bars, so no inset, no end space and no gap of the section's own.
   const embedded = !!runtime?.scrollKey;

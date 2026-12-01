@@ -75,12 +75,9 @@ function SectionsContent() {
   }, [key, order]);
 
   // tvOS gives Menu to the app only while something holds it (menu-key.ts); otherwise Menu leaves
-  // Vela for the system's Home, from any section. Android TV's Back goes to Vela's Home first, so on
-  // tvOS each section but Home holds it too, as a fallback for whatever else is open (a menu, Now
-  // Playing, a music page going back a page): Menu on a page inside the section goes back, on the
-  // section's root to Home, and on Home it leaves Vela.
-  // A plugin section opened by a deep link may have no Home in its Android history.
-  const menuBack = focused && (Platform.isTV && Platform.OS === 'ios' || Platform.OS === 'android' && section.current.route === 'screen')
+  // Vela for the system's Home, from any section. TV hosts that send Back directly return from a
+  // non-Home section to Vela's Home first when nothing open holds Back.
+  const menuBack = focused && Platform.isTV && (Platform.OS === 'ios' || section.current.route !== 'home')
     ? sectionBack(state.routes, state.index) : null;
   useEffect(() => {
     if (!menuBack) return;
@@ -101,7 +98,7 @@ function SectionsContent() {
   if (!framedHost || !shell) return content;
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = <SectionShellHostContext.Provider value={publishShellHost}><ScreenActive.Provider value={focused}><SkipToContent /><SkinRoot host={framedHost} node={shell} /></ScreenActive.Provider></SectionShellHostContext.Provider>;
-  return Platform.isTV && Platform.OS === 'android'
+  return Platform.isTV && Platform.OS !== 'ios'
     ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
     : drawn;
 }

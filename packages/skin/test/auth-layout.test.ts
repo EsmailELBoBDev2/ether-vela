@@ -8,6 +8,7 @@ describe('auth stage budget', () => {
     expect(keyboardAvoidanceEnabled('android', false)).toBe(true);
     expect(keyboardAvoidanceEnabled('ios', true)).toBe(true);
     expect(keyboardAvoidanceEnabled('web', false)).toBe(false);
+    expect(keyboardAvoidanceEnabled('kepler', true)).toBe(false);
   });
   test.each([[320, 568], [375, 667], [393, 852], [440, 956], [568, 320], [852, 393], [956, 440]])('fits safe area at %ix%i', (w, h) => {
     const v = viewport(w, h);

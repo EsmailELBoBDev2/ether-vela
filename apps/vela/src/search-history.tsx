@@ -6,11 +6,11 @@ import { SearchHistory } from '@vela/skin/src/widgets/search/search-choices';
 import { preferences } from './data/preferences';
 
 export function SearchHistoryProvider({ children }: { children: ReactNode }) {
-  if (Platform.OS !== 'android' || !Platform.isTV) return children;
-  return <AndroidSearchHistory>{children}</AndroidSearchHistory>;
+  if (!Platform.isTV || Platform.OS === 'ios') return children;
+  return <TVSearchHistory>{children}</TVSearchHistory>;
 }
 
-function AndroidSearchHistory({ children }: { children: ReactNode }) {
+function TVSearchHistory({ children }: { children: ReactNode }) {
   const scope = useVelaState(state => JSON.stringify([state.servers.selectedId, state.auth.viewerId || state.auth.viewer]));
   const key = `search.recent.${scope}`;
   const [changed, setChanged] = useState<{ key: string; recent: string[] }>();

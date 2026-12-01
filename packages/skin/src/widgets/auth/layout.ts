@@ -1,9 +1,10 @@
 import type { Viewport } from '../../css';
 
-/** Android TV's IME already resizes the app window. Applying KeyboardAvoidingView's height
- * reduction as well can collapse the served TextInput and make the TV keyboard restart focus. */
+/** Non-tvOS TVs either resize the app window for the IME or host Vela's own TV keyboard.
+ * Applying KeyboardAvoidingView's height reduction as well can collapse the served TextInput
+ * and make the TV keyboard restart focus. */
 export function keyboardAvoidanceEnabled(os: string, tv: boolean): boolean {
-  return os !== 'web' && !(os === 'android' && tv);
+  return os !== 'web' && !(os !== 'ios' && tv);
 }
 
 /** Sizes in the usable auth area. Height reduces decoration; only a small touch

@@ -38,12 +38,14 @@ function type(kind: KeyboardKind, text: string, from = start): KeyboardState {
   return state;
 }
 
-describe('Android TV keyboard', () => {
-  test('is drawn only on Android TV', () => {
+describe('TV keyboard', () => {
+  test('is drawn on non-tvOS television hosts', () => {
     expect(ownKeyboard('android', true)).toBe(true);
+    expect(ownKeyboard('kepler', true)).toBe(true);
     expect(ownKeyboard('android', false)).toBe(false);
     expect(ownKeyboard('ios', true)).toBe(false);
     expect(ownKeyboard('web', false)).toBe(false);
+    expect(ownKeyboard('web', true)).toBe(false);
   });
 
   test('an address types from the first page alone', () => {

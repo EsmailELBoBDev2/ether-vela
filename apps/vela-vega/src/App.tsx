@@ -46,7 +46,9 @@ export function App() {
               <Stack.Screen name="/sign-in" component={SignIn} initialParams={{ returnTo: labBuild.returnTo }} />
               <Stack.Screen name="/connect" component={Connect} />
               <Stack.Screen name="/" component={Sections} />
+              <Stack.Screen name="/live" component={Sections} />
               <Stack.Screen name="/library/[id]" component={Sections} />
+              <Stack.Screen name="/screen/[id]" component={Sections} />
               <Stack.Screen name="/title/[id]" component={Title} />
               <Stack.Screen name="/watch/[id]" component={Watch} />
               <Stack.Screen name="/search" component={Search} />

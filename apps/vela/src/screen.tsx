@@ -51,7 +51,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const navigationFocused = useIsFocused();
   const pathname = usePathname();
   const sectionFocused = useSectionFocus();
-  const visibleRoute = !(Platform.isTV && Platform.OS === 'android') || documentIsVisible(route, entry, pathname);
+  const visibleRoute = !(Platform.isTV && Platform.OS !== 'ios') || documentIsVisible(route, entry, pathname);
   const isCurrent = (sectionFocused ?? navigationFocused) && visibleRoute;
   useReturnFocus(isCurrent);
   useSearchReturn(vela.store, route === 'home' && isCurrent, host?.env.query);

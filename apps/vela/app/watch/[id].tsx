@@ -192,7 +192,7 @@ function WatchPlayer() {
   return (
     <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan ? (
-        <View pointerEvents={Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
+        <View pointerEvents={Platform.OS !== 'ios' && Platform.OS !== 'web' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
         </View>
       ) : null}

@@ -53,6 +53,9 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
   /** The timeline's width, so the bubble can stay over it at either end. */
   const [trackWidth, setTrackWidth] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const repeat = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const targetRef = useRef<number | null>(null);
+  targetRef.current = target;
   const duration = view.duration;
 
   // Let go of a released target once the engine is there (or has had its chance).
@@ -63,7 +66,8 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
     return () => clearTimeout(timer);
   }, [held, view.position]);
 
-  useEffect(() => () => clearTimeout(settle.current), []);
+  useEffect(() => () => { clearTimeout(settle.current); clearInterval(repeat.current); }, []);
+  useEffect(() => { if (!focused || disabled) { clearInterval(repeat.current); repeat.current = undefined; } }, [focused, disabled]);
 
   const commit = (seconds: number) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
@@ -116,16 +120,34 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
         }
       : {};
 
-  useRemote(event => {
-    if (!focused || disabled) return;
-    if (event.eventType !== 'left' && event.eventType !== 'right') return;
-    if (!pressed(event)) return;
-    const from = target ?? held?.seconds ?? stepFrom?.() ?? view.position;
-    const next = Math.max(0, Math.min(duration, from + (event.eventType === 'right' ? STEP_SECONDS : -STEP_SECONDS)));
+  const step = (direction: -1 | 1) => {
+    const from = targetRef.current ?? held?.seconds ?? stepFrom?.() ?? view.position;
+    const next = Math.max(0, Math.min(duration, from + direction * STEP_SECONDS));
+    targetRef.current = next;
     onActive(true);
     setTarget(next);
     clearTimeout(settle.current);
     settle.current = setTimeout(() => commit(next), SETTLE_MS);
+  };
+
+  useRemote(event => {
+    if (!focused || disabled) return;
+    if (event.eventType === 'longLeft' || event.eventType === 'longRight') {
+      const direction: -1 | 1 = event.eventType === 'longRight' ? 1 : -1;
+      if (Number(event.eventKeyAction) === 0) {
+        if (!repeat.current) {
+          step(direction);
+          repeat.current = setInterval(() => step(direction), 150);
+        }
+      } else {
+        clearInterval(repeat.current);
+        repeat.current = undefined;
+      }
+      return;
+    }
+    if (event.eventType !== 'left' && event.eventType !== 'right') return;
+    if (!pressed(event)) return;
+    step(event.eventType === 'right' ? 1 : -1);
   });
 
   const shown = target ?? held?.seconds ?? view.position;

@@ -1,4 +1,4 @@
-// The keys of Vela's own Android TV keyboard (tv-keyboard.tsx) and what a press does to the text.
+// The keys of Vela's own TV keyboard (tv-keyboard.tsx) and what a press does to the text.
 // Pure: the layout for a kind of field and mode, and the next state after a press.
 
 /** What the field holds: an address, a name, a password or a search. */
@@ -32,7 +32,7 @@ const EXTRA: Record<KeyboardKind, string> = {
   url: '.:/-_',
   username: '.-_@',
   password: '.-_@',
-  search: '.-\'&',
+  search: '.- \'&'.replace(' ', ''),
 };
 
 const chars = (text: string): Key[] => [...text].map(char => ({ type: 'char', char }));
@@ -83,8 +83,8 @@ export function keyId(key: Key): string {
   return key.type === 'char' ? `char-${key.char.codePointAt(0)}` : key.type;
 }
 
-/** Whether Vela draws its own keyboard: Android TV, where the system keyboard's remote handling
- * differs from device to device (issue #4: a Shield could not move across it). */
+/** Whether Vela draws its own TV keyboard: non-tvOS television hosts, where system keyboards vary
+ * by device and remote focus handling is inconsistent (issue #4). */
 export function ownKeyboard(os: string, tv: boolean): boolean {
-  return os === 'android' && tv;
+  return tv && os !== 'ios' && os !== 'web';
 }
