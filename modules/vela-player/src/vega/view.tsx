@@ -3,20 +3,22 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Failure, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { defaultSubtitlePreferences } from '../../web/engine/universal/subtitles/types';
-import { mediaURL } from './index';
+import { mediaURL } from './media-access';
+import { playHls } from './hls';
 
 export function VelaPlayerView(props: VelaPlayerViewProps) {
   const latest = useRef(props);
   latest.current = props;
   const plan = props.plan;
   const path = plan?.paths.find(path => path.id === plan.selectedPathId);
-  const url = props.active !== false && !props.serverError && path?.transport === 'file' ? path.url : undefined;
+  const url = props.active !== false && !props.serverError ? path?.url : undefined;
   const [player, setPlayer] = useState<VideoPlayer | null>(null);
   const commandId = useRef(-1);
 
   useEffect(() => {
     if (!url || !plan || !path) return;
     const video = new VideoPlayer();
+    const controller = new AbortController();
     let disposed = false;
     let state: Snapshot['state'] = 'loading';
     const emit = (next: Snapshot['state'], failure: Failure | null = null) => {
@@ -24,7 +26,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       state = next;
       latest.current.onSnapshot?.({
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-        state, sourceId: path.id, strategy: path.kind, backend: 'file', renditionId: null, qualityIds: [],
+        state, sourceId: path.id, strategy: path.kind, backend: path.transport === 'hls' ? 'mse' : 'file', renditionId: null, qualityIds: [],
         capabilities: { pip: false, fullscreen: false, audioSwitch: false }, lockedQuality: null,
         audioTracks: [], subtitleTracks: [], renditions: [], video: null, currentBitrateBps: null,
         requiredBandwidthBps: null, bufferAheadSeconds: null, throughputHistory: [], speed: 1, speeds: [1],
@@ -62,12 +64,16 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         video.addEventListener('loadedmetadata', () => { if (!disposed) video.currentTime = plan.positionSeconds; }, { once: true });
       }
       setPlayer(video);
-      video.src = source;
-      await video.play();
+      if (path.transport === 'hls') await playHls(video, url, path.mimeType, controller.signal);
+      else {
+        video.src = source;
+        await video.play();
+      }
     };
     const startup = start().catch(fail);
     return () => {
       disposed = true;
+      controller.abort();
       setPlayer(null);
       if (initialized) video.pause();
       void startup.finally(() => {

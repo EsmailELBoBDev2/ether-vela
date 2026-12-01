@@ -1,5 +1,5 @@
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createVegaStack } from './stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -23,7 +23,7 @@ import Multiview from '../../vela/app/multiview';
 import { loadPreferences } from './storage';
 import { navigation } from './router';
 
-const Stack = createNativeStackNavigator();
+const Stack = createVegaStack();
 appRenderTier();
 
 export function App() {
@@ -39,12 +39,12 @@ export function App() {
       <NavigationContainer ref={navigation} theme={DarkTheme}>
         <VelaProvider>
           <SurfaceProvider>
-            <Stack.Navigator initialRouteName="/sign-in" screenOptions={{ headerShown: false, animation: 'none' }}>
+            <Stack.Navigator initialRouteName="/sign-in">
               <Stack.Screen name="/sign-in" component={SignIn} />
               <Stack.Screen name="/connect" component={Connect} />
               <Stack.Screen name="/" component={Sections} />
               <Stack.Screen name="/library/[id]" component={Sections} />
-              <Stack.Screen name="/title/[id]" component={Title} options={{ presentation: 'transparentModal' }} />
+              <Stack.Screen name="/title/[id]" component={Title} />
               <Stack.Screen name="/watch/[id]" component={Watch} />
               <Stack.Screen name="/search" component={Search} />
               <Stack.Screen name="/row/[id]" component={Row} />
