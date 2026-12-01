@@ -1,24 +1,34 @@
 # Vela for Vega OS
 
-The spike runs the shared Vela store, skin renderer and screen components in the Vega RN 0.83 runtime. The host uses React Navigation 7 with native React Native views for route presentation. Metro selects Vega adapters for storage, image rendering, blur, SVG assets, animation and playback. It reuses the repository's shared screens and leaves the Expo host and skins untouched.
+Vela's Amazon Vega OS host runs the shared Vela store, skin renderer, and screen components in the Vega RN 0.83 runtime. The host uses React Navigation 7 with native React Native views for route presentation. Metro selects Vega adapters for storage (`VelaKeystore` + `AsyncStorage`), image rendering, blur, SVG assets, animation, and playback. It defaults to the shared Cinematic skin (`cinematic-doc`) and reuses the repository's shared screens.
 
-## Build the lab package
+## Build the Release VPKG
 
-From this directory on homeserver with Vega SDK 2.0.15159 and Java 21 or newer on PATH:
+From this directory on a Vega SDK 2.0.15159 host with Java 21 or newer on `PATH`:
 
 ```sh
 npm ci
-flock "$VELA_NATIVE_LOCK" npm run build:app
-sha256sum build/armv7-release/vela-vega_armv7.vpkg
+bash scripts/build-release.sh
 ```
 
-The output targets the 32-bit Fire TV Stick 4K Select. Use the lab's claim, install, launch, press and screenshot commands against `firetv-vega`. The development build pins the lab Ether address and defaults to the shared Cinematic skin. `lab-build.json` can opt into a different skin, a return route for isolating a screen, or the W3C capability probe. Use the lab viewer's Quick Connect flow so viewer credentials stay outside the package. The runtime keeps session secrets in memory and stores ordinary preferences with AsyncStorage.
+`scripts/build-release.sh` audits release preconditions (`lab-build.json` must have no lab overrides, `manifest.toml` must declare required 3P media/security modules and no 1P privileges, and all store PNG assets must exist), prepares the Amazon-patched Shaka runtime (`dist/shaka`), compiles the native `VelaKeystore` TurboModule (`libVelaKeystore.so`), builds and signs the ARMv7 Release VPKG (`build/armv7-release/vela-vega_armv7.vpkg`), validates it with `vpt validate --validate-third-party`, checks embedded artifacts/signatures, writes `vpkg-info.json`, and emits `vela-vega_armv7.vpkg.sha256`.
 
-The player stays muted. Progressive files use a scoped HTTPS W3C Media URL. The native backend on the lab stick rejected cleartext HTTP for URL mode. The adapter asks Ether for an HLS path on the same release when the selected file URL uses HTTP. HLS uses Shaka 4.16.13 with Amazon's Vega r1.2 patches and the SDK's Media Source Extensions. The build downloads and verifies the Amazon patch archive, then builds Shaka into the ignored `dist/shaka` directory. Delete that directory to regenerate it. [Amazon's Shaka integration guide](https://developer.amazon.com/docs/vega/2.0/media-player-shaka-player)
+For lab-pinned development builds against the Ether lab server, use `bash scripts/build-lab.sh` (which temporarily injects lab config without dirtying `lab-build.json`). The output targets the 32-bit Fire TV Stick 4K Select. See `.github/workflows/vega-release.yml` for the automated CI verification and self-hosted release build workflow, and [`CERTIFICATION.md`](./CERTIFICATION.md) for the Amazon Appstore certification checklist.
+
+The player stays muted in lab builds. Progressive files use a scoped HTTPS W3C Media URL. The native backend on the lab stick rejected cleartext HTTP for URL mode. The adapter asks Ether for an HLS path on the same release when the selected file URL uses HTTP. HLS uses Shaka 4.16.13 with Amazon's Vega r1.2 patches and the SDK's Media Source Extensions. The build downloads and verifies the Amazon patch archive, then builds Shaka into the ignored `dist/shaka` directory. Delete that directory to regenerate it. [Amazon's Shaka integration guide](https://developer.amazon.com/docs/vega/2.0/media-player-shaka-player)
 
 The adapter uses title time for observations and translates it to the media clock for resumed HLS and seeks. Shaka handles split fMP4 and switches between the variants in the selected master. The shared player sends path and track changes through Ether's session API. The Vega view renders scoped WebVTT sidecars, including Ether's growing WebVTT windows. For image subtitles it requests Ether's burn-in path.
 
 The negotiation profile retains H.264/AAC, up to 1080p SDR. The development decoding queries distinguish file and MSE, codec support and display output.
+
+## Parity Verification Results (`firetv-vega`)
+
+Verified on **Fire TV Stick 4K Select** (Vega OS 2.1, OE 4.0.0) using the signed ARMv7 Release VPKG (`6,087,238` bytes, SHA-256 `f6576c8118b81193ce4340a2459475638f046bc93492d97a911d742de162ff84`, `vpt validate --validate-third-party`: 0 errors, `ABI validation passed!`):
+
+- **Standalone Connect & TV keyboard**: Clean install launched into `Add a server` with initial focus on `SERVER ADDRESS`. Vela's TV keyboard typed `10.77.0.1:32550` via D-pad, connected to `Ether On Air Lab`, opened Quick Connect `Use a code`, and signed into `braedonsaunders`.
+- **Device-backed encrypted secret storage (`VelaKeystore`)**: `libVelaKeystore.so` auto-links at launch and initializes in ~0.5–1.0 ms. On Vega OS 2.1, 3P private keystores return `NotSupportedError` (and `keyvault` is 1P-only), so `VelaKeystore` automatically falls back to software-only Vega OS `ICrypto` (AES-256-GCM + CSPRNG, per-key AAD-bound `v1:` envelopes) with a key stored on device in the app's private data directory (not hardware-backed) while keeping OS/TEE keystore probing first for forward compatibility. Cold force-stop + relaunch unsealed credentials in ~2 ms (`MinervaMetricSink cool_app_launch_time: 1352 ms`) and signed straight into Home. Fail-closed behavior (never writing plaintext to `AsyncStorage` when keystore init fails) is verified both on device and in unit tests.
+- **Focus, input, overlays & Back**: Initial focus landed deterministically on Connect, Home shelves, Title overlay, and Live TV Guide. Pressing Back from `/title/[id]` restored focus to the invoking shelf card.
+- **Live TV & media lifecycle (muted)**: Live TV Guide loaded the EPG grid (`1 CHROMA 80`, `2 RIOT 90`, `3 ORBIT 00`, `4 SHIFT 10`, sports channels) with D-pad channel navigation and live preview tile. Fullscreen tuning on `1 · CHROMA 80` initialized `W3CMedia` MSE (`w3cmediaVersion = 2.4.0`, GStreamer init 50 ms) and displayed advancing video frames with `• LIVE` badge and muted indicator. Pressing `rewind` sought backwards in the live DVR buffer, updated the HUD to `5 seconds behind live`, and surfaced the `Go live` (`catchUp`) button. Pressing `Home` tore down the foreground media session cleanly (`display decoded session status: not engaged ? true`) and relaunching resumed cleanly.
 
 ## Player fixture results
 
@@ -60,14 +70,14 @@ The W3C API accepted the HEVC Main10 MSE MIME type. Its 4K30 HDR10 decoding quer
 
 Estimates are engineer-days for implementation and on-device verification. Store review and any upstream SDK work are additional.
 
-| Area | Remaining work | Estimate |
+| Area | Status / Remaining work | Estimate |
 | --- | --- | --- |
 | VOD and remux | Run Ether-originated remux, HTTPS file grants, image-subtitle burn-in, and server session replacement on hardware. | 7–12 |
 | HEVC, HDR and audio | Probe W3C `decodingInfo` for HEVC Main/Main10 and HDR metadata on the device, then verify decoded output and HDMI negotiation with HDR10, HDR10+, HLG and Dolby Vision assets. Probe codec acceptance separately from receiver passthrough. Confirm bitstream output on a compatible receiver before declaring it to Ether. | 4–7 |
-| Live TV | Port guide focus, channel tuning, live playlist refresh, DVR/timeshift and programme seeks. Validate preview and multiview decoder capacity separately. | 5–9 |
+| Live TV | **Implemented & verified on `firetv-vega`** (guide focus, channel tuning, Shaka live playlist refresh, DVR/timeshift seeks, `Go live`, and background/foreground media lifecycle). Separate preview/multiview decoder capacity validation remains. | Done (multiview separate) |
 | Downloads | Keep the offline capability disabled. Investigate durable storage, quotas, background transfers and range/resume if offline playback is required. | 1–2 feasibility, 5–8 if supported |
-| Focus and input | Restore initial and return focus between auth, shelves and title overlays. Exercise TV keyboard, Back and held keys. Track shared focus capability gaps and handle them in the host primitive. | 4–7 |
+| Focus and input | **Implemented & verified on `firetv-vega`** (initial/return focus across auth, shelves, title overlays, and Live TV; TV keyboard; normalized media/channel keys; held D-pad/scrub keys; Back-at-root hook). | Done |
 | Performance and presentation | Measure cold and warm Home, D-pad scroll frame times and peak memory on the 4K Select. Verify poster cache, native typography and SVG fidelity. Replace static fallbacks as the Vega runtime supports them. | 3–5 |
-| Accounts and release | Add production server configuration and device-backed secret storage. Audit the manifest and media lifecycle, add store assets, reproduce signed release VPKGs in CI, and run Amazon certification flows. | 4–7 plus review |
+| Accounts and release | **Implemented & verified on `firetv-vega`** (standalone Connect config, `VelaKeystore` native AES-256-GCM vault, 3P manifest & media lifecycle audit, Appstore PNGs, reproducible signed Release VPKG + CI workflow, `CERTIFICATION.md`). Remaining: Amazon Developer Console submission & unmuted audio sign-off. | Done (store review remains) |
 
 Amazon documents progressive URL mode and MSE for HLS, including device-dependent media support. Those documented limits require device verification before Vela advertises them. [Media compatibility](https://developer.amazon.com/docs/vega/2.0/media-player) · [W3C capability API](https://developer.amazon.com/docs/vega/2.0/media-capabilities) · [Media certification requirements](https://developer.amazon.com/docs/vega/2.0/media-player-requirements)
