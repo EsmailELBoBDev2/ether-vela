@@ -1,4 +1,4 @@
-import { sign } from 'node:crypto';
+import { createHash, sign } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import app from '../../apps/vela/app.json';
 import { playVersionCode } from '../../apps/vela/plugins/play-version.js';
@@ -63,9 +63,9 @@ async function main() {
       'dry-run': { type: 'boolean' },
     },
   });
-  const keyPath = process.env.PLAY_SERVICE_ACCOUNT_JSON;
+  const keyPath = process.env.VELA_PLAY_SERVICE_ACCOUNT;
   if (!values.phone || !values.tv || !keyPath) {
-    throw new Error('Set PLAY_SERVICE_ACCOUNT_JSON and pass --phone and --tv with the AAB paths');
+    throw new Error('Set VELA_PLAY_SERVICE_ACCOUNT and pass --phone and --tv with the AAB paths');
   }
 
   const bundles = [Bun.file(values.phone), Bun.file(values.tv)];
@@ -107,7 +107,7 @@ async function main() {
       const failure = await response.json().catch(() => null) as { error?: { message?: string } } | null;
       throw new Error(`${init.method} ${path}: HTTP ${response.status} ${failure?.error?.message ?? ''}`);
     }
-    return (response.status === 204 ? undefined : await response.json()) as T;
+    return (init.method === 'DELETE' || response.status === 204 ? undefined : await response.json()) as T;
   }
 
   const edits = `${applications}/${app.expo.android.package}/edits`;
@@ -115,7 +115,19 @@ async function main() {
   const edit = `${edits}/${encodeURIComponent(id)}`;
   let committed = false;
   try {
+    const { bundles: existing = [] } = await play<{ bundles?: { versionCode: number; sha256: string }[] }>(
+      `${edit}/bundles`, { method: 'GET' },
+    );
     for (const [index, bundle] of bundles.entries()) {
+      const prior = existing.find(item => item.versionCode === codes[index]);
+      if (prior) {
+        const digest = createHash('sha256');
+        for await (const chunk of bundle.stream()) digest.update(chunk);
+        if (digest.digest('hex') !== prior.sha256?.toLowerCase()) {
+          throw new Error(`Play already has different bytes for versionCode ${codes[index]}`);
+        }
+        continue;
+      }
       const { path, init } = bundleRequest(edit, bundle);
       const { versionCode } = await play<{ versionCode: number }>(path, init);
       if (versionCode !== codes[index]) {

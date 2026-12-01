@@ -40,10 +40,10 @@ TV testers moving from the lower-code GitHub APK gain a higher versionCode on th
 
 ## First authorized upload and subsequent releases
 
-Complete package setup in Console. Google documents a Console seed upload before the Edits API can modify a new app. If Console requires this step, seed with the first authorized bundles, using the appropriate form-factor tracks. Avoid concurrent Console edits and use the next unused version codes for subsequent API releases. Enable Android TV, enter the TV store artwork and screenshots, and configure testers and opt-in links on both tracks. [Edits API prerequisites](https://developers.google.com/android-publisher/edits) · [Track IDs](https://developers.google.com/android-publisher/tracks)
+Complete package setup in Console. Google documents a Console seed upload before the Edits API can modify a new app. Upload the first phone bundle by hand to Internal testing after selecting the existing key. The script can then reuse the Console-seeded phone bundle if its SHA-256 matches the local file. Use new version codes whenever the bundle bytes change and avoid concurrent Console edits. Enable Android TV, enter the TV store artwork and screenshots, and configure testers and opt-in links on both tracks. [Edits API prerequisites](https://developers.google.com/android-publisher/edits) · [Track IDs](https://developers.google.com/android-publisher/tracks)
 
 ```bash
-PLAY_SERVICE_ACCOUNT_JSON=/path/to/service-account.json \
+VELA_PLAY_SERVICE_ACCOUNT=/path/to/service-account.json \
   bun tools/release/play.ts --dry-run \
   --phone ~/.scratch/vela-build/play/v0.2.87/Vela-0.2.87-android.aab \
   --tv ~/.scratch/vela-build/play/v0.2.87/Vela-0.2.87-androidtv.aab
