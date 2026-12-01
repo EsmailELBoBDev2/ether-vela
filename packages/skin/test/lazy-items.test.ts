@@ -43,10 +43,10 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(lazyReach('x', false, false)).toBe(1.5);
     expect(lazyReach('y', false, true)).toBe(1);
     // The lightweight tier preloads outside the viewport when settled.
-    expect(lazyReach('y', false, true, true)).toBe(0.5);
+    expect(lazyReach('y', false, true, true)).toBe(1);
     expect(lazyReach('x', true, true, true)).toBe(0);
     expect(lazyReach('y', true, true, true)).toBe(0);
-    expect(lazyReach('x', false, true, true)).toBe(0.25);
+    expect(lazyReach('x', false, true, true)).toBe(0.5);
   });
 
   test('still-time drawing comes in small pieces', () => {

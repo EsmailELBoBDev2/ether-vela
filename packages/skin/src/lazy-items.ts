@@ -39,7 +39,7 @@ export const LAZY_STILL_MS = 200;
 export function lazyReach(axis: 'x' | 'y', moving: boolean, tv: boolean, lite = false): number {
   // The lightweight tier only fills exposed space while moving. It preloads the next focus
   // targets when the scroll settles.
-  if (lite) return moving ? 0 : axis === 'y' ? 0.5 : 0.25;
+  if (lite) return moving ? 0 : axis === 'y' ? 1 : 0.5;
   if (tv || moving) return 1;
   return axis === 'y' ? 2 : 1.5;
 }

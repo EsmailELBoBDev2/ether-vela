@@ -1883,11 +1883,11 @@ function LazyRepeat({ axis, batch, contexts, draw }: {
   const aheadRef = useRef(ahead);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
-  const scrolled = useCallback(() => {
+  const scrolled = useCallback((fillVisible: boolean) => {
     lazyScrolledAt = Date.now();
     clearTimeout(later.current);
     later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_MS + 16);
-    ahead();
+    if (fillVisible) ahead();
   }, [ahead]);
   useEffect(() => () => clearTimeout(later.current), []);
   useEffect(() => {
@@ -1895,8 +1895,10 @@ function LazyRepeat({ axis, batch, contexts, draw }: {
     const frame = requestAnimationFrame(() => ahead());
     return () => cancelAnimationFrame(frame);
   }, [count, complete, ahead]);
-  useEffect(() => (complete || !route ? undefined : route.onScroll(scrolled)), [complete, route, scrolled]);
-  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(scrolled)), [complete, row, scrolled, axis]);
+  // A vertical scroll can bring a shelf into view, but only a horizontal scroll can expose
+  // its undrawn end. On the lightweight tier, preload the shelf once the page is still.
+  useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(axis === 'y' || !liteRender()))), [complete, route, scrolled, axis]);
+  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(true))), [complete, row, scrolled, axis]);
   useEffect(() => (complete || !androidTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, axis]);
   // Until two counts have been laid out, a row's items are taken to start its content and a page's
   // rows to be a third of the screen apart.
