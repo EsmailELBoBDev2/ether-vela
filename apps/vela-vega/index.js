@@ -1,4 +1,5 @@
 import { AppRegistry } from 'react-native';
+import './src/polyfills';
 import { App } from './src/App';
 import { name } from './app.json';
 
