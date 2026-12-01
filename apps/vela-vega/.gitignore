@@ -1,0 +1,5 @@
+/build/
+/buildinfo.json
+/dist/
+/node_modules/
+/.vega/

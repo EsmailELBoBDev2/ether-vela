@@ -1,0 +1,36 @@
+{
+  "name": "vela-vega",
+  "version": "0.2.87",
+  "private": true,
+  "scripts": {
+    "build:app": "react-native build-vega --target armv7 --max-workers 4 --use-system-js-bundles true"
+  },
+  "dependencies": {
+    "@amazon-devices/expo-crypto": "2.0.9000000001+12.7.0",
+    "@amazon-devices/expo-linear-gradient": "2.0.9000000001+12.6.0",
+    "@amazon-devices/react-native-async-storage__async-storage": "2.1.9000000001+1.23.1",
+    "@amazon-devices/react-native-kepler": "4.0.0",
+    "@amazon-devices/react-native-masked-view__masked-view": "2.0.9000000003+0.3.2",
+    "@amazon-devices/react-native-reanimated": "4.0.0+4.1.3",
+    "@amazon-devices/react-native-safe-area-context": "8.0.9000000001+5.2.0",
+    "@amazon-devices/react-native-screens": "3.0.9000000003+4.4.0",
+    "@amazon-devices/react-native-svg": "3.0.9000000001+15.11.1",
+    "@amazon-devices/react-native-w3cmedia": "2.3.5",
+    "@amazon-devices/react-native-worklets": "1.0.2+0.6.0",
+    "@amazon-devices/react-navigation__native": "8.0.9000000001+7.1.22",
+    "@amazon-devices/react-navigation__native-stack": "8.0.9000000001+7.8.1",
+    "react": "19.2.0",
+    "react-native": "0.83.0"
+  },
+  "devDependencies": {
+    "@amazon-devices/kepler-cli-platform": "^0",
+    "@react-native-community/cli": "20.0.0",
+    "@react-native/babel-preset": "0.83.0",
+    "@react-native/metro-config": "0.83.0"
+  },
+  "kepler": {
+    "projectType": "application",
+    "appName": "VelaVega",
+    "targets": ["tv"]
+  }
+}

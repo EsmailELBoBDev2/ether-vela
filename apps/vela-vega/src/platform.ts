@@ -1,0 +1,29 @@
+import { getRandomValues } from 'expo-crypto';
+import { Dimensions } from 'react-native';
+import type { VelaPlatform } from '@vela/core';
+import { VelaPlayer } from '@vela/player';
+import { config } from './config';
+import { secrets } from './storage';
+
+if (!globalThis.crypto?.getRandomValues) {
+  Object.defineProperty(globalThis, 'crypto', { value: { ...globalThis.crypto, getRandomValues }, configurable: true });
+}
+
+export function aboutApp() {
+  return { version: config.appVersion, build: '', platform: 'Vega OS' };
+}
+export function screenArtWidth() {
+  const { width, height, scale } = Dimensions.get('screen');
+  return Math.min(3840, Math.ceil(Math.max(width, height, 960) * Math.min(2, scale)));
+}
+export function platform(): VelaPlatform {
+  return {
+    etherOrigin: config.server,
+    secrets,
+    device: { name: 'Fire TV Stick 4K Select', platform: 'vega' },
+    appVersion: config.appVersion,
+    media: VelaPlayer.capabilities(),
+    artWidth: screenArtWidth(),
+  };
+}
+export function listenWebHandoff() { return () => {}; }
