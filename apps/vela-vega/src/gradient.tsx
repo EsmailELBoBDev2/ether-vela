@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { StyleSheet, View, type ColorValue, type ViewProps } from 'react-native';
+import { processColor, StyleSheet, View, type ColorValue, type ViewProps, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient as SvgLinear, RadialGradient as SvgRadial, Rect, Stop } from 'react-native-svg';
 import { linearGradient, radialGradient, splitTop, type LinearGradient as Linear, type RadialGradient as Radial } from '../../../packages/skin/src/css';
 
@@ -12,8 +12,12 @@ const GradientSurface = memo(function GradientSurface({ gradients }: { gradients
     <Defs>
       {gradients.map((gradient, i) => {
         const id = `paint-${i}`;
-        const stops = gradient.colors.map((color, index) =>
-          <Stop key={index} offset={gradient.locations[index]} stopColor={color} />);
+        const stops = gradient.colors.map((color, index) => {
+          // Vega's SVG gradient derives alpha from stopOpacity, replacing the color's alpha.
+          const argb = processColor(color);
+          const opacity = typeof argb === 'number' ? (argb >>> 24) / 255 : 1;
+          return <Stop key={index} offset={gradient.locations[index]} stopColor={color} stopOpacity={opacity} />;
+        });
         return 'radius' in gradient
           ? <SvgRadial key={id} id={id} gradientUnits="userSpaceOnUse"
             cx={gradient.centre.x * 100} cy={gradient.centre.y * 100}
@@ -36,9 +40,15 @@ const CssGradient = memo(function CssGradient({ image }: { image: string }) {
   return <GradientSurface gradients={gradients} />;
 });
 
-export function paintBackground(backgroundImage: unknown) {
-  return typeof backgroundImage === 'string' && backgroundImage.includes('gradient(')
-    ? <CssGradient image={backgroundImage} /> : null;
+export function paintBackground(backgroundImage: unknown, style: ViewStyle) {
+  if (typeof backgroundImage !== 'string' || !backgroundImage.includes('gradient(')) return null;
+  const { borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius } = style;
+  const paint = <CssGradient image={backgroundImage} />;
+  if (!borderRadius && !borderTopLeftRadius && !borderTopRightRadius && !borderBottomLeftRadius && !borderBottomRightRadius) return paint;
+  return <View pointerEvents="none"
+    style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius }]}>
+    {paint}
+  </View>;
 }
 
 type Point = { x: number; y: number } | readonly [number, number];
