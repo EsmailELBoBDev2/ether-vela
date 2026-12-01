@@ -256,11 +256,35 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
     if (format !== 'bdj') media.plan.purpose = 'preview';
     const run: Run = { owner, pointer: request.pointer, menu: media, wake: new Set(), expires: 0,
       session: { id, titleId: title.id, format, revision: 1, title: { number: 1, chapters: 2 }, state: { mode: 'ended', reason: 'stopped' } } };
-    run.session.state = menu(run, 'top');
     runs.set(id, run);
     touch(run);
-    // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
-    if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
+    const firstPlay = () => {
+      // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
+      if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
+    };
+    if (faults.discPrepareDelayMs > 0) {
+      const timeout = faults.discPrepareTimeouts > 0;
+      if (timeout) faults.discPrepareTimeouts--;
+      run.session.state = {
+        mode: 'scene', preparing: true, progressHint: 'opening_disc',
+        scene: { id: 'preparing', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], buttons: [],
+          background: { kind: 'still', url: `${base(media)}/disc/dvd-still.png` } },
+      };
+      run.menuTimer = setTimeout(() => {
+        if (timeout) {
+          update(run, { mode: 'ended', reason: 'error', error: {
+            class: 'transient', code: 'disc_start_timeout', message: 'signal is aborted without reason',
+            retry: { allowed: true }, detail: { phase: 'preparing' },
+          } });
+        } else {
+          update(run, menu(run, 'top'));
+          firstPlay();
+        }
+      }, faults.discPrepareDelayMs);
+    } else {
+      run.session.state = menu(run, 'top');
+      firstPlay();
+    }
     return json(run.session);
   }
   const match = /^\/vela\/v0\/disc-sessions\/([^/]+)(?:\/(state|input))?$/.exec(path);

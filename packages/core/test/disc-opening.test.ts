@@ -9,14 +9,20 @@ import { StateBox } from '../src/store/state';
 const dvd: DiscSession = { id: 'dvd-session', titleId: 'movie', format: 'dvd', revision: 1,
   state: { mode: 'scene', scene: { id: 'dvd-top', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], buttons: [] } } };
 
-function harness(openDiscSession: () => Promise<DiscSession>) {
+function harness(openDiscSession: () => Promise<DiscSession>,
+  read?: (revision: number) => Promise<DiscSession> | undefined) {
   const deleted: string[] = [];
+  const reads: number[] = [];
+  const inputs: string[] = [];
   const connection = { record: { origin: 'https://example.test' }, adapter: {
     openDiscSession,
     closeDiscSession: async (id: string) => { deleted.push(id); },
-    discSessionState: (_id: string, _revision: number, signal: AbortSignal) => new Promise<never>((_, reject) =>
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true })),
-    discSessionInput: async () => dvd,
+    discSessionState: (_id: string, revision: number, signal: AbortSignal) => {
+      reads.push(revision);
+      return read?.(revision) ?? new Promise<never>((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    },
+    discSessionInput: async () => { inputs.push('sent'); return dvd; },
   } };
   const session = {
     onReset() {}, selected: () => connection, ready: async () => connection, knowFeatures: async () => {},
@@ -24,7 +30,7 @@ function harness(openDiscSession: () => Promise<DiscSession>) {
   };
   const box = new StateBox({ disc: initialDisc } as VelaState);
   const disc = new Disc(box, session as unknown as Session);
-  return { box, deleted, disc, open: () => disc.open('movie', { start: 'topMenu', versionId: 'dvd-version' }) };
+  return { box, deleted, reads, inputs, disc, open: () => disc.open('movie', { start: 'topMenu', versionId: 'dvd-version' }) };
 }
 
 test('cancelling a cold open drops the waiting state and deletes the late session', async () => {
@@ -63,4 +69,40 @@ test.each([
   } finally {
     await h.disc.close();
   }
+});
+
+const preparing: DiscSession = { ...dvd, state: { ...dvd.state, preparing: true, progressHint: 'opening_disc' } };
+
+test('a preparing session remains in the opening state, ignores input and polls toward the menu', async () => {
+  const prepared = Promise.withResolvers<DiscSession>();
+  const h = harness(async () => preparing, after => after === 1 ? prepared.promise : undefined);
+  await h.open();
+  try {
+    expect(h.box.get().disc).toMatchObject({ status: 'starting', session: preparing });
+    expect(h.reads).toEqual([1]);
+    await h.disc.key('topMenu');
+    expect(h.inputs).toEqual([]);
+    prepared.resolve({ ...dvd, revision: 2 });
+    await prepared.promise;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.box.get().disc).toMatchObject({ status: 'active', session: { ...dvd, revision: 2 } });
+  } finally {
+    await h.disc.close();
+  }
+  expect(h.deleted).toEqual(['dvd-session']);
+});
+
+test('a terminal preparation error uses the same friendly message as a create timeout', async () => {
+  const failed = Promise.withResolvers<DiscSession>();
+  const h = harness(async () => preparing, () => failed.promise);
+  await h.open();
+  failed.resolve({ ...dvd, revision: 2, state: { mode: 'ended', reason: 'error', error: {
+    class: 'transient', code: 'disc_start_timeout', message: 'internal worker error', retry: { allowed: true },
+  } } });
+  await failed.promise;
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(h.box.get().disc).toEqual({ status: 'error', error: 'The disc took too long to open. Try again.' });
+  expect(h.deleted).toEqual(['dvd-session']);
 });

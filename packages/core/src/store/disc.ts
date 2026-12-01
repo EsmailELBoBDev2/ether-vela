@@ -3,7 +3,7 @@ import { hasDiscMenus, type DiscMenus } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { serverWait } from '../adapter/ether/transport';
 import { nextButton } from '../disc/scene';
-import type { DiscInput, DiscKey, DiscSession, DiscSessionRequest, DiscState, Sprite } from '../wire';
+import type { DiscInput, DiscKey, DiscSession, DiscSessionRequest, DiscState, ProtocolError, Sprite } from '../wire';
 import type { VelaState } from './index';
 import type { Session } from './session';
 import { msg } from '../i18n';
@@ -122,7 +122,11 @@ export class Disc {
     if (answer.id !== run.id || (current && answer.revision <= current.revision)) return;
     if (answer.state.mode === 'ended') {
       void this.close();
-      if (answer.state.reason === 'error') this.fail('ui.discOpenFailed');
+      if (answer.state.reason === 'error') this.fail(discProblemKey(answer.state.error));
+      return;
+    }
+    if (answer.state.preparing) {
+      this.box.update('disc', () => ({ status: 'starting', session: answer }));
       return;
     }
     const state = resolveState(run.connection, answer.state);
@@ -150,6 +154,7 @@ export class Disc {
 
   key(key: DiscKey): Promise<void> {
     const { session, focus } = this.box.get().disc;
+    if (session?.state.preparing) return Promise.resolve();
     if (session?.state.mode === 'scene') {
       if (key === 'ok' && focus !== undefined) return this.activate(focus);
       if (key === 'up' || key === 'down' || key === 'left' || key === 'right') {
@@ -249,12 +254,15 @@ export class Disc {
 function discErrorKey(error: unknown): string {
   if (error instanceof Error && (['AbortError', 'TimeoutError'].includes(error.name) ||
     /\baborted\b|\btimed out\b/i.test(error.message))) return 'ui.discOpenTimeout';
-  if (error instanceof VelaError) {
-    if (error.status === 408 || error.status === 504) return 'ui.discOpenTimeout';
-    if (error.status === 401) return 'ui.discSignIn';
-    if (error.status === 403) return 'ui.discForbidden';
-    if (error.status === 404 || error.status === 410) return 'ui.discUnavailable';
-  }
+  return error instanceof VelaError ? discProblemKey(error.detail, error.status) : 'ui.discOpenFailed';
+}
+
+function discProblemKey(problem?: ProtocolError, status?: number): string {
+  if (status === 408 || status === 504 || (problem &&
+    (/timeout|timed?[_ -]out|abort/i.test(problem.code) || /\baborted\b|\btimed out\b/i.test(problem.message)))) return 'ui.discOpenTimeout';
+  if (status === 401 || problem?.class === 'auth') return 'ui.discSignIn';
+  if (status === 403 || problem?.class === 'policy') return 'ui.discForbidden';
+  if (status === 404 || status === 410 || problem?.class === 'not-found') return 'ui.discUnavailable';
   return 'ui.discOpenFailed';
 }
 
@@ -266,6 +274,7 @@ function staleSession(error: unknown): DiscSession | undefined {
 }
 
 function applies(state: DiscState, input: Intent): boolean {
+  if (state.preparing) return false;
   switch (input.action) {
     case 'select':
     case 'activate':

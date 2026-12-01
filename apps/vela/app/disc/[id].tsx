@@ -30,7 +30,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { disc } = store;
   const { status, session, focus, error } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
-  const state = session?.titleId === id ? session.state : undefined;
+  const state = session?.titleId === id && !session.state.preparing ? session.state : undefined;
   const scene = state?.mode === 'scene' ? state.scene : undefined;
   const sceneRef = useRef<DiscSceneHandle>(null);
   const insets = useSafeAreaInsets();
@@ -69,7 +69,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const close = useCallback(async () => {
     if (closed.current) return;
     setClosing(true);
-    const active = !!store.getState().disc.session;
+    const active = store.getState().disc.status === 'active';
     const cleanup = dispose();
     if (active) await cleanup;
     allowClose();
