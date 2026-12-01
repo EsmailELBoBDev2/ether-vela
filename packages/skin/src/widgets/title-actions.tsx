@@ -13,7 +13,7 @@ import { SheetModal } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionAvailability, versionBadge, versionChips, versionLabel, versionPlayArg, versionSummary } from './versions';
+import { selectedVersion, versionAvailability, versionLabel, versionPlayArg, versionSheetFacts, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -55,8 +55,9 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
   const look = useLook();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { small, tv: roomier } = host.env;
   const menuWidth = data.versions.some(version => version.disc && version.disc.menus !== 'none')
-    ? (host.env.small ? 120 : 152)
+    ? (small ? 84 : 118)
     : undefined;
   const play = (version: VersionItem) => {
     setOpen(false);
@@ -76,59 +77,81 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
   return (
     <SheetModal open={open} scrim={look.ui.scrim} still={look.still} onRequestClose={() => setOpen(false)}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
-        <ScrollView testID="versions-sheet" style={{ maxHeight: '88%', width: 680, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: 24 }} contentContainerStyle={{ padding: 24, gap: 12 }}>
-          <Text style={look.text({ 'font-size': '28px', 'font-weight': '700' })}>Versions</Text>
-          <Text style={look.text({ 'font-size': '15px', color: '$ui.inkSecondary' })}>Choose the original you want to play. Converted quality options remain available in the player.</Text>
-          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '15px', 'font-weight': '600' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
-          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === data.selectedVersionId} disabled={busy} menuWidth={menuWidth} run={() => play(version)} openMenu={() => openMenu(version)} />)}
-          {data.rememberedChoice ? <VersionButton label="Use automatic" detail="Clear your remembered choice" run={() => void automatic()} disabled={busy} /> : null}
+        <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
+          contentContainerStyle={{ padding: small ? 12 : 20, gap: small ? 6 : 8 }}>
+          <Text style={[look.text({ 'font-size': small ? '22px' : '26px', 'font-weight': '700' }), { paddingHorizontal: 4, marginBottom: 4 }]}>Versions</Text>
+          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
+          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === data.selectedVersionId}
+            disabled={busy} small={small} roomier={roomier} menuWidth={menuWidth} run={() => play(version)} openMenu={() => openMenu(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
-          <VersionButton label="Close" run={() => setOpen(false)} disabled={busy} />
+          <View testID="versions-footer" style={{ flexDirection: 'row', gap: 8, paddingTop: 4 }}>
+            {data.rememberedChoice ? <VersionButton label="Use automatic" run={() => void automatic()} disabled={busy} style={{ flex: 1 }} /> : null}
+            <VersionButton label="Close" run={() => setOpen(false)} style={{ flex: 1 }} />
+          </View>
         </ScrollView>
       </View>
     </SheetModal>
   );
 }
 
-function VersionRow({ version, selected, disabled, menuWidth, run, openMenu }: {
-  version: VersionItem; selected: boolean; disabled: boolean; menuWidth?: number; run(): void; openMenu(): void;
+function VersionRow({ version, selected, disabled, small, roomier, menuWidth, run, openMenu }: {
+  version: VersionItem; selected: boolean; disabled: boolean; small: boolean; roomier: boolean; menuWidth?: number;
+  run(): void; openMenu(): void;
 }) {
   const look = useLook();
   const unavailable = version.availability === 'unavailable';
-  const badge = versionBadge(version);
-  const chips = versionChips(version);
-  const label = versionLabel(version);
+  const { name, chips } = versionSheetFacts(version);
+  const status = unavailable ? 'Unavailable' : version.availability === 'fetch' ? 'Preparing'
+    : version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
+  const visibleChips = small ? (status ? [] : chips.slice(0, 1)) : chips;
   const disc = version.disc;
   const hasMenu = !!disc && disc.menus !== 'none';
-  const play = <FocusPressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: disabled || unavailable }} accessibilityLabel={`${hasMenu ? 'Play ' : ''}${label}. ${versionAvailability(version)}`}
-    disabled={disabled || unavailable} onPress={run} style={{ flex: menuWidth ? 1 : undefined, minWidth: menuWidth ? 0 : undefined, padding: 16, gap: 8, borderRadius: 16, borderWidth: selected ? 2 : 1, borderColor: selected ? look.ui.ink : look.ui.control, backgroundColor: look.ui.control, opacity: unavailable ? 0.45 : 1 }}>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
-      <Text style={look.text({ 'font-size': '18px', 'font-weight': '700' })}>{label}</Text>
-      {badge ? <Text style={look.text({ 'font-size': '12px', 'font-weight': '700' })}>{badge}</Text> : null}
+  const actionHeight = roomier || small ? 44 : 38;
+  const chipStyle = look.text({ 'font-size': small ? '11px' : '12px', color: '$ui.inkSecondary' });
+  return (
+    <View testID="version-card" style={{
+      height: roomier ? 64 : 56, flexDirection: 'row', alignItems: 'center', gap: small ? 6 : 12,
+      paddingHorizontal: small ? 8 : 12, borderRadius: look.ui.radiusCard, borderWidth: 1,
+      borderColor: selected ? look.ui.accent : look.ui.glassEdge, backgroundColor: look.ui.raised,
+    }}>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: small ? 4 : 8 }}>
+        <Text numberOfLines={1} style={[look.text({ 'font-size': small ? '13px' : '16px', 'font-weight': '700' }),
+          { flexShrink: 1, maxWidth: visibleChips.length && !small ? '58%' : '100%', color: unavailable ? look.ui.inkSecondary : look.ui.ink }]}>{name}</Text>
+        {visibleChips.length ? <View style={{ flex: small ? undefined : 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', overflow: 'hidden', height: 22, columnGap: 4 }}>
+          {visibleChips.map(chip => <View key={chip} style={{ maxWidth: '100%', height: 22, marginBottom: 2, justifyContent: 'center', paddingHorizontal: small ? 4 : 7, backgroundColor: look.ui.control, borderRadius: look.ui.radiusControl }}>
+            <Text numberOfLines={1} style={chipStyle}>{chip}</Text>
+          </View>)}
+        </View> : null}
+        {status ? <Text numberOfLines={1} style={[chipStyle, { backgroundColor: look.ui.control, borderRadius: look.ui.radiusControl,
+          maxWidth: '42%', flexShrink: 0, paddingHorizontal: small ? 4 : 7, paddingVertical: 3 }]}>{status}</Text> : null}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 4 : 6 }}>
+        <VersionButton label="Play" primary selected={selected} accessibilityLabel={`Play ${versionLabel(version)}. ${versionAvailability(version)}`}
+          disabled={disabled || unavailable} run={run} style={{ width: small ? 46 : 62, height: actionHeight }} />
+        {hasMenu ? <VersionButton label={disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'} disabled={disabled || unavailable}
+          run={openMenu} style={{ width: menuWidth, height: actionHeight }} />
+          : menuWidth ? <View style={{ width: menuWidth }} /> : null}
+      </View>
     </View>
-    {chips.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{chips.map(chip => <Text key={chip} style={[look.text({ 'font-size': '12px' }), { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: look.ui.page }]}>{chip}</Text>)}</View> : null}
-    {hasMenu ? <Text style={look.text({ 'font-size': '14px', 'font-weight': '600' })}>Play</Text> : null}
-    <Text style={look.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{versionAvailability(version)}</Text>
-  </FocusPressable>;
-  if (!menuWidth) return play;
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-    {play}
-    {hasMenu
-      ? <VersionButton label={disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'} width={menuWidth} disabled={disabled || unavailable} run={openMenu} />
-      : <View style={{ width: menuWidth }} />}
-  </View>;
+  );
 }
 
-function VersionButton({ label, detail, run, disabled, width }: { label: string; detail?: string; run(): void; disabled?: boolean; width?: number }) {
+function VersionButton({ label, accessibilityLabel, primary, selected, run, disabled, style }: {
+  label: string; accessibilityLabel?: string; primary?: boolean; selected?: boolean; run(): void; disabled?: boolean; style?: ViewStyle;
+}) {
   const look = useLook();
   const compact = useHost().env.small;
-  const [focus, setFocus] = useState(false);
-  return <FocusPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
-    onPress={run} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
-    style={{ width, alignItems: width ? 'center' : undefined, padding: compact ? 0 : 16, paddingVertical: compact ? 8 : 16, paddingHorizontal: compact ? 14 : 16, minHeight: compact ? 44 : undefined, justifyContent: 'center',
-      borderRadius: 12, backgroundColor: focus ? look.ui.ink : look.ui.control, opacity: disabled ? 0.5 : 1 }}>
-    <View style={{ gap: compact ? 1 : 2 }}><Text style={look.text({ 'font-size': compact ? '14px' : '18px', 'font-weight': '600', color: focus ? '$ui.inkInverse' : '$ui.ink' })}>{label}</Text>
-    {detail ? <Text numberOfLines={1} style={look.text({ 'font-size': '12px', color: focus ? '$ui.inkInverse' : '$ui.inkSecondary' })}>{detail}</Text> : null}</View>
+  const [focused, setFocused] = useState(false);
+  return <FocusPressable accessibilityRole={primary ? 'radio' : 'button'} accessibilityLabel={accessibilityLabel ?? label}
+    accessibilityState={{ checked: primary ? selected : undefined, disabled: !!disabled }} disabled={disabled}
+    onPress={run} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    style={[{
+      height: 44, justifyContent: 'center', alignItems: 'center', borderRadius: look.ui.radiusControl,
+      borderWidth: 1, borderColor: focused ? look.ui.accent : primary ? look.ui.glassEdgeStrong : 'transparent',
+      backgroundColor: focused ? look.ui.focusFill : primary ? look.ui.controlHover : look.ui.control,
+      opacity: disabled ? 0.5 : 1,
+    }, style]}>
+    <Text numberOfLines={1} style={look.text({ 'font-size': compact ? '12px' : '14px', 'font-weight': '700' })}>{label}</Text>
   </FocusPressable>;
 }
 
