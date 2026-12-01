@@ -70,6 +70,8 @@ export class JellyfinAdapter
             throw new Error('Invalid server address');
         this.base.pathname = this.base.pathname.replace(/\/*$/, '/');
     }
+    readonly allowsEmptyPassword = true;
+
     private url(path: string): URL {
         const url = new URL(path.replace(/^\//, ''), this.base);
         if (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname) || url.username || url.password)
@@ -78,7 +80,13 @@ export class JellyfinAdapter
     }
     /** Validate server-issued media paths; strip persistent URL credentials. */
     mediaURL(path: string): string {
-        const url = new URL(path, this.base);
+        const reference = path.trim();
+        // Jellyfin can emit either web-root paths or paths relative to its API mount.
+        // Only remount single-slash references. Absolute/authority URLs must pass as issued.
+        const mounted = /^\/(?![\/\\])/.test(reference) && !reference.startsWith(this.base.pathname)
+            ? '.' + reference
+            : reference;
+        const url = new URL(mounted, this.base);
         if (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname) || url.username || url.password)
             throw new Error('Media outside bound server');
         for (const key of [...url.searchParams.keys()])

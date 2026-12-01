@@ -34,6 +34,7 @@ export function hasTitleManagement(api: ServerAdapter): api is ServerAdapter & T
  */
 
 export interface PasswordSignIn {
+  readonly allowsEmptyPassword?: boolean;
   signInWithPassword(request: V.SignInRequest): Promise<V.Tokens>;
 }
 
