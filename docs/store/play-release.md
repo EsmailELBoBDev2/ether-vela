@@ -1,0 +1,52 @@
+# Vela Google Play test releases
+
+## Build and targeting
+
+On homeserver, use the ordinary Android release toolchain and signing environment from a checkout of this branch. Both AABs use `app.ether.vela`. The phone code is the base Android versionCode from app.json. TV adds 1,000,000. Increase the base on every release, within 1–999,999. The 0.2.87 codes are 2087 and 1002087.
+
+```bash
+umask 077
+export PATH="$HOME/.bun/bin:$PATH"
+export VELA_NATIVE_LOCK="$HOME/.bb/thread-storage/vela-orch/native.lock"
+flock "$VELA_NATIVE_LOCK" bash -c '
+  set -e
+  set -a
+  source "$HOME/.scratch/vela-build/signing/vela-upload.env"
+  set +a
+  out="$HOME/.scratch/vela-build/play/v0.2.87"
+  tools/android-release.sh --phone --play "$out"
+  tools/android-release.sh --play "$out"
+'
+```
+
+Use bundletool 1.18.3 under `~/.scratch/vela-build/play/tools/bundletool.jar` to run `validate --bundle=PATH` and `dump manifest --bundle=PATH --module=base` on each bundle. Phone declares optional leanback, requires a touchscreen and has a standard launcher. TV requires leanback, makes touchscreen optional, and has a Leanback launcher and banner. Requiring a touchscreen filters typical TV hardware. Select a **dedicated Android TV** form factor track in Console to keep separate Play audiences, including for any touchscreen-capable TV. Check device eligibility per artifact in the Console after the authorized first upload. [Dedicated form-factor tracks](https://support.google.com/googleplay/android-developer/answer/13295490)
+
+TV testers moving from the lower-code GitHub APK gain a higher versionCode on the first Play build. Moving back to the existing lower-code TV APK series then requires an uninstall. For phone users already on 2087, use the first higher phone code to test automatic updates.
+
+## Play App Signing
+
+1. In Console create or open Vela. In **App integrity → App signing**, or while preparing the first release, choose **Change app signing key → Export and upload a key from Java keystore**. Download the PEPK JAR and the Console's encryption public key for this enrollment. [Google's signing instructions](https://developer.android.com/studio/publish/app-signing#enroll)
+2. On homeserver, create `~/.scratch/vela-build/play/signing` with mode 700. Put the two Console downloads there as `pepk.jar` and `encryption_public_key.pem`, both mode 600. Keep the keystore, signing environment and resulting ZIP on homeserver. Use the Console's command for the downloaded PEPK version if it differs from the RSA/AES invocation below.
+3. Run from the checkout on homeserver, entering the existing store/key passwords only at PEPK's interactive prompts.
+
+   ```bash
+   umask 077
+   source "$HOME/.scratch/vela-build/signing/vela-upload.env"
+   tools/release/play-pepk.sh
+   ```
+
+   The helper uses `java -jar pepk.jar --keystore="$VELA_ANDROID_KEYSTORE" --alias="${VELA_ANDROID_KEY_ALIAS:-vela-upload}" --output=PATH --include-cert --rsa-aes-encryption --encryption-key-path=PATH` and installs the ZIP at `~/.scratch/vela-build/play/signing/vela-app-signing.zip` with mode 600. The Console export depends on its encryption public key.
+4. When authorized, submit the encrypted ZIP directly to Play Console from homeserver. Verify the Console's **app signing certificate** SHA-256 against the signer SHA-256 of the published GitHub APK (use `apksigner verify --print-certs` locally on homeserver). Ensure Play recognizes the existing AAB signer as the **upload certificate** as well. Compare fingerprints on the host.
+
+## First authorized upload and subsequent releases
+
+Complete package setup in Console. Google documents a Console seed upload before the Edits API can modify a new app. If Console requires this step, seed with the first authorized bundles, using the appropriate form-factor tracks. Avoid concurrent Console edits and use the next unused version codes for subsequent API releases. Enable Android TV, enter the TV store artwork and screenshots, and configure testers and opt-in links on both tracks. [Edits API prerequisites](https://developers.google.com/android-publisher/edits) · [Track IDs](https://developers.google.com/android-publisher/tracks)
+
+```bash
+PLAY_SERVICE_ACCOUNT_JSON=/path/to/service-account.json \
+  bun tools/release/play.ts --dry-run \
+  --phone ~/.scratch/vela-build/play/v0.2.87/Vela-0.2.87-android.aab \
+  --tv ~/.scratch/vela-build/play/v0.2.87/Vela-0.2.87-androidtv.aab
+```
+
+The service account needs app-scoped access to manage testing releases. Default tracks are mobile `qa` and Android TV `tv:qa`. Use `--track alpha` for an existing closed track, and `--tv-track <alias>` when the dedicated TV closed track has another alias. The script applies English release notes from the matching GitHub tag, capped at 500 characters. A dry run uploads to a real edit and deletes it after validation. When authorized to publish the test release, omit `--dry-run` to commit.
