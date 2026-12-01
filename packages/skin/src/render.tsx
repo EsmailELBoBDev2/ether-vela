@@ -1,6 +1,7 @@
 import { paintBackground } from './background-paint';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
+import { HomeWarmup } from './home-warmup';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
@@ -323,6 +324,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const loading = useRef<SkinHost | null>(null);
   const gridWaiting = useRef(false);
   const [, reveal] = useState(0);
+  const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
   if (section && host.env.load === 'loading') loading.current = host;
   const layout = useMemo<RouteLayoutValue>(() => ({
@@ -382,6 +384,8 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
+      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+        ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
       {host.env.route === 'home' && host.env.homeSlow ? (
         <View style={StyleSheet.absoluteFill}>
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>
