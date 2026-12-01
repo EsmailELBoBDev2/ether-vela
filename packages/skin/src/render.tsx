@@ -1846,11 +1846,17 @@ function LazyRepeat({ axis, batch, contexts, draw }: {
   const shown = Math.min(count, contexts.length);
   const complete = shown >= contexts.length;
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // `waiting`: a press waits on what is not drawn yet; the spacer next to the screen draws on whatever the reach.
+  const measuring = useRef(false);
+  // A press blocked on the spacer can request a batch beyond the visible area.
   const ahead = useCallback((waiting?: boolean) => {
+    const view = spacer.current;
     const at = counted.current;
-    const moving = Date.now() - lazyScrolledAt < LAZY_STILL_MS;
-    spacer.current?.measureInWindow((x, y, w, h) => {
+    if (!view || at >= total.current || (measuring.current && !waiting)) return;
+    if (!waiting) measuring.current = true;
+    view.measureInWindow((x, y, w, h) => {
+      if (!waiting) measuring.current = false;
+      if (view !== spacer.current) return;
+      const moving = Date.now() - lazyScrolledAt < LAZY_STILL_MS;
       // A hidden scene (a retained section behind another) has no size: it draws nothing ahead.
       if ((!w && !h) || counted.current !== at || at >= total.current) return;
       const rect = { x, y, height: h };
@@ -1876,9 +1882,9 @@ function LazyRepeat({ axis, batch, contexts, draw }: {
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
   const scrolled = useCallback(() => {
     lazyScrolledAt = Date.now();
-    ahead();
     clearTimeout(later.current);
     later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_MS + 16);
+    ahead();
   }, [ahead]);
   useEffect(() => () => clearTimeout(later.current), []);
   useEffect(() => {
