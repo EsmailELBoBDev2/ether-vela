@@ -15,7 +15,8 @@ function progress(p: Programme, now: number): number { const { start, end } = da
 export function liveSearch(data: LiveSearchResults | undefined, images: Images, now: number) {
   const channels = data?.channels ?? [], programmes = data?.programmes ?? [];
   const byId = new Map([...channels, ...(data?.programmeChannels ?? [])].map(channel => [channel.id, channel]));
-  const startTime = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  let startTime: Intl.DateTimeFormat | undefined;
+  const makeStartTime = () => new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'short', hour: 'numeric', minute: '2-digit' });
   return {
     liveChannels: channels.map(channel => {
       const current = programmes.find(p => p.channelId === channel.id && active(p, now));
@@ -25,7 +26,7 @@ export function liveSearch(data: LiveSearchResults | undefined, images: Images, 
       const channel = byId.get(p.channelId), { start, end } = dates(p), airing = active(p, now);
       const episode = [p.seasonNumber !== undefined && p.episodeNumber !== undefined ? msg('live.seasonEpisode', { season: number(p.seasonNumber), episode: number(p.episodeNumber) }) : '', p.episodeTitle ?? ''].filter(Boolean).join(' · ');
       return { id: p.id, channelId: p.channelId, channelName: channel?.name ?? '', channelLogo: channel ? image(channel.artwork, ['channel', 'logo'], images, 160, 90) : '', name: p.name,
-        startLabel: startTime.format(start), endLabel: time(end), airing, progress: progress(p, now), startsInLabel: airing || start - now > 3600000 ? '' : msg('live.startsIn', { minutes: number(Math.max(0, Math.ceil((start - now) / 60000))) }),
+        startLabel: (startTime ??= makeStartTime()).format(start), endLabel: time(end), airing, progress: progress(p, now), startsInLabel: airing || start - now > 3600000 ? '' : msg('live.startsIn', { minutes: number(Math.max(0, Math.ceil((start - now) / 60000))) }),
         episode, artwork: image(p.artwork, ['still', 'backdrop', 'poster'], images, 600, 338), startISO: p.start, endISO: p.end, startMs: start, endMs: end, navigable: airing || start - now <= 6 * 86400000 };
     }),
   };

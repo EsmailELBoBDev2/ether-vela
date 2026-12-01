@@ -21,7 +21,7 @@ import type { Card } from '../models';
 import { resultKey, resultViewer, searchDeadline, searchServer, searchServers, SearchTimeout, type SearchSection } from './multi-search';
 import { searchList, wantsDescription } from './search-list';
 import { mergeSearchUpdates, typeAheadCard, type SearchSource, type SearchUpdates } from './search-updates';
-import { markSearchTiming, searchStartedAt } from './search-timing';
+import { markSearchTiming, searchProfileEnabled, searchStartedAt } from './search-timing';
 import { narrowResults, reconcileResults, retryDelay, SearchCache } from './search-preview';
 import type { Session } from './session';
 import { message, type Load, type StateBox } from './state';
@@ -139,7 +139,7 @@ export class Search {
       this.previewScope = '';
       this.lastSend = -Infinity;
       this.scope = randomId();
-      this.box.update(this.slice, () => initialSearch);
+      this.write(() => initialSearch);
     });
     session.onServerSessionChange?.(id => {
       this.cache.clear();
@@ -206,8 +206,11 @@ export class Search {
     const epoch = this.session.epoch;
     const patch = (change: Partial<SearchSection>) => {
       if (signal.aborted || this.session.epoch !== epoch || !this.current(generation)) return;
-      this.box.update('search', state => ({ ...state, sections: state.sections?.map(group =>
-        group.id === section.id ? { ...group, ...change } : group) }));
+      this.write(state => {
+        const group = state.sections?.find(entry => entry.id === section.id);
+        if (!group || (Object.keys(change) as (keyof SearchSection)[]).every(key => group[key] === change[key])) return state;
+        return { ...state, sections: state.sections!.map(entry => entry === group ? { ...group, ...change } : entry) };
+      }, 'section');
     };
     patch({ status: 'loading' });
     try {
@@ -222,7 +225,7 @@ export class Search {
       const old = new Map(section.results.map(result => [resultKey(section.id, result), result]));
       const found = new Map(section.nextCursor ? old : undefined);
       for (const title of page.items) {
-        const result = { ref: randomId(), card: card(title, '', images, this.searchArtWidth()), viewer, policy };
+        const result = { ref: randomId(), card: card(title, '', images, this.searchArtWidth(), this.searchBackdropWidth()), viewer, policy };
         const key = resultKey(section.id, result);
         if (found.has(key)) continue;
         const previous = old.get(key);
@@ -243,12 +246,12 @@ export class Search {
   setQuery(query: string, immediate = false): void {
     const previous = this.box.get()[this.slice];
     if (!immediate && query !== previous.query && query.trim() === previous.query.trim()) {
-      this.box.update(this.slice, state => ({ ...state, query }));
+      this.write(state => ({ ...state, query }));
       return;
     }
     const generation = previous.generation + 1;
     const startedAt = searchStartedAt(query);
-    markSearchTiming(startedAt, generation, 'store');
+    markSearchTiming(startedAt, generation, 'store', { queryLength: query.trim().length });
     this.stopTimers();
     this.controller.abort();
     this.controller = new AbortController();
@@ -264,7 +267,7 @@ export class Search {
     if (!text) {
       this.lastSend = -Infinity;
       this.previewScope = '';
-      this.box.update(this.slice, () => ({ ...initialSearch, ...options, library: undefined, ...caps, query, generation }));
+      this.write(() => ({ ...initialSearch, ...options, library: undefined, ...caps, query, generation }));
       return;
     }
     const current = this.box.get();
@@ -285,7 +288,7 @@ export class Search {
         };
       });
       this.previewScope = scope;
-      this.box.update('search', () => ({ ...initialSearch, ...options, ...caps, query, generation, startedAt, sections }));
+      this.write(() => ({ ...initialSearch, ...options, ...caps, query, generation, startedAt, sections }), 'input');
       this.enqueue(async () => {
         const signal = this.controller.signal;
         await Promise.all(sections.map(section => this.searchSection(section, text, generation)));
@@ -308,7 +311,7 @@ export class Search {
       ? previousList.items : narrowResults(previous.query, text, previousList.items);
     const items = previous.query.trim() === text && narrowed.length ? narrowed : cached?.items ?? narrowed;
     this.previewScope = scope;
-    this.box.update(this.slice, () => ({
+    this.write(() => ({
       ...options,
       ...caps,
       query,
@@ -320,7 +323,7 @@ export class Search {
       fast: { ...initialSearch.fast, status: 'loading', items },
       descriptive: { ...initialSearch.descriptive, status: descriptive ? 'idle' : 'unavailable' },
       ai: emptyLane,
-    }));
+    }), 'input');
     this.enqueue(() => this.fast(text, generation), immediate);
     // Armed even when no description search is offered yet: the server's features may only be
     // known once the first page is asked (a search opened before home has loaded).
@@ -387,8 +390,19 @@ export class Search {
     void run().finally(finish);
   }
 
+  private tileWidth?: number;
+
+  /** The host's search-grid cell width in physical pixels. */
+  setTileWidth(width: number): void {
+    if (Number.isFinite(width) && width > 0) this.tileWidth = Math.ceil(width);
+  }
+
   private searchArtWidth(): number {
-    return Math.min(this.artWidth(), MAX_SEARCH_ART_WIDTH);
+    return this.tileWidth === undefined ? Math.min(this.artWidth(), MAX_SEARCH_ART_WIDTH) : Math.min(3600, this.tileWidth * 6);
+  }
+
+  private searchBackdropWidth(): number {
+    return this.tileWidth === undefined ? this.searchArtWidth() : Math.min(600, this.tileWidth);
   }
 
   private cacheScope({ library, sort, direction, kind }: V.SearchOptions): string {
@@ -430,7 +444,7 @@ export class Search {
     const state = this.box.get()[this.slice];
     const options = this.options({ ...state, ...change });
     if (state.sort === options.sort && state.direction === options.direction && state.kind === options.kind && state.library === options.library) return;
-    this.box.update(this.slice, s => ({ ...s, sort: undefined, direction: undefined, kind: undefined, library: undefined, ...options }));
+    this.write(s => ({ ...s, sort: undefined, direction: undefined, kind: undefined, library: undefined, ...options }));
     this.setQuery(state.query, true);
   }
 
@@ -459,7 +473,7 @@ export class Search {
     // The controls too, when home has not brought them yet (the request itself went without).
     if (fetched && !this.session.searchCapabilities) {
       const { searchSorts, searchKinds, searchLibraries } = fetched;
-      this.box.update(this.slice, search => ({ ...search, searchSorts, searchKinds, searchLibraries }));
+      this.write(search => ({ ...search, searchSorts, searchKinds, searchLibraries }));
     }
     const feature = features?.typeAheadSearch;
     const typeAhead = feature?.available === true && feature.version === 1 && hasTypeAheadSearch(api);
@@ -518,7 +532,7 @@ export class Search {
       // first query still goes scoped; the state says which library it went to.
       const asked = this.box.get()[this.slice];
       const options = this.options(asked, this.session.searchCapabilities ?? asked);
-      if (this.box.get()[this.slice].library !== options.library) this.box.update(this.slice, search => ({ ...search, library: options.library }));
+      if (this.box.get()[this.slice].library !== options.library) this.write(search => ({ ...search, library: options.library }));
       // A first page is asked once per generation; asking again (a pending answer) is a new request.
       const idempotencyKey = cursor || phase !== 'initial' ? this.session.key() : `search-${this.scope}-${generation}`;
       const request = { ...options, query, generation, cursor, idempotencyKey };
@@ -532,10 +546,10 @@ export class Search {
         const images = await connection.images();
         if (signal.aborted || !this.current(generation)) return;
         const date = this.dateDisplay(options.library);
-        const project = (title: V.TypeAheadCard) => typeAheadCard(title, this.searchArtWidth(), images, date);
+        const project = (title: V.TypeAheadCard) => typeAheadCard(title, this.searchArtWidth(), images, date, this.searchBackdropWidth());
         if (phase !== 'submit') {
           const live = liveSearch(result.live, images, Date.now());
-          this.box.update(this.slice, state => {
+          this.write(state => {
             const items = reconcileResults(state.fast.items, result.items.map(project), !!cursor);
             this.updates = mergeSearchUpdates(this.updates, items, [], project);
             return {
@@ -550,7 +564,7 @@ export class Search {
           if (!cursor && this.submitRequested) this.submitTypeAhead(query, generation);
         } else if (result.updates?.sources.length) {
           this.updates = { deliveries: new Set(), sources: result.updates.sources.map(source => ({ ...source, state: 'loading', items: [] })) };
-          this.box.update(this.slice, state => ({ ...state, cachedEmpty: undefined, sources: this.updates.sources }));
+          this.write(state => ({ ...state, cachedEmpty: undefined, sources: this.updates.sources }));
           void this.pollUpdates(api, result.updates.handle, generation, signal, project);
         } else this.finishTypeAhead(query);
         return;
@@ -563,10 +577,10 @@ export class Search {
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const live = liveSearch(result.live, images, Date.now());
       const dateDisplay = this.dateDisplay(options.library);
-      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth()));
+      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
       trace('projected', { count: items.length });
       if (unified && !cursor) return this.ranked(query, generation, result, items, live);
-      this.box.update(this.slice, state => ({
+      this.write(state => ({
         ...state,
         refreshing: false,
         cachedEmpty: undefined,
@@ -592,7 +606,7 @@ export class Search {
 
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
       if (!signal.aborted && epoch === this.session.epoch && this.current(generation)) {
-        this.box.update(this.slice, state => ({
+        this.write(state => ({
           ...state, refreshing: false, cachedEmpty: undefined,
           fast: { ...state.fast, loadingMore: false, status: state.fast.items.length ? 'ready' : 'failed', error: message(error) },
         }));
@@ -601,7 +615,7 @@ export class Search {
   }
 
   private finishTypeAhead(query: string): void {
-    this.box.update(this.slice, state => ({ ...state, refreshing: false, cachedEmpty: undefined }));
+    this.write(state => ({ ...state, refreshing: false, cachedEmpty: undefined }));
     this.remember(query);
   }
 
@@ -628,9 +642,13 @@ export class Search {
       const matching = answer?.generation === generation ? answer : undefined;
       const terminal = !matching || matching.terminal;
       this.updates = mergeSearchUpdates(this.updates, state.fast.items, matching?.batches ?? [], project, terminal);
-      if (this.updates.sources !== state.sources) this.box.update(this.slice, current => ({ ...current, sources: this.updates.sources }));
+      if (terminal || this.updates.sources !== state.sources) this.write(current => ({
+        ...current,
+        sources: this.updates.sources,
+        ...(terminal ? { refreshing: false, cachedEmpty: undefined } : {}),
+      }), 'updates');
       if (terminal) {
-        this.finishTypeAhead(state.query);
+        this.remember(state.query);
         return;
       }
       after = matching?.after ?? after;
@@ -655,7 +673,7 @@ export class Search {
       const images = await connection.images();
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const dateDisplay = this.dateDisplay(options.library);
-      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth()));
+      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
       this.patch('descriptive', { nextCursor: result.nextCursor, loadingMore: false });
       this.described(query, generation, result.descriptive, cursor ? [...this.box.get()[this.slice].descriptive.items, ...items] : items, cursor);
     } catch (error) {
@@ -673,25 +691,33 @@ export class Search {
     const pending = result.state === 'pending' && retry?.allowed === true && this.reasks < MAX_REASKS;
     const described = result.descriptive?.state;
     const describing = described === 'pending' || described === 'busy' || described === 'partial';
-    this.box.update(this.slice, search => {
+    const descriptionRetry = result.descriptive?.retry;
+    const descriptionStatus = !described ? 'unavailable' : pending && describing ? 'loading'
+      : described === 'failed' || (describing && !descriptionRetry?.allowed) ? 'failed' : 'ready';
+    this.write(search => {
       const next = pending && items.length === 0 ? search.fast.items : reconcileResults(search.fast.items, items, this.confirmed);
       const hasResults = next.length > 0 || live.liveChannels.length > 0 || live.liveProgrammes.length > 0;
+      const status = !pending || hasResults ? 'ready' : 'loading';
+      const nextCursor = pending ? undefined : result.nextCursor;
+      const match = result.match ?? (next.length ? 'title' : 'none');
+      const cachedEmpty = pending && !hasResults ? search.cachedEmpty : undefined;
+      const before = search.fast;
+      const sameLive = (before.liveChannels.length || live.liveChannels.length || before.liveProgrammes.length || live.liveProgrammes.length)
+        ? JSON.stringify([before.liveChannels, before.liveProgrammes]) === JSON.stringify([live.liveChannels, live.liveProgrammes]) : true;
+      const sameFast = before.status === status && before.items === next && before.nextCursor === nextCursor
+        && !before.loadingMore && !before.error && sameLive;
+      const sameDescription = search.descriptive.status === descriptionStatus && !search.descriptive.canRetry;
+      if (sameFast && sameDescription && search.refreshing === pending && search.cachedEmpty === cachedEmpty && search.match === match) return search;
       return {
-        ...search,
-        refreshing: pending,
-        cachedEmpty: pending && !hasResults ? search.cachedEmpty : undefined,
-        match: result.match ?? (next.length ? 'title' : 'none'),
-        fast: { status: !pending || hasResults ? 'ready' : 'loading', items: next, nextCursor: pending ? undefined : result.nextCursor, error: '', ...live },
+        ...search, refreshing: pending, cachedEmpty, match,
+        fast: sameFast ? before : { status, items: next, nextCursor, error: '', ...live },
+        descriptive: sameDescription ? search.descriptive : { ...search.descriptive, status: descriptionStatus, canRetry: false },
       };
-    });
+    }, 'auto');
     this.confirmed ||= items.length > 0;
-    // The description side, as the list's note and retry read it: no items of its own.
-    if (!described) this.patch('descriptive', { status: 'unavailable', canRetry: false });
-    else if (pending && describing) this.patch('descriptive', { status: 'loading', canRetry: false });
-    else if (described === 'failed' || (describing && !result.descriptive?.retry?.allowed)) {
-      this.patch('descriptive', { status: 'failed', canRetry: false });
-      if (result.descriptive?.retry?.allowed) this.later(retryDelay(result.descriptive.retry), generation, () => this.patch('descriptive', { canRetry: true }));
-    } else this.patch('descriptive', { status: 'ready', canRetry: false });
+    if (descriptionStatus === 'failed' && descriptionRetry?.allowed) {
+      this.later(retryDelay(descriptionRetry), generation, () => this.patch('descriptive', { canRetry: true }));
+    }
     if (pending) {
       this.reasks++;
       this.later(retryDelay(retry), generation, () => this.enqueue(() => this.fast(query, generation, undefined, 'reask'), true));
@@ -723,7 +749,7 @@ export class Search {
     const { query, generation, descriptive, match } = this.box.get()[this.slice];
     if (!query.trim() || !descriptive.canRetry) return;
     if (match !== undefined) {
-      this.box.update(this.slice, state => ({
+      this.write(state => ({
         ...state,
         refreshing: true,
         descriptive: { ...state.descriptive, status: 'loading', canRetry: false },
@@ -754,7 +780,25 @@ export class Search {
     this.pause = undefined;
   }
 
+  private write(change: (state: SearchState) => SearchState, reason = 'lane'): void {
+    if (!searchProfileEnabled) {
+      this.box.update(this.slice, change);
+      return;
+    }
+    const before = this.box.get()[this.slice];
+    const started = performance.now();
+    this.box.update(this.slice, change);
+    const after = this.box.get()[this.slice];
+    markSearchTiming(after.startedAt, after.generation, 'store-write', {
+      reason, changed: after !== before, publishMs: Math.round(performance.now() - started),
+    });
+  }
+
   private patch<K extends 'fast' | 'descriptive'>(lane: K, change: Partial<SearchState[K]>): void {
-    this.box.update(this.slice, search => ({ ...search, [lane]: { ...search[lane], ...change } }));
+    this.write(search => {
+      const current = search[lane];
+      if ((Object.keys(change) as (keyof SearchState[K])[]).every(key => current[key] === change[key])) return search;
+      return { ...search, [lane]: { ...current, ...change } };
+    });
   }
 }

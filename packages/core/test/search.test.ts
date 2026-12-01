@@ -37,7 +37,7 @@ function harness(adapter: FakeAdapter, descriptive = true, caps?: Pick<V.ServerC
   } as unknown as Session;
   const box = new StateBox({ search: initialSearch, libraries: { value: [{ id: 'movies' }, { id: 'shows' }] } } as unknown as VelaState);
   const search = new Search(box, session, () => 400, requestIntervalMs);
-  return { search, session: session as unknown as { features?: unknown }, state: (): SearchState => box.get().search, reset: () => resets.forEach(r => r()) };
+  return { search, session: session as unknown as { features?: unknown }, state: (): SearchState => box.get().search, subscribe: box.subscribe, reset: () => resets.forEach(r => r()) };
 }
 
 /** Let pending promise chains run to their next timer. */
@@ -637,6 +637,36 @@ describe('a unified-search server', () => {
     jest.advanceTimersByTime(10_000);
     await settle();
     expect(asked).toHaveLength(2);
+  });
+
+  test('publishes one snapshot per visible answer and skips identical pending re-asks', async () => {
+    let replies = 0;
+    let writes = 0;
+    const { search, subscribe } = harness({
+      search: async r => answer(r, []),
+      searchAuto: async r => {
+        replies++;
+        return {
+          ...answer(r, [title('one')], { state: replies < 3 ? 'pending' : 'ready' }),
+          match: 'title',
+          state: replies < 3 ? 'pending' : 'complete',
+          retry: { allowed: true, afterSeconds: 0.25 },
+        };
+      },
+    }, false, undefined, true);
+    subscribe(() => { writes++; });
+    search.setQuery('one');
+    expect(writes).toBe(1);
+    await settle();
+    expect(writes).toBe(2);
+    jest.advanceTimersByTime(250);
+    await settle();
+    expect(replies).toBe(2);
+    expect(writes).toBe(2);
+    jest.advanceTimersByTime(250);
+    await settle();
+    expect(replies).toBe(3);
+    expect(writes).toBe(3);
   });
 
   test('identical pending replies reuse the list and a changed card updates in place', async () => {

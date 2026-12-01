@@ -13,8 +13,8 @@ export interface SearchUpdates {
   deliveries: ReadonlySet<string>;
 }
 
-export function typeAheadCard(item: TypeAheadCard, artWidth: number, images?: Images, dateDisplay?: 'date' | 'year'): Card {
-  return card({ ...item, summary: '', genres: [], dateDisplay: item.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, artWidth);
+export function typeAheadCard(item: TypeAheadCard, artWidth: number, images?: Images, dateDisplay?: 'date' | 'year', backdropWidth = artWidth): Card {
+  return card({ ...item, summary: '', genres: [], dateDisplay: item.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, artWidth, backdropWidth);
 }
 
 /** The local page owns its ranking. Each delivery can fill only its own section. */

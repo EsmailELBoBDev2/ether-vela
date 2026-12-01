@@ -8,7 +8,7 @@ import type { SkinDocument } from '../../../packages/protocol/skin';
 // server sends the viewer to /sign-in.
 import { usePathname } from 'expo-router';
 import { router } from './router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
 import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
@@ -23,6 +23,7 @@ import {
   type SkinHost,
   type Viewport,
 } from '@vela/skin';
+import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
@@ -531,6 +532,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     ...navigatorPadsSystemBars && { height: height - insets.bottom, windowInsets: insets },
     insets: { ...insets, top: headerTop, bottom: navigatorPadsSystemBars ? 0 : insets.bottom },
   }), [viewport, height, insets, headerTop]);
+  useLayoutEffect(() => {
+    store.search.setTileWidth(searchPosterWidth(sectionViewport, Dimensions.get('window').scale));
+  }, [store, sectionViewport]);
   const image = useCallback<SkinHost['image']>(path => {
     const source = assetData[path] ?? assetSource(path, origin);
     if (source === undefined) return undefined;
