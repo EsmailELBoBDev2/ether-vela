@@ -543,7 +543,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     // A URL; or a bundled asset, which is a module id natively and an asset object on the web.
     return typeof source === 'string' ? { uri: source } : source;
   }, [origin, assetData]);
-  // On TV, Back (Menu) with a search open clears the search, as it closes a menu, rather than
+  // On hosts that can exit with Back (and on tvOS), Back with a search open clears it rather than
   // leaving the app. Only while home (where the results are) is the screen showing: held over a
   // title page or the player, it kept Menu from closing them (the player blocked its own removal
   // while tvOS hid it, and Play then went nowhere).

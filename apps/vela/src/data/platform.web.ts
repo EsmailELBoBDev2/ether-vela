@@ -10,7 +10,6 @@ import { secrets } from './secrets';
 import { webDownloads } from './downloads-web';
 
 export const rootBackLeavesApp = false;
-export const leaveApp = () => {};
 
 let handoff: { code?: string; consoleUrl?: string } | undefined;
 function webHandoff(desktop: boolean): NonNullable<typeof handoff> {

@@ -3,7 +3,7 @@
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
-import { BackHandler, Dimensions, Platform } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, VelaPlayer, velaDownloads } from '@vela/player';
 import { config, DEVELOPMENT_SERVER } from './config';
@@ -17,7 +17,6 @@ if (!globalThis.crypto?.getRandomValues) {
 
 /** Native hosts that leave the app when the root Back press falls through. */
 export const rootBackLeavesApp = Platform.OS === 'android';
-export const leaveApp = () => BackHandler.exitApp();
 
 function device(): VelaPlatform['device'] {
   if (Platform.OS === 'ios') {

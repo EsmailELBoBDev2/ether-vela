@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler } from 'react-native';
 import { msg } from '@vela/core';
 import { HostContext, type SkinHost } from '@vela/skin/src/host';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { ConfirmDialog } from '@vela/skin/src/widgets/common/confirm';
-import { leaveApp, rootBackLeavesApp } from './data/platform';
+import { rootBackLeavesApp } from './data/platform';
 import { preferences } from './data/preferences';
 import { exitBack } from './exit-back';
 import { router } from './router';
@@ -57,7 +58,7 @@ export function ExitConfirmation({ host, enabled, overlayOpen }: {
     <HostContext.Provider value={host}>
       <ConfirmDialog title={msg('ui.exitQuestion')} action={msg('ui.exit')} onCancel={dismiss} onConfirm={() => {
         dismiss();
-        leaveApp();
+        BackHandler.exitApp();
       }} />
     </HostContext.Provider>
   );
