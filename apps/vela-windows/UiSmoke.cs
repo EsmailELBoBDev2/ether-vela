@@ -10,19 +10,22 @@ internal static class UiSmoke
 {
     internal static async Task CaptureAsync(CoreWebView2 view, string browserVersion, string output)
     {
+        const string setupPage = """
+            window.__VELA_WINDOWS__?.version === 1 &&
+            !document.querySelector('[data-testid="launch-ident"]') &&
+            document.querySelector('[data-testid="connect-address"]')?.getBoundingClientRect().height > 0
+                ? document.querySelector('#root')?.innerText.trim()
+                : null
+            """;
         string? text = null;
         for (int attempt = 0; attempt < 60; attempt++)
         {
-            string scriptResult = await view.ExecuteScriptAsync(
-                "window.__VELA_WINDOWS__?.version === 1 ? document.querySelector('#root')?.innerText.trim() : null");
-            text = JsonSerializer.Deserialize<string>(scriptResult);
-            if (text?.Contains("Add a server", StringComparison.Ordinal) == true
-                || text?.Contains("Choose a server", StringComparison.Ordinal) == true) break;
+            text = JsonSerializer.Deserialize<string>(await view.ExecuteScriptAsync(setupPage));
+            if (text != null) break;
             await Task.Delay(500);
         }
-        if (text?.Contains("Add a server", StringComparison.Ordinal) != true
-            && text?.Contains("Choose a server", StringComparison.Ordinal) != true)
-            throw new InvalidOperationException($"Vela did not render the server setup page. Page text: {text}");
+        if (text == null)
+            throw new InvalidOperationException("Vela did not show the server address field.");
 
         using var browser = Process.GetProcessById((int)view.BrowserProcessId);
         if (!IsWow64Process2(browser.Handle, out ushort processMachine, out ushort nativeMachine))

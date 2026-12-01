@@ -29,7 +29,6 @@ jobs:
     env:
       VELA_VERSION: ${{ inputs.version || '0.2.87' }}
       VELA_ARCHITECTURE: ${{ matrix.architecture }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -37,6 +36,8 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Download and verify the published web bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           if ($env:VELA_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected x.y.z' }

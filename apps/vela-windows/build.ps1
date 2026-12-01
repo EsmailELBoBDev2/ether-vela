@@ -121,6 +121,6 @@ $installer = Join-Path $Output $installerName
 Assert-PeMachine $installer 0x014C
 Sign-VelaFile $installer
 $checksum = "$((Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant())  $installerName"
-$checksum | Set-Content -Encoding ascii "$installer.sha256"
+[IO.File]::WriteAllText("$installer.sha256", "$checksum`n", [Text.Encoding]::ASCII)
 "$installer"
 $checksum
