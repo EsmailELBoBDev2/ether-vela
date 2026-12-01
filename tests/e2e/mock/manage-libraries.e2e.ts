@@ -277,15 +277,25 @@ test('guide-only Live TV checks channels and follows the viewer’s order and vi
     expect(await faults(true, false)).toBe(true);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const reloadAndProbe = async () => {
-      const [response] = await Promise.all([
-        page.waitForResponse(response => {
-          const url = new URL(response.url());
-          return url.pathname === '/vela/v0/live/channels' && url.searchParams.get('limit') === '1';
-        }, { timeout: 30_000 }),
-        app.open('/vela/'),
-      ]);
-      expect(response.ok()).toBe(true);
-      return (await response.json()).items;
+      const probe = (url: URL) => url.pathname === '/vela/v0/live/channels' && url.searchParams.get('limit') === '1';
+      let received: { status: number; items: unknown[] } | undefined;
+      await page.route(probe, async route => {
+        // Read the independent API response before handing it back to the page.
+        const response = await route.fetch();
+        try {
+          received = { status: response.status(), items: (await response.json()).items };
+          await route.fulfill({ response });
+        } finally {
+          await response.dispose();
+        }
+      });
+      try {
+        await app.open('/vela/');
+        await expect.poll(() => received?.status, { timeout: 30_000 }).toBe(200);
+        return received?.items;
+      } finally {
+        await page.unroute(probe);
+      }
     };
     expect(await reloadAndProbe()).toEqual([]);
     await expect(home).toBeVisible({ timeout: 30_000 });

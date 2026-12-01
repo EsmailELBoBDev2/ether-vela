@@ -259,6 +259,44 @@ test('the playback start faults: preparation_pending once, then the retry plays;
   expect(await (await fetch(`${mock.url}/__admin/faults`)).json()).toMatchObject({ audioStartPending: 0, videoStartPending: 0, startStoppedSession: 0 });
 });
 
+test('the audio handoff probe retains accepted states by session through retries and stops', async () => {
+  const probe = (method = 'GET') => fetch(`${mock.url}/__admin/audio-handoff`, { method });
+  const first = 'track-paper-boats-1-01';
+  const second = 'track-paper-boats-1-02';
+  const start = (titleId: string, idempotencyKey: string) => post('/playback', { titleId, client, idempotencyKey });
+  const observation = (plan: V.PlaybackPlan, state: V.PlayerObservation['state'], sequence: number) =>
+    post(`/sessions/${plan.sessionId}/observations`, {
+      idempotencyKey: key(), sequence, state, observedAt: new Date().toISOString(),
+      positionSeconds: 0, playableRanges: [], sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
+    });
+
+  expect((await probe('POST')).status).toBe(200);
+  try {
+    const startKey = key();
+    expect((await start(first, startKey)).status).toBe(503);
+    const outgoing = await (await start(first, startKey)).json() as V.PlaybackPlan;
+    const incoming = await (await start(second, `prepare-title-${second}-${key()}`)).json() as V.PlaybackPlan;
+    expect((await observation(outgoing, 'playing', 2)).status).toBe(200);
+    expect((await observation(outgoing, 'paused', 1)).status).toBe(200);
+    expect((await observation(outgoing, 'ended', 3)).status).toBe(200);
+    expect((await observation(incoming, 'playing', 1)).status).toBe(200);
+    expect((await post(`/sessions/${incoming.sessionId}/commands`, {
+      kind: 'stop', idempotencyKey: key(), sourceGeneration: incoming.sourceGeneration, seekGeneration: incoming.seekGeneration,
+    })).status).toBe(200);
+    expect(await (await probe()).json()).toEqual({
+      starts: [
+        { titleId: first, prepared: false, status: 503 },
+        { titleId: first, prepared: false, status: 200, sessionId: outgoing.sessionId },
+        { titleId: second, prepared: true, status: 200, sessionId: incoming.sessionId },
+      ],
+      observations: { [outgoing.sessionId]: ['playing', 'ended'], [incoming.sessionId]: ['playing'] },
+    });
+  } finally {
+    expect((await probe('DELETE')).status).toBe(200);
+  }
+  expect(await (await probe()).json()).toBeNull();
+});
+
 test('an older server (VELA_MOCK_OLD=1) has no media libraries or flags', async () => {
   const old = await launchMock({ VELA_MOCK_OLD: '1' });
   try {

@@ -43,6 +43,7 @@ function wav(samples: Int16Array): Uint8Array {
 if (import.meta.main) {
   await mkdir(root, { recursive: true });
   const signal = gaplessSignal();
+  if (process.env.VELA_MOCK_SILENT_MEDIA === '1') signal.fill(0);
   await Bun.write(join(root, 'gapless-sweep-reference.wav'), wav(signal));
   const encoders: Record<string, string[]> = {
     flac: ['-c:a', 'flac'],
