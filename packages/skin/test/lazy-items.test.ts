@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { gridDrawn, lazyBatch, lazyExtent, lazyNear, lazyPitch, lazyReach, scrollAudience } from '../src/lazy-items';
+import { gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience } from '../src/lazy-items';
 
 describe('lazily drawn rows and items', () => {
+  test('the lite first commit mounts one shelf with three cards at most', () => {
+    expect(lazyInitialCount('y', true)).toBe(1);
+    expect(lazyInitialCount('x', true)).toBe(3);
+    expect(lazyInitialCount('y', false)).toBe(3);
+    expect(lazyInitialCount('x', false)).toBe(8);
+  });
+
   test('a row\'s pitch is first its offset over the drawn count, then its movement per item', () => {
     expect(lazyPitch(null, 8, 2048, 'x')).toBe(256);
     expect(lazyPitch({ count: 8, at: 2048 }, 14, 3584, 'x')).toBe(256);

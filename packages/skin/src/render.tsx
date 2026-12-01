@@ -4,7 +4,7 @@ import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePag
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
 import { GRID_DRAWN, GRID_OPEN, gridFocus, type GridFocus, type GridKey } from './grid-focus';
-import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyNear, lazyPitch, lazyReach, scrollAudience, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { drawnAs, msg } from '@vela/core';
 import { heroResumeLayout, restartAction, secondaryPlayAction } from './restart-action';
@@ -583,19 +583,21 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
     let shown = 0;
     const steadyHero = node.over === 'home.hero' && Platform.isTV;
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
-    const drawn = items(node, ctx, env).flatMap(c => {
-      const context = c.row && c.row !== ctx.row ? { ...c, rowVisibleCount: visibleRowItems(node.item, c, env) } : c;
-      if (!holds(node.when, c, env)) return [];
+    const contexts = items(node, ctx, env).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
+    const draw = (c: Ctx) => {
       const key = steadyHero ? `hero-shown-${shown++}` : itemKey(node, c, env);
-      // A plugin's surface row draws its surface in the row's place (Home or a library's rows), or nothing.
-      if (c.row?.surface) return SurfaceRow ? [<SurfaceRow key={key} id={c.row.id} surface={c.row.surface} />] : [];
-      return [<SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />];
-    });
+      // Plugin rows supply their own surface in place of the skin's row template.
+      if (c.row?.surface && SurfaceRow) return <SurfaceRow key={key} id={c.row.id} surface={c.row.surface} />;
+      const context = c.row && c.row !== ctx.row ? { ...c, rowVisibleCount: visibleRowItems(node.item, c, env) } : c;
+      return <SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />;
+    };
+    const lazy = node.items ? undefined : LAZY_REPEATS[node.over];
+    if (lazy) return <LazyRepeat {...lazy} contexts={contexts} draw={draw} />;
+    const drawn = contexts.map(draw);
     const TitlePanels = node.over === 'detail.related' ? surfaceSlots?.titlePanels : undefined;
     const title = TitlePanels ? env.detail?.title[0] : undefined;
     if (TitlePanels && title) drawn.push(<TitlePanels key="surface-title-panels" id={title.id} kind={title.kind} />);
-    const lazy = node.items ? undefined : LAZY_REPEATS[node.over];
-    return lazy ? <LazyRepeat axis={lazy.axis} first={lazy.first} batch={lazy.batch}>{drawn}</LazyRepeat> : <>{drawn}</>;
+    return <>{drawn}</>;
   }
   // A menu or drawer that opens with a motion also leaves with one (not on TV, whose focus motion
   // is the only one).
@@ -1341,7 +1343,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // The route hears its own scroll and that of a vertical box scrolling inside it (a title or
     // person modal's body), so its grids and lazily drawn rows draw ahead as either moves. On
     // Android TV the route's offset also keeps focused controls below the shell's bar.
-    const audience = scrollAudience(!!route, horizontal, !!lazyRepeats);
+    const audience = scrollAudience(!!route, horizontal, !!ctx.row);
     const routeLayout = audience === 'route' ? use(RouteLayout) : null;
     const rowScroll = audience === 'row' ? rowScrolls : null;
     const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1792,15 +1794,12 @@ const ANDROID_VEIL = 0.7;
 const ROUTE_SCROLL: ViewStyle = { flex: 1 };
 const BOX_SCROLL: ViewStyle = { flexGrow: 0 };
 
-/** Android draws a page's rows, and a row's items, as they come within reach of the screen rather
- * than all at once: home and a library's rows are dozens of cards each, almost all off screen, and
- * drawing every one held a section switch for seconds on a TV box. */
-const lazyRepeats = Platform.OS === 'android';
-const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batch: number } | undefined> = lazyRepeats ? {
-  'home.rows': { axis: 'y', first: 3, batch: 2 },
-  'library.rows': { axis: 'y', first: 3, batch: 2 },
-  'row.items': { axis: 'x', first: 8, batch: 6 },
-} : {};
+/** Shelves mount a small prefix, then draw more as the viewer approaches the remaining items. */
+const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; batch: number } | undefined> = {
+  'home.rows': { axis: 'y', batch: 2 },
+  'library.rows': { axis: 'y', batch: 2 },
+  'row.items': { axis: 'x', batch: 6 },
+};
 /** Android TV: a press waiting for rows (or a row's cards) not drawn yet keeps the scroll still, and drawing
  * ahead follows the scroll; the activity asks the lazily drawn repeats of that axis to draw on
  * (`velaLazyHeld`, apps/vela/plugins/android-tv-keys.js). Each draws if within reach, as on a scroll. */
@@ -1827,20 +1826,25 @@ const LAZY_STILL_PIECE_MS = 48;
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-function LazyRepeat({ axis, first, batch, children }: { axis: 'x' | 'y'; first: number; batch: number; children: ReactElement[] }) {
-  const [count, setCount] = useState(first);
+function LazyRepeat({ axis, batch, contexts, draw }: {
+  axis: 'x' | 'y';
+  batch: number;
+  contexts: Ctx[];
+  draw: (ctx: Ctx) => ReactElement;
+}) {
+  const [count, setCount] = useState(() => lazyInitialCount(axis, liteRender()));
   const [pitch, setPitch] = useState(0);
   const spacer = useRef<HostInstance>(null);
   const counted = useRef(count);
   counted.current = count;
-  const total = useRef(children.length);
-  total.current = children.length;
+  const total = useRef(contexts.length);
+  total.current = contexts.length;
   // The spacer's offset at an earlier count: its movement per item is the items' pitch.
   const sample = useRef<LazySample | null>(null);
   const route = useContext(RouteLayout);
   const row = useContext(RowScroll);
-  const shown = Math.min(count, children.length);
-  const complete = shown >= children.length;
+  const shown = Math.min(count, contexts.length);
+  const complete = shown >= contexts.length;
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // `waiting`: a press waits on what is not drawn yet; the spacer next to the screen draws on whatever the reach.
   const ahead = useCallback((waiting?: boolean) => {
@@ -1848,12 +1852,12 @@ function LazyRepeat({ axis, first, batch, children }: { axis: 'x' | 'y'; first: 
     const moving = Date.now() - lazyScrolledAt < LAZY_STILL_MS;
     spacer.current?.measureInWindow((x, y, w, h) => {
       // A hidden scene (a retained section behind another) has no size: it draws nothing ahead.
-      if (!w && !h) return;
+      if ((!w && !h) || counted.current !== at || at >= total.current) return;
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       if (!lazyNear(axis, rect, screen, lazyReach(axis, moving, Platform.isTV, liteRender())) && !(waiting && lazyNear(axis, rect, screen, 1))) return;
       // Beyond what a scroll is about to reach, the page draws one piece at a time while still.
-      if (!waiting && !moving && !lazyNear(axis, rect, screen, lazyReach(axis, true, Platform.isTV, liteRender()))) {
+      if (!waiting && !moving && (liteRender() || !lazyNear(axis, rect, screen, lazyReach(axis, true, Platform.isTV)))) {
         const now = Date.now();
         if (now - lazyStillDrawnAt < LAZY_STILL_PIECE_MS) {
           clearTimeout(later.current);
@@ -1888,13 +1892,13 @@ function LazyRepeat({ axis, first, batch, children }: { axis: 'x' | 'y'; first: 
   // Until two counts have been laid out, a row's items are taken to start its content and a page's
   // rows to be a third of the screen apart.
   const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
-  const extent = lazyExtent(children.length - shown, pitch, guess);
+  const extent = lazyExtent(contexts.length - shown, pitch, guess);
   // The same two slots whether or not anything is left to draw, so drawn items are never remounted.
   // On Android TV the spacer's native ID tells the activity that a press finding nothing past the
   // drawn items should wait for them (apps/vela/plugins/android-tv-keys.js).
   return (
     <>
-      {children.slice(0, shown)}
+      {contexts.slice(0, shown).map(draw)}
       {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={androidTV ? `vela-lazy-rest-${axis}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}
         onLayout={e => {
