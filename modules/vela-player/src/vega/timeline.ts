@@ -7,6 +7,7 @@ export interface Variant {
   width?: number;
   height?: number;
   videoCodec?: string;
+  audioId?: number | null;
 }
 
 type Path = PlaybackPlan['paths'][number];
@@ -27,4 +28,12 @@ export function qualityForVariant(path: Path, variant: Variant) {
   const matches = path.qualities.filter(quality => quality.width === variant.width &&
     quality.height === variant.height && quality.bitrate === variant.bandwidth);
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** A manual bitrate change must stay on the audio rendition already playing. */
+export function variantForQuality(path: Path, variants: Variant[], id: string | null) {
+  if (!id) return undefined;
+  const active = variants.find(track => track.active);
+  return variants.find(track => (!active || track.audioId === active.audioId) &&
+    qualityForVariant(path, track)?.id === id);
 }

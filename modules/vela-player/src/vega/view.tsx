@@ -7,7 +7,7 @@ import { observation } from '../../web/engine/protocol';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
-import { mediaTime, qualityForVariant, titleTime } from './timeline';
+import { mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
 import { VegaCaptions } from './captions';
 
 type Path = PlaybackPlan['paths'][number];
@@ -235,7 +235,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                   break;
                 }
                 const currentPath = plan.paths.find(option => option.id === selectedPath.id) ?? selectedPath;
-                const track = player?.getVariantTracks().find(item => qualityForVariant(currentPath, item)?.id === id);
+                const track = variantForQuality(currentPath, player?.getVariantTracks() ?? [], id);
                 if (id && !track) throw new Error('Quality is no longer offered');
                 player?.configure({ abr: { enabled: id === null } });
                 if (track) player?.selectVariantTrack(track, true, 0);
@@ -273,7 +273,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       const begin = mediaTime(startingPosition, origin);
       if (path.transport === 'hls') {
         const audio = initial.audioTracks.find(track => track.id === initial.selectedAudioTrackId);
-        player = adaptivePlayer(video, audio?.language);
+        player = adaptivePlayer(video, audio);
         player.addEventListener('error', event => { if (event.detail?.severity === 2) recover(event.detail); });
         player.addEventListener('adaptation', () => emit());
         player.addEventListener('variantchanged', () => emit());

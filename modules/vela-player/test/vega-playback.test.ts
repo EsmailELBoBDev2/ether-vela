@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { mediaTime, qualityForVariant, titleTime } from '../src/vega/timeline';
+import { mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
 
 const origin = 'https://ether.example';
 const fetchOriginal = globalThis.fetch;
@@ -26,6 +26,9 @@ test('only uniquely identified manifest variants get Ether quality IDs', () => {
   expect(qualityForVariant(path, track)?.id).toBe('hd');
   expect(qualityForVariant(path, { ...track, bandwidth: 2_000_000 })).toBeUndefined();
   expect(qualityForVariant({ ...path, qualities: [hd, { ...hd, id: 'duplicate' }] }, track)).toBeUndefined();
+  const alternate = { ...track, id: 2, active: false, audioId: 20 };
+  const selected = { ...track, audioId: 10 };
+  expect(variantForQuality(path, [alternate, selected], 'hd')).toBe(selected);
 });
 
 test('scoped media rejects a foreign redirect and preserves the Range request', async () => {

@@ -67,14 +67,15 @@ function shakaRuntime() {
   return shaka;
 }
 
-export function adaptivePlayer(video: VideoPlayer, language?: string): AdaptivePlayer {
+export function adaptivePlayer(video: VideoPlayer, audio?: { language: string; name: string }): AdaptivePlayer {
   // The SDK sample's document shim supplies a video for Shaka's type probes.
   (globalThis as typeof globalThis & { gmedia?: VideoPlayer }).gmedia = video;
   const shaka = shakaRuntime();
   const player: AdaptivePlayer = new shaka.Player();
   const retryParameters = { maxAttempts: 3, baseDelay: 350, timeout: 15_000 };
   player.configure({
-    preferredAudioLanguage: language ?? '',
+    preferredAudioLanguage: audio?.language ?? '',
+    preferredAudioLabel: audio?.name ?? '',
     abr: { enabled: true, restrictions: { maxWidth: 1920, maxHeight: 1080 } },
     restrictions: { maxWidth: 1920, maxHeight: 1080 },
     streaming: { bufferingGoal: 24, rebufferingGoal: 4, bufferBehind: 20, retryParameters },
