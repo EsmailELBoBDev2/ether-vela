@@ -381,3 +381,20 @@ instant the fixtures' relative dates count from; `VELA_MOCK_LIKED=<title id>,…
 Set `VELA_MOCK_PLEX_HOME=large` to serve 22 Plex Home profiles, including a restricted
 profile and a protected profile (PIN `1234`). A Vela build with `EXPO_PUBLIC_VELA_MOCK=1`
 can use Sign in with Plex against this fixture without contacting plex.tv.
+
+## Disc menu fixtures
+
+Start the mock with `VELA_MOCK_DISC_MENUS=1 bun run start` from `mock-server`.
+Home shows a **Disc Menu Fixtures** row, and the titles are in Movies and search.
+
+| Title | ID | Flow |
+| --- | --- | --- |
+| Copper Horizon | `disc-dvd` | 4:3 looping menu, four buttons, chapter submenu |
+| Blue Meridian | `disc-hdmv` | Animated highlights, button sounds, auto-activate chapter submenu, popup over playback |
+| Prism Station | `disc-bdj` | Live server-rendered HLS menu, click or OK to play, automatic transition on first play |
+
+The feature is an eight-second silent clip that returns to the menu when the
+client reports playback ended. DVD and HDMV open directly to their menus for
+both start modes. The mock includes its generated artwork and media. To
+regenerate them, run `python3 mock-server/scripts/make-disc-media.py` with
+Pillow 10.1 or newer and FFmpeg with libx264.

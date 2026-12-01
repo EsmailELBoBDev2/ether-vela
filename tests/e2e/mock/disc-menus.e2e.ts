@@ -1,0 +1,187 @@
+import { expect, type App, type Screen } from 'e2e';
+import { describe, test, type Browser } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
+import { videoState, waitForVideoPlayback } from './player-ready';
+import { signInMockViewer } from './sign-in';
+
+async function openDisc(app: App, screen: Screen, id: string) {
+  await app.open(`/vela/title/${id}`);
+  await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', `/vela/watch/${id}`);
+  await expect(screen.getByTestId('detail-disc-menu')).toHaveAttribute('aria-label', 'Disc menu');
+  // A pointer left over the newly opened scene can select a button before keyboard input.
+  await screen.getByTestId('detail-disc-menu').press('Enter');
+  await expect(screen.getByTestId('disc-stage')).toBeVisible();
+}
+
+async function withWatchState(browser: Browser, id: string, run: () => Promise<void>) {
+  const path = `/__admin/download-watch/${id}`;
+  const previous = await browser.evaluate(async path => {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`Mock watch state: ${response.status}`);
+    return await response.json() as unknown;
+  }, path);
+  try {
+    await run();
+  } finally {
+    const response = await browser.evaluate(async ({ path, previous }) => {
+      const result = await fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(previous) });
+      return { status: result.status, watch: await result.json() as unknown };
+    }, { path, previous });
+    expect(response).toEqual({ status: 200, watch: previous });
+  }
+}
+
+function discResponse(page: ReturnType<typeof runningBrowserPage>, method: string, suffix = '') {
+  return page.waitForResponse(response => response.request().method() === method &&
+    new URL(response.url()).pathname.includes('/vela/v0/disc-sessions/') &&
+    (!suffix || new URL(response.url()).pathname.endsWith(suffix)));
+}
+
+describe('Disc menus deterministic release gate', () => {
+  test('title actions put Versions after Disc menu and open the existing sheet', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/title/disc-dvd');
+    const versions = screen.getByTestId('detail-versions');
+    await expect(versions).toHaveAttribute('aria-label', 'Versions');
+    const order = await browser.evaluate(() => Array.from(
+      document.querySelectorAll('[data-testid="detail-play"], [data-testid="detail-disc-menu"], [data-testid="detail-versions"]'),
+      element => element.getAttribute('data-testid'),
+    ));
+    expect(order).toEqual(['detail-play', 'detail-disc-menu', 'detail-versions']);
+    await expect(screen.getByTestId('title-ratings')).toBeVisible();
+    await versions.tap();
+    await expect(screen.getByTestId('versions-sheet')).toBeVisible();
+    await expect(screen.getByRole('radio', 'Auto. Ready')).toBeVisible();
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+    await expect(versions).toBeVisible();
+  });
+
+  test('DVD chapter selection plays to its end and Back deletes the disc session', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-dvd', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await openDisc(app, screen, 'disc-dvd');
+      const scene = screen.getByRole('menu', 'Disc menu');
+      const scenes = screen.getByRole('button', 'Scene Selection');
+      await expect(scenes).toBeVisible();
+      const background = page.getByTestId('disc-scene-video');
+      const menuVideo = () => background.evaluate(node => {
+        for (const element of node.querySelectorAll('*')) {
+          const video = element.shadowRoot?.querySelector('video');
+          if (video) return { position: video.currentTime, height: video.videoHeight, duration: video.duration };
+        }
+        return { position: 0, height: 0, duration: 0 };
+      });
+      await expect.poll(async () => (await menuVideo()).position).toBeGreaterThan(1.5);
+      expect((await menuVideo()).height).toBeGreaterThan(0);
+      await app.screenshot('disc-dvd-top-menu');
+      // The fixture is three seconds long. A lower running position means it started a new loop.
+      await expect.poll(async () => {
+        const { position, height } = await menuVideo();
+        return height > 0 && position > 0 && position < 1.25;
+      }).toBe(true);
+      await scene.press('ArrowDown');
+      await expect(scenes).toHaveAttribute('data-disc-state', 'selected');
+      await scene.press('Enter');
+      await expect(screen.getByRole('button', 'Chapter 1')).toBeVisible();
+      const playback = discResponse(page, 'POST', '/input');
+      await scene.press('Enter');
+      expect((await playback).request().postDataJSON()).toMatchObject({ action: 'activate', button: 'chapter-1' });
+      await expect(screen.getByTestId('disc-play')).toBeVisible();
+      const returned = page.waitForResponse(response => {
+        if (response.request().method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/input')) return false;
+        const sent = response.request().postDataJSON();
+        return sent.action === 'playback' && sent.event === 'ended';
+      });
+      await waitForVideoPlayback(browser, screen);
+      await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
+      expect((await returned).status()).toBe(200);
+      await expect(scenes).toBeVisible();
+      await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
+      const deletion = discResponse(page, 'DELETE');
+      await scene.press('Escape');
+      expect((await deletion).status()).toBe(204);
+      await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+    });
+  });
+
+  test('BD-J renders a stream without chrome and forwards a normalized pointer press', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-bdj', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await openDisc(app, screen, 'disc-bdj');
+      const stream = screen.getByTestId('disc-stream');
+      await expect(stream).toBeVisible();
+      await expect(screen.getByTestId('player-toggle')).toHaveCount(0);
+      await expect.poll(() => page.getByTestId('disc-stream').evaluate(node => {
+        for (const element of node.querySelectorAll('*')) {
+          const video = element.shadowRoot?.querySelector('video');
+          if (video) return video.currentTime > 0 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+        }
+        return false;
+      }), { timeout: 30_000 }).toBe(true);
+      await app.screenshot('disc-bdj-live-menu');
+      const box = await stream.boundingBox();
+      expect(box).not.toBeNull();
+      const input = page.waitForResponse(response =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/input') &&
+        response.request().postDataJSON().kind === 'press');
+      await page.mouse.click(box!.x + box!.width * 0.25, box!.y + box!.height * 0.5);
+      const response = await input;
+      expect(response.status()).toBe(200);
+      const pressed = response.request().postDataJSON();
+      expect(pressed.action).toBe('pointer');
+      expect(pressed.x).toBeCloseTo(0.25, 2);
+      expect(pressed.y).toBeCloseTo(0.5, 2);
+      await expect(screen.getByTestId('disc-play')).toBeVisible();
+      const stopped = discResponse(page, 'POST', '/input');
+      const deletion = discResponse(page, 'DELETE');
+      await screen.getByTestId('disc-stage').press('Escape');
+      const report = await stopped;
+      expect(report.status()).toBe(200);
+      expect(report.request().postDataJSON()).toMatchObject({ action: 'playback', event: 'stopped' });
+      expect((await deletion).status()).toBe(204);
+    });
+  });
+
+  test('Blu-ray popup draws over the same playing player and resumes it', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-hdmv', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await openDisc(app, screen, 'disc-hdmv');
+      await screen.getByRole('button', 'Play Movie').tap();
+      const play = page.getByTestId('disc-play');
+      await waitForVideoPlayback(browser, screen);
+      const original = await play.elementHandle();
+      const beforePopup = (await videoState(browser)).position;
+      try {
+        const popupButton = screen.getByRole('button', 'Popup menu');
+        await expect(popupButton).toBeVisible();
+        await popupButton.tap();
+        await expect(screen.getByTestId('disc-popup')).toBeVisible();
+        await expect(screen.getByRole('button', 'Resume')).toBeVisible();
+        expect(await play.evaluate((node, original) => node === original, original)).toBe(true);
+        await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(beforePopup + 0.15);
+        await app.screenshot('disc-bluray-popup');
+        await screen.getByRole('button', 'Resume').tap();
+        await expect(screen.getByTestId('disc-popup')).toBeHidden();
+        await expect(screen.getByTestId('disc-play')).toBeVisible();
+        expect(await play.evaluate((node, original) => node === original, original)).toBe(true);
+        await screen.getByRole('button', 'Top menu').tap();
+        await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
+        await expect(screen.getByTestId('disc-play')).toBeHidden();
+      } finally {
+        await original?.dispose();
+        if (await screen.getByTestId('disc-stage').isVisible()) {
+          const deletion = discResponse(page, 'DELETE');
+          await screen.getByTestId('disc-stage').press('Escape');
+          expect((await deletion).status()).toBe(204);
+        }
+      }
+    });
+  });
+});

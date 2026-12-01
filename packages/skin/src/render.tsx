@@ -51,7 +51,7 @@ import { FOCUSABLE_WIDGETS, WIDGETS } from './widgets';
 import { ExpandableSummary } from './summary';
 import { viewerAvatarFor } from './viewer-avatar';
 import { ViewerAvatar } from './widgets/common/viewer-avatar';
-import { VersionsControl } from './widgets/title-actions';
+import { TitleVersionsScope } from './widgets/title-actions';
 import { SeasonSelector } from './widgets/season-selector';
 import { SearchField } from './widgets/search/search-field';
 import { systemSearch } from './widgets/search/system-search';
@@ -397,7 +397,14 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   );
 }
 
-export const SkinRoute = memo(SkinRouteView, (a, b) => a.node === b.node && a.after === b.after && a.lead === b.lead && a.ctx === b.ctx
+function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
+  const { host } = props;
+  return host.env.route === 'title'
+    ? <TitleVersionsScope key={host.env.entry} id={host.env.detail?.title[0]?.id ?? ''} host={host}>{scoped => <SkinRouteView {...props} host={scoped} />}</TitleVersionsScope>
+    : <SkinRouteView {...props} />;
+}
+
+export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.after === b.after && a.lead === b.lead && a.ctx === b.ctx
   && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
   && sameRouteHost(a.host, b.host, [b.node, b.after, b.host.doc.libraryViews]));
 
@@ -1621,9 +1628,6 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       element = resumeLayout
         ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View><SkinNode node={restart} ctx={ctx} /></View>
         : <View style={stack ? stackedActions : { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;
-    }
-    if (env.route === 'title' && id === env.detail?.title[0]?.id && arg.split('|')[3] === undefined) {
-      element = <View style={env.small ? stackedActions : { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>{element}<VersionsControl /></View>;
     }
   }
   if (cardMenu && cardPrimary && menuCard) element = <>{element}<CardContextMenu card={menuCard} primary={cardPrimary} href={cardHref} anchor={cardMenu.anchor} mode={cardMenu.mode} opener={buttonRef.current} continueWatching={ctx.row?.purpose === 'continue'} close={() => setCardMenu(null)} /></>;

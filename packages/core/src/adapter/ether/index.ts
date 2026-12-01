@@ -13,6 +13,7 @@ import type {
   OfflineProgress,
   ResolveDownloadOptions,
   DeviceGrantSignIn,
+  DiscMenus,
   EventStream,
   FallbackCommand,
   HistoryRecap,
@@ -62,7 +63,7 @@ const PERSON_PROBE_WAIT_MS = 1500;
 /** Ether speaks the v0 protocol natively, so it offers every capability Vela knows. */
 const DESCRIBE_REUSE_MS = 5000;
 
-export class EtherAdapter implements ServerAdapter, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
+export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
   AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, EventStream, Appearance, Versions,
   Multiview, TileReplan, SubtitleSearch, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
@@ -622,6 +623,22 @@ export class EtherAdapter implements ServerAdapter, PasswordSignIn, WebCodeSignI
 
   cancelAiSearch(id: string, request: V.CancelRequest) {
     return this.http.request<V.AISearchJob>('POST', `/search/ai/${segment(id)}/cancel`, request);
+  }
+
+  openDiscSession(request: V.DiscSessionRequest, signal?: AbortSignal) {
+    return this.http.request<V.DiscSession>('POST', '/disc-sessions', request, { signal });
+  }
+
+  discSessionState(id: string, after: number, signal?: AbortSignal) {
+    return this.http.request<V.DiscSession>('GET', `/disc-sessions/${segment(id)}/state${query({ after })}`, undefined, { ...FRESH, signal });
+  }
+
+  discSessionInput(id: string, input: V.DiscInput, signal?: AbortSignal) {
+    return this.http.request<V.DiscSession>('POST', `/disc-sessions/${segment(id)}/input`, input, { signal });
+  }
+
+  async closeDiscSession(id: string, idempotencyKey: string, signal?: AbortSignal): Promise<void> {
+    await this.http.request('DELETE', `/disc-sessions/${segment(id)}`, { idempotencyKey }, { signal });
   }
 
   // Playback

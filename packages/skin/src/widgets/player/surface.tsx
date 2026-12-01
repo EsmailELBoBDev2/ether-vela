@@ -12,6 +12,8 @@ import { UpNextBackdrop } from './up-next-card';
 interface Props {
   host: SkinHost;
   state: PlayerChromeState;
+  /** A disc popup temporarily takes over input above the same playing picture. */
+  overlay?: ReactNode;
   children: ReactNode | ((insets: CaptionInsets | undefined) => ReactNode);
 }
 
@@ -25,7 +27,7 @@ export function WatchSurface(props: Props) {
   );
 }
 
-function WatchStage({ host, state, children }: Props) {
+function WatchStage({ host, state, children, overlay }: Props) {
   const [insets, setInsets] = useState<CaptionInsets>();
   const [upNext, setUpNext] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
@@ -42,7 +44,7 @@ function WatchStage({ host, state, children }: Props) {
   const top = chrome.top + Math.max(12, Math.min(margin, safeHeight * 0.055));
   const preview = { right, top, left: width - right - previewWidth, bottom: height - top - previewWidth * 9 / 16 };
   const at = (from: number, to: number) => progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
-  const episode = state.nextEpisode?.episode;
+  const episode = overlay ? undefined : state.nextEpisode?.episode;
   const active = upNext && !!episode;
 
   useEffect(() => {
@@ -76,7 +78,7 @@ function WatchStage({ host, state, children }: Props) {
         </Animated.View>
       </Animated.View>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
-        <WatchPlayerChrome onCaptionInsets={setInsets} onUpNextVisible={setUpNext} />
+        {overlay ?? <WatchPlayerChrome onCaptionInsets={setInsets} onUpNextVisible={setUpNext} />}
       </View>
     </View>
   );

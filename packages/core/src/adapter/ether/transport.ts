@@ -276,7 +276,11 @@ export class EtherTransport {
   private async failure(response: Response, signal?: AbortSignal): Promise<VelaError> {
     let detail: V.ProtocolError;
     try {
-      detail = ((await response.json()) as V.ErrorResponse).error;
+      const answer = await response.json() as V.ErrorResponse & { detail?: { session?: V.DiscSession } };
+      detail = answer.error;
+      if (response.status === 409 && detail.code === 'stale_revision' && answer.detail?.session) {
+        detail = { ...detail, details: { ...detail.details, session: answer.detail.session } };
+      }
     } catch {
       signal?.throwIfAborted();
       detail = {

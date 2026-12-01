@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, versionAvailability, versionBadge, versionChips, versionMenuChips, versionMenuGroups, versionPlayArg, versionRowStatus } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, versionAvailability, versionBadge, versionChips, versionMenuChips, versionMenuGroups, versionPlayArg, versionRowStatus, versionSummary } from '../src/widgets/versions';
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
@@ -34,6 +34,12 @@ test('version preparation retries are bounded to three attempts and honor server
 const auto: VersionItem = { id: 'auto-id', label: 'Auto', recommended: true, availability: 'instant' };
 const top: VersionItem = { ...version, id: 'v4k', label: '4K Dolby Vision Remux · TrueHD Atmos 7.1', availability: 'instant' };
 const web: VersionItem = { id: 'v1080', label: '1080p WEB-DL · DD+ 5.1', recommended: false, availability: 'cached' };
+
+test('title action summaries use short quality facts and fall back to the version label', () => {
+  expect(versionSummary(top)).toBe('4K DV');
+  expect(versionSummary(auto)).toBe('Auto');
+  expect(versionSummary({ ...top, resolution: undefined, dynamicRange: undefined })).toBe('4K Dolby Vision Remux');
+});
 
 test('every version, Auto in the first row included, plays by the id the server gave it', () => {
   expect(versionPlayArg('title-1', auto)).toBe('title-1||||auto-id');

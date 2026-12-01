@@ -45,6 +45,14 @@ function SystemBar() {
 
 const sides0 = { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 };
 
+const playbackPresentation = {
+  presentation: Platform.isTV ? 'containedModal' as const
+    : Platform.OS === 'ios' || Platform.OS === 'android' ? 'fullScreenModal' as const : 'card' as const,
+  ...(!Platform.isTV && (Platform.OS === 'ios' || Platform.OS === 'android') ? { statusBarHidden: true } : {}),
+  ...(Platform.OS === 'android' ? { navigationBarHidden: true } : {}),
+  contentStyle: { ...sides0, backgroundColor: '#000' },
+};
+
 function Screens() {
   // Content screens keep clear of system bars; playback owns a full-display surface.
   const sides = useSideInsets();
@@ -71,7 +79,8 @@ function Screens() {
       />
       {/* Playback must present above title/person modals. A card is pushed beneath their
           native controller on iOS and Android, hiding the playing film and its controls. */}
-      <Stack.Screen name="watch/[id]" options={{ presentation: Platform.isTV ? 'containedModal' : Platform.OS === 'ios' || Platform.OS === 'android' ? 'fullScreenModal' : 'card', ...(!Platform.isTV && (Platform.OS === 'ios' || Platform.OS === 'android') ? { statusBarHidden: true } : {}), ...(Platform.OS === 'android' ? { navigationBarHidden: true } : {}), contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0, backgroundColor: '#000' } }} />
+      <Stack.Screen name="watch/[id]" options={playbackPresentation} />
+      <Stack.Screen name="disc/[id]" options={playbackPresentation} />
       {/* The reader grows out of the book's cover over the page it opened from, so that page stays
           drawn beneath it (blocks/read/reader.tsx). Like playback it presents above the title modal, and
           it keeps clear of the system bars itself, so its paper runs beneath them. */}

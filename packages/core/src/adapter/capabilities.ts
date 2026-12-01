@@ -569,3 +569,18 @@ export interface OfflineProgress {
 export function hasOfflineProgress(adapter: ServerAdapter): adapter is ServerAdapter & OfflineProgress {
   return 'replayWatchProgress' in adapter && typeof (adapter as unknown as OfflineProgress).replayWatchProgress === 'function';
 }
+
+/** Ether runs the disc program. Only the advertised v1 capability enables these operations. */
+export interface DiscMenus {
+  openDiscSession(request: V.DiscSessionRequest, signal?: AbortSignal): Promise<V.DiscSession>;
+  discSessionState(id: string, after: number, signal?: AbortSignal): Promise<V.DiscSession>;
+  discSessionInput(id: string, input: V.DiscInput, signal?: AbortSignal): Promise<V.DiscSession>;
+  closeDiscSession(id: string, idempotencyKey: string, signal?: AbortSignal): Promise<void>;
+}
+
+export function hasDiscMenus(adapter: ServerAdapter, feature?: V.DiscMenusFeature): adapter is ServerAdapter & DiscMenus {
+  if (feature?.available !== true || feature.version !== 1) return false;
+  const methods = adapter as Partial<DiscMenus>;
+  return typeof methods.openDiscSession === 'function' && typeof methods.discSessionState === 'function'
+    && typeof methods.discSessionInput === 'function' && typeof methods.closeDiscSession === 'function';
+}

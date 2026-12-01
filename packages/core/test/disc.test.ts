@@ -1,0 +1,231 @@
+import { expect, test } from 'bun:test';
+import { hasDiscMenus, type DiscMenus } from '../src/adapter/capabilities';
+import type { Connection } from '../src/adapter/connection';
+import { VelaError } from '../src/adapter/errors';
+import { nextButton, spriteFrame } from '../src/disc/scene';
+import { Disc, initialDisc } from '../src/store/disc';
+import { endSession } from '../src/store/auth';
+import type { Session } from '../src/store/session';
+import type { VelaState } from '../src/store';
+import { StateBox } from '../src/store/state';
+import type { DiscInput, DiscMenusFeature, DiscSession, MenuScene, Sprite } from '../src/wire';
+import { FakeCredentials } from './helpers';
+
+const rect = { x: 0, y: 0, width: 10, height: 10 };
+const scene: MenuScene = {
+  id: 'top', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], focus: 'a',
+  buttons: [
+    { id: 'a', rect, neighbours: { right: 'hidden', left: 'missing' } },
+    { id: 'hidden', rect, disabled: true, neighbours: { right: 'b', left: 'hidden' } },
+    { id: 'b', rect, neighbours: { left: 'hidden' } },
+  ],
+};
+const value = (revision: number, page = scene): DiscSession => ({
+  id: 'disc-id', titleId: 'title-id', format: 'dvd', revision, state: { mode: 'scene', scene: page },
+});
+const feature: DiscMenusFeature = { available: true, version: 1, formats: ['dvd'] };
+
+test('disc focus follows authored links through disabled buttons and stops at broken links and cycles', () => {
+  expect(nextButton(scene, undefined, 'right')).toBe('a');
+  expect(nextButton(scene, 'a', 'right')).toBe('b');
+  expect(nextButton(scene, 'a', 'left')).toBe('a');
+  expect(nextButton(scene, 'b', 'left')).toBe('b');
+  expect(nextButton({ ...scene, buttons: [] }, undefined, 'down')).toBeUndefined();
+});
+
+test('sprite frame clock respects exact boundaries, repeats and holds the last frame', () => {
+  const sprite: Sprite = { atlas: 'atlas.png', loop: true, frames: [
+    { rect, durationMs: 80 },
+    { rect: { ...rect, x: 10 }, durationMs: 160 },
+  ] };
+  expect(spriteFrame(sprite, -1)).toBe(sprite.frames[0]);
+  expect(spriteFrame(sprite, 79.9)).toBe(sprite.frames[0]);
+  expect(spriteFrame(sprite, 80)).toBe(sprite.frames[1]);
+  expect(spriteFrame(sprite, 239.9)).toBe(sprite.frames[1]);
+  expect(spriteFrame(sprite, 240)).toBe(sprite.frames[0]);
+  expect(spriteFrame({ ...sprite, loop: false }, 800)).toBe(sprite.frames[1]);
+  expect(spriteFrame({ ...sprite, frames: [] }, 0)).toBeUndefined();
+});
+
+function gate<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeature = feature, ready?: Promise<void>) {
+  const box = new StateBox({ disc: initialDisc } as VelaState);
+  const poll: { after: number; signal?: AbortSignal; reply: ReturnType<typeof gate<DiscSession>> }[] = [];
+  const closed: string[] = [];
+  const events: string[] = [];
+  let key = 0;
+  let reset!: () => void;
+  const credentials = new FakeCredentials();
+  const adapter: DiscMenus = {
+    openDiscSession: async () => value(1),
+    discSessionState: (_id, after, signal) => {
+      const reply = gate<DiscSession>();
+      signal?.addEventListener('abort', () => reply.resolve(value(after)), { once: true });
+      poll.push({ after, signal, reply });
+      return reply.promise;
+    },
+    discSessionInput: async (_id, input) => value(input.revision + 1),
+    closeDiscSession: async id => { closed.push(id); events.push('delete'); },
+    ...overrides,
+  };
+  const connection = { record: { origin: 'http://ether.test' }, credentials,
+    adapter: { ...adapter, revokeSession: async () => { events.push('revoke'); } } } as unknown as Connection;
+  const session = {
+    selected: () => connection, ready: async () => { await ready; return connection; },
+    onReset: (listener: () => void) => { reset = listener; },
+    knowFeatures: async () => {}, features: { discMenus: advertised },
+    key: () => `key-${++key}`, tokens: () => credentials.get(),
+  } as unknown as Session;
+  const disc = new Disc(box, session);
+  return { disc, state: () => box.get().disc, connection, session, poll, closed, events, reset: () => reset() };
+}
+
+async function eventually(predicate: () => boolean, timeout = 1500): Promise<void> {
+  const until = Date.now() + timeout;
+  while (!predicate() && Date.now() < until) await Bun.sleep(5);
+  expect(predicate()).toBe(true);
+}
+
+const open = (disc: Disc) => disc.open('title-id', { start: 'topMenu', viewport: { width: 400, height: 225 }, pointer: true });
+const stale = (session: DiscSession) => new VelaError({
+  class: 'conflict', code: 'stale_revision', message: 'Stale', retry: { allowed: false },
+  ...{ detail: { session } },
+}, 409);
+
+test('requires disc menu capability v1, and forwards the display facts', async () => {
+  const unsupported = fixture({}, { ...feature, available: false });
+  expect(hasDiscMenus(unsupported.connection.adapter, { ...feature, version: 2 } as unknown as DiscMenusFeature)).toBe(false);
+  await open(unsupported.disc);
+  expect(unsupported.state().status).toBe('error');
+  expect(unsupported.poll).toHaveLength(0);
+  const supported = fixture({
+    openDiscSession: async request => {
+      expect(request).toMatchObject({ viewport: { width: 400, height: 225 }, pointer: true, titleId: 'title-id', start: 'topMenu', idempotencyKey: 'key-1' });
+      return value(1);
+    },
+  });
+  try {
+    const opened = open(supported.disc);
+    expect(supported.state().status).toBe('starting');
+    await opened;
+    expect(supported.state()).toMatchObject({ status: 'active', focus: 'a' });
+  } finally { await supported.disc.close(); }
+});
+
+test('focus updates immediately, serializes select and activate, and ignores late poll answers', async () => {
+  const selected = gate<DiscSession>();
+  const writes: DiscInput[] = [];
+  const f = fixture({ discSessionInput: async (_id, input) => {
+    writes.push(input);
+    return input.action === 'select' ? selected.promise : value(3, { ...scene, id: 'new-page' });
+  } });
+  try {
+    await open(f.disc);
+    await f.disc.key('right');
+    expect(f.state().focus).toBe('b');
+    const activated = f.disc.key('ok');
+    expect(writes).toHaveLength(1);
+    selected.resolve(value(2, { ...scene, focus: 'b' }));
+    await activated;
+    expect(writes).toMatchObject([{ action: 'select', button: 'b', revision: 1 }, { action: 'activate', button: 'b', revision: 2 }]);
+    f.poll[0]!.reply.resolve(value(2));
+    await eventually(() => f.poll.length === 2);
+    expect(f.poll[1]!.after).toBe(3);
+    expect(f.state()).toMatchObject({ session: { revision: 3, state: { scene: { id: 'new-page' } } } });
+  } finally {
+    await f.disc.close();
+  }
+  expect(f.poll[1]!.signal?.aborted).toBe(true);
+  expect(f.closed).toEqual(['disc-id']);
+});
+
+test('adopts stale revisions and retries a surviving button once with a fresh key', async () => {
+  const writes: DiscInput[] = [];
+  const f = fixture({ discSessionInput: async (_id, input) => {
+    writes.push(input);
+    if (writes.length === 1) throw stale(value(4, { ...scene, id: 'second' }));
+    return value(5, { ...scene, id: 'third' });
+  } });
+  try {
+    await open(f.disc);
+    await f.disc.activate('a');
+    expect(f.state().session?.revision).toBe(5);
+    expect(writes.map(write => write.revision)).toEqual([1, 4]);
+    expect(writes[0]!.idempotencyKey).not.toBe(writes[1]!.idempotencyKey);
+  } finally { await f.disc.close(); }
+});
+
+test('adopts stale revisions without replaying a button that disappeared', async () => {
+  let attempts = 0;
+  const f = fixture({ discSessionInput: async () => {
+    attempts++;
+    throw stale(value(4, { ...scene, buttons: [], focus: undefined }));
+  } });
+  try {
+    await open(f.disc);
+    await f.disc.activate('a');
+    expect(attempts).toBe(1);
+    expect(f.state().session?.revision).toBe(4);
+    expect(f.state().focus).toBeUndefined();
+  } finally { await f.disc.close(); }
+});
+
+test('poll backs off on a transient error, then closes when the disc ends', async () => {
+  let calls = 0;
+  const finished = gate<DiscSession>();
+  const f = fixture({ discSessionState: async () => {
+    if (++calls === 1) throw new Error('network unavailable');
+    return finished.promise;
+  } });
+  try {
+    await open(f.disc);
+    await Bun.sleep(30);
+    expect(calls).toBe(1);
+    await eventually(() => calls === 2);
+    finished.resolve({ ...value(2), state: { mode: 'ended', reason: 'stopped' } });
+    await eventually(() => f.state().status === 'idle' && f.closed.length === 1);
+  } finally { await f.disc.close(); }
+});
+
+test('sign-out aborts the poll and deletes before revoking credentials', async () => {
+  const f = fixture();
+  await open(f.disc);
+  await endSession(f.connection, f.session);
+  expect(f.events).toEqual(['delete', 'revoke']);
+  expect(f.poll[0]!.signal?.aborted).toBe(true);
+  expect(f.state()).toEqual(initialDisc);
+});
+
+test('closing a pending open deletes the late grant without starting a poll', async () => {
+  const pending = gate<DiscSession>();
+  let requested = false;
+  const f = fixture({ openDiscSession: () => { requested = true; return pending.promise; } });
+  const opened = open(f.disc);
+  await eventually(() => requested);
+  const closed = f.disc.close();
+  pending.resolve(value(1));
+  await Promise.all([opened, closed]);
+  expect(f.closed).toEqual(['disc-id']);
+  expect(f.poll).toHaveLength(0);
+  expect(f.state()).toEqual(initialDisc);
+});
+
+test('sign-out does not wait for an open that is still checking viewer readiness', async () => {
+  const readiness = gate<void>();
+  const f = fixture({ openDiscSession: async () => { throw new Error('Should not reach create'); } }, feature, readiness.promise);
+  const opened = open(f.disc);
+  await Bun.sleep(0);
+  try {
+    await endSession(f.connection, f.session);
+    expect(f.events).toEqual(['revoke']);
+    expect(f.state()).toEqual(initialDisc);
+  } finally {
+    readiness.resolve();
+    await opened;
+  }
+});

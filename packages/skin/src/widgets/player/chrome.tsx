@@ -298,7 +298,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   }, [idle.visible]);
 
   const androidTV = Platform.isTV && Platform.OS === 'android';
-  const backAction = showUpNext && state.routeFocused !== false ? 'menu' : androidTV
+  const backAction = showUpNext && state.routeFocused !== false ? 'menu' : state.disc ? 'exit' : androidTV
     ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, idle.visible && !failed)
     : opened !== null ? 'menu' : 'exit';
 
@@ -310,6 +310,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     togglePlay,
     play,
     pause,
+    stop: state.disc?.stop,
     seekBy,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),

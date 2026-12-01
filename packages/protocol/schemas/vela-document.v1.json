@@ -28,10 +28,12 @@
         "navigate",
         "only",
         "open",
+        "openDiscMenu",
         "openHit",
         "openLink",
         "openPicker",
         "openSearchResult",
+        "openVersions",
         "pageNext",
         "pagePrev",
         "person",
@@ -3464,7 +3466,7 @@
       "type": "object"
     },
     "Renderer": {
-      "const": 25,
+      "const": 26,
       "description": "The RENDERER_VERSION this schema describes."
     },
     "RepeatNode": {

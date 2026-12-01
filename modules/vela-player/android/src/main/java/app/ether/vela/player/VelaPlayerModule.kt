@@ -2,11 +2,22 @@
 // (packages/player-api).
 package app.ether.vela.player
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class VelaPlayerModule : Module() {
+  private val discSounds = LinkedHashMap<Int, ExoPlayer>()
+
+  private fun stopDiscSound(id: Int) {
+    discSounds.remove(id)?.release()
+  }
   /** The audio player, reporting to this module's JavaScript. */
   private fun audio(): AudioPlayback {
     AudioPlayback.emit = { body -> sendEvent("onAudio", body) }
@@ -80,6 +91,33 @@ class VelaPlayerModule : Module() {
       NetworkMetering.changed = { metered -> sendEvent("onNetwork", mapOf("metered" to metered)) }
       NetworkMetering.metered(appContext.reactContext)
     }
+
+    AsyncFunction("startDiscSound") { id: Int, url: String, loop: Boolean ->
+      val context = appContext.reactContext ?: return@AsyncFunction
+      val uri = MediaAccessStore.resolve(url) ?: return@AsyncFunction
+      if (uri.scheme !in listOf("http", "https") || uri.userInfo != null) return@AsyncFunction
+      if (discSounds.size >= 8) stopDiscSound(discSounds.keys.first())
+      val grant = MediaAccessStore.current
+      val sources = DataSource.Factory { ScopedMediaDataSource(grant) }
+      val player = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(sources)).build()
+      discSounds[id] = player
+      player.addListener(object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+          if (state == Player.STATE_ENDED) stopDiscSound(id)
+        }
+        override fun onPlayerError(error: PlaybackException) {
+          stopDiscSound(id)
+        }
+      })
+      player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+      player.setMediaItem(MediaItem.fromUri(uri))
+      player.prepare()
+      player.play()
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("stopDiscSound") { id: Int ->
+      stopDiscSound(id)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("audioLoad") { request: Map<String, Any?> ->
       val context = appContext.reactContext ?: throw IllegalStateException("Player context unavailable")

@@ -33,6 +33,8 @@ export class NoServerError extends Error {
 export class Session {
   /** Moves on whenever the session or the selected server changes; answers from an older epoch are dropped. */
   epoch = 0;
+  /** Let the active disc release its server resources before credentials are revoked. */
+  beforeEndSession?: (connection: Connection) => Promise<void>;
   /** The selected server's feature statements, as its home advertised them. */
   searchCapabilities: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'> | undefined;
   features: V.ServerCapabilities['features'] | undefined;

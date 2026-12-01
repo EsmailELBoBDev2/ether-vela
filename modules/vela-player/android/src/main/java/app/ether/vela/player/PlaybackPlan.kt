@@ -22,6 +22,7 @@ internal class PlaybackPlan(
   val live: Boolean = false,
   /** `live.mode`: adaptive, low-delay or startOver (a growing programme played from its start). */
   val liveMode: String? = null,
+  val lowLatencySeconds: Double? = null,
   val selectedVersionId: String? = null,
   val timeshiftClock: TimeshiftClock? = null,
   val timeshiftRecoveryAtMs: Double? = null,
@@ -57,6 +58,9 @@ internal class PlaybackPlan(
       return PlaybackPlan(
         live = value.text("channelId") != null || live != null,
         liveMode = live?.text("mode"),
+        lowLatencySeconds = value.map("livePolicy")?.takeIf {
+          live?.text("mode") == "low-delay" && it.text("latencyProfile") == "low"
+        }?.number("targetLatencySeconds")?.takeIf { it.isFinite() && it > 0 },
         timeshiftClock = live?.timeshiftClock(),
         timeshiftRecoveryAtMs = value.number("timeshiftRecoveryAtMs")?.takeIf { it.isFinite() },
         sessionId = value.text("sessionId") ?: return null,

@@ -363,7 +363,8 @@ final class PlaybackSession {
         sidecar.forget()
         let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient, paused: !wantsPlay,
                                     muted: hasMuteCommand || tile != nil ? report.muted : ambient, aspectFill: videoFill && !ambient && tile == nil,
-                                    isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient, tile: tile)
+                                    isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
+                                    tile: tile, lowLatencySeconds: plan.lowLatencySeconds)
         player = client
         client.setCaptionInsets(captionInsets)
         client.set("volume", double: report.volume * 100)

@@ -105,3 +105,8 @@ export function platform(): VelaPlatform {
     artWidth: screenArtWidth(),
   };
 }
+
+/** Whether this host offers touch or a pointer to fullscreen surfaces. */
+export function discPointerAvailable(): boolean {
+  return typeof matchMedia !== 'function' || !matchMedia('(any-pointer: none)').matches;
+}

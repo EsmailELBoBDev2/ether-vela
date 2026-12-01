@@ -5,7 +5,7 @@
 <h2 align="center">The 4K remux your browser was never supposed to play.<br />Playing. Original file, no transcode, in a tab.</h2>
 
 <p align="center">
-  Vela is the home-media client for <b>Ether</b>, <b>Jellyfin</b>, <b>Emby</b> and <b>Plex</b>. It demuxes MKV, decodes HEVC, TrueHD and DTS, tone-maps HDR on the GPU and renders ASS and PGS subtitles <b>inside the browser</b>. It runs a Live TV guide that stays smooth at <b>12,000 channels</b>, and it lets you <b>reskin the entire app</b>, from a printed catalogue to an old CRT in a dark room.
+  Vela is the home-media client for <b>Ether</b>, <b>Jellyfin</b>, <b>Emby</b> and <b>Plex</b>. It demuxes MKV, decodes HEVC, TrueHD and DTS, tone-maps HDR on the GPU and renders ASS and PGS subtitles <b>inside the browser</b>. It plays DVD and Blu-ray discs with their <b>original menus</b>, runs a Live TV guide that stays smooth at <b>12,000 channels</b>, and it lets you <b>reskin the entire app</b>, from a printed catalogue to an old CRT in a dark room.
 </p>
 
 <p align="center">
@@ -24,6 +24,7 @@
   <a href="#getting-started">Get Vela</a> ·
   <a href="#why-vela-exists">Why Vela</a> ·
   <a href="#a-player-that-shouldnt-work-in-a-browser">The player</a> ·
+  <a href="#disc-menus-the-way-the-disc-made-them">Disc menus</a> ·
   <a href="#live-tv-at-12000-channels">Live TV</a> ·
   <a href="#nine-apps-in-one-skins">Skins</a> ·
   <a href="#the-ether-protocol">Ether protocol</a> ·
@@ -92,6 +93,27 @@ On TVs, phones and every desktop, Vela plays through each platform's own engine 
 * **Windows:** libmpv renders into the window *behind* a transparent WebView2, so the skin's player chrome lies over the native picture. F11 for fullscreen anywhere, the player's own fullscreen button, a dark title bar, and a window that remembers where you left it.
 * **macOS (Apple silicon):** **AetherEngine**, the same engine as Apple TV, drawn natively under the Vela player with real EDR HDR on HDR-capable displays.
 * **Linux:** **libmpv** (LGPL build) through mpv's render API, with VA-API, VDPAU and NVDEC hardware decode. Runs on glibc 2.35 or newer (Ubuntu 22.04 and later).
+
+---
+
+## Disc menus, the way the disc made them
+
+Open a DVD or Blu-ray backup in Vela and choose **Disc menu**: you get the disc's own menus, not a list of files. The intro plays, the menu video loops, the authored button highlights and animations move under your remote, and **Scene Selection**, **Special Features** and **Setup** do exactly what they did on the disc. **Play** still starts the film straight away, in your best version.
+
+* **The disc decides.** Ether runs the disc's own navigation program on the server: the DVD virtual machine, Blu-ray's HDMV menu commands and, for Java-based (BD-J) Blu-ray menus, a sandboxed Java runtime that Ether supervises. Vela never guesses where a button goes.
+* **Native on every screen.** DVD and HDMV menus reach Vela as scenes: pixel-exact button art, highlight states, animations, button sounds and the looping background. Vela draws them on each platform's own surface, so focus moves the moment you press a direction, with no round trip. Java menus are rendered on the server and streamed at low latency.
+* **Popup menus mid-film.** A Blu-ray's popup menu draws over the playing feature, which keeps playing underneath. Top Menu takes you back to the disc's main menu at any time.
+* **Touch and mouse too.** On phones, tablets, desktops and the web, tap or click a button on the menu itself.
+* **Your library, not a file browser.** Disc images and folders (`ISO`, `VIDEO_TS`, `BDMV`) are ordinary titles with artwork, ratings and versions. When a title has both a remux and a disc, Play uses the remux and Disc menu opens the disc.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href=".github/assets/disc-menu-dvd.jpg"><img src=".github/assets/disc-menu-dvd.jpg" alt="A DVD main menu on Android TV" width="100%" /></a><p align="center"><sub><b>A DVD main menu</b> on Android TV</sub></p></td>
+    <td width="50%" valign="top"><a href=".github/assets/disc-menu-popup.jpg"><img src=".github/assets/disc-menu-popup.jpg" alt="A Blu-ray popup menu over the playing film" width="100%" /></a><p align="center"><sub><b>A Blu-ray popup menu</b> over the playing film</sub></p></td>
+  </tr>
+</table>
+
+Disc menus need Ether. The screenshots show Vela's own test discs; see the [disc menus contract](docs/disc-menus.md) for how it works.
 
 ---
 
@@ -277,6 +299,8 @@ Vela includes no media and no provider accounts. Your servers supply the catalog
 **Which browsers?** Current Chromium browsers (Chrome, Edge) get original playback. Browsers without WebGPU still play everything, through the server's other paths.
 
 **Is 12,000 channels a real number?** Yes. It's a 12,000-channel test lineup, scrolled and jumped end to end at 60 fps. The listings load in windows, so the size of the lineup doesn't change how much the guide fetches at once.
+
+**Which discs have working menus?** DVDs and Blu-rays with HDMV menus (most early and many catalogue Blu-rays) run natively today, as disc images or folders. Java-based (BD-J) Blu-ray menus, used by most newer releases, run on the server and stream to Vela; this is the newest part, so expect rough edges on unusual discs. Any disc whose menu won't start still plays its main film with **Play**.
 
 **Can a skin do something nasty?** No. Skins are data. They can't run code, make network requests or read credentials.
 

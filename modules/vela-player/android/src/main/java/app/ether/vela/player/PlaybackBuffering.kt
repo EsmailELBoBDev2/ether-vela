@@ -6,10 +6,14 @@ internal data class PlaybackBuffering(
 
 /** Live Wi-Fi needs enough media to bridge packet jitter before starting/resuming.
  * Trailer and VOD start latency stays unchanged. Only one live decoder is retained. */
-internal fun playbackBuffering(preview: Boolean, live: Boolean) = PlaybackBuffering(
-  minimumMs = if (preview) { if (live) 8000 else 2000 } else 15000,
-  maximumMs = if (preview) { if (live) 20000 else 5000 } else 50000,
-  startMs = if (live) 3000 else 500,
-  resumeMs = if (live) 5000 else 1000,
-  prioritizeTime = live,
-)
+internal fun playbackBuffering(preview: Boolean, live: Boolean, lowLatency: Boolean = false): PlaybackBuffering {
+  if (live && lowLatency) return PlaybackBuffering(minimumMs = 1000, maximumMs = 5000,
+    startMs = 300, resumeMs = 600, prioritizeTime = true)
+  return PlaybackBuffering(
+    minimumMs = if (preview) { if (live) 8000 else 2000 } else 15000,
+    maximumMs = if (preview) { if (live) 20000 else 5000 } else 50000,
+    startMs = if (live) 3000 else 500,
+    resumeMs = if (live) 5000 else 1000,
+    prioritizeTime = live,
+  )
+}

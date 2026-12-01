@@ -46,7 +46,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
     await app.open('/vela/title/title-1-1');
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
-    await screen.getByRole('button', /^Versions,/).tap();
+    await screen.getByRole('button', 'Versions').tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
     await expect(screen.getByText('Your choice')).toBeVisible();
     await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
@@ -68,19 +68,24 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=0');
       await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
       const scrubber = screen.getByTestId('player-scrub');
-      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
-      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+      await waitForVideoPlayback(browser, screen);
+      const waitForSkip = async (seconds: number) => {
+        await expect.poll(async () => {
+          const video = await videoState(browser);
+          return video.hasFrame && !video.seeking && video.position >= seconds - 0.5;
+        }, { timeout: 30_000 }).toBe(true);
+      };
 
       await seekFraction(scrubber, 10 / 180);
       await expect(screen.getByTestId('player-skip-intro')).toBeVisible({ timeout: 30_000 });
       await screen.getByTestId('player-skip-intro').tap();
-      await seekFraction(scrubber, 30 / 180);
+      await waitForSkip(25);
       await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
 
       await seekFraction(scrubber, 145 / 180);
       await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 30_000 });
       await screen.getByTestId('player-skip-credits').tap();
-      await seekFraction(scrubber, 160 / 180);
+      await waitForSkip(155);
       await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
 
       await seekFraction(scrubber, 170 / 180);
@@ -89,9 +94,12 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
       await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 30_000 });
     } finally {
       const close = screen.getByRole('button', 'Close player');
-      if (await close.isVisible()) await close.tap();
-      await app.open('/vela/');
-      await restore();
+      try {
+        if (await close.isVisible()) await close.press('Enter');
+      } finally {
+        await app.open('/vela/');
+        await restore();
+      }
     }
   });
 
@@ -128,7 +136,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
       // Leave later parts of the original unbuffered so the seek requests a new byte range.
       expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000 })).toBe(200);
       await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
-      await screen.getByRole('button', /^Versions,/).tap();
+      await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
       await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 30_000 });
       await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
@@ -155,8 +163,8 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
       expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000 })).toBe(200);
-      await expect(screen.getByRole('button', /^Versions,/)).toBeVisible({ timeout: 30_000 });
-      await screen.getByRole('button', /^Versions,/).tap();
+      await expect(screen.getByRole('button', 'Versions')).toBeVisible({ timeout: 30_000 });
+      await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
       await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
       const scrubber = screen.getByTestId('player-scrub');

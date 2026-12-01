@@ -9,6 +9,7 @@ import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
+import { hasDiscMenus } from '../adapter/capabilities';
 import { hasLibraryFacets, hasLibraryJumpIndex, supportsLibraryBrowse, hasLibraryLive, hasLibraryRecommendations, hasPersonFilmography, hasVersions } from '../adapter/capabilities';
 import { personDates } from '../discovery/person-date';
 import { artworkURL, type Images } from '../discovery/artwork';
@@ -352,6 +353,8 @@ export class Catalogue {
       hasPersonFilmography(connection.adapter),
       trailerEmbedAllowed(this.platformEmbedsTrailers, features.trailerEmbed),
     );
+    if (answer.title.disc && answer.title.disc.menus !== 'none' &&
+      hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
     this.pending.answered(id, answer);
     return { model, answer };
   }

@@ -201,7 +201,18 @@ module.exports = function withAndroidTVKeys(config) {
         android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> "select"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK -> "playPause"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
-        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_STOP -> "pause"
+        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
+        android.view.KeyEvent.KEYCODE_MEDIA_STOP -> "stop"
+        android.view.KeyEvent.KEYCODE_MENU -> "discMenu"
+        android.view.KeyEvent.KEYCODE_MEDIA_TOP_MENU -> "topMenu"
+        android.view.KeyEvent.KEYCODE_PROG_RED -> "red"
+        android.view.KeyEvent.KEYCODE_PROG_GREEN -> "green"
+        android.view.KeyEvent.KEYCODE_PROG_YELLOW -> "yellow"
+        android.view.KeyEvent.KEYCODE_PROG_BLUE -> "blue"
+        in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 ->
+          (event.keyCode - android.view.KeyEvent.KEYCODE_0).toString()
+        in android.view.KeyEvent.KEYCODE_NUMPAD_0..android.view.KeyEvent.KEYCODE_NUMPAD_9 ->
+          (event.keyCode - android.view.KeyEvent.KEYCODE_NUMPAD_0).toString()
         android.view.KeyEvent.KEYCODE_MEDIA_REWIND, android.view.KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> "rewind"
         android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> "fastForward"
         android.view.KeyEvent.KEYCODE_CHANNEL_UP -> "channelUp"

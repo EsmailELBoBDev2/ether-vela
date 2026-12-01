@@ -1,4 +1,5 @@
 // The Expo module: VelaPlayer.setMediaAccess and the VelaPlayerView view (packages/player-api).
+import AVFoundation
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -57,6 +58,43 @@ private final class UIFrameTiming: NSObject {
     }
 }
 
+@MainActor
+private final class DiscSounds {
+    static let shared = DiscSounds()
+    private struct Cue {
+        let player: AVQueuePlayer
+        let looper: AVPlayerLooper?
+        let end: NSObjectProtocol?
+    }
+    private var active: [Int: Cue] = [:]
+
+    func start(id: Int, source: String, loop: Bool) {
+        guard let url = URL(string: source), ["http", "https"].contains(url.scheme ?? ""),
+              url.host != nil, url.user == nil, url.password == nil else { return }
+        if active.count >= 8, let oldest = active.keys.min() { stop(id: oldest) }
+        let player = AVQueuePlayer()
+        let item = AVPlayerItem(url: url)
+        let looper = loop ? AVPlayerLooper(player: player, templateItem: item) : nil
+        var end: NSObjectProtocol?
+        if !loop {
+            player.insert(item, after: nil)
+            end = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stop(id: id) }
+            }
+        }
+        active[id] = Cue(player: player, looper: looper, end: end)
+        player.play()
+    }
+
+    func stop(id: Int) {
+        guard let cue = active.removeValue(forKey: id) else { return }
+        if let end = cue.end { NotificationCenter.default.removeObserver(end) }
+        cue.looper?.disableLooping()
+        cue.player.pause()
+        cue.player.removeAllItems()
+    }
+}
+
 public final class VelaPlayerModule: Module {
     /// The audio player, reporting to this module's JavaScript.
     @MainActor
@@ -105,6 +143,13 @@ public final class VelaPlayerModule: Module {
             MainActor.assumeIsolated {
                 SystemMediaControls.shared.playPauseClaim = claimed ? { self?.sendEvent("onClaimedPlayPause", [:]) } : nil
             }
+        }.runOnQueue(.main)
+
+        AsyncFunction("startDiscSound") { (id: Int, url: String, loop: Bool) in
+            MainActor.assumeIsolated { DiscSounds.shared.start(id: id, source: url, loop: loop) }
+        }.runOnQueue(.main)
+        AsyncFunction("stopDiscSound") { (id: Int) in
+            MainActor.assumeIsolated { DiscSounds.shared.stop(id: id) }
         }.runOnQueue(.main)
 
         // Music, audiobooks and podcasts: one AVPlayer for the app (modules/vela-player/src/audio.ts).

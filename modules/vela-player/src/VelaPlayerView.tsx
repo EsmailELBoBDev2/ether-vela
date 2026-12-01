@@ -39,6 +39,8 @@ interface NativeModule {
   setMediaAccess(access: NativeMediaAccess | null): void;
   claimPlayPause?(claimed: boolean): void;
   pictureInPicture?(): boolean;
+  startDiscSound?(id: number, url: string, loop: boolean): Promise<void>;
+  stopDiscSound?(id: number): Promise<void>;
   networkMetered?(): boolean;
   deviceProfile?(): Record<string, unknown>;
   addListener?(event: 'onClaimedPlayPause', listener: () => void): { remove(): void };
@@ -150,6 +152,26 @@ export const VelaPlayer: VelaPlayerModule = {
     for (const listener of accessListeners) listener();
   },
 };
+
+let discSoundId = 0;
+
+/** Menu sound effects use a separate audio lane and leave the feature player alone. */
+export function playDiscSound(url: string, { loop = false }: { loop?: boolean } = {}): () => void {
+  const id = ++discSoundId;
+  let cancelled = false;
+  const grant = authorization;
+  void (async () => {
+    await grant?.ready;
+    if (cancelled || grant !== authorization) return;
+    const source = apple && grant?.requiresHeaders && grant.access.nativeURL
+      ? await grant.access.nativeURL(url) : url;
+    if (!cancelled && grant === authorization) await nativeModule.startDiscSound?.(id, source, loop);
+  })().catch(() => {});
+  return () => {
+    cancelled = true;
+    void nativeModule.stopDiscSound?.(id).catch(() => {});
+  };
+}
 
 /** Unwraps a native event's payload for a contract callback. */
 function forward<T>(callback?: (value: T) => void) {

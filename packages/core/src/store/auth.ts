@@ -816,6 +816,7 @@ export class Auth {
 
 /** Revoke a server's session, then forget it locally; a token the server already rejected needs no revocation. */
 export async function endSession(connection: Connection, session: Session): Promise<void> {
+  await session.beforeEndSession?.(connection);
   const tokens = await session.tokens(connection);
   if (!tokens) return;
   try {
