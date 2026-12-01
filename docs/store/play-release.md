@@ -21,6 +21,17 @@ flock "$VELA_NATIVE_LOCK" bash -c '
 
 Use bundletool 1.18.3 under `~/.scratch/vela-build/play/tools/bundletool.jar` to run `validate --bundle=PATH` and `dump manifest --bundle=PATH --module=base` on each bundle. Phone declares optional leanback, requires a touchscreen and has a standard launcher. TV requires leanback, makes touchscreen optional, and has a Leanback launcher and banner. Requiring a touchscreen filters typical TV hardware. Select a **dedicated Android TV** form factor track in Console to keep separate Play audiences, including for any touchscreen-capable TV. Check device eligibility per artifact in the Console after the authorized first upload. [Dedicated form-factor tracks](https://support.google.com/googleplay/android-developer/answer/13295490)
 
+### Verified 0.2.87 artifacts
+
+The files are under `/home/braedon/.scratch/vela-build/play/v0.2.87/` on homeserver, with a `SHA256SUMS` file alongside them.
+
+| File | versionCode | SHA-256 |
+| --- | ---: | --- |
+| `Vela-0.2.87-android.aab` | 2087 | `6d1d8f049bd187a18045b553ae9626c4e9c2c44b3a2dd5a0854fdea394aa6403` |
+| `Vela-0.2.87-androidtv.aab` | 1002087 | `9beae3678879a3d05523a46ac78285a98d6727e36d3a542ff1531ef0648e7ee4` |
+
+Bundletool validated both artifacts and confirmed target SDK 36 and the form-factor flags. Both AAB signatures verified and matched the corresponding GitHub release APK certificates.
+
 TV testers moving from the lower-code GitHub APK gain a higher versionCode on the first Play build. Moving back to the existing lower-code TV APK series then requires an uninstall. For phone users already on 2087, use the first higher phone code to test automatic updates.
 
 ## Play App Signing
