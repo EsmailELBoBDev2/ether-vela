@@ -72,8 +72,12 @@ export function HomeWarmup({ host, onScroll }: { host: SkinHost; onScroll(listen
   const source = host.image(item.image);
   const width = item.shape === 'landscape' ? 160 : 120;
   const height = item.shape === 'landscape' ? 90 : item.shape === 'square' ? 120 : 180;
+  const radius = Math.max(4, ui.radiusControl);
+  // Sample inside the rounded clip. Sampling its corner leaves the whole warm tile transparent.
+  const inset = Math.min(radius + 2, Math.min(width, height) / 2);
   const box = {
-    width, height, borderRadius: Math.max(4, ui.radiusControl), overflow: 'hidden' as const,
+    width, height, borderRadius: radius, overflow: 'hidden' as const,
+    left: -inset, top: -inset,
     backgroundColor: ui.raised,
     boxShadow: `0px 0px 0px 1px ${ui.glassEdge}`,
   };
