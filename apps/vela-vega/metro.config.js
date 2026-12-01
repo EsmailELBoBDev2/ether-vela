@@ -50,7 +50,7 @@ module.exports = mergeConfig(defaults, {
   watchFolders: [local('../vela'), local('../../packages'), local('../../modules')],
   transformer: { babelTransformerPath: local('svg-transformer.js') },
   resolver: {
-    assetExts: defaults.resolver.assetExts.filter(ext => ext !== 'svg'),
+    assetExts: [...defaults.resolver.assetExts.filter(ext => ext !== 'svg'), 'woff', 'woff2'],
     sourceExts: [...defaults.resolver.sourceExts, 'svg'],
     nodeModulesPaths: [local('node_modules')],
     resolveRequest(context, name, platform) {
