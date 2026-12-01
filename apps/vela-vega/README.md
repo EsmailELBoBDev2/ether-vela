@@ -30,6 +30,17 @@ outside the buffered window. A manual switch selected 360p at 118.3 seconds.
 The alternate-audio run requested Spanish segments and rendered the WebVTT
 cue at 33.0 seconds. The ABR capability is enabled for video plans.
 
+The shared watch screen played Ether's 1080p HLS transcode of Big Buck Bunny.
+A start at 26 seconds was visible at 30 seconds, and a paused D-pad scrub
+moved from 49 seconds to 1:59. The HTTPS progressive trailer fixture resumed
+at 6 seconds and continued after a seek to 22 seconds. A fixture that returned
+HTTP 401 for the first HLS grant resumed at 34 seconds with the renewed URL.
+
+The stick's W3C decoding query accepted HEVC Main at 1080p30 and Main10 with
+HDR10 metadata at 2160p30 for file and MSE, with `smooth=false`. AAC-LC was
+accepted in both modes. The tested AC-3 and E-AC-3 5.1 configurations were
+refused. The DTS core query was accepted. These results record codec queries.
+
 A muted 1080p30 HEVC Main10 fMP4 fixture tagged Rec.2020/PQ produced
 advancing HDMI pictures on the stick. This covered decode through MSE. The
 1080p capture path provided no HDR metadata or receiver passthrough evidence,
@@ -51,7 +62,7 @@ Estimates are engineer-days for implementation and on-device verification. Store
 
 | Area | Remaining work | Estimate |
 | --- | --- | --- |
-| VOD and remux | Run the Ether remux and progressive matrix, including server-directed seeks, image-subtitle burn-in, expired grants, and recovery. | 7–12 |
+| VOD and remux | Run Ether-originated remux, HTTPS file grants, image-subtitle burn-in, and server session replacement on hardware. | 7–12 |
 | HEVC, HDR and audio | Probe W3C `decodingInfo` for HEVC Main/Main10 and HDR metadata on the device, then verify decoded output and HDMI negotiation with HDR10, HDR10+, HLG and Dolby Vision assets. Probe codec acceptance separately from receiver passthrough. Confirm bitstream output on a compatible receiver before declaring it to Ether. | 4–7 |
 | Live TV | Port guide focus, channel tuning, live playlist refresh, DVR/timeshift and programme seeks. Validate preview and multiview decoder capacity separately. | 5–9 |
 | Downloads | Keep the offline capability disabled. Investigate durable storage, quotas, background transfers and range/resume if offline playback is required. | 1–2 feasibility, 5–8 if supported |
