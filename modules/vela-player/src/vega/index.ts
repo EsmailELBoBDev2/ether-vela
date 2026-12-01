@@ -18,7 +18,8 @@ export const canEmbed = () => false;
 export const VelaEmbedView = () => null;
 export const velaDownloads = undefined;
 export const pictureInPicture = () => false;
-export const deviceProfile = () => null;
+// This spike package targets the lab 4K Select. Vega's device status reports 975 MiB.
+export const deviceProfile = () => ({ totalMemoryMiB: 975, is64Bit: false });
 export const sampleUIFrames = async (_enabled: boolean) => undefined;
 export const claimPlayPause = (_listener: () => void) => () => {};
 export const onNetwork = (listener: (metered: boolean) => void) => {
