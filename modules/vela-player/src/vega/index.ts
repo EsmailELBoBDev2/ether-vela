@@ -1,5 +1,5 @@
 import type { PlayerCapabilities, VelaPlayerModule } from '@vela/player-api';
-import { setMediaAccess } from './media-access';
+import { setBrokerOrigin, setMediaAccess } from './media-access';
 export { VelaPlayerView } from './view';
 export type { MediaAccess, VelaPlayerViewProps } from '@vela/player-api';
 
@@ -8,7 +8,8 @@ const capabilities: PlayerCapabilities = {
   hls: false, mse: true, hdr: [], maxWidth: 1920, maxHeight: 1080,
 };
 
-export const VelaPlayer: VelaPlayerModule = {
+export const VelaPlayer: VelaPlayerModule & { setBrokerOrigin(origin: string): void } = {
+  setBrokerOrigin,
   setMediaAccess,
   capabilities: async () => capabilities,
   audioCapabilities: async () => ({ ...capabilities, audioCodecs: [] }),

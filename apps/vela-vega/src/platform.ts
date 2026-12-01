@@ -17,6 +17,7 @@ export function screenArtWidth() {
   return Math.min(3840, Math.ceil(Math.max(width, height, 960) * Math.min(2, scale)));
 }
 export function platform(): VelaPlatform {
+  VelaPlayer.setBrokerOrigin(config.server);
   return {
     etherOrigin: config.server,
     secrets,

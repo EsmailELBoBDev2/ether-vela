@@ -40,9 +40,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         audioTrackId: null, pendingAudioTrackId: null, subtitleTrackId: null, failure,
       });
     };
+    let step = 'authorizing media';
     const fail = () => {
       if (disposed) return;
-      const failure: Failure = { kind: 'source', message: 'Vega could not open this media', recoverable: false };
+      const failure: Failure = { kind: 'source', message: `Vega could not open this media while ${step}`, recoverable: false };
       emit('failed', failure);
       latest.current.onError?.(failure);
     };
@@ -54,6 +55,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     const start = async () => {
       const source = await mediaURL(url);
       if (disposed) return;
+      step = 'initializing the player';
       await video.initialize();
       initialized = true;
       if (disposed) return;
@@ -64,6 +66,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         video.addEventListener('loadedmetadata', () => { if (!disposed) video.currentTime = plan.positionSeconds; }, { once: true });
       }
       setPlayer(video);
+      step = path.transport === 'hls' ? 'opening the HLS stream' : 'opening the media file';
       if (path.transport === 'hls') await playHls(video, url, path.mimeType, controller.signal);
       else {
         video.src = source;
