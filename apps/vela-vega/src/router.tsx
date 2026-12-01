@@ -16,7 +16,7 @@ function target(href: Href) {
   if (typeof href !== 'string') return { name: href.pathname, params: href.params };
   const [pathname, query = ''] = href.split('?');
   const parts = pathname.split('/');
-  const params: Params = Object.fromEntries(new URLSearchParams(query));
+  const params: Params = Object.fromEntries(new URLSearchParams(query).entries());
   const name = routes.find(route => {
     const template = route.split('/');
     return template.length === parts.length && template.every((part, index) => /^\[.+\]$/.test(part) || part === parts[index]);

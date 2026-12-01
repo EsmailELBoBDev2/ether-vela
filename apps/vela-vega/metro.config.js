@@ -7,6 +7,7 @@ const root = local('../..');
 const defaults = getDefaultConfig(__dirname);
 const aliases = new Map(Object.entries({
   'expo-router': './src/router',
+  'react-native-svg': './src/svg',
   'expo-blur': './src/presentation',
   'expo-image': './src/presentation',
   'expo-font': './src/presentation',
@@ -27,7 +28,6 @@ const aliases = new Map(Object.entries({
 }));
 const systemPackages = new Map(Object.entries({
   'react-native': 'react-native-kepler',
-  'react-native-svg': 'react-native-svg',
   'react-native-reanimated': 'react-native-reanimated',
   'react-native-worklets': 'react-native-worklets',
   'react-native-screens': 'react-native-screens',
