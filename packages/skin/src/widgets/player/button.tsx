@@ -62,16 +62,15 @@ export function ChromeButton({
   const filled = primary || (look.tv && focus);
   const wash = selected || hover ? look.controlHover : 'transparent';
   const ink = filled ? look.inkInverse : look.ink;
-  const style = {
+  const style: ViewStyle = {
     width: text ? undefined : box,
     height: box,
     alignItems: 'center',
     justifyContent: 'center',
     opacity: disabled ? 0.35 : 1,
     outlineWidth: 0,
-    ...(roomy ? { outlineStyle: 'none' } : {}),
     transform: [{ scale: look.tv && focus && !look.still ? 1.1 : 1 }],
-  } as ViewStyle;
+  };
   const faceStyle: ViewStyle = {
     width: text ? undefined : face,
     height: face,
@@ -97,7 +96,7 @@ export function ChromeButton({
       focusable={!disabled}
       hasTVPreferredFocus={claim}
       testID={testID}
-      {...(roomy ? { dataSet: { velaFocus: 'frame' } } : {})}
+      {...(roomy ? { dataSet: { velaFocus: 'frame', velaPlayerAction: 'true' } } : {})}
       onPress={onPress}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
