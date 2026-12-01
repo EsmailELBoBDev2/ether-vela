@@ -1,17 +1,27 @@
 import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
-import type { PlaybackPlan, Title } from '../packages/protocol/types';
+import type { PlaybackPlan, Title, TitleVersions } from '../packages/protocol/types';
 import { artwork } from '../packages/protocol/fixtures/catalogue';
+import { faults } from './media';
 import { rebaseFragment } from './live-fragment';
 import { publish, sessions, type Session } from './sessions';
 
 export const discMenusEnabled = process.env.VELA_MOCK_DISC_MENUS === '1';
 export const discMenusFeature: DiscMenusFeature = { available: true, version: 1, formats: ['dvd', 'hdmv', 'bdj'] };
 const names: Record<DiscFormat, string> = { dvd: 'Copper Horizon', hdmv: 'Blue Meridian', bdj: 'Prism Station' };
+const hdmvVersionId = 'disc-hdmv-bluray';
+export const multiDiscVersions: TitleVersions = {
+  titleId: 'disc-hdmv',
+  selectedVersionId: hdmvVersionId,
+  versions: [
+    { id: hdmvVersionId, label: '1080p Blu-ray', recommended: true, availability: 'instant', disc: { format: 'bluray', menus: 'scene' } },
+    { id: 'disc-hdmv-dvd', label: 'SD DVD9', recommended: false, availability: 'instant', disc: { format: 'dvd', menus: 'scene' } },
+  ],
+};
 export const discTitles: Title[] = discMenusEnabled ? discMenusFeature.formats.map(format => ({
   id: `disc-${format}`, kind: 'movie', name: names[format], year: 2026, durationSeconds: 8,
   summary: `Synthetic ${format.toUpperCase()} disc menu and short feature.`, genres: ['Adventure'],
   artwork: [artwork(`disc-${format}`), artwork(`disc-${format}`, 'backdrop')],
-  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene' },
+  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene', ...(format === 'hdmv' ? { versionId: hdmvVersionId } : {}) },
 })) : [];
 
 type Page = 'top' | 'chapters' | 'popup';
@@ -230,8 +240,17 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
       || !request.viewport || ![request.viewport.width, request.viewport.height].every(value => Number.isFinite(value) && value > 0)) {
       return refusal(400, 'invalid_disc_request', 'Start mode, viewport and pointer capability are required');
     }
+    const version = title.id === multiDiscVersions.titleId
+      ? multiDiscVersions.versions.find(item => item.id === (request.versionId ?? multiDiscVersions.selectedVersionId))
+      : undefined;
+    if (request.versionId !== undefined && !version) return refusal(404, 'disc_not_found', 'Disc version not found');
+    if (faults.discCreateDelayMs > 0) await Bun.sleep(faults.discCreateDelayMs);
+    if (faults.discCreateTimeouts > 0) {
+      faults.discCreateTimeouts--;
+      return refusal(504, 'disc_start_timeout', 'signal is aborted without reason');
+    }
     const id = crypto.randomUUID();
-    const format = title.id.slice(5) as DiscFormat;
+    const format = version?.disc?.format === 'dvd' ? 'dvd' : title.id.slice(5) as DiscFormat;
     const media = mediaSession(owner, title.id, format === 'bdj' ? 'bdj.m3u8' : 'dvd-loop.mp4', format === 'bdj' ? undefined : 3);
     if (format !== 'bdj') media.plan.purpose = 'preview';
     const run: Run = { owner, pointer: request.pointer, menu: media, wake: new Set(), expires: 0,
