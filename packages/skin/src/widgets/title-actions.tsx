@@ -57,7 +57,7 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
   const [error, setError] = useState('');
   const { small, tv: roomier } = host.env;
   const menuWidth = data.versions.some(version => version.disc && version.disc.menus !== 'none')
-    ? (small ? 84 : 118)
+    ? (small ? 66 : 126)
     : undefined;
   const play = (version: VersionItem) => {
     setOpen(false);
@@ -75,7 +75,7 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
     finally { setBusy(false); }
   };
   return (
-    <SheetModal open={open} scrim={look.ui.scrim} still={look.still} onRequestClose={() => setOpen(false)}>
+    <SheetModal open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still} onRequestClose={() => setOpen(false)}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
         <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
           contentContainerStyle={{ padding: small ? 12 : 20, gap: small ? 6 : 8 }}>
@@ -84,10 +84,8 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
           {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === data.selectedVersionId}
             disabled={busy} small={small} roomier={roomier} menuWidth={menuWidth} run={() => play(version)} openMenu={() => openMenu(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
-          <View testID="versions-footer" style={{ flexDirection: 'row', gap: 8, paddingTop: 4 }}>
-            {data.rememberedChoice ? <VersionButton label="Use automatic" run={() => void automatic()} disabled={busy} style={{ flex: 1 }} /> : null}
-            <VersionButton label="Close" run={() => setOpen(false)} style={{ flex: 1 }} />
-          </View>
+          {data.rememberedChoice ? <VersionButton label="Use automatic" quiet run={() => void automatic()} disabled={busy}
+            style={{ alignSelf: 'flex-start', paddingHorizontal: small ? 8 : 12 }} /> : null}
         </ScrollView>
       </View>
     </SheetModal>
@@ -112,9 +110,10 @@ function VersionRow({ version, selected, disabled, small, roomier, menuWidth, ru
     <View testID="version-card" style={{
       height: roomier ? 64 : 56, flexDirection: 'row', alignItems: 'center', gap: small ? 6 : 12,
       paddingHorizontal: small ? 8 : 12, borderRadius: look.ui.radiusCard, borderWidth: 1,
-      borderColor: selected ? look.ui.accent : look.ui.glassEdge, backgroundColor: look.ui.raised,
+      borderColor: selected ? look.ui.glassEdgeStrong : look.ui.glassEdge, backgroundColor: look.ui.raised,
     }}>
       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: small ? 4 : 8 }}>
+        {selected ? <View accessible={false}><Glyph symbol="checkmark" size={small ? 12 : 15} color={look.ui.accent} /></View> : null}
         <Text numberOfLines={1} style={[look.text({ 'font-size': small ? '13px' : '16px', 'font-weight': '700' }),
           { flexShrink: 1, maxWidth: visibleChips.length && !small ? '58%' : '100%', color: unavailable ? look.ui.inkSecondary : look.ui.ink }]}>{name}</Text>
         {visibleChips.length ? <View style={{ flex: small ? undefined : 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', overflow: 'hidden', height: 22, columnGap: 4 }}>
@@ -126,32 +125,37 @@ function VersionRow({ version, selected, disabled, small, roomier, menuWidth, ru
           maxWidth: '42%', flexShrink: 0, paddingHorizontal: small ? 4 : 7, paddingVertical: 3 }]}>{status}</Text> : null}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 4 : 6 }}>
-        <VersionButton label="Play" primary selected={selected} accessibilityLabel={`Play ${versionLabel(version)}. ${versionAvailability(version)}`}
-          disabled={disabled || unavailable} run={run} style={{ width: small ? 46 : 62, height: actionHeight }} />
-        {hasMenu ? <VersionButton label={disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'} disabled={disabled || unavailable}
-          run={openMenu} style={{ width: menuWidth, height: actionHeight }} />
+        <VersionButton label="Play" glyph="play-fill" primary selected={selected} accessibilityLabel={`Play ${versionLabel(version)}. ${versionAvailability(version)}`}
+          disabled={disabled || unavailable} run={run} style={{ width: small ? 62 : 76, height: actionHeight }} />
+        {hasMenu ? <VersionButton label={small ? 'Menu' : disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'}
+          accessibilityLabel={disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'} glyph="disc"
+          disabled={disabled || unavailable} run={openMenu} style={{ width: menuWidth, height: actionHeight }} />
           : menuWidth ? <View style={{ width: menuWidth }} /> : null}
       </View>
     </View>
   );
 }
 
-function VersionButton({ label, accessibilityLabel, primary, selected, run, disabled, style }: {
-  label: string; accessibilityLabel?: string; primary?: boolean; selected?: boolean; run(): void; disabled?: boolean; style?: ViewStyle;
+function VersionButton({ label, accessibilityLabel, glyph, primary, selected, quiet, run, disabled, style }: {
+  label: string; accessibilityLabel?: string; glyph?: string; primary?: boolean; selected?: boolean; quiet?: boolean;
+  run(): void; disabled?: boolean; style?: ViewStyle;
 }) {
   const look = useLook();
   const compact = useHost().env.small;
   const [focused, setFocused] = useState(false);
+  const ink = primary && !focused ? look.ui.inkInverse : quiet && !focused ? look.ui.inkSecondary : look.ui.ink;
   return <FocusPressable accessibilityRole={primary ? 'radio' : 'button'} accessibilityLabel={accessibilityLabel ?? label}
     accessibilityState={{ checked: primary ? selected : undefined, disabled: !!disabled }} disabled={disabled}
     onPress={run} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     style={[{
-      height: 44, justifyContent: 'center', alignItems: 'center', borderRadius: look.ui.radiusControl,
-      borderWidth: 1, borderColor: focused ? look.ui.accent : primary ? look.ui.glassEdgeStrong : 'transparent',
-      backgroundColor: focused ? look.ui.focusFill : primary ? look.ui.controlHover : look.ui.control,
+      height: 44, flexDirection: 'row', gap: compact ? 4 : 6, justifyContent: 'center', alignItems: 'center',
+      borderRadius: look.ui.radiusControl, borderWidth: 1,
+      borderColor: focused ? look.ui.accent : primary || quiet ? 'transparent' : look.ui.glassEdge,
+      backgroundColor: focused ? look.ui.focusFill : primary ? look.ui.ink : quiet ? 'transparent' : look.ui.control,
       opacity: disabled ? 0.5 : 1,
     }, style]}>
-    <Text numberOfLines={1} style={look.text({ 'font-size': compact ? '12px' : '14px', 'font-weight': '700' })}>{label}</Text>
+    {glyph ? <Glyph symbol={glyph} size={compact ? 13 : 15} color={ink} /> : null}
+    <Text numberOfLines={1} style={[look.text({ 'font-size': compact ? '12px' : '14px', 'font-weight': quiet ? '600' : '700' }), { color: ink }]}>{label}</Text>
   </FocusPressable>;
 }
 

@@ -40,7 +40,7 @@ function discResponse(page: ReturnType<typeof runningBrowserPage>, method: strin
 }
 
 describe('Disc menus deterministic release gate', () => {
-  test('title actions put Versions after Disc menu and open the existing sheet', async ({ app, browser, screen }) => {
+  test('title actions put Versions after Disc menu and the sheet dismisses from backdrop or Escape', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/disc-dvd');
     const versions = screen.getByTestId('detail-versions');
@@ -55,7 +55,15 @@ describe('Disc menus deterministic release gate', () => {
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
     await expect(screen.getByRole('radio', 'Play Auto. Ready')).toBeVisible();
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+    expect(await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).count()).toBe(0);
+    await page.getByTestId('versions-sheet').getByText('Versions', { exact: true }).click();
+    await expect(screen.getByTestId('versions-sheet')).toBeVisible();
+    await page.mouse.click(8, 8);
+    await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+    await expect(versions).toBeVisible();
+    await versions.tap();
+    await expect(screen.getByTestId('versions-sheet')).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(screen.getByTestId('versions-sheet')).toBeHidden();
     await expect(versions).toBeVisible();
   });

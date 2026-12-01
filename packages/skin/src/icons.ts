@@ -134,6 +134,7 @@ export const SYMBOLS: Record<string, SymbolSpec> = {
   tv: { paths: ['M3.5 6.5h17v11h-17z', 'M8.5 21h7', 'M9 2.5l3 4 3-4'], stroke: true },
   trophy: { paths: ['M8 4h8v5a4 4 0 0 1-8 0z', 'M8 6H5a3 3 0 0 0 3 4', 'M16 6h3a3 3 0 0 1-3 4', 'M12 13v4', 'M8.5 20h7'], stroke: true },
   'play-fill': { paths: ['M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z'] },
+  disc: { paths: ['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z', 'M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z'], stroke: true },
   play: { paths: ['M7.5 5.2v13.6L19 12z'], stroke: true },
   pause: { paths: ['M8 5v14M16 5v14'], stroke: true },
   /** Start a paused slideshow again: a turning arrow round a small play mark (not the play glyph). */
