@@ -2,7 +2,7 @@
 # Signed, standalone APK with embedded JavaScript. Generate the key separately, under ~/.scratch,
 # then export VELA_ANDROID_{KEYSTORE,STORE_PASSWORD,KEY_PASSWORD,KEY_ALIAS}. Never put lab credentials
 # in EXPO_PUBLIC_*: Metro embeds them in the APK. Universal APK and AAB include 32-bit TV devices, arm64 devices and emulators.
-# Usage: tools/android-release.sh [--phone] [output-directory]
+# Usage: tools/android-release.sh [--phone] [--play] [output-directory]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -13,6 +13,12 @@ if [ "${1:-}" = --phone ]; then
   suffix=android
   shift
 fi
+play=0
+if [ "${1:-}" = --play ]; then
+  play=1
+  shift
+fi
+unset VELA_PLAY_BUNDLE
 export VELA_ANDROID_ABI="${VELA_ANDROID_ABI:-armeabi-v7a,arm64-v8a,x86_64}"
 source tools/android-env.sh
 trap '(cd apps/vela/android && ./gradlew --stop >/dev/null 2>&1) || true' EXIT
@@ -28,6 +34,15 @@ export EXPO_NO_DOTENV=1
 out=${1:-$(dirname "$GRADLE_USER_HOME")/release}
 mkdir -p "$out"
 version=$(node -p "require('./apps/vela/app.json').expo.version")
+if [ "$play" = 1 ]; then
+  export VELA_PLAY_BUNDLE=1
+  umask 077
+  tools/android-tv.sh --prebuild --bundle "${phone[@]}"
+  install -m 600 "$(dirname "$GRADLE_USER_HOME")/gradle-build/android/Vela/app/outputs/bundle/release/app-release.aab" \
+    "$out/Vela-$version-$suffix.aab"
+  (cd "$out" && sha256sum "Vela-$version-$suffix.aab")
+  exit 0
+fi
 tools/android-tv.sh --prebuild --no-install "${phone[@]}"
 apk="$(dirname "$GRADLE_USER_HOME")/gradle-build/android/Vela/app/outputs/apk/release/app-release.apk"
 cp "$apk" "$out/Vela-$version-$suffix.apk"
