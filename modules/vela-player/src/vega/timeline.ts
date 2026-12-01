@@ -37,3 +37,14 @@ export function variantForQuality(path: Path, variants: Variant[], id: string | 
   return variants.find(track => (!active || track.audioId === active.audioId) &&
     qualityForVariant(path, track)?.id === id);
 }
+
+/** A progressive source the W3C backend can't open may have an HLS path for
+ * the same release. Never switch to an unrelated source or timeline. */
+export function fileHlsFallback(plan: PlaybackPlan, direct: Path) {
+  return plan.paths.find(path => path.transport === 'hls' && path.readiness !== 'unavailable' && (
+    path.id === plan.fallback.pathId || (
+      Boolean(direct.sourceId && direct.timelineId) && path.sourceId === direct.sourceId &&
+      path.timelineId === direct.timelineId && path.edition === direct.edition
+    )
+  ));
+}

@@ -7,7 +7,7 @@ import { observation } from '../../web/engine/protocol';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
-import { mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
+import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
 import { VegaCaptions } from './captions';
 
 type Path = PlaybackPlan['paths'][number];
@@ -179,7 +179,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       latest.current.onSessionCommand({
         sessionId: session.sessionId,
         command: { ...kind, sourceGeneration: session.sourceGeneration, seekGeneration: session.seekGeneration,
-          idempotencyKey: `vega:${session.sessionId}:${session.sourceGeneration}:${id}` },
+          idempotencyKey: `vega:${session.sessionId}:${session.sourceGeneration}:${session.seekGeneration}:${id}` },
       });
     }
 
@@ -265,7 +265,20 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     void (async () => {
       await prior;
       if (disposed) return;
-      const source = path.transport === 'hls' ? mediaReference(url).href : await mediaURL(url);
+      const reference = mediaReference(url);
+      if (path.transport === 'file' && reference.protocol !== 'https:') {
+        // On-device URL mode rejects cleartext URIs in the native media service.
+        const fallback = fileHlsFallback(initial, path);
+        if (!fallback || !latest.current.onSessionCommand) {
+          fail('unsupported', 'Vega requires HTTPS for progressive playback');
+          return;
+        }
+        emit('recovering');
+        send({ kind: 'switch', pathId: fallback.id, atSeconds: startingPosition }, -1);
+        renewing = setTimeout(() => fail('source', 'Vega could not switch this file to HLS'), 15_000);
+        return;
+      }
+      const source = path.transport === 'hls' ? reference.href : await mediaURL(url);
       if (disposed) return;
       initialization = video.initialize().then(() => { initialized = true; });
       await initialization;

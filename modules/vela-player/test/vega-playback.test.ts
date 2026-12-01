@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
 
 const origin = 'https://ether.example';
 const fetchOriginal = globalThis.fetch;
@@ -50,4 +50,21 @@ test('a native grant cannot replace the progressive URL with a foreign destinati
     nativeURL: async () => 'https://unrelated.example/sessions/file.mp4',
   });
   await expect(mediaURL('/sessions/file.mp4')).rejects.toThrow();
+});
+
+test('cleartext file fallback keeps the same source and timeline unless Ether names the path', () => {
+  const reference = { mimeType: 'video/mp4', qualities: [], boundaries: [] };
+  const original = { ...reference, id: 'file', kind: 'direct', transport: 'file', readiness: 'ready',
+    url: '/video.mp4', sourceId: 'release-a', timelineId: 'title-a' } as const;
+  const remux = { ...reference, id: 'remux', kind: 'remux', transport: 'hls', readiness: 'on-demand',
+    sourceId: 'release-a', timelineId: 'title-a' } as const;
+  const other = { ...remux, id: 'other', sourceId: 'release-b' } as const;
+  const plan: PlaybackPlan = {
+    sessionId: 'session', sourceGeneration: 1, seekGeneration: 1, revision: 1,
+    state: 'ready', positionSeconds: 12, selectedPathId: original.id, paths: [original, other, remux],
+    audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'idle' },
+  };
+  expect(fileHlsFallback(plan, original)).toBe(remux);
+  expect(fileHlsFallback({ ...plan, paths: [original, other] }, original)).toBeUndefined();
+  expect(fileHlsFallback({ ...plan, fallback: { state: 'ready', pathId: other.id } }, original)).toBe(other);
 });
