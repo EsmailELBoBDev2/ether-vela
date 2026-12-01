@@ -9,7 +9,7 @@ const aliases = new Map(Object.entries({
   'expo-router': './src/router',
   'expo-blur': './src/presentation',
   'expo-image': './src/presentation',
-  'expo-font': './src/fonts',
+  'expo-font': './src/presentation',
   'expo-asset': './src/presentation',
   'expo': './src/optional',
   'expo-modules-core': './src/optional',

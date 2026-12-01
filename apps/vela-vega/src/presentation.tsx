@@ -27,3 +27,4 @@ export function Image({ source, contentFit = 'cover', ...props }: Omit<ImageProp
 Image.prefetch = (urls: string | string[]) => Promise.all([urls].flat().map(url => NativeImage.prefetch(url))).then(results => results.every(Boolean));
 
 export const Asset = { fromModule: (id: number) => NativeImage.resolveAssetSource(id) ?? { uri: '' } };
+export async function loadAsync() { throw new Error('Dynamic font registration unavailable on Vega RN 0.83'); }
