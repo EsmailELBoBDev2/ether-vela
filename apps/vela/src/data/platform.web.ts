@@ -9,6 +9,8 @@ import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
 import { webDownloads } from './downloads-web';
 
+export const rootBackLeavesApp = false;
+
 let handoff: { code?: string; consoleUrl?: string } | undefined;
 function webHandoff(desktop: boolean): NonNullable<typeof handoff> {
   if (handoff) return handoff;

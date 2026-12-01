@@ -15,6 +15,9 @@ if (!globalThis.crypto?.getRandomValues) {
   Object.defineProperty(globalThis, 'crypto', { value: crypto, configurable: true });
 }
 
+/** Native hosts that leave the app when the root Back press falls through. */
+export const rootBackLeavesApp = Platform.OS === 'android';
+
 function device(): VelaPlatform['device'] {
   if (Platform.OS === 'ios') {
     if (Platform.isTV) return { name: 'Apple TV', platform: 'tvos' };

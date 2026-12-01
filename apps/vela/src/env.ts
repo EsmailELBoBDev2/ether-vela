@@ -30,6 +30,7 @@ export interface EnvInput {
   app: Pick<About, 'version' | 'build' | 'platform'>;
   /** This device can run the music visualizer now (apps/vela/src/visualizer/availability). */
   canVisualize?: boolean;
+  confirmExit?: boolean;
 }
 
 function load(value: { load: string; value?: unknown } | undefined): Env['load'] {
@@ -38,7 +39,7 @@ function load(value: { load: string; value?: unknown } | undefined): Env['load']
   return 'loading';
 }
 
-export function environment({ state, view, live, route, entry, library, width, height, skinCount, skinName, app, canVisualize }: EnvInput): Env {
+export function environment({ state, view, live, route, entry, library, width, height, skinCount, skinName, app, canVisualize, confirmExit }: EnvInput): Env {
   const home = state.home;
   const navigation = navigationOf(state);
   const canLive = navigation.some(item => item.kind === 'live');
@@ -50,6 +51,7 @@ export function environment({ state, view, live, route, entry, library, width, h
   const dateDisplay = state.libraries.value?.find(item => item.id === library)?.dateDisplay;
   const selectedDetail = selectedDetailRaw ? detailDateDisplay(selectedDetailRaw, dateDisplay) : undefined;
   return {
+    confirmExit,
     canVisualize: canVisualize === true,
     viewer: state.auth.viewer,
     viewerAvatar: home.value?.viewerAvatar ?? '',
@@ -110,7 +112,7 @@ export function createEnvironmentReader() {
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       view.season, view.flags, view.heroIndex, view.still,
-      input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, route === 'home' ? state.previews.heroId : '', input.canVisualize,
+      input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit,
       state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];
     const key = `${route}:${entry}:${library ?? ''}`, previous = routes.get(key);
     if (previous && inputs.every((v, i) => v === previous.inputs[i])) return previous.env;

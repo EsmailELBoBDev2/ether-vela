@@ -110,8 +110,7 @@ function item(id: string, look: ProfileMenuLook): Item {
   const entry = PROFILE_MENU_ENTRIES.find(candidate => candidate.id === id);
   if (entry) {
     const own = look.entries?.[entry.id] ?? {};
-    const part = own.part ?? (entry.kind === 'header' ? 'header' : entry.kind === 'about' ? 'about' : entry.kind === 'widget' ? 'servers'
-      : entry.id === 'appearance' ? 'picker' : 'row');
+    const part = own.part ?? entry.part ?? (entry.kind === 'header' ? 'header' : entry.kind === 'about' ? 'about' : entry.kind === 'widget' ? 'servers' : 'row');
     return { facts: facts(entry.id, entry.label, own, entry.testId, entry), entry, part };
   }
   const extra = look.extras![id]!;
