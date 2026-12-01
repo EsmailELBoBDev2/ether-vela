@@ -9,7 +9,7 @@ export async function loadPreferences(labSkin?: string) {
   for (const [key, value] of keys.length ? await AsyncStorage.multiGet(keys) : []) {
     if (value !== null) values.set(key.slice(prefix.length), value);
   }
-  if (labSkin) values.set('skin', labSkin);
+  if (labSkin && !values.has('skin')) values.set('skin', labSkin);
 }
 export const preferences: SecretStore = {
   get: key => values.get(key) ?? null,
