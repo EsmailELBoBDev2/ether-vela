@@ -96,8 +96,26 @@ test('BD-J serves a pointer-capable HLS menu and announces a server-driven first
     const url = mock.url + stream.state.stream.plan.paths[0]!.url;
     const manifest = await (await fetch(url)).text();
     expect(manifest).toContain('#EXTM3U');
-    const segment = manifest.split('\n').find(line => line.endsWith('.mpegts'))!;
-    expect((await fetch(new URL(segment, url))).headers.get('content-type')).toBe('video/mp2t');
+    expect(manifest).toContain('#EXT-X-MAP:URI="bdj-init.mp4"');
+    expect(manifest).not.toContain('#EXT-X-DISCONTINUITY');
+    const init = await fetch(new URL('bdj-init.mp4', url));
+    expect(init.status).toBe(200);
+    expect(init.headers.get('content-type')).toBe('video/mp4');
+    const segments = manifest.split('\n').filter(line => line.endsWith('.m4s'));
+    expect(segments).toHaveLength(3);
+    const [first, second] = await Promise.all(segments.slice(0, 2).map(segment => fetch(new URL(segment, url))));
+    for (const response of [first!, second!]) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('video/iso.segment');
+    }
+    const [firstBytes, secondBytes] = await Promise.all([first!.arrayBuffer(), second!.arrayBuffer()]);
+    const decodeTime = (bytes: ArrayBuffer) => {
+      const at = Buffer.from(bytes).indexOf('tfdt');
+      expect(at).toBeGreaterThan(0);
+      return new DataView(bytes).getBigUint64(at + 8);
+    };
+    // The track clock is 12,288 ticks per second (FFmpeg's 24 fps MP4 timescale).
+    expect(decodeTime(secondBytes) - decodeTime(firstBytes)).toBe(12_288n);
     const play = await api.discSessionState(stream.id, stream.revision);
     expect(play).toMatchObject({ revision: 2, state: { mode: 'play' } });
   } finally { await api.closeDiscSession(stream.id, crypto.randomUUID()); }

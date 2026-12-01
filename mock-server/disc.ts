@@ -1,6 +1,7 @@
 import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
 import type { PlaybackPlan, Title } from '../packages/protocol/types';
 import { artwork } from '../packages/protocol/fixtures/catalogue';
+import { rebaseFragment } from './live-fragment';
 import { publish, sessions, type Session } from './sessions';
 
 export const discMenusEnabled = process.env.VELA_MOCK_DISC_MENUS === '1';
@@ -287,8 +288,11 @@ function waitForChange(signal: AbortSignal, run: Run): Promise<void> {
   });
 }
 
+const discFixtures = `${import.meta.dir}/fixtures/disc`;
+const bdjInit = `${discFixtures}/bdj-init.mp4`;
+
 const assets: Record<string, string> = {
-  'feature.mp4': 'video/mp4', 'dvd-loop.mp4': 'video/mp4',
+  'bdj-init.mp4': 'video/mp4', 'feature.mp4': 'video/mp4', 'dvd-loop.mp4': 'video/mp4',
   'dvd-still.png': 'image/png', 'dvd-buttons.png': 'image/png',
   'hdmv-still.png': 'image/png', 'hdmv-buttons.png': 'image/png',
   'select.wav': 'audio/wav', 'activate.wav': 'audio/wav',
@@ -298,15 +302,23 @@ export async function discMedia(req: Request, session: Session, resource: string
   const id = session.plan.sessionId;
   const start = streamClocks.get(id);
   if (resource === 'bdj.m3u8' && start !== undefined) {
-    const end = Math.floor((Date.now() - start) / 1000) + 3;
-    const first = end - 3;
-    const parts = Array.from({ length: 3 }, (_, i) => `#EXT-X-DISCONTINUITY\n#EXTINF:1.000,\nbdj-${first + i}.mpegts`);
-    return new Response(`#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-DISCONTINUITY-SEQUENCE:${first}\n${parts.join('\n')}\n`,
+    const first = Math.floor((Date.now() - start) / 1000);
+    const parts = Array.from({ length: 3 }, (_, i) => `#EXTINF:1.000,\nbdj-${first + i}.m4s`);
+    return new Response(`#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-MAP:URI="bdj-init.mp4"\n${parts.join('\n')}\n`,
       { headers: { ...noStore, 'Content-Type': 'application/vnd.apple.mpegurl' } });
   }
-  const segment = start !== undefined && /^bdj-\d+\.mpegts$/.test(resource);
-  const contentType = segment ? 'video/mp2t' : Object.hasOwn(assets, resource) ? assets[resource] : undefined;
-  if (!contentType) return new Response(null, { status: 404, headers: noStore });
-  const file = Bun.file(`${import.meta.dir}/fixtures/disc/${segment ? 'bdj-segment.mpegts' : resource}`);
-  return new Response(file, { headers: { ...noStore, 'Content-Type': contentType, 'Accept-Ranges': 'bytes' } });
+  const segment = start !== undefined && /^bdj-(\d+)\.m4s$/.exec(resource);
+  if (segment) {
+    const sequence = Number(segment[1]);
+    if (!Number.isSafeInteger(sequence) || sequence > Math.floor((Date.now() - start) / 1000) + 2) {
+      return new Response(null, { status: 404, headers: noStore });
+    }
+    const bytes = await rebaseFragment(bdjInit, `${discFixtures}/bdj-segment.m4s`, sequence);
+    return new Response(req.method === 'HEAD' ? null : bytes, {
+      headers: { ...noStore, 'Content-Type': 'video/iso.segment', 'Content-Length': String(bytes.byteLength) },
+    });
+  }
+  if (!Object.hasOwn(assets, resource)) return new Response(null, { status: 404, headers: noStore });
+  const file = Bun.file(`${discFixtures}/${resource}`);
+  return new Response(file, { headers: { ...noStore, 'Content-Type': assets[resource]!, 'Accept-Ranges': 'bytes' } });
 }
