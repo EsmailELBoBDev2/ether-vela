@@ -80,7 +80,7 @@ export function Redirect({ href }: { href: Href }) {
 }
 
 const sectionNames: Record<string, string> = {
-  '/': 'index', '/library/[id]': 'library/[id]': 'screen/[id]',
+  '/': 'index', '/library/[id]': 'library/[id]',
 };
 export const Navigator = Object.assign(({ children }: { children: ReactNode }) => children, {
   useContext() {
