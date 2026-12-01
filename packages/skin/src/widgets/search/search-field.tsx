@@ -7,7 +7,7 @@ import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Platform, StyleSheet, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { TvKeyboard } from '../common/tv-keyboard';
 import { offersVelaSearchKeyboard } from './keyboard-capability';
@@ -170,25 +170,33 @@ export function SearchField({ ctx }: WidgetProps) {
       {Platform.OS !== 'android' && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
       <Frame ref={frame as never} style={styles.entry} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        <TextField
-          ref={input}
-          value={query.text}
-          onChangeText={query.change}
-          placeholder={placeholder}
-          placeholderTextColor={ui.inkQuiet}
-          accessibilityLabel={msg('ui.searchYourLibrary')}
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
-          testID={`search-${ctx.index}`}
-          nativeID="vela-search"
-          focusable
-          onSubmitEditing={submit}
-          {...clearOnEscape}
-          onFocus={() => focus(true)}
-          onBlur={() => focus(false)}
-          style={[query.text === '' ? quiet : text, styles.input] as TextStyle[]}
-        />
+        <View style={styles.edit}>
+          <TextField
+            ref={input}
+            value={query.text}
+            onChangeText={query.change}
+            placeholder={placeholder}
+            placeholderTextColor="transparent"
+            accessibilityLabel={msg('ui.searchYourLibrary')}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            testID={`search-${ctx.index}`}
+            nativeID="vela-search"
+            focusable
+            onSubmitEditing={submit}
+            {...clearOnEscape}
+            onFocus={() => focus(true)}
+            onBlur={() => focus(false)}
+            style={[text, styles.input] as TextStyle[]}
+          />
+          {query.text === '' && (
+            <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+              style={styles.placeholder}>
+              <Text numberOfLines={1} style={[quiet, { color: ui.inkQuiet }]}>{placeholder}</Text>
+            </View>
+          )}
+        </View>
       </Frame>
       {offersVelaSearchKeyboard && <VelaKeyboardButton control={keyboardButton} onPress={openKeyboard} />}
       {query.text !== '' ? (
@@ -270,12 +278,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  // Positioned, so the text paints over the blur layer.
-  input: {
-    position: 'relative',
+  edit: {
     flex: 1,
     minWidth: 0,
-    height: '100%',
+    alignSelf: 'stretch',
+  },
+  // Keep the native input's full hit area. The same line layout centers the prompt on every host.
+  placeholder: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+  },
+  input: {
+    ...StyleSheet.absoluteFillObject,
     padding: 0,
     textAlignVertical: 'center',
     backgroundColor: 'transparent',
