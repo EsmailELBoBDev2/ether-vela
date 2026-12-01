@@ -28,9 +28,9 @@ The files are under `/home/braedon/.scratch/vela-build/play/v0.2.87/` on homeser
 | File | versionCode | SHA-256 |
 | --- | ---: | --- |
 | `Vela-0.2.87-android.aab` | 2087 | `6d1d8f049bd187a18045b553ae9626c4e9c2c44b3a2dd5a0854fdea394aa6403` |
-| `Vela-0.2.87-androidtv.aab` | 1002087 | `9beae3678879a3d05523a46ac78285a98d6727e36d3a542ff1531ef0648e7ee4` |
+| `Vela-0.2.87-androidtv.aab` | 1002087 | `afa7d3cea84410e90633cd85f2b48778b8aee45b9329ed76d650d85f103a5081` |
 
-Bundletool validated both artifacts and confirmed target SDK 36 and the form-factor flags. Both AAB signatures verified and matched the corresponding GitHub release APK certificates.
+Bundletool validated both artifacts and confirmed target SDK 36 and the form-factor flags. The native manifests and embedded Expo configs agree on the version codes. Both AAB signatures verified and matched the corresponding GitHub release APK certificates.
 
 TV testers moving from the lower-code GitHub APK gain a higher versionCode on the first Play build. Moving back to the existing lower-code TV APK series then requires an uninstall. For phone users already on 2087, use the first higher phone code to test automatic updates.
 
