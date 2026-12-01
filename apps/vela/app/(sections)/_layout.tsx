@@ -17,6 +17,7 @@ import { trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionRoute, sectionIsActive, type SectionRoute as Section } from '../../src/section-route';
 import { switchSection } from '../../src/browse/open';
 import { holdBack } from '@vela/skin/src/menu-key';
+import { guidedTvFocus, isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 
 export default function SectionsLayout() {
@@ -77,7 +78,7 @@ function SectionsContent() {
   // tvOS gives Menu to the app only while something holds it (menu-key.ts); otherwise Menu leaves
   // Vela for the system's Home, from any section. TV hosts that send Back directly return from a
   // non-Home section to Vela's Home first when nothing open holds Back.
-  const menuBack = focused && Platform.isTV && (Platform.OS === 'ios' || section.current.route !== 'home')
+  const menuBack = focused && isTvFocus() && (systemTvFocus() || section.current.route !== 'home')
     ? sectionBack(state.routes, state.index) : null;
   useEffect(() => {
     if (!menuBack) return;
@@ -98,7 +99,7 @@ function SectionsContent() {
   if (!framedHost || !shell) return content;
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = <SectionShellHostContext.Provider value={publishShellHost}><ScreenActive.Provider value={focused}><SkipToContent /><SkinRoot host={framedHost} node={shell} /></ScreenActive.Provider></SectionShellHostContext.Provider>;
-  return Platform.isTV && Platform.OS !== 'ios'
+  return guidedTvFocus()
     ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
     : drawn;
 }

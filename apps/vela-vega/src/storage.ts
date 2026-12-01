@@ -1,3 +1,4 @@
+import { documentDirectory } from '@amazon-devices/expo-file-system';
 import AsyncStorage from '@amazon-devices/react-native-async-storage__async-storage';
 import { TurboModuleRegistry as KeplerTurboModuleRegistry } from '@amazon-devices/keplerscript-turbomodule-api';
 import { TurboModuleRegistry as RNTurboModuleRegistry } from 'react-native';
@@ -45,7 +46,11 @@ function resolveNativeKeystore(): NativeVelaKeystore | null {
   }
 }
 
-const vault = createSecretVault(AsyncStorage, resolveNativeKeystore);
+const vault = createSecretVault(AsyncStorage, resolveNativeKeystore, {
+  // Vega's app-private persistent data directory (used only by the software-only
+  // fallback when Vega OS does not expose a hardware-backed private keystore to 3P apps).
+  dataDirectory: () => documentDirectory,
+});
 
 export async function loadSecrets(): Promise<SecretVaultBackend> {
   const native = resolveNativeKeystore();
@@ -53,6 +58,7 @@ export async function loadSecrets(): Promise<SecretVaultBackend> {
   const diagnostics = native?.getDiagnostics?.();
   const summary = JSON.stringify({
     backend,
+    hardwareBacked: backend === 'tee',
     nativePresent: Boolean(native),
     ...(diagnostics ? { native: diagnostics } : {}),
   });

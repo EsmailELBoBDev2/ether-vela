@@ -11,6 +11,7 @@ import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-nat
 import { msg, type PlaybackTarget } from '@vela/core';
 import { pictureInPicture, VelaPlayerView } from '@vela/player';
 import type { DetailModel } from '@vela/skin';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
@@ -192,7 +193,7 @@ function WatchPlayer() {
   return (
     <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan ? (
-        <View pointerEvents={Platform.OS !== 'ios' && Platform.OS !== 'web' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
+        <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
         </View>
       ) : null}

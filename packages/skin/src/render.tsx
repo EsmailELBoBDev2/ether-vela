@@ -46,7 +46,8 @@ import { useFocusStyles } from './focus';
 import { focusStyle } from './focus-style';
 import { isFocusVisible } from './focus-visible';
 import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSince } from './route-focus';
-import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, revealing, type HomeFocus } from './tv-reveal';
+import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type HomeFocus } from './tv-reveal';
+import { guidedTvFocus, systemTvFocus } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { selectEnv } from './host-source';
 import { FOCUSABLE_WIDGETS, WIDGETS } from './widgets';
@@ -196,7 +197,6 @@ const AText = Animated.Text;
 const frameFor = (node: RNode) => web || needsAnimatedFrame(node) ? AView : View;
 const AScroll = Animated.ScrollView;
 const web = Platform.OS === 'web';
-const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);
 /** A box that is also a TV focus guide (react-native-web has no focus guide, so only on TV). */
 const AGuide = Platform.isTV ? Animated.createAnimatedComponent(TVFocusGuideView) : AView;
 const HOME_SLOW_NODE: Extract<RNode, { kind: 'widget' }> = {
@@ -845,8 +845,6 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   </RNAnimated.View>;
 });
 
-const androidTV = Platform.OS === 'android' && Platform.isTV;
-const appleTV = Platform.OS === 'ios' && Platform.isTV;
 const androidHeroButtons = new Map<number, TVHeroGroup>();
 let androidHeroKeysSubscribed = false;
 
@@ -978,7 +976,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     });
     return () => cancelAnimationFrame(frame);
   }, [ownTVHero, heroIndex]);
-  useFocusedTVKeys(appleTV && !!ownTVHero, event => {
+  useFocusedTVKeys(systemTvFocus() && !!ownTVHero, event => {
     const input = appleHeroInput(event);
     if (!input || !ownTVHero) return;
     if (ownTVHero.pending) {
@@ -1063,9 +1061,12 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     host.setFlag('keep-page-scrolled', on);
   };
   useEffect(() => () => { if (route && scrolled.current) host.setFlag('keep-page-scrolled', false); }, []);
-  const routeReveal = useMemo(() => (route && revealing ? revealer(scrollRef, offsetY, viewport.height) : null), [route, viewport.height]);
+  const guidedTV = guidedTvFocus();
+  const systemTV = systemTvFocus();
+  const revealing = isRevealing();
+  const routeReveal = useMemo(() => (route && revealing ? revealer(scrollRef, offsetY, viewport.height) : null), [route, revealing, viewport.height]);
   const parentHomeFocus = useContext(HomeScrollFocus);
-  const homePage = androidTV && !!route && env.route === 'home';
+  const homePage = guidedTV && !!route && env.route === 'home';
   const homeRows = homePage ? env.home?.rows : undefined;
   const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
   useLayoutEffect(() => {
@@ -1109,7 +1110,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (!cardPrimary) return;
     // Android TV's Menu key opens the card's menu; tvOS's Menu is Back (it reaches here while anything
     // holds Back, a section's root included), so there only a long select does.
-    if (event.eventType === 'longSelect' || (event.eventType === 'menu' && Platform.OS !== 'ios')) openAnchoredMenu('tv');
+    if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const paint = mainHeader && header.hero ? header.paint : null;
@@ -1420,7 +1421,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       buttonRef.current = target;
       const heroRank = heroButton ? heroButtonRank(press!.action, fill(press!.arg, ctx, env)) : -1;
       if (heroRank >= 0) buttonCarry?.add(target, heroRank);
-      const unbindAndroidHero = heroRank >= 0 && androidTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
+      const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
       const contextTarget = web && cardPrimary ? target as unknown as HTMLElement : undefined;
@@ -1527,7 +1528,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           if (header?.hero && canFocusHome) {
             header.paint.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
           }
-          if (androidTV) {
+          if (guidedTV) {
             if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
               parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
             } else leaveHomeCard();
@@ -1553,7 +1554,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         onHoverIn={() => set('hover', true)} onHoverOut={() => set('hover', false)}
         onPressIn={() => set('active', true)} onPressOut={() => set('active', false)}
         accessibilityRole={a11y.accessibilityRole ?? (href ? 'link' : 'button')} accessibilityLabel={a11y.accessibilityLabel} accessibilityState={expanded === undefined ? a11y.accessibilityState : { ...a11y.accessibilityState, expanded }}
-        testID={a11y.testID} nativeID={androidTV && heroButton ? 'vela-hero-action:' : undefined} />
+        testID={a11y.testID} nativeID={guidedTV && heroButton ? 'vela-hero-action:' : undefined} />
     ) : null;
     // On a TV a reading stop is a real focusable responder (the tvOS focus engine passes over a
     // plain focusable view): a button that does nothing, over the section, wearing the focus look.
@@ -1589,7 +1590,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       : {};
     // Keep UIKit from moving horizontally before the remote click reaches the hero handler.
     // Programmatic focus and vertical navigation still use the native focus engine.
-    const trapHero = appleTV && heroButton;
+    const trapHero = systemTV && heroButton;
     const Frame = (guide || trapHero ? AGuide : frameFor(node)) as typeof AView;
     // A box around a TV button always draws as a view of its own. Left to React Native's view
     // flattening, a box whose only paint is its focus look (a cast member's ring) became a view
@@ -1643,7 +1644,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
-        androidTVModal={androidTV && node.profileMenu && style.position === 'absolute'}>
+        guidedTVModal={guidedTV && node.profileMenu && style.position === 'absolute'}>
         {element}
       </EscapeScope>
     );
@@ -1686,8 +1687,8 @@ function tvGuide(node: Extract<RNode, { kind: 'box' }>, env: Env, band: boolean,
   const scope = !!node.escape?.length;
   // Coming down from the centred scope should enter a search group at its first card on
   // Android TV, even when the group's sparse grid ends well to the left of the scope.
-  const searchGrid = Platform.OS === 'android' && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
-  const region = searchGrid || node.role === 'navigation' || (band && Platform.OS === 'ios' && focusableWithin(node));
+  const searchGrid = guidedTvFocus() && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
+  const region = searchGrid || node.role === 'navigation' || (band && systemTvFocus() && focusableWithin(node));
   if (!scope && !region) return undefined;
   // Flags are read only by a scope: a flag change redraws scopes, not every region.
   const trap = scope && selectEnv(env, 'flags', `scope:${node.escape!.join(',')}`, flags => scopeOpen(node.escape!, flags));
@@ -1711,7 +1712,7 @@ function focusableWithin(node: RNode): boolean {
   switch (node.kind) {
     case 'box': found = (!!node.press && node.directionalFocus !== false && selectable(node)) || (Platform.isTV && (node.readingStop === true || !!node.readingStopWhen?.length)) || node.children.some(focusableWithin); break;
     case 'repeat': found = focusableWithin(node.item); break;
-    case 'slot': found = node.slot === 'searchField' && !SYSTEM_SEARCH; break;
+    case 'slot': found = node.slot === 'searchField' && !systemSearch(); break;
     case 'widget': found = FOCUSABLE_WIDGETS.has(node.widget)
       && (node.widget !== 'rowLink' || rowLinkTakesDirectionalFocus(node.params.end === 'true')); break;
     default: found = false;
@@ -1926,7 +1927,8 @@ function LazyRepeat({ axis, batch, contexts, draw, laterShelf }: {
   // its undrawn end. On the lightweight tier, preload the shelf once the page is still.
   useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(axis === 'y' || !liteRender()))), [complete, route, scrolled, axis]);
   useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(true))), [complete, row, scrolled, axis]);
-  useEffect(() => (complete || !androidTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, axis]);
+  const guidedTV = guidedTvFocus();
+  useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, guidedTV, axis]);
   // Until two counts have been laid out, a row's items are taken to start its content and a page's
   // rows to be a third of the screen apart.
   const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
@@ -1937,7 +1939,7 @@ function LazyRepeat({ axis, batch, contexts, draw, laterShelf }: {
   return (
     <>
       {contexts.slice(0, shown).map(draw)}
-      {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={androidTV ? `vela-lazy-rest-${axis}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={guidedTV ? `vela-lazy-rest-${axis}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}
         onLayout={e => {
           const at = axis === 'x' ? e.nativeEvent.layout.x : e.nativeEvent.layout.y;
@@ -1985,7 +1987,8 @@ function GridTrack({ grid, rowGap, items, search }: {
   const [wanted, setWanted] = useState(0);
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
-  const focus = useMemo(() => androidTV ? gridFocus({
+  const guidedTV = guidedTvFocus();
+  const focus = useMemo(() => guidedTV ? gridFocus({
     lead: columns => Math.max(1, Math.ceil(GRID_BATCH / columns)),
     wanted: count => setWanted(count),
     later: run => requestAnimationFrame(run),
@@ -2313,7 +2316,7 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
   const Frame = frameFor(node);
   const surfaceSlots = useContext(SurfaceSlots);
   // Apple TV searches on the system's search screen (the shell's Search opens it): no field here.
-  if (fx.hidden || (node.slot === 'searchField' && SYSTEM_SEARCH)) return null;
+  if (fx.hidden || (node.slot === 'searchField' && systemSearch())) return null;
   if (node.slot === 'mediaTitleActions') return <>{host.mediaTitleActions}</>;
   if (node.slot !== 'children' && node.slot !== 'searchField') {
     // A plugin slot draws the surfaces filling it (the app's view), or nothing.

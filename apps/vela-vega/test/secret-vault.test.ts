@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   createSecretVault,
+  normalizeDataDirectory,
   SECRET_STORAGE_PREFIX,
   type NativeVelaKeystore,
   type SecretBackingStorage,
@@ -22,11 +23,17 @@ function makeBacking(initial: Record<string, string> = {}): {
   };
 }
 
-function makeFakeKeystore(level: 'tee' | 'software' = 'tee'): NativeVelaKeystore {
+function makeFakeKeystore(level: 'tee' | 'software' = 'tee', options?: { requireDataDir?: boolean }): NativeVelaKeystore & { dataDir: string | null } {
   // Deterministic reversible envelope that authenticates alias + AAD without external crypto deps.
   let counter = 0;
+  let dataDir: string | null = null;
   return {
-    isAvailable: () => true,
+    get dataDir() { return dataDir; },
+    setDataDirectory(dir: string) {
+      dataDir = dir;
+      return true;
+    },
+    isAvailable: () => (options?.requireDataDir ? dataDir !== null : true),
     getSecurityLevel: () => level,
     seal(alias, aad, plaintext) {
       counter += 1;
@@ -48,7 +55,42 @@ function makeFakeKeystore(level: 'tee' | 'software' = 'tee'): NativeVelaKeystore
   };
 }
 
-describe('Vega device-backed secret vault', () => {
+describe('Vega encrypted secret vault', () => {
+  test('normalizes app private data directory URIs and rejects unsafe paths', () => {
+    expect(normalizeDataDirectory('file:///data/')).toBe('/data');
+    expect(normalizeDataDirectory('/data/org.vela.vega/')).toBe('/data/org.vela.vega');
+    expect(normalizeDataDirectory('/')).toBeNull();
+    expect(normalizeDataDirectory('/data/../etc')).toBeNull();
+    expect(normalizeDataDirectory('relative/path')).toBeNull();
+    expect(normalizeDataDirectory(null)).toBeNull();
+  });
+
+  test('passes the app private data directory to native keystore before probing availability', async () => {
+    const { storage } = makeBacking();
+    const keystore = makeFakeKeystore('software', { requireDataDir: true });
+
+    const vault = createSecretVault(storage, keystore, {
+      dataDirectory: () => 'file:///data/org.vela.vega/',
+      warn: () => {},
+    });
+    expect(await vault.load()).toBe('software');
+    expect(keystore.dataDir).toBe('/data/org.vela.vega');
+  });
+
+  test('falls back to memory-only if software fallback lacks an app private data directory', async () => {
+    const { data, storage } = makeBacking();
+    const keystore = makeFakeKeystore('software', { requireDataDir: true });
+
+    const vault = createSecretVault(storage, keystore, {
+      dataDirectory: () => null,
+      warn: () => {},
+    });
+    expect(await vault.load()).toBe('memory-only');
+    vault.store.set('vela.session', 'secret-token');
+    await vault.flush();
+    expect(data.size).toBe(0);
+  });
+
   test('seals secrets under v1 envelopes and restores across cold restart', async () => {
     const { data, storage } = makeBacking();
     const keystore = makeFakeKeystore('tee');

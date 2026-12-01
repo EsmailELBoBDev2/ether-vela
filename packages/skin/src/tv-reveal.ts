@@ -1,23 +1,26 @@
-// Non-tvOS TVs keep the focused control clear of the shell's top bar. Their scroll view brings a
-// newly focused control just inside its edge, and the shell's bar floats over that edge, so a
+// Guided TV hosts keep the focused control clear of the shell's top bar. Their scroll view brings
+// a newly focused control just inside its edge, and the shell's bar floats over that edge, so a
 // control reached by moving up (the hero's Resume) can end under the bar. The route's scroll then
-// moves it below the bar. tvOS's focus engine scrolls with margins of its own and is left alone.
+// moves it below the bar. System-focus TVs (tvOS) scroll with margins of their own and are left alone.
 import { createContext } from 'react';
-import { Platform } from 'react-native';
 import type { Focusable } from './escape';
+import { guidedTvFocus } from './tv-focus';
 import { revealOffset } from './tv-reveal-policy';
 
 /** The height of the bar floating over the top of routes (the shell's navigation box). */
 let topBar = 0;
 
-export const revealing = Platform.isTV && Platform.OS !== 'ios';
+/** Whether this host scrolls focused controls clear of a pinned top bar (guided TV focus). */
+export function isRevealing(): boolean {
+  return guidedTvFocus();
+}
 
 /** The shell's navigation box measured itself; only a bar pinned over the route counts. */
 export function noteTopBar(height: number, pinned: boolean): void {
-  if (revealing && pinned) topBar = height;
+  if (isRevealing() && pinned) topBar = height;
 }
 
-/** Brings a focused control of the route below the bar; null on tvOS and off TV. */
+/** Brings a focused control of the route below the bar; null on system-focus TVs and off TV. */
 export type Reveal = (target: Focusable, full?: boolean) => void;
 export const RevealContext = createContext<Reveal | null>(null);
 

@@ -9,6 +9,7 @@ import { durationLabel, msg, number, type Card, type PlaylistModel } from '@vela
 import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '../../focus';
 import { focusTarget } from '../../escape';
+import { systemTvFocus } from '../../tv-focus';
 import { NO_RING, Glyph, useInteraction } from '../../widgets/common/controls';
 import { alpha, Cover, useMediaLook } from '../../widgets/media/parts';
 import { placeOf, useMusic } from './app';
@@ -262,8 +263,6 @@ function PlaylistThumb({ playlist }: { playlist?: PlaylistModel }) {
   return <View style={{ width: 48, height: 48, borderRadius: 4, backgroundColor: m.ui.control, alignItems: 'center', justifyContent: 'center' }}><Glyph symbol="list" size={20} color={m.ui.inkQuiet} /></View>;
 }
 
-/** Apple TV (tvOS): where the rail's items are named focus targets. */
-const APPLE_TV = Platform.isTV && Platform.OS === 'ios';
 
 /** The element a document names as its first focus (its focus.initial), when the rail is drawn by one. */
 export const RailFirstFocus = createContext('');
@@ -284,7 +283,7 @@ export function NavItem({ symbol, label, place, rail, testID }: { symbol: string
   // first frame, so tvOS never picks an element of the page first (and scrolls to it) before
   // focus.initial lands, as the hand-written shell's rail had it; only until it has had focus.
   const firstFocus = useContext(RailFirstFocus);
-  const [named] = useState(() => APPLE_TV && !claimsFirstFocus(app.place) && !hasRememberedSpot(app.place));
+  const [named] = useState(() => systemTvFocus() && !claimsFirstFocus(app.place) && !hasRememberedSpot(app.place));
   const navId = named ? `music-nav-${place.kind}` : undefined;
   const [preferred, setPreferred] = useState(() => !!navId && navId === firstFocus);
   const focus = handlers.onFocus;

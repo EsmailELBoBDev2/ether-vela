@@ -4,7 +4,6 @@
 import { router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
-import { Platform } from 'react-native';
 import { opensMediaPage, type Vela as Store } from '@vela/core';
 import { focusElement, page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
@@ -17,10 +16,10 @@ import { openMediaTitle } from './media/actions';
 import { isTitleNavigation, noteTitleNavigation } from './title-origin';
 import { closeModal } from './modal-motion';
 import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
 
 const TITLE_KINDS = ['', 'movie', 'show', 'season', 'episode'];
-const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);
 
 /** Where a press came from: the route and its entry (a title's ID). */
 export interface Place {
@@ -135,7 +134,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
       case 'search':
       case 'focusSearch':
         // Apple TV searches on the system's search screen, from wherever Search was pressed.
-        if (SYSTEM_SEARCH) {
+        if (systemSearch()) {
           if (place.route !== 'search') router.push('/search');
           return;
         }
@@ -183,7 +182,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
       case 'openHit':
         return openHit(store, arg);
       case 'openPicker':
-        if (Platform.isTV && Platform.OS !== 'ios') actions.setFlag('menu', false);
+        if (guidedTvFocus()) actions.setFlag('menu', false);
         return openPicker();
       case 'switchProfile':
         actions.resetFlags();

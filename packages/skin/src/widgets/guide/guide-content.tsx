@@ -10,6 +10,7 @@ import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
+import { guidedTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, FilterMenu, GuideTabs, IconButton, NowChip, Segments } from './controls-bar';
 import { guideBand, guideTop, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } from './geometry';
@@ -186,7 +187,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
 
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const flowHeader = hasFlowHeader(doc.document.slots?.shell);
-  const top = !flowHeader && Platform.isTV && Platform.OS === 'android' ? 108 : guideTop(flowHeader, small, viewport.insets.top);
+  const top = !flowHeader && guidedTvFocus() ? 108 : guideTop(flowHeader, small, viewport.insets.top);
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
   const tileHeight = cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);

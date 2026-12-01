@@ -10,6 +10,7 @@ import type { FacetValue, LibraryFacet } from '../../../../protocol/types';
 import { FocusPressable } from '../../focus';
 import { useHost, type WidgetProps } from '../../host';
 import { holdBack } from '../../menu-key';
+import { systemTvFocus } from '../../tv-focus';
 import { Glyph } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
 import { ContentLoader } from '../common/loading';
@@ -27,8 +28,6 @@ export interface Anchor { x: number; y: number; width: number; height: number }
 type Placement = 'popover' | 'sheet' | 'centre';
 /** Back requests closer together than this are one press. */
 const SAME_PRESS_MS = 400;
-/** tvOS dismisses a modal on Menu itself (react-native-tvos RCTModalHostViewComponentView). */
-const NATIVE_MENU_DISMISS = Platform.OS === 'ios' && Platform.isTV;
 
 function usePlacement(anchor: Anchor | undefined): Placement {
   const host = useHost();
@@ -72,7 +71,7 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
       : { width: Platform.isTV ? Math.min(560, vw - 64) : panelWidth, maxHeight: vh * 0.8 };
   const surface = look.box({ padding: '16px', gap: '14px', 'background-color': '$ui.popover', border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 24px 80px $ui.shadow',
     'border-radius': '$ui.radiusPanel' });
-  return <SheetModal open scrim={placement === 'popover' ? 'rgba(0, 0, 0, 0.16)' : look.ui.scrim} still={look.still} onRequestClose={NATIVE_MENU_DISMISS ? () => close.current() : goBack}>
+  return <SheetModal open scrim={placement === 'popover' ? 'rgba(0, 0, 0, 0.16)' : look.ui.scrim} still={look.still} onRequestClose={systemTvFocus() ? () => close.current() : goBack}>
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, placement === 'centre' ? { alignItems: 'center', justifyContent: 'center', padding: 20 } : null]}>
       <FocusPressable style={StyleSheet.absoluteFill} focusable={false} accessibilityLabel={msg('ui.close')} onPress={onClose} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})} />
       <View accessibilityViewIsModal accessibilityRole={Platform.OS === 'web' ? 'dialog' as never : undefined} accessibilityLabel={label}

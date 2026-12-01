@@ -82,9 +82,3 @@ export function pressKey(state: KeyboardState, key: Key): { state: KeyboardState
 export function keyId(key: Key): string {
   return key.type === 'char' ? `char-${key.char.codePointAt(0)}` : key.type;
 }
-
-/** Whether Vela draws its own TV keyboard: non-tvOS television hosts, where system keyboards vary
- * by device and remote focus handling is inconsistent (issue #4). */
-export function ownKeyboard(os: string, tv: boolean): boolean {
-  return tv && os !== 'ios' && os !== 'web';
-}

@@ -44,9 +44,11 @@ jobs:
           bun test \
             apps/vela-vega/test \
             modules/vela-player/test/vega \
-            apps/vela/test/exit-confirm.test.ts \
+            packages/skin/test/tv-focus.test.ts \
             packages/skin/test/tv-keyboard.test.ts \
-            packages/skin/test/auth-layout.test.ts
+            packages/skin/test/auth-layout.test.ts \
+            packages/skin/test/system-search.test.ts \
+            packages/skin/test/now-playing-focus.test.ts
 
       - name: Audit release preconditions, manifest, and store asset dimensions
         run: |

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ComponentProps, type ComponentType, type Ref } from 'react';
-import { Platform, TVFocusGuideView, View, type ViewProps } from 'react-native';
+import { TVFocusGuideView, View, type ViewProps } from 'react-native';
+import { tvFocus } from '@vela/skin/src/tv-focus';
 
 type Focusable = { requestTVFocus(): void; setDestinations?(destinations: never[]): void };
 // RN's generated TV guide declarations omit the ref that its implementation forwards.
@@ -21,8 +22,9 @@ type Props = Omit<ViewProps, 'safePadding'> & {
 export function FocusBoundary({ active, enterWhenReady = false, entered: guided = true, ...props }: Props) {
   const guide = useRef<Focusable>(null);
   const entered = useRef(false);
-  const appleTV = Platform.isTV && Platform.OS === 'ios';
-  const guidedTV = Platform.isTV && !appleTV;
+  const mode = tvFocus();
+  const appleTV = mode === 'system';
+  const guidedTV = mode === 'guided';
   useEffect(() => {
     if (!guidedTV || !active || !enterWhenReady || entered.current) return;
     // A slow catalogue response can outlive the skin's opening-focus window. Blocking the
@@ -44,7 +46,7 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
     guide.current?.setDestinations?.([]);
   }, [appleTV, active]);
   const common = { ...props, pointerEvents: active ? 'auto' as const : 'none' as const };
-  if (!Platform.isTV) return <View {...common} />;
+  if (mode === 'none') return <View {...common} />;
   if (guidedTV) {
     return guided ? <NativeFocusGuide ref={guide} autoFocus {...common} focusable={active} /> : <View {...common} />;
   }

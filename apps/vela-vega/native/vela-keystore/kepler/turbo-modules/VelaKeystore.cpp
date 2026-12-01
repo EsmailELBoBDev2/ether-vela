@@ -25,6 +25,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -49,7 +50,7 @@ constexpr size_t kAes256KeyBytes = 32;
 constexpr size_t kGcmIvBytes = 12;
 constexpr int32_t kGcmTagBytes = 16;
 constexpr const char* kEnvelopePrefix = "v1:";
-constexpr const char* kSandboxKeyDir = "/data/.vela-keystore";
+constexpr const char* kKeystoreSubdir = "vela-keystore";
 
 void secureZero(void* ptr, size_t len) {
   if (!ptr || len == 0) return;
@@ -57,6 +58,38 @@ void secureZero(void* ptr, size_t len) {
   while (len-- > 0) {
     *p++ = 0;
   }
+}
+
+bool normalizePrivateDataDir(const std::string& raw, std::string& normalizedOut) {
+  std::string path = raw;
+  constexpr const char* kFileScheme = "file://";
+  constexpr size_t kFileSchemeLen = 7;
+  if (path.size() >= kFileSchemeLen &&
+      path.compare(0, kFileSchemeLen, kFileScheme) == 0) {
+    path.erase(0, kFileSchemeLen);
+  }
+  while (path.size() > 1 && path.back() == '/') {
+    path.pop_back();
+  }
+  if (path.size() < 2 || path.front() != '/') {
+    return false;
+  }
+  if (path.find('\0') != std::string::npos) {
+    return false;
+  }
+  // Reject any parent-directory traversal segments.
+  size_t pos = 0;
+  while (pos < path.size()) {
+    const size_t next = path.find('/', pos);
+    const size_t end = (next == std::string::npos) ? path.size() : next;
+    if (end - pos == 2 && path[pos] == '.' && path[pos + 1] == '.') {
+      return false;
+    }
+    if (next == std::string::npos) break;
+    pos = next + 1;
+  }
+  normalizedOut = std::move(path);
+  return true;
 }
 
 std::string sanitizeKeyAlias(const std::string& alias) {
@@ -312,12 +345,47 @@ VelaKeystore::VelaKeystore()
 void VelaKeystore::aggregateMethods(
     TM_API_NAMESPACE::MethodAggregator<TM_API_NAMESPACE::KeplerTurboModule>&
         methodAggregator) const noexcept {
+  methodAggregator.addMethod("setDataDirectory", 1, &VelaKeystore::setDataDirectory);
   methodAggregator.addMethod("isAvailable", 0, &VelaKeystore::isAvailable);
   methodAggregator.addMethod("getSecurityLevel", 0, &VelaKeystore::getSecurityLevel);
   methodAggregator.addMethod("getDiagnostics", 0, &VelaKeystore::getDiagnostics);
   methodAggregator.addMethod("seal", 3, &VelaKeystore::seal);
   methodAggregator.addMethod("unseal", 3, &VelaKeystore::unseal);
   methodAggregator.addMethod("deleteKey", 1, &VelaKeystore::deleteKey);
+}
+
+bool VelaKeystore::setDataDirectory(std::string dataDir) {
+  std::lock_guard<std::mutex> lock(mu_);
+  std::string normalized;
+  if (!normalizePrivateDataDir(dataDir, normalized)) {
+    lastError_ = "Invalid app private data directory";
+    TMWARN("VelaKeystore rejected invalid data directory");
+    return false;
+  }
+  if (configuredDataDir_ != normalized) {
+    configuredDataDir_ = normalized;
+    // Allow re-initialization if a previous probe failed only because the
+    // app private data directory had not yet been supplied.
+    if (backend_ == Backend::None) {
+      initAttempted_ = false;
+    }
+  }
+  return true;
+}
+
+std::string VelaKeystore::resolveAppDataDirectoryLocked() const {
+  if (!configuredDataDir_.empty()) {
+    return configuredDataDir_;
+  }
+  for (const char* envVar : {"KEPLER_APP_DATA_DIR", "XDG_DATA_HOME"}) {
+    const char* raw = std::getenv(envVar);
+    if (!raw || raw[0] == '\0') continue;
+    std::string normalized;
+    if (normalizePrivateDataDir(raw, normalized)) {
+      return normalized;
+    }
+  }
+  return {};
 }
 
 bool VelaKeystore::ensureInitializedLocked() {
@@ -339,7 +407,7 @@ bool VelaKeystore::ensureInitializedLocked() {
       return false;
     }
 
-    // Prefer a TEE / OS private keystore whenever Vega OS exposes one to 3P apps.
+    // Prefer a TEE / hardware-backed OS private keystore whenever Vega OS exposes one to 3P apps.
     auto security = findComponentInterface<IKeplerSecurityModule>(
         process, {"/com.amazon.kepler.security",
                   "/com.amazon.kepler.app_framework.security"});
@@ -396,11 +464,26 @@ bool VelaKeystore::ensureInitializedLocked() {
       return true;
     }
 
-    // On Vega OS 2.1, 3P apps receive NotSupportedError for private keystores
-    // and lack the 1P keyvault privilege. Fall back to native OS ICrypto
-    // (AES-256-GCM + CSPRNG) backed by an app-sandboxed 0600 key file in /data.
+    // SOFTWARE-ONLY FALLBACK (NOT HARDWARE-BACKED):
+    // On Vega OS 2.1, 3P apps receive NotSupportedError for OS private keystores
+    // and cannot request the 1P keyvault privilege. Fall back to native OS ICrypto
+    // (AES-256-GCM + CSPRNG) with the symmetric key stored as a 0600 file inside
+    // the app's private data directory supplied by the host (FileSystem.documentDirectory).
+    // This protects tokens against casual AsyncStorage reads and cross-app access via
+    // Vega's per-app sandbox, but the key resides on device in software rather than a TEE.
+    const std::string appDataDir = resolveAppDataDirectoryLocked();
+    if (appDataDir.empty()) {
+      lastError_ = "App private data directory not configured for software-only fallback";
+      crypto_.reset();
+      backend_ = Backend::None;
+      securityLevel_ = "unavailable";
+      TMERROR("VelaKeystore init failed: " + lastError_);
+      return false;
+    }
+
+    const std::string targetKeyDir = appDataDir + "/" + kKeystoreSubdir;
     std::string dirError;
-    if (!ensurePrivateDir(kSandboxKeyDir, dirError)) {
+    if (!ensurePrivateDir(targetKeyDir, dirError)) {
       lastError_ = dirError;
       crypto_.reset();
       backend_ = Backend::None;
@@ -409,11 +492,12 @@ bool VelaKeystore::ensureInitializedLocked() {
       return false;
     }
 
-    keyDir_ = kSandboxKeyDir;
-    backend_ = Backend::AppSandboxCrypto;
+    keyDir_ = targetKeyDir;
+    backend_ = Backend::SoftwareFileFallback;
     securityLevel_ = "software";
     lastError_.clear();
-    TMINFO("VelaKeystore initialized successfully with securityLevel=software (icrypto-sandbox)");
+    TMINFO("VelaKeystore initialized with software-only fallback (not hardware-backed) in " +
+           keyDir_);
     return true;
   } catch (const std::exception& ex) {
     lastError_ = ex.what();
@@ -434,7 +518,7 @@ bool VelaKeystore::ensureInitializedLocked() {
   }
 }
 
-std::string VelaKeystore::sandboxKeyPathLocked(const std::string& keyAlias) const {
+std::string VelaKeystore::fallbackKeyPathLocked(const std::string& keyAlias) const {
   return keyDir_ + "/" + sanitizeKeyAlias(keyAlias) + ".key";
 }
 
@@ -472,13 +556,13 @@ apmf::Ptr<ISymmetricKey> VelaKeystore::getExistingKeyLocked(
     return symKey;
   }
 
-  auto it = sandboxKeyCache_.find(keyAlias);
-  if (it != sandboxKeyCache_.end() && it->second) {
+  auto it = fallbackKeyCache_.find(keyAlias);
+  if (it != fallbackKeyCache_.end() && it->second) {
     return it->second;
   }
 
   std::array<uint8_t, kAes256KeyBytes> rawKey{};
-  const std::string path = sandboxKeyPathLocked(keyAlias);
+  const std::string path = fallbackKeyPathLocked(keyAlias);
   if (!readExactKeyFile(path, rawKey)) {
     throw std::runtime_error("Key does not exist for alias");
   }
@@ -490,7 +574,7 @@ apmf::Ptr<ISymmetricKey> VelaKeystore::getExistingKeyLocked(
     throw;
   }
   secureZero(rawKey.data(), rawKey.size());
-  sandboxKeyCache_[keyAlias] = symKey;
+  fallbackKeyCache_[keyAlias] = symKey;
   return symKey;
 }
 
@@ -522,13 +606,13 @@ apmf::Ptr<ISymmetricKey> VelaKeystore::getOrCreateKeyLocked(
     return generated;
   }
 
-  auto it = sandboxKeyCache_.find(keyAlias);
-  if (it != sandboxKeyCache_.end() && it->second) {
+  auto it = fallbackKeyCache_.find(keyAlias);
+  if (it != fallbackKeyCache_.end() && it->second) {
     return it->second;
   }
 
   std::array<uint8_t, kAes256KeyBytes> rawKey{};
-  const std::string path = sandboxKeyPathLocked(keyAlias);
+  const std::string path = fallbackKeyPathLocked(keyAlias);
   if (!readExactKeyFile(path, rawKey)) {
     auto randomBytes = crypto_->getRandom(static_cast<int32_t>(kAes256KeyBytes));
     if (randomBytes.size() != kAes256KeyBytes) {
@@ -541,7 +625,8 @@ apmf::Ptr<ISymmetricKey> VelaKeystore::getOrCreateKeyLocked(
       secureZero(rawKey.data(), rawKey.size());
       throw;
     }
-    TMINFO("VelaKeystore generated app-sandboxed AES-256 key for alias=" + keyAlias);
+    TMINFO("VelaKeystore generated software-only AES-256 key in app private data dir for alias=" +
+           keyAlias);
   }
 
   apmf::Ptr<ISymmetricKey> symKey;
@@ -552,7 +637,7 @@ apmf::Ptr<ISymmetricKey> VelaKeystore::getOrCreateKeyLocked(
     throw;
   }
   secureZero(rawKey.data(), rawKey.size());
-  sandboxKeyCache_[keyAlias] = symKey;
+  fallbackKeyCache_[keyAlias] = symKey;
   return symKey;
 }
 
@@ -573,12 +658,16 @@ std::string VelaKeystore::getDiagnostics() {
   const char* backendName = "none";
   if (backend_ == Backend::OsKeystore) {
     backendName = "os-keystore";
-  } else if (backend_ == Backend::AppSandboxCrypto) {
-    backendName = "icrypto-sandbox";
+  } else if (backend_ == Backend::SoftwareFileFallback) {
+    backendName = "icrypto-software-fallback";
   }
+  const bool hardwareBacked =
+      ok && backend_ == Backend::OsKeystore && securityLevel_ == "tee";
   return std::string("{\"available\":") + (ok ? "true" : "false") +
          ",\"securityLevel\":\"" + jsonEscape(securityLevel_) +
-         "\",\"backend\":\"" + backendName +
+         "\",\"hardwareBacked\":" + (hardwareBacked ? "true" : "false") +
+         ",\"backend\":\"" + backendName +
+         "\",\"keyDir\":\"" + jsonEscape(keyDir_) +
          "\",\"error\":\"" + jsonEscape(lastError_) + "\"}";
 }
 
@@ -674,8 +763,8 @@ bool VelaKeystore::deleteKey(std::string keyAlias) {
       return false;
     }
   }
-  sandboxKeyCache_.erase(keyAlias);
-  return shredAndUnlinkFile(sandboxKeyPathLocked(keyAlias));
+  fallbackKeyCache_.erase(keyAlias);
+  return shredAndUnlinkFile(fallbackKeyPathLocked(keyAlias));
 }
 
 }  // namespace vela

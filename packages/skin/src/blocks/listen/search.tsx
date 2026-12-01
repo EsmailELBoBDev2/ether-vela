@@ -13,7 +13,8 @@ import { NO_RING, Glyph, useInteraction } from '../../widgets/common/controls';
 import { useSearchPaint } from '../../widgets/search/paint';
 import { searchView } from '../../widgets/search/view';
 import { TextField } from '../../widgets/common/text-field';
-import { ownKeyboard, TvKeyboard } from '../../widgets/common/tv-keyboard';
+import { TvKeyboard } from '../../widgets/common/tv-keyboard';
+import { usesOwnTvKeyboard } from '../../tv-focus';
 import { alpha, Cover, useMediaLook } from '../../widgets/media/parts';
 import { MusicContext, placeOf, useMusic, type MusicApp } from './app';
 import { useChildren, usePlaylists } from './data';
@@ -26,7 +27,6 @@ import { ItemList } from './spoken';
 import { TrackList } from './track-table';
 import { albumsTab, booksBy, listeningResults, seeAllAlbums, type ListeningResults, type ResultGroup, type ResultPerson } from './search-results';
 
-const OWN_KEYBOARD = ownKeyboard(Platform.OS, Platform.isTV);
 const web = Platform.OS === 'web';
 /** Songs shown beside the top result before "Show all". */
 const SONGS_SHOWN = 4;
@@ -109,12 +109,13 @@ function SearchBox({ value, onChange, placeholder, onSubmit }: { value: string; 
     event.preventDefault?.();
     onChange('');
   } } : {};
+  const ownKeyboard = usesOwnTvKeyboard();
   const typed = m.text({ 'font-size': tv ? '22px' : '16px', 'font-weight': '550', color: '$ui.ink' });
   const quiet = m.text({ 'font-size': tv ? '22px' : '16px', color: '$ui.inkQuiet' });
   const field = (
     <TextField ref={input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={m.ui.inkQuiet}
       accessibilityLabel={placeholder} autoCorrect={false} autoCapitalize="none" returnKeyType="search" testID="music-search-input"
-      focusable={!OWN_KEYBOARD} onSubmitEditing={onSubmit} {...escape}
+      focusable={!ownKeyboard} onSubmitEditing={onSubmit} {...escape}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={[value === '' ? quiet : typed, { flex: 1, minWidth: 0, height: '100%', padding: 0, backgroundColor: 'transparent' },
         web ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}] as TextStyle[]} />
@@ -128,7 +129,7 @@ function SearchBox({ value, onChange, placeholder, onSubmit }: { value: string; 
         // selecting it opens the keyboard. The clear button sits beside it, reachable on its own.
         <PlainPressable ref={frame} hasTVPreferredFocus accessibilityRole="search" accessibilityLabel={placeholder} testID="music-search-field"
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-          onPress={() => (OWN_KEYBOARD ? setTyping(true) : input.current?.focus())}
+          onPress={() => (ownKeyboard ? setTyping(true) : input.current?.focus())}
           style={{ flex: 1, minWidth: 0, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <Glyph symbol="search" size={26} color={lit ? m.ui.ink : m.ui.inkSecondary} />
           {field}

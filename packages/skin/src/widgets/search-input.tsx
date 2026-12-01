@@ -53,8 +53,8 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     event.preventDefault?.();
     query.change('');
   } } : {};
-  // Apple TV types on the system search screen: the field is its entry, as the shell's Search is.
-  if (SYSTEM_SEARCH) {
+  // System-focus TVs (tvOS) type on the system search screen: the field is its entry, as the shell's Search is.
+  if (systemSearch()) {
     return (
       <Pressable
         focusable
@@ -79,7 +79,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
       style={[query.text === '' ? quiet : drawn.style, { flexGrow: 1, flexShrink: 1, minWidth: 0, padding: 0, textAlignVertical: 'center', ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle]} />
   );
-  if (!offersVelaSearchKeyboard) return field;
+  if (!offersVelaSearchKeyboard()) return field;
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -97,4 +97,3 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   );
 }
 
-const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);

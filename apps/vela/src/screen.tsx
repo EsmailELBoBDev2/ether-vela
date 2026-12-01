@@ -9,6 +9,7 @@ import { Animated, Platform, Text, View } from 'react-native';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { useSideInsets, useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
@@ -51,7 +52,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const navigationFocused = useIsFocused();
   const pathname = usePathname();
   const sectionFocused = useSectionFocus();
-  const visibleRoute = !(Platform.isTV && Platform.OS !== 'ios') || documentIsVisible(route, entry, pathname);
+  const visibleRoute = !guidedTvFocus() || documentIsVisible(route, entry, pathname);
   const isCurrent = (sectionFocused ?? navigationFocused) && visibleRoute;
   useReturnFocus(isCurrent);
   useSearchReturn(vela.store, route === 'home' && isCurrent, host?.env.query);

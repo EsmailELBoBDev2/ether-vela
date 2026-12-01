@@ -6,8 +6,15 @@ import Constants from 'expo-constants';
 import { Dimensions, Platform } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, VelaPlayer, velaDownloads } from '@vela/player';
+import { setTvHostFacts } from '@vela/skin/src/tv-focus';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
+
+// Declare this host's TV focus and keyboard capabilities once for shared skin and app code.
+setTvHostFacts({
+  tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
+  tvKeyboard: Platform.isTV && Platform.OS === 'android',
+});
 
 // Hermes has no Web Crypto; core's IDs and idempotency keys need getRandomValues.
 if (!globalThis.crypto?.getRandomValues) {

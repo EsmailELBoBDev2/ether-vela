@@ -7,6 +7,7 @@ export type KeystoreSecurityLevel = 'tee' | 'software' | 'unavailable';
 export type SecretVaultBackend = 'tee' | 'software' | 'memory-only';
 
 export interface NativeVelaKeystore {
+  setDataDirectory?(dataDir: string): boolean;
   isAvailable(): boolean;
   getSecurityLevel(): string;
   getDiagnostics?(): string;
@@ -36,20 +37,43 @@ function normalizeLevel(raw: string | undefined): KeystoreSecurityLevel {
   return 'unavailable';
 }
 
+export function normalizeDataDirectory(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let path = raw.trim();
+  if (path.startsWith('file://')) path = path.slice('file://'.length);
+  while (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+  if (path.length < 2 || !path.startsWith('/')) return null;
+  if (path.split('/').includes('..')) return null;
+  return path;
+}
+
 /**
- * Device-backed encrypted secret vault for Vega OS.
+ * Encrypted secret vault for Vega OS.
  *
  * - Plaintext values live only in process memory for synchronous `@vela/core` reads.
  * - Persisted entries in AsyncStorage are authenticated AES-256-GCM envelopes sealed
- *   by the native `VelaKeystore` TurboModule (non-exportable key in the app's private
- *   Vega Keystore, AAD-bound to the storage key name so ciphertext cannot be transplanted).
- * - If the native keystore is unavailable or sealing fails, secrets remain strictly in
- *   memory and are NEVER written in plaintext to AsyncStorage.
+ *   by the native `VelaKeystore` TurboModule (AAD-bound to the storage key name so
+ *   ciphertext cannot be transplanted).
+ * - When Vega OS exposes a TEE private keystore to 3P apps (`backend === 'tee'`), the
+ *   key is hardware-backed and non-exportable.
+ * - On Vega OS 2.1, 3P apps do not have access to a hardware-backed private keystore;
+ *   `VelaKeystore` falls back to **software-only encryption** (`backend === 'software'`):
+ *   native OS `ICrypto` AES-256-GCM using a `0600` key file inside the app's private
+ *   data directory (`FileSystem.documentDirectory`). That fallback is **software-only
+ *   (key stored on device) and is NOT hardware-backed**.
+ * - If the native module or app private data directory is unavailable or sealing fails,
+ *   secrets remain strictly in memory (`memory-only`) and are NEVER written in plaintext
+ *   to AsyncStorage.
  */
 export function createSecretVault(
   backing: SecretBackingStorage,
   nativeOrProvider: NativeKeystoreProvider,
-  options?: { keyAlias?: string; prefix?: string; warn?: (message: string, detail?: unknown) => void },
+  options?: {
+    keyAlias?: string;
+    prefix?: string;
+    dataDirectory?: string | null | (() => string | null | undefined);
+    warn?: (message: string, detail?: unknown) => void;
+  },
 ): SecretVault {
   const keyAlias = options?.keyAlias ?? SECRET_KEY_ALIAS;
   const prefix = options?.prefix ?? SECRET_STORAGE_PREFIX;
@@ -74,10 +98,21 @@ export function createSecretVault(
     return resolvedNative;
   }
 
+  function resolveDataDirectory(): string | null {
+    const raw = typeof options?.dataDirectory === 'function'
+      ? options.dataDirectory()
+      : options?.dataDirectory;
+    return normalizeDataDirectory(raw);
+  }
+
   function probeBackend(): SecretVaultBackend {
     const native = resolveNative();
     if (!native) return 'memory-only';
     try {
+      const dataDir = resolveDataDirectory();
+      if (dataDir && typeof native.setDataDirectory === 'function') {
+        native.setDataDirectory(dataDir);
+      }
       if (!native.isAvailable()) return 'memory-only';
       const level = normalizeLevel(native.getSecurityLevel());
       return level === 'unavailable' ? 'memory-only' : level;

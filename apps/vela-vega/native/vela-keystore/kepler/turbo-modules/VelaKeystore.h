@@ -26,6 +26,7 @@ class VelaKeystore : public TM_API_NAMESPACE::KeplerTurboModule {
       TM_API_NAMESPACE::MethodAggregator<TM_API_NAMESPACE::KeplerTurboModule>&
           methodAggregator) const noexcept override;
 
+  bool setDataDirectory(std::string dataDir);
   bool isAvailable();
   std::string getSecurityLevel();
   std::string getDiagnostics();
@@ -37,27 +38,31 @@ class VelaKeystore : public TM_API_NAMESPACE::KeplerTurboModule {
   enum class Backend {
     None,
     OsKeystore,
-    AppSandboxCrypto,
+    // Software-only fallback (key file stored on device inside the app's
+    // private data directory; NOT hardware-backed).
+    SoftwareFileFallback,
   };
 
   bool ensureInitializedLocked();
+  std::string resolveAppDataDirectoryLocked() const;
   apmf::Ptr<apmf::iface::com::amazon::kepler::crypto::ISymmetricKey>
   getOrCreateKeyLocked(const std::string& keyAlias);
   apmf::Ptr<apmf::iface::com::amazon::kepler::crypto::ISymmetricKey>
   getExistingKeyLocked(const std::string& keyAlias);
   apmf::Ptr<apmf::iface::com::amazon::kepler::crypto::ISymmetricKey>
   importRawAes256KeyLocked(const uint8_t* rawKey, size_t len);
-  std::string sandboxKeyPathLocked(const std::string& keyAlias) const;
+  std::string fallbackKeyPathLocked(const std::string& keyAlias) const;
 
   std::mutex mu_;
   bool initAttempted_ = false;
   Backend backend_ = Backend::None;
   apmf::Ptr<apmf::iface::com::amazon::kepler::keystore::IKeystore> keystore_;
   apmf::Ptr<apmf::iface::com::amazon::kepler::crypto::ICrypto> crypto_;
+  std::string configuredDataDir_;
   std::string keyDir_;
   std::unordered_map<std::string,
                      apmf::Ptr<apmf::iface::com::amazon::kepler::crypto::ISymmetricKey>>
-      sandboxKeyCache_;
+      fallbackKeyCache_;
   std::string securityLevel_ = "unavailable";
   std::string lastError_;
 };

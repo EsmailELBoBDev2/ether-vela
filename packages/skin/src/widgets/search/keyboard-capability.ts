@@ -1,5 +1,6 @@
-import { Platform } from 'react-native';
-import { ownKeyboard } from '../common/tv-keyboard-model';
+import { usesOwnTvKeyboard } from '../../tv-focus';
 
 /** Whether search offers the Vela keyboard alongside the system text field. */
-export const offersVelaSearchKeyboard = ownKeyboard(Platform.OS, Platform.isTV);
+export function offersVelaSearchKeyboard(): boolean {
+  return usesOwnTvKeyboard();
+}

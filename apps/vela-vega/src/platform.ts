@@ -2,8 +2,12 @@ import { getRandomValues } from 'expo-crypto';
 import { Dimensions } from 'react-native';
 import type { VelaPlatform } from '@vela/core';
 import { VelaPlayer } from '@vela/player';
+import { setTvHostFacts } from '@vela/skin/src/tv-focus';
 import { config } from './config';
 import { secrets } from './storage';
+
+// Vega OS drives D-pad focus in app code and uses Vela's built-in TV keyboard.
+setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true });
 
 if (!globalThis.crypto?.getRandomValues) {
   Object.defineProperty(globalThis, 'crypto', { value: { ...globalThis.crypto, getRandomValues }, configurable: true });

@@ -1,10 +1,11 @@
 import type { Viewport } from '../../css';
+import type { TvFocusMode } from '../../tv-focus';
 
-/** Non-tvOS TVs either resize the app window for the IME or host Vela's own TV keyboard.
+/** Guided TV hosts either resize the app window for the IME or host Vela's own TV keyboard.
  * Applying KeyboardAvoidingView's height reduction as well can collapse the served TextInput
  * and make the TV keyboard restart focus. */
-export function keyboardAvoidanceEnabled(os: string, tv: boolean): boolean {
-  return os !== 'web' && !(os !== 'ios' && tv);
+export function keyboardAvoidanceEnabled(tvFocusMode: TvFocusMode, isWeb: boolean): boolean {
+  return !isWeb && tvFocusMode !== 'guided';
 }
 
 /** Sizes in the usable auth area. Height reduces decoration; only a small touch

@@ -109,12 +109,13 @@ export function SearchField({ ctx }: WidgetProps) {
     focus(false);
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
+  const ownSearchKeyboard = offersVelaSearchKeyboard();
   const keyboardButton = useRef<Focusable | null>(null);
-  const doneFocus = useSearchDoneFocus(offersVelaSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
+  const doneFocus = useSearchDoneFocus(ownSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
   const history = useSearchHistory();
   const submit = () => {
     host.submitSearch?.(query.text);
-    if (offersVelaSearchKeyboard) history?.remember(query.text);
+    if (ownSearchKeyboard) history?.remember(query.text);
     doneFocus();
   };
   const doneKeyboard = () => {
@@ -124,7 +125,7 @@ export function SearchField({ ctx }: WidgetProps) {
   const input = useSearchFocus();
 
   useEffect(() => {
-    if (!offersVelaSearchKeyboard || !focused || typing) return;
+    if (!ownSearchKeyboard || !focused || typing) return;
     const shown = Keyboard.addListener('keyboardDidShow', () => host.setFlag('search-focused', true));
     const hidden = Keyboard.addListener('keyboardDidHide', () => host.setFlag('search-focused', false));
     return () => { shown.remove(); hidden.remove(); };
@@ -155,7 +156,7 @@ export function SearchField({ ctx }: WidgetProps) {
   }, [searching]);
   // The entry inside the field takes TV focus, but the field draws the ring (below) around its whole
   // box: the shared focus look on the entry itself would show only as a line cut by the field's edge.
-  const framed = Platform.isTV && !offersVelaSearchKeyboard;
+  const framed = Platform.isTV && !ownSearchKeyboard;
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {
@@ -208,14 +209,14 @@ export function SearchField({ ctx }: WidgetProps) {
           )}
         </View>
       </Frame>
-      {offersVelaSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
+      {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
       {query.text !== '' ? (
         <Pressable
           onPress={() => {
             query.change('');
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
             if (Platform.isTV) requestAnimationFrame(() => {
-              if (offersVelaSearchKeyboard) input.current?.focus();
+              if (ownSearchKeyboard) input.current?.focus();
               else frame.current?.requestTVFocus?.();
             });
           }}
@@ -255,7 +256,7 @@ export function SearchField({ ctx }: WidgetProps) {
         />
       ) : null}
     </View>
-    {offersVelaSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />}
+    {ownSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />}
     </>
   );
 }
