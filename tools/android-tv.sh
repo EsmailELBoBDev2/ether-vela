@@ -52,9 +52,13 @@ export PATH="$root/.tools/$bun_dir:$PATH"
 scratch="$(dirname "$GRADLE_USER_HOME")"
 log="$scratch/android-gradle.log"
 
+tv=1
+[ "$phone" = 1 ] && tv=0
+# Expo Constants reads the config again during bundleRelease.
+if [ "$task" = bundle ]; then
+  export EXPO_TV=$tv
+fi
 if [ "$prebuild" = 1 ] || [ ! -d apps/vela/android ]; then
-  tv=1
-  [ "$phone" = 1 ] && tv=0
   (cd apps/vela && EXPO_TV=$tv bun x expo prebuild -p android --clean --no-install)
 fi
 
