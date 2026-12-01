@@ -5,8 +5,7 @@ let brokerOrigin: string | undefined;
 export const setBrokerOrigin = (origin: string) => { brokerOrigin = new URL(origin).origin; };
 export const setMediaAccess = (next: MediaAccess | null) => { access = next; };
 
-export async function mediaURL(path: string) {
-  const grant = access;
+export function mediaReference(path: string, grant = access) {
   const origin = grant?.origin ?? brokerOrigin;
   if (!origin) throw new Error('Media session unavailable');
   const url = new URL(path, origin);
@@ -15,23 +14,29 @@ export async function mediaURL(path: string) {
   if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|[\\]/i.test(url.pathname) || url.origin !== origin || url.username || url.password || url.hash || (url.pathname !== scope && !url.pathname.startsWith(prefix))) {
     throw new Error('Media is outside the active session');
   }
-  // Ether plans already carry scoped broker grants.
+  return url;
+}
+
+export async function mediaURL(path: string) {
+  const grant = access;
+  const url = mediaReference(path, grant);
   if (!grant) return url.href;
   const authorised = grant.nativeURL ? await grant.nativeURL(url.href) : url.href;
   if ((!grant.nativeURL && Object.keys(await grant.headers()).length) || access !== grant) {
     throw new Error('Media authorization unavailable');
   }
-  return authorised;
+  return mediaReference(authorised, grant).href;
 }
 
-
-/** Kepler's URL base argument appends to the whole URL. Resolve Ether's relative
- * playlist grants against the directory; mediaURL validates the result before fetch. */
-export function resolvePlaylistReference(reference: string, playlist: string): URL {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(reference)) return new URL(reference);
-  const base = new URL(playlist);
-  if (reference.startsWith('//')) return new URL(base.protocol + reference);
-  if (reference.startsWith('/')) return new URL(base.origin + reference);
-  const directory = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1);
-  return new URL(base.origin + directory + reference);
+/** MSE and subtitles use request-scoped headers. URL mode uses its own native grant. */
+export async function mediaRequest(path: string, request: RequestInit) {
+  const grant = access;
+  const url = mediaReference(path, grant);
+  const headers = { ...request.headers, ...await grant?.headers() };
+  if (access !== grant || request.signal?.aborted) throw new Error('Media authorization unavailable');
+  const response = await fetch(url.href, { ...request, headers, redirect: 'error', credentials: 'omit' });
+  if (access !== grant || response.redirected || (response.url && response.url !== url.href)) {
+    throw new Error('Media request was redirected or retired');
+  }
+  return response;
 }

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+app=$(cd "$(dirname "$0")/.." && pwd)
+target="$app/dist/shaka"
+if [[ -f "$target/runtime.js" ]]; then exit 0; fi
+
+scratch="$HOME/.scratch/tmp/${BB_THREAD_ID:-vela-vega}"
+mkdir -p "$scratch"
+work=$(mktemp -d "$scratch/shaka.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+archive=shaka-rel-v4.16.13-r1.2-devices_scope.tar.gz
+curl --fail --silent --show-error --location "https://amzndevresources.com/vega/media-player/$archive" -o "$archive"
+printf '%s  %s\n' 1c06ca1c8502680f2e41609f7feb7483b5a16a78ec670e71a17eb3813e17d120 "$archive" | sha256sum --check
+tar --warning=no-unknown-keyword --exclude='._*' -xzf "$archive"
+git clone --depth 1 --branch v4.16.13 https://github.com/shaka-project/shaka-player.git
+cd shaka-player
+git -c user.name='Vela Vega build' -c user.email=build@vela.invalid am -3 ../shaka-rel/shaka-patch/*.patch
+python3 build/all.py --release
+
+mkdir -p "$target"
+cp dist/shaka-player.compiled.js LICENSE "$target/"
+cp ../shaka-rel/src/polyfills/{DocumentPolyfill,ElementPolyfill,TextDecoderPolyfill,W3CMediaPolyfill,MiscPolyfill}.ts "$target/"
+cat > "$target/runtime.js" <<'JS'
+import Document from './DocumentPolyfill';
+import Element from './ElementPolyfill';
+import TextDecoder from './TextDecoderPolyfill';
+import W3CMedia from './W3CMediaPolyfill';
+import Misc from './MiscPolyfill';
+
+Document.install();
+Element.install();
+TextDecoder.install();
+W3CMedia.install();
+Misc.install();
+
+const shaka = require('./shaka-player.compiled');
+shaka.polyfill.installAll();
+export default shaka;
+JS

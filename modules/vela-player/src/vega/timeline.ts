@@ -1,0 +1,30 @@
+import type { PlaybackPlan } from '@vela/player-api';
+
+export interface Variant {
+  id: number;
+  active: boolean;
+  bandwidth: number;
+  width?: number;
+  height?: number;
+  videoCodec?: string;
+}
+
+type Path = PlaybackPlan['paths'][number];
+
+/** The player's media clock is relative to the attached presentation. Ether's
+ * clock continues across a replan that starts publishing from a later position. */
+export function mediaTime(position: number, origin: number) {
+  return Math.max(0, position - origin);
+}
+
+export function titleTime(position: number, origin: number) {
+  return Math.max(0, position + origin);
+}
+
+/** Shaka's IDs are local to a load. Only associate a variant with an Ether rung
+ * when its manifest dimensions and peak bandwidth uniquely identify it. */
+export function qualityForVariant(path: Path, variant: Variant) {
+  const matches = path.qualities.filter(quality => quality.width === variant.width &&
+    quality.height === variant.height && quality.bitrate === variant.bandwidth);
+  return matches.length === 1 ? matches[0] : undefined;
+}

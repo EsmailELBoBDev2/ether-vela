@@ -3,7 +3,8 @@
   "version": "0.2.87",
   "private": true,
   "scripts": {
-    "build:app": "react-native build-vega --target armv7 --max-workers 4 --use-system-js-bundles true"
+    "build:app": "npm run prepare:shaka && react-native build-vega --target armv7 --max-workers 4 --use-system-js-bundles true",
+    "prepare:shaka": "bash scripts/prepare-shaka.sh"
   },
   "dependencies": {
     "@amazon-devices/expo-crypto": "2.0.9000000001+12.7.0",
@@ -20,6 +21,8 @@
     "@amazon-devices/react-native-worklets": "1.0.2+0.6.0",
     "@amazon-devices/react-navigation__native": "8.0.9000000001+7.1.22",
     "@amazon-devices/react-navigation__native-stack": "8.0.9000000001+7.8.1",
+    "@xmldom/xmldom": "0.9.10",
+    "base-64": "1.0.0",
     "react": "19.2.0",
     "react-native": "0.83.0"
   },
