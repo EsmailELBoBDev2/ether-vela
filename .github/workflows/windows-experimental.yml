@@ -1,0 +1,78 @@
+name: Experimental Windows installers
+
+on:
+  push:
+    branches: [feat/windows-arm64]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published Vela web bundle version (x.y.z)
+        required: true
+        default: '0.2.87'
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Package and smoke test (${{ matrix.architecture }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+            runner: windows-2025
+          - architecture: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      VELA_VERSION: ${{ inputs.version || '0.2.87' }}
+      VELA_ARCHITECTURE: ${{ matrix.architecture }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Download and verify the published web bundle
+        shell: pwsh
+        run: |
+          if ($env:VELA_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected x.y.z' }
+          $tag = "v$env:VELA_VERSION"
+          $asset = "vela-$env:VELA_VERSION.tar.gz"
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read release metadata' }
+          $digest = ($release.assets | Where-Object name -eq $asset).digest
+          if ($digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Missing digest for $asset" }
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $asset --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download web bundle' }
+          $archive = Join-Path $env:RUNNER_TEMP $asset
+          if ((Get-FileHash $archive).Hash -ne $digest.Substring(7)) { throw 'Web bundle digest mismatch' }
+          $ui = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'ui')
+          tar -xzf $archive -C $ui.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract web bundle' }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          ./apps/vela-windows/build.ps1 -Version $env:VELA_VERSION -Architecture $env:VELA_ARCHITECTURE `
+            -Ui (Join-Path $env:RUNNER_TEMP 'ui') -Output (Join-Path $env:RUNNER_TEMP 'installer')
+
+      - name: Install and smoke test
+        shell: pwsh
+        run: ./apps/vela-windows/test/installer-smoke.ps1
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.architecture == 'arm64'
+        with:
+          name: Vela-Setup-${{ env.VELA_VERSION }}-arm64
+          path: ${{ runner.temp }}/installer/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-smoke-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/windows-smoke/
+          if-no-files-found: ignore
