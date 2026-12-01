@@ -60,6 +60,77 @@ describe('Disc menus deterministic release gate', () => {
     await expect(versions).toBeVisible();
   });
 
+  test('Versions opens the DVD after a cold start even though Blu-ray ranks first', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-hdmv', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await app.open('/vela/title/disc-hdmv');
+      await screen.getByTestId('detail-versions').tap();
+      await expect(screen.getByRole('button', 'Blu-ray menu')).toBeVisible();
+      await expect(screen.getByRole('radio', 'Play 1080p Blu-ray. Ready')).toBeVisible();
+      const setDelay = (discCreateDelayMs: number) => page.request.post(new URL('/__admin/faults', page.url()).href, { data: { discCreateDelayMs } });
+      expect((await setDelay(16_000)).status()).toBe(200);
+      try {
+        const created = page.waitForResponse(response => response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/vela/v0/disc-sessions', { timeout: 30_000 });
+        await screen.getByRole('button', 'DVD menu').tap();
+        await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+        await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
+        await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
+        const response = await created;
+        expect(response.status()).toBe(200);
+        expect(response.request().postDataJSON()).toMatchObject({ titleId: 'disc-hdmv', versionId: 'disc-hdmv-dvd' });
+        expect(await response.json()).toMatchObject({ format: 'dvd', state: { mode: 'scene', scene: { id: 'dvd-top' } } });
+        await expect(screen.getByRole('button', 'Scene Selection')).toBeVisible();
+        await app.screenshot('version-dvd-menu');
+        const deletion = discResponse(page, 'DELETE');
+        await screen.getByTestId('disc-stage').press('Escape');
+        expect((await deletion).status()).toBe(204);
+      } finally {
+        expect((await setDelay(0)).status()).toBe(200);
+      }
+    });
+  });
+
+  test('a pending disc can be cancelled or backed out of, and an opening timeout can be retried', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-dvd', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const setFaults = (discCreateDelayMs: number, discCreateTimeouts: number) =>
+        page.request.post(new URL('/__admin/faults', page.url()).href, { data: { discCreateDelayMs, discCreateTimeouts } });
+      const waitForCreate = () => page.waitForRequest(request => request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/vela/v0/disc-sessions');
+      await app.open('/vela/title/disc-dvd');
+      const menu = screen.getByTestId('detail-disc-menu');
+      try {
+        expect((await setFaults(4000, 0)).status()).toBe(200);
+        for (const exit of [
+          () => screen.getByRole('button', 'Cancel').tap(),
+          () => screen.getByTestId('disc-stage').press('Escape'),
+        ]) {
+          const requested = waitForCreate();
+          await menu.press('Enter');
+          await requested;
+          await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
+          const deleted = discResponse(page, 'DELETE');
+          await exit();
+          await expect(menu).toBeVisible({ timeout: 2000 });
+          expect((await deleted).status()).toBe(204);
+        }
+        expect((await setFaults(0, 1)).status()).toBe(200);
+        await menu.press('Enter');
+        await expect(screen.getByText('The disc took too long to open. Try again.', { exact: true })).toBeVisible();
+        await screen.getByRole('button', 'Retry').tap();
+        await expect(screen.getByRole('button', 'Scene Selection')).toBeVisible();
+        const deleted = discResponse(page, 'DELETE');
+        await screen.getByTestId('disc-stage').press('Escape');
+        expect((await deleted).status()).toBe(204);
+      } finally {
+        expect((await setFaults(0, 0)).status()).toBe(200);
+      }
+    });
+  });
+
   test('DVD chapter selection plays to its end and Back deletes the disc session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-dvd', async () => {
