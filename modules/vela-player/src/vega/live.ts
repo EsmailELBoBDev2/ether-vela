@@ -2,7 +2,8 @@
 // Tracks live edge and DVR window bounds (from HLS playlists or Shaka seekRange),
 // initial live-edge join vs timeshift start position, DVR seek clamping, local-vs-server
 // seek routing, catch-up target selection, and LiveSnapshot building.
-import type { LiveSnapshot, PlaybackPlan } from '@vela/player-api';
+import type { PlaybackPlan } from '@vela/player-api';
+import type { LiveSnapshot } from '../../web/engine/model';
 import type { Playlist, Segment } from '../../web/engine/hls';
 import { playlistChanged } from '../../web/engine/hls';
 import { behindLive, liveLag } from '../../web/engine/live-behind';
