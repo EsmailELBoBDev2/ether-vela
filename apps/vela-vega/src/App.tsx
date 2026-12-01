@@ -20,17 +20,19 @@ import Game from '../../vela/app/game/[id]';
 import Playlists from '../../vela/app/playlists';
 import Libraries from '../../vela/app/libraries';
 import Multiview from '../../vela/app/multiview';
+import { reportMediaProbe } from './media-probe';
 import { loadPreferences } from './storage';
 import { navigation } from './router';
 
 const Stack = createVegaStack();
-const labBuild: { returnTo?: string } = require('../lab-build.json');
+const labBuild: { returnTo?: string; skin?: string; probeMedia?: boolean } = require('../lab-build.json');
 appRenderTier();
 
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   useEffect(() => {
-    void loadPreferences().then(() => setState('ready'), () => setState('error'));
+    if (labBuild.probeMedia) void reportMediaProbe().catch(() => console.info('Vela Vega media probe unavailable'));
+    void loadPreferences(labBuild.skin).then(() => setState('ready'), () => setState('error'));
   }, []);
   if (state !== 'ready') return <View style={{ flex: 1, backgroundColor: '#111' }}>
     {state === 'error' && <Text style={{ color: '#fff' }}>Vela could not read device preferences.</Text>}

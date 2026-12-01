@@ -4,12 +4,12 @@ import type { SecretStore } from '@vela/core';
 // The shared preferences port is synchronous. Load the snapshot before mounting Vela.
 const values = new Map<string, string>();
 const prefix = 'vela.preference.';
-export async function loadPreferences() {
+export async function loadPreferences(labSkin?: string) {
   const keys = (await AsyncStorage.getAllKeys()).filter(key => key.startsWith(prefix));
-  if (!keys.length) return;
-  for (const [key, value] of await AsyncStorage.multiGet(keys)) {
+  for (const [key, value] of keys.length ? await AsyncStorage.multiGet(keys) : []) {
     if (value !== null) values.set(key.slice(prefix.length), value);
   }
+  if (labSkin) values.set('skin', labSkin);
 }
 export const preferences: SecretStore = {
   get: key => values.get(key) ?? null,
