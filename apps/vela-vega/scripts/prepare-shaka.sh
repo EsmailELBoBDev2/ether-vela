@@ -23,6 +23,8 @@ python3 build/all.py --release
 mkdir -p "$target"
 cp dist/shaka-player.compiled.js LICENSE "$target/"
 cp ../shaka-rel/src/polyfills/{DocumentPolyfill,ElementPolyfill,TextDecoderPolyfill,W3CMediaPolyfill,MiscPolyfill}.ts "$target/"
+# The SDK's 2.3.5 export is capitalized.
+sed -i 's/sourcebufferimpl/SourceBufferImpl/g' "$target/W3CMediaPolyfill.ts"
 cat > "$target/runtime.js" <<'JS'
 import Document from './DocumentPolyfill';
 import Element from './ElementPolyfill';

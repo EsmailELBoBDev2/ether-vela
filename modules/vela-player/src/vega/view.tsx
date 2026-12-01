@@ -6,7 +6,7 @@ import { defaultSubtitlePreferences } from '../../web/engine/universal/subtitles
 import { observation } from '../../web/engine/protocol';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
-import { adaptivePlayer, type AdaptivePlayer, type ShakaError } from './shaka';
+import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
 import { mediaTime, qualityForVariant, titleTime } from './timeline';
 import { VegaCaptions } from './captions';
 
@@ -25,7 +25,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const engine = useRef<{ command(command: Command): void } | null>(null);
   const commandId = useRef(-1);
   const sequence = useRef(0);
-  const pausedByViewer = useRef(false);
+  const pauseIntent = useRef<{ session: string; paused: boolean } | null>(null);
   const disposal = useRef(Promise.resolve());
   const refresh = useRef<{ sessionId: string; url: string; count: number } | null>(null);
   const subtitleError = useRef<string | null>(null);
@@ -40,6 +40,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       ? saved.position : initial.positionSeconds;
     held.current = null;
     const selectedPath: Path = path;
+    if (pauseIntent.current?.session !== initial.sessionId) {
+      pauseIntent.current = { session: initial.sessionId, paused: initial.state === 'paused' };
+    }
+    const pause = pauseIntent.current;
     const origin = path.transport === 'hls' ? path.timelineOriginSeconds ?? 0 : 0;
     const video = new VideoPlayer();
     let player: AdaptivePlayer | undefined;
@@ -70,10 +74,11 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (disposed || (failure && next !== 'failed')) return;
       state = next;
       const plan = currentPlan();
+      const currentPath = plan.paths.find(option => option.id === selectedPath.id) ?? selectedPath;
       const choices = player?.getVariantTracks() ?? [];
       const active = choices.find(track => track.active);
-      const quality = active && qualityForVariant(selectedPath, active);
-      const renditions = selectedPath.qualities.filter(rung => choices.some(track => qualityForVariant(selectedPath, track)?.id === rung.id)).map(rung => ({
+      const quality = active && qualityForVariant(currentPath, active);
+      const renditions = currentPath.qualities.filter(rung => choices.some(track => qualityForVariant(currentPath, track)?.id === rung.id)).map(rung => ({
         id: rung.id, bandwidth: rung.bitrate, bitrateBps: rung.averageBitrate ?? rung.bitrate, requiredBandwidthBps: rung.bitrate,
         width: rung.width, height: rung.height, codec: codecFamily(rung.videoCodec), mime: selectedPath.mimeType,
       }));
@@ -151,9 +156,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     const listeners = {
       loadedmetadata: () => fileReady?.(),
       playing: () => { if (ready) emit('playing'); },
-      waiting: () => { if (ready && !pausedByViewer.current) emit('buffering'); },
-      pause: () => { if (ready && pausedByViewer.current) emit('paused'); },
-      seeking: () => { if (ready && !pausedByViewer.current) emit('buffering'); },
+      waiting: () => { if (ready && !pause.paused) emit('buffering'); },
+      pause: () => { if (ready && pause.paused) emit('paused'); },
+      seeking: () => { if (ready && !pause.paused) emit('buffering'); },
       seeked: () => { seekTarget = null; if (ready) emit(video.paused ? 'paused' : 'playing'); },
       timeupdate: () => { if (ready) emit(); },
       ended: () => emit('ended'),
@@ -189,7 +194,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (Math.abs(video.currentTime - local) < 0.05) return;
       seekTarget = target;
       try { video.currentTime = local; } catch (error) { seekTarget = null; throw error; }
-      emit(pausedByViewer.current ? 'paused' : 'buffering');
+      emit(pause.paused ? 'paused' : 'buffering');
     }
 
     engine.current = {
@@ -199,11 +204,11 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
             const plan = currentPlan();
             switch (command.type) {
               case 'play':
-                pausedByViewer.current = false;
+                pause.paused = false;
                 if (ready) await video.play();
                 break;
               case 'pause':
-                pausedByViewer.current = true;
+                pause.paused = true;
                 if (ready) video.pause();
                 emit('paused');
                 break;
@@ -228,7 +233,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                   send({ kind: 'switch', pathId: id.slice(5), atSeconds: position() }, command.id);
                   break;
                 }
-                const track = player?.getVariantTracks().find(item => qualityForVariant(selectedPath, item)?.id === id);
+                const currentPath = plan.paths.find(option => option.id === selectedPath.id) ?? selectedPath;
+                const track = player?.getVariantTracks().find(item => qualityForVariant(currentPath, item)?.id === id);
                 if (id && !track) throw new Error('Quality is no longer offered');
                 player?.configure({ abr: { enabled: id === null } });
                 if (track) player?.selectVariantTrack(track, true, 0);
@@ -249,7 +255,6 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       },
     };
 
-    if (initial.state === 'paused') pausedByViewer.current = true;
     const prior = disposal.current;
     void (async () => {
       await prior;
@@ -267,7 +272,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       const begin = mediaTime(startingPosition, origin);
       if (path.transport === 'hls') {
         const audio = initial.audioTracks.find(track => track.id === initial.selectedAudioTrackId);
-        player = adaptivePlayer(audio?.language);
+        player = adaptivePlayer(video, audio?.language);
         player.addEventListener('error', event => { if (event.detail?.severity === 2) recover(event.detail); });
         player.addEventListener('adaptation', () => emit());
         player.addEventListener('variantchanged', () => emit());
@@ -287,7 +292,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (disposed) return;
       ready = true;
       if (queuedSeek) seek(queuedSeek.seconds, queuedSeek.id);
-      if (pausedByViewer.current) emit('paused');
+      if (pause.paused) emit('paused');
       else {
         emit('buffering');
         await video.play();
@@ -309,6 +314,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         }
         await attachment?.catch(() => undefined);
         await player?.destroy().catch(() => undefined);
+        releaseProbeVideo(video);
         if (initialized) await video.deinitialize().catch(() => undefined);
       })().catch(() => undefined);
     };

@@ -57,6 +57,8 @@ function shakaRuntime() {
     // complete media response so the ABR estimator still gets segment samples.
     return new AbortableOperation(promise, () => { abort.abort(); return Promise.resolve(); });
   };
+  NetworkingEngine.unregisterScheme('http');
+  NetworkingEngine.unregisterScheme('https');
   NetworkingEngine.registerScheme('http', request, NetworkingEngine.PluginPriority.APPLICATION, true);
   NetworkingEngine.registerScheme('https', request, NetworkingEngine.PluginPriority.APPLICATION, true);
   shaka.media.ClosedCaptionParser.unregisterParser('video/mp4');
@@ -65,7 +67,9 @@ function shakaRuntime() {
   return shaka;
 }
 
-export function adaptivePlayer(language?: string): AdaptivePlayer {
+export function adaptivePlayer(video: VideoPlayer, language?: string): AdaptivePlayer {
+  // The SDK sample's document shim supplies a video for Shaka's type probes.
+  (globalThis as typeof globalThis & { gmedia?: VideoPlayer }).gmedia = video;
   const shaka = shakaRuntime();
   const player: AdaptivePlayer = new shaka.Player();
   const retryParameters = { maxAttempts: 3, baseDelay: 350, timeout: 15_000 };
@@ -74,7 +78,12 @@ export function adaptivePlayer(language?: string): AdaptivePlayer {
     abr: { enabled: true, restrictions: { maxWidth: 1920, maxHeight: 1080 } },
     restrictions: { maxWidth: 1920, maxHeight: 1080 },
     streaming: { bufferingGoal: 24, rebufferingGoal: 4, bufferBehind: 20, retryParameters },
-    manifest: { retryParameters },
+    manifest: { retryParameters, hls: { disableClosedCaptionsDetection: true, useSafariBehaviorForLive: false } },
   });
   return player;
+}
+
+export function releaseProbeVideo(video: VideoPlayer) {
+  const host = globalThis as typeof globalThis & { gmedia?: VideoPlayer };
+  if (host.gmedia === video) delete host.gmedia;
 }
