@@ -23,3 +23,15 @@ export async function mediaURL(path: string) {
   }
   return authorised;
 }
+
+
+/** Kepler's URL base argument appends to the whole URL. Resolve Ether's relative
+ * playlist grants against the directory; mediaURL validates the result before fetch. */
+export function resolvePlaylistReference(reference: string, playlist: string): URL {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(reference)) return new URL(reference);
+  const base = new URL(playlist);
+  if (reference.startsWith('//')) return new URL(base.protocol + reference);
+  if (reference.startsWith('/')) return new URL(base.origin + reference);
+  const directory = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1);
+  return new URL(base.origin + directory + reference);
+}

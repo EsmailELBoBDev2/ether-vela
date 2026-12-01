@@ -1,6 +1,6 @@
 import { MediaSource, type SourceBuffer, type VideoPlayer } from '@amazon-devices/react-native-w3cmedia';
 import { defaultHlsVariant, parsePlaylist } from '../../web/engine/hls';
-import { mediaURL } from './media-access';
+import { mediaURL, resolvePlaylistReference } from './media-access';
 
 function waitFor(
   target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
@@ -41,8 +41,8 @@ export async function playHls(
   player: VideoPlayer, playlistUrl: string, mime: string, signal: AbortSignal,
 ) {
   const master = await (await request(playlistUrl, signal)).text();
-  const variant = defaultHlsVariant(master, playlistUrl);
-  const playlist = parsePlaylist(variant ? await (await request(variant, signal)).text() : master, variant ?? playlistUrl);
+  const variant = defaultHlsVariant(master, playlistUrl, resolvePlaylistReference);
+  const playlist = parsePlaylist(variant ? await (await request(variant, signal)).text() : master, variant ?? playlistUrl, resolvePlaylistReference);
   const source = new MediaSource();
   await waitFor(source, 'sourceopen', signal, () => { player.srcObject = source.getHandle(); });
   const codecs = /codecs="([^"]+)"/i.exec(mime)?.[1] ?? /CODECS="([^"]+)"/.exec(master)?.[1];

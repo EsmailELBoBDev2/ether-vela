@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mediaURL, setBrokerOrigin, setMediaAccess } from '../../src/vega/media-access';
+import { mediaURL, resolvePlaylistReference, setBrokerOrigin, setMediaAccess } from '../../src/vega/media-access';
 
 const origin = 'http://ether.test';
 const scope = { origin, pathPrefix: '/sessions/', headers: async () => ({}) };
@@ -33,4 +33,13 @@ test('a self-authorized Ether plan stays within the pinned broker scope', async 
   expect(await mediaURL('/sessions/media/video.mp4?grant=test')).toBe(`${origin}/sessions/media/video.mp4?grant=test`);
   await expect(mediaURL('/sessions/media/../other')).rejects.toThrow('outside');
   await expect(mediaURL('http://other.test/sessions/media/video.mp4')).rejects.toThrow('outside');
+});
+
+
+test('relative HLS references resolve to the media playlist directory', () => {
+  const playlist = `${origin}/sessions/media/title/playlist.m3u8?grant=playlist`;
+  expect(resolvePlaylistReference('part.m4s?grant=part', playlist).href)
+    .toBe(`${origin}/sessions/media/title/part.m4s?grant=part`);
+  expect(resolvePlaylistReference('/sessions/media/init.mp4', playlist).href)
+    .toBe(`${origin}/sessions/media/init.mp4`);
 });

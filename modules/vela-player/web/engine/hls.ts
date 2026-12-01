@@ -30,21 +30,24 @@ export function playlistChanged(previous: Playlist, current: Playlist): boolean 
   });
 }
 
+type ResolveReference = (reference: string, base: string) => URL;
+const resolveReference: ResolveReference = (reference, base) => new URL(reference, base);
+
 /** Pick a master's default variant without sending media requests outside its origin. */
-export function defaultHlsVariant(text: string, base: string): string | undefined {
+export function defaultHlsVariant(text: string, base: string, resolve = resolveReference): string | undefined {
   if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS manifest');
   const lines = text.split(/\r?\n/).map((line) => line.trim());
   const first = lines.findIndex((line) => line.startsWith('#EXT-X-STREAM-INF:'));
   if (first < 0) return;
   const uri = lines.slice(first + 1).find((line) => line && (!line.startsWith('#') || line.startsWith('#EXT')));
   if (!uri || uri.startsWith('#')) throw new Error('HLS default variant is missing');
-  const variant = new URL(uri, base);
+  const variant = resolve(uri, base);
   if (variant.origin !== new URL(base).origin || variant.username || variant.password)
     throw new Error('HLS variant outside broker origin');
   return variant.href;
 }
 
-export function parsePlaylist(text: string, base: string): Playlist {
+export function parsePlaylist(text: string, base: string, resolve = resolveReference): Playlist {
   if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Invalid HLS playlist');
   // EXT-X-DISCONTINUITY-SEQUENCE only numbers discontinuities; a METHOD=NONE key is clear media.
   if (/^\s*#EXT-X-(?:KEY:(?!METHOD=NONE\b)|BYTERANGE|STREAM-INF)/m.test(text))
@@ -66,11 +69,11 @@ export function parsePlaylist(text: string, base: string): Playlist {
       if (/BYTERANGE=/.test(line)) throw new Error('Byte-range initialization is unsupported');
       const uri = /URI="([^"]+)"/.exec(line)?.[1];
       if (!uri) throw new Error('Missing initialization URI');
-      init = new URL(uri, base).href;
+      init = resolve(uri, base).href;
     } else if (line.startsWith('#EXTINF:')) duration = Number(line.slice(8).split(',')[0]);
     else if (line && !line.startsWith('#')) {
       if (!init || !Number.isFinite(duration) || duration <= 0) throw new Error('Invalid fMP4 segment');
-      segments.push({ sequence: sequence++, url: new URL(line, base).href, start, duration, init, gap, discontinuity });
+      segments.push({ sequence: sequence++, url: resolve(line, base).href, start, duration, init, gap, discontinuity });
       start += duration;
       duration = 0;
       gap = false;
