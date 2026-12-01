@@ -23,6 +23,7 @@ export interface ProfileMenuEntry {
   icon?: string;
   /** A second line, where the entry has one (Appearance: the skin's name). */
   detail?: Template;
+  part?: string;
   press?: Press;
   /** When the entry is offered (every condition must hold). */
   when: Condition[];
@@ -56,9 +57,9 @@ export const PROFILE_MENU_ENTRIES: readonly ProfileMenuEntry[] = [
     when: [{ test: 'env.canDownloads' }], testId: 'server-downloads', section: 'you' },
   { id: 'manageLibraries', kind: 'row', label: '{t:ui.manageLibraries}', icon: 'library', press: { action: 'manageLibraries' },
     when: [{ test: 'env.canManageLibraries' }], testId: 'manage-libraries', section: 'you' },
-  { id: 'appearance', kind: 'row', label: '{t:ui.appearance}', detail: '{env.skinName}', icon: 'sparkles', press: { action: 'openPicker' },
+  { id: 'appearance', kind: 'row', part: 'picker', label: '{t:ui.appearance}', detail: '{env.skinName}', icon: 'sparkles', press: { action: 'openPicker' },
     when: [], testId: 'skin-picker', a11y: { haspopup: 'dialog' }, section: 'you' },
-  { id: 'confirmExit', kind: 'row', label: '{t:ui.confirmExit}', detail: '{env.exitConfirmation}', press: { action: 'toggleExitConfirmation' },
+  { id: 'confirmExit', kind: 'row', part: 'picker', label: '{t:ui.confirmExit}', detail: '{env.exitConfirmation}', press: { action: 'toggleExitConfirmation' },
     when: [{ test: 'env.exitConfirmation' }], testId: 'confirm-exit-setting', section: 'you' },
   // Your servers, the current one checked: choosing another switches, and each other one can be removed.
   { id: 'servers', kind: 'widget', label: '{t:connect.servers}', when: [], testId: 'profile-servers', section: 'servers',

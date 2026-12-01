@@ -11,7 +11,7 @@ mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
 const { boxStyle } = await import('../src/translate');
 const { scrollGuide } = await import('../src/scroll-styles');
 const { conditionsHold, fill, holds, resolveDocument } = await import('../src/resolve');
-const { collection } = await import('../src/vocabulary');
+const { accessor, collection } = await import('../src/vocabulary');
 const { arrangement, expandProfileMenu } = await import('../src/profile-menu/expand');
 const { PROFILE_MENU_ENTRIES } = await import('../src/profile-menu/entries');
 const { velaProfileMenu } = await import('../src/resolve/vela-base/profile-menu');
@@ -86,7 +86,9 @@ describe('the entries', () => {
     expect(shows('confirmExit', { confirmExit: true })).toBe(true);
     expect(shows('confirmExit', { confirmExit: false })).toBe(true);
     expect(shows('confirmExit', { confirmExit: undefined })).toBe(false);
-    expect(fill('{env.exitConfirmation}', ctx, everything(1440, ['menu'], { confirmExit: false }))).toBe('Off');
+    const value = accessor('env.exitConfirmation')!;
+    expect(value(ctx, everything(1440, ['menu'], { confirmExit: true }))).toBe('On');
+    expect(value(ctx, everything(1440, ['menu'], { confirmExit: false }))).toBe('Off');
   });
 
   test('Appearance, the servers, Add a server and Sign out always show; the About line while there is one', () => {
