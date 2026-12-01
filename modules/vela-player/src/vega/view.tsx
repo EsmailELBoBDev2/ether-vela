@@ -138,7 +138,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
 
     function recover(error?: ShakaError) {
       if (disposed || failure || renewing) return;
-      const status = error?.data?.[1];
+      const value = error?.category === 1 ? error.data?.[1] : undefined;
+      const status = typeof value === 'number' && value >= 400 && value <= 599 ? value : undefined;
       if ((status === 401 || status === 403 || status === 410) && latest.current.onSessionRefresh &&
           (refresh.current?.sessionId !== initial.sessionId || refresh.current.url !== url || refresh.current.count < 1)) {
         refresh.current = { sessionId: initial.sessionId, url: url!, count: 1 };

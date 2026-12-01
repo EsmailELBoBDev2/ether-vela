@@ -28,7 +28,7 @@ export async function mediaURL(path: string) {
   return mediaReference(authorised, grant).href;
 }
 
-/** MSE and subtitles use request-scoped headers. URL mode uses its own native grant. */
+/** MSE and sidecars use self-authorizing broker URLs. */
 export async function mediaRequest(path: string, request: RequestInit) {
   const grant = access;
   const url = mediaReference(path, grant);
