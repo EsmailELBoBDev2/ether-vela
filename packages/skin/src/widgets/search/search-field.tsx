@@ -24,6 +24,7 @@ import { measure, useHost, type WidgetProps } from '../../host';
 import { SYMBOLS } from '../../icons';
 import { fontSizeOf, textStyle } from '../../translate';
 import { placeholderRows } from './placeholder-text';
+import { liteRender, liteShadow } from '../../device-tier';
 
 function Glyph({ symbol, size, color }: { symbol: 'search' | 'close'; size: number; color: string }) {
   return (
@@ -68,15 +69,16 @@ export function SearchField({ ctx }: WidgetProps) {
 
   // The document's control corners: a pill by default, square for square-control documents.
   const radius = Math.min(ui.radiusControl, size.height / 2);
+  const shadow = compact
+    ? (focused ? `0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}` : `inset 0px 1px 0px ${ui.glassEdge}`)
+    : focused
+      ? `0px 26px 70px #00000040, 0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}`
+      : `0px 18px 50px #00000040, inset 0px 1px 0px ${ui.glassEdge}`;
   const field: ViewStyle = {
     borderRadius: radius,
     backgroundColor: ui.glass,
     borderColor: focused ? ui.glassEdgeStrong : ui.glassEdge,
-    boxShadow: compact
-      ? (focused ? `0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}` : `inset 0px 1px 0px ${ui.glassEdge}`)
-      : focused
-        ? `0px 26px 70px #00000040, 0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}`
-        : `0px 18px 50px #00000040, inset 0px 1px 0px ${ui.glassEdge}`,
+    boxShadow: liteRender() ? liteShadow(shadow) : shadow,
     height: size.height,
     ...(compact ? { paddingLeft: 14, paddingRight: 4, gap: 10 } : null),
   };
@@ -89,9 +91,10 @@ export function SearchField({ ctx }: WidgetProps) {
     routeFocus?.focused();
     if (reveal && frame.current) reveal(frame.current);
   };
-  const focus = (on: boolean) => {
+  const focus = (on: boolean, editing = !offersVelaSearchKeyboard) => {
     setFocused(on);
-    host.setFlag('search-focused', on);
+    // Directional focus may pass through the text field on its way to a shelf.
+    if (!on || editing) host.setFlag('search-focused', on);
     if (on) onTvFocus();
   };
 
@@ -99,7 +102,7 @@ export function SearchField({ ctx }: WidgetProps) {
   const openKeyboard = () => {
     Keyboard.dismiss();
     setTyping(true);
-    focus(true);
+    focus(true, true);
   };
   const closeKeyboard = () => {
     setTyping(false);
@@ -119,6 +122,13 @@ export function SearchField({ ctx }: WidgetProps) {
     submit();
   };
   const input = useSearchFocus();
+
+  useEffect(() => {
+    if (!offersVelaSearchKeyboard || !focused || typing) return;
+    const shown = Keyboard.addListener('keyboardDidShow', () => host.setFlag('search-focused', true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => host.setFlag('search-focused', false));
+    return () => { shown.remove(); hidden.remove(); };
+  }, [focused, typing, host.setFlag]);
 
   const placeholder = host.env.home?.descriptiveAvailable
     ? msg('ui.searchPlaceholderDescriptive')
@@ -198,7 +208,7 @@ export function SearchField({ ctx }: WidgetProps) {
           )}
         </View>
       </Frame>
-      {offersVelaSearchKeyboard && <VelaKeyboardButton control={keyboardButton} onPress={openKeyboard} />}
+      {offersVelaSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
       {query.text !== '' ? (
         <Pressable
           onPress={() => {
@@ -245,7 +255,7 @@ export function SearchField({ ctx }: WidgetProps) {
         />
       ) : null}
     </View>
-    {offersVelaSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} />}
+    {offersVelaSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />}
     </>
   );
 }

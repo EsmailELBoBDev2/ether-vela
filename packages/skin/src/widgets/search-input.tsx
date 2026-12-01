@@ -84,9 +84,9 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     <View style={{ flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {field}
-        <VelaKeyboardButton control={entry} onPress={() => keyboard(true)} />
+        <VelaKeyboardButton labelStyle={quiet} control={entry} onPress={() => keyboard(true)} />
       </View>
-      <SearchChoices text={query.text} onPick={query.change} />
+      <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />
       {typing && (
         <TvKeyboard kind="search" label={label ?? msg('ui.searchYourLibrary')} value={query.text}
           onChangeText={query.change} placeholder={placeholder} doneLabel="Done"
