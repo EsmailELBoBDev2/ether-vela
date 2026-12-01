@@ -60,6 +60,7 @@
         "startQuick",
         "switchProfile",
         "toggle",
+        "toggleExitConfirmation",
         "tuneIn",
         "unmute",
         "watch",
@@ -3103,6 +3104,9 @@
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "appearance": {
+              "$ref": "#/$defs/ProfileMenuEntryLook"
+            },
+            "confirmExit": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "downloads": {

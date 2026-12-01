@@ -68,4 +68,17 @@ test('Home and detail are ready on the native release build', async ({ app, devi
   await screen.getByTestId(/^title-/).first().tap();
   await expect(screen.getByTestId('detail-frame')).toBeVisible({ timeout: 45_000 });
   await expect(screen.getByRole('button', /^(Resume|Play)/).first()).toBeVisible();
+
+  if (device.unstable_raw.platform === 'android') {
+    const exit = screen.getByRole('button', 'Exit');
+    await device.back();
+    await expect(screen.getByTestId('section-home:home')).toBeVisible();
+    await expect(exit).not.toBeVisible();
+    await device.back();
+    await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
+    await expect(exit).toBeVisible();
+    await device.back();
+    await expect(exit).not.toBeVisible();
+    await expect(screen.getByTestId('section-home:home')).toBeVisible();
+  }
 });

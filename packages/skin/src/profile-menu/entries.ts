@@ -58,6 +58,8 @@ export const PROFILE_MENU_ENTRIES: readonly ProfileMenuEntry[] = [
     when: [{ test: 'env.canManageLibraries' }], testId: 'manage-libraries', section: 'you' },
   { id: 'appearance', kind: 'row', label: '{t:ui.appearance}', detail: '{env.skinName}', icon: 'sparkles', press: { action: 'openPicker' },
     when: [], testId: 'skin-picker', a11y: { haspopup: 'dialog' }, section: 'you' },
+  { id: 'confirmExit', kind: 'row', label: '{t:ui.confirmExit}', detail: '{env.exitConfirmation}', press: { action: 'toggleExitConfirmation' },
+    when: [{ test: 'env.exitConfirmation' }], testId: 'confirm-exit-setting', section: 'you' },
   // Your servers, the current one checked: choosing another switches, and each other one can be removed.
   { id: 'servers', kind: 'widget', label: '{t:connect.servers}', when: [], testId: 'profile-servers', section: 'servers',
     widget: { widget: 'serverSwitcher', params: { entries: 'servers' } } },
