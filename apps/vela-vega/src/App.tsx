@@ -24,6 +24,7 @@ import { loadPreferences } from './storage';
 import { navigation } from './router';
 
 const Stack = createVegaStack();
+const labBuild: { returnTo?: string } = require('../lab-build.json');
 appRenderTier();
 
 export function App() {
@@ -40,7 +41,7 @@ export function App() {
         <VelaProvider>
           <SurfaceProvider>
             <Stack.Navigator initialRouteName="/sign-in">
-              <Stack.Screen name="/sign-in" component={SignIn} />
+              <Stack.Screen name="/sign-in" component={SignIn} initialParams={{ returnTo: labBuild.returnTo }} />
               <Stack.Screen name="/connect" component={Connect} />
               <Stack.Screen name="/" component={Sections} />
               <Stack.Screen name="/library/[id]" component={Sections} />
