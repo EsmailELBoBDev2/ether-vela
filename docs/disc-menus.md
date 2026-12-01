@@ -17,7 +17,7 @@ A session is always in one of four modes:
 
 `features.discMenus?: Feature & { version: 1; formats: ('dvd' | 'hdmv' | 'bdj')[] }`. A Vela build uses disc sessions only when the feature is available and its version is 1. Otherwise discs play their main feature as today.
 
-`Title.disc?: { format: 'dvd' | 'bluray'; menus: 'scene' | 'stream' | 'none' }` marks a disc title whose menus can run. Vela offers **Disc menu** next to **Play** (Play still goes straight to the main feature).
+`Title.disc?: { format: 'dvd' | 'bluray'; menus: 'scene' | 'stream' | 'none'; versionId? }` marks a title that has a version whose menus can run. It's set even when Auto plays another version (a remux). Vela offers **Disc menu** next to **Play**, and Play keeps its usual default version. A session request without `versionId` opens the title's disc version.
 
 ## Endpoints
 

@@ -6,13 +6,16 @@ export type DiscFormat = 'dvd' | 'hdmv' | 'bdj';
 /** features.discMenus */
 export interface DiscMenusFeature extends Feature { version: 1; formats: DiscFormat[] }
 
-/** Title.disc: a disc title whose menus can run. */
-export interface TitleDisc { format: 'dvd' | 'bluray'; menus: 'scene' | 'stream' | 'none' }
+/** Title.disc: the title has a version whose disc menus can run (set even when Auto plays another version). */
+export interface TitleDisc { format: 'dvd' | 'bluray'; menus: 'scene' | 'stream' | 'none';
+  /** The disc version (TitleVersions id), when the title has several versions. */
+  versionId?: ID }
 
 export interface DiscSessionRequest {
   idempotencyKey: string;
   titleId: ID;
-  /** Which version of the title (TitleVersions), when it has several. */
+  /** Which version of the title (TitleVersions). Omitted: the server opens the title's disc version
+   * (Title.disc.versionId), so Play keeps its usual default and Disc menu always opens the disc. */
   versionId?: ID;
   /** `firstPlay` runs the disc from insertion (warnings, trailers, then the menu), as a player would.
    * `topMenu` jumps straight to the main menu. */
