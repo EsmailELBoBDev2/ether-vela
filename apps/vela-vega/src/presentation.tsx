@@ -3,7 +3,7 @@ import { Image as NativeImage, View, type ImageProps, type ViewProps } from 'rea
 import { SvgXml } from 'react-native-svg';
 
 export function BlurView({ intensity, tint, style, ...props }: ViewProps & { intensity?: number; tint?: string }) {
-  const alpha = Math.min(0.8, Math.max(0.15, (intensity ?? 50) / 100));
+  const alpha = Math.min(0.2, Math.max(0, (intensity ?? 50) / 500));
   const rgb = tint === 'light' ? '255,255,255' : '0,0,0';
   return <View {...props} style={[{ backgroundColor: `rgba(${rgb},${alpha})` }, style]} />;
 }

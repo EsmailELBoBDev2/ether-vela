@@ -22,6 +22,8 @@ On the Fire TV Stick 4K Select (Vega OS 2.1, OE 4.0.0) the ARMv7 package install
 
 The isolated Cinematic title route scrolled with D-pad input and opened the shared player. Restart decoded and displayed advancing 1080p H.264/AAC from Ether's fMP4 HLS transcode through W3C Media. HDMI audio was at the capture silence floor. Playback rebuffered during segment delivery. Resume stalled when the engine sought before the requested time was buffered. Remux and progressive file playback still need separate device runs.
 
+On the Index run, the first HDMI capture with the featured title and a populated shelf came 6.8 seconds after the Quick Connect approval request. This includes code polling, sign-in, catalogue load and screenshot sampling. Four D-pad scroll bursts on Home showed roughly 38–45 distinct frames per second of visible motion in a 60 fps HDMI recording. The isolated Cinematic title page showed roughly 51–60 fps across four short scroll bursts. These are capture estimates from frame differences during those bursts.
+
 The W3C API accepted the HEVC Main10 MSE MIME type. Its 4K30 HDR10 decoding query returned supported with smooth=false. The E-AC-3 MSE MIME query returned false. These probes tested the API's declaration for the entered configurations. HDR display output and audio passthrough require hardware verification.
 
 ## Parity work
