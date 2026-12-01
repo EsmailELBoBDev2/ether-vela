@@ -10,6 +10,7 @@ const aliases = new Map(Object.entries({
   'expo-blur': './src/presentation',
   'expo-image': './src/presentation',
   'expo-font': './src/fonts',
+  'expo-linear-gradient': './src/gradient',
   'expo-asset': './src/presentation',
   'expo': './src/optional',
   'expo-modules-core': './src/optional',
@@ -36,7 +37,6 @@ const systemPackages = new Map(Object.entries({
   '@react-native-masked-view/masked-view': 'react-native-masked-view__masked-view',
   '@react-navigation/native': 'react-navigation__native',
   '@react-navigation/native-stack': 'react-navigation__native-stack',
-  'expo-linear-gradient': 'expo-linear-gradient',
   'expo-crypto': 'expo-crypto',
 }));
 const sharedFiles = new Map([
