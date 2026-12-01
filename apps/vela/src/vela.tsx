@@ -10,7 +10,7 @@ import { usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
-import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
+import { createVela, stopSessionsOnPageHide, viewerLibraryOrder, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
 import { VelaPlayerView } from '@vela/player';
 import { useFold } from '@vela/fold';
@@ -58,7 +58,7 @@ export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
-import { canManageLibraries, isLiveDestination } from './navigation';
+import { canManageLibraries, isLiveDestination, rowAsRead, shownHeroes } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -212,7 +212,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
-  useTopShelf(auth, state.home);
+  useTopShelf(auth, state.home, viewerLibraryOrder(state)?.hidden);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -315,7 +315,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const liveView = useLiveBindings();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
-  const view = useViewState(state.home.value?.hero.length ?? 0, state.search.query, heroPreviewing, pathname === '/');
+  const view = useViewState(shownHeroes(state).length, state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);
@@ -610,7 +610,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       image,
       openRow: previous?.host.openRow ?? (row => {
         if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
-        store.rows.seed(row);
+        store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'));
         router.push({ pathname: '/row/[id]', params: { id: row.id } });
       }),
       rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : `/row/${encodeURIComponent(row.id)}`) : undefined,

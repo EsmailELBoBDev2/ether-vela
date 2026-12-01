@@ -33,6 +33,14 @@ export function arrangeLibraries<T extends { id: string }>(libraries: T[], prefe
   return orderLibraries(libraries, preference).filter(item => !item.hidden).map(item => item.library);
 }
 
+/** The titles that are not in a library the viewer hid (Home's rows and heroes). A title that
+ * names no library stays. The same list when none is left out. */
+export function withoutHiddenLibraries<T extends { libraryId?: string }>(titles: T[], hidden: readonly string[] | undefined): T[] {
+  if (!hidden?.length) return titles;
+  const kept = titles.filter(title => title.libraryId === undefined || !hidden.includes(title.libraryId));
+  return kept.length === titles.length ? titles : kept;
+}
+
 /** What tells a library apart from others with its name: its kind when the name is shared across
  * kinds, and also its one-based place among those with the same name and kind in the server's
  * order (so it stays when the viewer moves rows). */

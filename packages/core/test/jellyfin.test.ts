@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { JellyfinAdapter } from '../src/adapter/jellyfin';
 import { VelaError } from '../src/adapter/errors';
 import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
+import type * as V from '../src/wire';
 
 afterEach(restoreFetch);
 
@@ -279,4 +280,16 @@ test('latest and resume rows use pageable queries and forward scoped cursors', a
   expect(seen[0]!.url.searchParams.get('SortBy')).toBe('DateCreated');
   expect(seen.map(call => call.url.searchParams.get('StartIndex'))).toEqual(['20', '40']);
   expect(seen.every(call => call.url.searchParams.get('Limit') === '30')).toBe(true);
+});
+
+test('a library\'s own row names that library on its titles; the server-wide rows cannot', async () => {
+  routeFetch({
+    'GET /jf/Users/viewer-1/Items': { Items: [movie], TotalRecordCount: 1 },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [episode], TotalRecordCount: 1 },
+  });
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  const libraryOf = (row: V.Row) => row.items.map(item => item.kind === 'title' ? item.title.libraryId : 'not a title');
+  expect(libraryOf(await adapter.row('library:l1:latest'))).toEqual(['l1']);
+  expect(libraryOf(await adapter.row('latest'))).toEqual([undefined]);
+  expect(libraryOf(await adapter.row('resume'))).toEqual([undefined]);
 });

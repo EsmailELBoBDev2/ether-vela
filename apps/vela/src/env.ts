@@ -8,12 +8,15 @@ import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela
 import type { LiveEnv } from '@vela/skin/src/widgets/guide';
 import { waitForResumeSeason, detailSeason, selectedDetailSeason } from './detail-season';
 import { screenDestinationId, withScreens } from './plugin-screens';
-import { canManageLibraries, homeForNavigation, navigationOf } from './navigation';
+import { canManageLibraries, memoHomeForNavigation, navigationOf } from './navigation';
 import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
 import { appRenderTier } from './render-tier';
 
 export const ROUTE_CACHE_LIMIT = 32;
+
+/** Home as the viewer sees it, the same object while what it is made from is the same. */
+const shownHomeOf = memoHomeForNavigation();
 
 export interface EnvInput {
   state: VelaState;
@@ -43,6 +46,7 @@ export function environment({ state, view, live, route, entry, library, width, h
   const home = state.home;
   const navigation = navigationOf(state);
   const canLive = navigation.some(item => item.kind === 'live');
+  const shownHome = shownHomeOf(home.value, canLive, viewerLibraryOrder(state)?.hidden);
   const title = route === 'title' || route === 'watch' ? state.titles[entry] : undefined;
   const source = title?.value;
   const waitingForResume = waitForResumeSeason(source, view.season, !home.value && home.load !== 'failed');
@@ -69,8 +73,8 @@ export function environment({ state, view, live, route, entry, library, width, h
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
     width,
-    home: homeForNavigation(home.value, canLive),
-    heroIndex: home.value ? view.heroIndex % Math.max(1, home.value.hero.length) : 0,
+    home: shownHome,
+    heroIndex: shownHome ? view.heroIndex % Math.max(1, shownHome.hero.length) : 0,
     libraries: withScreens(manageableLibraries(state), home.value?.screens),
     navigation,
     skinCount,

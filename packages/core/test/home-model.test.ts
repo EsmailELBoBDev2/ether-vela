@@ -46,4 +46,15 @@ describe('homeModel', () => {
     expect(viewerAvatar(avatar('https://elsewhere.example/a.png'), images)).toBe('');
     expect(viewerAvatar({ ...avatar(''), sizes: [] }, images)).toBe('');
   });
+
+  test('cards name the library their title is in, when the server says', () => {
+    const title = (id: string, extra: object = {}) => ({ id, kind: 'movie' as const, name: id, summary: '', genres: [], artwork: [], ...extra });
+    const data = bootstrap([row('recent', [{ kind: 'title', receiptToken: '', title: title('heat', { libraryId: '7' }) },
+      { kind: 'title', receiptToken: '', title: title('noir') }])]);
+    data.heroes = [{ title: title('heat', { libraryId: '7' }), receiptToken: '', reason: 'featured', action: { kind: 'play', titleId: 'heat' } }];
+    const model = homeModel(data);
+    expect(model.rows[0]!.items.map(card => card.libraryId)).toEqual(['7', undefined]);
+    expect('libraryId' in model.rows[0]!.items[1]!).toBe(false);
+    expect(model.hero[0]!.libraryId).toBe('7');
+  });
 });

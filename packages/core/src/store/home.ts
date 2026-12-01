@@ -16,6 +16,8 @@ import type { Session } from './session';
 import { failed, idle, loading, ready, type Load, type Loadable, type StateBox } from './state';
 import type { VelaState } from './index';
 import { withReadRetry, type ReadRetryOptions } from './read-retry';
+import { withoutHiddenLibraries } from '../library-order';
+import { viewerLibraryOrder } from './library-orders';
 
 export interface HomeRetry {
   allowed: boolean;
@@ -572,7 +574,8 @@ export class Home {
             .filter(item => current.purpose === 'watchlist' || item.kind !== 'title' || !featured.has(item.title.id))
             .map(item => entry(item, images, this.artWidth()))
             .filter(item => !seen.has(item.id) && !!seen.add(item.id));
-          added = items.length;
+          // A page of titles only from libraries the viewer hid adds nothing they see: read on.
+          added = withoutHiddenLibraries(items, viewerLibraryOrder(this.box.get())?.hidden).length;
           const next: Row = {
             ...current,
             items: [...current.items, ...items],

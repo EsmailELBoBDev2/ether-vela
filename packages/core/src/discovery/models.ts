@@ -61,6 +61,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const role = media ? '' : videoRole(title);
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
+    ...(title.libraryId ? { libraryId: title.libraryId } : {}),
     ...(media?.class === 'photo' && media.role === 'album' && title.media?.childCount !== undefined ? { itemCount: media.childCount } : {}),
     id: title.id,
     kind: mediaCardKind(media, title.kind),

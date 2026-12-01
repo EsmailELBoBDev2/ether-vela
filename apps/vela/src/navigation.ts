@@ -1,7 +1,7 @@
 // The shell's navigation (env.navigation): the server's libraries in the viewer's order without
 // the ones they hid, with plugin screens after Live TV. Guide-only servers get a Live TV
-// destination in the same ordered list.
-import { arrangeLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, type Destination, type VelaState } from '@vela/core';
+// destination in the same ordered list. Home leaves out the titles of the libraries they hid.
+import { arrangeLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, withoutHiddenLibraries, type Card, type Destination, type Row, type VelaState } from '@vela/core';
 import { withScreens } from './plugin-screens';
 
 /** Manage libraries is offered to a signed-in viewer with a viewer id, which their choices are kept
@@ -19,8 +19,66 @@ export function isLiveDestination(libraries: Destination[] | undefined, id: stri
   return id === LIVE_TV_DESTINATION_ID || libraries?.some(item => item.id === id && item.kind === 'live') === true;
 }
 
-export function homeForNavigation(home: VelaState['home']['value'], showLive: boolean): VelaState['home']['value'] {
-  if (!home || showLive) return home;
-  const rows = home.rows.filter(row => row.purpose !== 'live' && !row.items.some(item => item.kind === 'channel'));
-  return rows.length === home.rows.length ? home : { ...home, rows };
+/** Home as the viewer sees it: without Live rows when Live TV is not shown, and without the titles
+ * of the libraries they hid (`hidden`), in rows and heroes alike. A row left with none of its titles
+ * goes. The store keeps every title, so showing a library again brings its titles straight back. */
+export function homeForNavigation(home: VelaState['home']['value'], showLive: boolean, hidden?: readonly string[]): VelaState['home']['value'] {
+  if (!home) return home;
+  const rows = home.rows.flatMap(row => {
+    if (!showLive && (row.purpose === 'live' || row.items.some(item => item.kind === 'channel'))) return [];
+    const items = withoutHiddenLibraries(row.items, hidden);
+    return items === row.items ? [row] : items.length ? [{ ...row, items }] : [];
+  });
+  const hero = withoutHiddenLibraries(home.hero, hidden);
+  if (hero === home.hero && rows.length === home.rows.length && rows.every((row, index) => row === home.rows[index])) return home;
+  if (hero === home.hero) return { ...home, rows };
+  const shown = new Set(hero.map(item => item.id));
+  return { ...home, rows, hero, heroActions: home.heroActions.filter(action => shown.has(action.heroId)), heroPreviewIds: home.heroPreviewIds.filter(id => shown.has(id)) };
+}
+
+/** The heroes Home draws (env.home's): the hero rotation and the trailer previews count these. */
+export function shownHeroes(state: Pick<VelaState, 'auth' | 'home' | 'libraryOrders'>): Card[] {
+  return withoutHiddenLibraries(state.home.value?.hero ?? [], viewerLibraryOrder(state)?.hidden);
+}
+
+/** The row a See all page starts from. Opened from Home, Home's row as read, titles of hidden
+ * libraries included: the page filters what it draws, so showing a library again finds every title
+ * there. Opened anywhere else (a library's rows), the row as handed in, even when Home has a row
+ * with the same id. */
+export function rowAsRead(home: VelaState['home']['value'], row: Row, fromHome: boolean): Row {
+  return fromHome ? home?.rows.find(item => item.id === row.id) ?? row : row;
+}
+
+/** homeForNavigation that gives back the same Home while the Home read, `showLive` and the hidden
+ * libraries stay the same, so Home's rows are not drawn again for a hero turn, a preview or a flag. */
+export function memoHomeForNavigation(): typeof homeForNavigation {
+  let last: { home: VelaState['home']['value']; showLive: boolean; hidden: string; value: VelaState['home']['value'] } | undefined;
+  return (home, showLive, hidden) => {
+    const key = (hidden ?? []).join('\n');
+    if (last && last.home === home && last.showLive === showLive && last.hidden === key) return last.value;
+    last = { home, showLive, hidden: key, value: homeForNavigation(home, showLive, hidden) };
+    return last.value;
+  };
+}
+
+/** A full-row page (See all) of a row Home shows, by the same rule as Home: without the titles of
+ * the libraries the viewer hid, however far it was read. The page's cache holds the row as the
+ * server sent it, so hiding or showing a library again applies to a page already read. Library
+ * rows absent from Home stay whole, as does any row until Home has loaded. */
+export function rowForNavigation(row: Row | undefined, id: string, home: VelaState['home']['value'], hidden?: readonly string[]): Row | undefined {
+  if (!row || !hidden?.length) return row;
+  const shown = homeForNavigation(home, true, hidden);
+  if (!shown?.rows.some(item => item.id === id || item.id === row.id)) return row;
+  const items = withoutHiddenLibraries(row.items, hidden);
+  return items === row.items ? row : { ...row, items };
+}
+
+/** How many pages in a row a See all page reads on by itself while what it reads adds no title the
+ * viewer sees (all from libraries they hid); after that it waits for scrolling again. */
+export const HIDDEN_PAGES_READ_ON = 5;
+
+/** Whether a See all page reads its next page straight away: the page it just read added no card
+ * the viewer sees, there is more, and it has not yet read on HIDDEN_PAGES_READ_ON times. */
+export function readOnPastHidden(shownBefore: number, row: Row | undefined, pages: number): boolean {
+  return !!row && !!row.nextCursor && row.continuation !== 'exhausted' && row.items.length <= shownBefore && pages < HIDDEN_PAGES_READ_ON;
 }

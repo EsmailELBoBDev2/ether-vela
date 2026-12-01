@@ -221,6 +221,7 @@ export interface Title {
   ratings?: TitleRating[]; artwork: ArtworkRef[]; watch?: WatchState; themeMusic?: ThemeMusic;
   showId?: ID; showName?: string; seasonId?: ID; seasonNumber?: number; episodeNumber?: number;
   /** Media class, role and relations; omitted for video by servers that predate it. */ media?: TitleMedia;
+  /** The library the title is in, when the server names it (a Library id); omitted otherwise. */ libraryId?: ID;
 }
 /** Where an extra comes from, when the server knows: `youtube` (a TMDB trailer). Omitted otherwise. */
 export type ExtraSource = 'youtube';

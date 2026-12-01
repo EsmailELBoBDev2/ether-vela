@@ -414,8 +414,11 @@ export class JellyfinAdapter
             })}`);
         else
             throw this.error('not-found', 'row_not_found', 'Unknown row', 404);
+        // A library's own row names the library its titles are in; an item read server-wide does not say.
+        const entries = result.Items.filter(i => this.isTitle(i)).map(i => this.entry(i))
+            .map(entry => parent && entry.kind === 'title' ? { ...entry, title: { ...entry.title, libraryId: parent } } : entry);
         return {
-            id, name: source === 'resume' ? 'Continue Watching' : source === 'nextup' ? 'Next Up' : 'Recently Added', purpose: source === 'resume' ? 'continue' : source === 'nextup' ? 'nextUp' : 'recentlyAdded', receiptToken: '', ...this.page(result.Items.filter(i => this.isTitle(i)).map(i => this.entry(i)), result, p.StartIndex)
+            id, name: source === 'resume' ? 'Continue Watching' : source === 'nextup' ? 'Next Up' : 'Recently Added', purpose: source === 'resume' ? 'continue' : source === 'nextup' ? 'nextUp' : 'recentlyAdded', receiptToken: '', ...this.page(entries, result, p.StartIndex)
         };
     }
     /** A media library's shelves: what was added, what is under way, what was played last. */

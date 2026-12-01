@@ -117,6 +117,16 @@ describe('PlexAdapter requests', () => {
     expect(rows.items[2]!.items[0]).toMatchObject({ kind: 'collection', targetId: 'collection:5', name: 'Noir' });
   });
 
+  test('home titles name their library section, from the item or from its hub', async () => {
+    routeFetch({ 'GET /hubs': { MediaContainer: { Hub: [
+      { key: '/hubs/home/continueWatching', title: 'Continue', Metadata: [{ ...movie, librarySectionID: 1 }, { ...episode, librarySectionID: '2' }, { ...movie, ratingKey: 11 }], size: 3 },
+      { key: '/hubs/home/recentlyAdded', title: 'New', librarySectionID: 3, Metadata: [{ ...movie, ratingKey: 12 }], size: 1 },
+    ] } } });
+    const rows = await plex().rows({});
+    const libraries = rows.items.map(row => row.items.map(item => item.kind === 'title' ? item.title.libraryId : 'not a title'));
+    expect(libraries).toEqual([['1', '2', undefined], ['3']]);
+  });
+
   test('library recommendations read the selected Plex section hubs', async () => {
     const seen = routeFetch({ 'GET /hubs/sections/7': { MediaContainer: { Hub: [
       { key: '/hubs/sections/7/recentlyAdded', title: 'Recently Added', Metadata: [movie], size: 1 },

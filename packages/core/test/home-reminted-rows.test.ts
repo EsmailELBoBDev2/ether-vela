@@ -9,6 +9,7 @@ import { StateBox, idle } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
 import type { Bootstrap, Row as WireRow } from '../src/wire';
+import { libraryOrderKey } from '../src/library-order';
 
 const title = (id: string, positionSeconds = 0, played = false) => ({
   id, kind: 'movie', name: id, summary: '', genres: [], durationSeconds: 100, artwork: [],
@@ -76,7 +77,7 @@ class Feed {
 }
 
 function harness(feed: Feed, onWait: (ms: number) => void = () => {}) {
-  const box = new StateBox({ home: initialHome, libraries: idle(), rows: {} } as unknown as VelaState);
+  const box = new StateBox({ home: initialHome, libraries: idle(), rows: {}, auth: {}, libraryOrders: {} } as unknown as VelaState);
   const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: feed.adapter, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, 7_000, 1, 0, async () => {});
   const waits: number[] = [];
@@ -382,4 +383,18 @@ test('an in-place Home refresh keeps paged cards after an insertion at the head 
   expect(row.items[0]!.id).toBe('new');
   expect(row.items[35]).toBe(focused);
   expect(row.nextCursor).toBe('watch@2|40');
+});
+
+test('a Home row reads on past a page whose titles are all in libraries the viewer hid', async () => {
+  const feed = new Feed();
+  const shelf = (prefix: string, count: number, libraryId: string) => films(prefix, count).map(value => ({ ...value, libraryId }));
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: [...shelf('film', 20, 'movies'), ...shelf('kids', 20, 'kids'), ...shelf('more', 20, 'movies')] }];
+  const { box, home } = harness(feed);
+  box.update('auth', () => ({ serverId: 'srv', viewerId: 'viewer' }) as never);
+  box.update('libraryOrders', () => ({ [libraryOrderKey('srv', 'viewer')]: { order: [], hidden: ['kids'] } }));
+  await home.ensure();
+  feed.calls = [];
+  await home.rowItems('new@1');
+  expect(feed.calls).toEqual(['row new@1 new@1|20', 'row new@1 new@1|40']);
+  expect(box.get().home.value!.rows[0]!.items).toHaveLength(60);
 });

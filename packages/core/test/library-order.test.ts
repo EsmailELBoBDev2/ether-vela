@@ -7,6 +7,7 @@ import {
   removeServerLibraryOrders,
   setLibraryHidden,
   storedLibraryOrders,
+  withoutHiddenLibraries,
   type LibraryOrder,
 } from '../src/library-order';
 import { LibraryOrders, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder } from '../src/store/library-orders';
@@ -222,5 +223,24 @@ describe('telling libraries with one name apart', () => {
     const qualifiers = libraryQualifiers(server);
     expect(qualifiers.get('first')).toEqual({ kind: 'movies', position: 1 });
     expect(qualifiers.get('second')).toEqual({ kind: 'movies', position: 2 });
+  });
+});
+
+describe('titles from hidden libraries', () => {
+  const title = (id: string, libraryId?: string) => ({ id, ...(libraryId ? { libraryId } : {}) });
+  const titles = [title('heat', 'movies'), title('pilot', 'shows'), title('noir'), title('song', 'music')];
+
+  test('leaves out the titles of a hidden library and keeps the rest', () => {
+    expect(ids(withoutHiddenLibraries(titles, ['shows', 'music']))).toEqual(['heat', 'noir']);
+  });
+
+  test('keeps a title that names no library', () => {
+    expect(ids(withoutHiddenLibraries([title('noir')], ['movies', 'shows']))).toEqual(['noir']);
+  });
+
+  test('is the same list when nothing is hidden or nothing is in a hidden library', () => {
+    expect(withoutHiddenLibraries(titles, undefined)).toBe(titles);
+    expect(withoutHiddenLibraries(titles, [])).toBe(titles);
+    expect(withoutHiddenLibraries(titles, ['photos'])).toBe(titles);
   });
 });

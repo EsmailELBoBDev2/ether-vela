@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { AppState } from 'react-native';
 import type { Vela as Store, VelaState } from '@vela/core';
 import { PreviewProvider } from '@vela/skin/src/widgets/common/preview';
+import { shownHeroes } from './navigation';
 import { PreviewSurface } from './preview-surface';
 import { appRenderTier } from './render-tier';
 
@@ -31,7 +32,8 @@ function useForeground(): boolean {
 export function Previews({ store, state, onHome, heroIndex, still, searchFocused, children }: Props) {
   const foreground = useForeground();
   const home = state.home.value;
-  const hero = home?.hero[heroIndex % Math.max(1, home.hero.length)];
+  const heroes = shownHeroes(state);
+  const hero = heroes[heroIndex % Math.max(1, heroes.length)];
   // The heroes whose art is on screen, as their heroPreview widgets report it.
   const [visibleHeroes, setVisibleHeroes] = useState<ReadonlySet<string>>(() => new Set());
   const heroVisible = useCallback((id: string, visible: boolean) => {
