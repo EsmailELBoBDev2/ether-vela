@@ -5,7 +5,7 @@ export type { MediaAccess, VelaPlayerViewProps } from '@vela/player-api';
 
 const capabilities: PlayerCapabilities = {
   containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: [],
-  hls: false, mse: true, hdr: [], maxWidth: 1920, maxHeight: 1080,
+  hls: false, mse: true, hdr: [], maxWidth: 1920, maxHeight: 1080, features: { adaptiveHLS: true },
 };
 
 export const VelaPlayer: VelaPlayerModule & { setBrokerOrigin(origin: string): void } = {
