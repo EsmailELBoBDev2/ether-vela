@@ -9,7 +9,8 @@ import { BlurView } from 'expo-blur';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, StyleSheet, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
-import { ownKeyboard, TvKeyboard } from '../common/tv-keyboard';
+import { TvKeyboard } from '../common/tv-keyboard';
+import { offersVelaSearchKeyboard } from './keyboard-capability';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
@@ -106,11 +107,11 @@ export function SearchField({ ctx }: WidgetProps) {
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
   const keyboardButton = useRef<Focusable | null>(null);
-  const doneFocus = useSearchDoneFocus(OWN_KEYBOARD ? keyboardButton : frame, query.text, host.env.search);
+  const doneFocus = useSearchDoneFocus(offersVelaSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
   const history = useSearchHistory();
   const submit = () => {
     host.submitSearch?.(query.text);
-    if (OWN_KEYBOARD) history?.remember(query.text);
+    if (offersVelaSearchKeyboard) history?.remember(query.text);
     doneFocus();
   };
   const doneKeyboard = () => {
@@ -144,7 +145,7 @@ export function SearchField({ ctx }: WidgetProps) {
   }, [searching]);
   // The entry inside the field takes TV focus, but the field draws the ring (below) around its whole
   // box: the shared focus look on the entry itself would show only as a line cut by the field's edge.
-  const framed = Platform.isTV && !OWN_KEYBOARD;
+  const framed = Platform.isTV && !offersVelaSearchKeyboard;
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {
@@ -189,14 +190,14 @@ export function SearchField({ ctx }: WidgetProps) {
           style={[query.text === '' ? quiet : text, styles.input] as TextStyle[]}
         />
       </Frame>
-      {OWN_KEYBOARD && <VelaKeyboardButton control={keyboardButton} onPress={openKeyboard} />}
+      {offersVelaSearchKeyboard && <VelaKeyboardButton control={keyboardButton} onPress={openKeyboard} />}
       {query.text !== '' ? (
         <Pressable
           onPress={() => {
             query.change('');
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
             if (Platform.isTV) requestAnimationFrame(() => {
-              if (OWN_KEYBOARD) input.current?.focus();
+              if (offersVelaSearchKeyboard) input.current?.focus();
               else frame.current?.requestTVFocus?.();
             });
           }}
@@ -236,12 +237,11 @@ export function SearchField({ ctx }: WidgetProps) {
         />
       ) : null}
     </View>
-    {OWN_KEYBOARD && <SearchChoices text={query.text} onPick={query.change} />}
+    {offersVelaSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} />}
     </>
   );
 }
 
-const OWN_KEYBOARD = ownKeyboard(Platform.OS, Platform.isTV);
 
 /** How long opening search takes to lay out before the field is checked against the bar. */
 const SETTLE_MS = 250;
@@ -277,6 +277,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     height: '100%',
     padding: 0,
+    textAlignVertical: 'center',
     backgroundColor: 'transparent',
     // The field draws its own focus (the halo); the browser's ring would sit inside it.
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}),

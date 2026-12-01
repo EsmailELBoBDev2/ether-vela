@@ -7,8 +7,13 @@
     "prepare:shaka": "bash scripts/prepare-shaka.sh"
   },
   "dependencies": {
+    "@amazon-devices/expo-asset": "3.0.0",
+    "@amazon-devices/expo-constants": "3.0.2",
     "@amazon-devices/expo-crypto": "2.0.9000000001+12.7.0",
+    "@amazon-devices/expo-file-system": "3.0.0",
+    "@amazon-devices/expo-font": "3.0.0",
     "@amazon-devices/expo-linear-gradient": "2.0.9000000001+12.6.0",
+    "@amazon-devices/keplerscript-turbomodule-api": "1.2.5",
     "@amazon-devices/react-linear-gradient": "2.0.9000000001",
     "@amazon-devices/react-native-async-storage__async-storage": "2.1.9000000001+1.23.1",
     "@amazon-devices/react-native-kepler": "4.0.0",
