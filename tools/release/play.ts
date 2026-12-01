@@ -39,12 +39,15 @@ export function trackRelease(track: string, versionCode: number, releaseNotes: s
   };
 }
 
-export function testTrack(alias: string, tv: boolean) {
+export function testTrack(alias: string, tv: boolean, trackIds: readonly string[]) {
   if (!/^[a-z0-9][a-z0-9_-]*$/.test(alias) || ['production', 'beta'].includes(alias)) {
     throw new Error('Use internal, alpha, or an existing closed test track alias');
   }
-  const name = alias === 'internal' ? 'qa' : alias;
-  return tv ? `tv:${name}` : name;
+  const aliases = alias === 'internal' ? ['internal', 'qa'] : [alias];
+  const candidates = aliases.map(name => tv ? `tv:${name}` : name);
+  const track = candidates.find(name => trackIds.includes(name));
+  if (!track) throw new Error(`No matching testing track in Play Console (${candidates.join(' or ')})`);
+  return track;
 }
 
 export function bundleRequest(edit: string, bundle: Blob) {
@@ -62,28 +65,14 @@ async function main() {
       track: { type: 'string', default: 'internal' },
       'tv-track': { type: 'string' },
       'dry-run': { type: 'boolean' },
+      'list-tracks': { type: 'boolean' },
     },
   });
   const keyPath = process.env.VELA_PLAY_SERVICE_ACCOUNT;
-  if (!values.phone || !values.tv || !keyPath) {
-    throw new Error('Set VELA_PLAY_SERVICE_ACCOUNT and pass --phone and --tv with the AAB paths');
+  if (!keyPath) throw new Error('Set VELA_PLAY_SERVICE_ACCOUNT to the service account JSON path');
+  if (!values['list-tracks'] && (!values.phone || !values.tv)) {
+    throw new Error('Pass --phone and --tv with the AAB paths');
   }
-
-  const bundlePaths = [values.phone, values.tv];
-  const bundles = bundlePaths.map(path => Bun.file(path));
-  if (values.phone === values.tv || bundles.some(bundle => !bundle.size)) {
-    throw new Error('Pass two distinct, non-empty AABs');
-  }
-  const tracks = [testTrack(values.track, false), testTrack(values['tv-track'] ?? values.track, true)];
-  const codes = [false, true].map(tv => playVersionCode(app.expo.android.versionCode, tv));
-  const tag = `v${app.expo.version}`;
-
-  const release = await fetch(`${githubReleases}/${encodeURIComponent(tag)}`, {
-    headers: process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {},
-  });
-  if (!release.ok) throw new Error(`GitHub release ${tag}: HTTP ${release.status}`);
-  const { body } = await release.json() as { body: string | null };
-  const updates = tracks.map((track, index) => trackRelease(track, codes[index], body ?? ''));
 
   const credentials = await Bun.file(keyPath).json() as { type: string; client_email: string; private_key: string };
   if (credentials.type !== 'service_account' || !credentials.client_email || !credentials.private_key) {
@@ -117,6 +106,32 @@ async function main() {
   const edit = `${edits}/${encodeURIComponent(id)}`;
   let committed = false;
   try {
+    const { tracks: available = [] } = await play<{ tracks?: { track: string }[] }>(
+      `${edit}/tracks`, { method: 'GET' },
+    );
+    const trackIds = available.map(({ track }) => track).sort();
+    console.log(`Play tracks: ${trackIds.join(', ') || '(none)'}`);
+    if (values['list-tracks']) return;
+
+    const bundlePaths = [values.phone!, values.tv!];
+    const bundles = bundlePaths.map(path => Bun.file(path));
+    if (bundlePaths[0] === bundlePaths[1] || bundles.some(bundle => !bundle.size)) {
+      throw new Error('Pass two distinct, non-empty AABs');
+    }
+    const tracks = [
+      testTrack(values.track, false, trackIds),
+      testTrack(values['tv-track'] ?? values.track, true, trackIds),
+    ];
+
+    const codes = [false, true].map(tv => playVersionCode(app.expo.android.versionCode, tv));
+    const tag = `v${app.expo.version}`;
+    const release = await fetch(`${githubReleases}/${encodeURIComponent(tag)}`, {
+      headers: process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {},
+    });
+    if (!release.ok) throw new Error(`GitHub release ${tag}: HTTP ${release.status}`);
+    const { body } = await release.json() as { body: string | null };
+    const updates = tracks.map((track, index) => trackRelease(track, codes[index], body ?? ''));
+
     const { bundles: existing = [] } = await play<{ bundles?: { versionCode: number; sha256: string }[] }>(
       `${edit}/bundles`, { method: 'GET' },
     );
@@ -148,6 +163,7 @@ async function main() {
       await play(`${edit}:commit`, { method: 'POST' });
       committed = true;
     }
+    console.log(`${committed ? 'Committed' : 'Validated without committing'} ${tag} on ${tracks.join(' and ')}`);
   } finally {
     if (!committed) {
       await play(edit, { method: 'DELETE' }).catch(error => {
@@ -156,7 +172,6 @@ async function main() {
       });
     }
   }
-  console.log(`${committed ? 'Committed' : 'Validated without committing'} ${tag} on ${tracks.join(' and ')}`);
 }
 
 if (import.meta.main) {

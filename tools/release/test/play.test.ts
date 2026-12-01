@@ -22,10 +22,12 @@ test('JWT assertion targets Google OAuth with the Play scope and a one-hour life
 });
 
 test('each testing track carries its own completed version and localized notes', () => {
-  expect(testTrack('internal', false)).toBe('qa');
-  expect(testTrack('internal', true)).toBe('tv:qa');
-  expect(testTrack('alpha', true)).toBe('tv:alpha');
-  expect(() => testTrack('production', false)).toThrow();
+  const tracks = ['internal', 'tv:qa', 'tv:alpha', 'production'];
+  expect(testTrack('internal', false, tracks)).toBe('internal');
+  expect(testTrack('internal', true, tracks)).toBe('tv:qa');
+  expect(testTrack('alpha', true, tracks)).toBe('tv:alpha');
+  expect(() => testTrack('internal', true, ['internal'])).toThrow('No matching testing track');
+  expect(() => testTrack('production', false, tracks)).toThrow();
   expect(trackRelease('tv:qa', 1002087, ' Fix browse focus. ')).toEqual({
     track: 'tv:qa',
     releases: [{
