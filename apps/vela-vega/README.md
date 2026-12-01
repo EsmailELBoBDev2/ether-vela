@@ -4,7 +4,7 @@ The spike runs the shared Vela store, skin renderer and screen components in the
 
 ## Build the lab package
 
-From this directory on homeserver with Vega SDK 2.0.15159 on PATH:
+From this directory on homeserver with Vega SDK 2.0.15159 and Java 21 or newer on PATH:
 
 ```sh
 npm ci
@@ -14,9 +14,13 @@ sha256sum build/armv7-release/vela-vega_armv7.vpkg
 
 The output targets the 32-bit Fire TV Stick 4K Select. Use the lab's claim, install, launch, press and screenshot commands against `firetv-vega`. The development build pins the lab Ether address and starts with the shared Index skin. `lab-build.json` can opt into a different skin, a return route for isolating a screen, or the W3C capability probe. Use the lab viewer's Quick Connect flow so viewer credentials stay outside the package. The runtime keeps session secrets in memory and stores ordinary preferences with AsyncStorage.
 
-The player is deliberately muted. URL mode accepts a scoped file URL. The HLS prototype uses the shared fMP4 playlist parser and appends one muxed rendition through Vega W3C Media Source Extensions. The player declares H.264/AAC, 1080p and SDR for the spike. Its path authorization rejects URLs outside the selected server's media scope.
+The player stays muted. Progressive files use a scoped W3C Media URL. HLS uses Shaka 4.16.13 with Amazon's Vega r1.2 patches and the SDK's Media Source Extensions. The build downloads and verifies the Amazon patch archive, then builds Shaka into the ignored `dist/shaka` directory. Delete that directory to regenerate it. [Amazon's Shaka integration guide](https://developer.amazon.com/docs/vega/2.0/media-player-shaka-player)
 
-## Device results
+The adapter uses title time for observations and translates it to the media clock for resumed HLS and seeks. Shaka handles split fMP4 and switches between the variants in the selected master. The shared player sends path and track changes through Ether's session API. The Vega view renders scoped WebVTT sidecars, including Ether's growing WebVTT windows. For image subtitles it requests Ether's burn-in path.
+
+The negotiation profile retains H.264/AAC, up to 1080p SDR. The development decoding queries distinguish file and MSE, codec support and display output.
+
+## Port spike device results
 
 On the Fire TV Stick 4K Select (Vega OS 2.1, OE 4.0.0) the ARMv7 package installed and launched in Developer Mode. Quick Connect signed in the dedicated Ether lab viewer. Index rendered the catalogue, and D-pad focus opened Big Buck Bunny from Home. The Cinematic Home path stalled the Hermes thread until the OS watchdog exited the app, including in the lightweight render tier.
 

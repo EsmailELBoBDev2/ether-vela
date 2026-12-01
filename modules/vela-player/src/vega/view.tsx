@@ -27,7 +27,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const sequence = useRef(0);
   const pauseIntent = useRef<{ session: string; paused: boolean } | null>(null);
   const disposal = useRef(Promise.resolve());
-  const refresh = useRef<{ sessionId: string; url: string; count: number } | null>(null);
+  const refresh = useRef<{ sessionId: string; url: string; at: number } | null>(null);
   const subtitleError = useRef<string | null>(null);
   const [reload, setReload] = useState(0);
   const held = useRef<{ session: string; generation: number; position: number } | null>(null);
@@ -131,8 +131,12 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       latest.current.onError?.(failure);
     }
 
-    function retry() {
+    function savePosition() {
       held.current = { session: initial.sessionId, generation: initial.seekGeneration, position: position() };
+    }
+
+    function retry() {
+      savePosition();
       setReload(value => value + 1);
     }
 
@@ -141,8 +145,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       const value = error?.category === 1 ? error.data?.[1] : undefined;
       const status = typeof value === 'number' && value >= 400 && value <= 599 ? value : undefined;
       if ((status === 401 || status === 403 || status === 410) && latest.current.onSessionRefresh &&
-          (refresh.current?.sessionId !== initial.sessionId || refresh.current.url !== url || refresh.current.count < 1)) {
-        refresh.current = { sessionId: initial.sessionId, url: url!, count: 1 };
+          (refresh.current?.sessionId !== initial.sessionId || refresh.current.url !== url || Date.now() - refresh.current.at >= 15_000)) {
+        refresh.current = { sessionId: initial.sessionId, url: url!, at: Date.now() };
+        savePosition();
         emit('recovering');
         latest.current.onSessionRefresh({ sessionId: initial.sessionId });
         // A renewed URL replaces this effect. An unchanged plan gets one fresh
