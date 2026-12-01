@@ -1,24 +1,32 @@
-import { decodingInfo, MediaSource } from '@amazon-devices/react-native-w3cmedia';
+import { decodingInfo, MediaSource, type MediaDecodingConfiguration } from '@amazon-devices/react-native-w3cmedia';
 
 export async function reportMediaProbe() {
-  const hevc = 'video/mp4; codecs="hvc1.2.4.L150.B0"';
-  const video = {
-    contentType: hevc, width: 3840, height: 2160, bitrate: 15_000_000, framerate: 30, hasAlphaChannel: false,
-  };
-  const audio = {
-    contentType: 'audio/mp4; codecs="ec-3"', channels: '6', bitrate: 448_000, samplerate: 48_000, spatialRendering: false,
-  };
-  console.info('Vela Vega probe', JSON.stringify({
-    hevcMain10Mse: MediaSource.isTypeSupported(hevc),
-    eac3Mse: MediaSource.isTypeSupported(audio.contentType),
-  }));
-  try {
-    const hdr = await decodingInfo({
-      type: 'media-source',
-      video: { ...video, hdrMetadataType: 'smpteSt2086', transferFunction: 'pq', colorGamut: 'rec2020' },
-    });
-    console.info('Vela Vega HDR10 decoding probe', JSON.stringify({ supported: hdr.supported, smooth: hdr.smooth }));
-  } catch {
-    console.info('Vela Vega HDR10 decoding probe unavailable');
+  const main = 'video/mp4; codecs="hvc1.1.6.L120.B0"';
+  const main10 = 'video/mp4; codecs="hvc1.2.4.L150.B0"';
+  const sd = { width: 1920, height: 1080, bitrate: 6_000_000, framerate: 30, hasAlphaChannel: false };
+  const uhd = { ...sd, width: 3840, height: 2160, bitrate: 15_000_000 };
+  const hdr10 = { ...uhd, contentType: main10, hdrMetadataType: 'smpteSt2086' as const,
+    transferFunction: 'pq' as const, colorGamut: 'rec2020' as const };
+  const configurations: [string, Omit<MediaDecodingConfiguration, 'type'>][] = [
+    ['HEVC Main 1080p30', { video: { ...sd, contentType: main } }],
+    ['HEVC Main10 2160p30', { video: { ...uhd, contentType: main10 } }],
+    ['HEVC Main10 HDR10 2160p30', { video: hdr10 }],
+    ...['mp4a.40.2', 'ac-3', 'ec-3', 'dtsc', 'dtsh'].map((codec): [string, Omit<MediaDecodingConfiguration, 'type'>] => [
+      codec, { audio: { contentType: `audio/mp4; codecs="${codec}"`, channels: codec === 'mp4a.40.2' ? '2' : '6',
+        bitrate: codec === 'mp4a.40.2' ? 128_000 : 448_000, samplerate: 48_000, spatialRendering: false } },
+    ]),
+  ];
+  for (const [name, config] of configurations) {
+    for (const type of ['file', 'media-source'] as const) {
+      try {
+        const result = await decodingInfo({ ...config, type });
+        console.info('Vela Vega decoding query', JSON.stringify({
+          name, type, supported: result.supported, smooth: result.smooth, powerEfficient: result.powerEfficient,
+          ...(type === 'media-source' && { mime: MediaSource.isTypeSupported((config.video ?? config.audio)!.contentType) }),
+        }));
+      } catch {
+        console.info('Vela Vega decoding query unavailable', name, type);
+      }
+    }
   }
 }
