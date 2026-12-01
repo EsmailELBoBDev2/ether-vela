@@ -62,12 +62,19 @@ internal class TappedExtractorsFactory(private var base: ExtractorsFactory, priv
     extractors.map { TappedExtractor(it, policy, if (transcode) parsers else null) }.toTypedArray()
 }
 
+/** Keep SubRip samples in their source format so the text renderer parses only the selected track.
+ * The extraction-time parser otherwise sends every cue through Android's HTML parser, even with subtitles off. */
+private class ExtractionSubtitleParsers(private val delegate: SubtitleParser.Factory) : SubtitleParser.Factory by delegate {
+  override fun supportsFormat(format: Format): Boolean =
+    format.sampleMimeType != MimeTypes.APPLICATION_SUBRIP && delegate.supportsFormat(format)
+}
+
 private class TappedExtractor(private val inner: Extractor, private val policy: TapPolicy, private val parsers: SubtitleParser.Factory?) : Extractor {
   private val taps = mutableListOf<TrackTap>()
   override fun sniff(input: ExtractorInput) = inner.sniff(input)
   override fun getSniffFailureDetails() = inner.sniffFailureDetails
   override fun init(output: ExtractorOutput) {
-    val downstream = parsers?.let { SubtitleTranscodingExtractorOutput(output, it) } ?: output
+    val downstream = parsers?.let { SubtitleTranscodingExtractorOutput(output, ExtractionSubtitleParsers(it)) } ?: output
     inner.init(object : ExtractorOutput {
       override fun track(id: Int, type: Int): TrackOutput {
         val track = downstream.track(id, type)
