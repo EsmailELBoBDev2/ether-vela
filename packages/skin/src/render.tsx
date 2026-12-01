@@ -591,7 +591,8 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
       return <SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />;
     };
     const lazy = node.items ? undefined : LAZY_REPEATS[node.over];
-    if (lazy) return <LazyRepeat {...lazy} contexts={contexts} draw={draw} />;
+    if (lazy) return <LazyRepeat {...lazy} contexts={contexts} draw={draw}
+      laterShelf={node.over === 'row.items' && !!ctx.row && ctx.index > 0} />;
     const drawn = contexts.map(draw);
     const TitlePanels = node.over === 'detail.related' ? surfaceSlots?.titlePanels : undefined;
     const title = TitlePanels ? env.detail?.title[0] : undefined;
@@ -1830,13 +1831,14 @@ const LAZY_STILL_PIECE_MS = 48;
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-function LazyRepeat({ axis, batch, contexts, draw }: {
+function LazyRepeat({ axis, batch, contexts, draw, laterShelf }: {
   axis: 'x' | 'y';
   batch: number;
   contexts: Ctx[];
   draw: (ctx: Ctx) => ReactElement;
+  laterShelf: boolean;
 }) {
-  const [count, setCount] = useState(() => lazyInitialCount(axis, liteRender()));
+  const [count, setCount] = useState(() => lazyInitialCount(axis, liteRender(), laterShelf));
   const [pitch, setPitch] = useState(0);
   const spacer = useRef<HostInstance>(null);
   const counted = useRef(count);
@@ -1851,6 +1853,12 @@ function LazyRepeat({ axis, batch, contexts, draw }: {
   const complete = shown >= contexts.length;
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const measuring = useRef(false);
+  const idle = useRef<number | undefined>(undefined);
+  const cancelIdle = useCallback(() => {
+    if (idle.current === undefined) return;
+    cancelIdleCallback(idle.current);
+    idle.current = undefined;
+  }, []);
   // A press blocked on the spacer can request a batch beyond the visible area.
   const ahead = useCallback((waiting?: boolean) => {
     const view = spacer.current;
@@ -1866,19 +1874,32 @@ function LazyRepeat({ axis, batch, contexts, draw }: {
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       if (!lazyNear(axis, rect, screen, lazyReach(axis, moving, Platform.isTV, liteRender())) && !(waiting && lazyNear(axis, rect, screen, 1))) return;
-      // Beyond what a scroll is about to reach, the page draws one piece at a time while still.
-      if (!waiting && !moving && (liteRender() || !lazyNear(axis, rect, screen, lazyReach(axis, true, Platform.isTV)))) {
-        const now = Date.now();
-        if (now - lazyStillDrawnAt < LAZY_STILL_PIECE_MS) {
-          clearTimeout(later.current);
-          later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_PIECE_MS);
-          return;
+      const lite = liteRender();
+      const grow = () => {
+        if (view !== spacer.current || counted.current !== at) return;
+        // Across the page, space out idle mounts so the native renderer can upload artwork
+        // between shelf updates.
+        if (!waiting && !moving && (lite || !lazyNear(axis, rect, screen, lazyReach(axis, true, Platform.isTV)))) {
+          const now = Date.now();
+          if (now - lazyStillDrawnAt < LAZY_STILL_PIECE_MS) {
+            clearTimeout(later.current);
+            later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_PIECE_MS);
+            return;
+          }
+          lazyStillDrawnAt = now;
         }
-        lazyStillDrawnAt = now;
+        startTransition(() => setCount(n => (n === at && n < total.current ? n + lazyBatch(axis, batch, moving, lite) : n)));
+      };
+      const warming = lite && !waiting && !moving && !lazyNear(axis, rect, screen, 0);
+      if (warming && typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+        if (idle.current !== undefined) return;
+        idle.current = requestIdleCallback(() => {
+          idle.current = undefined;
+          if (Date.now() - lazyScrolledAt >= LAZY_STILL_MS) grow();
+        }, { timeout: 200 });
+      } else {
+        grow();
       }
-      // A transition: drawing a batch of rows or cards yields to the remote, so a press made while
-      // it draws moves focus at once instead of waiting for every card of the batch.
-      startTransition(() => setCount(n => (n === at && n < total.current ? n + lazyBatch(axis, batch, moving, liteRender()) : n)));
     });
   }, [axis, batch]);
   const aheadRef = useRef(ahead);
@@ -1886,11 +1907,12 @@ function LazyRepeat({ axis, batch, contexts, draw }: {
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
   const scrolled = useCallback((fillVisible: boolean) => {
     lazyScrolledAt = Date.now();
+    cancelIdle();
     clearTimeout(later.current);
     later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_MS + 16);
     if (fillVisible) ahead();
-  }, [ahead]);
-  useEffect(() => () => clearTimeout(later.current), []);
+  }, [ahead, cancelIdle]);
+  useEffect(() => () => { clearTimeout(later.current); cancelIdle(); }, [cancelIdle]);
   useEffect(() => {
     if (complete) return;
     const frame = requestAnimationFrame(() => ahead());

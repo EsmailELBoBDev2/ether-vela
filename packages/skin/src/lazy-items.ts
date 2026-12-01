@@ -1,9 +1,9 @@
 // Pure arithmetic for lazily drawn rows and row items (render.tsx LazyRepeat).
 
 /** Bound the first commit before the route or shelf has a measured layout. */
-export function lazyInitialCount(axis: 'x' | 'y', lite: boolean): number {
+export function lazyInitialCount(axis: 'x' | 'y', lite: boolean, laterShelf = false): number {
   if (axis === 'y') return lite ? 1 : 3;
-  return lite ? 3 : 8;
+  return lite ? (laterShelf ? 1 : 3) : 8;
 }
 
 export interface LazySample { count: number; at: number }

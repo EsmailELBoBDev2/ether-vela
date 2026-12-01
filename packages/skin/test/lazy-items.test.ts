@@ -5,6 +5,8 @@ describe('lazily drawn rows and items', () => {
   test('the lite first commit mounts one shelf with three cards at most', () => {
     expect(lazyInitialCount('y', true)).toBe(1);
     expect(lazyInitialCount('x', true)).toBe(3);
+    expect(lazyInitialCount('x', true, true)).toBe(1);
+    expect(lazyInitialCount('x', false, true)).toBe(8);
     expect(lazyInitialCount('y', false)).toBe(3);
     expect(lazyInitialCount('x', false)).toBe(8);
   });
