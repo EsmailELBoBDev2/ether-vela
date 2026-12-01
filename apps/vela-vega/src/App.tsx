@@ -20,22 +20,23 @@ import Game from '../../vela/app/game/[id]';
 import Playlists from '../../vela/app/playlists';
 import Libraries from '../../vela/app/libraries';
 import Multiview from '../../vela/app/multiview';
+import { config } from './config';
 import { reportMediaProbe } from './media-probe';
-import { loadPreferences } from './storage';
+import { loadPreferences, loadSecrets } from './storage';
 import { navigation } from './router';
 
 const Stack = createVegaStack();
-const labBuild: { returnTo?: string; skin?: string; probeMedia?: boolean } = require('../lab-build.json');
 appRenderTier();
 
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   useEffect(() => {
-    if (labBuild.probeMedia) void reportMediaProbe().catch(() => console.info('Vela Vega media probe unavailable'));
-    void loadPreferences(labBuild.skin).then(() => setState('ready'), () => setState('error'));
+    if (config.probeMedia) void reportMediaProbe().catch(() => console.info('Vela Vega media probe unavailable'));
+    void Promise.all([loadPreferences(config.skin), loadSecrets()])
+      .then(() => setState('ready'), () => setState('error'));
   }, []);
   if (state !== 'ready') return <View style={{ flex: 1, backgroundColor: '#111' }}>
-    {state === 'error' && <Text style={{ color: '#fff' }}>Vela could not read device preferences.</Text>}
+    {state === 'error' && <Text style={{ color: '#fff' }}>Vela could not read device storage.</Text>}
   </View>;
   return (
     <SafeAreaProvider>
@@ -43,7 +44,7 @@ export function App() {
         <VelaProvider>
           <SurfaceProvider>
             <Stack.Navigator initialRouteName="/sign-in">
-              <Stack.Screen name="/sign-in" component={SignIn} initialParams={{ returnTo: labBuild.returnTo }} />
+              <Stack.Screen name="/sign-in" component={SignIn} initialParams={{ returnTo: config.returnTo }} />
               <Stack.Screen name="/connect" component={Connect} />
               <Stack.Screen name="/" component={Sections} />
               <Stack.Screen name="/live" component={Sections} />

@@ -10,16 +10,19 @@ if (!globalThis.crypto?.getRandomValues) {
 }
 
 export function aboutApp() {
-  return { version: config.appVersion, build: '', platform: 'Vega OS' };
+  return { version: config.appVersion, build: String(config.buildNumber), platform: 'Vega OS' };
 }
+
 export function screenArtWidth() {
   const { width, height, scale } = Dimensions.get('screen');
   return Math.min(3840, Math.ceil(Math.max(width, height, 960) * Math.min(2, scale)));
 }
+
 export function platform(): VelaPlatform {
   VelaPlayer.setBrokerOrigin(config.server);
   return {
-    etherOrigin: config.server,
+    // Release builds omit etherOrigin so Vela runs standalone via Connect; lab builds may pin one.
+    etherOrigin: config.server || undefined,
     secrets,
     device: { name: 'Fire TV Stick 4K Select', platform: 'vega' },
     appVersion: config.appVersion,
@@ -27,4 +30,5 @@ export function platform(): VelaPlatform {
     artWidth: screenArtWidth(),
   };
 }
+
 export function listenWebHandoff() { return () => {}; }
