@@ -611,7 +611,7 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   switch (node.kind) {
     case 'box': return node.press?.action === 'openLink'
       ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box node={node} ctx={ctx} route={route} after={after} hero={hero} /></OpenLinkControl>
-      : plainBoxes && !route && !after && !hero && plainBox(node)
+      : (plainBoxes || liteRender()) && !route && !after && !hero && plainBox(node)
       ? <PlainBox node={node} ctx={ctx} /> : <Box node={node} ctx={ctx} route={route} after={after} hero={hero} />;
     case 'text': return <TextNode node={node} ctx={ctx} />;
     case 'image': return <ImageNode node={node} ctx={ctx} />;
@@ -888,8 +888,8 @@ function listenGridKeys(grid: GridFocus) {
 interface GridCellValue { grid: GridFocus; index: number }
 const GridCell = createContext<GridCellValue | null>(null);
 
-/** Native boxes that only draw take PlainBox (plain-box.ts). Android only: tvOS's focus bands and
- * the web's hover looks stay with Box. */
+/** Use the paint-only path by default on hosts where it was previously enabled. Devices on
+ * the lightweight tier also use it, with ordinary Box retained for focus guides. */
 const plainBoxes = Platform.OS === 'android';
 
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
@@ -907,7 +907,9 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const band = useContext(Band);
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
-  if (measuring || (readingStop && !unfocusable)) return <Box node={node} ctx={ctx} />;
+  if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
+    return <Box node={node} ctx={ctx} />;
+  }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
   const text = inheritFrom(parentText, inherited, viewport);
