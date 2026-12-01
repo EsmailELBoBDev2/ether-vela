@@ -489,6 +489,8 @@ internal class Media3Engine(
 
   override fun select(type: String, id: Long?) {
     val trackType = if (type == "audio") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+    // The controller reconciles tracks on each tick. A disabled track type already satisfies Off.
+    if (id == null && trackType in selector.parameters.disabledTrackTypes) return
     val params = selector.buildUponParameters().clearOverridesOfType(trackType).setTrackTypeDisabled(trackType, id == null)
     if (type == "sub" && windowedTrack != null && id != null) windowedSubtitle(null)
     val choice = choices[id]
