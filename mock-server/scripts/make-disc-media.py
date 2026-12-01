@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import wave
 
 from PIL import Image, ImageDraw, ImageFont
@@ -63,14 +64,13 @@ dvd(0).save(ROOT / "dvd-still.png", optimize=True)
 scene((1920, 1080), "BLU-RAY  /  HDMV", "Blue Meridian", hdmv_colors).save(ROOT / "hdmv-still.png", optimize=True)
 
 
-def encode(name, size, seconds, draw_frame, *, stream=False):
+def encode(path, size, seconds, draw_frame, *output):
     fps = 24
-    output = ["-f", "mpegts"] if stream else ["-movflags", "+faststart"]
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{size[0]}x{size[1]}",
             "-framerate", str(fps), "-i", "-", "-c:v", "libx264", "-threads", "2",
             "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "24", "-g", str(fps),
-            "-map_metadata", "-1", *output, str(ROOT / name)]
+            "-map_metadata", "-1", *output, str(path)]
     with subprocess.Popen(args, stdin=subprocess.PIPE) as proc:
         for index in range(seconds * fps):
             proc.stdin.write(draw_frame(math.tau * index / (seconds * fps)).tobytes())
@@ -79,9 +79,10 @@ def encode(name, size, seconds, draw_frame, *, stream=False):
             raise RuntimeError(f"FFmpeg failed for {name}")
 
 
-encode("dvd-loop.mp4", (720, 480), 3, dvd)
-encode("feature.mp4", (640, 360), 8,
-       lambda phase: scene((640, 360), "VELA DISC FIXTURE  /  FEATURE", "The Crossing", hdmv_colors, phase))
+encode(ROOT / "dvd-loop.mp4", (720, 480), 3, dvd, "-movflags", "+faststart")
+encode(ROOT / "feature.mp4", (640, 360), 8,
+       lambda phase: scene((640, 360), "VELA DISC FIXTURE  /  FEATURE", "The Crossing", hdmv_colors, phase),
+       "-movflags", "+faststart")
 
 
 def stream_frame(phase):
@@ -92,7 +93,14 @@ def stream_frame(phase):
     return image
 
 
-encode("bdj-segment.mpegts", (640, 360), 1, stream_frame, stream=True)
+with TemporaryDirectory(dir=ROOT) as tmp:
+    folder = Path(tmp)
+    encode(folder / "bdj.m3u8", (640, 360), 1, stream_frame,
+           "-bf", "0", "-f", "hls", "-hls_time", "1", "-hls_segment_type", "fmp4",
+           "-hls_flags", "independent_segments", "-hls_fmp4_init_filename", "bdj-init.mp4",
+           "-hls_segment_filename", str(folder / "segment-%d.m4s"))
+    (folder / "bdj-init.mp4").replace(ROOT / "bdj-init.mp4")
+    (folder / "segment-0.m4s").replace(ROOT / "bdj-segment.m4s")
 
 
 def tone(name, frequency):
