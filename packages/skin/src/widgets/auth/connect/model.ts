@@ -11,11 +11,16 @@ export interface ServerOption {
   etherOrigin?: string;
   kind: string;
   kindLabel: string;
+  allowsEmptyPassword?: boolean;
   selected: boolean;
   status: 'ready' | 'signed-out' | 'unreachable';
   viewer: string;
   /** Why it is not ready, in the viewer's words, or empty. */
   message: string;
+}
+
+export function credentialsReady(username: string, password: string, allowsEmptyPassword: boolean): boolean {
+  return username.trim() !== '' && (allowsEmptyPassword || password !== '');
 }
 
 export type ProbeState = '' | 'checking' | 'found' | 'invalid' | 'unreachable' | 'unsupported' | 'insecure';

@@ -4,11 +4,13 @@ import { View, type TextInput } from 'react-native';
 import { msg } from '@vela/core';
 import { Alert, Field, Pill } from '../../common/controls';
 import { useAuthLayout } from '../layout-context';
+import { credentialsReady } from './model';
 
-export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQuick = true, compact = false, secondary }: {
+export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQuick = true, compact = false, allowsEmptyPassword = false, secondary }: {
   secondary?: ReactNode;
   busy: boolean;
   canPassword?: boolean;
+  allowsEmptyPassword?: boolean;
   canQuick?: boolean;
   compact?: boolean;
   onSignIn(username: string, password: string): void;
@@ -18,7 +20,7 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
   const passwordInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const ready = username.trim() !== '' && password !== '' && !busy;
+  const ready = canPassword && !busy && credentialsReady(username, password, allowsEmptyPassword);
   const submit = () => { if (ready) onSignIn(username.trim(), password); };
   return (
     <View style={{ gap: layout?.tight ? 8 : 14, flexDirection: compact ? 'row' : 'column', alignItems: compact ? 'center' : undefined }}>

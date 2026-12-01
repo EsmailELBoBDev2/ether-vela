@@ -18,13 +18,15 @@ export function usePlayerSettings(store: Vela): void {
   }, [store]);
   const streaming = useVelaState(state => state.playerSettings.streaming);
   const picture = useVelaState(state => state.playerSettings.picture);
+  const autoplayNext = useVelaState(state => state.playerSettings.autoplayNext);
+  const stillWatchingAfter = useVelaState(state => state.playerSettings.stillWatchingAfter);
   const saved = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const value = JSON.stringify({ streaming, picture });
+    const value = JSON.stringify({ streaming, picture, autoplayNext, stillWatchingAfter });
     // The first value is the one just read (or the defaults): nothing to write yet.
     if (saved.current === undefined) { saved.current = value; return; }
     if (saved.current === value) return;
     saved.current = value;
     try { preferences.set(PLAYER_SETTINGS, value); } catch { /* Kept for this run only. */ }
-  }, [streaming, picture]);
+  }, [streaming, picture, autoplayNext, stillWatchingAfter]);
 }

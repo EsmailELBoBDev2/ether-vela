@@ -30,6 +30,8 @@ export const FOCUS_CSS = `
   box-shadow: inset 0 0 0 5px #101216 !important;
   scale: 1.025;
 }
+/* These actions draw their focus ring on the face inside the press target. */
+[data-vela-player-action="true"]:focus-visible { outline: none; }
 /* A timeline spans the picture: a fine inset edge is enough when tabbed to. */
 [data-vela-focus="timeline"]:focus-visible {
   outline: 1px solid #ffffff99 !important;

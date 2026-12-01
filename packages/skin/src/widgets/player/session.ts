@@ -531,6 +531,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const setStreaming = useCallback((next: Partial<StreamingSettings>) => vela.playerSettings.setStreaming(next), [vela]);
   const streaming = useMemo(() => ({ settings: settings.streaming, metered: settings.metered, set: setStreaming }),
     [settings.streaming, settings.metered, setStreaming]);
+  const autoplay = useMemo(() => ({
+    enabled: settings.autoplayNext,
+    promptAfter: settings.stillWatchingAfter,
+    setEnabled: (enabled: boolean) => vela.playerSettings.setAutoplayNext(enabled),
+    setPromptAfter: (count: 0 | 3 | 5) => vela.playerSettings.setStillWatchingAfter(count),
+  }), [settings.autoplayNext, settings.stillWatchingAfter, vela]);
   const sleepTimer = useMemo(() => ({ value: sleep, set: setSleep }), [sleep, setSleep]);
   const setPicture = useCallback((fill: boolean) => vela.playerSettings.setPicture(fill ? 'fill' : 'fit'), [vela]);
   const picture = useMemo(() => (pictureChoice ? { fill: settings.picture === 'fill', set: setPicture } : undefined), [pictureChoice, settings.picture, setPicture]);
@@ -566,6 +572,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       thumbnail,
       streaming,
       sleep: sleepTimer,
+      autoplay,
       picture,
     },
     view,

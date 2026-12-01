@@ -20,6 +20,7 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByRole('button', 'Mark watched')).toBeVisible();
   }
 
+  let originalSettings: string | null | undefined;
   try {
     await app.open('/vela/');
     const rowHeadings = screen.getByRole('heading', /^See all /);
@@ -51,6 +52,13 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
       ...Array.from(document.querySelectorAll<HTMLElement>('[data-testid="detail-frame"] *'), element => element.scrollTop),
     ))).toBe(0);
 
+    // This test inspects the completed episode's controls and Home state.
+    originalSettings = await browser.evaluate(() => {
+      const key = 'vela.pref.player-settings';
+      const before = localStorage.getItem(key);
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(before ?? '{}'), autoplayNext: false }));
+      return before;
+    });
     await app.open('/vela/watch/0000000000000001000e38bc2766e111');
     await expect(screen.getByText('S1 · E1 · Heartbreak')).toBeVisible({ timeout: 30_000 });
     const scrubber = screen.getByTestId('player-scrub');
@@ -73,6 +81,11 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
   } finally {
     const close = screen.getByRole('button', 'Close player');
     if (await close.isVisible()) await close.tap();
+    if (originalSettings !== undefined) await browser.evaluate(before => {
+      const key = 'vela.pref.player-settings';
+      if (before === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, before);
+    }, originalSettings);
     await app.open(campus);
     const cleanupWatchAction = screen.getByTestId('detail-watch-played');
     await expect(cleanupWatchAction).toBeVisible({ timeout: 30_000 });

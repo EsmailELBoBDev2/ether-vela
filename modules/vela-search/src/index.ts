@@ -10,7 +10,7 @@ export interface NativeSearchProps extends ViewProps {
   active?: boolean;
   /** Bumped to move focus into the results (Return found something). */
   focusResults?: number;
-  onChangeText?(event: NativeSyntheticEvent<{ text: string }>): void;
+  onChangeText?(event: NativeSyntheticEvent<{ text: string; emittedAt?: number }>): void;
   /** Return (or focus leaving the keyboard): `focused` when focus already moved into the results. */
   onSubmit?(event: NativeSyntheticEvent<{ text: string; focused: boolean }>): void;
   /** Menu on the keyboard: leave search (Menu in the results goes up to the keyboard natively). */

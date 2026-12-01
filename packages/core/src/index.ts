@@ -5,6 +5,7 @@ export { artworkURL, type Images } from './discovery/artwork';
 export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, withDateDisplay } from './discovery/models';
 export { adoptRows, drawnAs } from './discovery/progress';
 export { clock, duration, localeContext, minute, msg, number, percent, plural, second, setLocale, time, withLocale } from './i18n';
+export { calendarDay, dateText } from './i18n/date';
 export type { LocaleContext } from './i18n';
 export { VelaError } from './adapter/errors';
 export type { FailureKind } from './store/state';
@@ -24,6 +25,7 @@ export type { PlexChoiceOption, PlexLinkView, ProbeResult, ServerOption, ServerR
 export type { HomeRetry, HomeState } from './store/home';
 export { personSectionLabels, libraryKey, type CollectionPage, type LibraryQuery, type LibraryScope } from './store/catalogue';
 export type { LiveChannelResult, LiveProgrammeResult, SearchLane, SearchState } from './store/search';
+export { currentSearchTrace, markSearchInput, markSearchTiming, searchProfileEnabled, searchTimingEnabled } from './store/search-timing';
 export { namesTitle, normalizeQuery, readsAsDescription, searchList, wantsDescription, type SearchList } from './store/search-list';
 export type { MediaAccessGrant, PlaybackPhase, PlaybackState, PlaybackTarget } from './store/playback';
 export { sendKeepalive, stopSessionsOnPageHide } from './store/unload';

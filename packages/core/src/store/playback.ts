@@ -9,14 +9,16 @@ import { hasSubtitleSearch, type SubtitleLanguages, type SubtitleSearchResult } 
 import { deviceLanguages, type SubtitleLanguage } from '../subtitle-languages';
 import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
-import { hasEventStream, hasLibraryLive, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
+import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
 import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
 import { finalRefusal, serverRefused, startRefusal, startRetry } from './start-retry';
 import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, QUIET_SECONDS, stallDeadline, stallVerdict, stallWatch, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
+import { card } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
+import type { Card } from '../models';
 import { followSession } from '../protocol/events';
 import { randomId } from '../protocol/id';
 import { commandFailure, staleGeneration, type CommandOrigin } from './command-failure';
@@ -2175,7 +2177,7 @@ export class Playback {
   }
 
   /** Stop playing: the server releases the session at the plan's generations. */
-  async stop(): Promise<void> {
+  async stop(options?: { completeEpisode: string }): Promise<void> {
     const { target, phase } = this.box.get().playback;
     const plan = this.box.get().playback.plan ?? this.abandoned;
     const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
@@ -2190,7 +2192,8 @@ export class Playback {
     }
     if (plan?.state === 'ended') this.held.delete(plan.sessionId);
     if (!plan || plan.state === 'ended') return;
-    await this.finish(plan, target, phase, last, this.reporting);
+    const completed = !!options && target?.kind === 'title' && plan.titleId === options.completeEpisode;
+    await this.finish(plan, target, phase, last, this.reporting, false, completed);
   }
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
@@ -2238,7 +2241,7 @@ export class Playback {
   }
 
   /** Release a session that played, then publish the resume state the server kept for it. */
-  private async finish(plan: V.PlaybackPlan, target: PlaybackTarget | null, phase: PlaybackPhase, last: LastPosition | undefined, reported: Promise<V.Ack | undefined>, handedOver = false): Promise<void> {
+  private async finish(plan: V.PlaybackPlan, target: PlaybackTarget | null, phase: PlaybackPhase, last: LastPosition | undefined, reported: Promise<V.Ack | undefined>, handedOver = false, completeEpisode = false): Promise<void> {
     const held = this.held.get(plan.sessionId);
     const epoch = held?.epoch ?? this.session.epoch;
     const release = () => {
@@ -2270,6 +2273,12 @@ export class Playback {
       release();
       const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
       if (epoch === this.session.epoch && titleId && plan.purpose !== 'preview') {
+        // Advancing from the end of the story lets the credits finish at the viewer's choice.
+        // Persist completion after Stop, which itself can write a resume cursor.
+        if (completeEpisode && !last?.ended && hasTitleManagement(adapter) && (!canStop || await canStop())) {
+          await adapter.setTitleWatch(titleId, { played: true, idempotencyKey: this.session.key() });
+          last = { sessionId: plan.sessionId, seconds: 0, ended: true };
+        }
         // Some servers return the raw session cursor even though their resume policy drops
         // it. Read the persisted watch state before publishing any resume UI.
         const detail = await adapter.detail(titleId, true);
@@ -2341,9 +2350,10 @@ export class Playback {
    * The episode after `episode` in its series, for the player's Next episode, or null when it is the
    * last (or its series cannot be read). Read from the server's own title details, whatever its kind.
    */
-  async nextEpisode(episode: EpisodeRef): Promise<V.Title | null> {
+  async nextEpisode(episode: EpisodeRef): Promise<Card | null> {
     const connection = await this.session.ready();
-    return episodeAfter(episode, id => connection.adapter.detail(id));
+    const next = await episodeAfter(episode, id => connection.adapter.detail(id));
+    return next ? card(next, '', await connection.images()) : null;
   }
 
   /**

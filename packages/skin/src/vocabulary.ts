@@ -15,7 +15,7 @@ import type { AuthView } from './widgets/auth/model';
 import { AUTH_VOCABULARY, quickChars } from './widgets/auth/vocabulary';
 import { PREVIEW_VOCABULARY, type PreviewView } from './widgets/common/preview-vocabulary';
 import { SEARCH_VOCABULARY, searchCollection } from './widgets/search/vocabulary';
-import type { LiveView } from './widgets/guide/controller';
+import type { LiveEnv } from './widgets/guide/vocabulary';
 import { LIVE_VOCABULARY, liveCollection } from './widgets/guide/vocabulary';
 import type { CollectionPage, LibraryOption, LibraryPage } from './widgets/library/model';
 import { LIBRARY_VOCABULARY, libraryCollection } from './widgets/library/vocabulary';
@@ -101,7 +101,7 @@ export interface Env {
   /** The card and hero whose trailer previews play now. */
   preview?: PreviewView;
   /** Live TV (the guide, a live home's monitor and listings); none where the server has no live TV. */
-  live?: LiveView;
+  live?: LiveEnv['live'];
   /** The library page on show (routes.library); none on other routes. */
   library?: LibraryPage;
   /** The collection page on show (routes.collection); none on other routes. */
@@ -133,6 +133,9 @@ export interface Ctx {
   /** A season's compact selector label; absent when the same card appears outside a selector. */
   seasonLabel?: string;
   hit?: Hit;
+  /** Card from the main search results collection. */
+  searchTitle?: boolean;
+  searchSource?: NonNullable<import('@vela/core').SearchState['sources']>[number];
   searchSection?: import('@vela/core').SearchSection;
   searchResult?: import('@vela/core').SearchResult;
   /** A channel of live.channels or live.favorites. */
@@ -149,12 +152,28 @@ export interface Ctx {
 
 export type Accessor = (c: Ctx, e: Env) => string;
 
-function ratingIcon(rating: NonNullable<Ctx['rating']>): string {
-  if (rating.source === 'rt-audience' || rating.source === 'popcorn') return 'rating-popcorn';
-  if (rating.source !== 'rt-critics' && rating.source !== 'tomatoes') return '';
-  if (rating.state === 'rotten') return 'rating-splat';
-  if (rating.state === 'certified') return 'rating-certified';
-  return 'rating-tomato';
+export function ratingIcon(rating: NonNullable<Ctx['rating']>): string {
+  if (rating.source === 'rt-critics' || rating.source === 'tomatoes') {
+    if (rating.state === 'rotten') return 'rating-splat';
+    if (rating.state === 'certified') return 'rating-certified';
+    if (rating.state === 'fresh') return 'rating-tomato';
+    return rating.score < 60 ? 'rating-splat' : 'rating-tomato';
+  }
+  if (rating.source === 'rt-audience' || rating.source === 'popcorn') {
+    if (rating.state === 'spilled') return 'rating-popcorn-spilled';
+    if (rating.state === 'upright') return 'rating-popcorn';
+    return rating.score < 60 ? 'rating-popcorn-spilled' : 'rating-popcorn';
+  }
+  if (rating.source === 'imdb') return 'rating-imdb';
+  if (rating.source === 'metacritic') {
+    const score = Math.round(rating.score);
+    if (score >= 61) return 'rating-metacritic-green';
+    if (score >= 40) return 'rating-metacritic-yellow';
+    return 'rating-metacritic-red';
+  }
+  if (rating.source === 'letterboxd') return 'rating-letterboxd';
+  if (rating.source === 'tmdb') return 'rating-tmdb';
+  return '';
 }
 
 const yes = (value: boolean) => (value ? 'true' : 'false');
@@ -377,9 +396,10 @@ export const VOCABULARY: Record<string, Accessor> = {
   'rating.accessibleLabel': c => {
     const r = c.rating;
     if (!r) return '';
-    const icon = ratingIcon(r);
-    if (!icon) return `${r.label} ${r.value}`;
-    const source = msg(icon === 'rating-popcorn' ? 'ratings.rtAudience' : 'ratings.rtCritics');
+    const isCritics = r.source === 'rt-critics' || r.source === 'tomatoes';
+    const isAudience = r.source === 'rt-audience' || r.source === 'popcorn';
+    if (!isCritics && !isAudience) return `${r.label} ${r.value}`;
+    const source = msg(isAudience ? 'ratings.rtAudience' : 'ratings.rtCritics');
     const value = msg('ratings.percentSpoken', { value: number(r.score, { maximumFractionDigits: 0 }) });
     const state = ['fresh', 'rotten', 'certified', 'upright', 'spilled'].includes(r.state) ? msg(`ratings.state.${r.state}`) : '';
     return state ? `${source} ${value}, ${state}` : `${source} ${value}`;
@@ -598,7 +618,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
 
 /** Shelves keyed by what they hold: a Continue row that moves a title to the front, or a progress
  * shelf added above others, moves the drawn cards and rows instead of redrawing them in place. */
-const IDENTITY = new Set(['home.rows', 'row.items', 'library.rows', 'search.sections', 'search.sectionResults']);
+const IDENTITY = new Set(['home.rows', 'row.items', 'library.rows', 'search.titles', 'search.leadSources', 'search.afterSources', 'search.sourceCards', 'search.sections', 'search.sectionResults']);
 
 /** A stable key for a repeated item: its position and the id of the item it binds; for shelves and
  * their cards, their identity. */

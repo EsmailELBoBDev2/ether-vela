@@ -1,4 +1,4 @@
-import type { Card } from '@vela/core';
+import { calendarDay, dateText, localeContext, type Card } from '@vela/core';
 
 export interface TimelineGroup {
   key: string;
@@ -8,18 +8,10 @@ export interface TimelineGroup {
 
 interface CalendarDate { year: number; month: number; day: number }
 
-const dateParts = new Map<string, Intl.DateTimeFormat>();
 function calendarDate(value: Date, timeZone: string): CalendarDate | undefined {
-  if (!Number.isFinite(value.getTime())) return undefined;
-  const key = timeZone;
-  let format = dateParts.get(key);
-  if (!format) {
-    format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-    dateParts.set(key, format);
-  }
-  const fields = Object.fromEntries(format.formatToParts(value).map(part => [part.type, part.value]));
-  const year = Number(fields.year), month = Number(fields.month), day = Number(fields.day);
-  return Number.isInteger(year) && Number.isInteger(month) && Number.isInteger(day) ? { year, month, day } : undefined;
+  const date = new Date(calendarDay(value.getTime(), timeZone));
+  return Number.isFinite(date.getTime())
+    ? { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() } : undefined;
 }
 
 function releaseDate(value: string): CalendarDate | undefined {
@@ -43,13 +35,12 @@ function bucket(value: CalendarDate | undefined, today: CalendarDate, locale: st
   if (value.year === today.year && value.month === today.month) return { key: 'earlier', label: 'Earlier' };
   return {
     key: `month:${keyOf(value)}`,
-    label: new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' })
-      .format(new Date(Date.UTC(value.year, value.month - 1, 15))),
+    label: dateText(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }, Date.UTC(value.year, value.month - 1, 15)),
   };
 }
 
 /** Groups an accumulated paged answer. Identity deduplication lets adjacent pages overlap safely. */
-export function timelineGroups(items: Card[], now = new Date(), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', locale = 'en'): TimelineGroup[] {
+export function timelineGroups(items: Card[], now = new Date(), timeZone = localeContext().timeZone, locale = 'en'): TimelineGroup[] {
   const today = calendarDate(now, timeZone) ?? calendarDate(now, 'UTC')!;
   const groups = new Map<string, TimelineGroup>();
   const seen = new Set<string>();
@@ -73,5 +64,5 @@ export function watchedTime(value: string, now = new Date(), locale = 'en'): str
   const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   if (absolute < 60 * 60_000) return relative.format(Math.round(delta / 60_000), 'minute');
   if (absolute < 7 * 86_400_000) return relative.format(Math.round(delta / 3_600_000), 'hour');
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(then);
+  return dateText(locale, { dateStyle: 'medium', timeStyle: 'short' }, then.getTime(), 'minute');
 }

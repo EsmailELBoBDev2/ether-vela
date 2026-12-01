@@ -1,5 +1,5 @@
 import { SearchHistoryProvider } from './search-history';
-import { allowsOfflineRoute, isPlayableDownload } from '@vela/core';
+import { allowsOfflineRoute, isPlayableDownload, opensMediaPage } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
 import type { SkinDocument } from '../../../packages/protocol/skin';
 // The app's state for its routes: the core store (sessions, servers, catalogue, search, playback,
@@ -8,7 +8,7 @@ import type { SkinDocument } from '../../../packages/protocol/skin';
 // server sends the viewer to /sign-in.
 import { usePathname } from 'expo-router';
 import { router } from './router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
 import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
@@ -23,10 +23,11 @@ import {
   type SkinHost,
   type Viewport,
 } from '@vela/skin';
+import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
-import { LiveProvider, useLiveView } from '@vela/skin/src/widgets/guide';
+import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
@@ -63,7 +64,7 @@ import { useLast } from '@vela/skin/src/presence';
 
 const SKIN_PREFERENCE = 'skin';
 import { authArt } from './auth-art';
-import { createEnvironmentReader } from './env';
+import { createEnvironmentReader, ROUTE_CACHE_LIMIT } from './env';
 import { appRenderTier } from './render-tier';
 import { WatchFeedbackProvider } from '@vela/skin/src/widgets/watch-feedback';
 import { wireLocalSources } from './local-sources';
@@ -310,7 +311,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const width = windowSize.width - safeArea.left - safeArea.right;
   const height = windowSize.height;
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
-  const liveView = useLiveView();
+  const liveView = useLiveBindings();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
   const view = useViewState(state.home.value?.hero.length ?? 0, state.search.query, heroPreviewing, pathname === '/');
@@ -502,6 +503,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // Typing stays on the screen it began on: the address follows the query in place (#21), as a
   // route change per keystroke remounted home and dropped the field's focus.
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
+  const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const multiviewContext = useMultiview();
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
@@ -530,6 +532,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     ...navigatorPadsSystemBars && { height: height - insets.bottom, windowInsets: insets },
     insets: { ...insets, top: headerTop, bottom: navigatorPadsSystemBars ? 0 : insets.bottom },
   }), [viewport, height, insets, headerTop]);
+  useLayoutEffect(() => {
+    store.search.setTileWidth(searchPosterWidth(sectionViewport, Dimensions.get('window').scale));
+  }, [store, sectionViewport]);
   const image = useCallback<SkinHost['image']>(path => {
     const source = assetData[path] ?? assetSource(path, origin);
     if (source === undefined) return undefined;
@@ -553,18 +558,23 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // env.canVisualize: the shipped visualizer's own check for this device (it turns false if the
   // renderer fails here), which the visualizer block reads.
   const visualizes = useCanVisualize(true);
-  // A pointer over (or focus on) a section's destination reads its first page ahead.
+  // Read ahead for navigation destinations and focused search results.
   const prefetch = useCallback<NonNullable<SkinHost['prefetch']>>((action, arg) => {
+    if (action === 'select') {
+      const [id, kind] = arg.split('|');
+      if (id && kind && (opensMediaPage(kind) || ['movie', 'show', 'season', 'episode'].includes(kind))) void store.catalogue.title(id);
+    }
     if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
-  const hosts = useRef(new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>());
+  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>(),
+    [readEnvironment]);
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
     const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
-      live: live ? liveView : undefined,
+      live: liveView,
       route,
       entry,
       library,
@@ -577,7 +587,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     });
     const key = `${route}:${entry}:${library ?? ''}`;
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
-    const previous = hosts.current.get(key);
+    const previous = hosts.get(key);
     if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
       doc: resolved.doc,
@@ -603,13 +613,15 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : `/row/${encodeURIComponent(row.id)}`) : undefined,
       refreshHeroArtwork: previous?.host.refreshHeroArtwork ?? (id => store.home.refreshArtwork(id)),
       setQuery,
+      submitSearch,
       setFlag: view.setFlag,
       loadMore,
       prefetch,
     };
-    hosts.current.set(key, { inputs, host: result, libraries: state.libraries.value });
+    hosts.set(key, { inputs, host: result, libraries: state.libraries.value });
+    if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
-  }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, loadMore, prefetch, visualizes]);
+  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(

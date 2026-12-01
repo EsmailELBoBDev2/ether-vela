@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.21';
+const version = '1.0.23';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 /** A rule under a box (and nothing on its other sides). */
@@ -1160,7 +1160,7 @@ const detail: Node = {
             },
             { type: 'use', template: 'velaEpisodeContext' },
             { type: 'text', text: '{detail.facts}', style: { 'font-size': '13px' } },
-            titleRatings('$ui.inkSecondary'),
+            titleRatings('$ui.ink'),
             { type: 'use', template: 'velaSummary', style: { 'font-size': '16px', 'line-height': '1.6' } },
             { type: 'box', style: { 'flex-direction': 'row', 'flex-wrap': 'wrap', 'align-items': 'center', gap: '10px' }, children: [
               playButton('{s:resume}', [{ test: 'detail.canPlay' }, { test: 'detail.hasResume' }]),
@@ -1282,7 +1282,7 @@ const title: Node = {
 
 export default {
   schema: 1,
-  renderer: 23,
+  renderer: 25,
   status: true,
   id,
   name: 'Index',

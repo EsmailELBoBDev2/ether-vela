@@ -6,13 +6,19 @@ import { snapshotMatchesPlan, windowsSnapshot } from './snapshot';
 
 let sequence = 0;
 
-/** The native video is drawn behind the WebView: clear the backgrounds of the player's node and
- * every ancestor so the page's chrome lies over the picture, and put them back on dispose. */
+/** Reveal native video behind the page and restore the page on dispose or browser fallback. */
 function seeThrough(node: HTMLElement): () => void {
   const saved: [HTMLElement, string, string, string, string][] = [];
-  const backdrop = document.createElement('style');
-  backdrop.textContent = ':fullscreen::backdrop { background: transparent !important; }';
-  document.head.appendChild(backdrop);
+  const styleSheet = document.createElement('style');
+  styleSheet.textContent = ':fullscreen::backdrop { background: transparent !important; }';
+  // A transparent title modal can keep Home painted even when Watch hides the title.
+  // Suppress inactive route layers alongside the focused Watch branch, outside its chrome.
+  if (node.closest('[data-testid="watch-stage"]')) {
+    styleSheet.textContent += `
+      :has([data-testid="watch-stage"]:not([inert] *)) > [inert] { display: none !important; }
+    `;
+  }
+  document.head.appendChild(styleSheet);
   for (let element: HTMLElement | null = node; element; element = element.parentElement) {
     const style = element.style;
     saved.push([element, style.getPropertyValue('background-color'), style.getPropertyPriority('background-color'),
@@ -21,7 +27,7 @@ function seeThrough(node: HTMLElement): () => void {
     style.setProperty('background-image', 'none', 'important');
   }
   return () => {
-    backdrop.remove();
+    styleSheet.remove();
     for (const [element, color, colorPriority, image, imagePriority] of saved) {
       element.style.setProperty('background-color', color, colorPriority);
       element.style.setProperty('background-image', image, imagePriority);

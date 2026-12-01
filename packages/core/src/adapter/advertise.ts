@@ -22,6 +22,7 @@ import {
   hasTrackChanges,
   hasTrailerPreviews,
   hasUnifiedSearch,
+  hasTypeAheadSearch,
   hasVersions,
   hasViewerPlaylists,
 } from './capabilities';
@@ -47,6 +48,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       descriptiveSearch: operation('descriptiveSearch', hasDescriptiveSearch(adapter)),
       aiSearch: operation('aiSearch', hasAiSearch(adapter)),
       ...(hasUnifiedSearch(adapter) && description.features.unifiedSearch ? { unifiedSearch: description.features.unifiedSearch } : {}),
+      ...(hasTypeAheadSearch(adapter) && description.features.typeAheadSearch?.version === 1
+        ? { typeAheadSearch: description.features.typeAheadSearch } : {}),
       proactiveFallback: operation('proactiveFallback', hasProactiveFallback(adapter)),
       liveTV: operation('liveTV', hasLiveTv(adapter)),
       ...(hasLiveTv(adapter) && description.features.liveCatchUp ? { liveCatchUp: description.features.liveCatchUp } : {}),

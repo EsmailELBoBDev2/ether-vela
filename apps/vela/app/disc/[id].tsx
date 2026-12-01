@@ -234,6 +234,7 @@ function DiscFeature({ id, play, onSnapshot, onClose, sendKey, stop, overlay, fo
   };
   return (
     <View style={styles.stage} testID="disc-play">
+      {/* The disc VM decides what follows a title. The disc contract exposes no next episode. */}
       <WatchSurface host={skin} overlay={overlay}
         state={{ ...session.chrome, title, close: onClose, disc: actions, routeFocused: focused }}>
         {captionInsets => session.view.plan?.sessionId === play.plan.sessionId

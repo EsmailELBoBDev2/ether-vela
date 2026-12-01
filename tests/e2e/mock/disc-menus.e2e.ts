@@ -9,7 +9,8 @@ async function openDisc(app: App, screen: Screen, id: string) {
   await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
   await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', `/vela/watch/${id}`);
   await expect(screen.getByTestId('detail-disc-menu')).toHaveAttribute('aria-label', 'Disc menu');
-  await screen.getByTestId('detail-disc-menu').tap();
+  // A pointer left over the newly opened scene can select a button before keyboard input.
+  await screen.getByTestId('detail-disc-menu').press('Enter');
   await expect(screen.getByTestId('disc-stage')).toBeVisible();
 }
 
@@ -49,6 +50,7 @@ describe('Disc menus deterministic release gate', () => {
       element => element.getAttribute('data-testid'),
     ));
     expect(order).toEqual(['detail-play', 'detail-disc-menu', 'detail-versions']);
+    await expect(screen.getByTestId('title-ratings')).toBeVisible();
     await versions.tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
     await expect(screen.getByRole('radio', 'Auto. Ready')).toBeVisible();
@@ -96,8 +98,10 @@ describe('Disc menus deterministic release gate', () => {
         return sent.action === 'playback' && sent.event === 'ended';
       });
       await waitForVideoPlayback(browser, screen);
+      await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
       expect((await returned).status()).toBe(200);
       await expect(scenes).toBeVisible();
+      await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
       const deletion = discResponse(page, 'DELETE');
       await scene.press('Escape');
       expect((await deletion).status()).toBe(204);

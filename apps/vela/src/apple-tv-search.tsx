@@ -1,8 +1,8 @@
 // Apple TV's search screen: the system's search field and keyboard (UISearchController in a
 // UISearchContainerViewController, @vela/search-native), with the skin's search results drawn
 // below them from the search store, as home draws them elsewhere. Typing (on the TV, by
-// dictation or on the iPhone remote keyboard) searches once it pauses; Return searches at once
-// and moves focus into the results when there are any.
+// dictation or on the iPhone remote keyboard) feeds the shared store; Return submits the
+// search and moves focus into the results when there are any.
 //
 // Menu steps back: from the results to the keyboard (natively), from the keyboard out of search
 // (onLeave). A Back pill at the top left of the results is the visible way out.
@@ -10,14 +10,14 @@ import { useIsFocused, useNavigation } from 'expo-router';
 import { router } from './router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { msg } from '@vela/core';
+import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
 import { PX } from '@vela/skin/src/css';
 import { HostContext, InheritedContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { searchDoneFocus } from '@vela/skin/src/widgets/search/focus-policy';
 import { SearchBack } from '@vela/skin/src/widgets/search/search-back';
-import { NativeSearchView, liveQuery, resultsFocus } from '@vela/search-native';
+import { NativeSearchView, resultsFocus } from '@vela/search-native';
 import { useSearchReturn } from './search-return';
 import { useNativeDismissal } from './native-dismissal';
 import { useVela } from './vela';
@@ -43,15 +43,13 @@ export function AppleTvSearch() {
   }, [navigation]);
   useNativeDismissal();
   const back = useMemo(() => <SearchBack onPress={leave} />, [leave]);
-  const live = useMemo(() => liveQuery(text => store.search.setQuery(text)), [store]);
   // The field opens empty, so a query left from elsewhere would show results for nothing typed.
   useEffect(() => {
     if (store.getState().search.query !== '') store.search.clear();
     return () => {
-      live.cancel();
       store.search.clear();
     };
-  }, [live, store]);
+  }, [store]);
 
   // Return asks for focus in the results once they have answered for the submitted text.
   const [submitted, setSubmitted] = useState<string | null>(null);
@@ -59,7 +57,7 @@ export function AppleTvSearch() {
   const view = host?.env.search;
   useEffect(() => {
     if (submitted === null) return;
-    const grouped = view?.query === submitted && view.sections ? searchDoneFocus(submitted, view) : undefined;
+    const grouped = view?.query === submitted && (view.sections || view.typeAhead) ? searchDoneFocus(submitted, view) : undefined;
     const next = grouped ? (grouped.to === 'wait' ? 'wait' : 'focus') : resultsFocus(submitted, view);
     if (next === 'wait') return;
     setSubmitted(null);
@@ -87,10 +85,12 @@ export function AppleTvSearch() {
           focusResults={focusRequest}
           onChangeText={event => {
             setSubmitted(null);
-            live.change(event.nativeEvent.text);
+            const { text, emittedAt } = event.nativeEvent;
+            markSearchInput(text, emittedAt);
+            if (store.getState().search.query !== text) store.search.setQuery(text);
           }}
           onSubmit={event => {
-            live.submit(event.nativeEvent.text);
+            store.search.submit(event.nativeEvent.text);
             // tvOS moves focus into results already drawn; ask only when it could not yet.
             if (!event.nativeEvent.focused) setSubmitted(event.nativeEvent.text);
           }}

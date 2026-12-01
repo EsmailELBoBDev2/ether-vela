@@ -1,3 +1,4 @@
+import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
 export { ScreenActive } from './screen-active';
@@ -35,9 +36,10 @@ import { Animated as RNAnimated, DeviceEventEmitter, Dimensions, findNodeHandle,
 import Animated from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Viewport } from './css';
+import { markSearchRenderEvent, profileSearchImage, useSearchCardLayout, useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
 import { GroupContext, HostContext, InheritedContext, TrackedHost, WidgetInteractionContext, measure, useHost, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
 import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
-import { SYMBOLS } from './icons';
+import { SYMBOLS, viewBoxAspect } from './icons';
 import { useFocusStyles } from './focus';
 import { focusStyle } from './focus-style';
 import { isFocusVisible } from './focus-visible';
@@ -315,6 +317,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   openingFocus?: boolean;
 }) {
   useFocusStyles();
+  useSearchPaint(host.env.search, 'settled');
   const opening = useRouteFocus(opensWithFocus(host.env.route, Platform.isTV, Platform.OS));
   const focus = openingFocus ? opening : null;
   const episodeNav = useMemo(episodeNavigation, []);
@@ -552,6 +555,7 @@ function OpenLinkControl({ press, node, ctx: given, children }: { press: RPress;
 function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node: RNode; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; changed?: boolean }) {
   // Screens: this node reads records through its own reader, so a push redraws only its readers.
   const ctx = useScopedReads(given);
+  useSearchRenderCommit(node.kind, !!(ctx.searchTitle || ctx.searchResult || ctx.searchSource));
   // Development: a probe (tools/perf/screen-record-push.ts) may count which nodes draw.
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
@@ -1077,6 +1081,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
+  const searchCard = ctx.card && (ctx.searchResult || ctx.searchSource || ctx.searchTitle)
+    && (node.press?.action === 'openSearchResult' || cardPrimary?.action === 'select');
+  const searchLayout = useSearchCardLayout(searchTimingEnabled && searchCard && ctx.index === 0 ? env.search : undefined, ctx.card?.id);
   const openAnchoredMenu = useCallback((mode: CardMenuOpenMode) => {
     if (!cardPrimary) return;
     if (mode !== 'keyboard') {
@@ -1153,7 +1160,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const set = (kind: keyof Interaction, on: boolean) => {
     setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
     if (kind !== 'active') groupValue?.report(kind, on);
-    if (on && node.press) host.prefetch?.(node.press.action, cardArg);
+    if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
   // The hero folds as search takes focus. The pinned Search can open it from far down
@@ -1233,7 +1240,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
         : holds(child.when, ctx, env) ? [<SkinNode key={i} node={child} ctx={ctx} />] : []);
-      content = <GridTrack grid={fx.grid} rowGap={style.rowGap} items={cells} />;
+      const search = repeat?.kind === 'repeat' && (repeat.over === 'search.titles' || repeat.over === 'search.sectionResults');
+      content = <GridTrack grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} />;
     }
   }
   if (measuring) {
@@ -1508,10 +1516,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           target?.measureInWindow((_x, y, _width, height) => {
             if (height > 0 && y >= 0) titleChrome(titleControl, y + height);
           });
-        } : undefined}
+        } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
           set('focus', visible);
+          if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
             header.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
           }
@@ -1918,14 +1927,20 @@ function WindowedGrid(props: Omit<React.ComponentProps<typeof WebLibraryGrid>, '
 /** A grid's cells, in a track that fills the box's content width. The track measures that width
  * itself (a box's padding may be a percentage of its parent's width), and the columns divide it:
  * auto-fill takes as many columns as fit at the minimum, then stretches them to fill the row. */
-function GridTrack({ grid, rowGap, items }: { grid: NonNullable<Effects['grid']>; rowGap: unknown; items: ReactElement[] }) {
+function GridTrack({ grid, rowGap, items, search }: {
+  grid: NonNullable<Effects['grid']>; rowGap: unknown; items: ReactElement[]; search?: boolean;
+}) {
   const [width, setWidth] = useState(0);
   // A library page is a hundred cards: the first screenful draws at once and the rest a batch at a
   // time while they are within reach of the screen (GRID_REACH), so switching to a grid answers at
   // once and a long grid is drawn as the viewer moves down it rather than all before it. Cells
   // never leave once drawn; the rows not yet drawn are held by a spacer of their estimated height,
   // so the scroll extent and what follows the grid (its next-page sentinel) stay where they are.
-  const [drawn, setDrawn] = useState(GRID_FIRST);
+  const [drawn, setDrawn] = useState(search ? 0 : GRID_FIRST);
+  const gap = grid.gap;
+  const count = grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap)));
+  const budget = search ? Math.max(count, drawn) : drawn;
+  const batch = search ? count : GRID_BATCH;
   const [rowHeight, setRowHeight] = useState(0);
   // On Android TV a Down press past the drawn rows waits on its card for the row (grid-focus.ts): the
   // grid draws at least `wanted` cards, wherever the spacer is.
@@ -1942,8 +1957,8 @@ function GridTrack({ grid, rowGap, items }: { grid: NonNullable<Effects['grid']>
   const spacer = useRef<HostInstance>(null);
   const total = useRef(items.length);
   total.current = items.length;
-  const shownRef = useRef(drawn);
-  shownRef.current = drawn;
+  const shownRef = useRef(budget);
+  shownRef.current = budget;
   const layout = useContext(RouteLayout);
   const ahead = useCallback(() => {
     const at = shownRef.current;
@@ -1952,26 +1967,25 @@ function GridTrack({ grid, rowGap, items }: { grid: NonNullable<Effects['grid']>
       if (!w && !h) return;
       // One batch per drawn state, however many scroll events asked for it; a transition, so the
       // remote's presses are not held while a batch of cards draws (as LazyRepeat).
-      startTransition(() => setDrawn(count => gridDrawn(count, at, total.current, y, Dimensions.get('window').height, GRID_REACH, GRID_BATCH, wantedRef.current)));
+      startTransition(() => setDrawn(previous => gridDrawn(search ? Math.max(count, previous) : previous, at, total.current, y,
+        Dimensions.get('window').height, search ? 0 : GRID_REACH, batch, wantedRef.current)));
     });
-  }, []);
-  const complete = drawn >= items.length;
+  }, [search, count, batch]);
+  const complete = budget >= items.length;
   // Checked after each draw and as the grid grows (Show more adds titles below the drawn ones,
   // which would otherwise only lengthen the spacer).
   useEffect(() => {
-    if (complete) return;
+    if (complete || (search && !rowHeight)) return;
     const frame = requestAnimationFrame(ahead);
     return () => cancelAnimationFrame(frame);
-  }, [drawn, complete, ahead, rowHeight, width, items.length, wanted]);
-  useEffect(() => (complete || !layout ? undefined : layout.onScroll(ahead)), [complete, layout, ahead]);
+  }, [budget, complete, ahead, rowHeight, width, items.length, wanted, search]);
+  useEffect(() => (complete || !layout || (search && !rowHeight) ? undefined : layout.onScroll(ahead)), [complete, layout, ahead, search, rowHeight]);
   useLayoutEffect(() => { if (items.length) layout?.grid(); }, [layout, items.length]);
-  const gap = grid.gap;
-  const count = grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap)));
   // A pixel of slack, then rounded down to the hundredth, so a row's cells and gaps never sum past
   // the track and wrap: layout reports a rounded width (1325 for a 1324.81 px track on the web).
   const cell = Math.floor(((width - 1 - gap * (count - 1)) / count) * 100) / 100;
   const track = { alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap', rowGap, columnGap: gap } as ViewStyle;
-  const shown = Math.min(drawn, items.length);
+  const shown = Math.min(budget, items.length);
   const rowsLeft = Math.ceil((items.length - shown) / count);
   const gapPoints = typeof rowGap === 'number' ? rowGap : 0;
   useLayoutEffect(() => { if (width > 0) focus?.shape({ columns: count, shown, total: items.length }); }, [focus, width, count, shown, items.length]);
@@ -1988,6 +2002,7 @@ function GridTrack({ grid, rowGap, items }: { grid: NonNullable<Effects['grid']>
       // extent mounted until a visible layout supplies the new usable width.
       const next = e.nativeEvent.layout.width;
       if (next > 0) setWidth(next);
+      if (search && next > 0 && !width) markSearchRenderEvent('grid-layout', { width: next });
       // An empty library has no first cell to release the skeleton. Its track's
       // committed layout is enough, including after a populated grid becomes empty.
       if (next > 0 && !items.length) layout?.drawn();
@@ -1996,6 +2011,7 @@ function GridTrack({ grid, rowGap, items }: { grid: NonNullable<Effects['grid']>
         layout?.drawn();
         const height = e.nativeEvent.layout.height;
         if (height > 0) setRowHeight(height);
+        if (search && height > 0 && !rowHeight) markSearchRenderEvent('row-layout', { shown, columns: count, width: cell, height });
       } : undefined}>{focus ? <GridCell.Provider value={cellValue(focus, index)}>{item}</GridCell.Provider> : item}</View>) : null}
       {width > 0 && rowsLeft > 0 ? <View ref={spacer} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={{ width: '100%', height: Math.max(1, rowsLeft * (rowHeight + gapPoints) - gapPoints) }} /> : null}
@@ -2180,6 +2196,8 @@ function ImageNode({ node, ctx }: { node: Extract<RNode, { kind: 'image' }>; ctx
   const fallback = ctx.screen && node.fallback && state === undefined && node.fallback.base.style.position === 'absolute' ? <SkinNode node={node.fallback} ctx={ctx} /> : null;
   const alt = node.alt ? fill(node.alt, ctx, host.env) : '';
   const hidden = labelContent || !alt;
+  const probe = ctx.searchTitle && ctx.index === 0 && ctx.card && src === ctx.card.poster
+    ? profileSearchImage(src) : undefined;
   // The box carries the node's style and motion; the image fills it.
   const image = (
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
@@ -2194,7 +2212,14 @@ function ImageNode({ node, ctx }: { node: Extract<RNode, { kind: 'image' }>; ctx
           transition={node.fade && !liteRender() ? 420 : 0}
           accessible={!hidden}
           accessibilityLabel={hidden ? '' : alt}
-          {...(node.fallback ? { onLoad: () => setLoadState({ src, ok: true }), onError: () => setLoadState({ src, ok: false }) } : {})}
+          onLoadStart={probe?.onLoadStart}
+          onProgress={probe?.onProgress}
+          onDisplay={probe?.onDisplay}
+          onLoad={probe || node.fallback ? event => {
+            probe?.onLoad(event);
+            if (node.fallback) setLoadState({ src, ok: true });
+          } : undefined}
+          onError={node.fallback ? () => setLoadState({ src, ok: false }) : undefined}
         />
       ) : null}
     </Frame>
@@ -2207,16 +2232,35 @@ function Icon({ node, ctx }: { node: Extract<RNode, { kind: 'icon' }>; ctx: Ctx 
   const Frame = frameFor(node);
   if (fx.hidden) return null;
   const symbol = node.symbol ? SYMBOLS[node.symbol] : undefined;
+  const layers = !node.paths ? symbol?.layers : undefined;
   const paths = node.paths ?? symbol?.paths ?? [];
+  const viewBox = node.viewBox ?? symbol?.viewBox ?? '0 0 24 24';
   const color = textStyle(text.rows, { viewport: { width: 0, height: 0, insets: { top: 0, right: 0, bottom: 0, left: 0 } }, fontSize: text.fontSize, axis: 'x' }).style.color as string | undefined ?? '#fff';
   const size = text.fontSize;
+  const viewStyle = style as ViewStyle;
+  const height = typeof viewStyle.height === 'number' ? viewStyle.height : size;
+  const width = typeof viewStyle.width === 'number' ? viewStyle.width : Math.round(height * viewBoxAspect(viewBox) * 100) / 100;
   return (
-    <Frame style={[{ width: size, height: size }, style as ViewStyle]} pointerEvents="none" accessible={false}
+    <Frame style={[{ width, height }, viewStyle]} pointerEvents="none" accessible={false}
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants" {...(web ? { 'aria-hidden': true } : {})}>
-      <Svg width="100%" height="100%" viewBox={node.viewBox ?? '0 0 24 24'}>
-        {paths.map((d, i) => symbol?.stroke && !node.paths
-          ? <Path key={i} d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-          : <Path key={i} d={d} fill={color} fillRule={node.fillRule ?? 'nonzero'} />)}
+      <Svg width="100%" height="100%" viewBox={viewBox}>
+        {layers
+          ? layers.map((layer, i) => (
+            <Path
+              key={i}
+              d={layer.d}
+              fill={layer.fill ?? (layer.stroke ? 'none' : color)}
+              stroke={layer.stroke}
+              strokeWidth={layer.stroke ? (layer.strokeWidth ?? 1.5) : undefined}
+              strokeLinecap={layer.stroke ? 'round' : undefined}
+              strokeLinejoin={layer.stroke ? 'round' : undefined}
+              fillRule={layer.fillRule ?? 'nonzero'}
+              opacity={layer.opacity}
+            />
+          ))
+          : paths.map((d, i) => symbol?.stroke && !node.paths
+            ? <Path key={i} d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+            : <Path key={i} d={d} fill={color} fillRule={node.fillRule ?? 'nonzero'} />)}
       </Svg>
     </Frame>
   );

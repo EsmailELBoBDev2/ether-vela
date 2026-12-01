@@ -3,7 +3,7 @@
 // with the ink and wears the ring too, so it reads from across the room and stands apart from
 // the play toggle, which is always filled.
 import { FocusPressable as Pressable } from '../../focus';
-import { useState, type Ref } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { Text, View, type ViewStyle } from 'react-native';
 import type { Focusable } from '../../escape';
 import { isFocusVisible } from '../../focus-visible';
@@ -15,6 +15,8 @@ import { useFocusClaim } from '../common/focus-claim';
 interface Props {
   look: PlayerLook;
   icon: PlayerIconName;
+  leading?(ink: string): ReactNode;
+  roomy?: boolean;
   label: string;
   /** A word drawn beside the icon: the button widens to fit it, with the same face and focus. */
   text?: string;
@@ -37,6 +39,8 @@ interface Props {
 export function ChromeButton({
   look,
   icon,
+  leading,
+  roomy,
   label,
   text,
   onPress,
@@ -72,8 +76,8 @@ export function ChromeButton({
     height: face,
     borderRadius: Math.min(look.radiusControl, face / 2),
     flexDirection: 'row',
-    gap: look.size(6),
-    paddingHorizontal: text ? look.size(12) : 0,
+    gap: look.size(roomy ? 10 : 6),
+    paddingHorizontal: text ? look.size(roomy ? 20 : 12) : 0,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: filled ? look.ink : wash,
@@ -92,6 +96,7 @@ export function ChromeButton({
       focusable={!disabled}
       hasTVPreferredFocus={claim}
       testID={testID}
+      {...(roomy ? { dataSet: { velaFocus: 'frame', velaPlayerAction: 'true' } } : {})}
       onPress={onPress}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
@@ -107,8 +112,8 @@ export function ChromeButton({
       style={style}
     >
       <View pointerEvents="none" style={faceStyle}>
-        <PlayerIcon name={icon} size={look.size(text ? 18 : 22)} color={ink} />
-        {text ? <Text numberOfLines={1} style={look.text(13, 600, ink)}>{text}</Text> : null}
+        {leading ? leading(ink) : <PlayerIcon name={icon} size={look.size(text ? 18 : 22)} color={ink} />}
+        {text ? <Text numberOfLines={1} style={look.text(roomy ? 16 : 13, 600, ink)}>{text}</Text> : null}
       </View>
     </Pressable>
   );

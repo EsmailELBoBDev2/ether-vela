@@ -109,6 +109,7 @@ export function SearchField({ ctx }: WidgetProps) {
   const doneFocus = useSearchDoneFocus(OWN_KEYBOARD ? keyboardButton : frame, query.text, host.env.search);
   const history = useSearchHistory();
   const submit = () => {
+    host.submitSearch?.(query.text);
     if (OWN_KEYBOARD) history?.remember(query.text);
     doneFocus();
   };
@@ -181,7 +182,7 @@ export function SearchField({ ctx }: WidgetProps) {
           testID={`search-${ctx.index}`}
           nativeID="vela-search"
           focusable
-          onSubmitEditing={OWN_KEYBOARD ? submit : undefined}
+          onSubmitEditing={submit}
           {...clearOnEscape}
           onFocus={() => focus(true)}
           onBlur={() => focus(false)}

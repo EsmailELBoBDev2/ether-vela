@@ -2,7 +2,7 @@
 // expressions: a hole is a path and a list of these. The client keeps only what depends on the
 // viewer's clock, locale or skin; every other fact arrives from Ether already derived. The rules
 // are those the built-in Sports screen used (startText, dayOffset, readableTeam).
-import { duration as durationText, durationLabel, localeContext, msg, number as numberText, time as clockText } from '@vela/core';
+import { calendarDay, dateText as dateLabel, duration as durationText, durationLabel, localeContext, msg, number as numberText, time as clockText } from '@vela/core';
 import { crest, hexColour, parseColour, readable, tint, withAlpha } from './colour';
 import { deref, text, type RecordReader } from './scope';
 import { roleLabel, spokenMode } from '../blocks/listen/listening';
@@ -31,29 +31,10 @@ function instant(value: unknown): number {
   return s ? Date.parse(s) : NaN;
 }
 
-// Hermes (iOS, tvOS, Android) has Intl.DateTimeFormat and toLocaleDateString but neither
-// Intl.RelativeTimeFormat nor, everywhere, formatToParts: every Intl use below works without them.
-
-/** The parts of a formatted date, or none where the engine cannot give them. */
-function partsOf(locale: string, options: Intl.DateTimeFormatOptions, at: number): Intl.DateTimeFormatPart[] | undefined {
-  try {
-    const format = new Intl.DateTimeFormat(locale, options);
-    return typeof format.formatToParts === 'function' ? format.formatToParts(at) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The calendar date (Y, M, D as a UTC day number) of an instant in the viewer's zone. */
+/** The calendar date of an instant in the viewer's zone, expressed as a UTC day number. */
 function dayNumber(at: number, timeZone: string): number {
-  const parts = partsOf('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }, at);
-  if (parts) {
-    const get = (type: string) => Number(parts.find(p => p.type === type)?.value);
-    return Date.UTC(get('year'), get('month') - 1, get('day')) / 86_400_000;
-  }
-  // en-US numeric dates read M/D/YYYY.
-  const m = /(\d+)\D+(\d+)\D+(\d{4})/.exec(new Date(at).toLocaleDateString('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' }));
-  return m ? Date.UTC(Number(m[3]), Number(m[1]) - 1, Number(m[2])) / 86_400_000 : Math.floor(at / 86_400_000);
+  const day = calendarDay(at, timeZone);
+  return Number.isFinite(day) ? day / 86_400_000 : Math.floor(at / 86_400_000);
 }
 
 /** A date-only value (`2026-11-24`) as a UTC day number, else undefined. */
@@ -83,7 +64,7 @@ export function startText(value: unknown): string {
   if (days === 0) return clock;
   if (days === 1 || days === -1) return `${relativeDay(days)} ${clock}`;
   const { formatLocale, timeZone } = localeContext();
-  const day = new Date(at).toLocaleDateString(formatLocale, Math.abs(days) < 7 ? { weekday: 'short', timeZone } : { month: 'short', day: 'numeric', timeZone });
+  const day = dateLabel(formatLocale, Math.abs(days) < 7 ? { weekday: 'short', timeZone } : { month: 'short', day: 'numeric', timeZone }, at);
   return `${day} ${clock}`;
 }
 
@@ -98,22 +79,22 @@ export function dayText(value: unknown): string {
   // leads ("Thu 26"), as the chips always read, whatever order the locale's own format would give.
   const at = only !== undefined ? only * 86_400_000 : instant(value);
   const zone = only !== undefined ? 'UTC' : timeZone;
-  const parts = partsOf(formatLocale, { weekday: 'short', day: 'numeric', timeZone: zone }, at);
+  const parts = dateLabel(formatLocale, { weekday: 'short', day: 'numeric', timeZone: zone }, at, 'day', 'parts');
   if (parts) {
     const part = (type: string) => parts.find(p => p.type === type)?.value ?? '';
     return `${part('weekday')} ${part('day')}`.trim();
   }
-  const weekday = new Date(at).toLocaleDateString(formatLocale, { weekday: 'short', timeZone: zone });
-  const day = new Date(at).toLocaleDateString(formatLocale, { day: 'numeric', timeZone: zone });
+  const weekday = dateLabel(formatLocale, { weekday: 'short', timeZone: zone }, at);
+  const day = dateLabel(formatLocale, { day: 'numeric', timeZone: zone }, at);
   return `${weekday} ${day}`.trim();
 }
 
 function dateText(value: unknown): string {
   const only = dateOnly(value);
   const { formatLocale, timeZone } = localeContext();
-  if (only !== undefined) return new Date(only * 86_400_000).toLocaleDateString(formatLocale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  if (only !== undefined) return dateLabel(formatLocale, { month: 'short', day: 'numeric', timeZone: 'UTC' }, only * 86_400_000);
   const at = instant(value);
-  return Number.isFinite(at) ? new Date(at).toLocaleDateString(formatLocale, { month: 'short', day: 'numeric', timeZone }) : '';
+  return Number.isFinite(at) ? dateLabel(formatLocale, { month: 'short', day: 'numeric', timeZone }, at) : '';
 }
 
 /** A date with its year in the viewer's locale ("Apr 12, 2019"); '' when the value is not a date. */
@@ -121,9 +102,9 @@ function fullDateText(value: unknown): string {
   const only = dateOnly(value);
   const { formatLocale, timeZone } = localeContext();
   const options = { year: 'numeric', month: 'short', day: 'numeric' } as const;
-  if (only !== undefined) return new Date(only * 86_400_000).toLocaleDateString(formatLocale, { ...options, timeZone: 'UTC' });
+  if (only !== undefined) return dateLabel(formatLocale, { ...options, timeZone: 'UTC' }, only * 86_400_000);
   const at = instant(value);
-  return Number.isFinite(at) ? new Date(at).toLocaleDateString(formatLocale, { ...options, timeZone }) : '';
+  return Number.isFinite(at) ? dateLabel(formatLocale, { ...options, timeZone }, at) : '';
 }
 
 /** "Good morning" and so on for the value's local hour (a time; now when it is not one), as the music app greets. */

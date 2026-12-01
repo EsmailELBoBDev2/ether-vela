@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { holdBack } from '../../menu-key';
-import { pressed, useRemote } from './remote';
+import { fromViewer, pressed, useRemote } from './remote';
 import { remotePress } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
 import { keyboardControl } from './key-target';
@@ -15,6 +15,7 @@ import { keyboardControl } from './key-target';
 export interface Shortcuts {
   /** The chrome stands (a hidden chrome's first press only wakes it). */
   visible: boolean;
+  activity?(): void;
   /** Show the chrome; a hidden chrome comes up with focus on the play toggle, or on the timeline. */
   wake(focus?: 'toggle' | 'timeline'): void;
   /** A menu or the chapter strip is open: arrows belong to it. */
@@ -54,6 +55,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     const onKey = (event: KeyboardEvent) => {
       const s = latest.current;
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+      s.activity?.();
       if (event.key === 'Escape' && s.menuOpen) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -132,6 +134,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     if (!holdsBack) return;
     return holdBack(() => {
       const s = latest.current;
+      s.activity?.();
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
         case 'info': s.closeInfo(); return true;
@@ -142,7 +145,9 @@ export function useShortcuts(shortcuts: Shortcuts): void {
   }, [holdsBack]);
 
   useRemote(event => {
-    if (pressed(event)) remotePress(event.eventType, latest.current, event.focus);
+    if (!pressed(event)) return;
+    if (fromViewer(event)) latest.current.activity?.();
+    remotePress(event.eventType, latest.current, event.focus);
   });
 }
 

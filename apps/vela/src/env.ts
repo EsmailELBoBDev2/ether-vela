@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { isLandscapePhone } from '@vela/skin/src/widgets/guide/geometry';
 import { detailDateDisplay, manageableLibraries, viewerLibraryOrder, type VelaState } from '@vela/core';
 import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela/skin';
-import type { LiveView } from '@vela/skin/src/widgets/guide';
+import type { LiveEnv } from '@vela/skin/src/widgets/guide';
 import { waitForResumeSeason, detailSeason, selectedDetailSeason } from './detail-season';
 import { screenDestinationId, withScreens } from './plugin-screens';
 import { canManageLibraries, homeForNavigation, navigationOf } from './navigation';
@@ -13,10 +13,12 @@ import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
 import { appRenderTier } from './render-tier';
 
+export const ROUTE_CACHE_LIMIT = 32;
+
 export interface EnvInput {
   state: VelaState;
   view: ViewState;
-  live: LiveView | undefined;
+  live: LiveEnv['live'];
   route: RouteName;
   entry: string;
   library?: string;
@@ -124,6 +126,7 @@ export function createEnvironmentReader() {
     if (previous && sameDestinations(previous.env.navigation, env.navigation)) env.navigation = previous.env.navigation;
     if (previous && sameFields(previous.env.about, env.about)) env.about = previous.env.about;
     routes.set(key, { inputs, env, title, seasonTitle: state.titles[season], search: state.search });
+    if (routes.size > ROUTE_CACHE_LIMIT) routes.delete(routes.keys().next().value!);
     return env;
   };
 }

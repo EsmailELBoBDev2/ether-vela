@@ -34,6 +34,7 @@ export function hasTitleManagement(api: ServerAdapter): api is ServerAdapter & T
  */
 
 export interface PasswordSignIn {
+  readonly allowsEmptyPassword?: boolean;
   signInWithPassword(request: V.SignInRequest): Promise<V.Tokens>;
 }
 
@@ -73,6 +74,11 @@ export interface ClientDeclaration {
 /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */
 export interface UnifiedSearch {
   searchAuto(request: Omit<V.SearchRequest, 'mode'>, signal?: AbortSignal): Promise<V.SearchResponse>;
+}
+
+export interface TypeAheadSearch {
+  searchTypeAhead(request: Omit<V.TypeAheadSearchRequest, 'mode'>, signal?: AbortSignal): Promise<V.TypeAheadSearchResponse>;
+  searchUpdates(handle: string, after: string | undefined, signal?: AbortSignal): Promise<V.TypeAheadUpdatesResponse>;
 }
 
 export interface DescriptiveSearch {
@@ -375,6 +381,10 @@ export function hasClientDeclaration(adapter: ServerAdapter): adapter is ServerA
 
 export function hasDescriptiveSearch(adapter: ServerAdapter): adapter is ServerAdapter & DescriptiveSearch {
   return 'searchByDescription' in adapter;
+}
+
+export function hasTypeAheadSearch(adapter: ServerAdapter): adapter is ServerAdapter & TypeAheadSearch {
+  return 'searchTypeAhead' in adapter && 'searchUpdates' in adapter;
 }
 
 export function hasUnifiedSearch(adapter: ServerAdapter): adapter is ServerAdapter & UnifiedSearch {

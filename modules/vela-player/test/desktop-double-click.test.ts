@@ -17,15 +17,16 @@ afterEach(() => {
 const plan = { sessionId: 'session', sourceGeneration: 1, seekGeneration: 1, revision: 1, selectedPathId: 'direct', paths: [{ id: 'direct', transport: 'file' }] };
 
 /** A page with a desktop bridge: Windows exposes WebView2's channel, Electron its own. */
-function page(desktop: 'windows' | 'electron') {
+function page(desktop: 'windows' | 'electron', inWatch = false) {
   const posted: { kind: string; props?: { command?: Command } }[] = [];
   const fullscreen: string[] = [];
+  const sheets = new Set<{ textContent: string }>();
   const bridge = { version: 1, postMessage: (message: never) => posted.push(message), addEventListener() {}, removeEventListener() {} };
   const style = () => ({ getPropertyValue: () => '', getPropertyPriority: () => '', setProperty() {} });
   const doc = {
     fullscreenElement: null as object | null,
-    head: { appendChild() {} },
-    createElement: () => ({ textContent: '', remove() {} }),
+    head: { appendChild(sheet: { textContent: string }) { sheets.add(sheet); } },
+    createElement: () => ({ textContent: '', remove() { sheets.delete(this); } }),
     addEventListener() {}, removeEventListener() {},
     documentElement: { requestFullscreen: async () => { fullscreen.push('enter'); doc.fullscreenElement = {}; } },
     exitFullscreen: async () => { fullscreen.push('exit'); doc.fullscreenElement = null; },
@@ -36,15 +37,28 @@ function page(desktop: 'windows' | 'electron') {
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { ...win, devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} } });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } });
-  const node = { style: style(), parentElement: null, getBoundingClientRect: () => ({ x: 0, y: 0, width: 1280, height: 720 }) } as unknown as HTMLElement;
+  const node = { style: style(), parentElement: null, closest: () => inWatch ? {} : null, getBoundingClientRect: () => ({ x: 0, y: 0, width: 1280, height: 720 }) } as unknown as HTMLElement;
   /** The commands the native player was handed, in order. */
   const commands = () => posted.filter(m => m.kind === 'mount' || m.kind === 'update').map(m => m.props?.command ? `${m.props.command.type}#${m.props.command.id}` : '-');
-  return { node, commands, fullscreen };
+  return { node, commands, fullscreen, sheets };
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 for (const desktop of ['windows', 'electron'] as const) {
+  test(`${desktop}: only the Watch underlay suppresses inactive route layers, until disposal`, () => {
+    const { node, sheets } = page(desktop, true);
+    const watch = createWindowsPlayerHost(node, {});
+    expect([...sheets][0]?.textContent).toMatch(/> \[inert\] \{ display: none !important; \}/);
+    watch.dispose();
+    expect(sheets.size).toBe(0);
+
+    const other = page(desktop);
+    const player = createWindowsPlayerHost(other.node, {});
+    expect([...other.sheets][0]?.textContent).not.toContain('display: none');
+    player.dispose();
+  });
+
   test(`${desktop}: a double click's full screen stays the page's and both play commands reach the native player`, async () => {
     const { node, commands, fullscreen } = page(desktop);
     const props = (command?: Command) => ({ plan, command } as unknown as VelaPlayerProps);

@@ -369,7 +369,7 @@ export const band: Node = {
           motion: enter(260),
           style: { 'font-size': '14px', color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
         },
-        titleRatings('$ui.inkSecondary'),
+        titleRatings('$ui.ink'),
         ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), { ...shortLandscape, not: true }] })),
         {
           type: 'box',

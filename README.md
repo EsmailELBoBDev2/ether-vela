@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b><a href="https://testflight.apple.com/join/3stC2TNe">iPhone, iPad and Apple TV (TestFlight)</a> · <a href="https://github.com/braedonsaunders/vela/releases/latest">Windows, macOS, Linux and Android</a></b>
+  <b><a href="https://testflight.apple.com/join/3stC2TNe">iPhone, iPad and Apple TV (TestFlight)</a> · <a href="https://groups.google.com/g/vela-play-test">Android and Android TV (Google Play beta)</a> · <a href="https://github.com/braedonsaunders/vela/releases/latest">Windows, macOS, Linux and Android</a></b>
 </p>
 
 <p align="center">
@@ -261,7 +261,9 @@ Releases are signed inventories. Ether installs them atomically, can roll back, 
 
 **On iPhone, iPad and Apple TV.** Join the public beta on TestFlight: **[testflight.apple.com/join/3stC2TNe](https://testflight.apple.com/join/3stC2TNe)**. Open the link on your iPhone or iPad (or install TestFlight on the Apple TV and accept the same invite with your Apple ID), install Vela, and type your server's address. TestFlight delivers each new build automatically.
 
-**On the desktop and Android.** Download Vela from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), open it, and type your server's address. Vela works on its own with **Ether, Jellyfin, Emby or Plex**; no Ether required. The desktop apps update themselves from Vela's releases.
+**On Android phones, tablets and Android TV.** Join the Google Play beta: first join **[groups.google.com/g/vela-play-test](https://groups.google.com/g/vela-play-test)** with your Google account, then open **[play.google.com/apps/testing/app.ether.vela](https://play.google.com/apps/testing/app.ether.vela)**, tap **Become a tester**, and install Vela from Google Play. Play delivers each new build automatically, and it updates a sideloaded Vela in place.
+
+**On the desktop, or Android without Google Play.** Download Vela from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), open it, and type your server's address. Vela works on its own with **Ether, Jellyfin, Emby or Plex**; no Ether required. The desktop apps update themselves from Vela's releases.
 
 | Platform | Get it | Playback |
 | :--- | :--- | :--- |
@@ -270,7 +272,7 @@ Releases are signed inventories. Ether installs them atomically, can roll back, 
 | **Windows 10/11** (x64) | `Vela-Setup-<version>-x64.exe` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), a signed per-user installer | Native **libmpv** under the Vela player |
 | **macOS** (Apple silicon) | `Vela-<version>-mac-arm64.dmg` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), signed and notarized | Native **AetherEngine** with EDR HDR |
 | **Linux** (x64) | `.AppImage` or `.deb` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) (glibc 2.35+, Ubuntu 22.04 and later) | Native **libmpv** with VA-API, VDPAU and NVDEC |
-| **Android, Android TV** | `Vela-<version>-android.apk` / `-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), to sideload | **Media3 ExoPlayer** |
+| **Android, Android TV** | [Google Play beta](https://groups.google.com/g/vela-play-test) (join the group, then [become a tester](https://play.google.com/apps/testing/app.ether.vela)), or `Vela-<version>-android.apk` / `-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) to sideload | **Media3 ExoPlayer** |
 
 **In the browser, with Ether.**
 
@@ -288,7 +290,7 @@ Vela includes no media and no provider accounts. Your servers supply the catalog
 | **Windows** | Standalone app with native mpv playback, an Authenticode-signed installer and self-updates. A new certificate builds SmartScreen reputation over its first downloads. |
 | **macOS, Linux** | Standalone apps with native playback (AetherEngine on Mac, libmpv on Linux) and self-updates. macOS builds are Developer ID signed and notarized. |
 | **Apple TV, iPhone, iPad** | Feature-complete on AetherEngine and in daily use on a real Apple TV and iPhone. Public beta on [TestFlight](https://testflight.apple.com/join/3stC2TNe); the App Store is next. |
-| **Android, Android TV** | Feature-complete on Media3 ExoPlayer; signed APKs to sideload. Real-device testing on Android TV and Google Play are next. |
+| **Android, Android TV** | Feature-complete on Media3 ExoPlayer and tested on real Android TV, Fire TV and phone hardware. Beta on [Google Play](https://groups.google.com/g/vela-play-test) and signed APKs to sideload; the public Play listing is next. |
 
 ## Questions you're about to ask
 
