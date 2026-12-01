@@ -1,5 +1,6 @@
 const path = require('node:path');
 const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
+const kepler = require.resolve('@amazon-devices/react-native-kepler/package.json');
 
 const local = (...parts) => path.resolve(__dirname, ...parts);
 const root = local('../..');
@@ -46,7 +47,7 @@ const sharedFiles = new Map([
 const fromHost = local('index.js');
 
 module.exports = mergeConfig(defaults, {
-  watchFolders: [local('../vela'), local('../../packages'), local('../../modules/vela-player')],
+  watchFolders: [local('../vela'), local('../../packages'), local('../../modules')],
   transformer: { babelTransformerPath: local('svg-transformer.js') },
   resolver: {
     assetExts: defaults.resolver.assetExts.filter(ext => ext !== 'svg'),
@@ -56,6 +57,10 @@ module.exports = mergeConfig(defaults, {
       const shared = name.startsWith('.') && sharedFiles.get(path.resolve(path.dirname(context.originModulePath), name));
       if (shared || aliases.has(name)) return context.resolveRequest(context, local(shared || aliases.get(name)), platform);
       if (name.startsWith('@vela/skin/src/')) return context.resolveRequest(context, path.join(root, 'packages/skin', name.slice('@vela/skin/'.length)), platform);
+      if (name.startsWith('react-native/Libraries/') || name.startsWith('react-native/src/')) {
+        const source = path.join(path.dirname(kepler), name.slice('react-native/'.length));
+        return context.resolveRequest(context, source, platform);
+      }
       if (systemPackages.has(name)) return context.resolveRequest({ ...context, originModulePath: fromHost }, `@amazon-devices/${systemPackages.get(name)}`, platform);
       if (name === 'react' || name.startsWith('react/')) return context.resolveRequest({ ...context, originModulePath: fromHost }, name, platform);
       return context.resolveRequest(context, name, platform);
