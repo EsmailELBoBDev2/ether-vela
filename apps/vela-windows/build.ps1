@@ -52,7 +52,7 @@ foreach ($required in @("_expo", "player", "skins", "routes.json")) {
 
 # Install Microsoft.Trusted.Signing.Client (or Microsoft.ArtifactSigning.Client),
 # set VELA_SIGNING_DLIB to its x64 Azure.CodeSigning.Dlib.dll, and authenticate
-# with Azure CLI (az login). Account velasigning lives in resource group vela-signing.
+# with Azure CLI (az login). Account saunderssigning lives in resource group vela-signing.
 if ($CertificateProfileName) {
   if (-not (Get-Command $SignTool -ErrorAction SilentlyContinue)) { throw "SignTool not found: $SignTool" }
   if (-not $SigningDlib -or -not (Test-Path $SigningDlib)) { throw "Set -SigningDlib to the x64 Azure.CodeSigning.Dlib.dll" }
@@ -74,7 +74,7 @@ $metadata = Join-Path $work "metadata.json"
 if ($CertificateProfileName) {
   @{
     Endpoint = "https://eus.codesigning.azure.net/"
-    CodeSigningAccountName = "velasigning"
+    CodeSigningAccountName = "saunderssigning"
     CertificateProfileName = $CertificateProfileName
   } | ConvertTo-Json | Set-Content -Encoding UTF8 $metadata
 }

@@ -55,6 +55,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract web bundle' }
 
       - name: Build installer
+        id: build
         shell: pwsh
         run: |
           ./apps/vela-windows/build.ps1 -Version $env:VELA_VERSION -Architecture $env:VELA_ARCHITECTURE `
@@ -65,7 +66,7 @@ jobs:
         run: ./apps/vela-windows/test/installer-smoke.ps1
 
       - uses: actions/upload-artifact@v4
-        if: matrix.architecture == 'arm64'
+        if: always() && steps.build.outcome == 'success' && matrix.architecture == 'arm64'
         with:
           name: Vela-Setup-${{ env.VELA_VERSION }}-arm64
           path: ${{ runner.temp }}/installer/*

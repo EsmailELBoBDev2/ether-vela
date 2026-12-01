@@ -1,7 +1,7 @@
 # Windows release signing
 
 Builds are unsigned unless `-CertificateProfileName` is supplied. Once identity
-validation and a certificate profile are ready in the `velasigning` account
+validation and a certificate profile are ready in the `saunderssigning` account
 (resource group `vela-signing`, endpoint `https://eus.codesigning.azure.net/`):
 
 1. Install Windows SDK SignTool and Microsoft's Trusted Signing client dlib
@@ -19,7 +19,10 @@ validation and a certificate profile are ready in the `velasigning` account
 ```
 
 `VELA_SIGNING_DLIB` can supply the dlib path. The script creates `metadata.json`
-in `obj/package` with Endpoint, CodeSigningAccountName and CertificateProfileName.
+in `obj/package-<architecture>` with Endpoint, CodeSigningAccountName and CertificateProfileName.
 It signs and verifies Vela.exe before Inno packages it, then signs and verifies
 the installer, using SHA-256 and Microsoft's timestamp service. Authentication,
 signing and verification failures fail the build.
+
+Pass `-Architecture arm64` to sign the ARM64 app and installer using the same
+x64 SignTool and signing client on a Windows build host.
