@@ -20,25 +20,40 @@ const EVENT_FIELDS = ['timeStamp', 'target'];
 /** The clock's redraw interval while nothing else changes. */
 export const CLOCK_REDRAW_MS = 1000;
 
-/** Everything in a snapshot except its clock, as one comparable string. */
-export function snapshotFacts(snapshot: Snapshot): string {
-  const facts: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(snapshot)) {
-    if (!(CLOCK_FIELDS as readonly string[]).includes(key) && !EVENT_FIELDS.includes(key)) facts[key] = value;
+const TICK_FIELDS = new Set<string>([...CLOCK_FIELDS, ...EVENT_FIELDS]);
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return Object.is(a, b);
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
   }
-  // AVPlayer's advertised peak can identify a new HLS variant before its dimensions change.
-  if (snapshot.backend === 'aether-hls') facts.currentBitrateBps = snapshot.currentBitrateBps ?? null;
-  return JSON.stringify(facts);
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  for (const key of Object.keys(left)) if (!sameValue(left[key], right[key])) return false;
+  for (const key of Object.keys(right)) if (right[key] !== undefined && !Object.hasOwn(left, key)) return false;
+  return true;
 }
 
-export interface Paced { facts: string; at: number }
+/** Compare the engine's JSON-shaped facts without copying or serializing a new object each tick. */
+export function sameSnapshotFacts(a: Snapshot, b: Snapshot): boolean {
+  const left = a as unknown as Record<string, unknown>, right = b as unknown as Record<string, unknown>;
+  for (const key of Object.keys(left)) {
+    if (!TICK_FIELDS.has(key) && !sameValue(left[key], right[key])) return false;
+  }
+  for (const key of Object.keys(right)) {
+    if (!TICK_FIELDS.has(key) && right[key] !== undefined && !Object.hasOwn(left, key)) return false;
+  }
+  // AVPlayer's advertised peak can identify a new HLS variant before its dimensions change.
+  return b.backend !== 'aether-hls' || (a.currentBitrateBps ?? null) === (b.currentBitrateBps ?? null);
+}
+
+export interface Paced { facts: Snapshot; at: number }
 
 /** What to remember if `next` should be drawn now, given what was last drawn (null: nothing
  * yet), else null: the report waits for the clock's next redraw. */
 export function paceSnapshot(last: Paced | null, next: Snapshot, now: number, redrawMs = CLOCK_REDRAW_MS): Paced | null {
-  const facts = snapshotFacts(next);
-  if (!last || facts !== last.facts || now - last.at >= redrawMs) return { facts, at: now };
-  return null;
+  if (!last || !sameSnapshotFacts(last.facts, next)) return { facts: next, at: now };
+  return now - last.at >= redrawMs ? { facts: last.facts, at: now } : null;
 }
 
 /** The clock's redraw interval while the chrome rests out of sight on a title (nothing of it shows the clock). */
