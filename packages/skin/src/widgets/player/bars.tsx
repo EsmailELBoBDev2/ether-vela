@@ -330,7 +330,7 @@ function Controls(props: BottomProps) {
         return qualityMenuRows({
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
-          pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming,
+          pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
         });
       case 'speed':
         return <SpeedMenu look={look} view={view} blocked={blocked} send={send} />;

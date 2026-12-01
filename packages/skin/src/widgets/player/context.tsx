@@ -39,10 +39,11 @@ export interface ChromeTarget {
 
 /** The episode after the one playing, which the chrome offers to start. */
 export interface NextEpisode {
+  episode: import('@vela/core').Card;
   /** Its name in the viewer's words ("S1 · E3 · Name"). */
   label: string;
   /** Leave this episode and start that one. */
-  play(): void;
+  play(completeEpisode?: boolean): void;
 }
 
 export interface PlayerChromeState {
@@ -95,6 +96,13 @@ export interface PlayerChromeState {
   picture?: { fill: boolean; set(fill: boolean): void };
   /** An episode's next one, once known (null: none, or not an episode). */
   nextEpisode?: NextEpisode | null;
+  autoplaySleepEnded?: boolean;
+  autoplay?: {
+    enabled: boolean;
+    promptAfter: number;
+    setEnabled(enabled: boolean): void;
+    setPromptAfter(count: 0 | 3 | 5): void;
+  };
 }
 
 export const PlayerChromeContext = createContext<PlayerChromeState | null>(null);
