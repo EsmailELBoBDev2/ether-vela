@@ -23,6 +23,25 @@ async function originalLostRemaining(browser: Browser) {
   return browser.evaluate(async () => ((await (await fetch('/__admin/faults')).json()) as { originalLost409: number }).originalLost409);
 }
 
+const PRESSURE_DROP = 'episode-1-3';
+const A_DISTANT_LIGHT = 'episode-1-4';
+const EPISODES = [PRESSURE_DROP, A_DISTANT_LIGHT];
+
+async function restoreEpisodes(browser: Browser) {
+  const before = await browser.evaluate(async ids => Promise.all(ids.map(async id => {
+    const response = await fetch('/__admin/download-watch/' + id);
+    if (!response.ok) throw new Error('Reading mock watch state failed');
+    return response.json();
+  })), EPISODES);
+
+  return async () => {
+    expect(await browser.evaluate(async ({ before, ids }) => Promise.all(ids.map(async (id, index) =>
+      (await fetch('/__admin/download-watch/' + id, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(before[index]),
+      })).status)), { before, ids: EPISODES })).toEqual([200, 200]);
+  };
+}
+
 describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
     await app.open('/vela/title/title-1-1');
@@ -42,39 +61,45 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
     await screen.getByRole('button', 'Close player').tap();
   });
 
-  test('intro, credits, and final credits expose the right actions', async ({ app, screen }) => {
-    await app.open('/vela/watch/episode-1-3');
-    await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
-    const scrubber = screen.getByTestId('player-scrub');
-    await expect(scrubber).toBeEnabled({ timeout: 30_000 });
-    await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+  test('intro, credits, and final credits expose the right actions', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const restore = await restoreEpisodes(browser);
+    try {
+      await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=0');
+      await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
+      const scrubber = screen.getByTestId('player-scrub');
+      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
+      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
 
-    await seekFraction(scrubber, 10 / 180);
-    await expect(screen.getByTestId('player-skip-intro')).toBeVisible({ timeout: 30_000 });
-    await screen.getByTestId('player-skip-intro').tap();
-    await seekFraction(scrubber, 30 / 180);
-    await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
+      await seekFraction(scrubber, 10 / 180);
+      await expect(screen.getByTestId('player-skip-intro')).toBeVisible({ timeout: 30_000 });
+      await screen.getByTestId('player-skip-intro').tap();
+      await seekFraction(scrubber, 30 / 180);
+      await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
 
-    await seekFraction(scrubber, 145 / 180);
-    await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 30_000 });
-    await screen.getByTestId('player-skip-credits').tap();
-    await seekFraction(scrubber, 160 / 180);
-    await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
+      await seekFraction(scrubber, 145 / 180);
+      await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 30_000 });
+      await screen.getByTestId('player-skip-credits').tap();
+      await seekFraction(scrubber, 160 / 180);
+      await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
 
-    await seekFraction(scrubber, 170 / 180);
-    await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
-    await screen.getByRole('button', 'Play now').tap();
-    await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 30_000 });
-    await screen.getByRole('button', 'Close player').tap();
+      await seekFraction(scrubber, 170 / 180);
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
+      await screen.getByRole('button', 'Play now').tap();
+      await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 30_000 });
+    } finally {
+      const close = screen.getByRole('button', 'Close player');
+      if (await close.isVisible()) await close.tap();
+      await app.open('/vela/');
+      await restore();
+    }
   });
 
   test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
-    const episode = 'episode-1-3', following = 'episode-1-4';
     await app.open('/vela/');
-    const before = await browser.evaluate(async ids => Promise.all(ids.map(async id =>
-      (await fetch('/__admin/download-watch/' + id)).json())), [episode, following]);
+    const restore = await restoreEpisodes(browser);
     try {
-      await app.open('/vela/watch/episode-1-3?positionSeconds=162');
+      await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=162');
       await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
       await expect(screen.getByRole('button', 'Play now')).toBeEnabled();
       await expect(screen.getByRole('button', 'Keep watching')).toBeEnabled();
@@ -82,20 +107,17 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
       await expect.poll(async () => browser.evaluate(async () => {
         const response = await fetch('/__e2e/last-playback');
         return response.ok ? (await response.json()).titleId : '';
-      }), { timeout: 30_000 }).toBe(following);
+      }), { timeout: 30_000 }).toBe(A_DISTANT_LIGHT);
       await expect(screen.getByTestId('player-up-next')).toBeHidden();
       await expect.poll(() => browser.evaluate(async id =>
-        (await (await fetch('/__admin/download-watch/' + id)).json())?.played, episode)).toBe(true);
+        (await (await fetch('/__admin/download-watch/' + id)).json())?.played, PRESSURE_DROP)).toBe(true);
       await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 30_000 });
       await waitForVideoPlayback(browser, screen);
     } finally {
       const close = screen.getByRole('button', 'Close player');
       if (await close.isVisible()) await close.tap();
       await app.open('/vela/');
-      expect(await browser.evaluate(async ({ before, ids }) => Promise.all(ids.map(async (id, index) =>
-        (await fetch('/__admin/download-watch/' + id, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(before[index]),
-        })).status)), { before, ids: [episode, following] })).toEqual([200, 200]);
+      await restore();
     }
   });
 

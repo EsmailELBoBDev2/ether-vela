@@ -1,5 +1,5 @@
 // The watch keeps one video view mounted while the chrome changes its presentation.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { HostContext, type SkinHost } from '../../host';
 import { WatchPlayerChrome } from './chrome';
@@ -28,7 +28,7 @@ export function WatchSurface(props: Props) {
 function WatchStage({ host, state, children }: Props) {
   const [insets, setInsets] = useState<CaptionInsets>();
   const [upNext, setUpNext] = useState(false);
-  const progress = useRef(new Animated.Value(0)).current;
+  const [progress] = useState(() => new Animated.Value(0));
   const look = usePlayerLook();
   const { picture, chrome } = watchFrames(host.viewport);
   const width = watchWidth(host.viewport);

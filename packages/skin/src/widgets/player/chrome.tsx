@@ -192,8 +192,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   // No screensaver or display sleep over a playing film (web and desktop; native players hold it themselves).
   useScreenAwake(view.playing);
   const { send } = state;
-  const start = upNextStart(state.plan?.markers, view.duration);
-  const ended = state.plan?.state === 'ended' || (view.ended && (!view.duration || view.position >= view.duration - 2));
+  // A multipart source can end before the plan's full episode timeline does.
+  const duration = state.plan?.durationSeconds || view.duration;
+  const start = upNextStart(state.plan?.markers, duration);
+  const ended = state.plan?.state === 'ended' || (view.ended && (!duration || view.position >= duration - 2));
   const upNext = useUpNext({
     titleId: state.target?.id ?? '',
     next: state.nextEpisode ?? null,

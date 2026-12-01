@@ -20,7 +20,7 @@ export function useUpNext(options: Options) {
   const [foreground, setForeground] = useState(() => !AppState.currentState || AppState.currentState === 'active');
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => setForeground(state === 'active'));
-    return () => subscription.remove();
+    return () => subscription?.remove();
   }, []);
 
   const { titleId, next, eligible, busy, playing, ended, inCredits, promptAfter } = options;

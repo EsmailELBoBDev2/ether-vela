@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,7 +21,7 @@ interface Props {
 }
 
 export function UpNextCard({ episode, look, width, height, deadline, remainingMs, prompt, preferPlay, play, dismiss }: Props) {
-  const entrance = useRef(new Animated.Value(0)).current;
+  const [entrance] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (look.still) {
       entrance.setValue(1);
