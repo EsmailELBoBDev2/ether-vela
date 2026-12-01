@@ -1,3 +1,4 @@
+import { UP_NEXT_FALLBACK_SECONDS } from './up-next-model';
 // How often the player chrome redraws for the engine's snapshots. The engine reports four times a
 // second while it plays, and each report redrew the whole chrome (its buttons, icons and menus):
 // on a TV box that kept the JS thread busy enough that the remote's presses waited. What the
@@ -58,7 +59,7 @@ export function clockRedrawMs(watch: { quiet: boolean; live: boolean; position: 
   const near = (seconds: number) => seconds - watch.position <= reach && watch.position - seconds <= 1;
   const inside = (m: { startSeconds: number; endSeconds: number }) => watch.position >= m.startSeconds - 1 && watch.position <= m.endSeconds + 1;
   if (watch.markers?.some(m => inside(m) || near(m.startSeconds) || near(m.endSeconds))) return CLOCK_REDRAW_MS;
-  if (watch.duration && watch.duration - watch.position <= reach) return CLOCK_REDRAW_MS;
+  if (watch.duration && watch.duration - watch.position <= UP_NEXT_FALLBACK_SECONDS + reach) return CLOCK_REDRAW_MS;
   return QUIET_CLOCK_REDRAW_MS;
 }
 
