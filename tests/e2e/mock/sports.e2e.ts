@@ -5,6 +5,56 @@ import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 describe('Sports deterministic release gate', () => {
+  test('leaving a live preview keeps guide artwork off Sports and its controls clickable', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1891, height: 950 });
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const setArtwork = (guideProgrammeArtwork: boolean) => browser.evaluate(async guideProgrammeArtwork => {
+      const response = await fetch('/__admin/faults', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guideProgrammeArtwork }) });
+      return (await response.json() as { guideProgrammeArtwork: boolean }).guideProgrammeArtwork;
+    }, guideProgrammeArtwork);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    try {
+      expect(await setArtwork(true)).toBe(true);
+      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      const guide = page.getByTestId('section-live:live');
+      const programme = guide.getByTestId(/^guide-programme-channel-1\|/).first();
+      await programme.waitFor({ state: 'visible', timeout: 30_000 });
+      await programme.focus();
+      const artwork = guide.getByTestId('guide-programme-art').locator('img');
+      await artwork.waitFor({ state: 'visible', timeout: 30_000 });
+      await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+      const picture = guide.getByTestId('live-preview-picture');
+      await picture.waitFor({ state: 'visible', timeout: 30_000 });
+      await picture.locator('canvas, video').first().waitFor({ state: 'attached' });
+      const bounds = await picture.boundingBox();
+      const tile = await guide.getByTestId('guide-tile').boundingBox();
+      expect(bounds).toEqual(tile);
+      expect(bounds?.width).toBeGreaterThan(0);
+      expect(await picture.evaluate(el => getComputedStyle(el).overflow)).toBe('hidden');
+
+      await page.getByRole('link', { name: 'Sports', exact: true }).click();
+      for (const id of ['sports-hero-watch', 'sports-hero-multiview', 'sports-hero-details', 'sports-hide-scores']) {
+        const button = page.getByTestId(id);
+        await button.waitFor({ state: 'visible' });
+        await button.click({ trial: true });
+      }
+      // An animated descendant can reset visibility. Check whether its ancestors suppress paint.
+      await expect.poll(() => artwork.evaluate(img => {
+        for (let el: HTMLElement | null = img; el; el = el.parentElement) {
+          const style = getComputedStyle(el);
+          if (style.opacity === '0' || style.display === 'none') return false;
+        }
+        return getComputedStyle(img).visibility === 'visible';
+      })).toBe(false);
+      await app.screenshot('sports-after-live-preview');
+    } finally {
+      expect(await setArtwork(false)).toBe(false);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+    }
+  });
+
   test('mouse arrows page overflowing Sports rows', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/screen/sports');
