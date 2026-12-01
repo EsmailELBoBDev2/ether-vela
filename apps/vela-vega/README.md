@@ -20,6 +20,16 @@ The adapter uses title time for observations and translates it to the media cloc
 
 The negotiation profile retains H.264/AAC, up to 1080p SDR. The development decoding queries distinguish file and MSE, codec support and display output.
 
+## Player fixture results
+
+On Fire TV Stick 4K Select (Vega OS 2.1, OE 4.0.0), a muted 180-second split
+fMP4 fixture resumed at 34 seconds and rendered the 720p rung at 36.4 seconds.
+The fixture server saw Shaka start at 360p and request 720p segments
+automatically. A seek to 111 seconds fetched audio and video segment 27,
+outside the buffered window. A manual switch selected 360p at 118.3 seconds.
+The alternate-audio run requested Spanish segments and rendered the WebVTT
+cue at 33.0 seconds. The ABR capability is enabled for video plans.
+
 ## Port spike device results
 
 On the Fire TV Stick 4K Select (Vega OS 2.1, OE 4.0.0) the ARMv7 package installed and launched in Developer Mode. Quick Connect signed in the dedicated Ether lab viewer. Index rendered the catalogue, and D-pad focus opened Big Buck Bunny from Home. The Cinematic Home path stalled the Hermes thread until the OS watchdog exited the app, including in the lightweight render tier.
@@ -36,7 +46,7 @@ Estimates are engineer-days for implementation and on-device verification. Store
 
 | Area | Remaining work | Estimate |
 | --- | --- | --- |
-| VOD and remux | Run the H.264/AAC fixture matrix across progressive and remux routes. Finish timescale mapping, initial resume, seeks outside buffer, split A/V, alternate tracks, subtitles, ABR, lease renewal, and recovery. Evaluate an Amazon-supported MSE player for adaptive and variable-format workloads. | 7–12 |
+| VOD and remux | Run the Ether remux and progressive matrix, including server-directed seeks, image-subtitle burn-in, expired grants, and recovery. | 7–12 |
 | HEVC, HDR and audio | Probe W3C `decodingInfo` for HEVC Main/Main10 and HDR metadata on the device, then verify decoded output and HDMI negotiation with HDR10, HDR10+, HLG and Dolby Vision assets. Probe codec acceptance separately from receiver passthrough. Confirm bitstream output on a compatible receiver before declaring it to Ether. | 4–7 |
 | Live TV | Port guide focus, channel tuning, live playlist refresh, DVR/timeshift and programme seeks. Validate preview and multiview decoder capacity separately. | 5–9 |
 | Downloads | Keep the offline capability disabled. Investigate durable storage, quotas, background transfers and range/resume if offline playback is required. | 1–2 feasibility, 5–8 if supported |
