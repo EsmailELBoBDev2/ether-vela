@@ -12,7 +12,7 @@ export async function mediaURL(path: string) {
   const url = new URL(path, origin);
   const scope = grant?.pathPrefix ?? '/sessions/media/';
   const prefix = scope.endsWith('/') ? scope : `${scope}/`;
-  if (url.origin !== origin || url.username || url.password || url.hash || (url.pathname !== scope && !url.pathname.startsWith(prefix))) {
+  if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|[\\]/i.test(url.pathname) || url.origin !== origin || url.username || url.password || url.hash || (url.pathname !== scope && !url.pathname.startsWith(prefix))) {
     throw new Error('Media is outside the active session');
   }
   // Ether plans already carry scoped broker grants.

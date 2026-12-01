@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mediaURL, setMediaAccess } from '../../src/vega/media-access';
+import { mediaURL, setBrokerOrigin, setMediaAccess } from '../../src/vega/media-access';
 
 const origin = 'http://ether.test';
 const scope = { origin, pathPrefix: '/sessions/', headers: async () => ({}) };
@@ -25,4 +25,12 @@ test('Vega discards an attachment that completes after the grant changed', async
   setMediaAccess(null);
   finish(`${origin}/sessions/media/video.mp4`);
   await expect(resolving).rejects.toThrow('authorization unavailable');
+});
+
+
+test('a self-authorized Ether plan stays within the pinned broker scope', async () => {
+  setBrokerOrigin(origin);
+  expect(await mediaURL('/sessions/media/video.mp4?grant=test')).toBe(`${origin}/sessions/media/video.mp4?grant=test`);
+  await expect(mediaURL('/sessions/media/../other')).rejects.toThrow('outside');
+  await expect(mediaURL('http://other.test/sessions/media/video.mp4')).rejects.toThrow('outside');
 });
