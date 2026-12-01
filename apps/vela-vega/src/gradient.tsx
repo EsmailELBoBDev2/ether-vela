@@ -1,8 +1,8 @@
 import { memo, useMemo, useState } from 'react';
 import { Image, processColor, StyleSheet, View, type ImageURISource, type ViewStyle } from 'react-native';
-import { encode } from 'fast-png';
 import { LinearGradient as NativeGradient } from '@amazon-devices/expo-linear-gradient';
 import { gradientPixels } from './gradient-pixels';
+import { gradientPng } from './gradient-png';
 import Svg, { Defs, LinearGradient as SvgLinear, RadialGradient as SvgRadial, Rect, Stop } from 'react-native-svg';
 import { linearGradient, radialGradient, splitTop, type LinearGradient as Linear, type RadialGradient as Radial } from '../../../packages/skin/src/css';
 
@@ -51,7 +51,7 @@ function texture(key: string, layers: readonly Gradient[]): ImageURISource {
     const value = processColor(color);
     return typeof value === 'number' ? value : undefined;
   });
-  const png = encode({ ...pixels, channels: 4, depth: 8 });
+  const png = gradientPng(pixels);
   let binary = '';
   for (let offset = 0; offset < png.length; offset += 4096) {
     binary += String.fromCharCode(...png.subarray(offset, offset + 4096));

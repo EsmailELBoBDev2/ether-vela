@@ -28,7 +28,7 @@
     "@amazon-devices/react-navigation__native-stack": "8.0.9000000001+7.8.1",
     "@xmldom/xmldom": "0.9.10",
     "base-64": "1.0.0",
-    "fast-png": "8.0.0",
+    "fflate": "0.8.3",
     "react": "19.2.0",
     "react-native": "0.83.0"
   },
