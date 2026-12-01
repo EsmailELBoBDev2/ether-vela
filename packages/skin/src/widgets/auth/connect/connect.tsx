@@ -46,7 +46,8 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
   const [added, setAdded] = useState<{id: string; name: string; kind: string} | null>(null);
   const step = flow.step;
   const target = 'serverId' in step ? step.serverId : '';
-  const record = servers.list.find(s => s.id === target) ?? (added?.id === target ? added : undefined);
+  const savedRecord = servers.list.find(s => s.id === target);
+  const record = savedRecord ?? (added?.id === target ? added : undefined);
   const kind = record?.kind ?? auth?.serverKind;
   const branded = !!brandingName && (target === servers.selectedId || target === auth?.serverId);
   const name = branded ? brandingName! : record?.name || 'server';
@@ -152,7 +153,7 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
           {quick?.expiresLabel ? <Words rows={{ 'font-size': '12px', color: '$ui.inkQuiet' }}>{`Code expires at ${quick.expiresLabel}.`}</Words> : null}
         </View> : auth?.phase === 'starting' || auth?.phase === 'redeeming' ? <Waiting>{auth.phase === 'redeeming' ? `Signing in to ${name}…` : `Connecting to ${name}…`}</Waiting>
         : target === auth?.serverId && auth.plexAvailable && !auth.passwordAvailable && !auth.quickAvailable ? serverPlex
-        : <Credentials allowsEmptyPassword={record && 'allowsEmptyPassword' in record ? record.allowsEmptyPassword : undefined} secondary={serverPlex} busy={busy} canPassword={target === auth?.serverId ? auth.passwordAvailable : true} canQuick={target === auth?.serverId ? auth.quickAvailable : true} compact={layout?.landscape || layout?.minimal}
+        : <Credentials allowsEmptyPassword={savedRecord?.allowsEmptyPassword} secondary={serverPlex} busy={busy} canPassword={target === auth?.serverId ? auth.passwordAvailable : true} canQuick={target === auth?.serverId ? auth.quickAvailable : true} compact={layout?.landscape || layout?.minimal}
           onSignIn={(username, password) => void run(() => kind === 'ether' && authActions ? authActions.signIn(username, password) : actions.jellyfinSignIn(target, username, password))}
           onQuick={() => void run(async () => { if (kind === 'ether' && authActions) await authActions.startQuick(); else await actions.jellyfinQuickStart(target); send({type: 'code'}); })} />}
 
