@@ -159,15 +159,29 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         status ? `Vega media request failed (HTTP ${status})` : 'Vega could not play the selected media');
     }
 
+    function seekPresented() {
+      if (!ready) return;
+      // Vega can report seeked on the pre-seek frame in URL mode. Hold the
+      // resume point until the native clock reaches the requested position.
+      if (selectedPath.transport === 'file' && seekTarget !== null &&
+          Math.abs(video.currentTime - seekTarget) > 1) return;
+      seekTarget = null;
+      emit(pause.paused ? 'paused' : video.paused || video.seeking ? 'buffering' : 'playing');
+    }
+
     const listeners = {
       loadedmetadata: () => fileReady?.(),
-      playing: () => { if (ready) emit('playing'); },
+      playing: () => { if (ready && seekTarget === null) emit('playing'); },
       waiting: () => { if (ready && !pause.paused) emit('buffering'); },
       pause: () => { if (ready && pause.paused) emit('paused'); },
       seeking: () => { if (ready && !pause.paused) emit('buffering'); },
-      seeked: () => { seekTarget = null; if (ready) emit(video.paused ? 'paused' : 'playing'); },
-      timeupdate: () => { if (ready) emit(); },
-      ended: () => emit('ended'),
+      seeked: seekPresented,
+      timeupdate: () => {
+        if (!ready) return;
+        if (selectedPath.transport === 'file' && seekTarget !== null) seekPresented();
+        else emit();
+      },
+      ended: () => { seekTarget = null; emit('ended'); },
       error: () => { fileFailed?.(new Error('File load failed')); recover(); },
     };
 
@@ -311,7 +325,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           progressivePlay = video.play();
           void progressivePlay.catch(error => fileFailed?.(error));
         });
-        if (begin > 0 && !disposed) video.currentTime = begin;
+        if (begin > 0 && !disposed) {
+          seekTarget = startingPosition;
+          video.currentTime = begin;
+        }
       }
       if (disposed) return;
       ready = true;
@@ -322,7 +339,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       } else {
         emit('buffering');
         await (progressivePlay ?? video.play());
-        if (state === 'buffering' && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
+        if (state === 'buffering' && seekTarget === null && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
       }
     })().catch(error => recover(error));
     const tick = setInterval(() => { if (initialized && !failure && !renewing) emit(); }, 1000);
