@@ -557,6 +557,50 @@ describe('mock server: catalogue and live', () => {
     }
   });
 
+  test('type-ahead pages are lean and only submission starts replayable updates', async () => {
+    const flags = (typeAheadSearch: boolean) => fetch(`${mock.url}/__admin/faults`, { method: 'POST',
+      body: JSON.stringify({ typeAheadSearch, typeAheadUpdateDelayMs: 0 }),
+    });
+    expect((await flags(true)).status).toBe(200);
+    try {
+      const caps = await call('/capabilities').then(r => r.json()) as V.ServerCapabilities;
+      expect(caps.features.typeAheadSearch).toEqual({ available: true, version: 1, maxCards: 12 });
+      const ask = async (query: string, intent: V.SearchIntent, generation: number, cursor?: string) => {
+        const response = await post('/search', { query, generation, intent, mode: 'typeahead', cursor, idempotencyKey: key() }, authed(tokens));
+        expect(response.status).toBe(200);
+        return response.json() as Promise<V.TypeAheadSearchResponse>;
+      };
+      const typing = await ask('vela typeahead fixture', 'typing', 71);
+      expect(typing.items.map(item => item.id)).toEqual(['title-1-1']);
+      expect(typing.items[0]).not.toHaveProperty('summary');
+      expect(typing.items[0]).not.toHaveProperty('genres');
+      expect(typing.updates).toBeUndefined();
+      const submitted = await ask(typing.query, 'submitted', 71);
+      expect(submitted.items).toEqual(typing.items);
+      expect(submitted.updates?.sources.map(source => source.placement)).toEqual(['lead', 'after']);
+      const poll = async (after?: string) => {
+        const params = new URLSearchParams({ handle: submitted.updates!.handle, ...(after ? { after } : {}) });
+        const response = await call(`/search/updates?${params}`, { headers: authed(tokens) });
+        expect(response.headers.get('Cache-Control')).toBe('no-store');
+        return response.json() as Promise<V.TypeAheadUpdatesResponse>;
+      };
+      const first = await poll();
+      expect(first.terminal).toBe(false);
+      expect(await poll()).toEqual(first);
+      expect(await poll(first.after)).toMatchObject({ generation: 71, terminal: true, batches: [{ sourceId: 'after' }] });
+
+      const page = await ask('e', 'typing', 72);
+      expect(page.items).toHaveLength(12);
+      expect(page.nextCursor).toBeDefined();
+      const second = await ask('e', 'submitted', 72, page.nextCursor);
+      const before = new Set(page.items.map(item => item.id));
+      expect(second.items.every(item => !before.has(item.id))).toBe(true);
+      expect(second.updates).toBeUndefined();
+    } finally {
+      expect((await flags(false)).status).toBe(200);
+    }
+  });
+
   test('AI search is not offered', async () => {
     const response = await post('/search/ai', { query: 'x', generation: 1, idempotencyKey: key() }, authed(tokens));
     expect(response.status).toBe(403);

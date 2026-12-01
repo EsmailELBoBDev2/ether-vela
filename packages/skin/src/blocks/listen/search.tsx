@@ -10,6 +10,8 @@ import { msg, number, plural, releaseLabel, searchList, type Card } from '@vela/
 import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '../../focus';
 import { NO_RING, Glyph, useInteraction } from '../../widgets/common/controls';
+import { useSearchPaint } from '../../widgets/search/paint';
+import { searchView } from '../../widgets/search/view';
 import { TextField } from '../../widgets/common/text-field';
 import { ownKeyboard, TvKeyboard } from '../../widgets/common/tv-keyboard';
 import { alpha, Cover, useMediaLook } from '../../widgets/media/parts';
@@ -63,7 +65,9 @@ export function useListenSearch(): { text: string; query: string; change(next: s
 export function SearchField() {
   const app = useMusic();
   const { text, change } = useListenSearch();
-  return <SearchBox value={text} onChange={change} placeholder={msg(listeningWords(app.listening).searchPlaceholder)} onSubmit={() => app.noteSearch(text)} />;
+  const store = useVela();
+  return <SearchBox value={text} onChange={change} placeholder={msg(listeningWords(app.listening).searchPlaceholder)}
+    onSubmit={() => { store.musicSearch.submit(text); app.noteSearch(text); }} />;
 }
 
 /** This library's recent searches, or the intro, while the field is empty (the `recentSearches` block). */
@@ -210,16 +214,23 @@ function Results({ query }: { query: string }) {
   const scoped = !!search.library && search.library === app.libraryId;
   const { playlists } = usePlaylists();
   const own = useMemo(() => (app.listening === 'music' ? playlists.map(playlistCard) : []), [app.listening, playlists]);
-  // While the next answer is on its way the last one stays, so the page does not blink per keystroke.
-  const last = useRef<{ items: Card[]; query: string } | null>(null);
-  if (list.state === 'ready' && search.query.trim() === query && (last.current?.items !== list.items || last.current.query !== query)) last.current = { items: list.items, query };
-  const shown = last.current;
-  const first = useMemo(() => (shown ? listeningResults(shown.items, shown.query, app.listening, scoped, { playlists: own }) : undefined), [shown, app.listening, scoped, own]);
+  const matches = search.query.trim() === query && list.state === 'ready';
+  const items = useMemo(() => matches ? [
+    ...(search.sources?.filter(source => source.placement === 'lead').flatMap(source => source.items) ?? []),
+    ...list.items,
+    ...(search.sources?.filter(source => source.placement !== 'lead').flatMap(source => source.items) ?? []),
+  ] : undefined, [matches, search.sources, list.items]);
+  const first = useMemo(() => items && listeningResults(items, query, app.listening, scoped, { playlists: own }),
+    [items, query, app.listening, scoped, own]);
   // The top artist's own albums join Albums: a name search finds the artist, not each record.
   const artist = first?.top?.media?.role === 'artist' ? first.top : undefined;
   const albums = useChildren(artist?.id)?.value?.items;
-  const results = useMemo(() => (shown && albums?.length ? listeningResults(shown.items, shown.query, app.listening, scoped, { playlists: own, artistAlbums: albums }) : first),
-    [first, shown, albums, app.listening, scoped, own]);
+  const results = useMemo(() => items && albums?.length
+    ? listeningResults(items, query, app.listening, scoped, { playlists: own, artistAlbums: albums }) : first,
+    [items, query, app.listening, scoped, own, albums, first]);
+  const view = search.query.trim() === query ? searchView(search) : undefined;
+  useSearchPaint(view, 'settled');
+  useSearchPaint(results && !results.empty ? view : undefined, 'first-card');
   // Acting on a result remembers the search, as the viewer found what they looked for.
   const noting = useMemo<MusicApp>(() => ({
     ...app,
@@ -227,7 +238,7 @@ function Results({ query }: { query: string }) {
     play: (...args) => { app.noteSearch(query); app.play(...args); },
     playCard: (card, shuffle) => { app.noteSearch(query); app.playCard(card, shuffle); },
   }), [app, query]);
-  if (list.state === 'failed' && !shown) {
+  if (search.query.trim() === query && list.state === 'failed') {
     return (
       <View style={{ gap: 12, alignItems: 'flex-start' }} testID="music-search-failed">
         <Text style={m.text({ 'font-size': '16px', 'font-weight': '650', color: '$ui.ink' })}>{msg('listening.searchFailed')}</Text>
@@ -235,7 +246,14 @@ function Results({ query }: { query: string }) {
       </View>
     );
   }
-  if (!results) return <Text style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet' })} testID="music-search-loading">{msg('listening.searching')}</Text>;
+  if (!results || (results.empty && search.typeAhead && search.refreshing)) return (
+    <View accessibilityLabel={msg('listening.searching')} testID="music-search-loading"
+      style={{ flexDirection: 'row', gap: 12, overflow: 'hidden' }}>
+      {[0, 1, 2, 3].map(index => (
+        <View key={index} style={{ width: m.small ? 92 : 150, aspectRatio: 1, borderRadius: 10, backgroundColor: m.ui.control }} />
+      ))}
+    </View>
+  );
   if (results.empty && list.state === 'ready') {
     return (
       <View style={{ gap: 8 }} testID="music-search-empty">
@@ -246,7 +264,7 @@ function Results({ query }: { query: string }) {
   }
   return (
     <MusicContext.Provider value={noting}>
-      <View testID="music-search-results" style={{ opacity: list.state === 'loading' ? 0.72 : 1 }}>
+      <View testID="music-search-results">
         <ResultGroups results={results} query={query} />
       </View>
     </MusicContext.Provider>

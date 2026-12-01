@@ -75,7 +75,7 @@ export interface ServerCapabilities {
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
     descriptiveSearch: Feature; aiSearch: Feature;
     /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */
-    unifiedSearch?: Feature; proactiveFallback: Feature; liveTV: Feature; livePreview?: LivePreviewFeature; libraryLive?: Feature; removeFromContinue?: Feature; extras: Feature; trailerPreview?: Feature; themeMusic?: Feature; audioFallback?: Feature; initialTrackSelection?: Feature; sessionTrackChanges?: Feature; extraPlayback?: Feature; versions?: Feature;
+    unifiedSearch?: Feature; typeAheadSearch?: TypeAheadSearchFeature; proactiveFallback: Feature; liveTV: Feature; livePreview?: LivePreviewFeature; libraryLive?: Feature; removeFromContinue?: Feature; extras: Feature; trailerPreview?: Feature; themeMusic?: Feature; audioFallback?: Feature; initialTrackSelection?: Feature; sessionTrackChanges?: Feature; extraPlayback?: Feature; versions?: Feature;
     notInterested?: Feature & { thumbsUp: boolean };
     /** YouTube trailers in YouTube's privacy-enhanced embed on the client (Extra.clientPlayback). */
     trailerEmbed?: TrailerEmbedFeature;
@@ -294,6 +294,37 @@ export interface SearchResponse extends Page<Title> { query: string; generation:
   /** `auto` mode: `pending` while slower lookups (remote catalogues, description matching) still run;
    * ask again with the same query and generation, after `retry.afterSeconds`, and replace the list. */
   state?: 'complete' | 'pending'; retry?: { allowed: boolean; afterSeconds?: number } }
+export interface TypeAheadSearchFeature extends Feature { version: 1; maxCards: number }
+export type SearchIntent = 'typing' | 'submitted';
+export interface TypeAheadSearchRequest extends Omit<SearchRequest, 'mode'> { mode: 'typeahead'; intent: SearchIntent }
+export interface TypeAheadCard extends Pick<Title, 'id' | 'kind' | 'name' | 'year' | 'airDate' | 'dateDisplay'
+  | 'durationSeconds' | 'showId' | 'showName' | 'seasonId' | 'seasonNumber' | 'episodeNumber'
+  | 'rating' | 'ratingCountry' | 'watch'> {
+  artwork: [] | [ArtworkRef];
+  media?: Pick<TitleMedia, 'class' | 'role' | 'parents'>;
+}
+export interface TypeAheadSource {
+  id: ID;
+  kind: 'metadata' | 'plugin' | 'description';
+  label: string;
+  placement?: 'lead' | 'after';
+}
+export interface TypeAheadSearchResponse {
+  query: string;
+  generation: number;
+  items: TypeAheadCard[];
+  nextCursor?: Cursor;
+  live?: LiveSearchResults;
+  match?: SearchResponse['match'];
+  updates?: { handle: string; sources: TypeAheadSource[] };
+}
+export interface TypeAheadSourceBatch {
+  sourceId: ID;
+  deliveryId: ID;
+  items: TypeAheadCard[];
+  state: 'complete' | 'failed' | 'cancelled';
+}
+export interface TypeAheadUpdatesResponse { generation: number; batches: TypeAheadSourceBatch[]; after?: Cursor; terminal: boolean }
 export interface AISearchRequest extends Mutation { query: string; generation: number; previousJobId?: ID }
 export interface AISearchJob { id: ID; generation: number; status: 'queued' | 'running' | 'partial' | 'complete' | 'cancelled' | 'failed';
   /** Required for partial: provisional results replaced by the final response. */

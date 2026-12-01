@@ -595,6 +595,14 @@ export class EtherAdapter implements ServerAdapter, PasswordSignIn, WebCodeSignI
     return this.http.request<V.SearchResponse>('POST', '/search', { ...request, mode: 'fast' }, { signal });
   }
 
+  searchTypeAhead(request: Omit<V.TypeAheadSearchRequest, 'mode'>, signal?: AbortSignal) {
+    return this.http.request<V.TypeAheadSearchResponse>('POST', '/search', { ...request, mode: 'typeahead' }, { signal });
+  }
+
+  searchUpdates(handle: string, after: string | undefined, signal?: AbortSignal) {
+    return this.http.request<V.TypeAheadUpdatesResponse>('GET', `/search/updates${query({ handle, after })}`, undefined, { signal, fresh: true });
+  }
+
   /** Only with features.unifiedSearch: one ranked list, the server deciding when description matches lead. */
   searchAuto(request: CatalogueSearch, signal?: AbortSignal) {
     return this.http.request<V.SearchResponse>('POST', '/search', { ...request, mode: 'auto' }, { signal });

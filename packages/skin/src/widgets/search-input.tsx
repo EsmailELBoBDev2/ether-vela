@@ -33,6 +33,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const doneFocus = useSearchDoneFocus(entry, query.text, host.env.search);
   const history = useSearchHistory();
   const submit = () => {
+    host.submitSearch?.(query.text);
     history?.remember(query.text);
     doneFocus();
   };
@@ -71,7 +72,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const field = (
     <TextField ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
       placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
-      onSubmitEditing={OWN_KEYBOARD ? submit : undefined} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
+      onSubmitEditing={submit} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
       {...clearOnEscape}
       onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
       onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
