@@ -18,7 +18,7 @@ tar --warning=no-unknown-keyword --exclude='._*' -xzf "$archive"
 git clone --depth 1 --branch v4.16.13 https://github.com/shaka-project/shaka-player.git
 cd shaka-player
 git -c user.name='Vela Vega build' -c user.email=build@vela.invalid am -3 ../shaka-rel/shaka-patch/*.patch
-python3 build/all.py --release
+python3 build/build.py --mode release --name compiled --skip-ts +@complete -@ui
 
 mkdir -p "$target"
 cp dist/shaka-player.compiled.js LICENSE "$target/"

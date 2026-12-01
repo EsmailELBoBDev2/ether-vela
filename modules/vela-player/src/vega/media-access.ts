@@ -32,10 +32,12 @@ export async function mediaURL(path: string) {
 export async function mediaRequest(path: string, request: RequestInit) {
   const grant = access;
   const url = mediaReference(path, grant);
-  const headers = { ...request.headers, ...await grant?.headers() };
+  // Vega's RN networking can follow redirects below fetch(). Ether's
+  // self-authorizing media URLs need no ambient authorization headers.
+  if (grant && Object.keys(await grant.headers()).length) throw new Error('Header-authenticated MSE is unavailable');
   if (access !== grant || request.signal?.aborted) throw new Error('Media authorization unavailable');
-  const response = await fetch(url.href, { ...request, headers, redirect: 'error', credentials: 'omit' });
-  if (access !== grant || response.redirected || (response.url && response.url !== url.href)) {
+  const response = await fetch(url.href, { ...request, redirect: 'error', credentials: 'omit' });
+  if (access !== grant || response.redirected || (response.status >= 300 && response.status < 400) || (response.url && response.url !== url.href)) {
     throw new Error('Media request was redirected or retired');
   }
   return response;
