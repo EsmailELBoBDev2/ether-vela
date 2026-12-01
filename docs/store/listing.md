@@ -21,5 +21,6 @@ Vela requires access to a compatible server and any credentials needed to sign i
 | Android TV banner (1280 × 720) | [tv-banner.png](tv-banner.png) |
 | Phone (Reno11, 720 × 1612) | [phone.jpg](phone.jpg) |
 | 10-inch tablet (Galaxy Tab A11+, 1200 × 1920) | [tablet.jpg](tablet.jpg) |
+| Android TV title (Fire TV Stick 4K Plus) | [tv-title.jpg](tv-title.jpg) |
 
 The phone and tablet screenshots show Vela 0.2.87 browsing Big Buck Bunny. Big Buck Bunny © 2008 Blender Foundation / www.bigbuckbunny.org, licensed under CC BY 3.0. [License and attribution](https://peach.blender.org/about/) · [Google Play asset specifications](https://support.google.com/googleplay/android-developer/answer/9866151)
