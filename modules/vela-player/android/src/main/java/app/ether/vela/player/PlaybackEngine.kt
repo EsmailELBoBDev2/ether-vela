@@ -37,6 +37,7 @@ internal interface PlaybackEngine {
   fun subtitleOffset(seconds: Double) {}
   /** Playback speed, pitch kept. The audio output reports the speed it achieved (PlayerState.speed). */
   fun speed(value: Double) {}
+  val assTrackSelected: Boolean
   /** Draws the selected ASS/SSA track at the playing position: -1 none selected, 0 unchanged, 1 drawn, 2 blank. */
   fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int
   fun release()
@@ -77,6 +78,7 @@ internal class Media3Engine(
   private val fontLoader = if (ass != null) java.util.concurrent.Executors.newSingleThreadExecutor() else null
   /** Format id of the selected subtitle track when libass draws it. */
   private var assTrack: String? = null
+  override val assTrackSelected get() = assTrack != null
   /** The last video frame sent to the display: its media time and system release time (nanoTime). */
   @Volatile private var framePts = -1L
   @Volatile private var frameRelease = 0L

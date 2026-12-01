@@ -1,4 +1,4 @@
-// Draws libass frames over the video, refreshed on every display frame while a full-screen player is shown.
+// Draws libass frames over the video, refreshed on every display frame while an ASS/SSA track is selected.
 // Frames render at most 1920 pixels wide and are scaled to the video rectangle.
 package app.ether.vela.player
 
@@ -15,17 +15,23 @@ internal class AssOverlay(context: Context) : View(context), Choreographer.Frame
   var source: ((Bitmap, Boolean) -> Int)? = null
   private var bitmap: Bitmap? = null
   private var showing = false
+  var trackSelected = false
+    set(value) {
+      if (field == value) return
+      field = value
+      if (value && isAttachedToWindow) start() else stop()
+    }
   private var running = false
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
   private val target = Rect()
 
-  fun start() {
+  private fun start() {
     if (running) return
     running = true
     Choreographer.getInstance().postFrameCallback(this)
   }
 
-  fun stop() {
+  private fun stop() {
     running = false
     Choreographer.getInstance().removeFrameCallback(this)
     if (showing) { showing = false; invalidate() }
@@ -57,6 +63,11 @@ internal class AssOverlay(context: Context) : View(context), Choreographer.Frame
     if (!showing) return
     target.set(0, 0, width, height)
     canvas.drawBitmap(frame, null, target, paint)
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (trackSelected) start()
   }
 
   override fun onDetachedFromWindow() {
