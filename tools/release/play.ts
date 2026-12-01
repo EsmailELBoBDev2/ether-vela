@@ -1,4 +1,5 @@
 import { createHash, sign } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { parseArgs } from 'node:util';
 import app from '../../apps/vela/app.json';
 import { playVersionCode } from '../../apps/vela/plugins/play-version.js';
@@ -68,7 +69,8 @@ async function main() {
     throw new Error('Set VELA_PLAY_SERVICE_ACCOUNT and pass --phone and --tv with the AAB paths');
   }
 
-  const bundles = [Bun.file(values.phone), Bun.file(values.tv)];
+  const bundlePaths = [values.phone, values.tv];
+  const bundles = bundlePaths.map(path => Bun.file(path));
   if (values.phone === values.tv || bundles.some(bundle => !bundle.size)) {
     throw new Error('Pass two distinct, non-empty AABs');
   }
@@ -122,7 +124,7 @@ async function main() {
       const prior = existing.find(item => item.versionCode === codes[index]);
       if (prior) {
         const digest = createHash('sha256');
-        for await (const chunk of bundle.stream()) digest.update(chunk);
+        for await (const chunk of createReadStream(bundlePaths[index])) digest.update(chunk);
         if (digest.digest('hex') !== prior.sha256?.toLowerCase()) {
           throw new Error(`Play already has different bytes for versionCode ${codes[index]}`);
         }
