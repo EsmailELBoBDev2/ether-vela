@@ -299,6 +299,10 @@ export interface SkinFont { family: string; /** weight: a number, or a range "30
 export type UiName = 'page' | 'raised' | 'ink' | 'inkSecondary' | 'inkQuiet' | 'inkInverse' | 'inkHover' | 'accent' | 'onAccent'
   | 'control' | 'controlHover' | 'focusFill' | 'glass' | 'glassEdge' | 'glassEdgeStrong' | 'popover' | 'scrim' | 'track' | 'trackStrong'
   | 'focusHalo' | 'shadow' | 'skeleton' | 'skeletonLight' | 'alert' | 'live' | 'highlight' | 'positive' | 'font' | 'fontDisplay'
+  | 'controlHeight' | 'controlFontSize'
+  | 'ratingIcon' | 'ratingIconSmall' | 'ratingIconTv'
+  | 'ratingFontSize' | 'ratingFontSizeSmall' | 'ratingFontSizeTv'
+  | 'ratingGap' | 'ratingGapSmall' | 'ratingGapTv'
   | 'radiusControl' | 'radiusCard' | 'radiusPanel';
 
 export interface SkinDocument {

@@ -667,7 +667,7 @@
   "player.position.bottom": "Bottom",
   "player.position.raised": "Raised",
   "search.moodPartial": "Mood search couldn't finish; these are what it found so far.",
-  "ratings.rtCritics": "Rotten Tomatoes",
+  "ratings.rtCritics": "Rotten Tomatoes critics",
   "ratings.rtAudience": "Rotten Tomatoes audience",
   "ratings.percentSpoken": "{value} percent",
   "ratings.state.fresh": "fresh",

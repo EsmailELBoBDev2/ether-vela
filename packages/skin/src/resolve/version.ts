@@ -7,5 +7,6 @@
  * env.canManageLibraries and nav.showLive and the press action manageLibraries; renderer 22 adds the
  * profile menu primitive (the `profileMenu` node and the document's `profileMenus` looks), the
  * binding env.canDownloads and the press actions downloads and addServer; renderer 23 adds the title ratings repeat and test. Renderer 24 adds
- * the Home library tiles collection and count. */
-export const RENDERER_VERSION = 24;
+ * the Home library tiles collection and count. Renderer 25 adds full-colour multi-layer rating source
+ * marks and the `$ui.rating*` sizing tokens. */
+export const RENDERER_VERSION = 25;

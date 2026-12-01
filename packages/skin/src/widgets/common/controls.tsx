@@ -14,7 +14,7 @@ import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { display, eyebrow, focusRing, pill } from '../../resolve/vela-base/look';
 import { field as fieldRows } from '../../resolve/vela-base/auth';
-import { SYMBOLS } from '../../icons';
+import { SYMBOLS, viewBoxAspect } from '../../icons';
 import type { Css } from '../../translate';
 import { useLook } from './look';
 import { useFocusClaim } from './focus-claim';
@@ -86,23 +86,39 @@ export function Words({
 export function Glyph({ symbol, size, color }: { symbol: string; size: number; color: string }) {
   const glyph = SYMBOLS[symbol];
   if (!glyph) return null;
+  const viewBox = glyph.viewBox ?? '0 0 24 24';
+  const width = Math.round(size * viewBoxAspect(viewBox) * 100) / 100;
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none">
-      {glyph.paths.map((d, i) =>
-        glyph.stroke ? (
+    <Svg width={width} height={size} viewBox={viewBox} pointerEvents="none">
+      {glyph.layers
+        ? glyph.layers.map((layer, i) => (
           <Path
             key={i}
-            d={d}
-            fill="none"
-            stroke={color}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d={layer.d}
+            fill={layer.fill ?? (layer.stroke ? 'none' : color)}
+            stroke={layer.stroke}
+            strokeWidth={layer.stroke ? (layer.strokeWidth ?? 1.5) : undefined}
+            strokeLinecap={layer.stroke ? 'round' : undefined}
+            strokeLinejoin={layer.stroke ? 'round' : undefined}
+            fillRule={layer.fillRule ?? 'nonzero'}
+            opacity={layer.opacity}
           />
-        ) : (
-          <Path key={i} d={d} fill={color} />
-        ),
-      )}
+        ))
+        : glyph.paths.map((d, i) =>
+          glyph.stroke ? (
+            <Path
+              key={i}
+              d={d}
+              fill="none"
+              stroke={color}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : (
+            <Path key={i} d={d} fill={color} />
+          ),
+        )}
     </Svg>
   );
 }

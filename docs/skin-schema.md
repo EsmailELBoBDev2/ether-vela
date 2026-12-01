@@ -115,7 +115,7 @@ look, and if it builds its own menu it keeps that menu exactly as written.
 ## Renderer 23
 
 On a title page, `detail.hasRatings` tests whether the title has any review scores.
-The `detail.ratings` repeat exposes the scores in server order. Use these bindings
+The `detail.ratings` repeat exposes valid review scores in canonical order (`rt-critics`, `rt-audience`, `imdb`, `metacritic`, `letterboxd`, `tmdb`, then any unknown source), hiding `tmdb` when at least two other sources are present. Use these bindings
 within each repeated item:
 
 | Binding | Value |
@@ -125,13 +125,13 @@ within each repeated item:
 | `rating.value` | Formatted score on the provider's own scale, such as `92%` or `7.8`. |
 | `rating.score` | Score normalized to 0–100 for comparisons. |
 | `rating.state` | Server state, such as `fresh`, `rotten` or `certified`, or empty. |
-| `rating.icon` | One of `rating-tomato`, `rating-splat`, `rating-certified` or `rating-popcorn`, or empty. |
+| `rating.icon` | Full-colour source mark (`rating-tomato`, `rating-splat`, `rating-certified`, `rating-popcorn`, `rating-popcorn-spilled`, `rating-imdb`, `rating-metacritic-green`, `rating-metacritic-yellow`, `rating-metacritic-red`, `rating-letterboxd`, `rating-tmdb`), or empty for an unrecognized source. |
 | `rating.display` | Formatted value with the provider label when there is no icon. |
 | `rating.accessibleLabel` | Spoken provider, score and any recognized state. |
 | `rating.hasNext` | Whether the full ratings collection has another item, for separators in an untruncated repeat. |
 
 `detail.rating` continues to hold the title's content classification, such as PG-13.
-Documents that use the ratings repeat or its bindings declare `renderer: 23`.
+Documents that use the ratings repeat or its bindings declare `renderer: 23`. Renderer 25 adds full-colour multi-layer rating symbols (`rating-popcorn-spilled`, `rating-imdb`, `rating-metacritic-*`, `rating-letterboxd`, `rating-tmdb`) and the `$ui.rating*` sizing tokens.
 
 ## Profile menu
 
