@@ -57,23 +57,12 @@ export function bundleRequest(edit: string, bundle: Blob) {
   };
 }
 
-async function main() {
-  const { values } = parseArgs({
-    options: {
-      phone: { type: 'string' },
-      tv: { type: 'string' },
-      track: { type: 'string', default: 'internal' },
-      'tv-track': { type: 'string' },
-      'dry-run': { type: 'boolean' },
-      'list-tracks': { type: 'boolean' },
-    },
-  });
+export async function withPlayEdit<T>(
+  { mode }: { mode: 'read' | 'validate' | 'commit' },
+  work: (edit: string, play: <R = unknown>(path: string, init: RequestInit) => Promise<R>) => Promise<T>,
+): Promise<T> {
   const keyPath = process.env.VELA_PLAY_SERVICE_ACCOUNT;
   if (!keyPath) throw new Error('Set VELA_PLAY_SERVICE_ACCOUNT to the service account JSON path');
-  if (!values['list-tracks'] && (!values.phone || !values.tv)) {
-    throw new Error('Pass --phone and --tv with the AAB paths');
-  }
-
   const credentials = await Bun.file(keyPath).json() as { type: string; client_email: string; private_key: string };
   if (credentials.type !== 'service_account' || !credentials.client_email || !credentials.private_key) {
     throw new Error('Expected a Google service account JSON key');
@@ -106,6 +95,41 @@ async function main() {
   const edit = `${edits}/${encodeURIComponent(id)}`;
   let committed = false;
   try {
+    const result = await work(edit, play);
+    if (mode !== 'read') await play(`${edit}:validate`, { method: 'POST' });
+    if (mode === 'commit') {
+      await play(`${edit}:commit`, { method: 'POST' });
+      committed = true;
+    }
+    return result;
+  } finally {
+    if (!committed) {
+      await play(edit, { method: 'DELETE' }).catch(error => {
+        console.error(`Could not discard Play edit ${id}: ${error.message}`);
+        process.exitCode = 1;
+      });
+    }
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      phone: { type: 'string' },
+      tv: { type: 'string' },
+      track: { type: 'string', default: 'internal' },
+      'tv-track': { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      'list-tracks': { type: 'boolean' },
+    },
+  });
+  if (!values['list-tracks'] && (!values.phone || !values.tv)) {
+    throw new Error('Pass --phone and --tv with the AAB paths');
+  }
+
+  await withPlayEdit({
+    mode: values['list-tracks'] ? 'read' : values['dry-run'] ? 'validate' : 'commit',
+  }, async (edit, play) => {
     const { tracks: available = [] } = await play<{ tracks?: { track: string }[] }>(
       `${edit}/tracks`, { method: 'GET' },
     );
@@ -158,20 +182,13 @@ async function main() {
         body: JSON.stringify(update),
       });
     }
-    await play(`${edit}:validate`, { method: 'POST' });
-    if (!values['dry-run']) {
-      await play(`${edit}:commit`, { method: 'POST' });
-      committed = true;
+    return { tag, tracks };
+  }).then(result => {
+    if (result) {
+      const { tag, tracks } = result;
+      console.log(`${values['dry-run'] ? 'Validated without committing' : 'Committed'} ${tag} on ${tracks.join(' and ')}`);
     }
-    console.log(`${committed ? 'Committed' : 'Validated without committing'} ${tag} on ${tracks.join(' and ')}`);
-  } finally {
-    if (!committed) {
-      await play(edit, { method: 'DELETE' }).catch(error => {
-        console.error(`Could not discard Play edit ${id}: ${error.message}`);
-        process.exitCode = 1;
-      });
-    }
-  }
+  });
 }
 
 if (import.meta.main) {

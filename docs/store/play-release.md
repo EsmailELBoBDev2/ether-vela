@@ -61,3 +61,7 @@ VELA_PLAY_SERVICE_ACCOUNT=/path/to/service-account.json \
 ```
 
 The service account needs app-scoped access to manage testing releases. Run `bun tools/release/play.ts --list-tracks` with the same environment to list the actual track IDs in a temporary edit. The uploader chooses the existing Internal track for each form factor by default and checks both track IDs before uploading. Use `--track alpha` for an existing closed track, and `--tv-track <alias>` when the dedicated TV closed track has another alias. The script applies English release notes from the matching GitHub tag, capped at 500 characters. A dry run uploads to a real edit and deletes it after validation. When authorized to publish the test release, omit `--dry-run` to commit.
+
+## Store listing edit
+
+Run `bun tools/release/play-listing.ts --dry-run` with `VELA_PLAY_SERVICE_ACCOUNT` set to the authorized service account JSON path. The service account needs the app-scoped **Manage store presence** permission. The script validates the English (United States) copy and artwork in a temporary edit, then discards it. Omit `--dry-run` to commit the listing and use `--verify` to read back the copy and image digests. The listing command does not change tracks or bundles. Finish and save any open Console edit before running the command. [Play listing API](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.listings) · [Play image API](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.images)
