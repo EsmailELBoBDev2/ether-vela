@@ -63,6 +63,10 @@ module.exports = mergeConfig(defaults, {
         const source = path.join(path.dirname(kepler), name.slice('react-native/'.length));
         return context.resolveRequest(context, source, platform);
       }
+      if (name === 'react-native' && [local('../vela') + path.sep, local('../../packages/skin') + path.sep].some(
+        prefix => context.originModulePath.startsWith(prefix))) {
+        return context.resolveRequest(context, local('src/native.js'), platform);
+      }
       if (systemPackages.has(name)) return context.resolveRequest({ ...context, originModulePath: fromHost }, `@amazon-devices/${systemPackages.get(name)}`, platform);
       if (name === 'react' || name.startsWith('react/')) return context.resolveRequest({ ...context, originModulePath: fromHost }, name, platform);
       return context.resolveRequest(context, name, platform);
