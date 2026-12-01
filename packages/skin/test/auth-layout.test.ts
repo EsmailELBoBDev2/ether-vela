@@ -31,6 +31,14 @@ describe('auth stage budget', () => {
     expect(authLayout(viewport(768, 1024)).compact).toBe(false);
     expect(authLayout(viewport(1920, 1080), 1080, true).compact).toBe(false);
   });
+  test('constrains decoration and puts alternate sign-ins side by side in a short TV viewport', () => {
+    const short = authLayout(viewport(768, 432), 432, true);
+    expect(short.compact).toBe(false);
+    expect(short.logoHeight).toBe(0);
+    expect(short.headingSize).toBe(24);
+    expect(short.inlineAlternatives).toBe(true);
+    expect(authLayout(viewport(1920, 1080), 1080, true).inlineAlternatives).toBe(false);
+  });
   test('rotation recomputes the short-height treatment', () => {
     expect(authLayout(viewport(393, 852)).logoHeight).toBeGreaterThan(0);
     expect(authLayout(viewport(852, 393), 393, false, true).landscape).toBe(true);
