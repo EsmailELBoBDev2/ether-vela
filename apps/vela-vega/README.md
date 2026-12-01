@@ -14,7 +14,7 @@ sha256sum build/armv7-release/vela-vega_armv7.vpkg
 
 The output targets the 32-bit Fire TV Stick 4K Select. Use the lab's claim, install, launch, press and screenshot commands against `firetv-vega`. The development build pins the lab Ether address and starts with the shared Index skin. `lab-build.json` can opt into a different skin, a return route for isolating a screen, or the W3C capability probe. Use the lab viewer's Quick Connect flow so viewer credentials stay outside the package. The runtime keeps session secrets in memory and stores ordinary preferences with AsyncStorage.
 
-The player stays muted. Progressive files use a scoped W3C Media URL. HLS uses Shaka 4.16.13 with Amazon's Vega r1.2 patches and the SDK's Media Source Extensions. The build downloads and verifies the Amazon patch archive, then builds Shaka into the ignored `dist/shaka` directory. Delete that directory to regenerate it. [Amazon's Shaka integration guide](https://developer.amazon.com/docs/vega/2.0/media-player-shaka-player)
+The player stays muted. Progressive files use a scoped HTTPS W3C Media URL. The native backend on the lab stick rejected cleartext HTTP for URL mode. The adapter asks Ether for an HLS path on the same release when the selected file URL uses HTTP. HLS uses Shaka 4.16.13 with Amazon's Vega r1.2 patches and the SDK's Media Source Extensions. The build downloads and verifies the Amazon patch archive, then builds Shaka into the ignored `dist/shaka` directory. Delete that directory to regenerate it. [Amazon's Shaka integration guide](https://developer.amazon.com/docs/vega/2.0/media-player-shaka-player)
 
 The adapter uses title time for observations and translates it to the media clock for resumed HLS and seeks. Shaka handles split fMP4 and switches between the variants in the selected master. The shared player sends path and track changes through Ether's session API. The Vega view renders scoped WebVTT sidecars, including Ether's growing WebVTT windows. For image subtitles it requests Ether's burn-in path.
 
@@ -29,6 +29,11 @@ automatically. A seek to 111 seconds fetched audio and video segment 27,
 outside the buffered window. A manual switch selected 360p at 118.3 seconds.
 The alternate-audio run requested Spanish segments and rendered the WebVTT
 cue at 33.0 seconds. The ABR capability is enabled for video plans.
+
+A muted 1080p30 HEVC Main10 fMP4 fixture tagged Rec.2020/PQ produced
+advancing HDMI pictures on the stick. This covered decode through MSE. The
+1080p capture path provided no HDR metadata or receiver passthrough evidence,
+so the device's Ether profile still offers H.264/AAC and SDR.
 
 ## Port spike device results
 

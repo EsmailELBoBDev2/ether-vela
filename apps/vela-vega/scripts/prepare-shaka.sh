@@ -17,6 +17,10 @@ printf '%s  %s\n' 1c06ca1c8502680f2e41609f7feb7483b5a16a78ec670e71a17eb3813e17d1
 tar --warning=no-unknown-keyword --exclude='._*' -xzf "$archive"
 git clone --depth 1 --branch v4.16.13 https://github.com/shaka-project/shaka-player.git
 cd shaka-player
+if [[ "$(git rev-parse HEAD)" != 969d23b040e5e2e19e06d99d27ff6ad2c24fc45f ]]; then
+  echo 'Unexpected Shaka v4.16.13 revision' >&2
+  exit 1
+fi
 git -c user.name='Vela Vega build' -c user.email=build@vela.invalid am -3 ../shaka-rel/shaka-patch/*.patch
 python3 build/build.py --mode release --name compiled --skip-ts +@complete -@ui
 

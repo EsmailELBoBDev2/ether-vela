@@ -78,7 +78,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       const choices = player?.getVariantTracks() ?? [];
       const active = choices.find(track => track.active);
       const quality = active && qualityForVariant(currentPath, active);
-      const renditions = currentPath.qualities.filter(rung => choices.some(track => qualityForVariant(currentPath, track)?.id === rung.id)).map(rung => ({
+      const renditions = currentPath.qualities.filter(rung => variantForQuality(currentPath, choices, rung.id)).map(rung => ({
         id: rung.id, bandwidth: rung.bitrate, bitrateBps: rung.averageBitrate ?? rung.bitrate, requiredBandwidthBps: rung.bitrate,
         width: rung.width, height: rung.height, codec: codecFamily(rung.videoCodec), mime: selectedPath.mimeType,
       }));
