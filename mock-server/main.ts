@@ -300,20 +300,45 @@ function updateFeedback(g: Grant, id: string, body: Partial<V.WatchRequest>) {
   feedChanged();
 }
 const titleRatings: Partial<Record<string, V.TitleRating[]>> = {
+  // All 6 sources intentionally out of canonical order: verifies sorting + TMDB hiding (>=2 others).
   'title-1-1': [
-    { source: 'tomatoes', kind: 'critic', value: 92, scale: 100, state: 'fresh' },
-    { source: 'popcorn', kind: 'audience', value: 87, scale: 100, state: 'upright' },
-    { source: 'imdb', kind: 'audience', value: 7.8, scale: 10 },
-    { source: 'metacritic', kind: 'critic', value: 83, scale: 100 },
     { source: 'tmdb', kind: 'audience', value: 8.1, scale: 10 },
     { source: 'letterboxd', kind: 'audience', value: 4.2, scale: 5 },
+    { source: 'metacritic', kind: 'critic', value: 83, scale: 100 },
+    { source: 'imdb', kind: 'audience', value: 7.8, scale: 10 },
+    { source: 'popcorn', kind: 'audience', value: 87, scale: 100, state: 'upright' },
+    { source: 'tomatoes', kind: 'critic', value: 92, scale: 100, state: 'fresh' },
   ],
+  // Rotten tomato + TMDB (1 other source -> TMDB remains visible).
   'title-1-2': [
     { source: 'tomatoes', kind: 'critic', value: 35, scale: 100, state: 'rotten' },
     { source: 'tmdb', kind: 'audience', value: 6.3, scale: 10 },
   ],
+  // Certified Fresh + spilled popcorn + yellow Metacritic (40-60) + Letterboxd.
   'title-1-3': [
     { source: 'tomatoes', kind: 'critic', value: 96, scale: 100, state: 'certified' },
+    { source: 'popcorn', kind: 'audience', value: 42, scale: 100, state: 'spilled' },
+    { source: 'metacritic', kind: 'critic', value: 54, scale: 100 },
+    { source: 'letterboxd', kind: 'audience', value: 3.9, scale: 5 },
+  ],
+  // Rotten + spilled + low IMDb + red Metacritic (<=39) + hidden TMDB.
+  'title-1-5': [
+    { source: 'tomatoes', kind: 'critic', value: 24, scale: 100, state: 'rotten' },
+    { source: 'popcorn', kind: 'audience', value: 31, scale: 100, state: 'spilled' },
+    { source: 'imdb', kind: 'audience', value: 4.6, scale: 10 },
+    { source: 'metacritic', kind: 'critic', value: 28, scale: 100 },
+    { source: 'tmdb', kind: 'audience', value: 4.9, scale: 10 },
+  ],
+  // Single-source TMDB only (must show cleanly).
+  'title-1-6': [
+    { source: 'tmdb', kind: 'audience', value: 7.3, scale: 10 },
+  ],
+  // TV show with critics, audience, IMDb and green Metacritic.
+  'show-meridian': [
+    { source: 'tomatoes', kind: 'critic', value: 94, scale: 100, state: 'fresh' },
+    { source: 'popcorn', kind: 'audience', value: 89, scale: 100, state: 'upright' },
+    { source: 'imdb', kind: 'audience', value: 8.4, scale: 10 },
+    { source: 'metacritic', kind: 'critic', value: 79, scale: 100 },
   ],
 };
 const present = (g: Grant, title: V.Title): V.Title => {

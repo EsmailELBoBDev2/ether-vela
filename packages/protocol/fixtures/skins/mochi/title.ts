@@ -438,7 +438,7 @@ export const titleHead: Node = {
                 },
               ],
             },
-            titleRatings('$ui.inkSecondary'),
+            titleRatings('$ui.ink'),
           ],
         },
       ],

@@ -39,7 +39,7 @@ import type { Viewport } from './css';
 import { markSearchRenderEvent, profileSearchImage, useSearchCardLayout, useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
 import { GroupContext, HostContext, InheritedContext, TrackedHost, WidgetInteractionContext, measure, useHost, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
 import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
-import { SYMBOLS } from './icons';
+import { SYMBOLS, viewBoxAspect } from './icons';
 import { useFocusStyles } from './focus';
 import { focusStyle } from './focus-style';
 import { isFocusVisible } from './focus-visible';
@@ -2228,16 +2228,35 @@ function Icon({ node, ctx }: { node: Extract<RNode, { kind: 'icon' }>; ctx: Ctx 
   const Frame = frameFor(node);
   if (fx.hidden) return null;
   const symbol = node.symbol ? SYMBOLS[node.symbol] : undefined;
+  const layers = !node.paths ? symbol?.layers : undefined;
   const paths = node.paths ?? symbol?.paths ?? [];
+  const viewBox = node.viewBox ?? symbol?.viewBox ?? '0 0 24 24';
   const color = textStyle(text.rows, { viewport: { width: 0, height: 0, insets: { top: 0, right: 0, bottom: 0, left: 0 } }, fontSize: text.fontSize, axis: 'x' }).style.color as string | undefined ?? '#fff';
   const size = text.fontSize;
+  const viewStyle = style as ViewStyle;
+  const height = typeof viewStyle.height === 'number' ? viewStyle.height : size;
+  const width = typeof viewStyle.width === 'number' ? viewStyle.width : Math.round(height * viewBoxAspect(viewBox) * 100) / 100;
   return (
-    <Frame style={[{ width: size, height: size }, style as ViewStyle]} pointerEvents="none" accessible={false}
+    <Frame style={[{ width, height }, viewStyle]} pointerEvents="none" accessible={false}
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants" {...(web ? { 'aria-hidden': true } : {})}>
-      <Svg width="100%" height="100%" viewBox={node.viewBox ?? '0 0 24 24'}>
-        {paths.map((d, i) => symbol?.stroke && !node.paths
-          ? <Path key={i} d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-          : <Path key={i} d={d} fill={color} fillRule={node.fillRule ?? 'nonzero'} />)}
+      <Svg width="100%" height="100%" viewBox={viewBox}>
+        {layers
+          ? layers.map((layer, i) => (
+            <Path
+              key={i}
+              d={layer.d}
+              fill={layer.fill ?? (layer.stroke ? 'none' : color)}
+              stroke={layer.stroke}
+              strokeWidth={layer.stroke ? (layer.strokeWidth ?? 1.5) : undefined}
+              strokeLinecap={layer.stroke ? 'round' : undefined}
+              strokeLinejoin={layer.stroke ? 'round' : undefined}
+              fillRule={layer.fillRule ?? 'nonzero'}
+              opacity={layer.opacity}
+            />
+          ))
+          : paths.map((d, i) => symbol?.stroke && !node.paths
+            ? <Path key={i} d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+            : <Path key={i} d={d} fill={color} fillRule={node.fillRule ?? 'nonzero'} />)}
       </Svg>
     </Frame>
   );

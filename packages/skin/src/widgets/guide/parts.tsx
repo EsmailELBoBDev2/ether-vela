@@ -10,7 +10,7 @@ import { useState, useEffect, useRef, useId, useContext, type ReactNode } from '
 import { findNodeHandle, Platform, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { msg } from '@vela/core';
-import { SYMBOLS } from '../../icons';
+import { SYMBOLS, viewBoxAspect } from '../../icons';
 import { useLiveContext } from './live';
 import { logoIdentity } from './logo';
 import { programmeFocusFrame, monogram } from './geometry';
@@ -20,15 +20,32 @@ import type { GuideLook } from './look';
 export function Glyph({ name, size, color }: { name: string; size: number; color: string }) {
   const symbol = SYMBOLS[name];
   if (!symbol) return null;
+  const viewBox = symbol.viewBox ?? '0 0 24 24';
+  const height = Platform.isTV ? size * 1.3 : size;
+  const width = Math.round(height * viewBoxAspect(viewBox) * 100) / 100;
   return (
-    <Svg width={Platform.isTV ? size * 1.3 : size} height={Platform.isTV ? size * 1.3 : size} viewBox="0 0 24 24" pointerEvents="none">
-      {symbol.paths.map((d, i) =>
-        symbol.stroke ? (
-          <Path key={i} d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-        ) : (
-          <Path key={i} d={d} fill={color} />
-        ),
-      )}
+    <Svg width={width} height={height} viewBox={viewBox} pointerEvents="none">
+      {symbol.layers
+        ? symbol.layers.map((layer, i) => (
+          <Path
+            key={i}
+            d={layer.d}
+            fill={layer.fill ?? (layer.stroke ? 'none' : color)}
+            stroke={layer.stroke}
+            strokeWidth={layer.stroke ? (layer.strokeWidth ?? 1.5) : undefined}
+            strokeLinecap={layer.stroke ? 'round' : undefined}
+            strokeLinejoin={layer.stroke ? 'round' : undefined}
+            fillRule={layer.fillRule ?? 'nonzero'}
+            opacity={layer.opacity}
+          />
+        ))
+        : symbol.paths.map((d, i) =>
+          symbol.stroke ? (
+            <Path key={i} d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+          ) : (
+            <Path key={i} d={d} fill={color} />
+          ),
+        )}
     </Svg>
   );
 }

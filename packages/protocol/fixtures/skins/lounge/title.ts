@@ -413,7 +413,7 @@ export const titleCopy: Node = {
       },
       small: { 'font-size': '14px' },
     },
-    titleRatings('$ink-dim'),
+    titleRatings('$ink'),
     {
       type: 'use', template: 'velaSummary',
       when: [{ test: 'detail.summary' }],

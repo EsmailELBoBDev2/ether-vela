@@ -460,11 +460,22 @@ const RATING_LABELS: Record<string, string> = {
   letterboxd: 'ratings.letterboxd',
 };
 
+const RATING_ORDER: Record<string, number> = {
+  'rt-critics': 0,
+  tomatoes: 0,
+  'rt-audience': 1,
+  popcorn: 1,
+  imdb: 2,
+  metacritic: 3,
+  letterboxd: 4,
+  tmdb: 5,
+};
+
 function ratings(title: Title): Rating[] {
   const valid = (title.ratings ?? []).filter(r =>
     Number.isFinite(r.value) && Number.isFinite(r.scale) && r.scale > 0 && r.value >= 0 && r.value <= r.scale);
-  return valid.map(r => {
-    const tomatoes = r.source === 'tomatoes' || r.source === 'popcorn';
+  const mapped = valid.map((r, index) => {
+    const tomatoes = r.source === 'tomatoes' || r.source === 'popcorn' || r.source === 'rt-critics' || r.source === 'rt-audience';
     const tenths = r.source === 'imdb' || r.source === 'tmdb' || r.source === 'letterboxd';
     let source: string = r.source;
     if (r.source === 'tomatoes' && r.kind === 'critic') source = 'rt-critics';
@@ -473,9 +484,16 @@ function ratings(title: Title): Rating[] {
     if (tomatoes) value = percent(r.value / r.scale);
     else if (tenths) value = number(r.value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     else value = number(r.value, { maximumFractionDigits: r.source === 'metacritic' ? 0 : 20 });
-    const label = RATING_LABELS[r.source] ? msg(RATING_LABELS[r.source]!) : r.source;
-    return { source, label, value, score: r.value / r.scale * 100, state: r.state ?? '' };
+    const labelKey = RATING_LABELS[r.source]
+      ?? (source === 'rt-critics' ? 'ratings.tomatoes' : source === 'rt-audience' ? 'ratings.popcorn' : undefined);
+    const label = labelKey ? msg(labelKey) : r.source;
+    return { item: { source, label, value, score: r.value / r.scale * 100, state: r.state ?? '' }, index };
   });
+  const nonTmdb = mapped.filter(entry => entry.item.source !== 'tmdb').length;
+  const visible = nonTmdb >= 2 ? mapped.filter(entry => entry.item.source !== 'tmdb') : mapped;
+  return visible
+    .sort((a, b) => (RATING_ORDER[a.item.source] ?? 6) - (RATING_ORDER[b.item.source] ?? 6) || a.index - b.index)
+    .map(entry => entry.item);
 }
 
 /** Ether's theme music grant, only for series titles on Ether's own origin. */

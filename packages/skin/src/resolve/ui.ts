@@ -7,7 +7,7 @@ import { uiDefaults, type UiTokens } from './ui-defaults';
 type UiName = keyof UiTokens;
 
 const COLOUR = /^(#[0-9a-fA-F]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([\d\s.,%/a-z-]*\)|[a-z]+)$/;
-const FONT = /^[A-Za-z0-9 ,"'-]{1,200}$/;
+const FONT = /^[A-Za-z0-9 ,\"'-]{1,200}$/;
 
 function isUiName(name: string): name is UiName {
   return Object.prototype.hasOwnProperty.call(uiDefaults, name);
@@ -17,7 +17,7 @@ function checked(name: UiName, raw: unknown): string | number {
   const fallback = uiDefaults[name];
   if (typeof fallback === 'number') {
     const size = Number(raw);
-    const dimension = name === 'controlHeight' || name === 'controlFontSize';
+    const dimension = name === 'controlHeight' || name === 'controlFontSize' || name.startsWith('rating');
     if (!Number.isFinite(size) || size < (dimension ? 1 : 0) || size > (dimension ? 160 : 9999)) {
       throw new Error(`ui.${name} is a size in px (${dimension ? '1 to 160' : '0 to 9999'})`);
     }

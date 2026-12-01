@@ -263,7 +263,7 @@ const facts: Node = {
   small: { gap: '14px' },
   children: [
     factRow,
-    titleRatings('$ink-dim'),
+    titleRatings('$ink'),
     {
       type: 'box',
       role: 'list',

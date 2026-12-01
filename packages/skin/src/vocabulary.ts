@@ -150,12 +150,28 @@ export interface Ctx {
 
 export type Accessor = (c: Ctx, e: Env) => string;
 
-function ratingIcon(rating: NonNullable<Ctx['rating']>): string {
-  if (rating.source === 'rt-audience' || rating.source === 'popcorn') return 'rating-popcorn';
-  if (rating.source !== 'rt-critics' && rating.source !== 'tomatoes') return '';
-  if (rating.state === 'rotten') return 'rating-splat';
-  if (rating.state === 'certified') return 'rating-certified';
-  return 'rating-tomato';
+export function ratingIcon(rating: NonNullable<Ctx['rating']>): string {
+  if (rating.source === 'rt-critics' || rating.source === 'tomatoes') {
+    if (rating.state === 'rotten') return 'rating-splat';
+    if (rating.state === 'certified') return 'rating-certified';
+    if (rating.state === 'fresh') return 'rating-tomato';
+    return rating.score < 60 ? 'rating-splat' : 'rating-tomato';
+  }
+  if (rating.source === 'rt-audience' || rating.source === 'popcorn') {
+    if (rating.state === 'spilled') return 'rating-popcorn-spilled';
+    if (rating.state === 'upright') return 'rating-popcorn';
+    return rating.score < 60 ? 'rating-popcorn-spilled' : 'rating-popcorn';
+  }
+  if (rating.source === 'imdb') return 'rating-imdb';
+  if (rating.source === 'metacritic') {
+    const score = Math.round(rating.score);
+    if (score >= 61) return 'rating-metacritic-green';
+    if (score >= 40) return 'rating-metacritic-yellow';
+    return 'rating-metacritic-red';
+  }
+  if (rating.source === 'letterboxd') return 'rating-letterboxd';
+  if (rating.source === 'tmdb') return 'rating-tmdb';
+  return '';
 }
 
 const yes = (value: boolean) => (value ? 'true' : 'false');
@@ -378,9 +394,10 @@ export const VOCABULARY: Record<string, Accessor> = {
   'rating.accessibleLabel': c => {
     const r = c.rating;
     if (!r) return '';
-    const icon = ratingIcon(r);
-    if (!icon) return `${r.label} ${r.value}`;
-    const source = msg(icon === 'rating-popcorn' ? 'ratings.rtAudience' : 'ratings.rtCritics');
+    const isCritics = r.source === 'rt-critics' || r.source === 'tomatoes';
+    const isAudience = r.source === 'rt-audience' || r.source === 'popcorn';
+    if (!isCritics && !isAudience) return `${r.label} ${r.value}`;
+    const source = msg(isAudience ? 'ratings.rtAudience' : 'ratings.rtCritics');
     const value = msg('ratings.percentSpoken', { value: number(r.score, { maximumFractionDigits: 0 }) });
     const state = ['fresh', 'rotten', 'certified', 'upright', 'spilled'].includes(r.state) ? msg(`ratings.state.${r.state}`) : '';
     return state ? `${source} ${value}, ${state}` : `${source} ${value}`;
