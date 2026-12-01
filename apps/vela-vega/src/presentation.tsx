@@ -17,7 +17,10 @@ export function Image({ source, contentFit = 'cover', ...props }: Omit<ImageProp
 }) {
   const uri = typeof source === 'string' ? source : source && 'uri' in Object(source) ? (source as { uri?: string }).uri : undefined;
   if (uri?.startsWith('data:image/svg+xml,')) {
-    return <View style={props.style}><SvgXml xml={decodeURIComponent(uri.slice('data:image/svg+xml,'.length))} width="100%" height="100%" /></View>;
+    const xml = decodeURIComponent(uri.slice('data:image/svg+xml,'.length));
+    // The shared grain textures use SVG filter nodes absent from this system bundle.
+    if (/<filter\b/i.test(xml)) return null;
+    return <View style={props.style}><SvgXml xml={xml} width="100%" height="100%" /></View>;
   }
   return <NativeImage {...props} source={typeof source === 'string' ? { uri: source } : source} resizeMode={resize[contentFit]} />;
 }
