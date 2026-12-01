@@ -29,7 +29,7 @@ internal sealed class MainWindow : Form
     private Rectangle previousBounds;
     private FormWindowState previousState;
 
-    internal MainWindow()
+    internal MainWindow(string? smokeOutput = null)
     {
         Text = "Vela";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -48,7 +48,7 @@ internal sealed class MainWindow : Form
         Controls.Add(status);
         status.Text = "Starting Vela…";
         timer.Tick += (_, _) => playback?.Tick();
-        Shown += async (_, _) => await InitializeAsync();
+        Shown += async (_, _) => await InitializeAsync(smokeOutput);
         FormClosing += (_, _) => SaveWindow();
         FormClosed += (_, _) =>
         {
@@ -61,7 +61,7 @@ internal sealed class MainWindow : Form
         };
     }
 
-    private async Task InitializeAsync()
+    private async Task InitializeAsync(string? smokeOutput)
     {
         try
         {
@@ -119,13 +119,32 @@ internal sealed class MainWindow : Form
                 "Object.defineProperty(window, '__VELA_DESKTOP__', { value: Object.freeze({version:1, platform:'windows'}) }); }");
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(WindowKeys);
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(DownloadsBridge);
+            if (smokeOutput != null)
+            {
+                browser.CoreWebView2.NavigationCompleted += async (_, e) =>
+                {
+                    try
+                    {
+                        if (!e.IsSuccess) throw new InvalidOperationException($"Navigation failed ({e.WebErrorStatus})");
+                        await UiSmoke.CaptureAsync(browser.CoreWebView2, environment.BrowserVersionString, smokeOutput);
+                    }
+                    catch (Exception error) { UiSmoke.Fail(smokeOutput, error); }
+                    finally { Close(); }
+                };
+            }
             browser.Source = AppStart;
             timer.Start();
             _ = Updates.CheckAsync(this);
         }
         catch (Exception error)
         {
-            ShowError($"Could not start Vela ({error.GetType().Name}). Check that WebView2 is installed.");
+            if (smokeOutput == null)
+                ShowError($"Could not start Vela ({error.GetType().Name}). Check that WebView2 is installed.");
+            else
+            {
+                UiSmoke.Fail(smokeOutput, error);
+                Close();
+            }
         }
     }
 
