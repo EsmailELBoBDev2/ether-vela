@@ -3,7 +3,7 @@
 # optionally open a route. Release by default: the JS bundle is embedded, no Metro. --debug builds the
 # variant that loads JavaScript from Metro (start it yourself with `bun x expo start --clear`).
 #
-#   tools/android-tv.sh [--prebuild] [--phone] [--debug] [--no-install] [--device <serial>] [--open <vela://route>]
+#   tools/android-tv.sh [--prebuild] [--phone] [--debug] [--bundle] [--no-install] [--device <serial>] [--open <vela://route>]
 #
 # --prebuild regenerates apps/vela/android (expo prebuild --clean; EXPO_TV=1 unless --phone).
 # Build the native libraries first (modules/vela-player/android/{ffmpeg,dovi,ass}/build.sh). Gradle's home and the app's
@@ -14,22 +14,29 @@ prebuild=0
 phone=0
 variant=Release
 install=1
+task=assemble
 device=""
 open=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --prebuild) prebuild=1 ;;
     --phone) phone=1 ;;
+    --bundle) task=bundle; install=0 ;;
     --no-install) install=0 ;;
     --debug) variant=Debug ;;
     --device) device=$2; shift ;;
     --open) open=$2; shift ;;
-    *) echo "usage: tools/android-tv.sh [--prebuild] [--phone] [--debug] [--no-install] [--device <serial>]" \
+    *) echo "usage: tools/android-tv.sh [--prebuild] [--phone] [--debug] [--bundle] [--no-install] [--device <serial>]" \
          "[--open <vela://route>]" >&2
        exit 2 ;;
   esac
   shift
 done
+
+if [ "$task" = bundle ] && [ "$variant" != Release ]; then
+  echo "--bundle requires the release variant" >&2
+  exit 2
+fi
 
 cd "$root"
 # shellcheck source=android-env.sh
@@ -45,9 +52,13 @@ export PATH="$root/.tools/$bun_dir:$PATH"
 scratch="$(dirname "$GRADLE_USER_HOME")"
 log="$scratch/android-gradle.log"
 
+tv=1
+[ "$phone" = 1 ] && tv=0
+# Expo Constants reads the config again during bundleRelease.
+if [ "$task" = bundle ]; then
+  export EXPO_TV=$tv
+fi
 if [ "$prebuild" = 1 ] || [ ! -d apps/vela/android ]; then
-  tv=1
-  [ "$phone" = 1 ] && tv=0
   (cd apps/vela && EXPO_TV=$tv bun x expo prebuild -p android --clean --no-install)
 fi
 
@@ -56,7 +67,7 @@ cd apps/vela/android
 # rebuilt: Gradle does not see changes to EXPO_PUBLIC_* in .env files.
 bundle=()
 [ "$variant" = Release ] && bundle=(":app:createBundleReleaseJsAndAssets" --rerun)
-if ! ./gradlew ${bundle[@]+"${bundle[@]}"} ":app:assemble$variant" -Pandroid.enableMinifyInReleaseBuilds=false \
+if ! ./gradlew ${bundle[@]+"${bundle[@]}"} ":app:$task$variant" -Pandroid.enableMinifyInReleaseBuilds=false \
   --console=plain >"$log" 2>&1; then
   grep -E "error:|^e: |What went wrong" -A3 "$log" | head -40
   ./gradlew --stop >/dev/null 2>&1 || true
@@ -64,6 +75,11 @@ if ! ./gradlew ${bundle[@]+"${bundle[@]}"} ":app:assemble$variant" -Pandroid.ena
   exit 1
 fi
 ./gradlew --stop >/dev/null 2>&1 || true
+
+if [ "$task" = bundle ]; then
+  echo "android-tv: built $scratch/gradle-build/android/Vela/app/outputs/bundle/release/app-release.aab"
+  exit 0
+fi
 
 lower=$(echo "$variant" | tr '[:upper:]' '[:lower:]')
 apk="$scratch/gradle-build/android/Vela/app/outputs/apk/$lower/app-$lower.apk"
