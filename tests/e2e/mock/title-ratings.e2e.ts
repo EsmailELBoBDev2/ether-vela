@@ -29,11 +29,13 @@ describe('Title ratings', () => {
     // Rotten tomato + TMDB (1 other source -> TMDB shown), phone viewport.
     await browser.setViewport({ width: 390, height: 844 });
     await app.open('/vela/title/title-1-2');
+    await expect(ratings).toBeVisible({ timeout: 30_000 });
     expect(await values()).toEqual(['35%', '6.3']);
     expect(await labels()).toEqual(['Rotten Tomatoes critics 35 percent, rotten', 'TMDB 6.3']);
 
     // Certified fresh + spilled popcorn + yellow Metacritic + Letterboxd.
     await app.open('/vela/title/title-1-3');
+    await expect(ratings).toBeVisible({ timeout: 30_000 });
     expect(await values()).toEqual(['96%', '42%', '54', '3.9']);
     expect(await labels()).toEqual([
       'Rotten Tomatoes critics 96 percent, certified fresh',
@@ -44,6 +46,7 @@ describe('Title ratings', () => {
 
     // Single-source TMDB only (shown cleanly).
     await app.open('/vela/title/title-1-6');
+    await expect(ratings).toBeVisible({ timeout: 30_000 });
     expect(await values()).toEqual(['7.3']);
     expect(await labels()).toEqual(['TMDB 7.3']);
 
