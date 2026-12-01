@@ -40,6 +40,7 @@ interface Context {
   live: LiveController | null;
   /** Open the appearance picker. */
   openPicker(): void;
+  toggleExitConfirmation(): void;
   openAddToPlaylist(titleId: string, titleKind?: string): void;
   setQuery(query: string): void;
   /** Add a channel to multiview and show it; null where the server has no live TV. */
@@ -52,7 +53,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
+export function useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
   const { setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -185,6 +186,8 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
         return playExtra(arg);
       case 'openHit':
         return openHit(store, arg);
+      case 'toggleExitConfirmation':
+        return toggleExitConfirmation();
       case 'openPicker':
         if (Platform.OS === 'android' && Platform.isTV) actions.setFlag('menu', false);
         return openPicker();
@@ -225,7 +228,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
       default:
         notYet(action, arg);
     }
-  }, [store, actions, live, select, retry, loadMore, openPicker, openAddToPlaylist, setQuery, multiview]);
+  }, [store, actions, live, select, retry, loadMore, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
 
   return { dispatch, loadMore };
 }

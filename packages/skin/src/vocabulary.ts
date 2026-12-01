@@ -55,6 +55,7 @@ export interface Env {
   canManageLibraries: boolean;
   /** Renderer 22: this device keeps downloads (action downloads opens them). */
   canDownloads?: boolean;
+  confirmExit?: boolean;
   width: number;
   /** Screen documents (env.canMultiview, env.canPlay): multiview is available here; playback is (default true). */
   canMultiview?: boolean;
@@ -435,6 +436,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.canPlaylists': (_, e) => yes(e.canPlaylists),
   'env.canSwitchProfile': (_, e) => yes(e.canSwitchProfile),
   'env.canManageLibraries': (_, e) => yes(e.canManageLibraries),
+  'env.exitConfirmation': (_, e) => e.confirmExit === undefined ? '' : msg(e.confirmExit ? 'ui.on' : 'ui.off'),
   'env.canDownloads': (_, e) => yes(e.canDownloads === true),
   /** The app supplies Live TV through the ordered destinations, alongside the content visibility flag. */
   'nav.showLive': (_, e) => yes(e.canLive && (!(e.libraries ?? []).some(l => l.kind === 'live') || (e.navigation ?? []).some(l => l.kind === 'live'))),

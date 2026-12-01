@@ -48,8 +48,9 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, listenWebHandoff, platform, screenArtWidth } from './data/platform';
+import { aboutApp, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
+import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
 
 /** Device-wide download preferences (Wi-Fi only, storage cap). */
@@ -506,7 +507,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const multiviewContext = useMultiview();
-  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
+  const [confirmExit, toggleExitConfirmation] = useExitPreference();
+  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
   useEffect(() => {
     if (Platform.OS !== 'web' || state.auth.phase !== 'signed-in') return;
     const find = () => {
@@ -541,13 +543,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     // A URL; or a bundled asset, which is a module id natively and an asset object on the web.
     return typeof source === 'string' ? { uri: source } : source;
   }, [origin, assetData]);
-  // On TV, Back (Menu) with a search open clears the search, as it closes a menu, rather than
+  // On hosts that can exit with Back (and on tvOS), Back with a search open clears it rather than
   // leaving the app. Only while home (where the results are) is the screen showing: held over a
   // title page or the player, it kept Menu from closing them (the player blocked its own removal
   // while tvOS hid it, and Play then went nowhere).
   const searching = state.search.query !== '' && pathname === '/';
   useEffect(() => {
-    if (!Platform.isTV || !searching) return;
+    if (!(Platform.isTV || rootBackLeavesApp) || !searching) return;
     return holdBack(() => {
       store.search.setQuery('');
       return true;
@@ -584,6 +586,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       skinName: resolved.doc.name,
       app: ABOUT_APP,
       canVisualize: visualizes,
+      confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
@@ -621,7 +624,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     hosts.set(key, { inputs, host: result, libraries: state.libraries.value });
     if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
-  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes]);
+  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(
@@ -643,6 +646,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
+        {pathname === '/' && state.auth.phase === 'signed-in' && <ExitConfirmation
+          host={host('home', '')} enabled={confirmExit}
+          overlayOpen={pickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
+        />}
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
         {shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
         {profiles && overlayHost ? <HostContext.Provider value={overlayHost}>
