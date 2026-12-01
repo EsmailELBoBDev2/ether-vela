@@ -1,3 +1,4 @@
+import type { LiveEnv } from './vocabulary';
 // How React reaches Live TV: the app provides one LiveController and the player view that draws
 // the tile's picture; widgets read the controller's view and open their surface while on screen.
 import type { VelaPlayerViewProps } from '@vela/player-api';
@@ -106,6 +107,24 @@ export function useLiveView(active = true): LiveView {
     return retained.current.view;
   }, [active, controller]);
   return useSyncExternalStore(active ? controller?.subscribe ?? none : none, read, read);
+}
+
+/** Skin bindings read the monitor's visible state and the guide, without subscribing to playback plans. */
+export function useLiveBindings(): LiveEnv['live'] {
+  const controller = useLiveContext()?.controller;
+  const read = useMemo(() => {
+    let previous: LiveEnv['live'];
+    return () => {
+      if (!controller) return undefined;
+      const { load, guide, tunedId, zapping, clock, tile: { state, muted } } = controller.view();
+      if (!previous || load !== previous.load || guide !== previous.guide || tunedId !== previous.tunedId
+        || zapping !== previous.zapping || clock !== previous.clock || state !== previous.tile.state || muted !== previous.tile.muted) {
+        previous = { load, guide, tunedId, zapping, clock, tile: { state, muted } };
+      }
+      return previous;
+    };
+  }, [controller]);
+  return useSyncExternalStore(controller?.subscribe ?? none, read, read);
 }
 
 /** Guide cache/clock changes cannot cause native player prop commits. */

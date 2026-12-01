@@ -27,7 +27,7 @@ import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
-import { LiveProvider, useLiveView } from '@vela/skin/src/widgets/guide';
+import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
@@ -64,7 +64,7 @@ import { useLast } from '@vela/skin/src/presence';
 
 const SKIN_PREFERENCE = 'skin';
 import { authArt } from './auth-art';
-import { createEnvironmentReader } from './env';
+import { createEnvironmentReader, ROUTE_CACHE_LIMIT } from './env';
 import { appRenderTier } from './render-tier';
 import { WatchFeedbackProvider } from '@vela/skin/src/widgets/watch-feedback';
 import { wireLocalSources } from './local-sources';
@@ -311,7 +311,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const width = windowSize.width - safeArea.left - safeArea.right;
   const height = windowSize.height;
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
-  const liveView = useLiveView();
+  const liveView = useLiveBindings();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
   const view = useViewState(state.home.value?.hero.length ?? 0, state.search.query, heroPreviewing, pathname === '/');
@@ -566,14 +566,15 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     }
     if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
-  const hosts = useRef(new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>());
+  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>(),
+    [readEnvironment]);
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
     const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
-      live: live ? liveView : undefined,
+      live: liveView,
       route,
       entry,
       library,
@@ -586,7 +587,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     });
     const key = `${route}:${entry}:${library ?? ''}`;
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
-    const previous = hosts.current.get(key);
+    const previous = hosts.get(key);
     if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
       doc: resolved.doc,
@@ -617,9 +618,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       loadMore,
       prefetch,
     };
-    hosts.current.set(key, { inputs, host: result, libraries: state.libraries.value });
+    hosts.set(key, { inputs, host: result, libraries: state.libraries.value });
+    if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
-  }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes]);
+  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(

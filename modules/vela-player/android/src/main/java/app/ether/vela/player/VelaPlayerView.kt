@@ -146,7 +146,6 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   private fun usePreview(enabled: Boolean) {
     if (previewMode == enabled) return
-    if (enabled) assLayer.stop() else if (isAttachedToWindow) assLayer.start()
     if (enabled) {
       controller.releaseForPreview()
       content.removeView(video)
@@ -253,7 +252,6 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     applyProps()
-    if (!previewMode) assLayer.start()
     preview.setOnScreen(windowVisibility == View.VISIBLE)
   }
 
@@ -372,7 +370,6 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     stage.addView(content, videoLayout())
     decor.addView(stage, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     pipStage = stage
-    assLayer.start()
   }
 
   private fun leavePictureInPicture() {
@@ -381,8 +378,11 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     stage.removeView(content)
     (stage.parent as? ViewGroup)?.removeView(stage)
     addView(content, videoLayout())
-    if (isAttachedToWindow) assLayer.start()
     requestLayout()
+  }
+
+  override fun assTrackSelected(selected: Boolean) {
+    assLayer.trackSelected = selected
   }
 
   override fun subtitles(cues: androidx.media3.common.text.CueGroup) {

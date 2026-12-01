@@ -15,7 +15,7 @@ import type { AuthView } from './widgets/auth/model';
 import { AUTH_VOCABULARY, quickChars } from './widgets/auth/vocabulary';
 import { PREVIEW_VOCABULARY, type PreviewView } from './widgets/common/preview-vocabulary';
 import { SEARCH_VOCABULARY, searchCollection } from './widgets/search/vocabulary';
-import type { LiveView } from './widgets/guide/controller';
+import type { LiveEnv } from './widgets/guide/vocabulary';
 import { LIVE_VOCABULARY, liveCollection } from './widgets/guide/vocabulary';
 import type { CollectionPage, LibraryOption, LibraryPage } from './widgets/library/model';
 import { LIBRARY_VOCABULARY, libraryCollection } from './widgets/library/vocabulary';
@@ -99,7 +99,7 @@ export interface Env {
   /** The card and hero whose trailer previews play now. */
   preview?: PreviewView;
   /** Live TV (the guide, a live home's monitor and listings); none where the server has no live TV. */
-  live?: LiveView;
+  live?: LiveEnv['live'];
   /** The library page on show (routes.library); none on other routes. */
   library?: LibraryPage;
   /** The collection page on show (routes.collection); none on other routes. */

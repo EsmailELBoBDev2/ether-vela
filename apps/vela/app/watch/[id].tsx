@@ -79,7 +79,7 @@ function WatchPlayer() {
   const { host, openTitle, store } = useVela();
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
   const live = useLiveContext();
-  const liveView = useLiveView();
+  const liveView = useLiveView(target.kind === 'channel' || target.kind === 'programme');
   // A channel's session is the live controller's: its plan, its refusal (or a retry on the
   // server's terms) and Try again all come from the tile tuned to this channel.
   const tile = liveView.tile.channelId === id ? liveView.tile : null;
@@ -187,7 +187,7 @@ function WatchPlayer() {
       : heading(skin?.env.detail);
   // Now Playing (the system's controls): the heading the chrome shows, and the title's poster.
   const poster = target.kind === 'title' ? skin?.env.detail?.title[0]?.poster : undefined;
-  const metadata = { title, ...(poster ? { artworkUrl: poster } : {}) };
+  const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
     <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
