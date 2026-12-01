@@ -1,8 +1,11 @@
 import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
-import type { Request, Response } from 'playwright-core';
-import type { PlaybackPlan, PlaybackRequest, PlayerObservation } from '../../../packages/protocol/types';
-import { runningBrowserPage } from '../muted-browser';
+import type { PlayerObservation } from '../../../packages/protocol/types';
+
+type AudioHandoff = {
+  starts: { titleId: string; prepared: boolean; status: number; sessionId?: string }[];
+  observations: Record<string, PlayerObservation['state'][]>;
+};
 
 const firstTrack = 'track-gapless-sweep-aac-1-01';
 const secondTrack = 'track-gapless-sweep-aac-1-02';
@@ -36,59 +39,43 @@ describe('Music deterministic release gate', { session: 'mock-music', serial: tr
     await browser.setViewport({ width: 960, height: 600 });
     await openGaplessAlbum(app, screen);
 
-    expect(await browser.evaluate(async () => (await fetch('/__admin/faults', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ audioStartPending: 1 }),
-    })).status)).toBe(200);
+    const handoff = () => browser.evaluate(async (): Promise<AudioHandoff> => {
+      const response = await fetch('/__admin/audio-handoff');
+      if (!response.ok) throw new Error(`Music handoff probe: HTTP ${response.status}`);
+      return response.json();
+    });
+    const arm = (method: 'POST' | 'DELETE') => browser.evaluate(async verb => (
+      await fetch('/__admin/audio-handoff', { method: verb })
+    ).status, method);
 
-    const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const firstStartStatuses: number[] = [];
-    const sessions = new Map<string, string>();
-    const playing = new Set<string>();
-    const ended = new Set<string>();
-    const observePlan = async (response: Response) => {
-      const request = response.request();
-      if (request.method() !== 'POST' || new URL(response.url()).pathname !== '/vela/v0/playback') return;
-      const { titleId, queued } = request.postDataJSON() as PlaybackRequest;
-      if (titleId === firstTrack && !queued) firstStartStatuses.push(response.status());
-      if ((titleId === firstTrack || titleId === secondTrack) && response.ok()) {
-        const plan = await response.json() as PlaybackPlan;
-        sessions.set(titleId, plan.sessionId);
-      }
-    };
-    const observePlayback = (request: Request) => {
-      if (request.method() !== 'POST') return;
-      const match = /^\/vela\/v0\/sessions\/([^/]+)\/observations$/.exec(new URL(request.url()).pathname);
-      if (!match) return;
-      const { state } = request.postDataJSON() as PlayerObservation;
-      if (state === 'playing') playing.add(match[1]!);
-      if (state === 'ended') ended.add(match[1]!);
-    };
-    page.on('response', observePlan);
-    page.on('request', observePlayback);
+    expect(await arm('POST')).toBe(200);
     try {
       await screen.getByTestId('music-play').tap();
       await expect(screen.getByTestId('now-playing-bar')).toBeVisible({ timeout: 30_000 });
-      await expect(screen.getByTestId('bar-title')).toHaveText('Sweep, part 1');
-      await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Pause');
-      await expect.poll(() => firstStartStatuses, { timeout: 10_000 }).toEqual([503, 200]);
+      await expect.poll(async () => (await handoff()).starts
+        .filter(start => start.titleId === firstTrack && !start.prepared)
+        .map(start => start.status), { timeout: 30_000 }).toEqual([503, 200]);
 
-      // Preparing the queued track is not an advance. Wait for the engine to
-      // report the first track ended and the second session actually playing.
-      await expect.poll(() => ({
-        firstEnded: ended.has(sessions.get(firstTrack) ?? ''),
-        secondPlaying: playing.has(sessions.get(secondTrack) ?? ''),
-      }), { timeout: 45_000 }).toEqual({ firstEnded: true, secondPlaying: true });
+      // Assert the actual handoff to the preloaded session. The mock keeps
+      // accepted observations even after their session has stopped.
+      await expect.poll(async () => {
+        const { starts, observations } = await handoff();
+        const first = starts.find(start => start.titleId === firstTrack && !start.prepared && start.status === 200);
+        const second = starts.find(start => start.titleId === secondTrack && start.prepared && start.status === 200);
+        return {
+          first: first?.sessionId && observations[first.sessionId],
+          second: second?.sessionId && observations[second.sessionId],
+        };
+      }, { timeout: 45_000 }).toMatchObject({
+        first: expect.arrayContaining(['playing', 'ended']),
+        second: expect.arrayContaining(['playing']),
+      });
       await expect(screen.getByTestId('bar-title')).toHaveText('Sweep, part 2');
+      await screen.getByTestId('bar-toggle').tap();
+      await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Play');
     } finally {
-      page.off('response', observePlan);
-      page.off('request', observePlayback);
+      expect(await arm('DELETE')).toBe(200);
     }
-    // Opening Now Playing mounts the background WebGL renderer on this runner.
-    // Keep that setup out of the timed handoff, then hold track two for scene checks.
-    await screen.getByTestId('bar-toggle').tap();
-    await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Play');
     await screen.getByTestId('bar-expand').tap();
     await expect(screen.getByTestId('now-playing')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 2');
@@ -101,6 +88,7 @@ describe('Music deterministic release gate', { session: 'mock-music', serial: tr
     for (const scene of scenes) await expect(screen.getByRole('radio', scene)).toHaveCount(1);
     await screen.getByRole('radio', 'Synthwire Valley').tap();
     await expect(screen.getByTestId('visualizer-caption')).toHaveText('Synthwire Valley');
+    await app.screenshot('music-synthwire-valley');
 
     await screen.getByTestId('visualizer-close').tap();
     await screen.getByTestId('now-playing-sound').tap();

@@ -201,6 +201,13 @@ async function abandonedRefresh(key: string): Promise<void> {
 }
 /** Each viewer's most recently stopped session (the `startStoppedSession` fault answers a start with it). */
 const lastStopped = new Map<string, string>();
+
+// Only record while the music release test has armed the probe. Retain each
+// session separately so a retry or stop cannot overwrite a handoff observation.
+let audioHandoff: {
+  starts: { titleId: string; prepared: boolean; status: number; sessionId?: string }[];
+  observations: Record<string, V.PlayerObservation['state'][]>;
+} | undefined;
 /**
  * The playback start faults (Faults in media.ts), for a start that is not queued: a 503
  * `preparation_pending` while `pending` names a count left, else the viewer's last stopped session
@@ -216,6 +223,9 @@ function startFault(g: Grant, body: V.PlaybackRequest, pending: 'audioStartPendi
   }
   if (faults[pending] > 0) {
     faults[pending]--;
+    if (pending === 'audioStartPending' && body.titleId) {
+      audioHandoff?.starts.push({ titleId: body.titleId, prepared: false, status: 503 });
+    }
     throw Response.json({ error: { class: 'transient', code: 'preparation_pending', message: 'Playback is being prepared', retry: { allowed: true, afterSeconds: 1 } } } satisfies V.ErrorResponse,
       { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '1' } });
   }
@@ -1307,6 +1317,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (faulted) return json(faulted);
       const s = await createAudioSession(g.id, body, listening);
       if (!s) fail('source', 'media_not_generated', `Run bun ${musicGenerator} first`);
+      audioHandoff?.starts.push({ titleId: listening.id, prepared: body.idempotencyKey?.startsWith('prepare-title-') === true, status: 200, sessionId: s.plan.sessionId });
       return json(s.plan);
     }
     const channel = channels.find(c => c.id === body.channelId);
@@ -1387,7 +1398,16 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (method === 'POST' && ['commands', 'observations'].includes(match[2])) {
       if (body.sourceGeneration !== s.plan.sourceGeneration || body.seekGeneration !== s.plan.seekGeneration) fail('conflict', 'stale_generation', 'Refresh session state', { currentGenerations: { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration } });
       if (s.plan.state === 'ended') fail('conflict', 'session_ended', 'Session ended');
-      if (match[2] === 'observations') { if (!Number.isInteger(body.sequence) || body.sequence < 1 || !Array.isArray(body.playableRanges) || !Number.isFinite(body.positionSeconds) || !['playing','paused','buffering','ended'].includes(body.state)) fail('request', 'invalid_observation', 'Invalid observation'); observe(s, body); if (body.state === 'ended') recordPlayback(s, true); return json({ accepted: true }); }
+      if (match[2] === 'observations') {
+        if (!Number.isInteger(body.sequence) || body.sequence < 1 || !Array.isArray(body.playableRanges) || !Number.isFinite(body.positionSeconds) || !['playing','paused','buffering','ended'].includes(body.state)) fail('request', 'invalid_observation', 'Invalid observation');
+        if (audioHandoff && s.plan.media === 'audio' && body.sequence > s.sequence) {
+          const states = audioHandoff.observations[s.plan.sessionId] ??= [];
+          if (!states.includes(body.state)) states.push(body.state);
+        }
+        observe(s, body);
+        if (body.state === 'ended') recordPlayback(s, true);
+        return json({ accepted: true });
+      }
       if (body.kind === 'prepare-fallback') fail(faults.capacityExhausted ? 'capacity' : 'policy', faults.capacityExhausted ? 'capacity_exhausted' : 'feature_unavailable', 'Proactive fallback not implemented');
       if (body.kind === 'version') {
         if (!s.plan.titleId || !s.plan.versions) fail('policy', 'feature_unavailable', 'Versions are unavailable for this session');
@@ -1532,6 +1552,19 @@ async function dispatch(req: Request): Promise<Response> {
         remintObservation = undefined;
         faults.bootstrapStaleReads = 0;
         return json(null);
+      }
+    }
+    if (url.pathname === '/__admin/audio-handoff') {
+      if (req.method === 'GET') return json(audioHandoff ?? null);
+      if (req.method === 'POST') {
+        audioHandoff = { starts: [], observations: {} };
+        faults.audioStartPending = 1;
+        return json({ armed: true });
+      }
+      if (req.method === 'DELETE') {
+        audioHandoff = undefined;
+        faults.audioStartPending = 0;
+        return json({ armed: false });
       }
     }
     if (req.method === 'GET' && url.pathname === '/__admin/faults') return json(faults);
