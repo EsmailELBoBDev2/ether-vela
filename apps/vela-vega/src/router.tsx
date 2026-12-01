@@ -53,6 +53,7 @@ export function usePathname() {
   return useSyncExternalStore(
     subscribe,
     () => {
+      if (!navigation.isReady()) return '/sign-in';
       const route = navigation.getCurrentRoute();
       if (!route) return '/sign-in';
       const params = route.params as Params | undefined;

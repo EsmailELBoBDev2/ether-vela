@@ -39,6 +39,7 @@ const systemPackages = new Map(Object.entries({
   'expo-crypto': 'expo-crypto',
 }));
 const sharedFiles = new Map([
+  [local('../vela/src/launch'), './src/launch'],
   [local('../vela/src/data/platform'), './src/platform'],
   [local('../vela/src/data/preferences'), './src/storage'],
   [local('../vela/src/data/config'), './src/config'],
