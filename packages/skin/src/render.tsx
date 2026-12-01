@@ -15,7 +15,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
-import { clearHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from './shell-header';
+import { clearHeaderPaint, createHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import {
@@ -83,6 +83,8 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 
 const ROOT_CONTEXT: Ctx = { index: 0 };
 const NOTHING = () => {};
+const subscribeNothing = () => NOTHING;
+const skinHeaderMode = () => 'skin' as const;
 function contextCard(id: string, kind: string, name: string, image = ''): Card {
   return {
     id, kind, name, summary: '', airDate: '', year: 0, rating: '', durationSeconds: 0,
@@ -177,10 +179,7 @@ const ShellHeader = createContext<{
   flowHeight: number;
   setLayout(y: number, height: number, overlapsHome: boolean): void;
   hero: boolean;
-  heroBehind: boolean;
-  setHeroBehind(behind: boolean): void;
-  rowFocused: boolean;
-  setRowFocused(focused: boolean): void;
+  paint: ReturnType<typeof createHeaderPaint>;
 } | null>(null);
 const InHeader = createContext(false);
 /** Inside the hidden copy that measures a navigation row: boxes draw their layout only. */
@@ -223,11 +222,10 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const rendersHero = useMemo(() => hasHomeHero(host.doc.routes.home), [host.doc.routes.home]);
   const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
     && host.env.query === '' && !host.env.flags.includes('search-focused');
-  const [heroBehind, setHeroBehind] = useState(true);
-  const [rowFocused, setRowFocused] = useState(false);
+  const [paint] = useState(createHeaderPaint);
   const header = useMemo(() => headers.length
-    ? { headers, ...layout, setLayout: reportHeader, hero, heroBehind, setHeroBehind, rowFocused, setRowFocused } : null,
-  [headers, layout, reportHeader, hero, heroBehind, rowFocused]);
+    ? { headers, ...layout, setLayout: reportHeader, hero, paint } : null,
+  [headers, layout, reportHeader, hero, paint]);
   const drawn = useMemo(() => (navOut.length ? { ...host, env: { ...host.env, navOut } } : host), [host, navOut]);
   return (
     <TrackedHost host={drawn}>
@@ -1028,7 +1026,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const homeLayout = homeHeader ? use(RouteLayout) : null;
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
-  const setHeroBehind = homeHeader?.setHeroBehind;
+  const setHeroBehind = homeHeader?.paint.setHeroBehind;
   const headerBottom = homeHeader?.bottom ?? 0;
   const updateHeroBehind = useCallback(() => {
     if (!homeActive || !homeLayout || !route) return;
@@ -1109,7 +1107,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && Platform.OS !== 'ios')) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
-  const headerMode = mainHeader ? heroHeaderMode(header.hero, header.heroBehind, header.rowFocused) : 'skin';
+  const paint = mainHeader && header.hero ? header.paint : null;
+  const headerMode = useSyncExternalStore(paint?.subscribe ?? subscribeNothing, paint?.snapshot ?? skinHeaderMode, skinHeaderMode);
   const overHero = headerMode !== 'skin';
   const drawScrim = headerMode === 'scrim';
   const drawSolid = headerMode === 'solid';
@@ -1521,7 +1520,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
-            header.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
+            header.paint.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
           }
           if (androidTV) {
             if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
@@ -1537,7 +1536,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         }}
         onBlur={() => {
           set('focus', false);
-          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.setRowFocused(false);
+          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
           if (gridCell && cardPrimary) gridCell.grid.blurred(gridCell.index);
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
           if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);

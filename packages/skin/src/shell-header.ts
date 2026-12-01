@@ -36,6 +36,29 @@ export function heroHeaderMode(hero: boolean, behind: boolean, rowFocused: boole
   return behind && !rowFocused ? 'scrim' : 'solid';
 }
 
+/** Scroll and focus feed the bar's paint without invalidating its route or every shelf button. */
+export function createHeaderPaint() {
+  let behind = true;
+  let rowFocused = false;
+  let mode = heroHeaderMode(true, behind, rowFocused);
+  const listeners = new Set<() => void>();
+  function update() {
+    const next = heroHeaderMode(true, behind, rowFocused);
+    if (mode === next) return;
+    mode = next;
+    for (const listen of listeners) listen();
+  }
+  return {
+    subscribe(listen: () => void) {
+      listeners.add(listen);
+      return () => { listeners.delete(listen); };
+    },
+    snapshot: () => mode,
+    setHeroBehind(value: boolean) { behind = value; update(); },
+    setRowFocused(value: boolean) { rowFocused = value; update(); },
+  };
+}
+
 export function hasHomeHero(node: RNode | undefined): boolean {
   if (node?.kind === 'repeat') return node.over === 'home.hero' || hasHomeHero(node.item);
   return node?.kind === 'box' && node.children.some(hasHomeHero);
