@@ -1,9 +1,9 @@
 import { memo, useMemo } from 'react';
-import { processColor, StyleSheet, View, type ColorValue, type ViewProps, type ViewStyle } from 'react-native';
+import { processColor, StyleSheet, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient as SvgLinear, RadialGradient as SvgRadial, Rect, Stop } from 'react-native-svg';
 import { linearGradient, radialGradient, splitTop, type LinearGradient as Linear, type RadialGradient as Radial } from '../../../packages/skin/src/css';
 
-type Gradient = (Omit<Linear, 'colors'> | Omit<Radial, 'colors'>) & { colors: readonly ColorValue[] };
+type Gradient = Linear | Radial;
 
 const GradientSurface = memo(function GradientSurface({ gradients }: { gradients: readonly Gradient[] }) {
   if (!gradients.length) return null;
@@ -49,25 +49,4 @@ export function paintBackground(backgroundImage: unknown, style: ViewStyle) {
     style={[StyleSheet.absoluteFill, { overflow: 'hidden', borderRadius, borderTopLeftRadius, borderTopRightRadius, borderBottomLeftRadius, borderBottomRightRadius }]}>
     {paint}
   </View>;
-}
-
-type Point = { x: number; y: number } | readonly [number, number];
-const point = (value: Point | undefined, fallback: Linear['start']): Linear['start'] =>
-  !value ? fallback : 'x' in value ? value : { x: value[0], y: value[1] };
-
-interface LinearGradientProps extends ViewProps {
-  colors: readonly ColorValue[];
-  locations?: readonly number[] | null;
-  start?: Point | null;
-  end?: Point | null;
-}
-
-export function LinearGradient({ colors, locations, start, end, children, ...props }: LinearGradientProps) {
-  const gradients = useMemo(() => [{
-    colors,
-    locations: colors.map((_, i) => locations?.[i] ?? i / Math.max(1, colors.length - 1)),
-    start: point(start ?? undefined, { x: 0.5, y: 0 }),
-    end: point(end ?? undefined, { x: 0.5, y: 1 }),
-  }], [colors, locations, start, end]);
-  return <View {...props}><GradientSurface gradients={gradients} />{children}</View>;
 }
