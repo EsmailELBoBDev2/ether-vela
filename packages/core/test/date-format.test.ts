@@ -31,3 +31,15 @@ test('UTC day labels are distinct from labels in the viewer’s zone', () => {
   expect(calendarDay(start + 5 * 3_600_000 - 1, 'America/Toronto')).toBe(start - 86_400_000);
   expect(calendarDay(start + 5 * 3_600_000, 'America/Toronto')).toBe(start);
 });
+
+test('minute results are evicted after a long stream of labels', () => {
+  const options = { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' } as const;
+  const start = Date.parse('2026-11-29T00:00:00Z');
+  const first = dateText('en-AU', options, start, 'minute', 'parts');
+  for (let minute = 1; minute <= 1_024; minute++) {
+    dateText('en-AU', options, start + minute * 60_000, 'minute', 'parts');
+  }
+  const reloaded = dateText('en-AU', options, start, 'minute', 'parts');
+  expect(reloaded).toEqual(first);
+  expect(reloaded).not.toBe(first);
+});
