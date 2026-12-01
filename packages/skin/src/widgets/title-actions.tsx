@@ -59,6 +59,10 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
     setOpen(false);
     host.dispatch('play', versionPlayArg(id, version));
   };
+  const openMenu = (version: VersionItem) => {
+    setOpen(false);
+    host.dispatch('openDiscMenu', `${id}|${version.id}`);
+  };
   const automatic = async () => {
     if (busy) return;
     setBusy(true); setError('');
@@ -73,7 +77,7 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
           <Text style={look.text({ 'font-size': '28px', 'font-weight': '700' })}>Versions</Text>
           <Text style={look.text({ 'font-size': '15px', color: '$ui.inkSecondary' })}>Choose the original you want to play. Converted quality options remain available in the player.</Text>
           {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '15px', 'font-weight': '600' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
-          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === data.selectedVersionId} disabled={busy} run={() => play(version)} />)}
+          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === data.selectedVersionId} disabled={busy} run={() => play(version)} openMenu={() => openMenu(version)} />)}
           {data.rememberedChoice ? <VersionButton label="Use automatic" detail="Clear your remembered choice" run={() => void automatic()} disabled={busy} /> : null}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
           <VersionButton label="Close" run={() => setOpen(false)} disabled={busy} />
@@ -83,20 +87,30 @@ function VersionsSheet({ id, data, open, setOpen, setData }: {
   );
 }
 
-function VersionRow({ version, selected, disabled, run }: { version: VersionItem; selected: boolean; disabled: boolean; run(): void }) {
+function VersionRow({ version, selected, disabled, run, openMenu }: {
+  version: VersionItem; selected: boolean; disabled: boolean; run(): void; openMenu(): void;
+}) {
   const look = useLook();
   const unavailable = version.availability === 'unavailable';
   const badge = versionBadge(version);
   const chips = versionChips(version);
-  return <FocusPressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: disabled || unavailable }} accessibilityLabel={`${version.label}. ${versionAvailability(version)}`}
-    disabled={disabled || unavailable} onPress={run} style={{ padding: 16, gap: 8, borderRadius: 16, borderWidth: selected ? 2 : 1, borderColor: selected ? look.ui.ink : look.ui.control, backgroundColor: look.ui.control, opacity: unavailable ? 0.45 : 1 }}>
+  const disc = version.disc;
+  const hasMenu = !!disc && disc.menus !== 'none';
+  const play = <FocusPressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: disabled || unavailable }} accessibilityLabel={`${hasMenu ? 'Play ' : ''}${version.label}. ${versionAvailability(version)}`}
+    disabled={disabled || unavailable} onPress={run} style={{ flex: hasMenu ? 1 : undefined, minWidth: hasMenu ? 0 : undefined, padding: 16, gap: 8, borderRadius: 16, borderWidth: selected ? 2 : 1, borderColor: selected ? look.ui.ink : look.ui.control, backgroundColor: look.ui.control, opacity: unavailable ? 0.45 : 1 }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
       <Text style={look.text({ 'font-size': '18px', 'font-weight': '700' })}>{version.label}</Text>
       {badge ? <Text style={look.text({ 'font-size': '12px', 'font-weight': '700' })}>{badge}</Text> : null}
     </View>
     {chips.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{chips.map(chip => <Text key={chip} style={[look.text({ 'font-size': '12px' }), { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: look.ui.page }]}>{chip}</Text>)}</View> : null}
+    {hasMenu ? <Text style={look.text({ 'font-size': '14px', 'font-weight': '600' })}>Play</Text> : null}
     <Text style={look.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{versionAvailability(version)}</Text>
   </FocusPressable>;
+  if (!hasMenu) return play;
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    {play}
+    <VersionButton label={disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'} disabled={disabled || unavailable} run={openMenu} />
+  </View>;
 }
 
 function VersionButton({ label, detail, run, disabled }: { label: string; detail?: string; run(): void; disabled?: boolean }) {

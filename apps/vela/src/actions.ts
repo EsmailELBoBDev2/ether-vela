@@ -179,9 +179,11 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         actions.resetFlags();
         if (place.route === 'live' && isLiveDestination(store.getState().libraries.value, arg) && requestGuideTop()) return;
         return openLibrary(store, arg, place.route);
-      case 'openDiscMenu':
-        if (arg) router.push({ pathname: '/disc/[id]', params: { id: arg } });
+      case 'openDiscMenu': {
+        const [id, versionId] = arg.split('|');
+        if (id) router.push({ pathname: '/disc/[id]', params: { id, versionId } });
         return;
+      }
       case 'playExtra':
         return playExtra(arg);
       case 'openHit':
