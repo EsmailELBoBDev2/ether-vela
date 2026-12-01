@@ -60,7 +60,7 @@ export interface Condition {
 
 export type Action =
   | 'select' | 'person' | 'play' | 'pickHero' | 'home' | 'search' | 'live' | 'library'
-  | 'toggle' | 'open' | 'close' | 'reset' | 'openPicker' | 'switchProfile' | 'playlists' | 'addToPlaylist' | 'signOut' | 'moreRow' | 'playExtra' | 'openDiscMenu' | 'back'
+  | 'toggle' | 'open' | 'close' | 'reset' | 'openPicker' | 'switchProfile' | 'playlists' | 'addToPlaylist' | 'signOut' | 'moreRow' | 'playExtra' | 'openDiscMenu' | 'openVersions' | 'back'
   /** Open Manage libraries, the viewer's order and hidden libraries for the navigation (`env.canManageLibraries`). */
   | 'manageLibraries'
   /** Renderer 22: open this device's downloads (`env.canDownloads`); open Connect to add a server. */

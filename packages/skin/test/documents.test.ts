@@ -635,3 +635,32 @@ test('built-in title action rows expose one capability-gated Disc menu beside Pl
     }
   }
 });
+
+test('Vela base lays out Play, Disc menu, Versions and trailer before the round actions', () => {
+  const find = (node: RNode): RNode[] | undefined => {
+    if (node.kind !== 'box' && node.kind !== 'sections') return;
+    if (node.children.some(child => child.kind === 'box' && child.testId === 'detail-trailer')) return node.children;
+    return node.children.map(find).find(Boolean);
+  };
+  for (const width of WIDTHS) {
+    const row = find(resolveDocument(cinematicDoc, width).routes.title!)!;
+    expect(row.slice(0, 5).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
+      'detail-play', 'detail-disc-menu', 'detail-versions', 'detail-trailer', 'titleActions',
+    ]);
+  }
+});
+
+test('older title documents get Versions after their Disc menu or alongside their Play', () => {
+  const play: Node = { type: 'box', press: { action: 'play', arg: '{detail.id}' } };
+  const disc: Node = { type: 'box', press: { action: 'openDiscMenu', arg: '{detail.id}' } };
+  const versions: Node = { type: 'box', press: { action: 'openVersions' } };
+  const anchor: Node = { type: 'box', press: { action: 'playExtra', arg: '{detail.trailerId}' } };
+  const actions = (children: Node[]) => {
+    const doc: SkinDocument = { ...cinematicDoc, id: 'older-skin', routes: { title: { type: 'box', children } } };
+    const tree = resolveDocument(doc, 390).routes.title!;
+    return tree.kind === 'box' ? tree.children.map(child => child.kind === 'box' ? child.press?.action : '') : [];
+  };
+  expect(actions([play, anchor])).toEqual(['play', 'openDiscMenu', 'openVersions', 'playExtra']);
+  expect(actions([play, anchor, disc])).toEqual(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
+  expect(actions([versions, play, disc])).toEqual(['openVersions', 'play', 'openDiscMenu']);
+});

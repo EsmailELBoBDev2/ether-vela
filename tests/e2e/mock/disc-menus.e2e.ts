@@ -39,6 +39,25 @@ function discResponse(page: ReturnType<typeof runningBrowserPage>, method: strin
 }
 
 describe('Disc menus deterministic release gate', () => {
+  test('title actions put Versions after Disc menu and open the existing sheet', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/title/disc-dvd');
+    const versions = screen.getByTestId('detail-versions');
+    await expect(versions).toHaveAttribute('aria-label', 'Versions');
+    const order = await browser.evaluate(() => Array.from(
+      document.querySelectorAll('[data-testid="detail-play"], [data-testid="detail-disc-menu"], [data-testid="detail-versions"]'),
+      element => element.getAttribute('data-testid'),
+    ));
+    expect(order).toEqual(['detail-play', 'detail-disc-menu', 'detail-versions']);
+    await versions.tap();
+    await expect(screen.getByTestId('versions-sheet')).toBeVisible();
+    await expect(screen.getByRole('radio', 'Auto. Ready')).toBeVisible();
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+    await expect(versions).toBeVisible();
+  });
+
   test('DVD chapter selection plays to its end and Back deletes the disc session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-dvd', async () => {

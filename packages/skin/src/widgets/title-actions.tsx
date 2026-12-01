@@ -4,8 +4,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { useCallback, useEffect, useState, type ReactNode, type ComponentRef } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
-import { useHost } from '../host';
-import { holdBack } from '../menu-key';
+import { HostContext, useHost, type SkinHost } from '../host';
 import { useServerSwitch } from './auth/servers';
 import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
@@ -14,25 +13,48 @@ import { SheetModal } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { versionAvailability, versionBadge, versionChips, versionPlayArg } from './versions';
+import { selectedVersion, versionAvailability, versionBadge, versionChips, versionPlayArg, versionSummary } from './versions';
 
-export function VersionsControl() {
+/** Supplies the title document's version bindings and handles its sheet action. */
+export function TitleVersionsScope({ id, host, children }: {
+  id: string; host: SkinHost; children(host: SkinHost): ReactNode;
+}) {
+  const vela = useVela();
+  const [data, setData] = useState<TitleVersions | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (id) void vela.catalogue.titleVersions(id).then(value => { if (live) setData(value); }).catch(() => {});
+    return () => { live = false; };
+  }, [vela, id]);
+  const hasVersions = (data?.versions.length ?? 0) > 1;
+  const current = data && (selectedVersion(data.versions, data.selectedVersionId) ?? data.versions[0]);
+  const dispatch = useCallback<SkinHost['dispatch']>((action, arg) => {
+    if (action === 'openVersions') {
+      if (hasVersions) setOpen(true);
+    } else host.dispatch(action, arg);
+  }, [host.dispatch, hasVersions]);
+  const scoped: SkinHost = {
+    ...host,
+    env: { ...host.env, hasVersions, versionLabel: current ? versionSummary(current) : '' },
+    dispatch,
+  };
+  return <>
+    {children(scoped)}
+    {data && <HostContext.Provider value={host}>
+      <VersionsSheet id={id} data={data} open={open} setOpen={setOpen} setData={setData} />
+    </HostContext.Provider>}
+  </>;
+}
+
+function VersionsSheet({ id, data, open, setOpen, setData }: {
+  id: string; data: TitleVersions; open: boolean; setOpen(open: boolean): void; setData(data: TitleVersions): void;
+}) {
   const vela = useVela();
   const host = useHost();
   const look = useLook();
-  const id = host.env.detail?.title[0]?.id ?? '';
-  const [data, setData] = useState<TitleVersions | null>(null);
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { let live = true; setData(null); if (id) void vela.catalogue.titleVersions(id).then(value => { if (live) setData(value); }).catch(() => {}); return () => { live = false; }; }, [vela, id]);
-  useEffect(() => {
-    if (!open || Platform.OS !== 'web') return;
-    return holdBack(() => { setOpen(false); return true; });
-  }, [open]);
-  if (!data?.versions.length) return null;
-  const current = data.versions.find(version => version.id === data.selectedVersionId) ?? data.versions[0]!;
-  const badge = versionBadge(current);
   const play = (version: VersionItem) => {
     setOpen(false);
     host.dispatch('play', versionPlayArg(id, version));
@@ -44,8 +66,7 @@ export function VersionsControl() {
     catch (e) { setError(e instanceof Error ? e.message : 'Could not clear your choice'); }
     finally { setBusy(false); }
   };
-  return <>
-    <VersionButton label={`Versions, ${current.label}`} text="Versions" detail={current.label} badge={badge} run={() => setOpen(true)} />
+  return (
     <SheetModal open={open} scrim={look.ui.scrim} still={look.still} onRequestClose={() => setOpen(false)}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
         <ScrollView testID="versions-sheet" style={{ maxHeight: '88%', width: 680, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: 24 }} contentContainerStyle={{ padding: 24, gap: 12 }}>
@@ -59,7 +80,7 @@ export function VersionsControl() {
         </ScrollView>
       </View>
     </SheetModal>
-  </>;
+  );
 }
 
 function VersionRow({ version, selected, disabled, run }: { version: VersionItem; selected: boolean; disabled: boolean; run(): void }) {
@@ -78,17 +99,16 @@ function VersionRow({ version, selected, disabled, run }: { version: VersionItem
   </FocusPressable>;
 }
 
-function VersionButton({ label, text, detail, badge, run, disabled }: { label: string; text?: string; detail?: string; badge?: string; run(): void; disabled?: boolean }) {
+function VersionButton({ label, detail, run, disabled }: { label: string; detail?: string; run(): void; disabled?: boolean }) {
   const look = useLook();
-  // A phone draws it at the compact scale: a 44pt-plus row, not a 70pt card.
-  const compact = !!useHost().env.small && !Platform.isTV;
+  const compact = useHost().env.small;
   const [focus, setFocus] = useState(false);
   return <FocusPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
     onPress={run} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
     style={{ padding: compact ? 0 : 16, paddingVertical: compact ? 8 : 16, paddingHorizontal: compact ? 14 : 16, minHeight: compact ? 44 : undefined, justifyContent: 'center',
       borderRadius: 12, backgroundColor: focus ? look.ui.ink : look.ui.control, opacity: disabled ? 0.5 : 1 }}>
-    <View style={{ gap: compact ? 1 : 2 }}><Text style={look.text({ 'font-size': compact ? '14px' : '18px', 'font-weight': '600', color: focus ? '$ui.inkInverse' : '$ui.ink' })}>{text ?? label}</Text>
-    {detail ? <Text numberOfLines={1} style={look.text({ 'font-size': '12px', color: focus ? '$ui.inkInverse' : '$ui.inkSecondary' })}>{detail}{badge ? ` · ${badge}` : ''}</Text> : null}</View>
+    <View style={{ gap: compact ? 1 : 2 }}><Text style={look.text({ 'font-size': compact ? '14px' : '18px', 'font-weight': '600', color: focus ? '$ui.inkInverse' : '$ui.ink' })}>{label}</Text>
+    {detail ? <Text numberOfLines={1} style={look.text({ 'font-size': '12px', color: focus ? '$ui.inkInverse' : '$ui.inkSecondary' })}>{detail}</Text> : null}</View>
   </FocusPressable>;
 }
 

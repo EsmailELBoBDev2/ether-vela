@@ -17,7 +17,7 @@ import { RICH_BLOCKS, type RichBlockName, type RichBlockSpec } from '../../proto
 import { SCREEN_LIMITS } from '../../protocol/screen';
 import { kitDefaults } from './screen/kit';
 import { velaBase } from './resolve/base';
-import { discMenuAction } from './resolve/vela-base/title';
+import { discMenuAction, versionsAction } from './resolve/vela-base/title';
 import { withBase } from './resolve/inherit';
 import { resolveUi, withUi } from './resolve/ui';
 import { mixColours } from './resolve/colour-mix';
@@ -868,14 +868,35 @@ function collectionContinuation(tree: RNode, r: Context): RNode {
   return add(tree);
 }
 
-/** Older title documents can opt into the shared action by placing it beside their primary Play. */
-function withDiscMenu(node: RNode, action: () => RNode): RNode {
-  if (node.kind !== 'box' && node.kind !== 'sections') return node;
-  const children = node.children.map(child => withDiscMenu(child, action));
-  if (children.some(child => child.kind === 'box' && child.press?.action === 'openDiscMenu')) return { ...node, children };
-  const play = children.findLastIndex(child => child.kind === 'box' && child.testId === 'detail-play' && child.press?.action === 'play');
-  if (play >= 0) children.splice(play + 1, 0, action());
-  return { ...node, children };
+/** Keep authored title actions in place. Supply the shared pills to older documents. */
+function withTitleActions(tree: RNode, r: Context): RNode {
+  const childrenOf = (node: RNode) => node.kind === 'box' || node.kind === 'sections' ? node.children : [];
+  const isDisc = (node: RNode) => node.kind === 'box' && node.press?.action === 'openDiscMenu';
+  const isVersions = (node: RNode) => node.kind === 'box' && node.press?.action === 'openVersions';
+  const detailId = accessor('detail.id');
+  const isPlay = (node: RNode) => {
+    if (node.kind !== 'box' || node.press?.action !== 'play') return false;
+    const arg = node.press.arg;
+    return node.testId === 'detail-play'
+      || (!!arg && typeof arg !== 'string' && arg.parts.length === 1 && arg.parts[0] === detailId);
+  };
+  const contains = (node: RNode, test: (node: RNode) => boolean): boolean =>
+    test(node) || childrenOf(node).some(child => contains(child, test));
+  const hasDisc = contains(tree, isDisc);
+  const hasVersions = contains(tree, isVersions);
+  if (hasDisc && hasVersions) return tree;
+
+  const insert = (node: RNode): RNode => {
+    if (node.kind !== 'box' && node.kind !== 'sections') return node;
+    const children = node.children.map(insert);
+    const play = children.findLastIndex(isPlay);
+    const disc = children.findLastIndex(isDisc);
+    if (!hasDisc && play >= 0) children.splice(play + 1, 0, convert(discMenuAction, 1, r));
+    const anchor = hasDisc ? disc : play >= 0 ? play + 1 : -1;
+    if (!hasVersions && anchor >= 0) children.splice(anchor + 1, 0, convert(versionsAction, 1, r));
+    return { ...node, children };
+  };
+  return insert(tree);
 }
 
 /** Resolve a document for a viewport width and locale. A document that needs a newer renderer
@@ -896,7 +917,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   const home = doc.slots?.home ?? doc.routes?.home;
   const route = (name: string, tree: Node) => {
     const resolved = convert(tree, 1, r);
-    if (name === 'title') return withDiscMenu(resolved, () => convert(discMenuAction, 1, r));
+    if (name === 'title') return withTitleActions(resolved, r);
     return name === 'collection' ? collectionContinuation(resolved, r) : resolved;
   };
   const media = () => {

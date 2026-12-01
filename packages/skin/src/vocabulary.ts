@@ -81,6 +81,8 @@ export interface Env {
   homeLoading: boolean;
   homeSlow: boolean;
   detail?: DetailModel;
+  hasVersions?: boolean;
+  versionLabel?: string;
   season: string;
   route: string;
   load: 'loading' | 'failed' | 'ready';
@@ -496,6 +498,8 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.trailerId': detail(d => d.trailerId),
   'detail.trailerReady': detail(d => yes(d.trailerId !== '' && d.trailerReady), 'false'),
   'detail.castLine': detail(d => joinMeta(d.cast)),
+  'detail.hasVersions': (_, e) => yes(e.hasVersions === true),
+  'detail.versionLabel': (_, e) => e.versionLabel ?? '',
   'detail.canOpenDiscMenu': detail(d => yes(d.canOpenDiscMenu === true), 'false'),
   'detail.canPlay': detail(d => yes(!!detailPlaybackCard(d)), 'false'),
   'detail.playLabel': detail(d => {

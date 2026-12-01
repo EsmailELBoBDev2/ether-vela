@@ -7,6 +7,13 @@ export function versionBadge(version: VersionItem): string {
 const ranges: Record<string, string> = { sdr: 'SDR', hdr10: 'HDR10', 'hdr10+': 'HDR10+', hlg: 'HLG', dv: 'Dolby Vision' };
 const codecs: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital+', truehd: 'TrueHD', dts: 'DTS' };
 
+/** A short version label for the title's action row. */
+export function versionSummary(version: VersionItem): string {
+  const range = version.dynamicRange === 'dv' ? 'DV' : ranges[version.dynamicRange ?? ''];
+  const quality = [version.resolution, range].filter(Boolean).join(' ');
+  return quality || version.label.split(' · ')[0]!.trim();
+}
+
 function codec(value: string | undefined): string {
   if (!value) return '';
   const key = value.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -65,7 +72,7 @@ export function versionPlayArg(titleId: string, version: VersionItem): string {
 }
 
 /** The listed version the server says is playing (Auto when it names Auto's id), if any. */
-export function selectedVersion(versions: VersionItem[] | undefined, selectedVersionId: string | undefined): VersionItem | undefined {
+export function selectedVersion(versions: VersionItem[] | undefined, selectedVersionId: string | null | undefined): VersionItem | undefined {
   return selectedVersionId ? versions?.find(version => version.id === selectedVersionId) : undefined;
 }
 

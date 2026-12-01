@@ -138,17 +138,38 @@ const titleSupplement: Node[] = [
   },
 ];
 
-export const discMenuAction: BoxNode = {
+const titlePill = {
   type: 'box',
+  style: {
+    ...ghost, display: 'flex', 'flex-direction': 'row', gap: '8px', height: '58px',
+    'padding-left': '22px', 'padding-right': '22px', 'align-items': 'center',
+    'justify-content': 'center', 'flex-shrink': '0', 'max-width': '100%',
+  },
+  small: { ...pillSmall(false), 'padding-left': '14px', 'padding-right': '14px' },
+  hover: { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
+  focus: { 'box-shadow': focusRing },
+} satisfies BoxNode;
+
+export const discMenuAction: BoxNode = {
+  ...titlePill,
   when: [{ test: 'detail.canOpenDiscMenu' }],
   press: { action: 'openDiscMenu', arg: '{detail.id}' },
   label: '{t:ui.discMenu}',
   testId: 'detail-disc-menu',
-  style: { ...ghost, height: '58px', 'padding-left': '22px', 'padding-right': '22px', 'align-items': 'center', 'justify-content': 'center', 'flex-shrink': '0' },
-  small: { ...pillSmall(false), 'padding-left': '14px', 'padding-right': '14px' },
-  hover: { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
-  focus: { 'box-shadow': focusRing },
   children: [{ type: 'text', text: '{t:ui.discMenu}', style: { 'font-size': '15px', 'white-space': 'nowrap' } }],
+};
+
+export const versionsAction: BoxNode = {
+  ...titlePill,
+  when: [{ test: 'detail.hasVersions' }],
+  press: { action: 'openVersions' },
+  label: '{t:ui.versions}',
+  testId: 'detail-versions',
+  children: [
+    { type: 'text', text: '{t:ui.versions}', style: { 'font-size': '15px', 'white-space': 'nowrap' } },
+    { type: 'text', text: '{detail.versionLabel}', when: [{ test: 'detail.versionLabel' }],
+      style: { 'font-size': '13px', color: '$ui.inkSecondary', 'line-clamp': '1', 'flex-shrink': '1', 'max-width': '100px' } },
+  ],
 };
 
 export const band: Node = {
@@ -361,8 +382,7 @@ export const band: Node = {
             'flex-wrap': 'wrap',
             'margin-top': '10px',
           },
-          // Phones: play (with Restart's mark and Versions) spans the row; the trailer and the round
-          // actions share the line below it, wrapping before anything runs past the edge.
+          // On phones Play spans the row, including Restart when present. The other actions wrap below.
           small: { 'margin-top': '6px', 'flex-wrap': 'wrap', gap: '10px 8px' },
           states: [{ when: [shortLandscape], style: { 'margin-top': '0px' } }],
           children: [
@@ -377,7 +397,7 @@ export const band: Node = {
                 display: 'flex',
                 'flex-direction': 'row',
                 'align-items': 'center',
-                height: '56px',
+                height: '58px',
                 'box-sizing': 'border-box',
                 'padding-left': '30px',
                 'padding-right': '34px',
@@ -419,36 +439,16 @@ export const band: Node = {
               ],
             },
             discMenuAction,
+            versionsAction,
             {
-              type: 'box',
+              ...titlePill,
               when: [{ test: 'detail.trailerReady' }],
               press: { action: 'playExtra', arg: '{detail.trailerId}' },
               label: '{t:ui.watchTrailer}',
               testId: 'detail-trailer',
-              style: {
-                ...ghost,
-                position: 'relative',
-                display: 'flex',
-                'flex-direction': 'row',
-                'align-items': 'center',
-                height: '58px',
-                'box-sizing': 'border-box',
-                'padding-left': '22px',
-                'padding-right': '26px',
-              },
-              small: { ...pillSmall(false), 'padding-left': '14px', 'padding-right': '16px', 'flex-shrink': '0' },
-              hover: { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
-              focus: { 'box-shadow': focusRing },
               children: [
-                {
-                  type: 'box',
-                  style: { display: 'flex', 'flex-direction': 'row', gap: '10px', 'align-items': 'center' },
-                  small: { gap: '8px' },
-                  children: [
-                    { type: 'icon', symbol: 'play', style: { width: '16px', height: '16px' } },
-                    { type: 'text', text: '{t:ui.watchTrailer}', style: { 'font-size': '15px' } },
-                  ],
-                },
+                { type: 'icon', symbol: 'play', style: { width: '16px', height: '16px' } },
+                { type: 'text', text: '{t:ui.watchTrailer}', style: { 'font-size': '15px', 'white-space': 'nowrap' } },
               ],
             },
             { type: 'widget', widget: 'titleActions' },
