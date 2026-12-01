@@ -4,12 +4,13 @@ import type { Variant } from './timeline';
 
 export interface AdaptivePlayer {
   attach(video: VideoPlayer): Promise<void>;
-  load(url: string, startTime: number, mime: string): Promise<void>;
+  load(url: string, startTime: number | null, mime: string): Promise<void>;
   destroy(): Promise<void>;
   configure(settings: object): boolean;
   getVariantTracks(): Variant[];
   selectVariantTrack(track: Variant, clearBuffer: boolean, safeMargin: number): void;
   seekRange(): { start: number; end: number };
+  isLive?(): boolean;
   getStats(): { estimatedBandwidth: number };
   addEventListener(event: string, listener: (event: { detail?: ShakaError }) => void): void;
 }
@@ -19,6 +20,11 @@ export interface ShakaError {
   category?: number;
   severity?: number;
   data?: unknown[];
+}
+
+export interface AdaptiveLiveOptions {
+  lowDelay?: boolean;
+  targetLatencySeconds?: number;
 }
 
 let runtime: any;
@@ -67,19 +73,34 @@ function shakaRuntime() {
   return shaka;
 }
 
-export function adaptivePlayer(video: VideoPlayer, audio?: { language: string; name: string }): AdaptivePlayer {
+export function adaptivePlayer(
+  video: VideoPlayer,
+  audio?: { language: string; name: string },
+  live?: AdaptiveLiveOptions,
+): AdaptivePlayer {
   // The SDK sample's document shim supplies a video for Shaka's type probes.
   (globalThis as typeof globalThis & { gmedia?: VideoPlayer }).gmedia = video;
   const shaka = shakaRuntime();
   const player: AdaptivePlayer = new shaka.Player();
   const retryParameters = { maxAttempts: 3, baseDelay: 350, timeout: 15_000 };
+  const liveDelay = live?.targetLatencySeconds ?? (live?.lowDelay ? 4 : undefined);
   player.configure({
     preferredAudioLanguage: audio?.language ?? '',
     preferredAudioLabel: audio?.name ?? '',
     abr: { enabled: true, restrictions: { maxWidth: 1920, maxHeight: 1080 } },
     restrictions: { maxWidth: 1920, maxHeight: 1080 },
-    streaming: { bufferingGoal: 24, rebufferingGoal: 4, bufferBehind: 20, retryParameters },
-    manifest: { retryParameters, hls: { disableClosedCaptionsDetection: true, useSafariBehaviorForLive: false } },
+    streaming: {
+      bufferingGoal: live?.lowDelay ? 12 : 24,
+      rebufferingGoal: live?.lowDelay ? 2 : 4,
+      bufferBehind: 20,
+      lowLatencyMode: Boolean(live?.lowDelay),
+      retryParameters,
+    },
+    manifest: {
+      retryParameters,
+      ...(liveDelay !== undefined ? { defaultPresentationDelay: liveDelay } : {}),
+      hls: { disableClosedCaptionsDetection: true, useSafariBehaviorForLive: false },
+    },
   });
   return player;
 }

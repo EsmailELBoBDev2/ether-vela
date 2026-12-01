@@ -2,7 +2,9 @@ import type { MediaAccess } from '@vela/player-api';
 
 let access: MediaAccess | null = null;
 let brokerOrigin: string | undefined;
-export const setBrokerOrigin = (origin: string) => { brokerOrigin = new URL(origin).origin; };
+export const setBrokerOrigin = (origin: string) => {
+  brokerOrigin = origin ? new URL(origin).origin : undefined;
+};
 export const setMediaAccess = (next: MediaAccess | null) => { access = next; };
 
 export function mediaReference(path: string, grant = access) {
