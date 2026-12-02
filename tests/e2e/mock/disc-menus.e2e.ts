@@ -345,6 +345,7 @@ describe('Disc menus deterministic release gate', () => {
         const menu = discResponse(page, 'POST', '/input');
         await screen.getByTestId('disc-stage').press('Escape');
         await expect(screen.getByTestId('disc-opening')).toBeVisible();
+        await expect(screen.getByTestId('player-chrome')).toBeHidden();
         releaseMenu();
         expect((await menu).request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
         await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();

@@ -188,12 +188,11 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
     }}>
       {play ? <DiscFeature key={play.plan.sessionId} id={id} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
-        sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused && !returningToMenu} />
-        : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
+        sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={returningToMenu ? opening : sceneView} focused={focused && !returningToMenu} />
+        : returningToMenu ? opening : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
           ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
               remote={touch ? { insets, onKey: sendKey, onBack: close } : undefined} />
           : opening)}
-      {returningToMenu && (play || sceneView) ? <View style={styles.layer}>{opening}</View> : null}
       {!returningToMenu && (!play || scene?.overlay) && exit}
       {!returningToMenu && !pointer && state && (!play || scene?.overlay) ? (
         // Keep a native focus target above the picture even while its player loads or stalls.
