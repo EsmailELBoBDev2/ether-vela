@@ -20,3 +20,84 @@ index 2372cac..6b17b06 100644
          }
      }
  
+diff --git a/ios/RNSScreenStack.h b/ios/RNSScreenStack.h
+--- a/ios/RNSScreenStack.h
++++ b/ios/RNSScreenStack.h
+@@ -8,6 +8,8 @@
+ #import "RNSOrientationProviding.h"
+ #endif // !TARGET_OS_TV
+
++@class RNSScreenView;
++
+ NS_ASSUME_NONNULL_BEGIN
+
+ @interface RNSNavigationController : UINavigationController <RNSViewControllerDelegate,
+@@ -22,6 +24,10 @@
+
+ @interface RNSScreenStackView : RNSReactBaseView <RNSScreenContainerDelegate>
+
++#if TARGET_OS_TV
++- (void)restorePreventedModal:(RNSScreenView *)screen;
++#endif
++
+ - (void)markChildUpdated;
+ - (void)didUpdateChildren;
+ - (void)startScreenTransition;
+diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
+--- a/ios/RNSScreenStack.mm
++++ b/ios/RNSScreenStack.mm
+@@ -342,6 +342,21 @@
+                                           withConfig:screenView.findHeaderConfig];
+ }
+
++#if TARGET_OS_TV
++- (void)restorePreventedModal:(RNSScreenView *)screen
++{
++  // react-native-screens 4.30.1: tvOS Menu can dismiss a modal even when
++  // React Navigation prevents removal. Reconcile after UIKit detaches it.
++  dispatch_async(dispatch_get_main_queue(), ^{
++    if (screen.preventNativeDismiss && [self.reactSubviews containsObject:screen] &&
++        screen.controller.presentingViewController == nil) {
++      [self->_presentedModals removeObject:screen.controller];
++      [self updateContainer];
++    }
++  });
++}
++#endif
++
+ - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
+ {
+   // We don't directly set presentation delegate but instead rely on the ScreenView's delegate to
+@@ -798,7 +813,11 @@
+           /// Since view recycling is disabled, once we detect that a modal has been removed from the view
+           /// hierarchy, it won't be reused. This allows us to safely filter out dismissed modal from modals coming
+           /// from JS state via `controllers`.
++#if TARGET_OS_TV
++          if (screen.controller.isRemovedFromParent && !screen.preventNativeDismiss) {
++#else
+           if (screen.controller.isRemovedFromParent) {
++#endif
+             continue;
+           }
+           [modalControllers addObject:screen.controller];
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -1569,7 +1569,16 @@
+     if (self.screenView.preventNativeDismiss) {
+       // if we want to prevent the native dismiss, we do not send dismissal event,
+       // but instead call `updateContainer`, which restores the JS navigation stack
+-      [self.screenView.reactSuperview updateContainer];
++#if TARGET_OS_TV
++      auto *stack = self.screenView.reactSuperview;
++      if (self.screenView.stackPresentation != RNSScreenStackPresentationPush &&
++          [stack isKindOfClass:[RNSScreenStackView class]]) {
++        [(RNSScreenStackView *)stack restorePreventedModal:self.screenView];
++      } else
++#endif
++      {
++        [self.screenView.reactSuperview updateContainer];
++      }
+       [self.screenView notifyDismissCancelledWithDismissCount:_dismissCount];
+     } else {
+       // screen dismissed, send event
