@@ -118,6 +118,69 @@ test('requires disc menu capability v1, and forwards the display facts', async (
   } finally { await supported.disc.close(); }
 });
 
+const playing = (menus: { top: boolean; popup: boolean }): DiscSession => ({
+  ...value(1),
+  state: { mode: 'play', menus, plan: {
+    titleId: 'title-id', sessionId: 'media-id', revision: 1, sourceGeneration: 1, seekGeneration: 1,
+    positionSeconds: 24, selectedPathId: 'feature', state: 'ready',
+    audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
+    paths: [], fallback: { state: 'unsupported' },
+  } },
+});
+
+test('return to menu sends topMenu and waits for an interactive scene after an acknowledgement', async () => {
+  const chapter = playing({ top: true, popup: true });
+  const writes: DiscInput[] = [];
+  const f = fixture({
+    openDiscSession: async () => chapter,
+    discSessionInput: async (_id, input) => { writes.push(input); return chapter; },
+  });
+  try {
+    await open(f.disc);
+    const returning = f.disc.returnToMenu();
+    await eventually(() => writes.length === 1);
+    expect(writes).toMatchObject([{ action: 'key', key: 'topMenu', revision: 1 }]);
+    f.poll[0]!.reply.resolve({ ...value(2), state: { ...value(2).state, preparing: true } });
+    await eventually(() => f.poll.length === 2);
+    f.poll[1]!.reply.resolve(value(3));
+    expect(await returning).toBe(true);
+    expect(f.closed).toEqual([]);
+  } finally { await f.disc.close(); }
+});
+
+test('return to menu uses popupMenu when only a popup is available', async () => {
+  const f = fixture({
+    openDiscSession: async () => playing({ top: false, popup: true }),
+    discSessionInput: async (_id, input) => {
+      expect(input).toMatchObject({ action: 'key', key: 'popupMenu' });
+      return value(2, { ...scene, overlay: true });
+    },
+  });
+  try {
+    await open(f.disc);
+    expect(await f.disc.returnToMenu()).toBe(true);
+  } finally { await f.disc.close(); }
+});
+
+test('return to menu reports failure for an unavailable menu, a rejection or an ended state', async () => {
+  for (const result of ['unavailable', 'rejected', 'ended'] as const) {
+    const writes: DiscInput[] = [];
+    const f = fixture({
+      openDiscSession: async () => playing({ top: result !== 'unavailable', popup: false }),
+      discSessionInput: async (_id, input) => {
+        writes.push(input);
+        if (result === 'rejected') throw new Error('Menu key refused');
+        return { ...value(2), state: { mode: 'ended', reason: 'stopped' } };
+      },
+    });
+    try {
+      await open(f.disc);
+      expect(await f.disc.returnToMenu()).toBe(false);
+      expect(writes.map(input => input.action)).toEqual(result === 'unavailable' ? [] : ['key']);
+    } finally { await f.disc.close(); }
+  }
+});
+
 test('focus updates immediately, serializes select and activate, and ignores late poll answers', async () => {
   const selected = gate<DiscSession>();
   const writes: DiscInput[] = [];

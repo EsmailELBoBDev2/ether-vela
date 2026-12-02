@@ -334,13 +334,28 @@ describe('Disc menus deterministic release gate', () => {
       expect(reported).toBeLessThanOrEqual(25);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
       await app.screenshot('disc-chapter-playing');
-      const stopped = discResponse(page, 'POST', '/input');
-      await screen.getByTestId('disc-stage').press('Escape');
-      expect((await stopped).request().postDataJSON()).toMatchObject({ action: 'playback', event: 'stopped' });
-      await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
-      const deletion = discResponse(page, 'DELETE');
-      await scene.press('Escape');
-      expect((await deletion).status()).toBe(204);
+      const input = '**/disc-sessions/*/input';
+      let releaseMenu!: () => void;
+      const pending = new Promise<void>(resolve => { releaseMenu = resolve; });
+      await page.route(input, async route => {
+        await pending;
+        await route.continue();
+      });
+      try {
+        const menu = discResponse(page, 'POST', '/input');
+        await screen.getByTestId('disc-stage').press('Escape');
+        await expect(screen.getByTestId('disc-opening')).toBeVisible();
+        releaseMenu();
+        expect((await menu).request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
+        await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
+        const deletion = discResponse(page, 'DELETE');
+        await scene.press('Escape');
+        expect((await deletion).status()).toBe(204);
+        await expect(screen.getByTestId('disc-stage')).toBeHidden();
+      } finally {
+        releaseMenu();
+        await page.unroute(input);
+      }
     });
   });
 
@@ -473,11 +488,11 @@ describe('Disc menus deterministic release gate', () => {
       expect(pressed.x).toBeCloseTo(0.25, 2);
       expect(pressed.y).toBeCloseTo(0.5, 2);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
-      const stopped = discResponse(page, 'POST', '/input');
+      const menu = discResponse(page, 'POST', '/input');
       await screen.getByTestId('disc-stage').press('Escape');
-      const report = await stopped;
+      const report = await menu;
       expect(report.status()).toBe(200);
-      expect(report.request().postDataJSON()).toMatchObject({ action: 'playback', event: 'stopped' });
+      expect(report.request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
       await expect(stream).toBeVisible();
       const deletion = discResponse(page, 'DELETE');
       await screen.getByTestId('disc-stage').press('Escape');

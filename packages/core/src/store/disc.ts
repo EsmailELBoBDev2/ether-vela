@@ -43,6 +43,8 @@ interface StreamAttempt {
   retried: boolean;
 }
 
+const menuReturnMs = 5000;
+
 export const initialDisc: DiscStoreState = { status: 'idle' };
 
 export class Disc {
@@ -222,56 +224,83 @@ export class Disc {
     void this.send({ action: 'select', button }, focus, state);
   }
 
-  activate(button: string): Promise<void> { return this.send({ action: 'activate', button }); }
+  async activate(button: string): Promise<void> { await this.send({ action: 'activate', button }); }
 
-  key(key: DiscKey): Promise<void> {
+  async key(key: DiscKey): Promise<void> {
     const { session, focus } = this.box.get().disc;
-    if (session?.state.preparing) return Promise.resolve();
+    if (session?.state.preparing) return;
     if (session?.state.mode === 'scene') {
       if (key === 'ok' && focus !== undefined) return this.activate(focus);
       if (key === 'up' || key === 'down' || key === 'left' || key === 'right') {
         const next = nextButton(session.state.scene, focus, key);
         if (next !== undefined && next !== focus) this.select(next);
-        return Promise.resolve();
+        return;
       }
     }
-    return this.send({ action: 'key', key });
+    await this.send({ action: 'key', key });
   }
 
-  pointer(x: number, y: number, kind: 'move' | 'press'): Promise<void> {
-    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return Promise.resolve();
-    return this.send({ action: 'pointer', x, y, kind });
+  /** Ask the disc to open its menu and wait for a usable state, including changes delivered by polling. */
+  async returnToMenu(): Promise<boolean> {
+    const run = this.run;
+    const state = this.box.get().disc.session?.state;
+    if (!run || state?.mode !== 'play' || state.preparing) return false;
+    const key = state.menus.top ? 'topMenu' : state.menus.popup ? 'popupMenu' : undefined;
+    if (!key) return false;
+    const accepted = await this.send({ action: 'key', key }, undefined, state);
+    return new Promise(resolve => {
+      const finish = (returned: boolean) => {
+        unsubscribe();
+        clearTimeout(timer);
+        resolve(returned);
+      };
+      const check = () => {
+        const disc = this.box.get().disc;
+        const next = disc.session?.state;
+        if (this.run !== run || disc.status === 'error') finish(false);
+        else if (next && !next.preparing && (next.mode === 'scene' || next.mode === 'stream')) finish(true);
+        else if (!accepted) finish(false);
+      };
+      const unsubscribe = this.box.subscribe(check);
+      const timer = setTimeout(() => finish(false), menuReturnMs);
+      check();
+    });
   }
 
-  playback(event: 'ended' | 'stopped', positionSeconds: number): Promise<void> {
-    if (!Number.isFinite(positionSeconds) || positionSeconds < 0) return Promise.resolve();
-    return this.send({ action: 'playback', event, positionSeconds });
+  async pointer(x: number, y: number, kind: 'move' | 'press'): Promise<void> {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return;
+    await this.send({ action: 'pointer', x, y, kind });
   }
 
-  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state): Promise<void> {
+  async playback(event: 'ended' | 'stopped', positionSeconds: number): Promise<void> {
+    if (!Number.isFinite(positionSeconds) || positionSeconds < 0) return;
+    await this.send({ action: 'playback', event, positionSeconds });
+  }
+
+  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state): Promise<boolean> {
     const run = this.run;
     const { id, api } = run ?? {};
-    if (!run || !state || !id || !api || (state.mode === 'stream' && !run.stream?.ready) || !applies(state, intent)) return Promise.resolve();
+    if (!run || !state || !id || !api || (state.mode === 'stream' && !run.stream?.ready) || !applies(state, intent)) return Promise.resolve(false);
     const playbackId = run.playbackId;
     const buttonInput = intent.action === 'select' || intent.action === 'activate';
     const write = run.writes.then(async () => {
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
           const current = this.box.get().disc.session;
-          if (this.run !== run || !current || !applies(current.state, intent)) return;
-          if (current.state.mode === 'stream' && !run.stream?.ready) return;
+          if (this.run !== run || !current || !applies(current.state, intent)) return false;
+          if (current.state.mode === 'stream' && !run.stream?.ready) return false;
           // A popup and the feature beneath it are the same target for a playback event.
           if (intent.action === 'playback') {
-            if (!playbackId || playbackId !== run.playbackId) return;
-          } else if ((attempt === 0 || !buttonInput) && !samePage(state, current.state)) return;
+            if (!playbackId || playbackId !== run.playbackId) return false;
+          } else if ((attempt === 0 || !buttonInput) && !samePage(state, current.state)) return false;
           try {
             const answer = await timed(signal => api.discSessionInput(id, {
               ...intent, revision: current.revision, idempotencyKey: this.session.key(),
             }, signal), 10_000, run.abort.signal);
             if (this.run === run) this.accept(run, answer);
-            return;
+            return true;
           } catch (error) {
-            if (this.run !== run) return;
+            if (this.run !== run) return false;
             const latest = staleSession(error);
             if (!latest || latest.id !== id) throw error;
             this.accept(run, latest);
@@ -282,6 +311,7 @@ export class Disc {
         if (this.run === run && intent.action !== 'select') {
           this.box.update('disc', disc => ({ ...disc, error: msg('ui.discInputFailed') }));
         }
+        return false;
       } finally {
         if (this.run === run && focus && run.focus === focus) {
           run.focus = undefined;
@@ -290,8 +320,9 @@ export class Disc {
           }));
         }
       }
+      return false;
     });
-    run.writes = write;
+    run.writes = write.then(() => {});
     return write;
   }
 
