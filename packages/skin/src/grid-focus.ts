@@ -83,8 +83,9 @@ export interface GridCard { requestTVFocus?(): void; focus?(): void }
 export interface GridKey {
   eventType?: string;
   eventKeyAction?: number;
-  /** Kept on its card: the card's view tag. */
+  /** The host kept this press on its card while the destination was undrawn. */
   gridHeld?: boolean;
+  /** The grid card focused at key-down, including when the host can move immediately. */
   focusTag?: number;
 }
 
@@ -182,9 +183,10 @@ export function gridFocus(options: { wanted(count: number): void; page?(): void;
     key(event) {
       if (event.eventKeyAction !== 0) return false;
       if (event.eventType === 'down') {
-        const index = event.gridHeld && event.focusTag !== undefined ? tags.get(event.focusTag) : undefined;
-        // A press Android moved itself (the row below was drawn) leaves the target as it is.
-        if (index === undefined) return false;
+        const index = event.focusTag === undefined ? undefined : tags.get(event.focusTag);
+        // Native focus handles mounted rows. While catching up, those moves also advance the
+        // destination by one, so focus reaching the old target cannot absorb a newer press.
+        if (index === undefined || (!pending && !event.gridHeld)) return false;
         // The press's card is where focus was as it arrived: focus events come after it. A press made
         // as the grid moved focus on counts from the card focus is going to.
         focusedIndex ??= index;

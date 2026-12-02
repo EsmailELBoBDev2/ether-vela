@@ -201,6 +201,26 @@ describe('a grid\'s bookkeeping', () => {
     expect(h.focused).toEqual([24, 30]);
   });
 
+  test('native Downs while a destination is queued each add one row', () => {
+    const h = harness();
+    h.grid.shape({ columns: 6, shown: 48, total: 100, more: true });
+    h.draw(0, 48);
+    h.grid.focused(42);
+    for (let i = 0; i < 10; i++) h.grid.key(down(42));
+    expect(h.grid.pending).toEqual({ row: 17, column: 0 });
+
+    h.grid.shape({ columns: 6, shown: 72, total: 100, more: true });
+    h.draw(48, 72);
+    for (const index of [42, 48]) {
+      h.grid.key({ ...down(index), gridHeld: false });
+      h.grid.focused(index + 6);
+    }
+    expect(h.grid.pending).toEqual({ row: 19, column: 0 });
+    h.grid.key(down(54));
+    expect(h.grid.pending).toEqual({ row: 20, column: 0 });
+    expect(h.pages()).toBe(1);
+  });
+
   test('presses Android moved itself, and other grids\' presses, are not taken', () => {
     const h = harness();
     h.grid.shape(shape);
