@@ -53,12 +53,13 @@ function mediaSession(owner: string, titleId: string, file: string, durationSeco
   const id = crypto.randomUUID();
   const mediaToken = crypto.randomUUID();
   const live = file === 'bdj.m3u8';
-  const path = { id: 'disc', mimeType: live ? 'application/vnd.apple.mpegurl' : 'video/mp4',
+  const hls = file.endsWith('.m3u8');
+  const path = { id: 'disc', mimeType: hls ? 'application/vnd.apple.mpegurl' : 'video/mp4',
     url: `/sessions/media/${id}/${mediaToken}/disc/${file}`, qualities: [], boundaries: [], readiness: 'ready' as const };
   const plan: PlaybackPlan = {
     sessionId: id, titleId, revision: 1, sourceGeneration: 1, seekGeneration: 1, state: 'ready',
     positionSeconds, durationSeconds, selectedPathId: path.id,
-    paths: [live ? { ...path, kind: 'remux', transport: 'hls' } : { ...path, kind: 'direct', transport: 'file', range: true }],
+    paths: [hls ? { ...path, kind: 'remux', transport: 'hls', ...(!live ? { timelineOriginSeconds: positionSeconds } : {}) } : { ...path, kind: 'direct', transport: 'file', range: true }],
     audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
     fallback: { state: 'unsupported' },
     ...(live ? { live: { mode: 'low-delay' }, purpose: 'preview' } : {}),
@@ -178,8 +179,16 @@ function activate(run: Run, id: string): DiscState {
   switch (id) {
     case 'play':
     case 'chapter-1': return play(run);
-    case 'bonus':
-    case 'chapter-2': return play(run, 4);
+    case 'bonus': return play(run, 4);
+    case 'chapter-2': {
+      if (run.session.format !== 'hdmv') return play(run, 4);
+      if (run.movie) releaseMedia(run.movie);
+      // A disc chapter with an HLS path already trimmed to the chapter's title position.
+      run.movie = mediaSession(run.owner, run.session.titleId, 'chapter.m3u8', 32, 24);
+      run.movie.plan.playingVersionId = hdmvVersionId;
+      run.movie.plan.chapters = [{ id: 'chapter-2', startSeconds: 24, endSeconds: 32, name: 'Arrival' }];
+      return playing(run);
+    }
     case 'chapters': return menu(run, 'chapters');
     case 'back':
     case 'popup-top': return top(run);
@@ -373,10 +382,18 @@ export async function discMedia(req: Request, session: Session, resource: string
     return new Response(`#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-MAP:URI="bdj-init.mp4"\n${parts.join('\n')}\n`,
       { headers: { ...noStore, 'Content-Type': 'application/vnd.apple.mpegurl' } });
   }
+  const chapter = session.plan.paths[0]?.url?.endsWith('/chapter.m3u8');
+  if (chapter && resource === 'chapter.m3u8') {
+    const parts = Array.from({ length: 8 }, (_, i) => `#EXTINF:1.000,\nchapter-${i}.m4s`);
+    return new Response(`#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI="bdj-init.mp4"\n${parts.join('\n')}\n#EXT-X-ENDLIST\n`,
+      { headers: { ...noStore, 'Content-Type': 'application/vnd.apple.mpegurl' } });
+  }
+  const chapterSegment = chapter && /^chapter-([0-7])\.m4s$/.exec(resource);
   const segment = start !== undefined && /^bdj-(\d+)\.m4s$/.exec(resource);
-  if (segment) {
-    const sequence = Number(segment[1]);
-    if (!Number.isSafeInteger(sequence) || sequence > Math.floor((Date.now() - start) / 1000) + 2) {
+  const fragment = segment || chapterSegment;
+  if (fragment) {
+    const sequence = Number(fragment[1]);
+    if (!Number.isSafeInteger(sequence) || (start !== undefined && sequence > Math.floor((Date.now() - start) / 1000) + 2)) {
       return new Response(null, { status: 404, headers: noStore });
     }
     const bytes = await rebaseFragment(bdjInit, `${discFixtures}/bdj-segment.m4s`, sequence);

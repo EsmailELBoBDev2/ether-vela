@@ -49,3 +49,19 @@ test('a queued end-of-playback event follows its feature across popup dismissal'
     expect(app.getState().disc.session?.state).toMatchObject({ mode: 'scene', scene: { id: 'hdmv-top', overlay: false } });
   } finally { await app.disc.close(); }
 });
+
+test('the feature finishing during an authored Top menu transition leaves the menu available', async () => {
+  const app = client();
+  try {
+    await app.disc.open('disc-hdmv', { start: 'topMenu' });
+    await app.disc.activate('play');
+    const feature = app.getState().disc.session?.state;
+    if (feature?.mode !== 'play') throw new Error('Missing feature');
+    const menu = app.disc.key('topMenu');
+    app.disc.featureFailed(feature.plan.sessionId);
+    await menu;
+    expect(app.getState().disc).toMatchObject({
+      status: 'active', session: { state: { mode: 'scene', scene: { id: 'hdmv-top' } } },
+    });
+  } finally { await app.disc.close(); }
+});

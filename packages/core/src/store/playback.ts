@@ -1,5 +1,6 @@
 import type { Downloads } from './downloads';
 import { adaptivePath, playerAdapts } from '../delivery';
+import { discReachedEnd } from '../disc/playback-end';
 // Playback: the plan for a title, extra or channel; following the session while it plays (the
 // server's event stream, or snapshot reads for a server without one); the player's session
 // commands and observations; and stopping. Media credentials never enter state: the trusted host
@@ -762,8 +763,8 @@ export class Playback {
         this.armWatchdog(sessionId);
       }
       const ended = plan.state === 'ended' && this.box.get().playback.phase !== 'ended';
-      // A live session the server stopped under the viewer is a failure (Try again), not an end.
-      if (ended && serverEnd(this.box.get().playback.target, this.lastPosition?.sessionId === sessionId && this.lastPosition.ended) === 'stopped') {
+      // Live and disc-owned sessions can be stopped by the server before playback reaches EOF.
+      if (ended && this.serverStopped(sessionId)) {
         console.warn(`Vela playback: session ${sessionId} stopped by the server; giving up`);
         this.giveUp(true);
         return;
@@ -1795,6 +1796,11 @@ export class Playback {
     return plan?.sessionId === sessionId && plan.paths.some(path => path.id === pathId);
   }
 
+  private serverStopped(sessionId: string): boolean {
+    const ended = this.lastPosition?.sessionId === sessionId && this.lastPosition.ended;
+    return !ended && (this.discOwned || serverEnd(this.box.get().playback.target, ended) === 'stopped');
+  }
+
   /** Read the session's authoritative plan again (the player found its grant expired or a reply stale).
    * False when the session is gone (the server ended it, or it cannot be read): the caller starts over. `ended` is
    * called when the read says the session ended or is no longer known. */
@@ -1807,9 +1813,8 @@ export class Playback {
       if (snapshot.plan.state === 'ended') {
         ended?.();
         const current = this.box.get().playback;
-        const playerEnded = this.lastPosition?.sessionId === sessionId && this.lastPosition.ended;
-        if (this.recovering || current.sessionId !== sessionId || current.phase !== 'playing' || serverEnd(current.target, playerEnded) !== 'stopped') return false;
-        // A live session the server stopped: the viewer is told (Try again), as when its events say so.
+        if (this.recovering || current.sessionId !== sessionId || current.phase !== 'playing' || !this.serverStopped(sessionId)) return false;
+        // Handle a server stop the same way whether the snapshot or event stream reports it.
         console.warn(`Vela playback: session ${sessionId} stopped by the server; giving up`);
         this.giveUp(true);
         return true;
@@ -1927,6 +1932,10 @@ export class Playback {
       return { accepted: true };
     }
     const ended = observation.state === 'ended';
+    const { plan } = this.box.get().playback;
+    if (ended && this.discOwned && (plan?.sessionId !== sessionId || !discReachedEnd(plan, observation, observation.positionSeconds))) {
+      return { accepted: true };
+    }
     this.lastPosition = { sessionId, seconds: observation.positionSeconds, ended };
     // Known as in flight at once, so a stop issued right after (an advance, Stop) waits for it.
     const held = this.held.get(sessionId);
@@ -2234,7 +2243,7 @@ export class Playback {
     this.recovering = false;
     this.established = false;
     this.abandoned = null;
-    this.patch({ phase: 'failed', plan: null, sessionId: '', error: '', errorCode: 'playback_stalled', errorClass: 'transient',
+    this.patch({ phase: 'failed', plan: null, sessionId: this.discOwned ? current.sessionId : '', error: '', errorCode: 'playback_stalled', errorClass: 'transient',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
     if (plan && (plan.state === 'ended' || serverEnded)) this.held.delete(plan.sessionId);
     else if (plan) void this.finish(plan, current.target, current.phase, last, this.reporting);

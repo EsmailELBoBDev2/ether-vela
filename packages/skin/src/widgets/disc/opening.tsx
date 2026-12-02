@@ -21,6 +21,7 @@ interface OpeningProps {
   insets: { top: number; right: number; bottom: number; left: number };
   signedIn: boolean;
   failed: boolean;
+  failureMessage?: string;
   onPlay(): void;
   onCancel(): void;
 }
@@ -29,12 +30,12 @@ export function DiscOpening({ host, ...props }: OpeningProps & { host: SkinHost 
   return <HostContext.Provider value={host}><OpeningSurface {...props} /></HostContext.Provider>;
 }
 
-function OpeningSurface({ state, title, backdrop, posterColor, format, viewport, insets, signedIn, failed, onPlay, onCancel }: OpeningProps) {
+function OpeningSurface({ state, title, backdrop, posterColor, format, viewport, insets, signedIn, failed, failureMessage, onPlay, onCancel }: OpeningProps) {
   const { ui, text, box, still } = useLook();
   const { firstTime, progress } = openingProgress(state);
   const { gutter, titleSize, gap, statusSize, paddingY } = openingLayout(viewport.width, viewport.height);
   const opening = signedIn && !failed;
-  const label = msg(openingMessage(signedIn, failed, firstTime));
+  const label = failureMessage ?? msg(openingMessage(signedIn, failed, firstTime));
   return (
     <View testID="disc-opening" style={[styles.stage, { backgroundColor: ui.page }]}>
       <OpeningBackdrop backdrop={backdrop} posterColor={posterColor} width={viewport.width} />

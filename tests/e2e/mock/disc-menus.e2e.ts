@@ -307,6 +307,92 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
+  test('Blu-ray chapter starts on its title clock and Back returns to the disc', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-hdmv', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await openDisc(app, screen, 'disc-hdmv');
+      const scene = screen.getByRole('menu', 'Disc menu');
+      await scene.press('ArrowDown');
+      await expect(screen.getByRole('button', 'Chapter 2')).toBeVisible();
+      const firstPlaying = page.waitForRequest(request => request.method() === 'POST'
+        && new URL(request.url()).pathname.endsWith('/observations')
+        && request.postDataJSON().state === 'playing');
+      const activation = page.waitForResponse(response => response.request().method() === 'POST'
+        && new URL(response.url()).pathname.endsWith('/input')
+        && response.request().postDataJSON().action === 'activate');
+      await scene.press('ArrowDown');
+      await scene.press('Enter');
+      const response = await activation;
+      expect(response.request().postDataJSON()).toMatchObject({ action: 'activate', button: 'chapter-2' });
+      expect((await response.json()).state).toMatchObject({
+        mode: 'play', plan: { positionSeconds: 24, durationSeconds: 32, playingVersionId: 'disc-hdmv-bluray',
+          paths: [{ transport: 'hls', timelineOriginSeconds: 24 }] },
+      });
+      const reported = (await firstPlaying).postDataJSON().positionSeconds;
+      expect(reported).toBeGreaterThanOrEqual(24);
+      expect(reported).toBeLessThanOrEqual(25);
+      await expect(screen.getByTestId('disc-play')).toBeVisible();
+      await app.screenshot('disc-chapter-playing');
+      const input = '**/disc-sessions/*/input';
+      let releaseMenu!: () => void;
+      const pending = new Promise<void>(resolve => { releaseMenu = resolve; });
+      await page.route(input, async route => {
+        await pending;
+        await route.continue();
+      });
+      try {
+        const menu = discResponse(page, 'POST', '/input');
+        await screen.getByTestId('disc-stage').press('Escape');
+        await expect(screen.getByTestId('disc-opening')).toBeVisible();
+        await expect(screen.getByTestId('player-chrome')).toBeHidden();
+        releaseMenu();
+        expect((await menu).request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
+        await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
+        const deletion = discResponse(page, 'DELETE');
+        await scene.press('Escape');
+        expect((await deletion).status()).toBe(204);
+        await expect(screen.getByTestId('disc-stage')).toBeHidden();
+      } finally {
+        releaseMenu();
+        await page.unroute(input);
+      }
+    });
+  });
+
+  test('a failed chapter shows a disc error without advancing the program', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-hdmv', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const segment = '**/disc/chapter.m3u8';
+      const terminal: string[] = [];
+      const input = '**/disc-sessions/*/input';
+      await page.route(input, async route => {
+        const sent = route.request().postDataJSON();
+        if (sent.action === 'playback') terminal.push(sent.event);
+        await route.continue();
+      });
+      await page.route(segment, route => route.fulfill({ status: 404 }));
+      try {
+        await openDisc(app, screen, 'disc-hdmv');
+        const scene = screen.getByRole('menu', 'Disc menu');
+        await scene.press('ArrowDown');
+        await expect(screen.getByRole('button', 'Chapter 2')).toBeVisible();
+        await scene.press('ArrowDown');
+        await scene.press('Enter');
+        await expect(screen.getByText("Playback couldn't be started.", { exact: true })).toBeVisible({ timeout: 30_000 });
+        await expect(screen.getByRole('button', 'Play the film')).toBeVisible();
+        expect(terminal).toEqual([]);
+        await app.screenshot('disc-chapter-error');
+        await screen.getByRole('button', 'Back').press('Enter');
+        await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+      } finally {
+        await page.unroute(segment);
+        await page.unroute(input);
+      }
+    });
+  });
+
   for (const permanent of [false, true]) {
     test(`BD-J playlist warm-up ${permanent ? 'times out with recovery actions' : 'keeps opening visible until the menu plays'}`, async ({ app, browser, screen }) => {
       await signInMockViewer(app, screen);
@@ -403,12 +489,14 @@ describe('Disc menus deterministic release gate', () => {
       expect(pressed.x).toBeCloseTo(0.25, 2);
       expect(pressed.y).toBeCloseTo(0.5, 2);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
-      const stopped = discResponse(page, 'POST', '/input');
+      const menu = discResponse(page, 'POST', '/input');
+      await screen.getByTestId('disc-stage').press('Escape');
+      const report = await menu;
+      expect(report.status()).toBe(200);
+      expect(report.request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
+      await expect(stream).toBeVisible();
       const deletion = discResponse(page, 'DELETE');
       await screen.getByTestId('disc-stage').press('Escape');
-      const report = await stopped;
-      expect(report.status()).toBe(200);
-      expect(report.request().postDataJSON()).toMatchObject({ action: 'playback', event: 'stopped' });
       expect((await deletion).status()).toBe(204);
     });
   });
