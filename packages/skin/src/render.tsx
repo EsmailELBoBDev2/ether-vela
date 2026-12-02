@@ -173,7 +173,8 @@ const ShellHeader = createContext<{
   height: number;
   bottom: number;
   flowHeight: number;
-  setLayout(y: number, height: number, overlapsHome: boolean): void;
+  overlayBottom: number;
+  setLayout(y: number, height: number, overlapsHome: boolean, overlay: boolean): void;
   hero: boolean;
   heroBehind: boolean;
   setHeroBehind(behind: boolean): void;
@@ -210,12 +211,13 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const [navOut, setNavOut] = useState<string[]>([]);
   const reportNav = useCallback((out: string[]) => setNavOut(old => (sameOverflow(old, out) ? old : out)), []);
   const headers = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env) : [], [host.doc.shell, node, ctx, host.env]);
-  const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0 });
-  const reportHeader = useCallback((y: number, height: number, overlapsHome: boolean) => {
+  const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0, overlayBottom: 0 });
+  const reportHeader = useCallback((y: number, height: number, overlapsHome: boolean, overlay: boolean) => {
     const bottom = y + height;
     const flowHeight = overlapsHome ? height : 0;
+    const overlayBottom = overlay ? bottom : 0;
     setLayout(old => old.height === height && old.bottom === bottom && old.flowHeight === flowHeight
-      ? old : { height, bottom, flowHeight });
+      && old.overlayBottom === overlayBottom ? old : { height, bottom, flowHeight, overlayBottom });
   }, []);
   const rendersHero = useMemo(() => hasHomeHero(host.doc.routes.home), [host.doc.routes.home]);
   const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
@@ -304,6 +306,16 @@ function FitCell({ id, fit, measure, children }: { id: string; fit: string | nul
   );
 }
 
+/** Clip a layer in its own stacking context. An inset moves only the paint edge, so
+ * covering a route keeps the same scroll viewport and focus coordinates for Back. */
+function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: number }) {
+  return (
+    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden', zIndex: 0, marginTop: top }}>
+      <View style={{ flex: 1, minHeight: 0, marginTop: -top }}>{children}</View>
+    </View>
+  );
+}
+
 /** A route tree: its root's children scroll in the route's own vertical ScrollView. `after` is a
  * tree drawn in the same view after the route's own nodes (search, in home's view, while a query is
  * open); `lead` is the host's own element drawn first in that scroll (Apple TV search's Back). */
@@ -362,8 +374,8 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   // Once TV content is ready, keep its switch in the focus tree even while the cover fades.
   const floatingLibraryNav = loadingLibraryNav && !(Platform.isTV && host.env.load === 'ready');
   const navTop = hasFlowHeader(host.doc.document.slots?.shell) ? 0 : 56 + host.viewport.insets.top;
-  return (
-    <View style={{ flex: 1 }}>
+  const content = (
+    <>
       <TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
           <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}>
@@ -391,8 +403,11 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
           <Host.Provider value={host}><LoadingLibraryNav.Provider value><SkinNode node={host.doc.libraryViews} ctx={ROOT_CONTEXT} /></LoadingLibraryNav.Provider></Host.Provider>
         </View>
       ) : null}
-    </View>
+    </>
   );
+  return host.env.route === 'title' || host.env.route === 'person'
+    ? <PaintBoundary>{content}</PaintBoundary>
+    : <View style={{ flex: 1 }}>{content}</View>;
 }
 
 function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
@@ -1575,7 +1590,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         const { y, height } = e.nativeEvent.layout;
         // A raised in-flow bar can cover the route. An unpositioned navigation
         // group belongs to its column and keeps the route below it.
-        if (mainHeader) header.setLayout(y, height, style.position === 'relative' && Number(style.zIndex) > 0);
+        if (mainHeader) header.setLayout(y, height, style.position === 'relative' && Number(style.zIndex) > 0, style.position === 'absolute');
         if (hero && homeLayout) {
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();
@@ -2269,6 +2284,7 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
   const host = useHost();
   const { style, text, fx } = useLeafStyle(node, ctx);
   const header = node.slot === 'children' ? use(ShellHeader) : null;
+  const active = header ? use(ScreenActive) : true;
   const inner = node.inner ? translatedBox(split(filled(node.inner, ctx, host.env, false)).own, host.viewport, text.fontSize).style : undefined;
   const Frame = frameFor(node);
   const surfaceSlots = useContext(SurfaceSlots);
@@ -2287,6 +2303,8 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
   }
   const content = node.slot === 'children' ? host.children : <SearchField params={{}} ctx={ctx} />;
   const box = <View style={inner as ViewStyle}>{content}</View>;
+  const overlap = header?.hero ? header.flowHeight : 0;
+  const coveredTop = header && !active ? Math.max(overlap, header.overlayBottom) : 0;
   // The search field is centred and narrower than the page; the TV focus engine only moves to
   // what lies in line with the focused item, so a guide across the slot's full width hands
   // focus to the field from anywhere above or below it.
@@ -2296,8 +2314,9 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
   return (
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
-      <Frame style={[style as ViewStyle, header?.hero && header.flowHeight > 0
-        ? { marginTop: -header.flowHeight } : undefined]}>{reachable}</Frame>
+      <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined]}>
+        {header ? <PaintBoundary top={coveredTop}>{reachable}</PaintBoundary> : reachable}
+      </Frame>
     </Inherited.Provider>
   );
 }
