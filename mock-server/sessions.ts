@@ -252,7 +252,20 @@ function switchPath(s: Session, cmd: Extract<SessionCommand, { kind: 'switch' }>
 }
 export function applyCommand(s: Session, cmd: SessionCommand) {
   switch (cmd.kind) {
-    case 'seek': s.plan.seekGeneration++; s.plan.positionSeconds = cmd.positionSeconds; break;
+    case 'seek': {
+      s.plan.seekGeneration++;
+      s.plan.positionSeconds = cmd.positionSeconds;
+      const selected = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
+      // With a loss armed, make the next seek read the original over the wire even
+      // if the browser still has bytes buffered for its previous media URL.
+      if (faults.originalLost409 > 0 && selected?.original && selected.url) {
+        const [path, query] = selected.url.split('?');
+        const params = new URLSearchParams(query);
+        params.set('lostSeek', String(s.plan.seekGeneration));
+        selected.url = `${path}?${params}`;
+      }
+      break;
+    }
     case 'pause': s.plan.state = 'paused'; break;
     case 'resume': s.plan.state = 'playing'; break;
     case 'stop': s.plan.state = 'ended'; break;

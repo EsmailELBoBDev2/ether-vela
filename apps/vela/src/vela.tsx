@@ -597,6 +597,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       fontRevision: nativeFontRevision,
       env,
       viewport: routeViewport,
+      nativeFocusPaint: Platform.isTV,
       stepHero: view.stepHero,
       dispatch: previous && inputs.slice(3).every((v, i) => v === previous.inputs[i + 3])
         ? previous.host.dispatch : (action, arg) => dispatch({ route, entry, library }, action, arg),

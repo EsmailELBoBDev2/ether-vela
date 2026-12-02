@@ -8,8 +8,8 @@
 // The activity (apps/vela/plugins/android-tv-keys.js) now keeps such a press on its card when the card
 // is inside a grid still drawing (GRID_OPEN) and hands it here. The grid adds it to a target row in the
 // focused card's column, draws until that row exists, and moves focus there (to the deepest drawn row
-// in the meantime). The target goes at most `lead` rows past the drawn ones, so letting go of a held
-// Down stops focus within a batch.
+// in the meantime). Drawing is bounded by the grid’s batch size, independently of how far the target
+// has advanced.
 
 /** The native IDs of a grid's track on Android TV, while it has rows left to draw and once drawn. The
  * activity looks for them among the focused card's ancestors: it keeps a Down press that would leave
@@ -24,8 +24,10 @@ export interface GridShape {
   columns: number;
   /** Cards drawn so far (the first ones). */
   shown: number;
-  /** Cards the grid holds. */
+  /** Cards the grid has loaded. */
   total: number;
+  /** The source has another page after the loaded cards. */
+  more?: boolean;
 }
 
 export const rowOf = (index: number, columns: number) => Math.floor(index / Math.max(1, columns));
@@ -45,14 +47,12 @@ export function belowUndrawn(index: number, shape: GridShape): boolean {
 }
 
 /** A kept Down press: one row past the pending target, else past the focused card, in that card's
- * column; never past the last row, nor more than `lead` rows past the last drawn row (at least one
- * row past the focused card). */
-export function pressDown(pending: GridTarget | null, focused: number, shape: GridShape, lead: number): GridTarget {
-  const { columns, shown, total } = shape;
+ * column. A paged grid keeps its destination until the next page arrives or the source ends. */
+export function pressDown(pending: GridTarget | null, focused: number, shape: GridShape): GridTarget {
+  const { columns, total, more } = shape;
   const from = pending ?? { row: rowOf(focused, columns), column: focused % columns };
   const last = rowOf(total - 1, columns);
-  const reach = Math.max(rowOf(Math.max(1, shown) - 1, columns) + lead, rowOf(focused, columns) + 1);
-  return { row: Math.max(from.row, Math.min(from.row + 1, last, reach)), column: from.column };
+  return { row: more ? from.row + 1 : Math.min(from.row + 1, last), column: from.column };
 }
 
 /** The card a target names: its column in its row, or the last card when that row is shorter. */
@@ -67,10 +67,11 @@ export function drawnFor(target: GridTarget, columns: number, total: number): nu
 
 /** Where focus goes toward a target: the target once it is drawn, else the deepest drawn card in its
  * column below the focused one; none when nothing below is drawn yet. `done` when it is the target. */
-export function stepToward(target: GridTarget, focused: number, columns: number, total: number, drawn: (index: number) => boolean): { index: number; done: boolean } | undefined {
-  for (let row = target.row; row > rowOf(focused, columns); row--) {
-    const index = targetIndex({ row, column: target.column }, columns, total);
-    if (index > focused && drawn(index)) return { index, done: row === target.row };
+export function stepToward(target: GridTarget, focused: number, columns: number, total: number, drawn: (index: number) => boolean, more = false): { index: number; done: boolean } | undefined {
+  for (let row = Math.min(target.row, rowOf(total - 1, columns)); row > rowOf(focused, columns); row--) {
+    const requested = row * columns + target.column;
+    const index = more ? requested : Math.min(requested, total - 1);
+    if (index < total && index > focused && drawn(index)) return { index, done: row === target.row };
   }
   return undefined;
 }
@@ -82,8 +83,9 @@ export interface GridCard { requestTVFocus?(): void; focus?(): void }
 export interface GridKey {
   eventType?: string;
   eventKeyAction?: number;
-  /** Kept on its card: the card's view tag. */
+  /** The host kept this press on its card while the destination was undrawn. */
   gridHeld?: boolean;
+  /** The grid card focused at key-down, including when the host can move immediately. */
   focusTag?: number;
 }
 
@@ -102,7 +104,7 @@ export interface GridFocus {
 
 /** One grid's bookkeeping. `wanted` asks the grid to draw at least that many cards; `later` runs a
  * focus move after the current draw (requestAnimationFrame). */
-export function gridFocus(options: { lead: (columns: number) => number; wanted(count: number): void; later(run: () => void): void }): GridFocus {
+export function gridFocus(options: { wanted(count: number): void; page?(): void; later(run: () => void): void }): GridFocus {
   let shape: GridShape = { columns: 1, shown: 0, total: 0 };
   const cards = new Map<number, GridCard>();
   const tags = new Map<number, number>();
@@ -111,17 +113,25 @@ export function gridFocus(options: { lead: (columns: number) => number; wanted(c
   /** The card the grid is moving focus to: the focused card's blur on the way is not the viewer leaving. */
   let moving: number | undefined;
   let scheduled = false;
+  let requestedPageAt: number | undefined;
+  const plan = () => {
+    options.wanted(pending ? drawnFor(pending, shape.columns, shape.total) : 0);
+    if (pending && shape.more && pending.row * shape.columns + pending.column >= shape.total && requestedPageAt !== shape.total) {
+      requestedPageAt = shape.total;
+      options.page?.();
+    }
+  };
   const set = (next: GridTarget | null) => {
+    if (pending?.row === next?.row && pending?.column === next?.column) return;
     pending = next;
-    options.wanted(next ? drawnFor(next, shape.columns, shape.total) : 0);
+    plan();
   };
   const apply = () => {
     scheduled = false;
     if (!pending || focusedIndex === undefined) return;
-    const step = stepToward(pending, focusedIndex, shape.columns, shape.total, index => index < shape.shown && cards.has(index));
+    const step = stepToward(pending, focusedIndex, shape.columns, shape.total, index => index < shape.shown && cards.has(index), shape.more);
     if (!step) return;
     const card = cards.get(step.index)!;
-    if (step.done) set(null);
     moving = step.index;
     if (card.requestTVFocus) card.requestTVFocus();
     else card.focus?.();
@@ -133,9 +143,16 @@ export function gridFocus(options: { lead: (columns: number) => number; wanted(c
   };
   return {
     shape(next) {
+      const reset = next.columns !== shape.columns || next.total < shape.total;
+      if (reset || next.total !== shape.total || !next.more) requestedPageAt = undefined;
       shape = next;
-      // A grid that lost cards (a new sort or filter) starts over.
-      if (pending && pending.row > rowOf(shape.total - 1, shape.columns)) set(null);
+      if (reset) set(null);
+      if (pending && !shape.more && pending.row > rowOf(shape.total - 1, shape.columns)) {
+        const last = rowOf(shape.total - 1, shape.columns);
+        set(focusedIndex !== undefined && rowOf(focusedIndex, shape.columns) >= last
+          ? null : { ...pending, row: last });
+      }
+      plan();
       schedule();
     },
     register(index, card, tag) {
@@ -150,7 +167,10 @@ export function gridFocus(options: { lead: (columns: number) => number; wanted(c
     focused(index) {
       focusedIndex = index;
       moving = undefined;
-      if (pending && rowOf(index, shape.columns) >= pending.row) set(null);
+      if (pending) {
+        const requested = pending.row * shape.columns + pending.column;
+        if (index === (shape.more ? requested : Math.min(requested, shape.total - 1))) set(null);
+      }
       schedule();
     },
     blurred(index) {
@@ -163,14 +183,15 @@ export function gridFocus(options: { lead: (columns: number) => number; wanted(c
     key(event) {
       if (event.eventKeyAction !== 0) return false;
       if (event.eventType === 'down') {
-        const index = event.gridHeld && event.focusTag !== undefined ? tags.get(event.focusTag) : undefined;
-        // A press Android moved itself (the row below was drawn) leaves the target as it is.
-        if (index === undefined) return false;
+        const index = event.focusTag === undefined ? undefined : tags.get(event.focusTag);
+        // Native focus handles mounted rows. While catching up, those moves also advance the
+        // destination by one, so focus reaching the old target cannot absorb a newer press.
+        if (index === undefined || (!pending && !event.gridHeld)) return false;
         // The press's card is where focus was as it arrived: focus events come after it. A press made
         // as the grid moved focus on counts from the card focus is going to.
-        focusedIndex = index;
-        const from = !pending && moving !== undefined && moving > index ? moving : index;
-        set(pressDown(pending, from, shape, options.lead(shape.columns)));
+        focusedIndex ??= index;
+        const from = Math.max(index, moving ?? index);
+        set(pressDown(pending, from, shape));
         schedule();
         return true;
       }

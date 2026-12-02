@@ -15,7 +15,7 @@ import { useHost } from '../host';
 import { EASE_OUT } from '../presence';
 import type { PlayerLook } from '../widgets/player/look';
 import { watchFrames, watchPictureBounds, watchWidth } from '../widgets/player/fold-layout';
-import { PLAYER_CHROME_TRANSITION_MS } from '../widgets/player/idle';
+import { PLAYER_CHROME_TRANSITION_MS } from '../widgets/player/idle-visibility';
 import { bandLift, overlayBox, overlayContext, overlayVisible, playerOverlays, type Anchor, type PlayerFacts } from './model';
 import { SurfaceView } from './view';
 

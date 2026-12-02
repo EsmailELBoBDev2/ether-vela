@@ -106,7 +106,12 @@ export function platform(): VelaPlatform {
   };
 }
 
-/** Whether this host offers touch or a pointer to fullscreen surfaces. */
-export function discPointerAvailable(): boolean {
-  return typeof matchMedia !== 'function' || !matchMedia('(any-pointer: none)').matches;
+/** Input capabilities of the browser disc host. */
+export function discInputCapabilities() {
+  const mediaQueries = typeof matchMedia === 'function';
+  return {
+    pointer: !mediaQueries || !matchMedia('(any-pointer: none)').matches,
+    touch: (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+      || (mediaQueries && matchMedia('(any-pointer: coarse)').matches),
+  };
 }
