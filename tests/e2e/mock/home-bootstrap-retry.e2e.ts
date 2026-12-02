@@ -37,12 +37,14 @@ test('Home keeps the launch cover through two refused bootstrap reads and recove
   page.on('response', collect);
   try {
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect.poll(() => refusals).toBeGreaterThan(0);
+    await expect.poll(() => refusals).toBe(2);
     await expect(screen.getByTestId('vela-launch')).toBeVisible();
     await app.screenshot('home-bootstrap-retrying');
 
-    await expect(content).toBeVisible();
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
+    await expect(screen.getByTestId('vela-content-loader')).toBeHidden();
+    await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible();
+    await expect(content).toBeVisible();
     expect(refusals).toBe(2);
     expect(await browser.evaluate(() => Reflect.get(window, 'velaSawHomeFailure'))).toBe(false);
     await app.screenshot('home-bootstrap-recovered');
