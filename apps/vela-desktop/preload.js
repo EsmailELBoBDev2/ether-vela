@@ -13,6 +13,7 @@ function start(shell) {
 
   // Put drag on a leaf so Chromium doesn't inherit it into the bar's layout and
   // decorative layers, whose drag rectangles can cover a control's no-drag rectangle.
+  // The body strip comes before page controls in layout order so their no-drag regions cut it out.
   if (platform === 'mac') {
     window.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
@@ -23,6 +24,14 @@ function start(shell) {
         [data-vela-mac-topbar] :is(button, input, select, a, [role], [tabindex]) { -webkit-app-region: no-drag; }
         body:not(.vela-fullscreen):not(.vela-nodrag)::before { content: ''; position: fixed; top: 0; left: 0;
           width: 80px; height: 32px; z-index: 2147483647; -webkit-app-region: drag; }
+        body.vela-drag-strip:not(.vela-fullscreen):not(.vela-nodrag)::before {
+          width: 100%; pointer-events: none;
+        }
+        body.vela-drag-strip :is(button, input, select, textarea, label, summary, a[href],
+          [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"]),
+          [role="button"], [role="link"], [role="tab"], [role^="menuitem"], [role="checkbox"],
+          [role="radio"], [role="switch"], [role="slider"], [role="combobox"], [role="option"],
+          [role="textbox"]) { -webkit-app-region: no-drag; }
       `;
       document.head.appendChild(style);
       let scheduled = false;
@@ -37,6 +46,7 @@ function start(shell) {
         const bars = [...document.querySelectorAll('[role="navigation"]')];
         const top = off ? undefined : bars.find(el => { const r = el.getBoundingClientRect(); return r.top < 32 && r.bottom > 0 && r.width > 0; });
         for (const bar of bars) bar.toggleAttribute('data-vela-mac-topbar', bar === top);
+        document.body.classList.toggle('vela-drag-strip', !off && !top);
       };
       const schedule = () => { if (!scheduled) { scheduled = true; requestAnimationFrame(update); } };
       new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
