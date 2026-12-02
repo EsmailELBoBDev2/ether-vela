@@ -1079,11 +1079,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const homeLayout = homeHeader ? use(RouteLayout) : null;
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
-  const homeTVRoute = !!homeLayout && !!route && Platform.isTV;
+  const homeNativeFocusRoute = !!homeLayout && !!route && host.nativeFocusPaint;
   useEffect(() => {
-    if (!homeTVRoute || !homeActive) return;
+    if (!homeNativeFocusRoute || !homeActive) return;
     return () => host.setFlag(HERO_RAIL_FOCUSED, false);
-  }, [homeTVRoute, homeActive, host.setFlag]);
+  }, [homeNativeFocusRoute, homeActive, host.setFlag]);
   const setHeroBehind = homeHeader?.setHeroBehind;
   const headerBottom = homeHeader?.bottom ?? 0;
   const updateHeroBehind = useCallback(() => {
@@ -1595,7 +1595,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           if (header?.hero && canFocusHome) {
             const shelfFocused = visible && !inHeader && !inHero && !!ctx.row;
             header.setRowFocused(shelfFocused);
-            if (Platform.isTV) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
+            if (host.nativeFocusPaint) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
           if (androidTV) {
             if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
