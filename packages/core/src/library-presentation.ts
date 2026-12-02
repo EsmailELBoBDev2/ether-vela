@@ -1,5 +1,5 @@
 import type { Card } from './models';
-import type { Feature, Library, LibraryTab } from './wire';
+import type { Feature, Library, LibraryFacet, LibraryTab } from './wire';
 
 export function libraryCard(value: unknown): 'poster' | 'landscape' | 'square' {
   return value === 'landscape' || value === 'square' ? value : 'poster';
@@ -10,6 +10,42 @@ export function libraryCardRatio(value: unknown): string {
 /** Absent tabs means a legacy server. An explicit empty/unknown-only list stays empty. */
 export function libraryTabs(tabs: Library['tabs']) {
   return tabs?.filter(tab => ['recommended', 'library', 'collections', 'people', 'live', 'view'].includes(tab.kind));
+}
+
+const facetOrder = [
+  'genre', 'year', 'decade', 'yearRange', 'contentRating', 'resolution', 'hdr',
+  'actor', 'director', 'person', 'studio', 'country',
+] as const;
+type CanonicalFacet = (typeof facetOrder)[number];
+
+// Match the catalogue names Ether uses. Keep the original ID for reads and writes.
+const facetAliases: Readonly<Record<string, CanonicalFacet>> = {
+  genres: 'genre', years: 'year', decades: 'decade', yearrange: 'yearRange',
+  contentrating: 'contentRating', contentratings: 'contentRating', officialrating: 'contentRating', officialratings: 'contentRating',
+  resolutions: 'resolution', videoresolution: 'resolution', dynamicrange: 'hdr', dolbyvision: 'hdr',
+  actors: 'actor', directors: 'director', people: 'person', performers: 'person',
+  studios: 'studio', countries: 'country',
+};
+const facetKey = (id: string) => id.toLowerCase().replace(/[_-]/g, '');
+
+export function watchStateFacet(id: string): 'played' | 'favorite' | undefined {
+  switch (facetKey(id)) {
+    case 'played': case 'watched': case 'unwatched': case 'unplayed':
+    case 'isplayed': case 'iswatched': case 'isunwatched': case 'isunplayed': return 'played';
+    case 'favorite': case 'favorites': case 'favorited': case 'favourite': case 'favourites': case 'isfavorite': return 'favorite';
+  }
+}
+
+/** Keep common filters in the same order and preserve the server order of other filters. */
+export function libraryBrowseFacets(facets: LibraryFacet[] | undefined) {
+  function rank(id: string) {
+    const key = facetKey(id);
+    const canonical = facetAliases[key] ?? key;
+    const index = facetOrder.findIndex(field => field === canonical);
+    return index < 0 ? facetOrder.length : index;
+  }
+  return facets?.filter(facet => !(facet.type === 'enum' && !facet.multi && watchStateFacet(facet.id)))
+    .sort((a, b) => rank(a.id) - rank(b.id));
 }
 
 /** Landscape art follows Ether's declared preference; poster/square retain poster art. */

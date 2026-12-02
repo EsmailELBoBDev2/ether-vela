@@ -115,8 +115,7 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
   const active = activeFilters(model, labels, locked);
   const facets = model.canSearch ? (model.facets ?? []).filter(candidate => candidate.id !== locked) : [];
   const offers = (...ids: string[]) => facets.some(candidate => ids.includes(candidate.id));
-  const canPlayed = model.canPlayed && !offers('played', 'unwatched', 'watched');
-  const canFavorite = model.canFavorite && !offers('favorite', 'favorited');
+  const { canPlayed, canFavorite } = model;
   if (facet) {
     return <Panel label={facet.label} anchor={anchor} onClose={onClose} onBack={() => setFacet(undefined)}>
       {facet.type === 'yearRange' ? <YearRange key={facet.id} facet={facet} selected={model.facetFilters?.[facet.id]?.[0]}

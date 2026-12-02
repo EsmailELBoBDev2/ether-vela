@@ -516,7 +516,7 @@ export class JellyfinAdapter
             return this.page(values, result, p.StartIndex);
         }
         const data = await this.libraryFilterData(id, shelf, tab);
-        return facetPage(jellyfinFacets(data, true, true, await this.isEmby()).find(({ facet }) => facet.id === field)?.values ?? [], search, cursor);
+        return facetPage(jellyfinFacets(data, true, await this.isEmby()).find(({ facet }) => facet.id === field)?.values ?? [], search, cursor);
     }
 
     private libraryModel(i: Item, counts?: { books: number; audiobooks: number }): V.Library {
@@ -606,7 +606,7 @@ export class JellyfinAdapter
         ]);
         const video = ['movies', 'shows', 'mixed', 'musicvideos'].includes(shelf);
         const legacy = library.browse.filters;
-        const facets = jellyfinFacets(data, video, !!legacy.played || !!legacy.favorite, emby).map(({ facet }) => facet);
+        const facets = jellyfinFacets(data, video, emby).map(({ facet }) => facet);
         library.browse.filters = { ...legacy, facets };
         const { params: filters, empty } = jellyfinFacetQuery(q, data.Years, emby);
         const contents = (page: V.Page<V.RowEntry>, total?: number): V.LibraryContents => ({ library, sort, direction: q.direction ?? 'asc', ...page, ...(total !== undefined ? { total } : {}) });

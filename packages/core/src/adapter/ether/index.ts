@@ -439,9 +439,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return probe;
   }
 
+  private declaresYearRange(library?: V.Library) {
+    return library?.browse?.filters.facets?.some(facet => facet.id === yearRangeFacet.id || facet.type === 'yearRange') ?? false;
+  }
+
   private supportsDerivedYearRange(library?: V.Library) {
     const fields = library?.browse?.filters.facets;
-    return !fields?.some(facet => facet.type === 'yearRange')
+    return !this.declaresYearRange(library)
       && !!fields?.some(facet => facet.id === 'year' && facet.type === 'int' && facet.multi);
   }
 
@@ -463,6 +467,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const filters = library.browse.filters;
     const declared = filters.facets ?? [];
     const facets = [...declared, ...etherCatalogueFacets.filter(candidate => !declared.some(facet => facet.id === candidate.id)
+      && (candidate.id !== yearRangeFacet.id || !this.declaresYearRange(library))
       && (candidate.id !== 'genre' || filters.genre))];
     return { ...library, browse: { ...library.browse, filters: { ...filters, facets } } };
   }
@@ -502,7 +507,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     if (range && !this.declaredLibraries.has(id)) await this.libraryGenres(id);
     const known = this.declaredLibraries.get(id);
     const derivedRange = this.supportsDerivedYearRange(known);
-    const nativeRange = range && known && !known.browse?.filters.facets?.some(facet => facet.type === 'yearRange')
+    const nativeRange = range && known && !this.declaresYearRange(known)
       && await this.nativeCatalogueFacets(known);
     if (range && known && (derivedRange || nativeRange)) {
       const years = derivedRange ? await this.declaredYears(id, browse.tab) : await this.catalogueYears(id);

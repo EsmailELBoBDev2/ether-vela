@@ -1,3 +1,4 @@
+import { watchStateFacet } from '../../library-presentation';
 import type { FacetValue, LibraryBrowseQuery, LibraryFacet } from '../../wire';
 import { facetValue, yearRange } from '../library-facets';
 
@@ -45,15 +46,26 @@ export function plexFacetValues(facet: PlexFacet, directory: Directory[]): Facet
   return [...new Map(values.map(value => [value.id, value])).values()];
 }
 
+export function plexWatchPredicate(definitions: PlexFacet[], kind: 'played' | 'favorite') {
+  if (kind === 'played' && definitions.some(({ facet, boolean }) => boolean && facet.id === 'unwatched')) return 'unwatched';
+  return definitions.find(({ facet, boolean }) => boolean && watchStateFacet(facet.id) === kind)?.facet.id;
+}
+
 export function plexFacetQuery(q: LibraryBrowseQuery, definitions: PlexFacet[]) {
   const params: Record<string, string | number | undefined> = {
     title: q.query?.trim() || undefined, genre: q.genre, year: q.year, collection: q.collectionId,
-    unwatched: q.played === undefined ? undefined : q.played ? 0 : 1,
   };
   for (const { facet, boolean } of definitions) {
     const values = q.facets?.[facet.id];
     if (values?.length) params[facet.id] = boolean ? (values[0] === '1' ? 1 : 0) : values.join(',');
   }
+  if (q.played !== undefined) {
+    const field = plexWatchPredicate(definitions, 'played') ?? 'unwatched';
+    const inverted = ['unwatched', 'unplayed', 'isunwatched', 'isunplayed'].includes(field.toLowerCase());
+    params[field] = Number(inverted ? !q.played : q.played);
+  }
+  const favorite = plexWatchPredicate(definitions, 'favorite');
+  if (favorite && q.favorite !== undefined) params[favorite] = Number(q.favorite);
   const range = yearRange(q.facets?.yearRange);
   if (range && definitions.some(({ facet }) => facet.id === 'year')) {
     // Plex's inclusive comparisons are represented by < and > with adjacent bounds.

@@ -200,7 +200,7 @@ export class SiloCatalogue {
       tabs: [{ id: 'recommended', label: 'Recommended', kind: 'recommended' }, { id: 'library', label: 'Library', kind: 'library' },
         { id: 'collections', label: 'Collections', kind: 'collections' }],
       browse: { sorts: librarySorts.map(id => ({ id, directions: ['asc', 'desc'] })), defaultSort: 'title',
-        defaultDirection: 'asc', filters: { facets: [] } },
+        defaultDirection: 'asc', filters: { facets: [], played: true, favorite: true } },
     }));
   }
   async libraries(request: V.LibrariesQuery): Promise<V.Page<V.Library>> {

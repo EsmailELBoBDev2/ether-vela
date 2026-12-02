@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { libraryCardArtwork, libraryCard, libraryCardRatio, libraryTabs } from '../src/library-presentation';
+import { libraryBrowseFacets, libraryCardArtwork, libraryCard, libraryCardRatio, libraryTabs } from '../src/library-presentation';
 import { libraryKey } from '../src/store/catalogue';
 import { libraryBrowseQuery } from '../src/adapter/ether';
 
@@ -122,4 +122,12 @@ test('a person page names its sections for the library it was opened from', asyn
   // A landscape library of movie-kind items (scenes, clips) and a book library hold "Titles".
   expect(labels({ kind: 'movies', presentation: { card: 'landscape' } })).toEqual(['person.titles', 'person.titles']);
   expect(labels({ kind: 'movies', media: 'audiobook', presentation: { card: 'square' } })).toEqual(['person.titles', 'person.titles']);
+});
+
+test('library facets share an order across server spellings and retain other boolean facets', () => {
+  const ids = ['tag', 'content_rating', 'yearRange', 'genres', 'studio', 'decade', 'hdr', 'favorite', 'year', 'unwatched', 'collection'];
+  const facets = ids.map(id => ({ id, label: id, type: 'enum' as const, multi: false }));
+  expect(libraryBrowseFacets(facets)?.map(facet => facet.id)).toEqual(
+    ['genres', 'year', 'decade', 'yearRange', 'content_rating', 'hdr', 'studio', 'tag', 'collection']);
+  expect(facets.map(facet => facet.id)).toEqual(ids);
 });

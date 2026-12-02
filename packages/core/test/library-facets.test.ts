@@ -15,8 +15,8 @@ test('Plex discovers section filters and combines their fastKey values with sear
   const calls = routeFetch({
     'GET /library/sections': { MediaContainer: { Directory: [{ key: 1, type: 'movie', title: 'Movies' }] } },
     [`GET ${section}/filters`]: { MediaContainer: { Directory: [
-      ...['genre', 'decade', 'year', 'director', 'hdr', 'resolution', 'unwatched'].map(name => ({
-        filter: name, key: `${section}/${name}`, title: name, filterType: name === 'hdr' || name === 'unwatched' ? 'boolean' : 'string',
+      ...['genre', 'decade', 'year', 'director', 'hdr', 'resolution', 'unwatched', 'favorite'].map(name => ({
+        filter: name, key: `${section}/${name}`, title: name, filterType: ['hdr', 'unwatched', 'favorite'].includes(name) ? 'boolean' : 'string',
       })),
       { filter: 'foreign', key: 'https://unrelated.example/data', title: 'Foreign' },
     ] } },
@@ -28,15 +28,18 @@ test('Plex discovers section filters and combines their fastKey values with sear
   expect((await adapter.libraryFacets('1', 'genre', 'dram')).items[0]).toMatchObject({ id: 'Drama', label: 'Drama' });
   expect((await adapter.libraryFacets('1', 'director')).items[0]?.id).toBe('42');
   expect((await adapter.libraryFacets('1', 'hdr')).items[0]?.id).toBe('1');
-  const page = await adapter.library('1', { query: 'Tears', facets: {
+  const page = await adapter.library('1', { query: 'Tears', played: false, favorite: true, facets: {
     genre: ['Drama', 'Comedy'], decade: ['2020'], yearRange: ['2020:2024'], director: ['42'], hdr: ['1'], recentlyAdded: ['30'],
   } });
   expect(page.library.browse.filters.facets?.map(facet => facet.id)).toEqual(
-    ['genre', 'decade', 'year', 'director', 'hdr', 'resolution', 'unwatched', 'yearRange', 'recentlyAdded']);
+    ['genre', 'decade', 'year', 'director', 'hdr', 'resolution', 'yearRange', 'recentlyAdded']);
+  expect(page.library.browse.filters).toMatchObject({ played: true, favorite: true });
   const params = calls.findLast(call => call.url.pathname.endsWith('/all'))!.url.searchParams;
   expect(Object.fromEntries(params)).toMatchObject({
-    genre: 'Drama,Comedy', decade: '2020', title: 'Tears', 'year>': '2019', 'year<': '2025', director: '42', hdr: '1', 'addedAt>>': '-30d',
+    genre: 'Drama,Comedy', decade: '2020', title: 'Tears', 'year>': '2019', 'year<': '2025', director: '42', hdr: '1', 'addedAt>>': '-30d', unwatched: '1', favorite: '1',
   });
+  await adapter.library('1', { played: true });
+  expect(calls.at(-1)!.url.searchParams.get('unwatched')).toBe('0');
 });
 
 test('Jellyfin takes genre IDs from Filters2 and years and ratings from Filters', async () => {
@@ -49,12 +52,13 @@ test('Jellyfin takes genre IDs from Filters2 and years and ratings from Filters'
     'GET /Users/viewer-1/Items': { Items: [], TotalRecordCount: 0 },
   });
   const adapter = new JellyfinAdapter(base, new FakeCredentials());
-  const page = await adapter.library('movies', { query: 'hero', facets: {
+  const page = await adapter.library('movies', { query: 'hero', played: false, favorite: true, facets: {
     genre: ['id:ce06903d834d2c3417e0889dd4049f3b'], decade: ['2000'], yearRange: ['2003:2024'],
     contentRating: ['PG'], studio: ['studio-1'], person: ['person-1'], resolution: ['4k'], subtitles: ['true'],
-    played: ['false'], favorite: ['true'],
   } });
   expect(page.library.browse.filters.facets?.map(facet => facet.id)).toContain('yearRange');
+  expect(page.library.browse.filters).toMatchObject({ played: true, favorite: true });
+  expect(page.library.browse.filters.facets?.map(facet => facet.id)).not.toContain('played');
   expect((await adapter.libraryFacets('movies', 'decade')).items.map(value => value.label)).toEqual(['2020s', '2000s', '1940s']);
   expect((await adapter.libraryFacets('movies', 'studio')).items).toEqual([{ id: 'studio-1', label: 'Studio' }]);
   expect((await adapter.libraryFacets('movies', 'person', 'act')).items).toEqual([{ id: 'person-1', label: 'Actor' }]);
@@ -92,8 +96,8 @@ test('Silo uses scope metadata and conjunctive groups with alternatives within a
     'GET /api/v2/catalog': (call: Seen) => ({ items: call.url.searchParams.get('sort') === 'year' ? [{ year: 1998 }] : call.url.searchParams.get('sort') === '-year' ? [{ year: 2021 }] : [], total: 0 }),
   });
   const adapter = new SiloAdapter(base, new FakeCredentials({ ...tokens(), viewer: { id: 'u1', name: 'Viewer', policyRevision: 'silo-profile' } }), () => {});
-  const page = await adapter.library('1', { query: 'name', facets: {
-    genre: ['Drama', 'Comedy'], decade: ['2020'], yearRange: ['2020:2024'], actor: ['Jane Doe'], dynamicRange: ['dolby_vision'], watched: ['false'], recentlyAdded: ['30'],
+  const page = await adapter.library('1', { query: 'name', played: false, favorite: true, facets: {
+    genre: ['Drama', 'Comedy'], decade: ['2020'], yearRange: ['2020:2024'], actor: ['Jane Doe'], dynamicRange: ['dolby_vision'], recentlyAdded: ['30'],
   } });
   const params = calls.find(call => call.url.searchParams.has('groups'))!.url.searchParams;
   expect(params.get('q')).toBe('name');
@@ -102,8 +106,10 @@ test('Silo uses scope metadata and conjunctive groups with alternatives within a
     { match: 'any', rules: [{ field: 'decade', op: 'is', value: 2020 }] },
     { match: 'any', rules: [{ field: 'actor', op: 'is', value: 'Jane Doe' }] },
     { match: 'all', rules: [{ field: 'title', op: 'contains', value: 'name' }, { field: 'year', op: 'between', value: [2020, 2024] }, { field: 'dolby_vision', op: 'is', value: true },
-      { field: 'added_at', op: 'in_last', value: '30d' }, { field: 'watched', op: 'is', value: false }] },
+      { field: 'added_at', op: 'in_last', value: '30d' }, { field: 'watched', op: 'is', value: false }, { field: 'favorited', op: 'is', value: true }] },
   ]);
+  expect(page.library.browse.filters).toMatchObject({ played: true, favorite: true });
+  expect(page.library.browse.filters.facets?.map(facet => facet.id)).not.toContain('watched');
   expect(page.library.browse.filters.facets?.map(facet => facet.id)).toContain('resolution');
   expect((await adapter.libraryFacets('1', 'decade')).items.map(value => value.label)).toEqual(['2020s', '2010s', '2000s', '1990s']);
   expect((await adapter.libraryFacets('1', 'actor', 'Ja Do')).items).toEqual([{ id: 'Jane Doe', label: 'Jane Doe' }]);
@@ -130,4 +136,29 @@ test('Ether can translate the shared range to native year buckets and keep other
   expect(params.get('facet.genre')).toBe('Drama');
   expect(params.get('facet.decade')).toBe('2020');
   expect(params.get('query')).toBe('name');
+});
+
+test('Ether uses advertised 0.3.30 range, resolution and HDR values as-is', async () => {
+  const facets = [
+    { id: 'resolution', label: 'Resolution', type: 'enum', multi: true },
+    { id: 'year', label: 'Year', type: 'int', multi: true },
+    { id: 'yearRange', label: 'Year range', type: 'yearRange', multi: false },
+    { id: 'hdr', label: 'HDR', type: 'enum', multi: true },
+  ];
+  const library = { id: '1', kind: 'movies', name: 'Movies', artwork: [], browse: {
+    ...browse, filters: { year: true, collectionId: true, facets },
+  } };
+  const calls = routeFetch({
+    'GET /vela/v0/libraries': { items: [library], continuation: 'exhausted' },
+    'GET /vela/v0/libraries/1/items': { library, items: [], continuation: 'exhausted', sort: 'year', direction: 'asc' },
+    'GET /vela/v0/libraries/1/facets/hdr': { items: [{ id: 'dolbyvision', label: 'Dolby Vision' }], continuation: 'exhausted' },
+  });
+  const adapter = new EtherAdapter(base, new FakeCredentials(), 'test');
+  const result = await adapter.library('1', { facets: { yearRange: ['1990:1999'], resolution: ['1080'], hdr: ['dolbyvision'] } });
+  const params = calls.find(call => call.url.searchParams.has('facet.yearRange'))!.url.searchParams;
+  expect(params.getAll('facet.yearRange')).toEqual(['1990:1999']);
+  expect(params.get('facet.resolution')).toBe('1080');
+  expect(params.get('facet.hdr')).toBe('dolbyvision');
+  expect(result.library.browse.filters.facets?.filter(facet => facet.id === 'yearRange')).toEqual([facets[2]]);
+  expect((await adapter.libraryFacets('1', 'hdr')).items).toEqual([{ id: 'dolbyvision', label: 'Dolby Vision' }]);
 });

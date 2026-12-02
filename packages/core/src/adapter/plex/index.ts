@@ -1,5 +1,6 @@
+import { watchStateFacet } from '../../library-presentation';
 import { facetPage, facetValue, yearRangeFacet } from '../library-facets';
-import { plexFacetQuery, plexFacets, plexFacetValues, plexRecentlyAdded, plexRecentValues, type PlexFacet } from './facets';
+import { plexFacetQuery, plexFacets, plexFacetValues, plexRecentlyAdded, plexRecentValues, plexWatchPredicate, type PlexFacet } from './facets';
 import { mediaBasename } from '../file-name';
 import type { RemoteSubtitle, SubtitleLanguages, SubtitleSearchResult, TitleActions } from '../media-actions';
 import { deviceLanguages, iso6391, KNOWN_SUBTITLE_LANGUAGES, pickSubtitleLanguage } from '../../subtitle-languages';
@@ -474,7 +475,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     if (!this.sections.has(id)) await this.libraries({});
     const facet = (await this.plexLibraryFacets(id, this.sectionType(id, tab))).find(candidate => candidate.facet.id === field);
     if (!facet) return facetPage(field === plexRecentlyAdded.id ? plexRecentValues : [], search, cursor);
-    if (facet.boolean) return facetPage([facetValue('1', facet.facet.label), ...(field === 'unwatched' ? [facetValue('0', 'Watched')] : [])], search, cursor);
+    if (facet.boolean) return facetPage([facetValue('1', facet.facet.label)], search, cursor);
     const result = await this.request(facet.path);
     return facetPage(plexFacetValues(facet, result.Directory ?? []), search, cursor);
   }
@@ -516,20 +517,19 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     const photoTimeline = section?.type === 'photo' && q.tab === 'photo-timeline';
     const type = this.sectionType(id, q.tab);
     const definitionsRequest = this.plexLibraryFacets(id, type);
-    const definitions = Object.keys(q.facets ?? {}).length || q.favorite !== undefined ? await definitionsRequest : undefined;
-    if (q.favorite !== undefined && !definitions?.some(({ facet }) => facet.id === 'favorite')) fail('Unsupported Plex library filter or sort');
+    const definitions = Object.keys(q.facets ?? {}).length || q.favorite !== undefined || q.played !== undefined ? await definitionsRequest : undefined;
+    if (q.favorite !== undefined && !plexWatchPredicate(definitions ?? [], 'favorite')) fail('Unsupported Plex library filter or sort');
     const facetParams = plexFacetQuery(q, definitions ?? []);
-    if (q.favorite !== undefined) facetParams.favorite = q.favorite ? 1 : 0;
     const [c, discovered] = await Promise.all([
       this.request(`/library/sections/${enc(id)}/all`, { type, sort: `${sorts[sort]}:${direction}`, ...facetParams,
         'X-Plex-Container-Start': offset(q.cursor), 'X-Plex-Container-Size': q.limit || 100 }),
       definitionsRequest,
     ]);
-    const facets = discovered.map(({ facet }) => facet);
+    const facets = discovered.filter(({ facet, boolean }) => !(boolean && watchStateFacet(facet.id))).map(({ facet }) => facet);
     if (facets.some(facet => facet.id === 'year')) facets.push(yearRangeFacet);
     if (!facets.some(facet => facet.id === plexRecentlyAdded.id)) facets.push(plexRecentlyAdded);
     const filters = library.browse.filters;
-    library.browse.filters = { ...filters, facets, played: filters.played && !facets.some(facet => facet.id === 'unwatched'),
+    library.browse.filters = { ...filters, facets, played: filters.played || !!plexWatchPredicate(discovered, 'played'), favorite: !!plexWatchPredicate(discovered, 'favorite'),
       genre: filters.genre && !facets.some(facet => facet.id === 'genre'), year: filters.year && !facets.some(facet => facet.id === 'year') };
     const nodes = this.nodes(c);
     const entries = nodes.flatMap(n => photoAlbums

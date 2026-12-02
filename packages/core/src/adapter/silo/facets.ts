@@ -28,8 +28,6 @@ export function siloFacets(data: SiloFilters): LibraryFacet[] {
     { id: 'actor', label: 'Actor', type: 'people', multi: true },
     { id: 'director', label: 'Director', type: 'people', multi: true },
     { id: 'dynamicRange', label: 'Dynamic range', type: 'enum', multi: false },
-    { id: 'watched', label: 'Watch status', type: 'enum', multi: false },
-    { id: 'favorited', label: 'Favourites', type: 'enum', multi: false },
     { id: 'recentlyAdded', label: 'Recently added', type: 'enum', multi: false },
   ];
 }
@@ -40,8 +38,6 @@ export function siloFacetValues(data: SiloFilters, field: string): FacetValue[] 
   switch (field) {
     case 'resolution': return (data.technical?.resolutions ?? []).map(value => facetValue(value));
     case 'dynamicRange': return hdrValues;
-    case 'watched': return [facetValue('false', 'Unwatched'), facetValue('true', 'Watched')];
-    case 'favorited': return [facetValue('true', 'Favourites')];
     case 'recentlyAdded': return recentValues;
     default: return [];
   }
@@ -69,7 +65,7 @@ export function siloFacetGroups(q: LibraryBrowseQuery): Group[] {
   if (recentValues.some(value => value.id === days)) rules.push({ field: 'added_at', op: 'in_last', value: `${days}d` });
   for (const [field, fallback] of [['watched', q.played], ['favorited', q.favorite]] as const) {
     const raw = facets[field]?.[0];
-    const value = raw === 'true' ? true : raw === 'false' ? false : fallback;
+    const value = fallback ?? (raw === 'true' ? true : raw === 'false' ? false : undefined);
     if (value !== undefined) rules.push({ field, op: 'is', value });
   }
   if (rules.length) groups.push({ match: 'all', rules });

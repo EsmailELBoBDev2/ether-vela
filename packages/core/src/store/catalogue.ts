@@ -3,7 +3,7 @@
 // and dropped when the session or server changes.
 import type * as V from '../wire';
 import { mediaClass } from '../media';
-import { libraryCardArtwork } from '../library-presentation';
+import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
@@ -717,7 +717,7 @@ function libraryModel(
     presentation: library.presentation ?? (media === 'music' || media === 'audiobook' || media === 'podcast' ? { card: 'square' } : undefined),
     media,
     tabs: library.tabs,
-    facets: filters.facets,
+    facets: libraryBrowseFacets(filters.facets),
     query: query.query,
     facetFilters: query.facets,
     id: library.id,
