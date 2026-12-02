@@ -601,7 +601,9 @@ export class JellyfinAdapter
         const counts = shelf === 'books' ? await this.bookCountsOf(id) : undefined;
         const library = this.libraryModel(item, counts);
         const order = { SortBy: sortKeys[sort], SortOrder: q.direction === 'desc' ? 'Descending' : 'Ascending' };
-        const [data, emby] = await Promise.all([shelf === 'live' ? {} : this.libraryFilterData(id, shelf, q.tab), this.isEmby()]);
+        const [data, emby]: [JellyfinFilters, boolean] = await Promise.all([
+            shelf === 'live' ? {} : this.libraryFilterData(id, shelf, q.tab), this.isEmby(),
+        ]);
         const video = ['movies', 'shows', 'mixed', 'musicvideos'].includes(shelf);
         const legacy = library.browse.filters;
         const facets = jellyfinFacets(data, video, !!legacy.played || !!legacy.favorite, emby).map(({ facet }) => facet);
