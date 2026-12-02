@@ -9,11 +9,13 @@ import android.util.Log
 import android.view.Surface
 import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -130,7 +132,11 @@ internal class Media3Engine(
       .setEnableAudioFloatOutput(!preview && !shared)
       // Speed at the AudioTrack, which time-stretches float PCM (VelaRenderersFactory.buildAudioSink).
       .setEnableAudioOutputPlaybackParameters(!preview && !shared)
-      .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))
+      .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+      .setMediaCodecSelector { mimeType, secure, tunneling ->
+        if (usesFfmpegFlac(mimeType, secure, FfmpegLibrary::supportsFormat)) emptyList()
+        else MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+      })
     // Foreground streaming needs consistent Wi-Fi latency as well as an awake display.
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
