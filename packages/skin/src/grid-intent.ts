@@ -87,7 +87,9 @@ export function gridIntentFocus(options: {
     const version = inputEpoch;
     options.whenQuiet(() => {
       if (version === inputEpoch && !pending && focused !== undefined) {
-        renderWindow(rowOf(focused, shape.columns), undefined, undefined, true);
+        const row = rowOf(focused, shape.columns);
+        renderWindow(row, undefined, undefined, true);
+        if (row + 3 >= rowOf(shape.total - 1, shape.columns)) nextPage();
       }
     });
   };
@@ -97,9 +99,13 @@ export function gridIntentFocus(options: {
     // logical destination and the acknowledgment will service the latest value.
     if (!target || requested !== undefined) return;
     options.trace?.('plan', target.row);
-    if (target.row + 3 >= rowOf(shape.total - 1, shape.columns)) nextPage();
     const index = indexFor(target);
-    if (index === undefined) return;
+    if (index === undefined) {
+      // Expanding the catalogue can commit a new grid while native focus is being handed off.
+      // Fetch urgently only if the desired card actually needs more data.
+      nextPage();
+      return;
+    }
     if (index === focused) {
       pending = null;
       fill();

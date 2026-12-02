@@ -83,6 +83,20 @@ test('a burst prefetches once and retains its destination over a page boundary',
   expect(h.targets).toEqual([186]);
 });
 
+test('nearby page prefetch waits for focus when the destination is already loaded', () => {
+  const h = setup();
+  for (let i = 0; i < 31; i++) h.key(0);
+  h.frame();
+  h.draw(186);
+  h.frame();
+  expect(h.targets).toEqual([186]);
+  expect(h.pages).toHaveLength(0);
+  h.grid.focused(186);
+  expect(h.pages).toHaveLength(0);
+  h.quiet();
+  expect(h.pages).toEqual([true]);
+});
+
 test('a new target waits for native focus acknowledgment and keeps the intervening input', () => {
   const h = setup();
   h.draw(6);
