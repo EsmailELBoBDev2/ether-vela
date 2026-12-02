@@ -1,3 +1,4 @@
+import { fullscreenHost } from '@vela/player-api';
 import { readRetries } from './recovery';
 import { seekFromCommand } from './command-seek';
 import { selectAudioFromCommand, selectSubtitleFromCommand } from './command-tracks';
@@ -125,19 +126,18 @@ export async function executeCommand(context: HostContext, command: Command) {
           await context.surface.video.requestPictureInPicture();
         else context.surface.video.webkitSetPresentationMode?.('picture-in-picture');
         break;
-      case 'fullscreen':
-        if (!fullscreenAvailable(context)) throw new Error('Fullscreen is unavailable');
-        if (document.fullscreenElement === context.surface.fullscreenContainer)
-          await document.exitFullscreen();
-        else if (document.fullscreenEnabled && context.surface.fullscreenContainer.requestFullscreen)
-          await context.surface.fullscreenContainer.requestFullscreen();
+      case 'fullscreen': {
+        const host = fullscreenHost(context.surface.fullscreenContainer);
+        if (!fullscreenAvailable(context)) break;
+        if (host) await host.toggle();
         else if (context.surface.video.webkitDisplayingFullscreen)
           context.surface.video.webkitExitFullscreen?.();
         else if (context.surface.video.webkitEnterFullscreen) context.surface.video.webkitEnterFullscreen();
-        else throw new Error('Fullscreen is unavailable');
         break;
+      }
     }
   } catch (e) {
+    if (command.type === 'fullscreen') return { kind: 'action', message: 'Fullscreen request failed', recoverable: true } satisfies Failure;
     if (e instanceof DOMException && e.name === 'AbortError') {
       return { kind: 'action', message: 'Command superseded', recoverable: true } satisfies Failure;
     }

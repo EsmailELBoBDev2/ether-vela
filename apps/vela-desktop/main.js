@@ -4,7 +4,8 @@
 // It is standalone: the page is told so, and connects to any Ether, Jellyfin, Emby or Plex server.
 'use strict';
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, screen, session, shell } = require('electron');
-const { loadNativeHost, attachNativePlayer, attachFullscreen } = require('./native-player');
+const { loadNativeHost, attachNativePlayer } = require('./native-player');
+const { attachFullscreen } = require('./fullscreen');
 const { attachLoadGuard } = require('./load-guard');
 const { bundleServer } = require('./bundle-server');
 const { Downloads, dispatch: downloadsCall } = require('./downloads');
@@ -136,8 +137,8 @@ function createWindow() {
     event.preventDefault();
     openExternal(url);
   });
-  const detachFullscreen = attachFullscreen(window);
-  window.once('closed', detachFullscreen);
+  window.velaFullscreen = attachFullscreen(window);
+  window.once('closed', window.velaFullscreen.dispose);
   // A failed load is reported (and recovered) through did-fail-load.
   const load = () => window.loadURL(START).catch(() => {});
   const guard = attachLoadGuard(window, { load, log: launchLog });
@@ -162,7 +163,8 @@ function menu() {
       submenu: [
         { label: 'Find', accelerator: 'CommandOrControl+F', click: (_item, window) => window?.webContents.send('vela:find') },
         ...(app.isPackaged ? [] : [{ role: 'reload' }]),
-        { role: 'togglefullscreen' },
+        { label: 'Toggle Full Screen', accelerator: mac ? 'Control+Command+F' : 'F11',
+          click: (_item, window) => window?.velaFullscreen?.toggle() },
         { type: 'separator' },
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
       ],
@@ -256,15 +258,19 @@ if (!app.requestSingleInstanceLock()) {
     // Every document's preload checks in before the page's scripts run; the guard reloads a
     // document that finishes loading without it.
     ipcMain.on('vela:shell-ready', event => {
-      if (!trusted(event)) { event.returnValue = { native: false }; return; }
+      if (!trusted(event)) { event.returnValue = { drop: true }; return; }
       if (droppedPreloads > 0) {
         droppedPreloads -= 1;
         launchLog('test: treating this document\'s preload as missing (VELA_TEST_DROP_PRELOAD)');
         event.returnValue = { drop: true };
         return;
       }
-      BrowserWindow.fromWebContents(event.sender)?.__velaLoadGuard?.checkIn();
-      event.returnValue = { native: !!nativeAdapter, downloads: true };
+      const window = BrowserWindow.fromWebContents(event.sender);
+      window?.__velaLoadGuard?.checkIn();
+      event.returnValue = { native: !!nativeAdapter, downloads: true, fullscreen: window?.isFullScreen() ?? false };
+    });
+    ipcMain.on('vela:toggle-window-fullscreen', event => {
+      if (trusted(event)) BrowserWindow.fromWebContents(event.sender)?.velaFullscreen?.toggle();
     });
     // The page's DownloadsPort (apps/vela/src/data/downloads-shell.ts): the trusted main frame only,
     // allowlisted methods, validated arguments; errors carry messages, never URLs or headers.

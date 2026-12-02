@@ -123,6 +123,7 @@ export interface PlayerView {
   output: { name: string; value: string }[];
   pip: boolean;
   fullscreen: boolean;
+  fullscreenActive: boolean;
   /** The engine's own failure, in words ("" while it plays). */
   reason: string;
   recoverable: boolean;
@@ -795,6 +796,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
     output: outputChoices(snapshot?.outputPreferencesAvailable, snapshot?.outputPreferences),
     pip: snapshot?.capabilities.pip ?? false,
     fullscreen: snapshot?.capabilities.fullscreen ?? false,
+    fullscreenActive: false,
     reason: snapshot?.failure?.message ?? '',
     recoverable: snapshot?.failure?.recoverable ?? true,
   };
