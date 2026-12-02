@@ -70,7 +70,11 @@ function proxy(request: http.IncomingMessage, response: http.ServerResponse, tar
     if (!response.headersSent) response.writeHead(502);
     response.end();
   });
-  request.on('aborted', () => forwarded.destroy());
+  // A GET can finish uploading long before the browser abandons its response.
+  // Tear down its upstream SSE or media read when the downstream closes early.
+  response.once('close', () => {
+    if (!response.writableFinished) forwarded.destroy();
+  });
   if (!captureBody) {
     request.pipe(forwarded);
     return;

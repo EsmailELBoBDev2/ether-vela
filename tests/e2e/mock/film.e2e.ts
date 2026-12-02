@@ -150,11 +150,15 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByTestId('versions-sheet')).toBeHidden();
       await screen.getByTestId('detail-play').tap();
       await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 30_000 });
-      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+      // Exercise recovery after playback started. The scrubber can be enabled
+      // while the native video is still opening or settling its initial position.
+      await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
       await seekFraction(scrubber, 0.35);
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(55);
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(55);
 
       expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: false })).toBe(200);
       await seekFraction(scrubber, 0.55);
@@ -180,11 +184,15 @@ describe('Film deterministic release gate', () => {
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
       await expect(screen.getByTestId('versions-sheet')).toBeHidden();
       await screen.getByTestId('detail-play').tap();
-      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+      // Exercise recovery after playback started. The scrubber can be enabled
+      // while the native video is still opening or settling its initial position.
+      await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
       await seekFraction(scrubber, 0.35);
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(55);
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(55);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
 
