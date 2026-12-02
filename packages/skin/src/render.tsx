@@ -718,7 +718,7 @@ function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontS
     const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
     return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
   };
-  return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, hideFocus: group?.hideFocus };
+  return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, childFocused: group?.childFocused, hideFocus: group?.hideFocus };
 }
 
 const cache = new Map<string, unknown>();
@@ -1029,9 +1029,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const parentText = useContext(Inherited);
   const parentGroup = useGroupLook(node);
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
-  // A native button owns a group's paint when it is the group's only focus target.
-  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press
-    && !node.children.some(focusableWithin) && node.children.some(supportsGroupFocusPaint));
+  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press);
   const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
   const parentFocusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const reportParentGroup = useContext(GroupReporter);
@@ -1193,7 +1191,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
-  const groupValue = tvMenuOpen ? MENU_GROUP : groupUi;
+  const childFocused = groupUi.focus && !ui.focus;
+  const groupValue = tvMenuOpen ? MENU_GROUP : childFocused && ownFocusPaint
+    ? { ...groupUi, childFocused: true } : groupUi;
   const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
     setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));

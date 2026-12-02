@@ -32,11 +32,12 @@ export interface FocusPaint {
   idle: PaintStyle;
   selected: PaintStyle;
   reactFocused: boolean;
+  childFocused?: boolean;
   hideFocus?: boolean;
 }
 
 export function FocusPaintFrame({ paint, style, ...props }: ComponentProps<typeof View> & { paint: FocusPaint }) {
-  const { focus, idle, selected, reactFocused, hideFocus } = paint;
-  const visual = useAnimatedStyle(() => (focus.value ?? reactFocused) && !hideFocus ? selected : idle);
+  const { focus, idle, selected, reactFocused, childFocused, hideFocus } = paint;
+  const visual = useAnimatedStyle(() => (childFocused || (focus.value ?? reactFocused)) && !hideFocus ? selected : idle);
   return <Animated.View {...props} style={[style, visual]} />;
 }

@@ -70,6 +70,8 @@ export interface InheritedText { rows: Css; fontSize: number }
 export interface GroupState {
   hover: boolean;
   focus: boolean;
+  /** A nested control may still report group focus through React. */
+  childFocused?: boolean;
   /** A menu in another window can obscure the card without sending a native blur. */
   hideFocus?: boolean;
 }
