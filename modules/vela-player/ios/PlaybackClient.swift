@@ -422,7 +422,8 @@ final class PlaybackClient {
                 self.reportPresentation()
                 if self.isLive, let player = engine.currentAVPlayer {
                     let target = self.lowLatencySeconds
-                    if target != nil { player.automaticallyWaitsToMinimizeStalling = false }
+                    // Aether starts AVPlayer before its item is ready. Keep automatic stall
+                    // minimization on for live HLS so a cold attach can finish prerolling.
                     self.liveItemObservation = player.observe(\.currentItem, options: [.initial, .new]) { player, _ in
                         Task { @MainActor in
                             player.currentItem?.automaticallyPreservesTimeOffsetFromLive = false
