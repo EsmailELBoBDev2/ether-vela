@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parsePresses, summarizeLatency } from "../scripts/navigation-bench/metrics.mjs";
+import { parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
 
 test("rejects host-paced fallback timestamps", () => {
   expect(() => parsePresses("    0 right dev_uptime~1020 host=300.0200", 1)).toThrow();
@@ -23,4 +23,12 @@ test("reports unmatched presses and uses the observed frame timestamps for perce
   });
   expect(() => summarizeLatency(presses, [0.05, null, 0.3], 1000)).toThrow();
   expect(() => summarizeLatency(presses, [0.05, null, 0.45])).toThrow();
+});
+
+test("scores an on-device overlay using the key-down clock directly", () => {
+  const presses = [123400, 123550].map((downMs) => ({ downMs }));
+  expect(summarizeMonotonicLatency(presses, [123447, 123631])).toEqual({
+    matched: 2, unmatched: 0, p50Ms: 47, p95Ms: 81,
+  });
+  expect(() => summarizeMonotonicLatency(presses, [123399, null])).toThrow();
 });

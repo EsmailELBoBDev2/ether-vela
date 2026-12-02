@@ -21,15 +21,25 @@ export function summarizeLatency(presses, visiblePtsSeconds, deviceMsAtVideoZero
   if (!Number.isFinite(deviceMsAtVideoZero) || presses.length !== visiblePtsSeconds.length) {
     throw new Error("Provide a calibrated video origin on the device clock and one annotation per press");
   }
-  let previousPts = -Infinity;
+  return summarizeMonotonicLatency(presses, visiblePtsSeconds.map((pts) =>
+    pts === null ? null : pts < 0 || !Number.isFinite(pts) ? NaN : deviceMsAtVideoZero + pts * 1000
+  ));
+}
+
+// The screenrecord overlay is Android CLOCK_MONOTONIC, the same timebase as lab key-downs.
+export function summarizeMonotonicLatency(presses, visibleDeviceMs) {
+  if (presses.length !== visibleDeviceMs.length) {
+    throw new Error("Provide one visible frame annotation per press");
+  }
+  let previousFrame = -Infinity;
   const latencies = [];
-  for (const [index, pts] of visiblePtsSeconds.entries()) {
-    if (pts === null) continue;
-    const latency = deviceMsAtVideoZero + pts * 1000 - presses[index].downMs;
-    if (!Number.isFinite(pts) || pts < 0 || pts <= previousPts || latency < 0) {
+  for (const [index, frame] of visibleDeviceMs.entries()) {
+    if (frame === null) continue;
+    const latency = frame - presses[index].downMs;
+    if (!Number.isFinite(latency) || frame <= previousFrame || latency < 0) {
       throw new Error(`Invalid visible frame for press ${index}`);
     }
-    previousPts = pts;
+    previousFrame = frame;
     latencies.push(latency);
   }
   latencies.sort((a, b) => a - b);

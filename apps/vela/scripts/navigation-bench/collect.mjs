@@ -15,6 +15,7 @@ const { values: args } = parseArgs({
     interval: { type: "string", default: "150" },
     hold: { type: "string", default: "30" },
     seconds: { type: "string", default: "16" },
+    source: { type: "string", default: "hdmi" },
     "lead-ms": { type: "string", default: "4500" },
   },
 });
@@ -26,10 +27,14 @@ const repeat = Number(args.repeat);
 const interval = Number(args.interval);
 const hold = Number(args.hold);
 const seconds = Number(args.seconds);
+const maxSeconds = args.source === "device-monotonic" ? 100 : 120;
 const leadMs = Number(args["lead-ms"]);
+if (!["hdmi", "device-monotonic"].includes(args.source)) {
+  throw new Error("Capture source must be hdmi or device-monotonic");
+}
 if (![repeat, interval, hold, seconds, leadMs].every(Number.isInteger) ||
     repeat < 1 || repeat > 200 || interval < 10 || hold < 1 || hold > interval ||
-    seconds < 1 || seconds > 120 || leadMs < 0 || leadMs + repeat * interval >= seconds * 1000) {
+    seconds < 1 || seconds > maxSeconds || leadMs < 0 || leadMs + repeat * interval >= seconds * 1000) {
   throw new Error("Invalid timing or input train does not fit inside the recording");
 }
 
@@ -78,6 +83,20 @@ async function saveTool(label, name, options = {}) {
   return output;
 }
 
+async function recordMonotonic() {
+  const remotePath = `/data/local/tmp/vela-nav-${crypto.randomUUID()}.mp4`;
+  try {
+    await saveTool("screenrecord", "shell", {
+      owner: args.owner,
+      command: `screenrecord --show-frame-time --monotonic-time --size 1280x720 --time-limit ${seconds} ${remotePath}`,
+      timeout: seconds + 20,
+    });
+    return await saveTool("capture", "pull", { remote_path: remotePath });
+  } finally {
+    await saveTool("capture-cleanup", "shell", { owner: args.owner, command: `unlink ${remotePath} 2>/dev/null || test ! -e ${remotePath}` });
+  }
+}
+
 await mkdir(args.out);
 await writeFile(join(args.out, "run.json"), JSON.stringify(args, null, 2) + "\n");
 await request("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "vela-navigation-bench", version: "1" } });
@@ -86,7 +105,9 @@ const focus = { source: "device", include_focus: true };
 const gfx = { owner: args.owner, command: `dumpsys gfxinfo ${args.app} framestats` };
 await saveTool("before", "screenshot", focus);
 await saveTool("gfx-before", "shell", gfx);
-const capture = saveTool("capture", "record", { owner: args.owner, source: "hdmi", frame_stats: true, seconds });
+const capture = args.source === "device-monotonic"
+  ? recordMonotonic()
+  : saveTool("capture", "record", { owner: args.owner, source: "hdmi", frame_stats: true, seconds });
 const input = Bun.sleep(leadMs).then(async () => {
   const output = await saveTool("input", "press", {
     owner: args.owner,

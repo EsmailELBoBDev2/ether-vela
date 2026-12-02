@@ -42,3 +42,15 @@ bun apps/vela/scripts/navigation-bench/summarize.mjs "$scratch/tx1-vela-home-rig
 For app attribution, capture a separate Perfetto pass on the same route with scheduling, graphics, view, and input categories supported by the device. Use `bun apps/vela/scripts/navigation-bench/graphics.mjs <run-directory>` to report observed HWUI frames over budget during the train. A framestats ring buffer can overwrite old entries, so treat the frame count as observed evidence. Use the key-down windows to measure CPU running time on the JS thread and app main thread and inspect Fabric commit/mount slices where present. Keep Hermes and instrumented Fabric passes separate from the stock visual timings. A release APK without profiler support needs a profile build before these costs can be attributed to JS functions. Record Home-ready time separately from navigation using a cold launch and the first frame where the initial focus can move.
 
 At the end, go to the launcher Home with playback stopped, verify the published APK digest after any build swaps, restore lab settings, and release the claim.
+
+## Absolute timing with on-device video
+
+Add `--source device-monotonic` to take a separate video pass through the lab. It uses Android's `screenrecord --show-frame-time --monotonic-time` and pulls the video to the lab artifact directory. The text at the top left is the Android monotonic timestamp in nanoseconds for the frame itself, on the same clock as the lab key-down timestamps. This path requires a device that supports those screenrecord flags. Keep a separate HDMI pass for capture cadence and a separate system trace for thread attribution, since the on-device encoder can affect workload and frame delivery.
+
+Step through the recording in decoded-frame order. For each press, select the first frame where the destination's focus outline is visible. An initial frame in which the old outline disappears is still a gap. Use the timestamp printed on the selected frame and a `null` entry for a missing transition. Keep the recording and annotated frame numbers with each run.
+
+```json
+{ "visibleMonotonicNs": [123447000000, 123631000000, null] }
+```
+
+Use the same `summarize.mjs` command with this annotation file. The result measures key-down to visible focus in an Android-composited frame. It excludes external display scanout latency. Start with isolated moves well inside loaded rows, then match the paced and held runs to the expected visual focus sequence. For a held key the one key-down corresponds to its first visible transition. Check every subsequent transition and the final landing against the recording separately.
