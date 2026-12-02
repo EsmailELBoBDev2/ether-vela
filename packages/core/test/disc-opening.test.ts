@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, jest, test } from 'bun:test';
 import type { DiscSession } from '../src/wire';
 import type { Session } from '../src/store/session';
 import type { VelaState } from '../src/store';
@@ -9,7 +9,7 @@ import { StateBox } from '../src/store/state';
 const dvd: DiscSession = { id: 'dvd-session', titleId: 'movie', format: 'dvd', revision: 1,
   state: { mode: 'scene', scene: { id: 'dvd-top', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], buttons: [] } } };
 
-function harness(openDiscSession: () => Promise<DiscSession>,
+function harness(openDiscSession: (request: unknown, signal: AbortSignal) => Promise<DiscSession>,
   read?: (revision: number) => Promise<DiscSession> | undefined) {
   const deleted: string[] = [];
   const reads: number[] = [];
@@ -105,4 +105,71 @@ test('a terminal preparation error uses the same friendly message as a create ti
   await Promise.resolve();
   expect(h.box.get().disc).toEqual({ status: 'error', error: 'The disc took too long to open. Try again.' });
   expect(h.deleted).toEqual(['dvd-session']);
+});
+
+test('preparation outlives request timeouts and ends on the server error', async () => {
+  jest.useFakeTimers();
+  const indexed: DiscSession = {
+    ...preparing, state: { ...preparing.state, progressHint: 'indexing_disc', progress: 0 },
+  };
+  const response = Promise.withResolvers<DiscSession>();
+  const terminal = Promise.withResolvers<DiscSession>();
+  let attempts = 0;
+  const h = harness(async () => indexed, after => after === 2 ? terminal.promise : ++attempts === 9 ? response.promise : undefined);
+  const settle = async () => {
+    // Let the request rejection and polling retry schedule their next timer.
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+  try {
+    await h.open();
+    expect(h.box.get().disc).toEqual({ status: 'starting', session: indexed });
+    for (let i = 0; i < 8; i++) {
+      jest.advanceTimersByTime(25_000);
+      await settle();
+      jest.advanceTimersByTime(8000);
+      await settle();
+      expect(h.box.get().disc).toEqual({ status: 'starting', session: indexed });
+    }
+    expect(h.reads).toEqual(Array(9).fill(1));
+    const progressed: DiscSession = { ...indexed, revision: 2, state: { ...indexed.state, progress: 0.57 } };
+    response.resolve(progressed);
+    await settle();
+    expect(h.box.get().disc).toEqual({ status: 'starting', session: progressed });
+    expect(h.reads.at(-1)).toBe(2);
+    terminal.resolve({
+      ...dvd, revision: 3, state: { mode: 'ended', reason: 'error', error: {
+        class: 'transient', code: 'disc_start_timeout', message: 'internal worker error', retry: { allowed: true },
+      } },
+    });
+    await settle();
+    expect(h.box.get().disc).toEqual({ status: 'error', error: 'The disc took too long to open. Try again.' });
+    expect(h.deleted).toEqual(['dvd-session']);
+  } finally {
+    await h.disc.close();
+    jest.useRealTimers();
+  }
+});
+
+test('the create request still times out at 90 seconds', async () => {
+  jest.useFakeTimers();
+  const requested = Promise.withResolvers<AbortSignal>();
+  const h = harness((_request, signal) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    requested.resolve(signal);
+  }));
+  try {
+    const opening = h.open();
+    const signal = await requested.promise;
+    jest.advanceTimersByTime(89_999);
+    expect(signal.aborted).toBe(false);
+    expect(h.box.get().disc.status).toBe('starting');
+    jest.advanceTimersByTime(1);
+    await opening;
+    expect(signal.aborted).toBe(true);
+    expect(h.reads).toEqual([]);
+    expect(h.box.get().disc).toEqual({ status: 'error', error: 'The disc took too long to open. Try again.' });
+  } finally {
+    await h.disc.close();
+    jest.useRealTimers();
+  }
 });

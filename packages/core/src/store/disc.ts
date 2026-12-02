@@ -91,6 +91,7 @@ export class Disc {
   }
 
   private async poll(run: Run, api: DiscMenus, id: string): Promise<void> {
+    // Bound each long poll independently. The server decides when preparation ends.
     let failures = 0;
     while (this.run === run) {
       const after = this.box.get().disc.session?.revision;

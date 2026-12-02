@@ -262,15 +262,16 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
       // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
       if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
     };
-    if (faults.discPrepareDelayMs > 0) {
+    const indexStepMs = faults.discIndexStepMs;
+    if (indexStepMs > 0 || faults.discPrepareDelayMs > 0) {
       const timeout = faults.discPrepareTimeouts > 0;
       if (timeout) faults.discPrepareTimeouts--;
-      run.session.state = {
+      const preparing: DiscState = {
         mode: 'scene', preparing: true, progressHint: 'opening_disc',
         scene: { id: 'preparing', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], buttons: [],
           background: { kind: 'still', url: `${base(media)}/disc/dvd-still.png` } },
       };
-      run.menuTimer = setTimeout(() => {
+      const finish = () => {
         if (timeout) {
           update(run, { mode: 'ended', reason: 'error', error: {
             class: 'transient', code: 'disc_start_timeout', message: 'signal is aborted without reason',
@@ -280,7 +281,24 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
           update(run, menu(run, 'top'));
           firstPlay();
         }
-      }, faults.discPrepareDelayMs);
+      };
+      if (indexStepMs > 0) {
+        const indexing = { ...preparing, progressHint: 'indexing_disc', progress: 0 };
+        run.session.state = indexing;
+        const advance = (step: number) => {
+          run.menuTimer = setTimeout(() => {
+            if (step > 4) finish();
+            else {
+              update(run, { ...indexing, progress: step / 4 });
+              advance(step + 1);
+            }
+          }, indexStepMs);
+        };
+        advance(1);
+      } else {
+        run.session.state = preparing;
+        run.menuTimer = setTimeout(finish, faults.discPrepareDelayMs);
+      }
     } else {
       run.session.state = menu(run, 'top');
       firstPlay();

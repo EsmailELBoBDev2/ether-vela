@@ -43,7 +43,7 @@ function DiscProgress({ progress, label }: { progress: number; label: string }) 
   }, [fill, progress]);
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}
       testID="disc-preparation-progress" style={styles.track}>
       <Animated.View testID="disc-preparation-fill" style={[styles.fill, { transform: [{ scaleX: fill }] }]} />
     </View>
