@@ -2,6 +2,7 @@ import { expect, type Locator } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
+import { signInMockViewer } from './sign-in';
 
 async function seekFraction(scrubber: Locator, fraction: number) {
   const box = await scrubber.boundingBox();
@@ -42,8 +43,10 @@ async function restoreEpisodes(browser: Browser) {
   };
 }
 
-describe('Film deterministic release gate', { session: 'mock-film' }, () => {
+describe('Film deterministic release gate', () => {
+  // Every case signs in afresh: an earlier case can rotate the server-side grant.
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
     await screen.getByRole('button', 'Versions').tap();
@@ -64,8 +67,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   });
 
   test('intro, credits, and final credits expose the right actions', async ({ app, browser, screen }) => {
-    await app.open('/vela/');
-    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+    await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     const restore = await restoreEpisodes(browser);
     try {
@@ -82,6 +84,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
 
       await seekFraction(scrubber, 10 / 180);
       await expect(screen.getByTestId('player-skip-intro')).toBeVisible({ timeout: 30_000 });
+      await app.screenshot('film-skip-intro');
       await screen.getByTestId('player-skip-intro').tap();
       await waitForSkip(25);
       await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
@@ -108,8 +111,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   });
 
   test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
-    await app.open('/vela/');
-    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+    await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     const restore = await restoreEpisodes(browser);
     try {
@@ -136,6 +138,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   });
 
   test('a lost original reopens the replacement at the held position and names its release', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
@@ -167,6 +170,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   });
 
   test('a pinned lost original opens the version picker without losing position', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-2');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
@@ -197,6 +201,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
     }
   });
   test('a title Ether is still preparing waits in the server\'s words past five attempts, then plays', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
     // Seven `preparing` answers a second apart: six download-queue positions, then finding a source.
@@ -217,6 +222,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   });
 
   test('with a coarse pointer, mouse clicks just inside the top and bottom edges of the taller timeline target seek the film', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
     const page = runningBrowserPage(new URL(await browser.url()).origin);

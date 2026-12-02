@@ -225,6 +225,7 @@ describe('Sports deterministic release gate', () => {
     await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByTestId('sports-game-centre')).toBeVisible();
     await expect(screen.getByTestId('sports-watch-row')).toBeVisible();
+    await app.screenshot('sports-game-deep-link');
 
     let starts = 0;
     const playback = '**/vela/v0/playback';
