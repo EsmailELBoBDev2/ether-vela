@@ -85,6 +85,8 @@ export interface GridKey {
   eventKeyAction?: number;
   /** The host kept this press on its card while the destination was undrawn. */
   gridHeld?: boolean;
+  /** The native host reserved this direction for the windowed grid. */
+  gridIntent?: boolean;
   /** The grid card focused at key-down, including when the host can move immediately. */
   focusTag?: number;
 }

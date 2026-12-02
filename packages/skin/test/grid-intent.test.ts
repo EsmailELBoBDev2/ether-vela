@@ -1,0 +1,101 @@
+import { expect, test } from 'bun:test';
+import { gridIntentFocus, gridIntentRows } from '../src/grid-intent';
+
+function setup(total = 200, more = true) {
+  const frames: (() => void)[] = [];
+  const targets: number[] = [];
+  const windows: Parameters<Parameters<typeof gridIntentFocus>[0]['window']>[0][] = [];
+  const pages: true[] = [];
+  const shape = { columns: 6, shown: 24, total, more };
+  const grid = gridIntentFocus({
+    later: task => { frames.push(task); }, window: value => { windows.push(value); },
+    page: () => { pages.push(true); },
+  });
+  grid.shape(shape);
+  function draw(index: number) {
+    return grid.register(index, { requestTVFocus: () => { targets.push(index); } }, index + 1);
+  }
+  function key(index: number, type = 'down') {
+    return grid.key({ eventType: type, eventKeyAction: 0, gridIntent: true, focusTag: index + 1 });
+  }
+  function frame() {
+    for (const task of frames.splice(0)) task();
+  }
+  draw(0);
+  grid.focused(0);
+  return { grid, draw, key, frame, targets, windows, pages, shape };
+}
+
+test('a whole tap train counts into one destination and never focuses an intermediate mount', () => {
+  const h = setup();
+  for (let i = 0; i < 20; i++) expect(h.key(0)).toBe(true);
+  expect(h.grid.pending).toEqual({ row: 20, column: 0 });
+  h.frame();
+  expect(h.windows).toEqual([{ center: 20, focused: 0 }]);
+  expect(gridIntentRows(20, 0, 34)).toEqual([0, 18, 19, 20, 21]);
+  h.draw(114);
+  h.frame();
+  expect(h.targets).toEqual([]);
+  h.draw(120);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([120]);
+  h.grid.blurred(0);
+  h.grid.focused(120);
+  h.frame();
+  expect(h.grid.pending).toBeNull();
+  expect(h.windows.at(-1)).toEqual({ center: 20, focused: undefined });
+});
+
+test('a reversal retargets the logical cursor, even while the original focus is unchanged', () => {
+  const h = setup();
+  for (let i = 0; i < 8; i++) h.key(0);
+  h.frame();
+  for (const direction of ['up', 'up', 'right']) h.key(0, direction);
+  h.draw(48);
+  h.draw(37);
+  h.frame();
+  expect(h.targets).toEqual([37]);
+});
+
+test('a burst prefetches once and retains its destination over a page boundary', () => {
+  const h = setup(100);
+  for (let i = 0; i < 5; i++) h.key(0);
+  h.frame();
+  expect(h.pages).toEqual([true]);
+  for (let i = 0; i < 26; i++) h.key(0);
+  h.frame();
+  expect(h.pages).toEqual([true]);
+  expect(h.grid.pending).toEqual({ row: 31, column: 0 });
+  expect(h.targets).toEqual([]);
+  h.grid.shape({ ...h.shape, total: 200 });
+  h.draw(186);
+  h.frame();
+  expect(h.targets).toEqual([186]);
+});
+
+test('late focus acknowledgement does not erase a newer target', () => {
+  const h = setup();
+  h.draw(6);
+  h.key(0);
+  h.frame();
+  h.key(0);
+  h.draw(12);
+  h.frame();
+  h.grid.focused(6);
+  h.frame();
+  expect(h.targets).toEqual([6, 12]);
+  expect(h.grid.pending).toEqual({ row: 2, column: 0 });
+  h.grid.focused(12);
+  expect(h.grid.pending).toBeNull();
+});
+
+test('a final partial row clamps to its last card', () => {
+  const h = setup(8, false);
+  h.draw(5);
+  h.draw(7);
+  h.grid.focused(5);
+  h.key(5);
+  h.frame();
+  expect(h.targets).toEqual([7]);
+});
