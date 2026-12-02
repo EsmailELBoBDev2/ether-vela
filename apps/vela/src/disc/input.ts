@@ -13,6 +13,15 @@ export function discPointer(x: number, y: number, frame: { width: number; height
   return { x: x / frame.width, y: y / frame.height };
 }
 
+/** A native press supplies local touch coordinates. The browser emits a click with local offsets. */
+export function discPressPoint(event: { locationX?: number; locationY?: number; offsetX?: number; offsetY?: number },
+  frame: { width: number; height: number }) {
+  const { locationX, locationY, offsetX, offsetY } = event;
+  return locationX !== undefined && locationY !== undefined
+    ? discPointer(locationX, locationY, frame)
+    : discPointer(offsetX ?? NaN, offsetY ?? NaN, frame);
+}
+
 export const DISC_REMOTE_PAD_SIZE = 148;
 
 export interface DiscRemoteInsets { top: number; right: number; bottom: number }

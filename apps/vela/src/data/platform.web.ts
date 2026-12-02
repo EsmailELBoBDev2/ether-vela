@@ -108,8 +108,10 @@ export function platform(): VelaPlatform {
 
 /** Input capabilities of the browser disc host. */
 export function discInputCapabilities() {
+  const mediaQueries = typeof matchMedia === 'function';
   return {
-    pointer: typeof matchMedia !== 'function' || !matchMedia('(any-pointer: none)').matches,
-    touch: typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0,
+    pointer: !mediaQueries || !matchMedia('(any-pointer: none)').matches,
+    touch: (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+      || (mediaQueries && matchMedia('(any-pointer: coarse)').matches),
   };
 }

@@ -1,6 +1,6 @@
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type PointerEvent } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
@@ -10,7 +10,7 @@ import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-k
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
 import { discInputCapabilities } from '../../src/data/platform';
-import { discFrame, discPointer, type DiscRemoteInsets } from '../../src/disc/input';
+import { discFrame, discPointer, discPressPoint, type DiscRemoteInsets } from '../../src/disc/input';
 import { DiscTouchRemote } from '../../src/disc/remote';
 import { DiscOpening, DiscScene, type DiscSceneHandle } from '@vela/skin';
 import { renderDiscBackdrop } from '../../src/disc/background';
@@ -204,9 +204,7 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
     // Disc input needs the menu's live latency and startup buffer.
     livePolicy: { latencyProfile: 'low' as const, targetLatencySeconds: stream.plan.livePolicy?.targetLatencySeconds ?? 1 },
   }), [stream.plan]);
-  const forward = (event: PointerEvent, kind: 'move' | 'press') => {
-    const { offsetX, offsetY } = event.nativeEvent;
-    const point = discPointer(offsetX, offsetY, frame);
+  const forward = (point: ReturnType<typeof discPointer>, kind: 'move' | 'press') => {
     if (!point) return;
     if (kind === 'press') {
       latestMove.current = undefined;
@@ -232,8 +230,16 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
     <>
       <View testID="disc-stream" style={[styles.frame, frame]}>
         <DiscPicture plan={plan} onError={onError} onSessionRefresh={onError} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
-        {pointer && stream.pointer && <View style={styles.layer}
-          onPointerMove={event => forward(event, 'move')} onPointerDown={event => forward(event, 'press')} />}
+        {pointer && stream.pointer && <Pressable style={styles.layer} accessible={false} focusable={false}
+          onPointerMove={event => {
+            const { offsetX, offsetY, pointerType } = event.nativeEvent;
+            if (pointerType !== 'touch') forward(discPointer(offsetX, offsetY, frame), 'move');
+          }}
+          onPointerDown={remote ? undefined : event => {
+            const { offsetX, offsetY } = event.nativeEvent;
+            forward(discPointer(offsetX, offsetY, frame), 'press');
+          }}
+          onPress={remote ? event => forward(discPressPoint(event.nativeEvent, frame), 'press') : undefined} />}
       </View>
       {remote && <DiscTouchRemote {...remote} pictureTop={frame.top} />}
     </>
