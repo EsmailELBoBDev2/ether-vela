@@ -1,3 +1,4 @@
+import type { LibraryFacet } from '../src/wire';
 import { afterEach, expect, test } from 'bun:test';
 import { PlexAdapter } from '../src/adapter/plex';
 import { JellyfinAdapter } from '../src/adapter/jellyfin';
@@ -139,7 +140,7 @@ test('Ether can translate the shared range to native year buckets and keep other
 });
 
 test('Ether uses advertised 0.3.30 range, resolution and HDR values as-is', async () => {
-  const facets = [
+  const facets: LibraryFacet[] = [
     { id: 'resolution', label: 'Resolution', type: 'enum', multi: true },
     { id: 'year', label: 'Year', type: 'int', multi: true },
     { id: 'yearRange', label: 'Year range', type: 'yearRange', multi: false },
