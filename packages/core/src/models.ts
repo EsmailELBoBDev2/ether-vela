@@ -182,6 +182,7 @@ export interface Extra {
 
 export interface DetailModel {
   canOpenDiscMenu?: boolean;
+  disc?: V.Title['disc'];
   /** The title's own card (one item, so documents can repeat over it). */
   title: Card[];
   ratings: Rating[];

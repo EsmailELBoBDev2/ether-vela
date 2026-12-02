@@ -83,6 +83,7 @@
   "ui.discPopupMenu": "Popup menu",
   "ui.discStop": "Stop",
   "ui.discOpening": "Opening the disc…",
+  "ui.discOpeningNextTime": "Next time this disc opens in seconds.",
   "ui.discIndexing": "Preparing this disc for the first time…",
   "ui.discRetry": "Retry",
   "ui.discOpenTimeout": "The disc took too long to open. Try again.",

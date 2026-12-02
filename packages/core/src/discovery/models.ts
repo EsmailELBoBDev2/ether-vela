@@ -566,6 +566,7 @@ export function detailModel(
   const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images) || titleCard.backdrop;
   return {
     title: [{ ...titleCard, backdrop }],
+    ...(data.title.disc ? { disc: data.title.disc } : {}),
     ratings: ratings(data.title),
     trailerId: trailer?.extra.id ?? '',
     trailerReady: !!trailer && (trailer.playback.kind === 'embed' || (extraPlaybackFeature && trailer.extra.availability !== 'unavailable')),
