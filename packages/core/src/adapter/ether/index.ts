@@ -1,3 +1,5 @@
+import { decadeValues, facetPage, yearValues, selectedYears, yearRange, yearRangeFacet } from '../library-facets';
+import { etherCatalogueFacets, etherCatalogueFacetValues } from './facets';
 import type * as V from '../../wire';
 import type { SkinDocument } from '../../wire';
 import type { EventHandler } from '../../protocol/sse';
@@ -74,6 +76,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   supportsLibraryRecommendations = false;
   private personSupport: 'unknown' | 'yes' | 'no' = 'unknown';
   private librarySupport: 'unknown' | 'yes' | 'no' = 'unknown';
+  private readonly catalogueFacets = new Map<string, Promise<boolean>>();
   private readonly declaredLibraries = new Map<string, V.Library>();
   private readonly missingPeople = new Set<string>();
   private personProbe: Promise<void> | undefined;
@@ -84,6 +87,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     this.personProbe = undefined;
     this.missingPeople.clear();
     this.declaredLibraries.clear();
+    this.catalogueFacets.clear();
     this.supportsPersonFilmography = this.supportsLibraryRecommendations = false;
   }
 
@@ -419,11 +423,69 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return page;
   }
 
-  libraryFacets(id: string, field: string, search = '', cursor?: string) {
-    return this.http.request<V.Page<V.FacetValue>>('GET', `/libraries/${segment(id)}/facets/${segment(field)}${query({ query: search, cursor, limit: 50 })}`, undefined, CACHED);
+  private nativeCatalogueFacets(library: V.Library): Promise<boolean> {
+    const filters = library.browse?.filters;
+    if (!filters?.year || !filters.collectionId || (library.kind !== 'movies' && library.kind !== 'shows')) return Promise.resolve(false);
+    // Older servers may list a scalar year filter but reject the catalogue facet syntax.
+    let probe = this.catalogueFacets.get(library.id);
+    if (!probe) {
+      probe = this.http.request('GET', `/libraries/${segment(library.id)}/items?limit=1&facet.year=9999`, undefined, CACHED).then(() => true).catch(error => {
+        if (error instanceof VelaError && [400, 404, 501].includes(error.status ?? 0)) return false;
+        this.catalogueFacets.delete(library.id);
+        throw error;
+      });
+      this.catalogueFacets.set(library.id, probe);
+    }
+    return probe;
+  }
+
+  private catalogueLibrary(library: V.Library): V.Library {
+    const filters = library.browse.filters;
+    const declared = filters.facets ?? [];
+    const facets = [...declared, ...etherCatalogueFacets.filter(candidate => !declared.some(facet => facet.id === candidate.id)
+      && (candidate.id !== 'genre' || filters.genre))];
+    return { ...library, browse: { ...library.browse, filters: { ...filters, facets } } };
+  }
+
+  private async catalogueYears(id: string) {
+    const boundary = (direction: V.SortDirection) => this.http.request<V.LibraryContents>('GET',
+      `/libraries/${segment(id)}/items?sort=year&direction=${direction}&limit=1`, undefined, CACHED).then(result => {
+        const first = result.items[0];
+        return first?.kind === 'title' ? first.title.year : undefined;
+      });
+    const [first, last] = await Promise.all([boundary('asc'), boundary('desc')]);
+    return yearValues(first, last);
+  }
+
+  async libraryFacets(id: string, field: string, search = '', cursor?: string, tab?: string) {
+    const library = this.declaredLibraries.get(id);
+    const declared = library?.browse.filters.facets?.some(facet => facet.id === field);
+    if (library && !declared && etherCatalogueFacets.some(facet => facet.id === field) && await this.nativeCatalogueFacets(library)) {
+      if (field === 'year' || field === 'decade') {
+        const years = await this.catalogueYears(id);
+        return facetPage(field === 'decade' ? decadeValues(years) : years, search, cursor);
+      }
+      const genres = field === 'genre' ? library.browse.filters.genres
+        ?? (await this.libraryGenres(id)).map(genre => genre.label) : [];
+      return facetPage(etherCatalogueFacetValues(field, genres), search, cursor);
+    }
+    return this.http.request<V.Page<V.FacetValue>>('GET', `/libraries/${segment(id)}/facets/${segment(field)}${query({ query: search, cursor, limit: 50, tab })}`, undefined, CACHED);
   }
 
   async library(id: string, browse: V.LibraryBrowseQuery, { fresh = false, snapshot = false } = {}) {
+    const range = yearRange(browse.facets?.[yearRangeFacet.id]);
+    if (range && !this.declaredLibraries.has(id)) await this.libraryGenres(id);
+    const known = this.declaredLibraries.get(id);
+    if (range && known && !known.browse.filters.facets?.some(facet => facet.type === 'yearRange') && await this.nativeCatalogueFacets(known)) {
+      const years = await this.catalogueYears(id);
+      const exact = browse.facets?.year ?? (browse.year === undefined ? years.map(year => year.id) : [String(browse.year)]);
+      const selection = selectedYears(exact, undefined, range);
+      if (!selection?.length) return { library: this.catalogueLibrary(known), sort: browse.sort ?? known.browse.defaultSort,
+        direction: browse.direction ?? known.browse.defaultDirection, items: [], continuation: 'exhausted' as const, total: 0 };
+      const facets: Record<string, string[]> = { ...browse.facets, year: selection };
+      delete facets[yearRangeFacet.id];
+      browse = { ...browse, year: undefined, facets };
+    }
     const path = `/libraries/${segment(id)}/items${libraryBrowseQuery(browse)}`;
     let contents: V.LibraryContents;
     try {
@@ -435,7 +497,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       const { cursor: _cursor, ...first } = browse;
       contents = await this.http.request<V.LibraryContents>('GET', `/libraries/${segment(id)}/items${libraryBrowseQuery(first)}`, undefined, FRESH);
     }
-    return { ...contents, library: { ...this.declaredLibraries.get(id), ...contents.library } };
+    const library = { ...known, ...contents.library };
+    const genres = known?.browse?.filters.genres;
+    if (genres && library.browse && !library.browse.filters.genres) {
+      library.browse = { ...library.browse, filters: { ...library.browse.filters, genres } };
+    }
+    this.declaredLibraries.set(id, library);
+    return { ...contents, library: await this.nativeCatalogueFacets(library) ? this.catalogueLibrary(library) : library };
   }
 
   libraryLive(id: string, live: V.LibraryLiveQuery) {

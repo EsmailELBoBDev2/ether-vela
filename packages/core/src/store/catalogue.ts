@@ -135,10 +135,10 @@ export class Catalogue {
     }
   }
 
-  async libraryFacets(id: string, field: string, query = '', cursor?: string, signal?: AbortSignal): Promise<V.Page<V.FacetValue>> {
+  async libraryFacets(id: string, field: string, query = '', cursor?: string, signal?: AbortSignal, tab?: string): Promise<V.Page<V.FacetValue>> {
     const adapter = (await this.session.ready()).adapter;
     if (!hasLibraryFacets(adapter)) throw new Error('Library facets are unavailable');
-    return this.retrying(() => adapter.libraryFacets(id, field, query, cursor), signal);
+    return this.retrying(() => adapter.libraryFacets(id, field, query, cursor, tab), signal);
   }
   async personDetails(id: string): Promise<{ name: string; portrait: string; knownFor: string; biography: string; birthday: string } | undefined> {
     const connection = await this.session.ready();

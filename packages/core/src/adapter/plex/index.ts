@@ -1,3 +1,5 @@
+import { facetPage, facetValue, yearRangeFacet } from '../library-facets';
+import { plexFacetQuery, plexFacets, plexFacetValues, plexRecentlyAdded, plexRecentValues, type PlexFacet } from './facets';
 import { mediaBasename } from '../file-name';
 import type { RemoteSubtitle, SubtitleLanguages, SubtitleSearchResult, TitleActions } from '../media-actions';
 import { deviceLanguages, iso6391, KNOWN_SUBTITLE_LANGUAGES, pickSubtitleLanguage } from '../../subtitle-languages';
@@ -449,10 +451,44 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     const hub = { ...c, key: id, title: c.title || c.title2 };
     return id.startsWith('/hubs/sections/') ? this.libraryHub(hub) : this.hub(hub);
   }
+  private readonly facetDefinitions = new Map<string, Promise<PlexFacet[]>>();
+
+  private plexLibraryFacets(id: string, type?: number): Promise<PlexFacet[]> {
+    const key = JSON.stringify([id, type]);
+    let pending = this.facetDefinitions.get(key);
+    if (!pending) {
+      const path = `/library/sections/${enc(id)}`;
+      pending = this.request(`${path}/filters`, { type })
+        .then(container => plexFacets(path, container.Directory, type))
+        .catch(error => {
+          this.facetDefinitions.delete(key);
+          if (error instanceof VelaError && [400, 404, 405].includes(error.status ?? 0)) return [];
+          throw error;
+        });
+      this.facetDefinitions.set(key, pending);
+    }
+    return pending;
+  }
+
+  async libraryFacets(id: string, field: string, search = '', cursor?: string, tab?: string) {
+    if (!this.sections.has(id)) await this.libraries({});
+    const facet = (await this.plexLibraryFacets(id, this.sectionType(id, tab))).find(candidate => candidate.facet.id === field);
+    if (!facet) return facetPage(field === plexRecentlyAdded.id ? plexRecentValues : [], search, cursor);
+    if (facet.boolean) return facetPage([facetValue('1', facet.facet.label), ...(field === 'unwatched' ? [facetValue('0', 'Watched')] : [])], search, cursor);
+    const result = await this.request(facet.path);
+    return facetPage(plexFacetValues(facet, result.Directory ?? []), search, cursor);
+  }
+
+  private sectionType(id: string, tab?: string) {
+    const section = this.sections.get(id);
+    if (section?.type === 'artist') return tab === 'artists' || tab === 'authors' ? 8 : tab === 'tracks' ? 10 : 9;
+    if (section?.type === 'photo') return tab === 'photo-albums' ? 14 : tab === 'photo-timeline' ? 13 : undefined;
+  }
+
   private libraryNode(n: Node): V.Library {
     const sorts: V.LibrarySort[] = ['title', 'added', 'released', 'year', 'rating', 'duration'];
     const base = { id: String(n.key), name: n.title, artwork: this.artwork(n) };
-    const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts: sorts.map(id => ({ id, directions: ['asc', 'desc'] })), defaultSort: 'title', defaultDirection: 'asc', filters });
+    const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts: sorts.map(id => ({ id, directions: ['asc', 'desc'] })), defaultSort: 'title', defaultDirection: 'asc', filters: { facets: [], ...filters } });
     const tab = (id: string, label: string, kind: V.LibraryTab['kind'], extra: Partial<V.LibraryTab> = {}): V.LibraryTab => ({ id, label, kind, ...extra });
     if (n.type === 'artist') return isAudiobookSection(n)
       ? { ...base, kind: 'mixed', media: 'audiobook', presentation: { card: 'square' }, browse: browse({ genre: true, year: true, played: true }),
@@ -472,16 +508,29 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
   async library(id: string, q: V.LibraryBrowseQuery): Promise<V.LibraryContents> {
     const libraries = await this.libraries({}); const library = libraries.items.find(l => l.id === id); if (!library) fail('Plex library not found', 'not-found');
     const sorts: Record<string,string> = { title: 'titleSort', added: 'addedAt', released: 'originallyAvailableAt', year: 'year', rating: 'rating', duration: 'duration' };
-    const sort = q.sort || 'title'; if (!sorts[sort] || q.favorite !== undefined || q.kind !== undefined) fail('Unsupported Plex library filter or sort');
+    const sort = q.sort || 'title'; if (!sorts[sort] || q.kind !== undefined) fail('Unsupported Plex library filter or sort');
     const direction = q.direction || 'asc';
     // A music section lists albums first; its tabs list artists (or a book section's authors) and songs.
     const section = this.sections.get(id);
     const photoAlbums = section?.type === 'photo' && q.tab === 'photo-albums';
     const photoTimeline = section?.type === 'photo' && q.tab === 'photo-timeline';
-    const type = section?.type === 'artist' ? (q.tab === 'artists' || q.tab === 'authors' ? 8 : q.tab === 'tracks' ? 10 : 9)
-      : photoAlbums ? 14 : photoTimeline ? 13 : undefined;
-    const c = await this.request(`/library/sections/${enc(id)}/all`, { type, sort: `${sorts[sort]}:${direction}`, genre: q.genre, year: q.year, unwatched: q.played === undefined ? undefined : q.played ? 0 : 1,
-      'X-Plex-Container-Start': offset(q.cursor), 'X-Plex-Container-Size': q.limit || 100 });
+    const type = this.sectionType(id, q.tab);
+    const definitionsRequest = this.plexLibraryFacets(id, type);
+    const definitions = Object.keys(q.facets ?? {}).length || q.favorite !== undefined ? await definitionsRequest : undefined;
+    if (q.favorite !== undefined && !definitions?.some(({ facet }) => facet.id === 'favorite')) fail('Unsupported Plex library filter or sort');
+    const facetParams = plexFacetQuery(q, definitions ?? []);
+    if (q.favorite !== undefined) facetParams.favorite = q.favorite ? 1 : 0;
+    const [c, discovered] = await Promise.all([
+      this.request(`/library/sections/${enc(id)}/all`, { type, sort: `${sorts[sort]}:${direction}`, ...facetParams,
+        'X-Plex-Container-Start': offset(q.cursor), 'X-Plex-Container-Size': q.limit || 100 }),
+      definitionsRequest,
+    ]);
+    const facets = discovered.map(({ facet }) => facet);
+    if (facets.some(facet => facet.id === 'year')) facets.push(yearRangeFacet);
+    if (!facets.some(facet => facet.id === plexRecentlyAdded.id)) facets.push(plexRecentlyAdded);
+    const filters = library.browse.filters;
+    library.browse.filters = { ...filters, facets, played: filters.played && !facets.some(facet => facet.id === 'unwatched'),
+      genre: filters.genre && !facets.some(facet => facet.id === 'genre'), year: filters.year && !facets.some(facet => facet.id === 'year') };
     const nodes = this.nodes(c);
     const entries = nodes.flatMap(n => photoAlbums
       ? isPhotoAlbum(n) ? [{ id: String(n.ratingKey), kind: 'title' as const, title: this.title(n, true), receiptToken: '' }] : []

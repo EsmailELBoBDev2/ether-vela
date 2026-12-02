@@ -14,7 +14,7 @@ import { NO_RING, Glyph, useInteraction } from '../../widgets/common/controls';
 import { alpha, Cover, useMediaLook, type MediaLook } from '../../widgets/media/parts';
 import { placeOf, useMusic } from './app';
 import { useChildren, useDetailRows, useLibraryRows, useLiked, usePlaylist, usePlaylists, useRecent, useTitle } from './data';
-type FacetValue = { id: string; label: string; count: number };
+type FacetValue = { id: string; label: string; count?: number };
 import { Chip, LikedCover, playlistCard, Byline, FocusGroup, FocusScope, Heart, Icon, IconButton, MusicTile, PlayFab, ReleaseStatus, Shelf, Surface, transition, Wash } from './parts';
 import { listeningWords } from './listening';
 import { TrackList } from './track-table';
@@ -230,7 +230,7 @@ export function Genres() {
           <View key={g.id} style={[{ width: m.small ? (m.width - 48) / 2 : 196, height: m.small ? 96 : 112, borderRadius: Number(m.ui.radiusCard) || 12, padding: 14, overflow: 'hidden' },
             m.box({ 'background-image': `linear-gradient(135deg, hsl(${hues[i % hues.length]} 46% 38%) 0%, hsl(${(hues[i % hues.length]! + 34) % 360} 52% 22%) 100%)` })]}>
             <Text style={m.text({ 'font-size': '19px', 'font-weight': '750', color: '#ffffff' })}>{g.label}</Text>
-            <Text style={m.text({ 'font-size': '12px', color: 'rgba(255,255,255,0.72)' })}>{msg(listeningWords(app.listening).genreCount, { count: number(g.count) })}</Text>
+            {g.count !== undefined && <Text style={m.text({ 'font-size': '12px', color: 'rgba(255,255,255,0.72)' })}>{msg(listeningWords(app.listening).genreCount, { count: number(g.count) })}</Text>}
             <View style={{ position: 'absolute', right: -14, bottom: -18, transform: [{ rotate: '22deg' }], opacity: 0.22 }}><Icon name={app.listening === 'music' ? 'album' : 'headphones'} size={86} color="#ffffff" /></View>
           </View>
         ))}

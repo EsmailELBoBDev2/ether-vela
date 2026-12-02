@@ -1,3 +1,4 @@
+import type { LibraryFacet } from '../../../../protocol/types';
 import type { LibraryPage } from './model';
 import { libraryTabs, msg, type LibraryModel } from '@vela/core';
 
@@ -26,6 +27,10 @@ export function lockedFacet(page: LibraryPage | undefined): string | undefined {
 /** One filter in force, as a removable chip: what it reads and the `libraryFilter` arg removing it. */
 export interface ActiveFilter { key: string; label: string; arg: string }
 
+export function facetLabel(facet: LibraryFacet, id: string, labels: Record<string, Record<string, string>>, fallback = id) {
+  return facet.type === 'yearRange' ? id.replace(':', '–') : labels[facet.id]?.[id] ?? fallback;
+}
+
 /** The filters in force beyond search and sort, in the order the Filters panel lists them.
  * `labels` names facet values by ID (read from the server's facet pages); an unnamed one shows its ID. */
 export function activeFilters(model: LibraryModel | undefined, labels: Record<string, Record<string, string>> = {}, locked?: string): ActiveFilter[] {
@@ -37,7 +42,7 @@ export function activeFilters(model: LibraryModel | undefined, labels: Record<st
     for (const id of facets[facet.id] ?? []) {
       const next = { ...facets, [facet.id]: (facets[facet.id] ?? []).filter(value => value !== id) };
       if (!next[facet.id]!.length) delete next[facet.id];
-      out.push({ key: `facet:${facet.id}:${id}`, label: labels[facet.id]?.[id] ?? id, arg: `facets|${JSON.stringify(next)}` });
+      out.push({ key: `facet:${facet.id}:${id}`, label: facetLabel(facet, id, labels), arg: `facets|${JSON.stringify(next)}` });
     }
   }
   if (model.kindFilter) out.push({ key: 'kind', label: model.kinds.find(kind => kind.id === model.kindFilter)?.label ?? model.kindFilter, arg: 'kind|' });

@@ -638,9 +638,9 @@ export type LibraryCard = 'poster' | 'landscape' | 'square';
 export type LibraryExperience = 'watch' | 'listen' | 'read' | 'gallery' | 'live' | (string & {});
 export interface LibraryTab { /** A library or view tab listing one level (a level key) instead of the root. */ level?: string; search?: boolean; searchPlaceholder?: string; id: string; label: string; kind: 'recommended' | 'library' | 'collections' | 'people' | 'live' | 'view'; layout?: 'grid' | 'list' | 'timeline';
   /** The tab's own card shape for its rows and items, over the library's presentation.card (a recommended tab too, with features.pluginLevels). */ card?: LibraryCard; facet?: string; order?: 'name' | 'count'; sort?: LibrarySort; direction?: SortDirection }
-/** All types return discrete value IDs; numeric/date/duration facets may be server-bucketed. */
-export interface LibraryFacet { id: string; label: string; type: 'enum' | 'strings' | 'people' | 'int' | 'date' | 'duration'; multi: boolean }
-export interface FacetValue { id: string; label: string; count: number }
+/** Discrete value IDs may be server-bucketed. A yearRange takes one inclusive YYYY:YYYY selection. */
+export interface LibraryFacet { id: string; label: string; type: 'enum' | 'strings' | 'people' | 'int' | 'date' | 'duration' | 'yearRange'; multi: boolean }
+export interface FacetValue { id: string; label: string; count?: number }
 export interface LibraryBrowseOptions {
   sorts: { id: LibrarySort; directions: SortDirection[] }[];
   defaultSort: LibrarySort; defaultDirection: SortDirection;
