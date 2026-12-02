@@ -177,13 +177,22 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
     signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined} onPlay={() => leave('play')} onCancel={close} />;
   const exit = pointer && state && !(touch && state.mode === 'stream') && (
-          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
-          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream}
-              viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
+    <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
+      style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
+      <Text style={styles.text}>{msg('ui.discExit')}</Text>
+    </Pressable>
+  );
+  return (
+    <View testID="disc-stage" style={styles.stage} onLayout={event => {
+      const { width, height } = event.nativeEvent.layout;
+      setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
+    }}>
+      {play ? <DiscFeature key={play.plan.sessionId} id={id} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
+        sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused && !returningToMenu} />
+        : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
+          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
               remote={touch ? { insets, onKey: sendKey, onBack: close } : undefined} />
-          : skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
-            posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
-            signedIn={signedIn} failed={status === 'error'} onPlay={() => { void leave('play'); }} onCancel={close} />)}
+          : opening)}
       {returningToMenu && (play || sceneView) ? <View style={styles.layer}>{opening}</View> : null}
       {!returningToMenu && (!play || scene?.overlay) && exit}
       {!returningToMenu && !pointer && state && (!play || scene?.overlay) ? (
