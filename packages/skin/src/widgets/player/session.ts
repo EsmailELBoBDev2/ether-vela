@@ -5,7 +5,7 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AWAKE, commandOrigin, deliveryWatch, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '../../../../protocol/types';
 import type { Command, Failure, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -438,6 +438,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     command: viewCommand(sent.command, sent.on, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {
+      if (ownerRef.current?.kind === 'disc' && next.state === 'ended') {
+        if (!plan || next.sessionId !== plan.sessionId || next.sourceGeneration !== plan.sourceGeneration
+          || next.seekGeneration !== plan.seekGeneration) return;
+        if (!discReachedEnd(plan, next, next.position)) next = { ...next, state: 'buffering' };
+      }
       latest.current = next;
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp, position: next.position,
         duration: next.duration, markers: plan?.markers });

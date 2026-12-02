@@ -15,6 +15,7 @@ export interface DiscStoreState {
   session?: DiscSession;
   focus?: string;
   streamAttempt?: number;
+  featureFailure?: boolean;
   error?: string;
 }
 
@@ -193,6 +194,12 @@ export class Disc {
     const url = plan.paths.find(path => path.id === plan.selectedPathId)?.url;
     if (attempt.retried || !url) this.failStream();
     else this.prepareStream(run, session, url, attempt.key, true);
+  }
+
+  featureFailed(sessionId: string): void {
+    if (this.run?.playbackId !== sessionId) return;
+    void this.close();
+    this.box.update('disc', () => ({ status: 'error', featureFailure: true, error: msg('ui.playbackCouldnTBeStarted') }));
   }
 
   private failStream(): void {
