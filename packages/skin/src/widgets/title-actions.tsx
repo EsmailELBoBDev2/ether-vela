@@ -148,7 +148,7 @@ function VersionControl({ label, selected, disabled, run, testID, children }: {
   const look = useLook();
   const [focused, setFocused] = useState(false);
   return <FocusPressable accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
-    accessibilityState={{ checked: selected, disabled }} disabled={disabled} onPress={run} testID={testID}
+    aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
     onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     style={{
       minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 7, gap: 2,
