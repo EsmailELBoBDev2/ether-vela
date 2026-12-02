@@ -1,8 +1,18 @@
 import { expect } from 'e2e';
+import type { Locator } from 'playwright-core';
 import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
+
+// A descendant can override inherited visibility. Check ancestor opacity as well.
+const paints = (locator: Locator) => locator.evaluate(element => {
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.opacity === '0' || style.display === 'none') return false;
+  }
+  return getComputedStyle(element).visibility === 'visible';
+});
 
 describe('Sports deterministic release gate', () => {
   test('leaving a live preview keeps guide artwork off Sports and its controls clickable', async ({ app, browser, screen }) => {
@@ -19,8 +29,11 @@ describe('Sports deterministic release gate', () => {
       expect(await setArtwork(true)).toBe(true);
       await page.getByRole('link', { name: 'Live TV', exact: true }).click();
       const guide = page.getByTestId('section-live:live');
-      const programme = guide.getByTestId(/^guide-programme-channel-1\|/).first();
+      // The timeline retains near-viewport cells with a zero-width clipped frame.
+      const programme = guide.getByTestId(/^guide-programme-channel-1\|/).filter({ visible: true }).first();
       await programme.waitFor({ state: 'visible', timeout: 30_000 });
+      await expect.poll(() => paints(programme)).toBe(true);
+      await app.screenshot('live-guide-before-sports');
       await programme.focus();
       const artwork = guide.getByTestId('guide-programme-art').locator('img');
       await artwork.waitFor({ state: 'visible', timeout: 30_000 });
@@ -40,15 +53,14 @@ describe('Sports deterministic release gate', () => {
         await button.waitFor({ state: 'visible' });
         await button.click({ trial: true });
       }
-      // An animated descendant can reset visibility. Check whether its ancestors suppress paint.
-      await expect.poll(() => artwork.evaluate(img => {
-        for (let el: HTMLElement | null = img; el; el = el.parentElement) {
-          const style = getComputedStyle(el);
-          if (style.opacity === '0' || style.display === 'none') return false;
-        }
-        return getComputedStyle(img).visibility === 'visible';
-      })).toBe(false);
+      await expect.poll(() => paints(artwork)).toBe(false);
       await app.screenshot('sports-after-live-preview');
+
+      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await programme.waitFor({ state: 'visible', timeout: 30_000 });
+      await expect.poll(() => paints(programme)).toBe(true);
+      await programme.click({ trial: true });
+      await app.screenshot('live-guide-after-sports');
     } finally {
       expect(await setArtwork(false)).toBe(false);
       await page.emulateMedia({ reducedMotion: 'reduce' });
