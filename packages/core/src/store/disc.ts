@@ -197,9 +197,14 @@ export class Disc {
   }
 
   featureFailed(sessionId: string): void {
-    if (this.run?.playbackId !== sessionId) return;
-    void this.close();
-    this.box.update('disc', () => ({ status: 'error', featureFailure: true, error: msg('ui.playbackCouldnTBeStarted') }));
+    const run = this.run;
+    if (!run || run.playbackId !== sessionId) return;
+    // The server can close the feature while a menu input is still on its way back.
+    void run.writes.then(() => {
+      if (this.run !== run || run.playbackId !== sessionId) return;
+      void this.close();
+      this.box.update('disc', () => ({ status: 'error', featureFailure: true, error: msg('ui.playbackCouldnTBeStarted') }));
+    });
   }
 
   private failStream(): void {
