@@ -34,8 +34,8 @@ describe('kept Down presses', () => {
 
   test('preserves every press independently of the draw-ahead window', () => {
     const long = { ...shape, total: 200 };
-    let target = null;
-    for (let i = 0; i < 20; i++) target = pressDown(target, 20, long);
+    let target = pressDown(null, 20, long);
+    for (let i = 1; i < 20; i++) target = pressDown(target, 20, long);
     expect(target).toEqual({ row: 23, column: 2 });
     expect(drawnFor(target, long.columns, long.total)).toBe(144);
   });
