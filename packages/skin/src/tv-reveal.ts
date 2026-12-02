@@ -18,7 +18,7 @@ export function noteTopBar(height: number, pinned: boolean): void {
 }
 
 /** Brings a focused control of the route below the bar; null off Android TV. */
-export type Reveal = (target: Focusable, full?: boolean) => void;
+export type Reveal = (target: Focusable, full?: boolean, animated?: boolean) => void;
 export const RevealContext = createContext<Reveal | null>(null);
 
 interface MeasurableView {
@@ -32,7 +32,7 @@ interface RouteScroll {
 
 /** The route scroll's reveal: `scroll` is the route's scroll view, `offset` its vertical offset. */
 export function revealer(scroll: { current: unknown }, offset: { current: number }, height: number): Reveal {
-  return (target, full) => {
+  return (target, full, animated = !full) => {
     const view = scroll.current as RouteScroll | null;
     const content = view?.getInnerViewRef?.();
     const measurable = target as MeasurableView;
@@ -40,7 +40,7 @@ export function revealer(scroll: { current: unknown }, offset: { current: number
     measurable.measureLayout(content, (_x, y, _width, targetHeight) => {
       // A programmatically restored result can already be focused without being scrolled into view.
       const next = revealOffset(y, targetHeight, offset.current, height, topBar, !!full);
-      if (next !== undefined) view.scrollTo({ y: next, animated: !full });
+      if (next !== undefined) view.scrollTo({ y: next, animated });
     });
   };
 }
