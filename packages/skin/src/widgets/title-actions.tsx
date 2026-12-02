@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type Componen
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
 import { focusPressDoing } from '../escape';
+import { viewerPressedSince } from '../route-focus';
 import { HostContext, useHost, type SkinHost } from '../host';
 import { useServerSwitch } from './auth/servers';
 import Svg, { Circle } from 'react-native-svg';
@@ -25,6 +26,8 @@ export function TitleVersionsScope({ id, host, children }: {
   const [open, setOpen] = useState(false);
   const [choiceId, setChoiceId] = useState<string>();
   const returnToPlay = useRef(false);
+  const focusFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
   useEffect(() => {
     let live = true;
     setData(null);
@@ -41,13 +44,15 @@ export function TitleVersionsScope({ id, host, children }: {
     ...host,
     env: {
       ...host.env,
-      detail: detail && choice ? { ...detail, canOpenDiscMenu: !!choice.disc && choice.disc.menus !== 'none' } : detail,
+      detail: detail && choice?.disc && choice.disc.menus !== 'none'
+        ? { ...detail, canOpenDiscMenu: true } : detail,
       hasVersions,
       versionLabel: current ? versionSummary(current) : '',
     },
     dispatch(action, arg) {
       if (action === 'openVersions') {
         if (hasVersions) {
+          cancelAnimationFrame(focusFrame.current);
           returnToPlay.current = false;
           setOpen(true);
         }
@@ -56,8 +61,12 @@ export function TitleVersionsScope({ id, host, children }: {
     href: host.href && ((action, arg) => host.href?.(action, argument(action, arg))),
   };
   const restoreFocus = useCallback(() => {
-    if (returnToPlay.current && focusPressDoing([`play:${id}`])) return;
-    focusPressDoing(['openVersions:']);
+    const closedAt = Date.now();
+    focusFrame.current = requestAnimationFrame(() => {
+      if (viewerPressedSince(closedAt)) return;
+      if (returnToPlay.current && focusPressDoing([`play:${id}`])) return;
+      focusPressDoing(['openVersions:']);
+    });
   }, [id]);
 
   return <>
@@ -83,6 +92,7 @@ function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose,
   const vela = useVela();
   const look = useLook();
   const { small } = useHost().env;
+  const actionLabel = look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const automatic = async () => {
@@ -105,10 +115,10 @@ function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose,
             disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
           {data.rememberedChoice ? <VersionControl label="Use automatic" run={() => void automatic()} disabled={!open || busy}>
-            <Text style={look.text({ 'font-size': '16px' })}>Use automatic</Text>
+            <Text style={actionLabel}>Use automatic</Text>
           </VersionControl> : null}
           <VersionControl label="Close" run={onClose} disabled={!open}>
-            <Text style={look.text({ 'font-size': '16px' })}>Close</Text>
+            <Text style={actionLabel}>Close</Text>
           </VersionControl>
         </ScrollView>
       </View>

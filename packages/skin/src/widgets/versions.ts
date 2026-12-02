@@ -72,7 +72,7 @@ export function titleVersionArg(titleId: string, version: VersionItem | undefine
   if (!version) return arg;
   const [id, source, audio, start, explicit] = arg.split('|');
   if (id !== titleId || source) return arg;
-  if (action === 'openDiscMenu') return `${id}|${version.id}`;
+  if (action === 'openDiscMenu') return version.disc && version.disc.menus !== 'none' ? `${id}|${version.id}` : arg;
   if (action !== 'play' || explicit) return arg;
   return `${id}||${audio ?? ''}|${start ?? ''}|${version.id}`;
 }
