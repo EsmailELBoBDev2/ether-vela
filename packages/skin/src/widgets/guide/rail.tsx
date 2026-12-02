@@ -7,6 +7,7 @@ import { railId } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, LogoTile, Press, Progress } from './parts';
 import { useLiveContext } from './live';
+import { useGuideRowFocus, type GuideRowFocus } from './row-focus';
 
 interface RailProps {
   look: GuideLook;
@@ -15,10 +16,12 @@ interface RailProps {
   width: number;
   row: number;
   selected: boolean;
+  focus?: GuideRowFocus;
   onWatch(channelId: string): void;
 }
 
-export const RailCell = memo(function RailCell({ look, channel, small, width, row, selected, onWatch }: RailProps) {
+export const RailCell = memo(function RailCell({ look, channel, small, width, row, selected, focus, onWatch }: RailProps) {
+  const focused = useGuideRowFocus(focus, channel.id);
   return (
     <Press
       nativeID={railId(channel.id)}
@@ -37,7 +40,7 @@ export const RailCell = memo(function RailCell({ look, channel, small, width, ro
         paddingRight: small ? 8 : 14,
         borderBottomWidth: 1,
         borderBottomColor: look.hairline,
-        backgroundColor: selected || hovered ? look.railOn : look.rail,
+        backgroundColor: selected || focused || hovered ? look.railOn : look.rail,
         boxShadow: focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
