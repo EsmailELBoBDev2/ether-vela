@@ -2022,7 +2022,7 @@ function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
         if (background) startTransition(() => setWindow(value));
         else setWindow(value);
       };
-      const input = { window: drawWindow, page: nextPage, later, whenQuiet };
+      const input = { window: drawWindow, page: nextPage, later, whenQuiet, afterMount: queueMicrotask };
       if (process.env.EXPO_PUBLIC_VELA_GRID_TRACE !== '1') return gridIntentFocus(input);
       const samples: string[] = [];
       let timer: ReturnType<typeof setTimeout> | undefined;

@@ -9,7 +9,7 @@ function setup(total = 200, more = true) {
   const pages: true[] = [];
   const shape = { columns: 6, shown: 24, total, more };
   const grid = gridIntentFocus({
-    later: task => { frames.push(task); }, window: value => { windows.push(value); },
+    later: task => { frames.push(task); }, afterMount: task => { frames.push(task); }, window: value => { windows.push(value); },
     page: () => { pages.push(true); }, whenQuiet: task => { quiet.splice(0, quiet.length, task); },
   });
   grid.shape(shape);
@@ -76,7 +76,7 @@ test('a burst prefetches once and retains its destination over a page boundary',
   expect(h.targets).toEqual([186]);
 });
 
-test('late focus acknowledgement does not erase a newer target', () => {
+test('a new target waits for native focus acknowledgment and keeps the intervening input', () => {
   const h = setup();
   h.draw(6);
   h.key(0);
@@ -84,6 +84,7 @@ test('late focus acknowledgement does not erase a newer target', () => {
   h.key(0);
   h.draw(12);
   h.frame();
+  expect(h.targets).toEqual([6]);
   h.grid.focused(6);
   h.frame();
   expect(h.targets).toEqual([6, 12]);

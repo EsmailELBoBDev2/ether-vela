@@ -36,6 +36,7 @@ export function gridIntentFocus(options: {
   window(value: GridIntentWindow, background: boolean): void;
   page?(): void;
   later(run: () => void): void;
+  afterMount(run: () => void): void;
   whenQuiet(run: () => void): void;
   trace?: (event: string, value: number) => void;
 }): GridFocus {
@@ -83,32 +84,36 @@ export function gridIntentFocus(options: {
       }
     });
   };
+  const apply = () => {
+    const target = pending;
+    // Keep the native handoff intact until it acknowledges focus. More key-downs still update the
+    // logical destination and the acknowledgment will service the latest value.
+    if (!target || requested !== undefined) return;
+    options.trace?.('plan', target.row);
+    if (target.row + 3 >= rowOf(shape.total - 1, shape.columns)) nextPage();
+    const index = indexFor(target);
+    if (index === undefined) return;
+    if (index === focused) {
+      pending = null;
+      fill();
+      return;
+    }
+    const card = cards.get(index);
+    if (!card) {
+      renderWindow(window.center, focused, index);
+      return;
+    }
+    requested = index;
+    options.trace?.('request', index);
+    if (card.requestTVFocus) card.requestTVFocus();
+    else card.focus?.();
+  };
   const schedule = () => {
     if (scheduled) return;
     scheduled = true;
     options.later(() => {
       scheduled = false;
-      const target = pending;
-      if (!target) return;
-      options.trace?.('plan', target.row);
-      if (target.row + 3 >= rowOf(shape.total - 1, shape.columns)) nextPage();
-      const index = indexFor(target);
-      if (index === undefined) return;
-      if (index === focused && requested === undefined) {
-        pending = null;
-        fill();
-        return;
-      }
-      if (requested === index) return;
-      const card = cards.get(index);
-      if (!card) {
-        renderWindow(window.center, focused, index);
-        return;
-      }
-      requested = index;
-      options.trace?.('request', index);
-      if (card.requestTVFocus) card.requestTVFocus();
-      else card.focus?.();
+      apply();
     });
   };
   return {
@@ -132,7 +137,7 @@ export function gridIntentFocus(options: {
       if (tag !== null) tags.set(tag, index);
       if (pending && indexFor(pending) === index) {
         options.trace?.('register', index);
-        schedule();
+        options.afterMount(apply);
       }
       return () => {
         if (cards.get(index) !== card) return;
