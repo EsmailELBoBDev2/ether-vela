@@ -1,3 +1,27 @@
+import type { Layer, RNode } from './resolve';
+
+function groupLook(layer: Layer): boolean {
+  return layer.groupFocus !== undefined || layer.groupHover !== undefined;
+}
+
+/** Only a node with an authored group overlay needs the group's live interaction state. */
+export function hasGroupLook({ base, states }: Pick<RNode, 'base' | 'states'>): boolean {
+  return groupLook(base) || states.some(({ layer }) => groupLook(layer));
+}
+
+const PAINT_ROWS = new Set(['box-shadow', 'opacity', 'scale', 'translate', 'rotate']);
+const groupPaintSupport = new WeakMap<Pick<RNode, 'base' | 'states'>, boolean>();
+
+/** Only visual rows can take effect independently of React layout and text inheritance. */
+export function supportsGroupFocusPaint(node: Pick<RNode, 'base' | 'states'>): boolean {
+  const cached = groupPaintSupport.get(node);
+  if (cached !== undefined) return cached;
+  const looks = [node.base, ...node.states.map(s => s.layer)].flatMap(layer => layer.groupFocus ? [layer.groupFocus] : []);
+  const supported = looks.length > 0 && looks.every(look => Object.keys(look).every(key => PAINT_ROWS.has(key)));
+  groupPaintSupport.set(node, supported);
+  return supported;
+}
+
 /** A paired light/dark inset ring stays visible on either artwork or a solid fill.
  * Keeping it inside the control also survives clipped rows, cards and guide cells.
  *

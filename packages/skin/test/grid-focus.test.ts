@@ -24,28 +24,28 @@ describe('the card below', () => {
 
 describe('kept Down presses', () => {
   test('add up to a target row in the focused card\'s column', () => {
-    let target = pressDown(null, 20, shape, 4);
+    let target = pressDown(null, 20, shape);
     expect(target).toEqual({ row: 4, column: 2 });
-    target = pressDown(target, 20, shape, 4);
+    target = pressDown(target, 20, shape);
     expect(target).toEqual({ row: 5, column: 2 });
     expect(targetIndex(target, 6, 100)).toBe(32);
     expect(drawnFor(target, 6, 100)).toBe(36);
   });
 
-  test('a held key\'s repeats stop `lead` rows past the drawn ones', () => {
-    let target = null;
-    for (let i = 0; i < 40; i++) target = pressDown(target, 20, shape, 4);
-    expect(target).toEqual({ row: 7, column: 2 });
-    // Once more rows are drawn, the same repeats reach further.
-    expect(pressDown(target, 20, { ...shape, shown: 48 }, 4)).toEqual({ row: 8, column: 2 });
+  test('preserves every press independently of the draw-ahead window', () => {
+    const long = { ...shape, total: 200 };
+    let target = pressDown(null, 20, long);
+    for (let i = 1; i < 20; i++) target = pressDown(target, 20, long);
+    expect(target).toEqual({ row: 23, column: 2 });
+    expect(drawnFor(target, long.columns, long.total)).toBe(144);
   });
 
   test('never past the last row, where a short row\'s target is its last card', () => {
     const small = { columns: 6, shown: 12, total: 15 };
-    let target = pressDown(null, 11, small, 4);
+    let target = pressDown(null, 11, small);
     expect(target).toEqual({ row: 2, column: 5 });
     expect(targetIndex(target, 6, 15)).toBe(14);
-    target = pressDown(target, 11, small, 4);
+    target = pressDown(target, 11, small);
     expect(target).toEqual({ row: 2, column: 5 });
   });
 });
@@ -65,11 +65,12 @@ describe('a grid\'s bookkeeping', () => {
     const queue: (() => void)[] = [];
     const focused: number[] = [];
     let wanted = 0;
-    const grid = gridFocus({ lead: columns => Math.ceil(24 / columns), wanted: count => { wanted = count; }, later: run => { queue.push(run); } });
+    let pages = 0;
+    const grid = gridFocus({ page: () => { pages++; }, wanted: count => { wanted = count; }, later: run => { queue.push(run); } });
     const card = (index: number): GridCard => ({ requestTVFocus: () => { focused.push(index); } });
     const draw = (from: number, to: number) => { for (let i = from; i < to; i++) grid.register(i, card(i), 1000 + i); };
     const flush = () => { while (queue.length) queue.shift()!(); };
-    return { grid, focused, draw, flush, wanted: () => wanted };
+    return { grid, focused, draw, flush, wanted: () => wanted, pages: () => pages };
   }
   const down = (index: number) => ({ eventType: 'down', eventKeyAction: 0, gridHeld: true, focusTag: 1000 + index });
 
@@ -93,12 +94,78 @@ describe('a grid\'s bookkeeping', () => {
     expect(h.wanted()).toBe(0);
   });
 
+  test('lands all 20 presses accepted before any more cells mount', () => {
+    const h = harness();
+    const long = { ...shape, total: 200 };
+    h.grid.shape(long);
+    h.draw(0, 24);
+    h.grid.focused(20);
+    for (let i = 0; i < 20; i++) expect(h.grid.key(down(20))).toBe(true);
+    h.flush();
+    expect(h.focused).toEqual([]);
+    expect(h.wanted()).toBe(144);
+    for (let count = 48; count <= 144; count += 24) {
+      h.grid.shape({ ...long, shown: count });
+      h.draw(count - 24, count);
+      h.flush();
+      h.grid.focused(h.focused.at(-1)!);
+    }
+    expect(h.focused).toEqual([44, 68, 92, 116, 140]);
+    expect(h.grid.pending).toBeNull();
+    expect(h.wanted()).toBe(0);
+  });
+
+  test('requests the next page once and lands queued presses past the first 100 titles', () => {
+    const h = harness();
+    h.grid.shape({ columns: 6, shown: 48, total: 100, more: true });
+    h.draw(0, 48);
+    h.grid.focused(42);
+    for (let i = 0; i < 13; i++) expect(h.grid.key(down(42))).toBe(true);
+    expect(h.grid.pending).toEqual({ row: 20, column: 0 });
+    expect(h.pages()).toBe(1);
+    expect(h.wanted()).toBe(100);
+
+    h.draw(48, 100);
+    h.grid.shape({ columns: 6, shown: 100, total: 100, more: true });
+    h.flush();
+    expect(h.focused).toEqual([96]);
+    h.grid.focused(96);
+    expect(h.grid.pending).toEqual({ row: 20, column: 0 });
+    expect(h.pages()).toBe(1);
+
+    h.grid.shape({ columns: 6, shown: 100, total: 200, more: true });
+    expect(h.wanted()).toBe(126);
+    h.draw(100, 126);
+    h.grid.shape({ columns: 6, shown: 126, total: 200, more: true });
+    h.flush();
+    expect(h.focused).toEqual([96, 120]);
+    h.grid.focused(120);
+    expect(h.grid.pending).toBeNull();
+    expect(h.pages()).toBe(1);
+  });
+
+  test('a partial page keeps the requested column until the source is exhausted', () => {
+    const h = harness();
+    h.grid.shape({ columns: 6, shown: 100, total: 100, more: true });
+    h.draw(0, 100);
+    h.grid.focused(95);
+    h.grid.key(down(95));
+    h.flush();
+    expect(h.focused).toEqual([]);
+    expect(h.pages()).toBe(1);
+    h.grid.shape({ columns: 6, shown: 100, total: 100 });
+    h.flush();
+    expect(h.focused).toEqual([99]);
+    h.grid.focused(99);
+    expect(h.grid.pending).toBeNull();
+  });
+
   test('a batch short of the target moves focus to its deepest row in the meantime', () => {
     const h = harness();
     h.grid.shape(shape);
     h.draw(0, 24);
     h.grid.focused(19);
-    for (let i = 0; i < 6; i++) h.grid.key(down(19));
+    for (let i = 0; i < 4; i++) h.grid.key(down(19));
     expect(h.grid.pending).toEqual({ row: 7, column: 1 });
     h.grid.shape({ ...shape, shown: 36 });
     h.draw(24, 36);
@@ -124,7 +191,7 @@ describe('a grid\'s bookkeeping', () => {
     h.draw(24, 48);
     h.flush();
     expect(h.focused).toEqual([24]);
-    expect(h.grid.pending).toBeNull();
+    expect(h.grid.pending).toEqual({ row: 4, column: 0 });
     // Sent before focus reached 24: one row past it.
     h.grid.key(down(18));
     expect(h.grid.pending).toEqual({ row: 5, column: 0 });
@@ -132,6 +199,26 @@ describe('a grid\'s bookkeeping', () => {
     h.grid.focused(24);
     h.flush();
     expect(h.focused).toEqual([24, 30]);
+  });
+
+  test('native Downs while a destination is queued each add one row', () => {
+    const h = harness();
+    h.grid.shape({ columns: 6, shown: 48, total: 100, more: true });
+    h.draw(0, 48);
+    h.grid.focused(42);
+    for (let i = 0; i < 10; i++) h.grid.key(down(42));
+    expect(h.grid.pending).toEqual({ row: 17, column: 0 });
+
+    h.grid.shape({ columns: 6, shown: 72, total: 100, more: true });
+    h.draw(48, 72);
+    for (const index of [42, 48]) {
+      h.grid.key({ ...down(index), gridHeld: false });
+      h.grid.focused(index + 6);
+    }
+    expect(h.grid.pending).toEqual({ row: 19, column: 0 });
+    h.grid.key(down(54));
+    expect(h.grid.pending).toEqual({ row: 20, column: 0 });
+    expect(h.pages()).toBe(1);
   });
 
   test('presses Android moved itself, and other grids\' presses, are not taken', () => {

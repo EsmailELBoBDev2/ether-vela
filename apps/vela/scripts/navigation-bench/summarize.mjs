@@ -1,0 +1,30 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { hdmiVideoZero, summarizeHdmiLatency, summarizeLatency, summarizeMonotonicLatency } from "./metrics.mjs";
+
+const [, , runDirectory, annotationsFile] = process.argv;
+if (!runDirectory || !annotationsFile) {
+  throw new Error("Usage: bun summarize.mjs <run directory> <calibrated annotations.json>");
+}
+const presses = JSON.parse(await readFile(join(runDirectory, "presses.json"), "utf8"));
+const { visiblePtsSeconds, deviceMsAtVideoZero, calibration, visibleMonotonicNs, hdmiClock } = JSON.parse(await readFile(annotationsFile, "utf8"));
+let result;
+if (visibleMonotonicNs !== undefined) {
+  if (!Array.isArray(visibleMonotonicNs) || visibleMonotonicNs.some((ns) => ns !== null && (!Number.isSafeInteger(ns) || ns < 0))) {
+    throw new Error("Use integer monotonic nanoseconds from the overlay, or null for a missing transition");
+  }
+  result = summarizeMonotonicLatency(presses, visibleMonotonicNs.map((ns) => ns === null ? null : ns / 1e6));
+} else if (hdmiClock !== undefined) {
+  const read = (file) => readFile(join(runDirectory, file), "utf8");
+  const [trace, before, after] = await Promise.all([
+    read(hdmiClock.trace), read(hdmiClock.before).then(JSON.parse), read(hdmiClock.after).then(JSON.parse),
+  ]);
+  const range = hdmiVideoZero(trace, [...before, ...after]);
+  result = { ...summarizeHdmiLatency(presses, visiblePtsSeconds, range), deviceMsAtVideoZeroBounds: range };
+} else {
+  if (typeof calibration !== "string" || !calibration.trim()) {
+    throw new Error("Document how the HDMI and device clocks were aligned");
+  }
+  result = summarizeLatency(presses, visiblePtsSeconds, deviceMsAtVideoZero);
+}
+console.log(JSON.stringify(result, null, 2));

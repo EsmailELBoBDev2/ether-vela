@@ -33,7 +33,7 @@ import type { ComponentRef, ComponentType } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, memo, cloneElement, startTransition, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, DeviceEventEmitter, Dimensions, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, Text, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { makeMutable, type SharedValue } from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Viewport } from './css';
 import { markSearchRenderEvent, profileSearchImage, useSearchCardLayout, useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
@@ -41,7 +41,8 @@ import { GroupContext, HostContext, InheritedContext, TrackedHost, WidgetInterac
 import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { SYMBOLS, viewBoxAspect } from './icons';
 import { useFocusStyles } from './focus';
-import { focusStyle } from './focus-style';
+import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type PaintStyle } from './focus-pressable';
+import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from './focus-style';
 import { isFocusVisible } from './focus-visible';
 import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, revealing, type HomeFocus } from './tv-reveal';
@@ -102,6 +103,11 @@ function channelCard(channel: NonNullable<Ctx['ch']>): Card {
 const Host = HostContext;
 const Inherited = InheritedContext;
 const Group = GroupContext;
+type ReportGroupInteraction = (kind: 'hover' | 'focus', on: boolean) => void;
+const GroupReporter = createContext<ReportGroupInteraction | null>(null);
+function useGroupLook(node?: RNode): GroupState | null {
+  return node && hasGroupLook(node) ? use(Group) : null;
+}
 /** The direction of the parent's flex layout (native shrinking follows it; see shrinkFor). */
 const Direction = createContext<'row' | 'column'>('column');
 const PointerInheritance = createContext<PointerMode>('auto');
@@ -705,6 +711,16 @@ function rowsFor(node: RNode, c: Ctx, e: Env, ui: Interaction, group: GroupState
   return rows;
 }
 
+function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontSize: number,
+  ui: Interaction, group: GroupState | null, disabled: boolean, focus: SharedValue<boolean | null>): FocusPaint {
+  const variant = (on: boolean): PaintStyle => {
+    const { own } = split(rowsFor(node, ctx, env, ui, { hover: group?.hover ?? false, focus: on }, disabled));
+    const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
+    return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
+  };
+  return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, childFocused: group?.childFocused, hideFocus: group?.hideFocus };
+}
+
 const cache = new Map<string, unknown>();
 function cached<T>(key: string, make: () => T): T {
   key = `${liteRender()}:${key}`;
@@ -813,7 +829,6 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   type ChildProps = { node?: RNode; ctx?: Ctx; children?: ReactNode; onLayout?: (event: LayoutChangeEvent) => void };
   const children = Children.only(props.children) as ReactElement<ChildProps>;
   const host = useHost();
-  const group = useContext(Group);
   const [layout, setLayout] = useState<StickyLayout | null>(null);
   const [nextY, setNextY] = useState(props.nextHeaderLayoutY);
   const [explicitOffset, setExplicitOffset] = useState(0);
@@ -821,6 +836,7 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   // TV reading stops wrap the same child without changing its stacking or focus identity.
   const child = children.type === ReadingStop.Provider ? Children.only(children.props.children) as ReactElement<ChildProps> : children;
   const { node, ctx } = child.props;
+  const group = useGroupLook(node);
   const rows = node ? rowsFor(node, ctx ?? ROOT_CONTEXT, host.env, { hover: false, focus: false, active: false }, group, false) : {};
   const zIndex = Number(rows['z-index'] ?? 0) || 0;
   const translateY = useMemo(() => {
@@ -918,7 +934,8 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
   const parentText = useContext(Inherited);
-  const parentGroup = useContext(Group);
+  const parentGroup = useGroupLook(node);
+  const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const parentDirection = useContext(Direction);
   const parentPointer = useContext(PointerInheritance);
   const band = useContext(Band);
@@ -932,10 +949,11 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   if (translated.fx.hidden) return null;
   const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
-  const Frame = frameFor(node) as typeof AView;
+  const paint = focusPaint ? paintedGroup(node, ctx, env, viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
+  const Frame = (paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   let element: ReactNode = (
-    <Frame style={{ ...style, pointerEvents: pointer.box } as ViewStyle} {...a11yProps(node, ctx, env)}>
+    <Frame style={{ ...style, pointerEvents: pointer.box } as ViewStyle} {...(paint ? { paint } : {})} {...a11yProps(node, ctx, env)}>
       {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
     </Frame>
   );
@@ -1009,8 +1027,12 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     }
   });
   const parentText = useContext(Inherited);
-  const parentGroup = useContext(Group);
+  const parentGroup = useGroupLook(node);
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
+  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press);
+  const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
+  const parentFocusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
+  const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
   const rowScrollRef = useRef<ScrollListeners | null>(null);
@@ -1169,10 +1191,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
-  const groupValue = useMemo<GroupState | null>(() => (node.group ? { ...(tvMenuOpen ? { hover: false, focus: false } : groupUi), report } : parentGroup), [node.group, groupUi, report, parentGroup, tvMenuOpen]);
+  const childFocused = groupUi.focus && !ui.focus;
+  const groupValue = tvMenuOpen ? MENU_GROUP : childFocused && ownFocusPaint
+    ? { ...groupUi, childFocused: true } : groupUi;
+  const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
     setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
-    if (kind !== 'active') groupValue?.report(kind, on);
+    if (kind !== 'active') reportGroup?.(kind, on);
     if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
@@ -1255,7 +1280,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
         : holds(child.when, ctx, env) ? [<SkinNode key={i} node={child} ctx={ctx} />] : []);
       const search = repeat?.kind === 'repeat' && (repeat.over === 'search.titles' || repeat.over === 'search.sectionResults');
-      content = <GridTrack grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} />;
+      const pagedLibrary = repeat?.kind === 'repeat' && repeat.over === 'library.items'
+        && repeat.implicitLimit && !repeat.when.length && cells.length < repeat.limit
+        && env.library?.model?.more && env.library.viewLoad !== 'failed';
+      content = <GridTrack grid={fx.grid} rowGap={style.rowGap} items={cells} search={search}
+        loadNext={pagedLibrary ? () => host.loadMore('library', '') : undefined} />;
     }
   }
   if (measuring) {
@@ -1498,7 +1527,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
     const button = press ? (
-      <Pressable ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
+      <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}
         pointerEvents={web ? undefined : pointer.content === 'none' ? 'none' : 'auto'}
         focusable={focusable}
@@ -1601,7 +1630,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // Keep UIKit from moving horizontally before the remote click reaches the hero handler.
     // Programmatic focus and vertical navigation still use the native focus engine.
     const trapHero = appleTV && heroButton;
-    const Frame = (guide || trapHero ? AGuide : frameFor(node)) as typeof AView;
+    const paint = parentFocusPaint && !guide && !trapHero
+      ? paintedGroup(node, ctx, env, boxViewport, text.fontSize, cardUi, parentGroup, disabled, parentFocusPaint) : null;
+    const Frame = (guide || trapHero ? AGuide : paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
     // A box around a TV button always draws as a view of its own. Left to React Native's view
     // flattening, a box whose only paint is its focus look (a cast member's ring) became a view
     // when focused and went back to nothing when blurred, moving the button between native parents
@@ -1609,7 +1640,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     element = (
-      <Frame ref={guide ? (guideRef as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
@@ -1665,7 +1696,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
-  if (node.group) provided = <Group.Provider value={groupValue}>{provided}</Group.Provider>;
+  if (node.group) provided = (
+    <GroupReporter.Provider value={report}>
+      <Group.Provider value={groupValue}><GroupFocusPaint.Provider value={ownFocusPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
+    </GroupReporter.Provider>
+  );
   const drawnBox = (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={web ? 'auto' : pointer.content}>{provided}</PointerInheritance.Provider>
@@ -1941,8 +1976,8 @@ function WindowedGrid(props: Omit<React.ComponentProps<typeof WebLibraryGrid>, '
 /** A grid's cells, in a track that fills the box's content width. The track measures that width
  * itself (a box's padding may be a percentage of its parent's width), and the columns divide it:
  * auto-fill takes as many columns as fit at the minimum, then stretches them to fill the row. */
-function GridTrack({ grid, rowGap, items, search }: {
-  grid: NonNullable<Effects['grid']>; rowGap: unknown; items: ReactElement[]; search?: boolean;
+function GridTrack({ grid, rowGap, items, search, loadNext }: {
+  grid: NonNullable<Effects['grid']>; rowGap: unknown; items: ReactElement[]; search?: boolean; loadNext?: () => void;
 }) {
   const [width, setWidth] = useState(0);
   // A library page is a hundred cards: the first screenful draws at once and the rest a batch at a
@@ -1961,9 +1996,12 @@ function GridTrack({ grid, rowGap, items, search }: {
   const [wanted, setWanted] = useState(0);
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
+  const page = useRef(loadNext);
+  page.current = loadNext;
+  const hasNext = loadNext !== undefined;
   const focus = useMemo(() => androidTV ? gridFocus({
-    lead: columns => Math.max(1, Math.ceil(GRID_BATCH / columns)),
     wanted: count => setWanted(count),
+    page: () => page.current?.(),
     later: run => requestAnimationFrame(run),
   }) : null, []);
   useEffect(() => (focus ? listenGridKeys(focus) : undefined), [focus]);
@@ -1971,27 +2009,47 @@ function GridTrack({ grid, rowGap, items, search }: {
   const spacer = useRef<HostInstance>(null);
   const total = useRef(items.length);
   total.current = items.length;
-  const shownRef = useRef(budget);
-  shownRef.current = budget;
+  const committedBudget = useRef(budget);
+  const requestedFrom = useRef<number | null>(null);
+  const measurementFrame = useRef<number | null>(null);
+  const measurementEpoch = useRef(0);
+  useLayoutEffect(() => {
+    committedBudget.current = budget;
+    requestedFrom.current = null;
+  }, [budget]);
   const layout = useContext(RouteLayout);
   const ahead = useCallback(() => {
-    const at = shownRef.current;
-    spacer.current?.measureInWindow((_x, y, w, h) => {
-      // A hidden scene (a retained section behind another) has no size: it draws nothing ahead.
-      if (!w && !h) return;
-      // One batch per drawn state, however many scroll events asked for it; a transition, so the
-      // remote's presses are not held while a batch of cards draws (as LazyRepeat).
-      startTransition(() => setDrawn(previous => gridDrawn(search ? Math.max(count, previous) : previous, at, total.current, y,
-        Dimensions.get('window').height, search ? 0 : GRID_REACH, batch, wantedRef.current)));
+    if (measurementFrame.current !== null) return;
+    measurementFrame.current = requestAnimationFrame(() => {
+      measurementFrame.current = null;
+      const target = spacer.current;
+      const at = committedBudget.current;
+      if (!target || requestedFrom.current === at || at >= total.current) return;
+      const epoch = measurementEpoch.current;
+      target.measureInWindow((_x, y, w, h) => {
+        if (measurementEpoch.current !== epoch || requestedFrom.current === at) return;
+        // A retained, hidden scene has no size. Wait for the next draw or scroll to check again.
+        if (spacer.current !== target || committedBudget.current !== at || (!w && !h)) return;
+        const next = gridDrawn(at, at, total.current, y, Dimensions.get('window').height,
+          search ? 0 : GRID_REACH, batch, wantedRef.current);
+        if (next === at) return;
+        // Keep only one expansion pending for the last committed set of cards. Speculative
+        // renders and repeated scroll events can otherwise stack batches ahead of the viewer.
+        requestedFrom.current = at;
+        startTransition(() => setDrawn(previous =>
+          (search ? Math.max(count, previous) : previous) === at ? next : previous));
+      });
     });
   }, [search, count, batch]);
+  useLayoutEffect(() => () => {
+    if (measurementFrame.current !== null) cancelAnimationFrame(measurementFrame.current);
+    measurementFrame.current = null;
+    measurementEpoch.current++;
+  }, [ahead]);
   const complete = budget >= items.length;
-  // Checked after each draw and as the grid grows (Show more adds titles below the drawn ones,
-  // which would otherwise only lengthen the spacer).
+  // Check after draw and after the grid grows, as well as after a scroll.
   useEffect(() => {
-    if (complete || (search && !rowHeight)) return;
-    const frame = requestAnimationFrame(ahead);
-    return () => cancelAnimationFrame(frame);
+    if (!complete && (!search || rowHeight)) ahead();
   }, [budget, complete, ahead, rowHeight, width, items.length, wanted, search]);
   useEffect(() => (complete || !layout || (search && !rowHeight) ? undefined : layout.onScroll(ahead)), [complete, layout, ahead, search, rowHeight]);
   useLayoutEffect(() => { if (items.length) layout?.grid(); }, [layout, items.length]);
@@ -2002,7 +2060,7 @@ function GridTrack({ grid, rowGap, items, search }: {
   const shown = Math.min(budget, items.length);
   const rowsLeft = Math.ceil((items.length - shown) / count);
   const gapPoints = typeof rowGap === 'number' ? rowGap : 0;
-  useLayoutEffect(() => { if (width > 0) focus?.shape({ columns: count, shown, total: items.length }); }, [focus, width, count, shown, items.length]);
+  useLayoutEffect(() => { if (width > 0) focus?.shape({ columns: count, shown, total: items.length, more: hasNext }); }, [focus, width, count, shown, items.length, hasNext]);
   const cellValue = (grid: GridFocus, index: number) => {
     let value = cellValues.current.get(index);
     if (!value || value.grid !== grid) cellValues.current.set(index, value = { grid, index });
@@ -2011,7 +2069,7 @@ function GridTrack({ grid, rowGap, items, search }: {
   // While rows are left to draw, the activity keeps a Down press that would leave the track on its card.
   // It also brings a card focused before its layout (focus moved here as its row was drawn) on screen.
   return (
-    <View style={track} nativeID={focus ? (width > 0 && rowsLeft > 0 ? GRID_OPEN : GRID_DRAWN) : undefined} collapsable={focus ? false : undefined} onLayout={e => {
+    <View style={track} nativeID={focus ? (width > 0 && (rowsLeft > 0 || hasNext) ? GRID_OPEN : GRID_DRAWN) : undefined} collapsable={focus ? false : undefined} onLayout={e => {
       // Hidden retained sections report zero width. Keep their cells and scroll
       // extent mounted until a visible layout supplies the new usable width.
       const next = e.nativeEvent.layout.width;
@@ -2097,11 +2155,12 @@ function BackgroundImage({ src }: { src: string }) {
 // ---- Leaves ----
 
 const IDLE: Interaction = { hover: false, focus: false, active: false };
+const MENU_GROUP: GroupState = { hover: false, focus: false, hideFocus: true };
 
 function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const { env, viewport, doc } = useHost();
   const parentText = useContext(Inherited);
-  const group = useContext(Group);
+  const group = useGroupLook(node);
   const rows = rowsFor(node, ctx, env, ui, group, false);
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
@@ -2328,17 +2387,17 @@ const RINGED_WIDGETS = new Set(['select']);
  * (useWidgetInteraction), and the box shows the node's hover and focus looks for them. */
 function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>; ctx: Ctx }) {
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
-  const group = useContext(Group);
+  const reportGroup = useContext(GroupReporter);
   const routeFocus = useRouteFocusContext();
   const episodeNav = useContext(EpisodeNavigation);
   const interaction = useMemo(() => ({
     report(kind: 'hover' | 'focus', on: boolean) {
       setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
-      group?.report(kind, on);
+      reportGroup?.(kind, on);
       // A widget taking focus (a text field) settles the route's first focus.
       if (kind === 'focus' && on) routeFocus?.focused();
     },
-  }), [group, routeFocus]);
+  }), [reportGroup, routeFocus]);
   const { style, text, fx } = useLeafStyle(node, ctx, ui);
   const host = useHost();
   const { still } = host.env;

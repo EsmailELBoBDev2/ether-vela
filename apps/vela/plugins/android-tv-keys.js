@@ -17,12 +17,12 @@ module.exports = function withAndroidTVKeys(config) {
   }
 
   // A grid's track carries "vela-grid", or "vela-grid-open" while rows are left to draw
-  // (packages/skin/src/grid-focus.ts): the track around the view, an open one only if asked.
-  private fun velaGrid(view: android.view.View?, open: Boolean): android.view.View? {
+  // (packages/skin/src/grid-focus.ts): the track around the view.
+  private fun velaGrid(view: android.view.View?): android.view.View? {
     var parent = view?.parent
     while (parent is android.view.View) {
       val id = parent.getTag(com.facebook.react.R.id.view_tag_native_id)
-      if (id == "vela-grid-open" || (!open && id == "vela-grid")) return parent
+      if (id == "vela-grid-open" || id == "vela-grid") return parent
       parent = parent.parent
     }
     return null
@@ -33,7 +33,7 @@ module.exports = function withAndroidTVKeys(config) {
   // the next press makes the scroll take focus itself. Before the next frame is drawn with the card laid
   // out, the card is brought on screen.
   private fun velaRevealGridCard(card: android.view.View?) {
-    if (card == null || velaGrid(card, false) == null) return
+    if (card == null || velaGrid(card) == null) return
     var frames = 0
     val observer = card.viewTreeObserver
     observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -177,8 +177,8 @@ module.exports = function withAndroidTVKeys(config) {
   // Down from a card of such a grid whose next card down is not drawn yet: Android would take focus out
   // of the grid (to what lies past it, or to the scroll itself), so the press stays on the card and the
   // grid moves focus once the row is drawn.
-  private fun isVelaGridHeld(focused: android.view.View?): Boolean {
-    val grid = velaGrid(focused, true) ?: return false
+  private fun isVelaGridHeld(focused: android.view.View?, grid: android.view.View): Boolean {
+    if (grid.getTag(com.facebook.react.R.id.view_tag_native_id) != "vela-grid-open") return false
     var next: Any? = focused?.focusSearch(android.view.View.FOCUS_DOWN)
     while (next is android.view.View) {
       if (next === grid) return false
@@ -252,7 +252,8 @@ module.exports = function withAndroidTVKeys(config) {
           focused?.focusSearch(heroDirection!!)
         } else null
         val withinHero = next !== focused && isVelaHeroButton(next)
-        val gridHeld = type == "down" && event.action == android.view.KeyEvent.ACTION_DOWN && isVelaGridHeld(focused)
+        val grid = if (type == "down" && event.action == android.view.KeyEvent.ACTION_DOWN) velaGrid(focused) else null
+        val gridHeld = grid != null && isVelaGridHeld(focused, grid)
         val data = com.facebook.react.bridge.Arguments.createMap().apply {
           putString("eventType", type)
           putInt("eventKeyAction", event.action)
@@ -262,10 +263,10 @@ module.exports = function withAndroidTVKeys(config) {
           putInt("repeatCount", event.repeatCount)
           if (hero && focused != null) putInt("heroTag", focused.id)
           putBoolean("withinHero", withinHero)
-          if (gridHeld && focused != null) {
-            putBoolean("gridHeld", true)
-            putInt("focusTag", focused.id)
-          }
+          // A Down can move natively as a batch mounts while the grid still owes earlier presses.
+          // Report its source so the shared queue can advance the eventual destination as well.
+          if (grid != null && focused != null) putInt("focusTag", focused.id)
+          if (gridHeld) putBoolean("gridHeld", true)
           putString("focus", if (focused == null) "none" else (focused.getTag(com.facebook.react.R.id.react_test_id) as? String) ?: "")
         }
         reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVKey", data)
