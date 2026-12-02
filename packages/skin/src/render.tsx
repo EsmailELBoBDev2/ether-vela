@@ -41,7 +41,7 @@ import { GroupContext, HostContext, InheritedContext, TrackedHost, WidgetInterac
 import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { SYMBOLS, viewBoxAspect } from './icons';
 import { useFocusStyles } from './focus';
-import { focusStyle } from './focus-style';
+import { focusStyle, hasGroupLook } from './focus-style';
 import { isFocusVisible } from './focus-visible';
 import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, revealing, type HomeFocus } from './tv-reveal';
@@ -102,6 +102,11 @@ function channelCard(channel: NonNullable<Ctx['ch']>): Card {
 const Host = HostContext;
 const Inherited = InheritedContext;
 const Group = GroupContext;
+type ReportGroupInteraction = (kind: 'hover' | 'focus', on: boolean) => void;
+const GroupReporter = createContext<ReportGroupInteraction | null>(null);
+function useGroupLook(node?: RNode): GroupState | null {
+  return node && hasGroupLook(node) ? use(Group) : null;
+}
 /** The direction of the parent's flex layout (native shrinking follows it; see shrinkFor). */
 const Direction = createContext<'row' | 'column'>('column');
 const PointerInheritance = createContext<PointerMode>('auto');
@@ -813,7 +818,6 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   type ChildProps = { node?: RNode; ctx?: Ctx; children?: ReactNode; onLayout?: (event: LayoutChangeEvent) => void };
   const children = Children.only(props.children) as ReactElement<ChildProps>;
   const host = useHost();
-  const group = useContext(Group);
   const [layout, setLayout] = useState<StickyLayout | null>(null);
   const [nextY, setNextY] = useState(props.nextHeaderLayoutY);
   const [explicitOffset, setExplicitOffset] = useState(0);
@@ -821,6 +825,7 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   // TV reading stops wrap the same child without changing its stacking or focus identity.
   const child = children.type === ReadingStop.Provider ? Children.only(children.props.children) as ReactElement<ChildProps> : children;
   const { node, ctx } = child.props;
+  const group = useGroupLook(node);
   const rows = node ? rowsFor(node, ctx ?? ROOT_CONTEXT, host.env, { hover: false, focus: false, active: false }, group, false) : {};
   const zIndex = Number(rows['z-index'] ?? 0) || 0;
   const translateY = useMemo(() => {
@@ -918,7 +923,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
   const parentText = useContext(Inherited);
-  const parentGroup = useContext(Group);
+  const parentGroup = useGroupLook(node);
   const parentDirection = useContext(Direction);
   const parentPointer = useContext(PointerInheritance);
   const band = useContext(Band);
@@ -1009,8 +1014,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     }
   });
   const parentText = useContext(Inherited);
-  const parentGroup = useContext(Group);
+  const parentGroup = useGroupLook(node);
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
+  const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
   const rowScrollRef = useRef<ScrollListeners | null>(null);
@@ -1169,10 +1175,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
-  const groupValue = useMemo<GroupState | null>(() => (node.group ? { ...(tvMenuOpen ? { hover: false, focus: false } : groupUi), report } : parentGroup), [node.group, groupUi, report, parentGroup, tvMenuOpen]);
+  const groupValue = tvMenuOpen ? IDLE : groupUi;
+  const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
     setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
-    if (kind !== 'active') groupValue?.report(kind, on);
+    if (kind !== 'active') reportGroup?.(kind, on);
     if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
@@ -1665,7 +1672,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
-  if (node.group) provided = <Group.Provider value={groupValue}>{provided}</Group.Provider>;
+  if (node.group) provided = (
+    <GroupReporter.Provider value={report}>
+      <Group.Provider value={groupValue}>{provided}</Group.Provider>
+    </GroupReporter.Provider>
+  );
   const drawnBox = (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={web ? 'auto' : pointer.content}>{provided}</PointerInheritance.Provider>
@@ -2101,7 +2112,7 @@ const IDLE: Interaction = { hover: false, focus: false, active: false };
 function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const { env, viewport, doc } = useHost();
   const parentText = useContext(Inherited);
-  const group = useContext(Group);
+  const group = useGroupLook(node);
   const rows = rowsFor(node, ctx, env, ui, group, false);
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
@@ -2328,17 +2339,17 @@ const RINGED_WIDGETS = new Set(['select']);
  * (useWidgetInteraction), and the box shows the node's hover and focus looks for them. */
 function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>; ctx: Ctx }) {
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
-  const group = useContext(Group);
+  const reportGroup = useContext(GroupReporter);
   const routeFocus = useRouteFocusContext();
   const episodeNav = useContext(EpisodeNavigation);
   const interaction = useMemo(() => ({
     report(kind: 'hover' | 'focus', on: boolean) {
       setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
-      group?.report(kind, on);
+      reportGroup?.(kind, on);
       // A widget taking focus (a text field) settles the route's first focus.
       if (kind === 'focus' && on) routeFocus?.focused();
     },
-  }), [group, routeFocus]);
+  }), [reportGroup, routeFocus]);
   const { style, text, fx } = useLeafStyle(node, ctx, ui);
   const host = useHost();
   const { still } = host.env;

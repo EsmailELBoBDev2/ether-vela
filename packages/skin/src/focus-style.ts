@@ -1,3 +1,14 @@
+import type { Layer, RNode } from './resolve';
+
+function groupLook(layer: Layer): boolean {
+  return layer.groupFocus !== undefined || layer.groupHover !== undefined;
+}
+
+/** Only a node with an authored group overlay needs the group's live interaction state. */
+export function hasGroupLook({ base, states }: Pick<RNode, 'base' | 'states'>): boolean {
+  return groupLook(base) || states.some(({ layer }) => groupLook(layer));
+}
+
 /** A paired light/dark inset ring stays visible on either artwork or a solid fill.
  * Keeping it inside the control also survives clipped rows, cards and guide cells.
  *

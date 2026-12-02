@@ -65,7 +65,7 @@ export interface ScreenPress {
 }
 
 export interface InheritedText { rows: Css; fontSize: number }
-export interface GroupState { hover: boolean; focus: boolean; report(kind: 'hover' | 'focus', on: boolean): void }
+export interface GroupState { hover: boolean; focus: boolean }
 
 /** A route tree's host as its nodes read it (TrackedHost); any other provider gives a plain host. */
 export const HostContext = createContext<SkinHost | HostSource | null>(null);
