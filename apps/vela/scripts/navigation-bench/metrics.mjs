@@ -49,17 +49,45 @@ export function summarizeHdmiLatency(presses, visiblePtsSeconds, range) {
 }
 
 // Negative bounds mean the last visible movement may have settled before key-up.
-export function summarizeHdmiSettle(presses, firstVisiblePtsSeconds, settledPtsSeconds, range) {
-  const [press] = presses;
+export function summarizeHdmiSettle(presses, settledPtsSeconds, range) {
+  const last = presses.at(-1);
   const [earliest, latest] = range;
-  if (presses.length !== 1 || !Number.isFinite(press.downMs) || !Number.isFinite(press.upMs) || press.upMs <= press.downMs ||
-      !Number.isFinite(firstVisiblePtsSeconds) || firstVisiblePtsSeconds < 0 ||
-      !Number.isFinite(settledPtsSeconds) || settledPtsSeconds < firstVisiblePtsSeconds ||
+  if (!last || !Number.isFinite(last.downMs) || !Number.isFinite(last.upMs) || last.upMs <= last.downMs ||
+      !Number.isFinite(settledPtsSeconds) || settledPtsSeconds < 0 ||
       !Number.isFinite(earliest) || !Number.isFinite(latest) || latest < earliest) {
-    throw new Error("Provide one calibrated hold with visible focus and a final settled frame");
+    throw new Error("Provide calibrated input and a final settled frame");
   }
-  const offset = settledPtsSeconds * 1000 - press.upMs;
+  const offset = settledPtsSeconds * 1000 - last.upMs;
+  if (latest + offset < last.downMs - last.upMs) throw new Error("Final focus predates the last press");
   return { releaseToSettleBoundsMs: [earliest + offset, latest + offset] };
+}
+
+const nativeKeyLine = /key=(up|down|left|right) action=([01]) repeat=(\d+) event=(\d+) down=(\d+)/g;
+
+// Group actual dispatches by Android's initial downTime. Keep both counts so a held key's
+// destination can be checked against delivered repeats, and a tap train against delivered taps.
+export function summarizeNativeKeys(text, presses) {
+  const keys = Array.from(text.matchAll(nativeKeyLine), ([, key, action, repeat, event, down]) => ({
+    key, action: Number(action), repeat: Number(repeat), event: Number(event), down: Number(down),
+  }));
+  const pending = keys.filter(key => presses.some(press => key.key === press.key &&
+    Math.abs(key.down - press.downMs) <= 70));
+  let keyDowns = 0;
+  let repeats = 0;
+  for (const press of presses) {
+    const matched = pending.filter(key => key.key === press.key && Math.abs(key.down - press.downMs) <= 70);
+    const first = matched[0];
+    const last = matched.at(-1);
+    const downEvents = matched.slice(0, -1);
+    if (!first || first.action !== 0 || first.repeat !== 0 || last.down !== first.down || last.action !== 1 || Math.abs(last.event - press.upMs) > 100 ||
+        downEvents.some((key, i) => key.down !== first.down || key.action !== 0 ||
+          (i > 0 && (key.repeat <= downEvents[i - 1].repeat || key.event < downEvents[i - 1].event)))) {
+      throw new Error("Missing or ambiguous Android dispatches in the lab input window");
+    }
+    keyDowns += downEvents.length;
+    repeats += downEvents.length - 1;
+  }
+  return { keyDowns, repeats, releases: presses.length };
 }
 
 // Frame annotations are indexed by input, with null for a press without a visible transition.

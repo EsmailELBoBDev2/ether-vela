@@ -10,7 +10,25 @@ module.exports = function withAndroidTVKeys(config) {
     if (mod.modResults.language !== 'kt') throw new Error('Android TV keys require a Kotlin MainActivity');
     const marker = '  // Vela Android TV hardware events';
     if (mod.modResults.contents.includes(marker)) return mod;
+    const traceNavigation = process.env.VELA_PERF_NAVIGATION === '1';
+    const navigationTrace = traceNavigation ? `
+  // Measurement builds collect the OS events before dispatch. Dump after the input and settle window.
+  private val velaNavSamples = mutableListOf<String>()
+  private val velaNavFlush = Runnable {
+    velaNavSamples.forEach { android.util.Log.i("VelaNavigation", it) }
+    velaNavSamples.clear()
+  }
+
+  private fun velaRecordNavigation(event: android.view.KeyEvent, type: String) {
+    val root = window.decorView
+    root.removeCallbacks(velaNavFlush)
+    velaNavSamples.add("key=" + type + " action=" + event.action + " repeat=" + event.repeatCount +
+      " event=" + event.eventTime + " down=" + event.downTime)
+    root.postDelayed(velaNavFlush, 1000)
+  }
+` : '';
     const code = `${marker}
+${navigationTrace}
   private fun isVelaHeroButton(view: android.view.View?): Boolean {
     val id = view?.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
     return id?.startsWith("vela-hero-action:") == true
@@ -219,7 +237,8 @@ module.exports = function withAndroidTVKeys(config) {
         android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> "channelDown"
         else -> null
       }
-      if (type != null) {
+      if (type != null) {${traceNavigation ? `
+        if (type == "up" || type == "down" || type == "left" || type == "right") velaRecordNavigation(event, type)` : ''}
         val focused = currentFocus
         // The D-pad can focus the editor without opening the IME. Select starts
         // editing explicitly; a hardware Enter still reaches the editor to submit.

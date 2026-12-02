@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hdmiVideoZero, summarizeHdmiLatency, summarizeHdmiSettle, summarizeAndroidCounters, parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
+import { hdmiVideoZero, summarizeHdmiLatency, summarizeHdmiSettle, summarizeAndroidCounters, parsePresses, summarizeLatency, summarizeMonotonicLatency, summarizeNativeKeys } from "../scripts/navigation-bench/metrics.mjs";
 
 test("rejects host-paced fallback timestamps", () => {
   expect(() => parsePresses("    0 right dev_uptime~1020 host=300.0200", 1)).toThrow();
@@ -54,14 +54,30 @@ test("carries clock uncertainty through the HDMI latency percentiles", () => {
 
 test("measures a hold's visible settle against key-up with the calibrated clock interval", () => {
   const press = { downMs: 1020, upMs: 3020 };
-  expect(summarizeHdmiSettle([press], 0.15, 2.09, [1000, 1020])).toEqual({
+  expect(summarizeHdmiSettle([press], 2.09, [1000, 1020])).toEqual({
     releaseToSettleBoundsMs: [70, 90],
   });
-  expect(summarizeHdmiSettle([press], 0.15, 2.0, [1010, 1030])).toEqual({
+  expect(summarizeHdmiSettle([press], 2.0, [1010, 1030])).toEqual({
     releaseToSettleBoundsMs: [-10, 10],
   });
-  expect(() => summarizeHdmiSettle([press, press], 0.15, 2.09, [1000, 1020])).toThrow();
-  expect(() => summarizeHdmiSettle([press], 0.15, 0.1, [1000, 1020])).toThrow();
+  expect(summarizeHdmiSettle([press, { downMs: 3200, upMs: 3230 }], 2.4, [1000, 1020])).toEqual({
+    releaseToSettleBoundsMs: [170, 190],
+  });
+  expect(() => summarizeHdmiSettle([press], 0.01, [990, 1000])).toThrow();
+});
+
+test("counts Android auto-repeats from dispatch, separate from lab presses", () => {
+  const input = [
+    "I VelaNavigation: key=down action=0 repeat=0 event=1023 down=1023",
+    "I VelaNavigation: key=down action=0 repeat=1 event=1523 down=1023",
+    "I VelaNavigation: key=down action=0 repeat=2 event=1573 down=1023",
+    "I VelaNavigation: key=down action=1 repeat=0 event=3021 down=1023",
+  ].join("\n");
+  expect(summarizeNativeKeys(input, [{ key: "down", downMs: 1020, upMs: 3020 }])).toEqual({
+    keyDowns: 3, repeats: 2, releases: 1,
+  });
+  expect(() => summarizeNativeKeys(input, [{ key: "down", downMs: 1020, upMs: 2030 }])).toThrow();
+  expect(() => summarizeNativeKeys(input.slice(0, input.lastIndexOf("\n")), [{ key: "down", downMs: 1020, upMs: 3020 }])).toThrow();
 });
 
 test("scores cumulative HWUI counters only across the same process epoch", () => {
