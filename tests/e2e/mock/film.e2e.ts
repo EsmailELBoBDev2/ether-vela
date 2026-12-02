@@ -140,6 +140,8 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
       await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
       await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+      await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+      await screen.getByTestId('detail-play').tap();
       await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 30_000 });
       await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
       const scrubber = screen.getByTestId('player-scrub');
@@ -168,6 +170,8 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
       await expect(screen.getByRole('button', 'Versions')).toBeVisible({ timeout: 30_000 });
       await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+      await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+      await screen.getByTestId('detail-play').tap();
       await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
       const scrubber = screen.getByTestId('player-scrub');
       await expect(scrubber).toBeEnabled({ timeout: 30_000 });

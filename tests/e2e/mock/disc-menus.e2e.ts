@@ -218,13 +218,18 @@ describe('Disc menus deterministic release gate', () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       const faults = (discIndexStepMs: number) =>
         page.request.post(new URL('/__admin/faults', page.url()).href, { data: { discIndexStepMs } });
-      await app.open('/vela/title/disc-hdmv');
+      // The shared test browser defaults to reduced motion. This case measures the animation.
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
       try {
+        await app.open('/vela/title/disc-hdmv');
         expect((await faults(2000)).status()).toBe(200);
         await screen.getByTestId('detail-disc-menu').press('Enter');
         const label = 'Preparing this disc for the first time…';
         const progress = screen.getByTestId('disc-preparation-progress');
         await expect(screen.getByText(label, { exact: true })).toBeVisible();
+        await expect(screen.getByRole('heading', 'Blue Meridian')).toBeVisible();
+        await expect(screen.getByText('Blu-ray', { exact: true })).toBeVisible();
+        await expect(screen.getByText('Next time this disc opens in seconds.', { exact: true })).toBeVisible();
         await expect(progress).toHaveAttribute('role', 'progressbar');
         await expect(progress).toHaveAttribute('aria-valuenow', '0');
         await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
@@ -247,6 +252,7 @@ describe('Disc menus deterministic release gate', () => {
           await screen.getByTestId('disc-stage').press('Escape');
           expect((await deletion).status()).toBe(204);
         }
+        await page.emulateMedia({ reducedMotion: 'reduce' });
         expect((await faults(0)).status()).toBe(200);
       }
     });
