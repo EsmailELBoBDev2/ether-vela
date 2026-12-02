@@ -1,0 +1,44 @@
+# Android TV navigation benchmark
+
+Use the published TV APK as the baseline. Record its version, SHA-256, app settings, video mode, device temperature, and test content. Use the same display mode, device, dataset, starting focus, warm-up, and cadence for each comparison. Claim the device with the lab MCP and keep it claimed for setup and capture. Pause all playback and mute the media stream before opening the playback case. Restore the media volume after playback has stopped.
+
+Navigate to the starting focus with the lab remote. Use a fresh output directory for every run.
+
+```sh
+export PATH="$HOME/.scratch/tmp/vela/bun-1.4.2/bun-darwin-aarch64:$PATH"
+LAB_OWNER="your lab claim owner"
+scratch="$HOME/.scratch/tmp/your-thread-id"
+mkdir -p "$scratch"
+bun apps/vela/scripts/navigation-bench/collect.mjs \
+  --device tx1-box --owner "$LAB_OWNER" --app app.ether.vela \
+  --screen home-rail --key right --out "$scratch/tx1-vela-home-right-01"
+```
+
+The default run requests 20 key-downs 150 ms apart, with each key held for 30 ms. Use `--repeat 1` on transitions and for isolated presses, and `--repeat 1 --hold 3000 --interval 3500` for continuous holds. Check the starting screenshot and the endpoint focus against the expected destination. Annotate no-move events, endpoints, overshoot, and changes that settle after the last press. Choose a grid or row with enough destinations for the train, or declare the boundary before running. Repeat single-press cases from the same starting position to get a distribution.
+
+| Screen | Starting focus and run |
+| --- | --- |
+| Home rail | First card of a populated rail, Right. Repeat with Down across populated rails. |
+| Hero to first rail | Hero action, individual Down presses through the visible focus stops into the first card. Record each stop. |
+| Movies | First column of a long library grid below the filters, Down. Repeat Right on a row. |
+| Title actions | First title action, Right. |
+| Cast | First member of a populated cast row, Right. |
+| Search results | First result with a populated grid and keyboard closed, Right and Down. |
+| Live TV | First program cell in a populated guide, Right and Down. |
+| Player | First actionable item in the visible controls of the same muted HEVC fixture, Right. Record the selected control as well as continued video playback. |
+
+Run equivalent routes with Plex (`com.plexapp.android`), Jellyfin (`org.jellyfin.androidtv`) or Moonfin, and YouTube (`com.google.android.youtube.tv`). Record app and content versions and mark unavailable surfaces explicitly. Leave Kodi alone on the TX1.
+
+The collector saves starting and ending focus, raw device key-downs, HDMI recording paths and contact frames, and before/after Android graphics stats. Fetch the lab video and its frame CSV from the returned paths. Verify the video spans the whole train. Tune `--lead-ms` and `--seconds` if needed. The script requires a device-clock injection method. The Java `input keyevent` fallback queues shell commands and only reports command completion on the device. Those observations cannot be scored as paced app input.
+
+The HDMI CSV from the current lab server contains encoded, relative video PTS. Absolute press-to-visible latency needs a calibrated zero point for that recording on the device's monotonic clock. Obtain a capture-frame clock anchor and a device-to-capture clock offset with a measured uncertainty. Record both anchors and their error bounds with the run. An MCP request start, recording filename, and host receipt of a key report do not establish the required common timeline. Without calibration, report HDMI cadence and key cadence independently. HDMI drops are capture timestamp gaps. App jank needs Android graphics data within the press window or a separate system trace, and duplicate HDMI frames alone also occur on static content.
+
+To score a calibrated run, annotate the first video PTS where each expected focus change is visible. Enter `null` for a press with no identifiable transition. Supply `deviceMsAtVideoZero`, `visiblePtsSeconds`, and a `calibration` description in JSON.
+
+```sh
+bun apps/vela/scripts/navigation-bench/summarize.mjs "$scratch/tx1-vela-home-right-01" annotations.json
+```
+
+For app attribution, capture a separate Perfetto pass on the same route with scheduling, graphics, view, and input categories supported by the device. Use `bun apps/vela/scripts/navigation-bench/graphics.mjs <run-directory>` to report observed HWUI frames over budget during the train. A framestats ring buffer can overwrite old entries, so treat the frame count as observed evidence. Use the key-down windows to measure CPU running time on the JS thread and app main thread and inspect Fabric commit/mount slices where present. Keep Hermes and instrumented Fabric passes separate from the stock visual timings. A release APK without profiler support needs a profile build before these costs can be attributed to JS functions. Record Home-ready time separately from navigation using a cold launch and the first frame where the initial focus can move.
+
+At the end, go to the launcher Home with playback stopped, verify the published APK digest after any build swaps, restore lab settings, and release the claim.
