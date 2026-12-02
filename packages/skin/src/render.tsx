@@ -1262,7 +1262,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
         : holds(child.when, ctx, env) ? [<SkinNode key={i} node={child} ctx={ctx} />] : []);
       const search = repeat?.kind === 'repeat' && (repeat.over === 'search.titles' || repeat.over === 'search.sectionResults');
-      content = <GridTrack grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} />;
+      const pagedLibrary = repeat?.kind === 'repeat' && repeat.over === 'library.items'
+        && repeat.implicitLimit && !repeat.when.length && cells.length < repeat.limit
+        && env.library?.model?.more && env.library.viewLoad !== 'failed';
+      content = <GridTrack grid={fx.grid} rowGap={style.rowGap} items={cells} search={search}
+        loadNext={pagedLibrary ? () => host.loadMore('library', '') : undefined} />;
     }
   }
   if (measuring) {
@@ -1952,8 +1956,8 @@ function WindowedGrid(props: Omit<React.ComponentProps<typeof WebLibraryGrid>, '
 /** A grid's cells, in a track that fills the box's content width. The track measures that width
  * itself (a box's padding may be a percentage of its parent's width), and the columns divide it:
  * auto-fill takes as many columns as fit at the minimum, then stretches them to fill the row. */
-function GridTrack({ grid, rowGap, items, search }: {
-  grid: NonNullable<Effects['grid']>; rowGap: unknown; items: ReactElement[]; search?: boolean;
+function GridTrack({ grid, rowGap, items, search, loadNext }: {
+  grid: NonNullable<Effects['grid']>; rowGap: unknown; items: ReactElement[]; search?: boolean; loadNext?: () => void;
 }) {
   const [width, setWidth] = useState(0);
   // A library page is a hundred cards: the first screenful draws at once and the rest a batch at a
@@ -1972,8 +1976,12 @@ function GridTrack({ grid, rowGap, items, search }: {
   const [wanted, setWanted] = useState(0);
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
+  const page = useRef(loadNext);
+  page.current = loadNext;
+  const hasNext = loadNext !== undefined;
   const focus = useMemo(() => androidTV ? gridFocus({
     wanted: count => setWanted(count),
+    page: () => page.current?.(),
     later: run => requestAnimationFrame(run),
   }) : null, []);
   useEffect(() => (focus ? listenGridKeys(focus) : undefined), [focus]);
@@ -2032,7 +2040,7 @@ function GridTrack({ grid, rowGap, items, search }: {
   const shown = Math.min(budget, items.length);
   const rowsLeft = Math.ceil((items.length - shown) / count);
   const gapPoints = typeof rowGap === 'number' ? rowGap : 0;
-  useLayoutEffect(() => { if (width > 0) focus?.shape({ columns: count, shown, total: items.length }); }, [focus, width, count, shown, items.length]);
+  useLayoutEffect(() => { if (width > 0) focus?.shape({ columns: count, shown, total: items.length, more: hasNext }); }, [focus, width, count, shown, items.length, hasNext]);
   const cellValue = (grid: GridFocus, index: number) => {
     let value = cellValues.current.get(index);
     if (!value || value.grid !== grid) cellValues.current.set(index, value = { grid, index });
@@ -2041,7 +2049,7 @@ function GridTrack({ grid, rowGap, items, search }: {
   // While rows are left to draw, the activity keeps a Down press that would leave the track on its card.
   // It also brings a card focused before its layout (focus moved here as its row was drawn) on screen.
   return (
-    <View style={track} nativeID={focus ? (width > 0 && rowsLeft > 0 ? GRID_OPEN : GRID_DRAWN) : undefined} collapsable={focus ? false : undefined} onLayout={e => {
+    <View style={track} nativeID={focus ? (width > 0 && (rowsLeft > 0 || hasNext) ? GRID_OPEN : GRID_DRAWN) : undefined} collapsable={focus ? false : undefined} onLayout={e => {
       // Hidden retained sections report zero width. Keep their cells and scroll
       // extent mounted until a visible layout supplies the new usable width.
       const next = e.nativeEvent.layout.width;

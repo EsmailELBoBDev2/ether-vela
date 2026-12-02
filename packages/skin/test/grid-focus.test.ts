@@ -65,11 +65,12 @@ describe('a grid\'s bookkeeping', () => {
     const queue: (() => void)[] = [];
     const focused: number[] = [];
     let wanted = 0;
-    const grid = gridFocus({ wanted: count => { wanted = count; }, later: run => { queue.push(run); } });
+    let pages = 0;
+    const grid = gridFocus({ page: () => { pages++; }, wanted: count => { wanted = count; }, later: run => { queue.push(run); } });
     const card = (index: number): GridCard => ({ requestTVFocus: () => { focused.push(index); } });
     const draw = (from: number, to: number) => { for (let i = from; i < to; i++) grid.register(i, card(i), 1000 + i); };
     const flush = () => { while (queue.length) queue.shift()!(); };
-    return { grid, focused, draw, flush, wanted: () => wanted };
+    return { grid, focused, draw, flush, wanted: () => wanted, pages: () => pages };
   }
   const down = (index: number) => ({ eventType: 'down', eventKeyAction: 0, gridHeld: true, focusTag: 1000 + index });
 
@@ -112,6 +113,51 @@ describe('a grid\'s bookkeeping', () => {
     expect(h.focused).toEqual([44, 68, 92, 116, 140]);
     expect(h.grid.pending).toBeNull();
     expect(h.wanted()).toBe(0);
+  });
+
+  test('requests the next page once and lands queued presses past the first 100 titles', () => {
+    const h = harness();
+    h.grid.shape({ columns: 6, shown: 48, total: 100, more: true });
+    h.draw(0, 48);
+    h.grid.focused(42);
+    for (let i = 0; i < 13; i++) expect(h.grid.key(down(42))).toBe(true);
+    expect(h.grid.pending).toEqual({ row: 20, column: 0 });
+    expect(h.pages()).toBe(1);
+    expect(h.wanted()).toBe(100);
+
+    h.draw(48, 100);
+    h.grid.shape({ columns: 6, shown: 100, total: 100, more: true });
+    h.flush();
+    expect(h.focused).toEqual([96]);
+    h.grid.focused(96);
+    expect(h.grid.pending).toEqual({ row: 20, column: 0 });
+    expect(h.pages()).toBe(1);
+
+    h.grid.shape({ columns: 6, shown: 100, total: 200, more: true });
+    expect(h.wanted()).toBe(126);
+    h.draw(100, 126);
+    h.grid.shape({ columns: 6, shown: 126, total: 200, more: true });
+    h.flush();
+    expect(h.focused).toEqual([96, 120]);
+    h.grid.focused(120);
+    expect(h.grid.pending).toBeNull();
+    expect(h.pages()).toBe(1);
+  });
+
+  test('a partial page keeps the requested column until the source is exhausted', () => {
+    const h = harness();
+    h.grid.shape({ columns: 6, shown: 100, total: 100, more: true });
+    h.draw(0, 100);
+    h.grid.focused(95);
+    h.grid.key(down(95));
+    h.flush();
+    expect(h.focused).toEqual([]);
+    expect(h.pages()).toBe(1);
+    h.grid.shape({ columns: 6, shown: 100, total: 100 });
+    h.flush();
+    expect(h.focused).toEqual([99]);
+    h.grid.focused(99);
+    expect(h.grid.pending).toBeNull();
   });
 
   test('a batch short of the target moves focus to its deepest row in the meantime', () => {
