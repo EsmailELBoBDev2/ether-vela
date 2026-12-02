@@ -102,6 +102,8 @@ test('a title choice is carried into Play, Restart and Disc menu without touchin
   expect(titleVersionArg('title-1', top, 'play', 'title-1')).toBe('title-1||||v4k');
   expect(titleVersionArg('title-1', top, 'play', 'title-1||audio|0')).toBe('title-1||audio|0|v4k');
   expect(titleVersionArg('title-1', auto, 'play', 'title-1')).toBe('title-1');
+  expect(titleVersionArg('title-1', { ...auto, label: 'Auto · 1080p Blu-ray' }, 'play', 'title-1||audio|0')).toBe('title-1||audio|0');
+  expect(titleVersionArg('title-1', { ...top, recommended: true }, 'play', 'title-1')).toBe('title-1||||v4k');
   const disc = { ...top, disc: { format: 'bluray', menus: 'scene' } } as const;
   expect(titleVersionArg('title-1', disc, 'openDiscMenu', 'title-1')).toBe('title-1|v4k');
   expect(titleVersionArg('title-1', auto, 'openDiscMenu', 'title-1')).toBe('title-1');
