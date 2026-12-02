@@ -97,6 +97,17 @@ test('nearby page prefetch waits for focus when the destination is already loade
   expect(h.pages).toEqual([true]);
 });
 
+test('focus within the current viewport does not mount another row in the quiet window', () => {
+  const h = setup();
+  h.draw(6);
+  h.key(0);
+  h.frame();
+  expect(h.targets).toEqual([6]);
+  h.grid.focused(6);
+  h.quiet();
+  expect(h.windows).toEqual([]);
+});
+
 test('a new target waits for native focus acknowledgment and keeps the intervening input', () => {
   const h = setup();
   h.draw(6);

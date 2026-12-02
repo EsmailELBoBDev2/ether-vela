@@ -24,8 +24,10 @@ import { currentlyAiring, sameGridContent } from './content';
 import { useGuideMinute } from './clock';
 import type { LiveController } from './controller';
 import { guideRender, startGuideFrames } from './diagnostics';
+import { latestFocusFrame } from '../../focus-frame';
 
-interface PendingFocus { index: number; minute: number; after?: string; key?: string; takeFocus?: boolean; alignTime?: boolean }
+interface PendingFocus { index: number; minute: number; after?: string; key?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
+interface GuideDestination { channel: string; programme?: string; minute: number; after?: string; key: string }
 
 export interface GridHandle {
   /** Enter the grid at the selected channel and visible time. */
@@ -125,6 +127,12 @@ function SharedGuideGrid(props: GridProps) {
   const deferredEnter = useRef(false);
   const deferredChannel = useRef<string | undefined>(undefined);
   const pending = useRef<PendingFocus | null>(null);
+  const cursor = useRef<GuideDestination | null>(null);
+  const presentDirection = useRef<(target: GuideDestination) => void>(() => {});
+  const directionFrame = useMemo(() => latestFocusFrame<GuideDestination>(run => requestAnimationFrame(run), target => presentDirection.current(target)), []);
+  const clearDirection = () => { cursor.current = null; directionFrame.clear(); };
+  useEffect(() => { if (!props.active) clearDirection(); }, [props.active]);
+  useEffect(() => () => directionFrame.clear(), [directionFrame]);
   const initialFocus = useRef(false);
   const previousStarts = useRef(model.dayStarts ?? {});
   const previousOrigin = useRef(model.startsAt);
@@ -197,6 +205,7 @@ function SharedGuideGrid(props: GridProps) {
     previousOrigin.current = model.startsAt;
     if (added) {
       if (focusMinute.current >= 0) focusMinute.current += added;
+      if (cursor.current) cursor.current.minute += added;
       if (toolbarMinute.current !== null) toolbarMinute.current += added;
       if (pending.current) pending.current.minute += added;
       scrollTo(currentX() / scale + added, false);
@@ -204,6 +213,7 @@ function SharedGuideGrid(props: GridProps) {
   }, [model.dayStarts, model.startsAt, scale, scrollTo, scrollX]);
 
   const enterGrid = (channelId?: string) => {
+    clearDirection();
     if (!props.active || !body.width || Platform.isTV && (!canvas.width || !canvas.height) || waitingTime.current) {
       deferredEnter.current = true;
       if (channelId) deferredChannel.current = channelId;
@@ -236,8 +246,9 @@ function SharedGuideGrid(props: GridProps) {
   };
   useEffect(() => { applyTimeTarget(); }, [model.dayStarts, model.nowMinute]);
   useImperativeHandle(props.handle, () => ({
-    leaveGrid() { pending.current = null; deferredEnter.current = false; deferredChannel.current = undefined; initialFocus.current = true; },
+    leaveGrid() { clearDirection(); pending.current = null; deferredEnter.current = false; deferredChannel.current = undefined; initialFocus.current = true; },
     selectChannel(channelId) {
+      clearDirection();
       const index = rows.findIndex(channel => channel.id === channelId);
       const channel = rows[index];
       if (!channel) return false;
@@ -247,16 +258,19 @@ function SharedGuideGrid(props: GridProps) {
     },
     focusGrid: enterGrid,
     jumpDay(day) {
+      clearDirection();
       pending.current = null; initialFocus.current = true;
       waitingTime.current = { kind: 'day', day, offset: 0 };
       return applyTimeTarget();
     },
     jumpNow() {
+      clearDirection();
       pending.current = null; initialFocus.current = true;
       waitingTime.current = { kind: 'now', offset: 0 };
       return applyTimeTarget();
     },
     toTop() {
+      clearDirection();
       pending.current = null; deferredEnter.current = false; deferredChannel.current = undefined; initialFocus.current = true;
       const channel = rows[0];
       if (!channel) return;
@@ -272,6 +286,7 @@ function SharedGuideGrid(props: GridProps) {
       props.onSelect(channel, now >= 0 ? programmeOverlapping(channel, now) ?? null : null);
     },
     shift(hours) {
+      clearDirection();
       pending.current = null; deferredEnter.current = false; initialFocus.current = true;
       if (waitingTime.current) { waitingTime.current.offset += hours * 60; applyTimeTarget(); return 0; }
       const target = Math.floor(currentX() / scale / 30) * 30 + hours * 60;
@@ -291,7 +306,23 @@ function SharedGuideGrid(props: GridProps) {
       props.onWatch(channel.id);
       return;
     }
-    if (pending.current) {
+    const previous = nativeReady ? cursor.current : null;
+    if (previous) {
+      channel = rows.find(row => row.id === previous.channel) ?? channel;
+      p = channel.programmes.find(programme => programme.id === previous.programme) ?? null;
+      focusMinute.current = previous.minute;
+    }
+    const move = (index: number, programme: GuideProgramme | null, target: GuideChannel = rows[index]!, after?: string) => {
+      if (nativeReady && target) {
+        const destination = { channel: target.id, programme: programme?.id, minute: focusMinute.current, after, key };
+        cursor.current = destination;
+        directionFrame.request(destination);
+      } else {
+        reveal(index, programme, target);
+        if (pending.current) { pending.current.after = after; pending.current.key = key; }
+      }
+    };
+    if (!nativeReady && pending.current) {
       if (pending.current.key === key) { prevent(); return; }
       pending.current = null;
     }
@@ -305,10 +336,10 @@ function SharedGuideGrid(props: GridProps) {
           : [...channel.programmes].reverse().find(p => p.at + p.span <= minute);
         if (next) {
           focusMinute.current = key === 'ArrowRight' ? next.at : programmeMinute(next, next.at + next.span);
-          reveal(index, next);
+          move(index, next);
         } else {
           focusMinute.current = gapStep(minute, key === 'ArrowRight' ? 1 : -1, model.minutes);
-          reveal(index, null, channel);
+          move(index, null, channel);
         }
         return;
       }
@@ -319,14 +350,12 @@ function SharedGuideGrid(props: GridProps) {
         const minute = key === 'ArrowLeft' ? p.at - 0.01 : p.at + p.span;
         if (minute < 0 || minute >= model.minutes) { props.onRange(minute - 180, minute + 180); return; }
         focusMinute.current = minute;
-        reveal(index, null, channel);
-        const waiting = pending.current as PendingFocus | null;
-        if (waiting) { waiting.after = p.id; waiting.key = key; }
+        move(index, null, channel, p.id);
         return;
       }
       prevent();
       focusMinute.current = key === 'ArrowRight' ? next.at : programmeMinute(next, next.at + next.span);
-      reveal(index, next);
+      move(index, next);
       return;
     }
     if (Platform.OS === 'web' && guideEscapeKey(key)) { prevent(); navigation?.escape(); return; }
@@ -335,25 +364,21 @@ function SharedGuideGrid(props: GridProps) {
     if (step === undefined) return;
     prevent();
     // Up from the first channel: a TV goes on to the top bar, a keyboard to the guide's toolbar.
-    if (index === 0 && step < 0) { if (Platform.isTV) navigation?.top(); else navigation?.toolbar(); return; }
+    if (index === 0 && step < 0) { clearDirection(); if (nativeReady) navigation?.top(); else navigation?.toolbar(); return; }
     const target = Math.max(0, Math.min(rows.length - 1, index + step));
     const minute = focusMinute.current >= 0 ? focusMinute.current : Math.max(p?.at ?? landing.minute, currentX() / scale);
     focusMinute.current = minute;
     const channelThere = rows[target];
-    if (channelThere) {
-      reveal(target, programmeOverlapping(channelThere, minute) ?? null, channelThere);
-      const waiting = pending.current as PendingFocus | null;
-      if (waiting) waiting.key = key;
-    }
+    if (channelThere) move(target, programmeOverlapping(channelThere, minute) ?? null, channelThere);
   };
 
-  const reveal = (index: number, programme: GuideProgramme | null, channel?: GuideChannel, takeFocus = true, alignTime = true) => {
+  const reveal = (index: number, programme: GuideProgramme | null, channel?: GuideChannel, takeFocus = true, alignTime = true, immediate = false) => {
     const targetChannel = channel ?? rows[index];
     if (!targetChannel) return;
     const minute = focusMinute.current >= 0 ? focusMinute.current : programme?.at ?? landing.minute;
     const covered = !model.loadedRanges || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
     if ((!targetChannel.listingsLoaded || !covered) && !targetChannel.listingsUnavailable) {
-      pending.current = { index, minute, takeFocus, alignTime };
+      pending.current = { index, minute, takeFocus, alignTime, immediate };
       if (!takeFocus) props.onSelect(targetChannel, null);
       if (!covered) props.onRange(minute - 150, minute + 240);
       const range = rowWindow(index, rows.length, Math.ceil(body.height / row));
@@ -371,13 +396,13 @@ function SharedGuideGrid(props: GridProps) {
       if (!Platform.isTV) scrollY.value = offset;
       setRowBase(Math.floor(offset / row / 4) * 4);
       if (!Platform.isTV) setPaintRow(Math.floor(offset / row));
-      if (Platform.isTV) targetY.value = still ? offset : withSpring(offset, { damping: 30, stiffness: 240, overshootClamping: true });
+      if (Platform.isTV) targetY.value = still || immediate ? offset : withSpring(offset, { damping: 30, stiffness: 240, overshootClamping: true });
       else list.current?.scrollToOffset({ offset, animated: !still });
     }
     if (!opening && alignTime) {
       const anchor = programme ? programmeMinute(programme, focusMinute.current) : Math.max(0, minute);
       const next = bandOffset(anchor * scale, 1, currentX(), body.width - rail, width);
-      if (next !== currentX()) scrollTo(next / scale, true);
+      if (next !== currentX()) scrollTo(next / scale, !immediate);
     }
     const gap = !programme && targetChannel.listed && !targetChannel.listingsUnavailable ? programmeGap(targetChannel, minute, model.minutes) : undefined;
     const id = programme ? cellId(programme.id, targetChannel.id) : gap ? gapId(targetChannel.id, gap.at) : `guide-empty-${targetChannel.id}`;
@@ -385,18 +410,30 @@ function SharedGuideGrid(props: GridProps) {
     if (takeFocus) navigation?.request(Platform.isTV ? 'guide-grid-focus' : id);
   };
 
+  presentDirection.current = target => {
+    const index = rows.findIndex(row => row.id === target.channel);
+    const channel = rows[index];
+    if (!channel || !props.active) return;
+    focusMinute.current = target.minute;
+    const programme = channel.programmes.find(programme => programme.id === target.programme) ?? null;
+    reveal(index, programme, channel, true, true, true);
+    if (pending.current) { pending.current.after = target.after; pending.current.key = target.key; }
+  };
+
   useEffect(() => {
     if (!props.active || !body.width || Platform.isTV && (!canvas.width || !canvas.height)) return;
     if (deferredEnter.current && !waitingTime.current) { deferredEnter.current = false; enterGrid(); return; }
     if (pending.current) {
-      const { index, minute, after, takeFocus, alignTime } = pending.current;
+      if (cursor.current && (cursor.current.channel !== rows[pending.current.index]?.id || cursor.current.minute !== pending.current.minute)) return;
+      const { index, minute, after, takeFocus, alignTime, immediate } = pending.current;
       const channel = rows[index];
       if (!channel?.listingsUnavailable && model.loadedRanges && !model.loadedRanges.some(range => range.from <= minute && range.to > minute)) return;
       if (channel?.listingsLoaded || channel?.listingsUnavailable) {
         focusMinute.current = minute;
         const programme = programmeOverlapping(channel, minute) ?? null;
         if (after && programme?.id === after) { pending.current = null; return; }
-        reveal(index, programme, channel, takeFocus !== false, alignTime !== false);
+        if (cursor.current) cursor.current.programme = programme?.id;
+        reveal(index, programme, channel, takeFocus !== false, alignTime !== false, immediate);
       }
       return;
     }

@@ -580,10 +580,11 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
   usePager(readsPager(node) ? ctx.row?.id : undefined);
-  const { env } = useHost();
+  const { env, nativeGridIntent } = useHost();
   const loadingLibraryNav = useContext(LoadingLibraryNav);
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
+  const horizontal = useContext(RowScroll) !== null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
     && node.children.some(child => child.id === 'vela-library-views')) {
@@ -609,6 +610,8 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
     // focus to the pager, where Select picked the first title).
     let shown = 0;
     const steadyHero = node.over === 'home.hero' && Platform.isTV;
+    const rail = horizontal && nativeGridIntent && (node.over === 'row.items' || node.over === 'detail.cast' || node.over === 'detail.extras');
+    const positions: boolean[] = [];
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
     const drawn = items(node, ctx, env).flatMap(c => {
       const context = c.row && c.row !== ctx.row ? { ...c, rowVisibleCount: visibleRowItems(node.item, c, env) } : c;
@@ -616,12 +619,14 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
       const key = steadyHero ? `hero-shown-${shown++}` : itemKey(node, c, env);
       // A plugin's surface row draws its surface in the row's place (Home or a library's rows), or nothing.
       if (c.row?.surface) return SurfaceRow ? [<SurfaceRow key={key} id={c.row.id} surface={c.row.surface} />] : [];
+      if (rail) positions.push(railFocusable(node.item, context, env));
       return [<SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />];
     });
     const TitlePanels = node.over === 'detail.related' ? surfaceSlots?.titlePanels : undefined;
     const title = TitlePanels ? env.detail?.title[0] : undefined;
     if (TitlePanels && title) drawn.push(<TitlePanels key="surface-title-panels" id={title.id} kind={title.kind} />);
     const lazy = node.items ? undefined : LAZY_REPEATS[node.over];
+    if (rail) return <HorizontalIntentRepeat lazy={lazy} items={drawn} positions={positions} />;
     return lazy ? <LazyRepeat axis={lazy.axis} first={lazy.first} batch={lazy.batch}>{drawn}</LazyRepeat> : <>{drawn}</>;
   }
   // A menu or drawer that opens with a motion also leaves with one (not on TV, whose focus motion
@@ -649,6 +654,12 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
     // Rich blocks (docs/experiences.md): native engines with named parts (blocks/listen).
     case 'rich': return <RichBlock node={node} ctx={ctx} />;
   }
+}
+
+function railFocusable(node: RNode, ctx: Ctx, env: Env): boolean {
+  if (node.kind !== 'box' || !holds(node.when, ctx, env)) return false;
+  return !!node.press && node.directionalFocus !== false && selectable(node) && (!node.disabled || !holds(node.disabled, ctx, env))
+    || node.children.some(child => railFocusable(child, ctx, env));
 }
 
 /** Redraw when the row's pager ends change (nothing without a row). */
@@ -1286,9 +1297,10 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       const pagedLibrary = libraryItems && cells.length < repeat.limit
         && env.library?.model?.more && env.library.viewLoad !== 'failed';
       const model = env.library?.model;
-      const intent = !!(host.nativeGridIntent && libraryItems && model
+      const intent = !!(host.nativeGridIntent && (search || libraryItems && model)
         && (style.rowGap === undefined || typeof style.rowGap === 'number'));
-      const windowKey = intent ? JSON.stringify([model!.id, cells[0]?.key, model!.sort, model!.direction,
+      const windowKey = intent && search ? JSON.stringify([repeat.over, env.query, cells[0]?.key])
+        : intent && model ? JSON.stringify([model.id, cells[0]?.key, model.sort, model.direction,
         model!.query, model!.kindFilter, model!.genreFilter, model!.facetFilters, model!.playedFilter,
         model!.favoriteFilter, model!.yearFilter, model!.startOffset]) : undefined;
       content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent}
@@ -1478,7 +1490,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       const kind = (node.id && fill(node.id, ctx, env).startsWith('episode-')) ? 'episode' : press?.action === 'select' && arg.includes('|season|') ? 'season' : press?.action === 'playExtra' ? 'extra' : undefined;
       const unepisode = kind && !disabled ? episodeNav?.register(target, kind, ctx.index) : undefined;
       // A grid card: the grid moves focus to it once drawn (grid-focus.ts).
-      const ungrid = gridCell && cardPrimary && focusable && !disabled
+      const ungrid = gridCell && (cardPrimary || searchCard) && focusable && !disabled
         ? gridCell.grid.register(gridCell.index, target, findNodeHandle(target as HostInstance) ?? null) : undefined;
       if (press && !disabled && !unfocusable && node.directionalFocus !== false && selectable(node)) {
         routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play');
@@ -1584,13 +1596,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
           routeFocus?.focused();
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
-          if (gridCell && cardPrimary) gridCell.grid.focused(gridCell.index);
+          if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
           if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
         }}
         onBlur={() => {
           set('focus', false);
           if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.setRowFocused(false);
-          if (gridCell && cardPrimary) gridCell.grid.blurred(gridCell.index);
+          if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
           if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
         }}
@@ -1888,19 +1900,20 @@ const LAZY_STILL_PIECE_MS = 48;
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-function LazyRepeat({ axis, first, batch, children }: { axis: 'x' | 'y'; first: number; batch: number; children: ReactElement[] }) {
+function LazyRepeat({ axis, first, batch, children, wanted = 0 }: { axis: 'x' | 'y'; first: number; batch: number; children: ReactElement[]; wanted?: number }) {
   const [count, setCount] = useState(first);
   const [pitch, setPitch] = useState(0);
   const spacer = useRef<HostInstance>(null);
   const counted = useRef(count);
-  counted.current = count;
+  const budget = Math.max(count, wanted);
+  counted.current = budget;
   const total = useRef(children.length);
   total.current = children.length;
   // The spacer's offset at an earlier count: its movement per item is the items' pitch.
   const sample = useRef<LazySample | null>(null);
   const route = useContext(RouteLayout);
   const row = useContext(RowScroll);
-  const shown = Math.min(count, children.length);
+  const shown = Math.min(budget, children.length);
   const complete = shown >= children.length;
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // `waiting`: a press waits on what is not drawn yet; the spacer next to the screen draws on whatever the reach.
@@ -1925,9 +1938,12 @@ function LazyRepeat({ axis, first, batch, children }: { axis: 'x' | 'y'; first: 
       }
       // A transition: drawing a batch of rows or cards yields to the remote, so a press made while
       // it draws moves focus at once instead of waiting for every card of the batch.
-      startTransition(() => setCount(n => (n === at && n < total.current ? n + lazyBatch(axis, batch, moving, liteRender()) : n)));
+      startTransition(() => setCount(n => {
+        const current = Math.max(n, wanted);
+        return current === at && current < total.current ? current + lazyBatch(axis, batch, moving, liteRender()) : n;
+      }));
     });
-  }, [axis, batch]);
+  }, [axis, batch, wanted]);
   const aheadRef = useRef(ahead);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
@@ -1942,7 +1958,7 @@ function LazyRepeat({ axis, first, batch, children }: { axis: 'x' | 'y'; first: 
     if (complete) return;
     const frame = requestAnimationFrame(() => ahead());
     return () => cancelAnimationFrame(frame);
-  }, [count, complete, ahead]);
+  }, [budget, complete, ahead]);
   useEffect(() => (complete || !route ? undefined : route.onScroll(scrolled)), [complete, route, scrolled]);
   useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(scrolled)), [complete, row, scrolled, axis]);
   useEffect(() => (complete || !androidTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, axis]);
@@ -1968,6 +1984,40 @@ function LazyRepeat({ axis, first, batch, children }: { axis: 'x' | 'y'; first: 
         }} />}
     </>
   );
+}
+
+function HorizontalIntentRepeat({ lazy, items, positions }: {
+  lazy?: { axis: 'x' | 'y'; first: number; batch: number }; items: ReactElement[]; positions: boolean[];
+}) {
+  const nativeIndices = positions.flatMap((eligible, index) => eligible ? [index] : []);
+  const current = useRef(nativeIndices);
+  current.current = nativeIndices;
+  const [wanted, setWanted] = useState(0);
+  const focus = useMemo(() => gridIntentFocus({
+    axis: 'horizontal',
+    window(value) {
+      const child = value.destination === undefined ? undefined : current.current[value.destination];
+      if (child !== undefined) setWanted(previous => Math.max(previous, child + 1));
+    },
+    later: requestAnimationFrame, afterMount: queueMicrotask,
+    afterDelay: (run, ms) => setTimeout(run, ms), now: () => performance.now(),
+    whenQuiet() {},
+  }), []);
+  useEffect(() => listenGridKeys(focus), [focus]);
+  const total = nativeIndices.length;
+  useLayoutEffect(() => { focus.shape({ columns: Math.max(1, total), shown: total, total }); }, [focus, total]);
+  const values = useRef(new Map<number, GridCellValue>());
+  let index = 0;
+  const cells = items.map((item, slot) => {
+    if (!positions[slot]) return item;
+    const position = index++;
+    let value = values.current.get(position);
+    if (!value) values.current.set(position, value = { grid: focus, index: position });
+    return <View key={item.key} nativeID={`vela-rail-position:${position}:${total}`} collapsable={false} style={{ flexShrink: 0 }}>
+      <GridCell.Provider value={value}>{item}</GridCell.Provider>
+    </View>;
+  });
+  return lazy ? <LazyRepeat {...lazy} wanted={wanted}>{cells}</LazyRepeat> : <>{cells}</>;
 }
 
 const GRID_FIRST = 24;

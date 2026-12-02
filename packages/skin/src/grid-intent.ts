@@ -1,4 +1,5 @@
 import { rowOf, type GridCard, type GridFocus, type GridKey, type GridShape, type GridTarget } from './grid-focus';
+import { latestFocusFrame } from './focus-frame';
 
 export const GRID_INTENT = 'vela-grid-intent';
 export const GRID_POSITION = 'vela-grid-position';
@@ -34,6 +35,7 @@ export function gridIntentIndices({ center, anchor, destination }: GridIntentWin
 /** The directional cursor can advance while native focus still waits. Only its latest cell enters
  * the urgent render. Once the focus is confirmed and input is quiet, draw around it normally. */
 export function gridIntentFocus(options: {
+  axis?: 'horizontal';
   window(value: GridIntentWindow, background: boolean): void;
   page?(): void;
   later(run: () => void): void;
@@ -55,7 +57,6 @@ export function gridIntentFocus(options: {
   let requested: number | undefined;
   let pageAt: number | undefined;
   let window: GridIntentWindow = { center: 0 };
-  let scheduled = false;
   let repeatDirection: string | undefined;
   let lastPreparation = -Infinity;
   let repeatTimer = false;
@@ -65,6 +66,12 @@ export function gridIntentFocus(options: {
     return start >= shape.total ? undefined : Math.min(start + column, shape.total - 1);
   };
   const renderWindow = (center: number, anchor?: number, destination?: number, background = false) => {
+    if (options.axis === 'horizontal') {
+      if (destination === undefined || destination === window.destination) return false;
+      window = { center: 0, destination };
+      options.window(window, false);
+      return true;
+    }
     const outside = (index: number | undefined) => {
       if (index === undefined) return undefined;
       const row = rowOf(index, shape.columns);
@@ -88,7 +95,9 @@ export function gridIntentFocus(options: {
     options.whenQuiet(() => {
       if (version === inputEpoch && !pending && focused !== undefined) {
         const row = rowOf(focused, shape.columns);
-        renderWindow(row, undefined, undefined, true);
+        if (window.destination !== undefined || window.anchor !== undefined || Math.abs(row - window.center) >= 2) {
+          renderWindow(row, undefined, undefined, true);
+        }
         if (row + 3 >= rowOf(shape.total - 1, shape.columns)) nextPage();
       }
     });
@@ -135,14 +144,8 @@ export function gridIntentFocus(options: {
     if (card.requestTVFocus) card.requestTVFocus();
     else card.focus?.();
   };
-  const schedule = () => {
-    if (scheduled) return;
-    scheduled = true;
-    options.later(() => {
-      scheduled = false;
-      apply();
-    });
-  };
+  const frame = latestFocusFrame(options.later, apply);
+  const schedule = () => frame.request(undefined);
   return {
     shape(next) {
       const reset = next.columns !== shape.columns || next.total < shape.total;

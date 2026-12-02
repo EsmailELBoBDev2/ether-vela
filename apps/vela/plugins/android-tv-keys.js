@@ -40,7 +40,8 @@ ${navigationTrace}
     var parent = view?.parent
     while (parent is android.view.View) {
       val id = parent.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
-      if (id == "vela-grid-open" || id == "vela-grid" || id?.startsWith("vela-grid-intent:") == true) return parent
+      if (id == "vela-grid-open" || id == "vela-grid" || id?.startsWith("vela-grid-intent:") == true ||
+        id?.startsWith("vela-rail-position:") == true) return parent
       parent = parent.parent
     }
     return null
@@ -211,6 +212,16 @@ ${navigationTrace}
 
   private fun isVelaIntentKey(focused: android.view.View, grid: android.view.View, type: String): Boolean {
     val bounds = (grid.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.split(":") ?: return false
+    if (bounds.size == 3 && bounds[0] == "vela-rail-position") {
+      val index = bounds[1].toIntOrNull() ?: return false
+      val count = bounds[2].toIntOrNull() ?: return false
+      val within = when (type) {
+        "left" -> index > 0
+        "right" -> index + 1 < count
+        else -> return false
+      }
+      return within || velaIntentAnchor?.get() === focused
+    }
     if (bounds.size != 4 || bounds[0] != "vela-grid-intent") return false
     val columns = bounds[1].toIntOrNull() ?: return false
     val total = bounds[2].toIntOrNull() ?: return false
