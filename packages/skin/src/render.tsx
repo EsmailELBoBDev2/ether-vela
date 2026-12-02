@@ -18,6 +18,7 @@ import { hasFlowHeader } from './resolve/inherit';
 import { clearHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
+import { HERO_RAIL_FOCUSED } from './hero-rotation';
 import {
   androidHeroKeyDirection, androidHeroPageDirection, appleHeroInput, heroAfterTurn, heroButtonRank,
   heroFocusCarry, heroHorizontalMove, type AndroidHeroKey, type HeroDirection, type HeroInput,
@@ -1078,6 +1079,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const homeLayout = homeHeader ? use(RouteLayout) : null;
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
+  const homeTVRoute = !!homeLayout && !!route && Platform.isTV;
+  useEffect(() => {
+    if (!homeTVRoute || !homeActive) return;
+    return () => host.setFlag(HERO_RAIL_FOCUSED, false);
+  }, [homeTVRoute, homeActive, host.setFlag]);
   const setHeroBehind = homeHeader?.setHeroBehind;
   const headerBottom = homeHeader?.bottom ?? 0;
   const updateHeroBehind = useCallback(() => {
@@ -1587,7 +1593,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
-            header.setRowFocused(visible && !inHeader && !inHero && !!ctx.row);
+            const shelfFocused = visible && !inHeader && !inHero && !!ctx.row;
+            header.setRowFocused(shelfFocused);
+            if (Platform.isTV) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
           if (androidTV) {
             if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
