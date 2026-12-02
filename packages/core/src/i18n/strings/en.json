@@ -78,6 +78,8 @@
   "ui.playbackPosition": "Playback position",
   "ui.pause": "Pause",
   "ui.discMenu": "Disc menu",
+  "ui.discMenuCantOpen": "This disc's menu can't be opened right now",
+  "ui.discPlayFilm": "Play the film",
   "ui.versions": "Versions",
   "ui.discTopMenu": "Top menu",
   "ui.discPopupMenu": "Popup menu",

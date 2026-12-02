@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { openingLayout, openingProgress } from '../src/widgets/disc/opening-state';
+import { openingLayout, openingMessage, openingProgress } from '../src/widgets/disc/opening-state';
 
 test('first-time copy and determinate progress follow preparation state', () => {
   expect(openingProgress()).toEqual({ firstTime: false, progress: undefined });
@@ -28,4 +28,11 @@ test('a short viewport tightens the stack and a wide viewport enlarges the displ
   expect(landscape.paddingY).toBeLessThan(portrait.paddingY);
   expect(full.titleSize).toBeGreaterThan(landscape.titleSize);
   expect(full.gutter).toBeGreaterThan(portrait.gutter);
+});
+
+test('disc failure and unavailable states use the same viewer-facing copy', () => {
+  expect(openingMessage(true, true, true)).toBe('ui.discMenuCantOpen');
+  expect(openingMessage(false, false, false)).toBe('ui.discMenuCantOpen');
+  expect(openingMessage(true, false, true)).toBe('ui.discIndexing');
+  expect(openingMessage(true, false, false)).toBe('ui.discOpening');
 });

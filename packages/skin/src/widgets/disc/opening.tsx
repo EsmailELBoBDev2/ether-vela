@@ -9,7 +9,7 @@ import { alpha } from '../../blocks/media/parts';
 import { HostContext, useHost, type SkinHost } from '../../host';
 import { Pill } from '../common/controls';
 import { useLook } from '../common/look';
-import { openingLayout, openingProgress } from './opening-state';
+import { openingLayout, openingMessage, openingProgress } from './opening-state';
 
 interface OpeningProps {
   state?: DiscState;
@@ -20,8 +20,8 @@ interface OpeningProps {
   viewport: { width: number; height: number };
   insets: { top: number; right: number; bottom: number; left: number };
   signedIn: boolean;
-  error?: string;
-  onRetry(): void;
+  failed: boolean;
+  onPlay(): void;
   onCancel(): void;
 }
 
@@ -29,12 +29,12 @@ export function DiscOpening({ host, ...props }: OpeningProps & { host: SkinHost 
   return <HostContext.Provider value={host}><OpeningSurface {...props} /></HostContext.Provider>;
 }
 
-function OpeningSurface({ state, title, backdrop, posterColor, format, viewport, insets, signedIn, error, onRetry, onCancel }: OpeningProps) {
+function OpeningSurface({ state, title, backdrop, posterColor, format, viewport, insets, signedIn, failed, onPlay, onCancel }: OpeningProps) {
   const { ui, text, box, still } = useLook();
   const { firstTime, progress } = openingProgress(state);
   const { gutter, titleSize, gap, statusSize, paddingY } = openingLayout(viewport.width, viewport.height);
-  const opening = signedIn && !error;
-  const label = error ?? msg(!signedIn ? 'ui.discUnavailable' : firstTime ? 'ui.discIndexing' : 'ui.discOpening');
+  const opening = signedIn && !failed;
+  const label = msg(openingMessage(signedIn, failed, firstTime));
   return (
     <View testID="disc-opening" style={[styles.stage, { backgroundColor: ui.page }]}>
       <OpeningBackdrop backdrop={backdrop} posterColor={posterColor} width={viewport.width} />
@@ -58,8 +58,8 @@ function OpeningSurface({ state, title, backdrop, posterColor, format, viewport,
           {opening ? <DiscProgress progress={progress} label={label} still={still} /> : null}
           {opening && firstTime ? <Text style={text({ color: '$ui.inkSecondary', 'font-size': '14px' })}>{msg('ui.discOpeningNextTime')}</Text> : null}
           <View style={[styles.actions, { marginTop: gap / 2 }]}>
-            {signedIn && error ? <Pill label={msg('ui.discRetry')} onPress={onRetry} height={ui.controlHeight} preferFocus /> : null}
-            <Pill label={msg('ui.cancel')} onPress={onCancel} height={ui.controlHeight} preferFocus={!error || !signedIn} />
+            {signedIn && failed ? <Pill label={msg('ui.discPlayFilm')} onPress={onPlay} height={ui.controlHeight} preferFocus /> : null}
+            <Pill label={msg(opening ? 'ui.cancel' : 'ui.back')} onPress={onCancel} height={ui.controlHeight} preferFocus={opening || !signedIn} />
           </View>
         </View>
       </ScrollView>

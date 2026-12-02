@@ -27,7 +27,7 @@ export default function Disc() {
 function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { store, openTitle, host } = useVela();
   const { disc } = store;
-  const { status, session, focus, error } = useVelaState(state => state.disc);
+  const { status, session, focus } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
   const discState = session?.titleId === id ? session.state : undefined;
   const detail = useVelaState(state => state.titles[id]?.value);
@@ -74,16 +74,18 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
 
   const backHeld = useBackHeld();
   const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
-  const close = useCallback(async () => {
+  const leave = useCallback(async (destination: 'back' | 'play') => {
     if (closed.current) return;
     setClosing(true);
     const active = store.getState().disc.status === 'active';
     const cleanup = dispose();
     if (active) await cleanup;
     allowClose();
-    if (router.canGoBack()) router.back();
+    if (destination === 'play') router.replace({ pathname: '/watch/[id]', params: { id, versionId } });
+    else if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/title/[id]', params: { id } });
-  }, [allowClose, dispose, id, store]);
+  }, [allowClose, dispose, id, store, versionId]);
+  const close = useCallback(() => leave('back'), [leave]);
 
   useLayoutEffect(() => focused && !closing ? holdBack(() => { close(); return true; }) : undefined, [close, focused, closing]);
 
@@ -165,7 +167,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
           ? <Stream stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
           : skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
             posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
-            signedIn={signedIn} error={error} onRetry={open} onCancel={close} />)}
+            signedIn={signedIn} failed={status === 'error'} onPlay={() => { void leave('play'); }} onCancel={close} />)}
       {(!play || scene?.overlay) && exit}
       {!pointer && state && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus
         style={styles.remoteTarget} /> : null}

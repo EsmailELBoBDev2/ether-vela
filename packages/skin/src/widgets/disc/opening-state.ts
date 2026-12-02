@@ -19,3 +19,8 @@ export function openingLayout(width: number, height: number) {
     paddingY: short ? 16 : 32,
   };
 }
+
+export function openingMessage(signedIn: boolean, failed: boolean, firstTime: boolean) {
+  if (!signedIn || failed) return 'ui.discMenuCantOpen';
+  return firstTime ? 'ui.discIndexing' : 'ui.discOpening';
+}
