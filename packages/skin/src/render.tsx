@@ -1982,27 +1982,47 @@ function GridTrack({ grid, rowGap, items, search }: {
   const spacer = useRef<HostInstance>(null);
   const total = useRef(items.length);
   total.current = items.length;
-  const shownRef = useRef(budget);
-  shownRef.current = budget;
+  const committedBudget = useRef(budget);
+  const requestedFrom = useRef<number | null>(null);
+  const measurementFrame = useRef<number | null>(null);
+  const measurementEpoch = useRef(0);
+  useLayoutEffect(() => {
+    committedBudget.current = budget;
+    requestedFrom.current = null;
+  }, [budget]);
   const layout = useContext(RouteLayout);
   const ahead = useCallback(() => {
-    const at = shownRef.current;
-    spacer.current?.measureInWindow((_x, y, w, h) => {
-      // A hidden scene (a retained section behind another) has no size: it draws nothing ahead.
-      if (!w && !h) return;
-      // One batch per drawn state, however many scroll events asked for it; a transition, so the
-      // remote's presses are not held while a batch of cards draws (as LazyRepeat).
-      startTransition(() => setDrawn(previous => gridDrawn(search ? Math.max(count, previous) : previous, at, total.current, y,
-        Dimensions.get('window').height, search ? 0 : GRID_REACH, batch, wantedRef.current)));
+    if (measurementFrame.current !== null) return;
+    measurementFrame.current = requestAnimationFrame(() => {
+      measurementFrame.current = null;
+      const target = spacer.current;
+      const at = committedBudget.current;
+      if (!target || requestedFrom.current === at || at >= total.current) return;
+      const epoch = measurementEpoch.current;
+      target.measureInWindow((_x, y, w, h) => {
+        if (measurementEpoch.current !== epoch || requestedFrom.current === at) return;
+        // A retained, hidden scene has no size. Wait for the next draw or scroll to check again.
+        if (spacer.current !== target || committedBudget.current !== at || (!w && !h)) return;
+        const next = gridDrawn(at, at, total.current, y, Dimensions.get('window').height,
+          search ? 0 : GRID_REACH, batch, wantedRef.current);
+        if (next === at) return;
+        // Keep only one expansion pending for the last committed set of cards. Speculative
+        // renders and repeated scroll events can otherwise stack batches ahead of the viewer.
+        requestedFrom.current = at;
+        startTransition(() => setDrawn(previous =>
+          (search ? Math.max(count, previous) : previous) === at ? next : previous));
+      });
     });
   }, [search, count, batch]);
+  useLayoutEffect(() => () => {
+    if (measurementFrame.current !== null) cancelAnimationFrame(measurementFrame.current);
+    measurementFrame.current = null;
+    measurementEpoch.current++;
+  }, [ahead]);
   const complete = budget >= items.length;
-  // Checked after each draw and as the grid grows (Show more adds titles below the drawn ones,
-  // which would otherwise only lengthen the spacer).
+  // Check after draw and after the grid grows, as well as after a scroll.
   useEffect(() => {
-    if (complete || (search && !rowHeight)) return;
-    const frame = requestAnimationFrame(ahead);
-    return () => cancelAnimationFrame(frame);
+    if (!complete && (!search || rowHeight)) ahead();
   }, [budget, complete, ahead, rowHeight, width, items.length, wanted, search]);
   useEffect(() => (complete || !layout || (search && !rowHeight) ? undefined : layout.onScroll(ahead)), [complete, layout, ahead, search, rowHeight]);
   useLayoutEffect(() => { if (items.length) layout?.grid(); }, [layout, items.length]);
