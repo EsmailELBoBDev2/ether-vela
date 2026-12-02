@@ -197,9 +197,8 @@ function Stream({ stream, viewport, pointer, send, onError }: {
   const plan = useMemo(() => ({
     ...stream.plan,
     live: { ...stream.plan.live, mode: 'low-delay' as const },
-    // Follow the playlist's hold-back. A fixed subsecond target can leave a BD-J stream
-    // ready but without frames, even though the media playlist and segments are available.
-    livePolicy: undefined,
+    // Disc input needs the menu's live latency and startup buffer.
+    livePolicy: { latencyProfile: 'low' as const, targetLatencySeconds: stream.plan.livePolicy?.targetLatencySeconds ?? 1 },
   }), [stream.plan]);
   const forward = (event: PointerEvent, kind: 'move' | 'press') => {
     const { offsetX, offsetY } = event.nativeEvent;
