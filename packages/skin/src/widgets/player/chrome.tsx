@@ -5,8 +5,9 @@
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text } from 'react-native';
-import { clampSeek, stepLandsLive, msg } from '@vela/core';
+import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
+import { clampSeek, stepLandsLive, msg, second } from '@vela/core';
+import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
 import { BottomBar, TopBar, bottomFade, type Opened, type Reveal, type TickerToggle } from './bars';
 import { usePlayerChrome, type CommandInput, type PlayerChromeState } from './context';
@@ -21,6 +22,7 @@ import { usePlayerLook } from './look';
 import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
+import { engineWindow, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, TAP_STEP_SECONDS, tapReach, tapSide, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
@@ -124,6 +126,24 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     return pending.command;
   };
   useEffect(() => () => { if (pendingUndo.current) clearTimeout(pendingUndo.current.timer); }, []);
+  const lastTap = useRef<TapMemory>(NO_TAP);
+  /** When a control, a menu or a scrub was last touched, or the title or session changed: a run of
+   * picture taps never reaches across it (picture-tap.ts). */
+  const interruptedAt = useRef(Number.NEGATIVE_INFINITY);
+  const interrupt = () => { interruptedAt.current = Date.now(); };
+  /** The web: a finger or a pen pressed the picture in the gesture under way (pictureGesture). */
+  const pictureTouched = useRef(false);
+  const pictureGestureEvent = (event: PointerEvent) => {
+    pictureTouched.current = pictureGesture(pictureTouched.current, { type: event.type ?? '', pointerType: event.nativeEvent.pointerType });
+  };
+  const androidMouse = useAndroidMouse();
+  /** What a double tap's run has stepped, shown over the half it was tapped in until the run ends (picture-tap.ts). */
+  const [tapped, setTapped] = useState<{ side: TapSide; seconds: number } | null>(null);
+  useEffect(() => {
+    if (!tapped) return;
+    const timer = setTimeout(() => setTapped(null), TAP_RUN_MS);
+    return () => clearTimeout(timer);
+  }, [tapped]);
 
   const failed = failureOf(state, view);
   const blocked = !state.plan || view.ended || !!failed;
@@ -163,6 +183,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   // The session that has played, so a later wait in it reads as a stall rather than a start.
   const playedSession = useRef('');
   const sessionId = state.plan?.sessionId ?? '';
+  // Next episode keeps this chrome: no run of taps, its badge or a quick step's target carries into
+  // another title or session.
+  const watching = `${state.target?.kind}:${state.target?.id}:${sessionId}`;
+  useEffect(() => {
+    interrupt();
+    lastStep.current = null;
+    setTapped(null);
+  }, [watching]);
   if (view.playing && sessionId) playedSession.current = sessionId;
   const idle = useIdle(holdsChrome({
     state: view.state, started: !!sessionId && playedSession.current === sessionId,
@@ -174,6 +202,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     setOpened('quality');
     idle.wake();
   }, [state.offerVersions]);
+  // A menu opening or closing, the player's own quality offer included, ends a run of picture taps.
+  useEffect(interrupt, [opened]);
   const chromeUp = idle.visible || !!failed;
   // Out of sight, the chrome draws nothing from the clock but a skip button or the end (session.ts).
   const quiet = !chromeUp && !info && opened === null;
@@ -251,13 +281,23 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     const latest = state.latestSnapshot?.();
     return latest && belongs(latest, state.plan) ? latest.seekTarget ?? latest.position : view.position;
   };
-  const seekBy = (delta: number) => {
-    if (blocked) return;
+  /** Where a step lands: from the last target while steps come quickly, kept within the film or the rewind window. */
+  const stepTarget = (delta: number) => {
     const from = recentStep() ?? (rewind ? rewind.position : currentPosition());
     const limit = rewind ? rewind.edge : view.duration > 0 ? view.duration : Number.POSITIVE_INFINITY;
     const toLive = !!rewind && stepLandsLive({ edge: rewind.edge, position: from }, delta);
-    seek(Math.max(rewind ? rewind.start : 0, Math.min(limit, from + delta)), toLive);
+    return { from, to: Math.max(rewind ? rewind.start : 0, Math.min(limit, from + delta)), toLive };
   };
+  const seekBy = (delta: number) => {
+    if (blocked) return;
+    const { to, toLive } = stepTarget(delta);
+    seek(to, toLive);
+  };
+  /** How far a double tap's step would move the picture (picture-tap.ts). */
+  const stepReach = (delta: number) => tapReach(delta, {
+    blocked, live: live.live, archive: !!live.archive, window: rewind, engineWindow: engineWindow(state.snapshot?.live),
+    duration: view.duration, ...stepTarget(delta),
+  });
   const toggle = (menu: Exclude<Opened, null>) => {
     // One version read per opening of the quality menu, never a poll while it stands open.
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
@@ -333,10 +373,17 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   const fade = bottomFade(look);
   const skipBottom = surfaces.lift + (chromeUp && barHeight > fade ? barHeight - fade + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
-  // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first).
-  const tapStage = () => {
+  // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
+  // a second tap on the same half steps ten seconds (picture-tap.ts).
+  const tapStage = (event: GestureResponderEvent) => {
     upNext.activity();
-    if (opened) setOpened(null);
+    // Every press takes the gesture's mark, so no later click can use it.
+    const touched = pictureTouched.current;
+    pictureTouched.current = false;
+    if (opened) {
+      setOpened(null);
+      lastTap.current = NO_TAP;
+    }
     // A mouse click on the picture plays or pauses (and shows the chrome), as in every desktop
     // web player; a double click changes full screen only (picture-click.ts).
     else if (POINTER_CLICKS) {
@@ -361,8 +408,27 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
       };
       idle.wake();
     }
-    else if (idle.visible && view.playing) idle.hide();
-    else idle.wake();
+    else {
+      // A television has no touch (its select reaches here on tvOS), and a mouse on Android is no
+      // finger: both stay single presses.
+      const side = Platform.isTV || androidMouse ? null
+        : tapSide(event.nativeEvent, watchWidth(viewport), Platform.OS === 'web' ? { touched } : undefined);
+      const delta = side === 'back' ? -TAP_STEP_SECONDS : TAP_STEP_SECONDS;
+      const tap = pictureTap(lastTap.current, { now: Date.now(), side, chromeUp: idle.visible, reach: side ? stepReach(delta) : 0,
+        interruptedAt: interruptedAt.current, scrubbing: active });
+      lastTap.current = tap.memory;
+      if (tap.kind === 'single' || !side) {
+        if (idle.visible && view.playing) idle.hide();
+        else idle.wake();
+        return;
+      }
+      // The same step as the buttons, the keys and the remote take.
+      if (tap.kind === 'step') seekBy(delta);
+      if (tap.chrome === 'hide') idle.hide();
+      else if (tap.chrome === 'show') idle.wake();
+      else idle.stir();
+      setTapped({ side, seconds: tap.memory.seconds });
+    }
   };
   const top = look.small ? (look.short ? 54 : 76) : look.size(108);
   // The chrome spans the stage, so a tap anywhere on the picture wakes it; its controls keep to
@@ -455,14 +521,34 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
         // Android TV's remote presses on the picture are the shortcuts' (remotePress): select plays
         // or pauses there, which a press here would undo.
         onPress={ANDROID_TV ? undefined : tapStage}
+        onPointerDown={Platform.OS === 'web' ? pictureGestureEvent : undefined}
+        onPointerCancel={Platform.OS === 'web' ? pictureGestureEvent : undefined}
         style={StyleSheet.absoluteFill}
         focusable={Platform.isTV ? !idle.visible : Platform.OS === 'android'}
         // A skip button over the hidden chrome takes focus instead, so select skips.
         hasTVPreferredFocus={Platform.isTV && !skip}
       />}
-      <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={top}
-        video={belongs(state.snapshot, state.plan) ? state.snapshot.video : null} fill={state.picture?.fill ?? false} />
-      <View style={[StyleSheet.absoluteFill, frame]} pointerEvents="box-none">
+      {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
+        <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={top}
+          video={belongs(state.snapshot, state.plan) ? state.snapshot.video : null} fill={state.picture?.fill ?? false} />
+      </View>
+      {tapped && !showUpNext ? (
+        // What a double tap has stepped, over the half of the picture it landed in. It takes no
+        // touches, so the further taps of a run reach the picture through it.
+        <View pointerEvents="none" style={{ position: 'absolute', top: picture.top, height: picture.bottom - picture.top,
+          left: tapped.side === 'back' ? picture.left : (picture.left + picture.right) / 2, width: (picture.right - picture.left) / 2,
+          alignItems: 'center', justifyContent: 'center' }}>
+          <View accessibilityLiveRegion="polite" testID="player-tap-skip"
+            style={{ paddingVertical: look.size(8), paddingHorizontal: look.size(14), borderRadius: look.radiusControl, backgroundColor: look.scrim }}>
+            <Text style={[look.text(15, 600, look.ink), { fontVariant: ['tabular-nums'] }]}>
+              {msg(tapped.side === 'back' ? 'ui.rewindAmount' : 'ui.forwardAmount', { seconds: second(Math.round(tapped.seconds)) })}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      {/* A touch on any control or menu ends a run of picture taps. */}
+      <View style={[StyleSheet.absoluteFill, frame]} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
       {!card ? <>
       {/* Each bar holds its own edge: on a short screen they overlap at the middle rather than
           push the controls off the bottom. On TV, moving focus along a bar keeps the chrome up:
