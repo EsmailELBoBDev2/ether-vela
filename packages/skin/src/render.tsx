@@ -4,7 +4,7 @@ import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePag
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
-import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentRows } from './grid-intent';
+import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentWindow } from './grid-intent';
 import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyNear, lazyPitch, lazyReach, scrollAudience, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { drawnAs, msg } from '@vela/core';
@@ -2005,14 +2005,36 @@ function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
   const [wanted, setWanted] = useState(0);
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
-  const [window, setWindow] = useState<{ center: number; focused?: number }>({ center: 0 });
+  const [window, setWindow] = useState<GridIntentWindow>({ center: 0 });
   const page = useRef(loadNext);
   page.current = loadNext;
   const hasNext = loadNext !== undefined;
   const focus = useMemo(() => {
     const nextPage = () => page.current?.();
     const later = (run: () => void) => requestAnimationFrame(run);
-    if (intent) return gridIntentFocus({ window: setWindow, page: nextPage, later });
+    if (intent) {
+      let fillTimer: ReturnType<typeof setTimeout> | undefined;
+      const whenQuiet = (run: () => void) => {
+        if (fillTimer !== undefined) clearTimeout(fillTimer);
+        fillTimer = setTimeout(run, 170);
+      };
+      const drawWindow = (value: GridIntentWindow, background: boolean) => {
+        if (background) startTransition(() => setWindow(value));
+        else setWindow(value);
+      };
+      const input = { window: drawWindow, page: nextPage, later, whenQuiet };
+      if (process.env.EXPO_PUBLIC_VELA_GRID_TRACE !== '1') return gridIntentFocus(input);
+      const samples: string[] = [];
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const trace = (event: string, value: number) => {
+        samples.push(`${Date.now()} ${event} ${value}`);
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+          for (const sample of samples.splice(0)) console.info(`VelaGridTrace ${sample}`);
+        }, 1000);
+      };
+      return gridIntentFocus({ ...input, trace });
+    }
     return androidTV ? gridFocus({ wanted: setWanted, page: nextPage, later }) : null;
   }, [intent]);
   useEffect(() => (focus ? listenGridKeys(focus) : undefined), [focus]);
@@ -2078,8 +2100,7 @@ function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
     height: positioned ? Math.max(0, totalRows * pitch - gapPoints) : undefined,
   } as ViewStyle;
   const indices = positioned
-    ? gridIntentRows(window.center, window.focused, totalRows).flatMap(row =>
-      Array.from({ length: Math.min(count, items.length - row * count) }, (_, col) => row * count + col))
+    ? gridIntentIndices(window, count, items.length)
     : Array.from({ length: shown }, (_, index) => index);
   useLayoutEffect(() => { if (width > 0) focus?.shape({ columns: count, shown, total: items.length, more: hasNext }); }, [focus, width, count, shown, items.length, hasNext]);
   const cellValue = (grid: GridFocus, index: number) => {

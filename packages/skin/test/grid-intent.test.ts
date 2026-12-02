@@ -1,15 +1,16 @@
 import { expect, test } from 'bun:test';
-import { gridIntentFocus, gridIntentRows } from '../src/grid-intent';
+import { gridIntentFocus, gridIntentIndices } from '../src/grid-intent';
 
 function setup(total = 200, more = true) {
   const frames: (() => void)[] = [];
   const targets: number[] = [];
+  const quiet: (() => void)[] = [];
   const windows: Parameters<Parameters<typeof gridIntentFocus>[0]['window']>[0][] = [];
   const pages: true[] = [];
   const shape = { columns: 6, shown: 24, total, more };
   const grid = gridIntentFocus({
     later: task => { frames.push(task); }, window: value => { windows.push(value); },
-    page: () => { pages.push(true); },
+    page: () => { pages.push(true); }, whenQuiet: task => { quiet.splice(0, quiet.length, task); },
   });
   grid.shape(shape);
   function draw(index: number) {
@@ -23,7 +24,7 @@ function setup(total = 200, more = true) {
   }
   draw(0);
   grid.focused(0);
-  return { grid, draw, key, frame, targets, windows, pages, shape };
+  return { grid, draw, key, frame, targets, windows, pages, shape, quiet: () => quiet.shift()?.() };
 }
 
 test('a whole tap train counts into one destination and never focuses an intermediate mount', () => {
@@ -31,8 +32,8 @@ test('a whole tap train counts into one destination and never focuses an interme
   for (let i = 0; i < 20; i++) expect(h.key(0)).toBe(true);
   expect(h.grid.pending).toEqual({ row: 20, column: 0 });
   h.frame();
-  expect(h.windows).toEqual([{ center: 20, focused: 0 }]);
-  expect(gridIntentRows(20, 0, 34)).toEqual([0, 18, 19, 20, 21]);
+  expect(h.windows).toEqual([{ center: 0, destination: 120 }]);
+  expect(gridIntentIndices(h.windows[0]!, 6, 200)).toEqual([...Array.from({ length: 12 }, (_, index) => index), 120]);
   h.draw(114);
   h.frame();
   expect(h.targets).toEqual([]);
@@ -44,7 +45,8 @@ test('a whole tap train counts into one destination and never focuses an interme
   h.grid.focused(120);
   h.frame();
   expect(h.grid.pending).toBeNull();
-  expect(h.windows.at(-1)).toEqual({ center: 20, focused: undefined });
+  h.quiet();
+  expect(h.windows.at(-1)).toEqual({ center: 20 });
 });
 
 test('a reversal retargets the logical cursor, even while the original focus is unchanged', () => {

@@ -2,7 +2,6 @@ import { rowOf, type GridCard, type GridFocus, type GridKey, type GridShape, typ
 
 export const GRID_INTENT = 'vela-grid-intent';
 export const GRID_POSITION = 'vela-grid-position';
-const PREFETCH_ROWS = 12;
 
 export function stepGridIntent(target: GridTarget, direction: string, shape: GridShape): GridTarget {
   switch (direction) {
@@ -14,46 +13,75 @@ export function stepGridIntent(target: GridTarget, direction: string, shape: Gri
   }
 }
 
-/** Mount the destination viewport and keep one previous row if it still owns native focus. */
-export function gridIntentRows(center: number, keep: number | undefined, total: number): number[] {
-  const first = Math.max(0, center - 2);
-  const end = Math.min(total, center + 2);
-  const rows = Array.from({ length: Math.max(0, end - first) }, (_, i) => first + i);
-  if (keep !== undefined && keep < total && !rows.includes(keep)) rows.push(keep);
-  return rows.sort((a, b) => a - b);
-}
-
-interface IntentWindow {
+export interface GridIntentWindow {
   center: number;
-  focused?: number;
+  /** Keep the focused and requested cells if they lie outside the viewport. */
+  anchor?: number;
+  destination?: number;
 }
 
-/** Native reports which control received the event. The shared grid owns the latest destination
- * and only requests focus when that exact cell exists. A late commit can never choose a nearer row. */
+export function gridIntentIndices({ center, anchor, destination }: GridIntentWindow, columns: number, total: number): number[] {
+  const first = Math.max(0, center - 2) * columns;
+  const end = Math.min(total, (center + 2) * columns);
+  const cells = Array.from({ length: Math.max(0, end - first) }, (_, i) => first + i);
+  for (const index of [anchor, destination]) {
+    if (index !== undefined && index < total && !cells.includes(index)) cells.push(index);
+  }
+  return cells.sort((a, b) => a - b);
+}
+
+/** The directional cursor can advance while native focus still waits. Only its latest cell enters
+ * the urgent render. Once the focus is confirmed and input is quiet, draw around it normally. */
 export function gridIntentFocus(options: {
-  window(value: IntentWindow): void;
+  window(value: GridIntentWindow, background: boolean): void;
   page?(): void;
   later(run: () => void): void;
+  whenQuiet(run: () => void): void;
+  trace?: (event: string, value: number) => void;
 }): GridFocus {
   let shape: GridShape = { columns: 1, shown: 0, total: 0 };
   const cards = new Map<number, GridCard>();
   const tags = new Map<number, number>();
+  // A buffered event can reach JS after Fabric recycled its source view.
+  const recentTags = new Map<number, number>();
   let pending: GridTarget | null = null;
   let focused: number | undefined;
+  let focusEpoch = 0;
+  let inputEpoch = 0;
   let requested: number | undefined;
   let pageAt: number | undefined;
-  let latestWindow: IntentWindow = { center: 0 };
+  let window: GridIntentWindow = { center: 0 };
   let scheduled = false;
 
-  const renderWindow = (center: number, selected?: number) => {
-    const keep = selected !== undefined && (selected < center - 2 || selected > center + 1) ? selected : undefined;
-    if (center === latestWindow.center && keep === latestWindow.focused) return;
-    latestWindow = { center, focused: keep };
-    options.window(latestWindow);
-  };
   const indexFor = ({ row, column }: GridTarget): number | undefined => {
     const start = row * shape.columns;
     return start >= shape.total ? undefined : Math.min(start + column, shape.total - 1);
+  };
+  const renderWindow = (center: number, anchor?: number, destination?: number, background = false) => {
+    const outside = (index: number | undefined) => {
+      if (index === undefined) return undefined;
+      const row = rowOf(index, shape.columns);
+      return row < center - 2 || row > center + 1 ? index : undefined;
+    };
+    const next = { center, anchor: outside(anchor), destination: outside(destination) };
+    if (next.center === window.center && next.anchor === window.anchor && next.destination === window.destination) return;
+    window = next;
+    options.trace?.('window', next.destination ?? center * shape.columns);
+    options.window(window, background);
+  };
+  const nextPage = () => {
+    if (!shape.more || pageAt === shape.total) return;
+    pageAt = shape.total;
+    options.trace?.('page', shape.total);
+    options.page?.();
+  };
+  const fill = () => {
+    const version = inputEpoch;
+    options.whenQuiet(() => {
+      if (version === inputEpoch && !pending && focused !== undefined) {
+        renderWindow(rowOf(focused, shape.columns), undefined, undefined, true);
+      }
+    });
   };
   const schedule = () => {
     if (scheduled) return;
@@ -62,35 +90,38 @@ export function gridIntentFocus(options: {
       scheduled = false;
       const target = pending;
       if (!target) return;
-      const end = rowOf(shape.total - 1, shape.columns);
-      if (shape.more && target.row + PREFETCH_ROWS >= end && pageAt !== shape.total) {
-        pageAt = shape.total;
-        options.page?.();
-      }
-      renderWindow(Math.min(target.row, end), focused === undefined ? undefined : rowOf(focused, shape.columns));
+      options.trace?.('plan', target.row);
+      if (target.row + 3 >= rowOf(shape.total - 1, shape.columns)) nextPage();
       const index = indexFor(target);
       if (index === undefined) return;
       if (index === focused && requested === undefined) {
         pending = null;
+        fill();
         return;
       }
       if (requested === index) return;
       const card = cards.get(index);
-      if (!card) return;
+      if (!card) {
+        renderWindow(window.center, focused, index);
+        return;
+      }
       requested = index;
+      options.trace?.('request', index);
       if (card.requestTVFocus) card.requestTVFocus();
       else card.focus?.();
     });
   };
   return {
     shape(next) {
-      if (next.columns !== shape.columns || next.total < shape.total) {
+      const reset = next.columns !== shape.columns || next.total < shape.total;
+      if (shape.total !== next.total) options.trace?.('items', next.total);
+      shape = next;
+      if (reset) {
         pending = null;
         requested = undefined;
         pageAt = undefined;
-        renderWindow(focused === undefined ? 0 : rowOf(focused, next.columns));
+        renderWindow(focused === undefined ? 0 : rowOf(focused, shape.columns));
       }
-      shape = next;
       if (pending) {
         if (!shape.more) pending = { ...pending, row: Math.min(pending.row, rowOf(shape.total - 1, shape.columns)) };
         schedule();
@@ -99,40 +130,53 @@ export function gridIntentFocus(options: {
     register(index, card, tag) {
       cards.set(index, card);
       if (tag !== null) tags.set(tag, index);
-      if (pending && indexFor(pending) === index) schedule();
+      if (pending && indexFor(pending) === index) {
+        options.trace?.('register', index);
+        schedule();
+      }
       return () => {
         if (cards.get(index) !== card) return;
         cards.delete(index);
-        if (tag !== null && tags.get(tag) === index) tags.delete(tag);
+        if (requested === index) requested = undefined;
+        if (tag !== null && tags.get(tag) === index) {
+          tags.delete(tag);
+          recentTags.set(tag, index);
+          if (recentTags.size > 64) recentTags.delete(recentTags.keys().next().value!);
+        }
       };
     },
     focused(index) {
       focused = index;
+      focusEpoch++;
+      options.trace?.('focused', index);
       if (index === requested) requested = undefined;
       if (pending && indexFor(pending) === index && requested === undefined) pending = null;
+      if (shape.total <= 100) nextPage();
       if (pending) schedule();
-      else renderWindow(rowOf(index, shape.columns), rowOf(index, shape.columns));
+      else fill();
     },
     blurred(index) {
-      // Native focus/blur can straddle a frame. A requested arrival keeps the old anchor alive.
+      const version = focusEpoch;
       options.later(() => {
-        if (focused !== index) return;
+        if (focused !== index || version !== focusEpoch) return;
         focused = undefined;
         if (requested === undefined) pending = null;
       });
     },
     key(event: GridKey) {
       if (event.eventKeyAction !== 0) return false;
-      const from = event.focusTag === undefined ? undefined : tags.get(event.focusTag);
+      const from = event.focusTag === undefined ? undefined : tags.get(event.focusTag) ?? recentTags.get(event.focusTag);
       if (!event.gridIntent || from === undefined || !shape.total) {
-        if (pending && from !== undefined) pending = null;
+        pending = null;
         return false;
       }
       focused ??= from;
-      const base = pending ?? { row: rowOf(from, shape.columns), column: from % shape.columns };
+      const base = pending ?? { row: rowOf(focused, shape.columns), column: focused % shape.columns };
       const target = stepGridIntent(base, event.eventType ?? '', shape);
       if (target === base) return false;
+      inputEpoch++;
       pending = target;
+      options.trace?.('key', target.row);
       schedule();
       return true;
     },
