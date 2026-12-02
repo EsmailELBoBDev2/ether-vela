@@ -19,6 +19,9 @@ import {
   veil,
 } from './look';
 
+const openingSearch: Condition = { test: 'flag:focus-search-on-home' };
+const heroCopyShadow = '0px 1px 5px rgba(0,0,0,0.95)';
+
 const previewVeil = (opacity: string): Style => ({
   position: 'absolute',
   inset: '0px',
@@ -112,7 +115,7 @@ export const stage: Node = {
           position: 'absolute',
           inset: '0px',
           'background-image': [
-            `linear-gradient(90deg, ${veil(94)} 0%, ${veil(44)} 32%, ${veil(0)} 68%)`,
+            `linear-gradient(90deg, ${veil(94)} 0%, ${veil(67)} 38%, ${veil(0)} 72%)`,
             `linear-gradient(0deg, $ui.page 0%, ${veil(85)} 22%, ${veil(0)} 58%)`,
             `linear-gradient(180deg, ${veil(70)} 0%, ${veil(0)} 20%)`,
             `radial-gradient(ellipse 120% 100% at 60% 35%, ${veil(0)} 50%, ${veil(70)} 100%)`,
@@ -124,6 +127,16 @@ export const stage: Node = {
             `linear-gradient(0deg, $ui.page 0%, ${veil(90)} 26%, ${veil(22)} 68%)`,
           ].join(', '),
         },
+        states: [{
+          when: [shortLandscape],
+          style: {
+            'background-image': [
+              `linear-gradient(90deg, ${veil(94)} 0%, ${veil(76)} 54%, ${veil(56)} 78%, ${veil(0)} 100%)`,
+              `linear-gradient(0deg, $ui.page 0%, ${veil(85)} 22%, ${veil(0)} 58%)`,
+              `linear-gradient(180deg, ${veil(70)} 0%, ${veil(0)} 20%)`,
+            ].join(', '),
+          },
+        }],
       },
       {
         type: 'image',
@@ -251,7 +264,7 @@ export const heroMore = (primary: boolean): Node => ({
 export const heroCopy: Node = {
   type: 'repeat',
   over: 'home.hero',
-  when: [{ test: 'env.searching', not: true }, { test: 'env.searchFocused', not: true }],
+  when: [{ test: 'env.searching', not: true }, { test: 'env.searchFocused', not: true }, { ...openingSearch, not: true }],
   item: {
     type: 'box',
     style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '16px', 'max-width': '46rem' },
@@ -349,7 +362,7 @@ export const heroCopy: Node = {
         style: {
           'font-size': '14px',
           color: '$ui.inkSecondary',
-          'text-shadow': '0px 1px 12px $ui.shadow',
+          'text-shadow': heroCopyShadow,
           'font-variant-numeric': 'tabular-nums',
         },
         small: { 'font-size': '13px' },
@@ -362,7 +375,7 @@ export const heroCopy: Node = {
         style: {
           'font-size': '16px',
           color: '$ui.inkSecondary',
-          'text-shadow': '0px 1px 14px $ui.shadow',
+          'text-shadow': heroCopyShadow,
           'line-clamp': '3',
           'line-height': '1.55',
           'max-width': '36rem',
@@ -608,16 +621,17 @@ export const copyBase: Style = {
 };
 export const folded = (height: string): Style => ({
   ...copyBase,
-  height,
+  height: `calc(${height} + env(safe-area-inset-top))`,
   'min-height': '0px',
   'padding-top': '0px',
 });
 export const noHero: Condition = { test: 'env.heroCount', is: 'eq', value: '0' };
 export const copyColumn: Node = {
   type: 'box',
-  layoutTransition: '640ms ease-out',
   style: copyBase,
   states: [
+    { when: [openingSearch, small], style: folded('72px') },
+    { when: [openingSearch], style: folded('82px') },
     { when: [{ test: 'env.searchFocused' }, small], style: folded('72px') },
     { when: [{ test: 'env.searchFocused' }], style: folded('82px') },
     { when: [{ test: 'env.searching' }, small], style: folded('72px') },
