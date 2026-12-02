@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
+import { VelaError } from '../src/adapter/errors';
 import { HOME_SLOW_MS, Home, homePresentation, initialHome, reconcilesHome } from '../src/store/home';
-import { StateBox, idle } from '../src/store/state';
+import { StateBox, idle, type Load } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
 import type { Bootstrap } from '../src/wire';
@@ -30,6 +31,46 @@ test('home shares concurrent reads and stays cached until explicit refresh or a 
   await home.ensure(); expect(calls).toBe(1);
   await home.load(); expect(calls).toBe(2);
   session.epoch++; reset(); await home.ensure(); expect(calls).toBe(3);
+});
+
+const bootstrapChanged = new VelaError({
+  class: 'conflict', code: 'bootstrap_changed', message: 'Home changed while loading',
+  retry: { allowed: true, afterSeconds: 4, maxAttempts: 2 },
+}, 409, '5');
+
+test.each([
+  { name: 'retryable conflict recovers', failures: [bootstrapChanged], delays: [5000], final: 'ready' },
+  { name: 'retryable conflict exhausts the server budget', failures: [bootstrapChanged, bootstrapChanged], delays: [5000], final: 'failed' },
+  { name: 'non-retryable request fails immediately', failures: [new VelaError({
+    class: 'request', code: 'invalid_request', message: 'Invalid request', retry: { allowed: false },
+  }, 400)], delays: [], final: 'failed' },
+  { name: 'transient transport and HTTP failures recover', failures: [new TypeError('Failed to fetch'), new VelaError({
+    class: 'transient', code: 'http_error', message: 'Service unavailable', retry: { allowed: false },
+  }, 503)], delays: [1000, 2000], final: 'ready' },
+  { name: 'bootstrap conflict without a positive hint recovers', failures: [new VelaError({
+    class: 'conflict', code: 'bootstrap_changed', message: 'Home changed while loading', retry: { allowed: false, afterSeconds: 3 },
+  }, 409)], delays: [3000], final: 'ready' },
+])('first Home load: $name', async ({ failures, delays, final }) => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const loads: Load[] = [];
+  box.subscribe(() => loads.push(box.get().home.load));
+  let calls = 0;
+  const api = { home: async () => {
+    const error = failures[calls++];
+    if (error) throw error;
+    return bootstrap;
+  } };
+  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, check() {},
+    ready: async () => ({ adapter: api, images: async () => undefined }) };
+  const sleeps: number[] = [];
+  const home = new Home(box, session as unknown as Session, () => 640, undefined, undefined, undefined, async delay => {
+    expect(box.get().home.load).toBe('loading');
+    sleeps.push(delay);
+  });
+  await home.ensure();
+  expect(sleeps).toEqual([...delays]);
+  expect(calls).toBe(delays.length + 1);
+  expect(loads).toEqual(['loading', final]);
 });
 
 test('slow state settles with the answer and concurrent viewer retries make one replacement read', async () => {
