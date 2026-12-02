@@ -1,18 +1,17 @@
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type PointerEvent } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type PointerEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type DiscKey, type DiscState, type DiscStream } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-key';
-import { FocusPressable } from '@vela/skin/src/focus';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
 import { discPointerAvailable } from '../../src/data/platform';
 import { discFrame, discPointer } from '../../src/disc/input';
-import { DiscScene, type DiscSceneHandle } from '@vela/skin';
+import { DiscOpening, DiscScene, type DiscSceneHandle } from '@vela/skin';
 import { renderDiscBackdrop } from '../../src/disc/background';
 import { useDiscInput } from '../../src/disc/use-disc-input';
 import { router } from '../../src/router';
@@ -30,7 +29,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { disc } = store;
   const { status, session, focus, error } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
-  const state = session?.titleId === id && !session.state.preparing ? session.state : undefined;
+  const discState = session?.titleId === id ? session.state : undefined;
+  const state = discState?.preparing ? undefined : discState;
   const scene = state?.mode === 'scene' ? state.scene : undefined;
   const sceneRef = useRef<DiscSceneHandle>(null);
   const insets = useSafeAreaInsets();
@@ -147,30 +147,12 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused} />
         : sceneView ?? (state?.mode === 'stream'
           ? <Stream stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
-          : <View style={styles.waiting}>
-              {signedIn && !error ? <ActivityIndicator color="#fff" /> : null}
-              <Text accessibilityLiveRegion="polite" style={styles.text}>
-                {error ?? msg(signedIn ? 'ui.discOpening' : 'ui.discUnavailable')}
-              </Text>
-              <View style={styles.waitingActions}>
-                {signedIn && error ? <DiscStatusButton label={msg('ui.discRetry')} onPress={open} preferred /> : null}
-                <DiscStatusButton label={msg('ui.cancel')} onPress={close} preferred={!error || !signedIn} />
-              </View>
-            </View>)}
+          : <DiscOpening state={discState} signedIn={signedIn} error={error} onRetry={open} onCancel={close} />)}
       {(!play || scene?.overlay) && exit}
       {!pointer && state && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus
         style={styles.remoteTarget} /> : null}
     </View>
   );
-}
-
-function DiscStatusButton({ label, onPress, preferred }: { label: string; onPress(): void; preferred?: boolean }) {
-  const [focused, setFocused] = useState(false);
-  return <FocusPressable accessibilityRole="button" hasTVPreferredFocus={preferred}
-    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onPress}
-    style={[styles.statusButton, focused && styles.statusButtonFocus]}>
-    <Text style={styles.text}>{label}</Text>
-  </FocusPressable>;
 }
 
 function Stream({ stream, viewport, pointer, send }: {
@@ -278,10 +260,6 @@ const styles = StyleSheet.create({
   stage: { flex: 1 },
   layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   frame: { position: 'absolute' },
-  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
-  waitingActions: { flexDirection: 'row', gap: 12 },
-  statusButton: { backgroundColor: '#252525', borderColor: '#252525', borderWidth: 2, borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
-  statusButtonFocus: { borderColor: '#fff' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
   text: { color: '#fff', fontSize: 16 },
   remoteTarget: { position: 'absolute', width: 1, height: 1 },

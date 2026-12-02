@@ -64,3 +64,5 @@ export {
   subscribeAtlasSize,
 } from './atlas';
 export type { DiscAssetResolver } from './sprite';
+
+export { DiscOpening } from './opening';
