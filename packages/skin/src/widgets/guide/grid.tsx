@@ -127,6 +127,7 @@ function SharedGuideGrid(props: GridProps) {
   const focusMinute = useRef(-1);
   const preview = useRef<{ channel: GuideChannel; programme: GuideProgramme | null } | null>(null);
   const previewFrame = useRef(0);
+  const committedSelection = useRef<GridProps['selected'] | null>(null);
   const previewPaused = useRef(false);
   const publishPreview = (deferred = false) => {
     cancelAnimationFrame(previewFrame.current);
@@ -442,7 +443,8 @@ function SharedGuideGrid(props: GridProps) {
         preview.current = { channel: targetChannel, programme };
       }
       rowFocus.set({ channel: targetChannel.id, programme: programme?.id ?? '', minute }, offset);
-      if (!immediate) props.onSelect(targetChannel, programme);
+      if (immediate) schedulePreview();
+      else props.onSelect(targetChannel, programme);
     } else if (Platform.isTV || !takeFocus || !programme) props.onSelect(targetChannel, programme);
     if (takeFocus) navigation?.request(Platform.isTV ? 'guide-grid-focus' : id);
   };
@@ -508,14 +510,20 @@ function SharedGuideGrid(props: GridProps) {
     const programme = channel?.programmes.find(p => p.id === selected.programme) ?? null;
     if (channel) onKey(channel, programme, key, prevent, sequence);
   }, [directionBurst, rowFocus]);
-  const anchorCommitted = useCallback((channel: string, programme: string) => {
+  const schedulePreview = useCallback(() => {
     const selection = preview.current;
-    if (previewPaused.current || selection?.channel.id !== channel || (selection.programme?.id ?? '') !== programme) return;
+    const committed = committedSelection.current;
+    if (previewPaused.current || !selection || !committed || selection.channel.id !== committed.channel
+        || (selection.programme?.id ?? '') !== committed.programme) return;
     cancelAnimationFrame(previewFrame.current);
     previewFrame.current = requestAnimationFrame(() => {
       previewFrame.current = requestAnimationFrame(() => publishPreviewRef.current(true));
     });
   }, []);
+  const anchorCommitted = useCallback((channel: string, programme: string) => {
+    committedSelection.current = { channel, programme };
+    schedulePreview();
+  }, [schedulePreview]);
   const anchorPress = useCallback(() => {
     const chosen = cursor.current ?? rowFocus.current();
     const channel = events.current.rows.find(c => c.id === chosen.channel);
