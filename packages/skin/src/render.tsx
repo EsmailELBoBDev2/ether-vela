@@ -712,13 +712,13 @@ function rowsFor(node: RNode, c: Ctx, e: Env, ui: Interaction, group: GroupState
 }
 
 function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontSize: number,
-  ui: Interaction, group: GroupState | null, disabled: boolean, focus: SharedValue<boolean>): FocusPaint {
+  ui: Interaction, group: GroupState | null, disabled: boolean, focus: SharedValue<boolean | null>): FocusPaint {
   const variant = (on: boolean): PaintStyle => {
     const { own } = split(rowsFor(node, ctx, env, ui, { hover: group?.hover ?? false, focus: on }, disabled));
     const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
     return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
   };
-  return { focus, idle: variant(false), selected: variant(true), hideFocus: group?.hideFocus };
+  return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, hideFocus: group?.hideFocus };
 }
 
 const cache = new Map<string, unknown>();
@@ -1032,7 +1032,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   // A native button owns a group's paint when it is the group's only focus target.
   const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press
     && !node.children.some(focusableWithin) && node.children.some(supportsGroupFocusPaint));
-  const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable(false) : null, [reportsFocusPaint]);
+  const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
   const parentFocusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });

@@ -6,9 +6,9 @@ type PressProps = ComponentProps<typeof Pressable>;
 type PressRef = ComponentRef<typeof Pressable>;
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export const GroupFocusPaint = createContext<SharedValue<boolean> | null>(null);
+export const GroupFocusPaint = createContext<SharedValue<boolean | null> | null>(null);
 
-const WorkletPressable = forwardRef<PressRef, PressProps & { paint: SharedValue<boolean> }>(
+const WorkletPressable = forwardRef<PressRef, PressProps & { paint: SharedValue<boolean | null> }>(
   function WorkletPressable({ paint, onFocus, onBlur, ...props }, ref) {
     const focusEvent = useEvent(event => {
       'worklet';
@@ -19,7 +19,7 @@ const WorkletPressable = forwardRef<PressRef, PressProps & { paint: SharedValue<
   },
 );
 
-export const FocusPressable = forwardRef<PressRef, PressProps & { paint?: SharedValue<boolean> | null }>(
+export const FocusPressable = forwardRef<PressRef, PressProps & { paint?: SharedValue<boolean | null> | null }>(
   function FocusPressable({ paint, ...props }, ref) {
     return paint ? <WorkletPressable {...props} paint={paint} ref={ref} /> : <Pressable {...props} ref={ref} />;
   },
@@ -28,14 +28,15 @@ export const FocusPressable = forwardRef<PressRef, PressProps & { paint?: Shared
 export type PaintStyle = Pick<ViewStyle, 'boxShadow' | 'opacity' | 'transform'>;
 
 export interface FocusPaint {
-  focus: SharedValue<boolean>;
+  focus: SharedValue<boolean | null>;
   idle: PaintStyle;
   selected: PaintStyle;
+  reactFocused: boolean;
   hideFocus?: boolean;
 }
 
 export function FocusPaintFrame({ paint, style, ...props }: ComponentProps<typeof View> & { paint: FocusPaint }) {
-  const { focus, idle, selected, hideFocus } = paint;
-  const visual = useAnimatedStyle(() => focus.value && !hideFocus ? selected : idle);
+  const { focus, idle, selected, reactFocused, hideFocus } = paint;
+  const visual = useAnimatedStyle(() => (focus.value ?? reactFocused) && !hideFocus ? selected : idle);
   return <Animated.View {...props} style={[style, visual]} />;
 }
