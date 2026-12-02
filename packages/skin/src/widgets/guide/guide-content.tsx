@@ -104,7 +104,6 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const [mode, setMode] = useState<'now' | 'guide'>('now');
   const [zoom, setZoom] = useState<Zoom>(1);
   const [expanded, setExpanded] = useState(false);
-  const [holding, setHolding] = useState(false);
   const grid = useRef<GridHandle>(null);
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !view.tile.fullscreen;
@@ -222,7 +221,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           channel={picked.channel}
           programme={picked.programme}
           small={small}
-          still={still || holding}
+          still={still}
           side={landscape ? 12 : side}
           inset={landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
           spacious={cinematic && !landscape}
@@ -250,7 +249,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   ) : null;
 
   return (
-    <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()} onHold={setHolding}
+    <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
       escape={escape} top={toNavigation} rewind={rewind}>
     <View style={page}>
       {!landscape ? preview : null}

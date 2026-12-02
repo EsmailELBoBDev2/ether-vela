@@ -56,8 +56,27 @@ export type GuideRowFocus = ReturnType<typeof guideRowFocus>;
 
 const unsubscribe = () => {};
 
-export function useGuideRowFocus(focus: GuideRowFocus | undefined, channel: string) {
-  const subscribe = useCallback((listener: () => void) => focus?.subscribe(channel, listener) ?? unsubscribe, [focus, channel]);
-  const read = useCallback(() => focus?.read(channel), [focus, channel]);
+function useRowSubscription(focus: GuideRowFocus | undefined, channel: string) {
+  return useCallback((listener: () => void) => focus?.subscribe(channel, listener) ?? unsubscribe, [focus, channel]);
+}
+
+export function useGuideRowFocus(focus: GuideRowFocus | undefined, channel: string, gapsOnly = false) {
+  const subscribe = useRowSubscription(focus, channel);
+  const read = useCallback(() => {
+    const current = focus?.read(channel);
+    return gapsOnly && current?.programme ? undefined : current;
+  }, [focus, channel, gapsOnly]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+export function useGuideProgrammeFocus(focus: GuideRowFocus | undefined, channel: string, programme: string) {
+  const subscribe = useRowSubscription(focus, channel);
+  const read = useCallback(() => focus?.read(channel)?.programme === programme, [focus, channel, programme]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+export function useGuideChannelFocus(focus: GuideRowFocus | undefined, channel: string) {
+  const subscribe = useRowSubscription(focus, channel);
+  const read = useCallback(() => focus?.read(channel) !== undefined, [focus, channel]);
   return useSyncExternalStore(subscribe, read, read);
 }

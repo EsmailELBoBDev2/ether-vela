@@ -27,7 +27,7 @@ interface HeroProps {
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
 }
 
-export function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, spacious = false, copyTop = 0, compact = false, sidebar = false }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, spacious = false, copyTop = 0, compact = false, sidebar = false }: HeroProps) {
   return (
     <View style={StyleSheet.absoluteFill}>
       {programme ? (
@@ -75,7 +75,7 @@ export function GuideHero({ look, channel, programme, small, still, inset, side,
       </View>
     </View>
   );
-}
+});
 
 const HeroArt = memo(function HeroArt({
   look,

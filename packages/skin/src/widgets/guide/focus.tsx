@@ -29,11 +29,10 @@ export const GuideNavigation = createContext<Navigation | null>(null);
 export const useGuideNavigation = () => useContext(GuideNavigation);
 
 /** Native and DOM targets share one pending destination. Mounting it fulfils the request. */
-export function GuideFocusScope({ children, enter, onHold, leave, escape, top, rewind, active = true }: { children: ReactNode; enter(): void; leave(): void; onHold(holding: boolean): void; escape(): void; top(): void; rewind(): void; active?: boolean }) {
+export function GuideFocusScope({ children, enter, leave, escape, top, rewind, active = true }: { children: ReactNode; enter(): void; leave(): void; escape(): void; top(): void; rewind(): void; active?: boolean }) {
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const enabled = useRef(active); enabled.current = active;
   const latest = useRef(enter); latest.current = enter;
-  const holding = useRef(onHold); holding.current = onHold;
   const leaving = useRef(leave); leaving.current = leave;
   const escaping = useRef({ escape, top, rewind }); escaping.current = { escape, top, rewind };
   // On a TV, Back (Menu) is the guide's while the grid has focus: the first press goes to the top
@@ -54,7 +53,7 @@ export function GuideFocusScope({ children, enter, onHold, leave, escape, top, r
   };
   useEffect(() => () => holdGridBack(false), []);
   const repeating = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  const stopRepeat = () => { clearInterval(repeating.current); repeating.current = undefined; holding.current(false); };
+  const stopRepeat = () => { clearInterval(repeating.current); repeating.current = undefined; };
   useEffect(() => stopRepeat, []);
   const state = useMemo(() => {
     const entries = new Map<string, Entry>();
@@ -119,14 +118,12 @@ export function GuideFocusScope({ children, enter, onHold, leave, escape, top, r
     if (Platform.OS === 'android') {
       const press = androidGuidePress(event);
       if (press === 'release') stopRepeat();
-      if (press === 'repeat') holding.current(true);
       if (press === 'start' || press === 'repeat') state.key(key);
       return;
     }
     if (/^long/i.test(event.eventType)) {
       if (Number(event.eventKeyAction) === 0) {
         if (!repeating.current) {
-          holding.current(true);
           state.key(key);
           repeating.current = setInterval(() => state.key(key), 150);
         }

@@ -43,14 +43,16 @@ interface RowProps {
 export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   guideRender('row');
   const { look, channel, scale, row, width, window } = props;
-  const focused = useGuideRowFocus(props.focus, channel.id);
+  const Drawing = useLiveContext()?.GuideRow;
+  // The programme components subscribe to their own outline. The row only
+  // needs selection when it paints a gap or supplies a single drawing surface.
+  const focused = useGuideRowFocus(props.focus, channel.id, !Drawing);
   const selectedProgramme = focused?.programme ?? props.selectedProgramme;
   const selectedChannel = Boolean(focused) || props.selectedChannel;
   const selectedMinute = focused?.minute ?? props.selectedMinute;
   const slots = useRef(new ProgrammeSlots()).current;
   const near = useMemo(() => channel.listingsUnavailable ? []
     : channel.programmes.filter(p => p.at + p.span > window.from && p.at < window.to), [channel, window.from, window.to]);
-  const Drawing = useLiveContext()?.GuideRow;
   const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
     [Drawing, channel, scale, row, window, look, props.small]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
@@ -80,6 +82,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
           visibleHeight={props.visibleHeight}
           rowTop={props.rowTop}
           scrollY={props.scrollY}
+          focus={props.focus}
           selected={p.id === selectedProgramme}
           scrollX={props.scrollX}
           onFocus={props.onFocus}

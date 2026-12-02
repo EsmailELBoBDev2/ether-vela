@@ -8,6 +8,7 @@ import { msg, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { cellId, labelFollows, programmeFocusFrame } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, Press } from './parts';
+import { useGuideProgrammeFocus, type GuideRowFocus } from './row-focus';
 
 export interface CellProps {
   look: GuideLook;
@@ -23,6 +24,7 @@ export interface CellProps {
   rowTop: number;
   scrollY: SharedValue<number>;
   selected: boolean;
+  focus?: GuideRowFocus;
   /** The timeline's horizontal scroll, for the label that keeps clear of the panel's edge. */
   scrollX: SharedValue<number>;
   onFocus(channel: GuideChannel, programme: GuideProgramme): void;
@@ -75,7 +77,9 @@ function metaLine(p: GuideProgramme): string {
 
 export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   guideRender('cell');
-  const { look, programme: p, channel, scale, row, small, nowMinute, selected, scrollX } = props;
+  const { look, programme: p, channel, scale, row, small, nowMinute, scrollX } = props;
+  const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p.id);
+  const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
   const width = p.span * scale;
   const top = Math.min(5, Math.floor((row - 40) / 2));
@@ -145,7 +149,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.channel.id === b.channel.id && a.channel.name === b.channel.name
-  && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.scrollX === b.scrollX
+  && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.focus === b.focus && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name
   && a.programme.at === b.programme.at && a.programme.span === b.programme.span
