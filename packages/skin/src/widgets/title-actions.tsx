@@ -1,9 +1,11 @@
 // Capability-backed title mutations shown on every built-in title surface.
 import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { useCallback, useEffect, useState, type ReactNode, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type ComponentRef } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
+import { focusPressDoing } from '../escape';
+import { viewerPressedSince } from '../route-focus';
 import { HostContext, useHost, type SkinHost } from '../host';
 import { useServerSwitch } from './auth/servers';
 import Svg, { Circle } from 'react-native-svg';
@@ -13,7 +15,7 @@ import { SheetModal } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionAvailability, versionLabel, versionPlayArg, versionSheetFacts, versionSummary } from './versions';
+import { selectedVersion, titleVersionArg, versionAvailability, versionSheetFacts, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -22,140 +24,150 @@ export function TitleVersionsScope({ id, host, children }: {
   const vela = useVela();
   const [data, setData] = useState<TitleVersions | null>(null);
   const [open, setOpen] = useState(false);
+  const [choiceId, setChoiceId] = useState<string>();
+  const returnToPlay = useRef(false);
+  const focusFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
   useEffect(() => {
     let live = true;
+    setData(null);
+    setChoiceId(undefined);
     if (id) void vela.catalogue.titleVersions(id).then(value => { if (live) setData(value); }).catch(() => {});
     return () => { live = false; };
   }, [vela, id]);
   const hasVersions = (data?.versions.length ?? 0) > 1;
-  const current = data && (selectedVersion(data.versions, data.selectedVersionId) ?? data.versions[0]);
-  const dispatch = useCallback<SkinHost['dispatch']>((action, arg) => {
-    if (action === 'openVersions') {
-      if (hasVersions) setOpen(true);
-    } else host.dispatch(action, arg);
-  }, [host.dispatch, hasVersions]);
+  const choice = selectedVersion(data?.versions, choiceId);
+  const current = choice ?? selectedVersion(data?.versions, data?.selectedVersionId) ?? data?.versions[0];
+  const argument = (action: Parameters<SkinHost['dispatch']>[0], arg: string) => titleVersionArg(id, choice, action, arg);
+  const detail = host.env.detail;
   const scoped: SkinHost = {
     ...host,
-    env: { ...host.env, hasVersions, versionLabel: current ? versionSummary(current) : '' },
-    dispatch,
+    env: {
+      ...host.env,
+      detail: detail && choice?.disc && choice.disc.menus !== 'none'
+        ? { ...detail, canOpenDiscMenu: true } : detail,
+      hasVersions,
+      versionLabel: current ? versionSummary(current) : '',
+    },
+    dispatch(action, arg) {
+      if (action === 'openVersions') {
+        if (hasVersions) {
+          cancelAnimationFrame(focusFrame.current);
+          returnToPlay.current = false;
+          setOpen(true);
+        }
+      } else host.dispatch(action, argument(action, arg));
+    },
+    href: host.href && ((action, arg) => host.href?.(action, argument(action, arg))),
   };
+  const restoreFocus = useCallback(() => {
+    const closedAt = Date.now();
+    focusFrame.current = requestAnimationFrame(() => {
+      if (viewerPressedSince(closedAt)) return;
+      if (returnToPlay.current && focusPressDoing([`play:${id}`])) return;
+      focusPressDoing(['openVersions:']);
+    });
+  }, [id]);
+
   return <>
     {children(scoped)}
     {data && <HostContext.Provider value={host}>
-      <VersionsSheet id={id} data={data} open={open} setOpen={setOpen} setData={setData} />
+      <VersionsSheet id={id} data={data} open={open} currentId={current?.id} onClose={() => setOpen(false)}
+        onClosed={restoreFocus} onChoose={version => {
+          // Selection is local to this title visit. Opening a playback route is a separate action,
+          // after the sheet has dismissed and the viewer has regained focus on the title.
+          returnToPlay.current = true;
+          setChoiceId(version.id);
+          setOpen(false);
+        }}
+        onAutomatic={next => { setData(next); setChoiceId(undefined); }} />
     </HostContext.Provider>}
   </>;
 }
 
-function VersionsSheet({ id, data, open, setOpen, setData }: {
-  id: string; data: TitleVersions; open: boolean; setOpen(open: boolean): void; setData(data: TitleVersions): void;
+function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose, onAutomatic }: {
+  id: string; data: TitleVersions; open: boolean; currentId?: string;
+  onClose(): void; onClosed(): void; onChoose(version: VersionItem): void; onAutomatic(data: TitleVersions): void;
 }) {
   const vela = useVela();
-  const host = useHost();
   const look = useLook();
+  const { small } = useHost().env;
+  const actionLabel = look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { small, tv: roomier } = host.env;
-  const menuWidth = data.versions.some(version => version.disc && version.disc.menus !== 'none')
-    ? (small ? 66 : 126)
-    : undefined;
-  const play = (version: VersionItem) => {
-    setOpen(false);
-    host.dispatch('play', versionPlayArg(id, version));
-  };
-  const openMenu = (version: VersionItem) => {
-    setOpen(false);
-    host.dispatch('openDiscMenu', `${id}|${version.id}`);
-  };
   const automatic = async () => {
     if (busy) return;
-    setBusy(true); setError('');
-    try { setData(await vela.catalogue.clearVersionChoice(id)); }
+    setBusy(true);
+    setError('');
+    try { onAutomatic(await vela.catalogue.clearVersionChoice(id)); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not clear your choice'); }
     finally { setBusy(false); }
   };
   return (
-    <SheetModal open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still} onRequestClose={() => setOpen(false)}>
+    <SheetModal open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
+      onRequestClose={onClose} onClosed={onClosed}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
         <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
-          contentContainerStyle={{ padding: small ? 12 : 20, gap: small ? 6 : 8 }}>
-          <Text style={[look.text({ 'font-size': small ? '22px' : '26px', 'font-weight': '700' }), { paddingHorizontal: 4, marginBottom: 4 }]}>Versions</Text>
+          contentContainerStyle={{ padding: small ? 12 : 20, gap: 8 }}>
+          <Text accessibilityRole="header" style={[look.text({ 'font-size': small ? '22px' : '28px', 'font-weight': '700' }), { paddingHorizontal: 4 }]}>Versions</Text>
           {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
-          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === data.selectedVersionId}
-            disabled={busy} small={small} roomier={roomier} menuWidth={menuWidth} run={() => play(version)} openMenu={() => openMenu(version)} />)}
+          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === currentId}
+            disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
-          {data.rememberedChoice ? <VersionButton label="Use automatic" quiet run={() => void automatic()} disabled={busy}
-            style={{ alignSelf: 'flex-start', paddingHorizontal: small ? 8 : 12 }} /> : null}
+          {data.rememberedChoice ? <VersionControl label="Use automatic" run={() => void automatic()} disabled={!open || busy}>
+            <Text style={actionLabel}>Use automatic</Text>
+          </VersionControl> : null}
+          <VersionControl label="Close" run={onClose} disabled={!open}>
+            <Text style={actionLabel}>Close</Text>
+          </VersionControl>
         </ScrollView>
       </View>
     </SheetModal>
   );
 }
 
-function VersionRow({ version, selected, disabled, small, roomier, menuWidth, run, openMenu }: {
-  version: VersionItem; selected: boolean; disabled: boolean; small: boolean; roomier: boolean; menuWidth?: number;
-  run(): void; openMenu(): void;
+function VersionRow({ version, selected, disabled, small, run }: {
+  version: VersionItem; selected: boolean; disabled: boolean; small: boolean; run(): void;
 }) {
   const look = useLook();
+  const { name, facts, release } = versionSheetFacts(version);
   const unavailable = version.availability === 'unavailable';
-  const { name, chips } = versionSheetFacts(version);
-  const status = unavailable ? 'Unavailable' : version.availability === 'fetch' ? 'Preparing'
+  const status = unavailable ? 'Unavailable' : version.availability === 'fetch' ? 'May take a moment to prepare'
     : version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
-  const visibleChips = small ? (status ? [] : chips.slice(0, 1)) : chips;
-  const disc = version.disc;
-  const hasMenu = !!disc && disc.menus !== 'none';
-  const actionHeight = roomier || small ? 44 : 38;
-  const chipStyle = look.text({ 'font-size': small ? '11px' : '12px', color: '$ui.inkSecondary' });
+  const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
   return (
-    <View testID="version-card" style={{
-      height: roomier ? 64 : 56, flexDirection: 'row', alignItems: 'center', gap: small ? 6 : 12,
-      paddingHorizontal: small ? 8 : 12, borderRadius: look.ui.radiusCard, borderWidth: 1,
-      borderColor: selected ? look.ui.glassEdgeStrong : look.ui.glassEdge, backgroundColor: look.ui.raised,
-    }}>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: small ? 4 : 8 }}>
-        {selected ? <View accessible={false}><Glyph symbol="checkmark" size={small ? 12 : 15} color={look.ui.accent} /></View> : null}
-        <Text numberOfLines={1} style={[look.text({ 'font-size': small ? '13px' : '16px', 'font-weight': '700' }),
-          { flexShrink: 1, maxWidth: visibleChips.length && !small ? '58%' : '100%', color: unavailable ? look.ui.inkSecondary : look.ui.ink }]}>{name}</Text>
-        {visibleChips.length ? <View style={{ flex: small ? undefined : 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', overflow: 'hidden', height: 22, columnGap: 4 }}>
-          {visibleChips.map(chip => <View key={chip} style={{ maxWidth: '100%', height: 22, marginBottom: 2, justifyContent: 'center', paddingHorizontal: small ? 4 : 7, backgroundColor: look.ui.control, borderRadius: look.ui.radiusControl }}>
-            <Text numberOfLines={1} style={chipStyle}>{chip}</Text>
-          </View>)}
+    <VersionControl testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
+      label={[name, facts, release, versionAvailability(version)].filter(Boolean).join('. ')}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        <Text style={[look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' }), { flex: 1 }]}>{name}</Text>
+        {selected ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Glyph symbol="checkmark" size={small ? 14 : 18} color={look.ui.ink} />
+          <Text style={look.text({ 'font-size': small ? '13px' : '17px', 'font-weight': '700' })}>Current</Text>
         </View> : null}
-        {status ? <Text numberOfLines={1} style={[chipStyle, { backgroundColor: look.ui.control, borderRadius: look.ui.radiusControl,
-          maxWidth: '42%', flexShrink: 0, paddingHorizontal: small ? 4 : 7, paddingVertical: 3 }]}>{status}</Text> : null}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 4 : 6 }}>
-        <VersionButton label="Play" glyph="play-fill" primary selected={selected} accessibilityLabel={`Play ${versionLabel(version)}. ${versionAvailability(version)}`}
-          disabled={disabled || unavailable} run={run} style={{ width: small ? 62 : 76, height: actionHeight }} />
-        {hasMenu ? <VersionButton label={small ? 'Menu' : disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'}
-          accessibilityLabel={disc.format === 'dvd' ? 'DVD menu' : 'Blu-ray menu'} glyph="disc"
-          disabled={disabled || unavailable} run={openMenu} style={{ width: menuWidth, height: actionHeight }} />
-          : menuWidth ? <View style={{ width: menuWidth }} /> : null}
-      </View>
-    </View>
+      {facts ? <Text style={secondary}>{facts}</Text> : null}
+      {release ? <Text style={secondary}>{release}</Text> : null}
+      {status ? <Text style={secondary}>{status}</Text> : null}
+    </VersionControl>
   );
 }
 
-function VersionButton({ label, accessibilityLabel, glyph, primary, selected, quiet, run, disabled, style }: {
-  label: string; accessibilityLabel?: string; glyph?: string; primary?: boolean; selected?: boolean; quiet?: boolean;
-  run(): void; disabled?: boolean; style?: ViewStyle;
+function VersionControl({ label, selected, disabled, run, testID, children }: {
+  label: string; selected?: boolean; disabled: boolean; run(): void; testID?: string; children: ReactNode;
 }) {
   const look = useLook();
-  const compact = useHost().env.small;
   const [focused, setFocused] = useState(false);
-  const ink = primary && !focused ? look.ui.inkInverse : quiet && !focused ? look.ui.inkSecondary : look.ui.ink;
-  return <FocusPressable accessibilityRole={primary ? 'radio' : 'button'} accessibilityLabel={accessibilityLabel ?? label}
-    accessibilityState={{ checked: primary ? selected : undefined, disabled: !!disabled }} disabled={disabled}
-    onPress={run} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-    style={[{
-      height: 44, flexDirection: 'row', gap: compact ? 4 : 6, justifyContent: 'center', alignItems: 'center',
-      borderRadius: look.ui.radiusControl, borderWidth: 1,
-      borderColor: focused ? look.ui.accent : primary || quiet ? 'transparent' : look.ui.glassEdge,
-      backgroundColor: focused ? look.ui.focusFill : primary ? look.ui.ink : quiet ? 'transparent' : look.ui.control,
-      opacity: disabled ? 0.5 : 1,
-    }, style]}>
-    {glyph ? <Glyph symbol={glyph} size={compact ? 13 : 15} color={ink} /> : null}
-    <Text numberOfLines={1} style={[look.text({ 'font-size': compact ? '12px' : '14px', 'font-weight': quiet ? '600' : '700' }), { color: ink }]}>{label}</Text>
+  return <FocusPressable accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
+    aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
+    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    style={{
+      minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 7, gap: 2,
+      borderRadius: look.ui.radiusControl, borderWidth: 3,
+      borderColor: focused ? look.ui.accent : 'transparent',
+      backgroundColor: focused ? look.ui.focusFill : look.ui.raised,
+      opacity: disabled ? 0.55 : 1,
+    }}>
+    {children}
   </FocusPressable>;
 }
 

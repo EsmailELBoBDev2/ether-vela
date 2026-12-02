@@ -52,17 +52,29 @@ export function versionChips(version: VersionItem): string[] {
   ].filter((value, index, all): value is string => !!value && all.indexOf(value) === index);
 }
 
-/** A compact title-sheet row keeps its release name and shows size, range and audio as facts. */
-export function versionSheetFacts(version: VersionItem): { name: string; chips: string[] } {
-  const [leading, ...parts] = versionLabel(version).split(' · ');
-  const size = parts.find(part => versionSize.test(part)) ?? sizeChip(version.sizeBytes);
-  const range = version.dynamicRange === 'sdr' ? '' : ranges[version.dynamicRange ?? ''] ?? '';
-  const audio = version.audio;
-  const audioPart = audio && parts.find(part => /^(?:Dolby|TrueHD|Atmos|DTS|AAC|DD[+ ]|AC-3|E-AC-3)/i.test(part));
-  const audioLabel = audioPart || (audio?.atmos ? 'Atmos' : [codec(audio?.codec), audio?.channels].filter(Boolean).join(' '));
-  const name = [leading, ...parts.filter(part => !versionSize.test(part) && part !== range && part !== audioPart)].join(' · ');
-  const chips = [size, range, audioLabel].filter(fact => fact && !name.toLowerCase().includes(fact.toLowerCase()));
-  return { name, chips };
+/** Details absent from the server label, plus the source's full release name when available. */
+export function versionSheetFacts(version: VersionItem): { name: string; facts: string; release: string } {
+  const name = versionLabel(version);
+  const words = new Set(name.toLowerCase().split(/[^a-z0-9-]+/));
+  const source = version.disc?.format === 'dvd' ? 'DVD' : version.disc?.format === 'bluray' ? 'Blu-ray' : version.source;
+  const size = name.split(' · ').some(part => versionSize.test(part)) ? '' : sizeChip(version.sizeBytes);
+  const facts = [source, version.resolution].filter(value => value && !words.has(value.toLowerCase()));
+  const release = version.releaseName?.trim() ?? '';
+  return {
+    name,
+    facts: [...facts, size].filter(Boolean).join(' · '),
+    release: release && !name.toLowerCase().includes(release.toLowerCase()) ? release : '',
+  };
+}
+
+/** Apply the title sheet's choice to this title's actions without changing explicit source requests. */
+export function titleVersionArg(titleId: string, version: VersionItem | undefined, action: string, arg: string): string {
+  if (!version) return arg;
+  const [id, source, audio, start, explicit] = arg.split('|');
+  if (id !== titleId || source) return arg;
+  if (action === 'openDiscMenu') return version.disc && version.disc.menus !== 'none' ? `${id}|${version.id}` : arg;
+  if (action !== 'play' || explicit) return arg;
+  return `${id}||${audio ?? ''}|${start ?? ''}|${version.id}`;
 }
 
 /** The smaller fact set that stays legible inside the player's compact quality menu. */
@@ -90,13 +102,6 @@ export function preparingRetry(code: string | undefined, retry: { afterSeconds?:
 
 export function versionMenuGroups<T>(versions: VersionItem[] | undefined, converted: T[]) {
   return { versions: versions ?? [], converted };
-}
-
-/** The play action's argument that starts `version` of a title: its id exactly as the server gave
- * it, Auto included. An empty id would let the server's remembered choice decide instead, so
- * choosing Auto started whatever was remembered. */
-export function versionPlayArg(titleId: string, version: VersionItem): string {
-  return `${titleId}||||${version.id}`;
 }
 
 /** The listed version the server says is playing (Auto when it names Auto's id), if any. */

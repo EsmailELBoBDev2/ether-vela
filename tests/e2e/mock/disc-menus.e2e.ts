@@ -53,9 +53,9 @@ describe('Disc menus deterministic release gate', () => {
     await expect(screen.getByTestId('title-ratings')).toBeVisible();
     await versions.tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
-    await expect(screen.getByRole('radio', 'Play Auto. Ready')).toBeVisible();
+    await expect(screen.getByRole('radio', 'Auto. Ready')).toBeVisible();
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    expect(await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).count()).toBe(0);
+    expect(await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
     await page.getByTestId('versions-sheet').getByText('Versions', { exact: true }).click();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
     await page.mouse.click(8, 8);
@@ -74,32 +74,36 @@ describe('Disc menus deterministic release gate', () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       await app.open('/vela/title/disc-hdmv');
       await screen.getByTestId('detail-versions').tap();
-      await expect(screen.getByRole('button', 'Blu-ray menu')).toBeVisible();
-      await expect(screen.getByRole('radio', 'Play 1080p Blu-ray. Ready')).toBeVisible();
-      await expect(screen.getByRole('radio', 'Play SD · 9.4 GB · DVD9. Ready')).toBeVisible();
-      await expect(screen.getByText('SD · DVD9', { exact: true })).toBeVisible();
-      await expect(screen.getByRole('radio', 'Play 720p WEB-DL. Ready')).toBeVisible();
-      const sizes = await page.getByTestId('versions-sheet').evaluate(sheet => {
-        const dimensions = (selector: string) => Array.from(sheet.querySelectorAll(selector), item => {
-          const { width, height, right } = item.getBoundingClientRect();
-          return { width, height, right };
-        });
-        return {
-          cards: dimensions('[data-testid="version-card"]'),
-          play: dimensions('[role="radio"]'),
-          menus: dimensions('[aria-label="Blu-ray menu"], [aria-label="DVD menu"]'),
-        };
+      const bluRay = page.getByRole('radio', { name: /^1080p Blu-ray\./ });
+      const dvd = page.getByRole('radio', { name: /^SD · 9\.4 GB · DVD9\./ });
+      await expect(screen.getByRole('radio', /720p WEB-DL/)).toBeVisible();
+      await bluRay.focus();
+      const focusStyle = (row: typeof bluRay) => row.evaluate(element => {
+        const { borderTopColor, backgroundColor } = getComputedStyle(element);
+        return { borderTopColor, backgroundColor };
       });
-      expect(sizes.cards).toEqual(Array(3).fill(sizes.cards[0]));
-      expect(sizes.play).toEqual(Array(3).fill(sizes.play[0]));
-      expect(sizes.menus).toEqual(Array(2).fill(sizes.menus[0]));
-      expect(sizes.play[0]?.height).toBe(sizes.menus[0]?.height);
+      const focusedBluRay = await focusStyle(bluRay);
+      const restingDvd = await focusStyle(dvd);
+      expect(focusedBluRay.borderTopColor === restingDvd.borderTopColor).toBe(false);
+      expect(focusedBluRay.backgroundColor === restingDvd.backgroundColor).toBe(false);
+      await dvd.focus();
+      await expect.poll(() => focusStyle(dvd)).toEqual(focusedBluRay);
+      await expect.poll(() => focusStyle(bluRay)).toEqual(restingDvd);
+      expect(await bluRay.getAttribute('aria-checked')).toBe('true');
+      expect(await dvd.getAttribute('aria-checked')).toBe('false');
+      await dvd.press('Enter');
+      await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+      const play = page.getByTestId('detail-play');
+      await expect.poll(() => play.evaluate(element => document.activeElement === element)).toBe(true);
+      expect(new URL((await play.getAttribute('href'))!, page.url()).searchParams.get('versionId')).toBe('disc-hdmv-dvd');
+      const menu = screen.getByTestId('detail-disc-menu');
+      await expect(menu).toHaveAttribute('href', '/vela/disc/disc-hdmv?versionId=disc-hdmv-dvd');
       const setDelay = (discCreateDelayMs: number) => page.request.post(new URL('/__admin/faults', page.url()).href, { data: { discCreateDelayMs } });
       expect((await setDelay(16_000)).status()).toBe(200);
       try {
         const created = page.waitForResponse(response => response.request().method() === 'POST' &&
           new URL(response.url()).pathname === '/vela/v0/disc-sessions', { timeout: 30_000 });
-        await screen.getByRole('button', 'DVD menu').tap();
+        await menu.press('Enter');
         await expect(screen.getByTestId('versions-sheet')).toBeHidden();
         await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
         await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
