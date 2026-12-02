@@ -71,3 +71,25 @@ Place the FFmpeg trace and both clock sample files with the run's `presses.json`
 ```
 
 The scorer reports p50 and p95 bounds. These bounds account for the clock brackets. Capture buffering and frame sampling also affect the observed latency. Compare runs using the same capture input and video mode.
+
+For a held key or paced train, add `settledPtsSeconds` to the recorder-off HDMI annotation.
+Use the first frame where the expected final focus is fully painted and the
+grid has stopped moving, followed by at least 250 ms without visible motion
+in that region. Keep trailing video to verify the quiet window. The scorer
+subtracts the final actual key-up time. Per-press annotations can be omitted for a settle-only run. The interval can cross zero if the last
+movement settled near release. Record the starting and final titles and any
+observed repeat count alongside the annotation.
+
+For isolated presses, leave at least 500 ms between 30 ms taps. The graphics
+summary lists each press window's largest observed HWUI frame and count over
+budget. It also reports process-counter deltas through input and through the
+end of capture, including missed vsync and missed deadlines when Android
+publishes them. The counter snapshots include their surrounding idle time.
+HDMI capture gaps are still reported separately from Android graphics data.
+
+For Android repeat accounting, prebuild with `VELA_PERF_NAVIGATION=1`. This optional build writes
+`VelaNavigation` log entries after a one-second input quiet period. Include those entries in a
+`native-keys.txt` file beside the run and set `"nativeKeys": "native-keys.txt"` in its annotations.
+The scorer reports the number of Android key-downs and repeats associated with the lab input, and
+checks for the corresponding key-ups. Compare the expected destination from those counts with the
+final HDMI focus. For an accuracy check, start far enough from the end to have one row per key-down.
