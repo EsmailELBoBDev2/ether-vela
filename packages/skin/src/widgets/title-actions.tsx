@@ -11,7 +11,7 @@ import { useServerSwitch } from './auth/servers';
 import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
 import { confirmAction } from './common/confirm';
-import { SheetModal } from './common/sheet-modal';
+import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
@@ -159,9 +159,10 @@ function VersionControl({ label, selected, disabled, run, testID, children, cont
 }) {
   const look = useLook();
   const [focused, setFocused] = useState(false);
-  return <FocusPressable ref={controlRef} accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
+  const { focusable, onEntryFocus } = useSheetEntryFocus(!!controlRef);
+  return <FocusPressable ref={controlRef} focusable={focusable} accessible={focusable} accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
     aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
-    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    onFocus={() => { setFocused(true); onEntryFocus?.(); }} onBlur={() => setFocused(false)}
     style={{
       minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 7, gap: 2,
       borderRadius: look.ui.radiusControl, borderWidth: 3,
