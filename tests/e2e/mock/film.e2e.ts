@@ -161,7 +161,10 @@ describe('Film deterministic release gate', () => {
       }, { timeout: 10_000 }).toBeGreaterThan(55);
 
       expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: false })).toBe(200);
+      await browser.mouse.move(720, 700);
       await seekFraction(scrubber, 0.55);
+      await expect.poll(() => originalLostRemaining(browser)).toBe(0);
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-quality-button').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(90);
@@ -193,6 +196,7 @@ describe('Film deterministic release gate', () => {
         const video = await videoState(browser);
         return video.hasFrame && !video.seeking ? video.position : 0;
       }, { timeout: 10_000 }).toBeGreaterThan(55);
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
 
@@ -250,6 +254,7 @@ describe('Film deterministic release gate', () => {
       expect(await browser.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
       await waitForVideoPlayback(browser, screen);
       // Paused, the controls stay up.
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
       const scrubber = screen.getByTestId('player-scrub');
