@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { hasDiscMenus, type DiscMenus } from '../src/adapter/capabilities';
 import type { Connection } from '../src/adapter/connection';
 import { VelaError } from '../src/adapter/errors';
+import { mediaPlan } from '../src/protocol/media';
 import { nextButton, spriteFrame } from '../src/disc/scene';
 import { Disc, initialDisc } from '../src/store/disc';
 import { endSession } from '../src/store/auth';
@@ -53,7 +54,7 @@ function gate<T>() {
   return { promise, resolve };
 }
 
-function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeature = feature, ready?: Promise<void>) {
+function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeature = feature, ready?: Promise<void>, origin = 'http://ether.test') {
   const box = new StateBox({ disc: initialDisc } as VelaState);
   const poll: { after: number; signal?: AbortSignal; reply: ReturnType<typeof gate<DiscSession>> }[] = [];
   const closed: string[] = [];
@@ -73,7 +74,7 @@ function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeatur
     closeDiscSession: async id => { closed.push(id); events.push('delete'); },
     ...overrides,
   };
-  const connection = { record: { origin: 'http://ether.test' }, credentials,
+  const connection = { record: { origin }, credentials, plan: (plan: Parameters<typeof mediaPlan>[0]) => mediaPlan(plan, origin),
     adapter: { ...adapter, revokeSession: async () => { events.push('revoke'); } } } as unknown as Connection;
   const session = {
     selected: () => connection, ready: async () => { await ready; return connection; },
@@ -227,5 +228,62 @@ test('sign-out does not wait for an open that is still checking viewer readiness
   } finally {
     readiness.resolve();
     await opened;
+  }
+});
+
+test('a stream error remounts only after one fresh probe and the second error closes the disc', async () => {
+  const retry = gate<void>();
+  let requests = 0;
+  const media = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch() {
+      if (++requests > 1) await retry.promise;
+      return new Response('#EXTM3U\n#EXTINF:1,\nsegment.m4s\n');
+    },
+  });
+  const stream: DiscSession = {
+    ...value(1), format: 'bdj',
+    state: {
+      mode: 'stream', stream: {
+        width: 640, height: 360, pointer: true,
+        plan: {
+          titleId: 'title-id', sessionId: 'media-id', revision: 1, sourceGeneration: 1, seekGeneration: 1,
+          positionSeconds: 0, selectedPathId: 'menu', state: 'ready', live: { mode: 'low-delay' },
+          audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
+          paths: [{ id: 'menu', kind: 'remux', transport: 'hls', readiness: 'ready',
+            url: '/sessions/media/media-id/grant/index.m3u8', mimeType: 'application/vnd.apple.mpegurl', qualities: [], boundaries: [] }],
+          fallback: { state: 'unsupported' },
+        },
+      },
+    },
+  };
+  const f = fixture({ openDiscSession: async () => stream }, feature, undefined, media.url.origin);
+  try {
+    await open(f.disc);
+    await eventually(() => f.state().status === 'active');
+    const first = f.state().streamAttempt!;
+    f.disc.streamFailed(first);
+    expect(f.state().status).toBe('starting');
+    expect(f.state().streamAttempt).toBeUndefined();
+    f.poll[0]!.reply.resolve({ ...stream, revision: 2 });
+    await eventually(() => f.state().session?.revision === 2);
+    f.disc.streamFailed(first);
+    await eventually(() => requests === 2);
+    expect(f.state().status).toBe('starting');
+    retry.resolve();
+    await eventually(() => f.state().status === 'active');
+    const second = f.state().streamAttempt!;
+    expect(second).not.toBe(first);
+    f.disc.streamFailed(first);
+    expect(f.state().status).toBe('active');
+    f.disc.streamFailed(second);
+    expect(f.state().status).toBe('error');
+    expect(requests).toBe(2);
+    await eventually(() => f.closed.length === 1);
+  } finally {
+    retry.resolve();
+    await f.disc.close();
+    media.stop(true);
   }
 });

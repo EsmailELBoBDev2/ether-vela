@@ -27,7 +27,7 @@ export default function Disc() {
 function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { store, openTitle, host } = useVela();
   const { disc } = store;
-  const { status, session, focus } = useVelaState(state => state.disc);
+  const { status, session, focus, streamAttempt } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
   const discState = session?.titleId === id ? session.state : undefined;
   const detail = useVelaState(state => state.titles[id]?.value);
@@ -38,7 +38,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const discFormat = sessionFormat ? (sessionFormat === 'dvd' ? 'dvd' : 'bluray')
     : !versionId || versionId === defaultDisc?.versionId ? defaultDisc?.format : versionFormat;
   const skin = host('watch', id);
-  const state = discState?.preparing ? undefined : discState;
+  const state = discState?.preparing || (discState?.mode === 'stream' && streamAttempt === undefined) ? undefined : discState;
   const scene = state?.mode === 'scene' ? state.scene : undefined;
   const sceneRef = useRef<DiscSceneHandle>(null);
   const insets = useSafeAreaInsets();
@@ -163,8 +163,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     }}>
       {play ? <DiscFeature id={id} play={play} onSnapshot={onSnapshot} onClose={close}
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused} />
-        : sceneView ?? (state?.mode === 'stream'
-          ? <Stream stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
+        : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
+          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
           : skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
             posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
             signedIn={signedIn} failed={status === 'error'} onPlay={() => { void leave('play'); }} onCancel={close} />)}
@@ -175,11 +175,12 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   );
 }
 
-function Stream({ stream, viewport, pointer, send }: {
+function Stream({ stream, viewport, pointer, send, onError }: {
   stream: DiscStream;
   viewport: { width: number; height: number };
   pointer: boolean;
   send(x: number, y: number, kind: 'move' | 'press'): Promise<void>;
+  onError(): void;
 }) {
   const frame = discFrame(viewport, stream);
   const latestMove = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -220,7 +221,7 @@ function Stream({ stream, viewport, pointer, send }: {
   };
   return (
     <View testID="disc-stream" style={[styles.frame, frame]}>
-      <DiscPicture plan={plan} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
+      <DiscPicture plan={plan} onError={onError} onSessionRefresh={onError} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
       {pointer && stream.pointer && <View style={styles.layer}
         onPointerMove={event => forward(event, 'move')} onPointerDown={event => forward(event, 'press')} />}
     </View>

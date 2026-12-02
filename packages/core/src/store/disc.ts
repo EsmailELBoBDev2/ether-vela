@@ -2,6 +2,7 @@ import type { Connection } from '../adapter/connection';
 import { hasDiscMenus, type DiscMenus } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { serverWait } from '../adapter/ether/transport';
+import { discPreparationMs, preflightDiscStream } from '../disc/stream-preflight';
 import { nextButton } from '../disc/scene';
 import type { DiscInput, DiscKey, DiscSession, DiscSessionRequest, DiscState, ProtocolError, Sprite } from '../wire';
 import type { VelaState } from './index';
@@ -13,6 +14,7 @@ export interface DiscStoreState {
   status: 'idle' | 'starting' | 'active' | 'error';
   session?: DiscSession;
   focus?: string;
+  streamAttempt?: number;
   error?: string;
 }
 
@@ -28,13 +30,23 @@ interface Run {
   creation?: Promise<DiscSession>;
   writes: Promise<void>;
   playbackId?: string;
+  stream?: StreamAttempt;
   focus?: { scene: string; button: string };
+}
+
+interface StreamAttempt {
+  key: string;
+  id: number;
+  abort: AbortController;
+  ready: boolean;
+  retried: boolean;
 }
 
 export const initialDisc: DiscStoreState = { status: 'idle' };
 
 export class Disc {
   private run?: Run;
+  private streamSequence = 0;
   private cleanup?: { connection: Connection; done: Promise<void> };
 
   constructor(private readonly box: StateBox<VelaState>, private readonly session: Session) {
@@ -126,6 +138,10 @@ export class Disc {
       if (answer.state.reason === 'error') this.fail(discProblemKey(answer.state.error));
       return;
     }
+    if (answer.state.preparing || answer.state.mode !== 'stream') {
+      run.stream?.abort.abort();
+      run.stream = undefined;
+    }
     if (answer.state.preparing) {
       this.box.update('disc', () => ({ status: 'starting', session: answer }));
       return;
@@ -134,11 +150,54 @@ export class Disc {
     const scene = state.mode === 'scene' ? state.scene : undefined;
     if (state.mode === 'play') run.playbackId = state.plan.sessionId;
     else if (!scene?.overlay) run.playbackId = undefined;
+    if (state.mode === 'stream') {
+      const { plan } = state.stream;
+      const url = plan.paths.find(path => path.id === plan.selectedPathId)?.url;
+      const key = JSON.stringify([plan.sessionId, plan.sourceGeneration, plan.selectedPathId, url]);
+      if (!url) {
+        this.failStream();
+      } else if (run.stream?.key !== key) {
+        this.prepareStream(run, { ...answer, state }, url, key, false);
+      } else {
+        this.box.update('disc', disc => ({ ...disc, session: { ...answer, state } }));
+      }
+      return;
+    }
     const pendingFocus = run.focus;
     const focus = pendingFocus && scene?.id === pendingFocus.scene
       && scene.buttons.some(button => button.id === pendingFocus.button && !button.disabled)
       ? pendingFocus.button : scene?.focus;
     this.box.update('disc', () => ({ status: 'active', session: { ...answer, state }, focus }));
+  }
+
+  private prepareStream(run: Run, session: DiscSession, url: string, key: string, retried: boolean): void {
+    run.stream?.abort.abort();
+    const attempt = { key, id: ++this.streamSequence, abort: new AbortController(), ready: false, retried };
+    run.stream = attempt;
+    this.box.update('disc', () => ({ status: 'starting', session }));
+    void timed(signal => preflightDiscStream(url, signal), discPreparationMs, attempt.abort.signal).then(() => {
+      if (this.run !== run || run.stream !== attempt) return;
+      attempt.ready = true;
+      this.box.update('disc', disc => ({ ...disc, status: 'active', streamAttempt: attempt.id }));
+    }, () => {
+      if (this.run === run && run.stream === attempt) this.failStream();
+    });
+  }
+
+  streamFailed(id: number): void {
+    const run = this.run;
+    const attempt = run?.stream;
+    const { session } = this.box.get().disc;
+    if (!run || !attempt?.ready || attempt.id !== id || session?.state.mode !== 'stream') return;
+    const { plan } = session.state.stream;
+    const url = plan.paths.find(path => path.id === plan.selectedPathId)?.url;
+    if (attempt.retried || !url) this.failStream();
+    else this.prepareStream(run, session, url, attempt.key, true);
+  }
+
+  private failStream(): void {
+    void this.close();
+    this.fail('ui.discOpenFailed');
   }
 
   select(button: string): void {
@@ -180,7 +239,7 @@ export class Disc {
   private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state): Promise<void> {
     const run = this.run;
     const { id, api } = run ?? {};
-    if (!run || !state || !id || !api || !applies(state, intent)) return Promise.resolve();
+    if (!run || !state || !id || !api || (state.mode === 'stream' && !run.stream?.ready) || !applies(state, intent)) return Promise.resolve();
     const playbackId = run.playbackId;
     const buttonInput = intent.action === 'select' || intent.action === 'activate';
     const write = run.writes.then(async () => {
@@ -188,6 +247,7 @@ export class Disc {
         for (let attempt = 0; attempt < 2; attempt++) {
           const current = this.box.get().disc.session;
           if (this.run !== run || !current || !applies(current.state, intent)) return;
+          if (current.state.mode === 'stream' && !run.stream?.ready) return;
           // A popup and the feature beneath it are the same target for a playback event.
           if (intent.action === 'playback') {
             if (!playbackId || playbackId !== run.playbackId) return;
@@ -231,6 +291,7 @@ export class Disc {
     }
     this.run = undefined;
     run.abort.abort();
+    run.stream?.abort.abort();
     const previous = this.cleanup?.done;
     const done = (async () => {
       await previous;

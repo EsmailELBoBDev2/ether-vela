@@ -307,6 +307,54 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
+  for (const permanent of [false, true]) {
+    test(`BD-J playlist warm-up ${permanent ? 'times out with recovery actions' : 'keeps opening visible until the menu plays'}`, async ({ app, browser, screen }) => {
+      await signInMockViewer(app, screen);
+      await withWatchState(browser, 'disc-bdj', async () => {
+        const page = runningBrowserPage(new URL(await browser.url()).origin);
+        const setFault = (discStreamPlaylist503s: number) => page.request.post(new URL('/__admin/faults', page.url()).href, {
+          data: { discStreamPlaylist503s },
+        });
+        expect((await setFault(permanent ? 1000 : 3)).status()).toBe(200);
+        if (permanent) await page.clock.install();
+        try {
+          const retry = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/bdj.m3u8') && response.status() === 503);
+          await openDisc(app, screen, 'disc-bdj');
+          expect((await retry).headers()['retry-after']).toBe('1');
+          await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
+          await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
+          await expect(screen.getByTestId('disc-stream')).toHaveCount(0);
+          await app.screenshot('disc-bdj-opening-retry');
+
+          if (permanent) {
+            await page.clock.fastForward(181_000);
+            await expect(screen.getByText("This disc's menu can't be opened right now", { exact: true })).toBeVisible();
+            await expect(screen.getByRole('button', 'Play the film')).toBeVisible();
+            await expect(screen.getByTestId('disc-stream')).toHaveCount(0);
+            await app.screenshot('disc-bdj-playlist-timeout');
+            await screen.getByRole('button', 'Back').press('Enter');
+          } else {
+            await expect(screen.getByTestId('disc-stream')).toBeVisible();
+            await expect.poll(() => page.getByTestId('disc-stream').evaluate(node => {
+              for (const element of node.querySelectorAll('*')) {
+                const video = element.shadowRoot?.querySelector('video');
+                if (video) return video.currentTime > 0 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+              }
+              return false;
+            }), { timeout: 30_000 }).toBe(true);
+            await app.screenshot('disc-bdj-playlist-recovered');
+            const deletion = discResponse(page, 'DELETE');
+            await screen.getByTestId('disc-stage').press('Escape');
+            expect((await deletion).status()).toBe(204);
+          }
+          await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+        } finally {
+          expect((await setFault(0)).status()).toBe(200);
+        }
+      });
+    });
+  }
+
   test('BD-J renders a stream without chrome and forwards a normalized pointer press', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-bdj', async () => {
