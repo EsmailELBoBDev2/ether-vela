@@ -149,7 +149,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const version = kind === 'title' && versionId ? { versionId } : {};
       void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget);
     },
-    [vela, kind, id, target.kind === 'title' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined],
+    [vela, kind, id, target.kind === 'title' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
 
   // A position belongs to the item it was reported for: another item (Next Episode) starts without it.

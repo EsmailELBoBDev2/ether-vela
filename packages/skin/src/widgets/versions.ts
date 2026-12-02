@@ -73,7 +73,8 @@ export function titleVersionArg(titleId: string, version: VersionItem | undefine
   const [id, source, audio, start, explicit] = arg.split('|');
   if (id !== titleId || source) return arg;
   if (action === 'openDiscMenu') return version.disc && version.disc.menus !== 'none' ? `${id}|${version.id}` : arg;
-  if (action !== 'play' || explicit) return arg;
+  // Ether represents Auto in the menu, and chooses a release when Play omits the version.
+  if (action !== 'play' || explicit || version.recommended) return arg;
   return `${id}||${audio ?? ''}|${start ?? ''}|${version.id}`;
 }
 

@@ -101,7 +101,7 @@ test('title rows keep version labels and fill in missing technical facts and rel
 test('a title choice is carried into Play, Restart and Disc menu without touching explicit requests', () => {
   expect(titleVersionArg('title-1', top, 'play', 'title-1')).toBe('title-1||||v4k');
   expect(titleVersionArg('title-1', top, 'play', 'title-1||audio|0')).toBe('title-1||audio|0|v4k');
-  expect(titleVersionArg('title-1', auto, 'play', 'title-1')).toBe('title-1||||auto-id');
+  expect(titleVersionArg('title-1', auto, 'play', 'title-1')).toBe('title-1');
   const disc = { ...top, disc: { format: 'bluray', menus: 'scene' } } as const;
   expect(titleVersionArg('title-1', disc, 'openDiscMenu', 'title-1')).toBe('title-1|v4k');
   expect(titleVersionArg('title-1', auto, 'openDiscMenu', 'title-1')).toBe('title-1');
