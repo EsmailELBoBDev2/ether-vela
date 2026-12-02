@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { filledPillFocus, pill } from '../src/resolve/vela-base/look';
 import { openingLayout, openingMessage, openingProgress } from '../src/widgets/disc/opening-state';
 
 test('first-time copy and determinate progress follow preparation state', () => {
@@ -35,4 +36,18 @@ test('disc failure and unavailable states use the same viewer-facing copy', () =
   expect(openingMessage(false, false, false)).toBe('ui.discMenuCantOpen');
   expect(openingMessage(true, false, true)).toBe('ui.discIndexing');
   expect(openingMessage(true, false, false)).toBe('ui.discOpening');
+});
+
+
+test('filled recovery actions keep the primary pill contrast under reduced motion', () => {
+  const primary = pill(true);
+  const focused = filledPillFocus(false);
+  const still = filledPillFocus(true);
+  for (const style of [focused, still]) {
+    expect(style['background-color']).toBe(primary['background-color']);
+    expect(style.color).toBe(primary.color);
+    expect(style['backdrop-filter']).toBe('none');
+  }
+  expect(focused.scale).toBe('1.05');
+  expect(still.scale).toBeUndefined();
 });

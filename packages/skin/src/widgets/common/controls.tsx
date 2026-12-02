@@ -12,7 +12,7 @@ import { TextField } from './text-field';
 import { ownKeyboard, RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { display, eyebrow, focusRing, pill } from '../../resolve/vela-base/look';
+import { display, eyebrow, filledPillFocus, focusRing, pill } from '../../resolve/vela-base/look';
 import { field as fieldRows } from '../../resolve/vela-base/auth';
 import { SYMBOLS, viewBoxAspect } from '../../icons';
 import type { Css } from '../../translate';
@@ -233,6 +233,8 @@ interface PillProps {
   children?: ReactNode;
   /** On a TV, take focus when this turns on (once; see focus-claim.ts). */
   preferFocus?: boolean;
+  /** Use the primary pill's filled face while focused. */
+  fillOnFocus?: boolean;
 }
 
 /** The base's pill button: primary in ink, or ghost glass. */
@@ -247,6 +249,7 @@ export function Pill({
   align = 'stretch',
   children,
   preferFocus,
+  fillOnFocus = false,
 }: PillProps) {
   const look = useLook();
   const { state, handlers } = useInteraction();
@@ -263,7 +266,7 @@ export function Pill({
       hover: primary
         ? { 'background-color': '#ffffff' }
         : { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
-      focus: { 'box-shadow': focusRing },
+      focus: fillOnFocus ? filledPillFocus(look.still) : { 'box-shadow': focusRing },
       disabled: primary ? { 'background-color': '$ui.controlHover', color: '$ui.inkQuiet' } : { opacity: '0.42' },
     },
     disabled,

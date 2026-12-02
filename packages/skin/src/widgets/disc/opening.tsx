@@ -58,8 +58,8 @@ function OpeningSurface({ state, title, backdrop, posterColor, format, viewport,
           {opening ? <DiscProgress progress={progress} label={label} still={still} /> : null}
           {opening && firstTime ? <Text style={text({ color: '$ui.inkSecondary', 'font-size': '14px' })}>{msg('ui.discOpeningNextTime')}</Text> : null}
           <View style={[styles.actions, { marginTop: gap / 2 }]}>
-            {signedIn && failed ? <Pill label={msg('ui.discPlayFilm')} onPress={onPlay} height={ui.controlHeight} preferFocus /> : null}
-            <Pill label={msg(opening ? 'ui.cancel' : 'ui.back')} onPress={onCancel} height={ui.controlHeight} preferFocus={opening || !signedIn} />
+            {signedIn && failed ? <Pill label={msg('ui.discPlayFilm')} onPress={onPlay} height={ui.controlHeight} fillOnFocus preferFocus /> : null}
+            <Pill label={msg(opening ? 'ui.cancel' : 'ui.back')} onPress={onCancel} height={ui.controlHeight} fillOnFocus preferFocus={opening || !signedIn} />
           </View>
         </View>
       </ScrollView>
