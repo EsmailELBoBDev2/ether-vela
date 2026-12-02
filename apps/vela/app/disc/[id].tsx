@@ -1,6 +1,6 @@
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type PointerEvent } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
@@ -8,9 +8,11 @@ import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
+import { useIdleVisibility } from '@vela/skin/src/widgets/player/idle-visibility';
 import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
-import { discPointerAvailable } from '../../src/data/platform';
-import { discFrame, discPointer } from '../../src/disc/input';
+import { discInputCapabilities } from '../../src/data/platform';
+import { discFrame, discPointer, discPressPoint, discRemotePosition, type DiscRemoteInsets } from '../../src/disc/input';
+import { DiscTouchRemote } from '../../src/disc/remote';
 import { DiscOpening, DiscScene, type DiscSceneHandle } from '@vela/skin';
 import { renderDiscBackdrop } from '../../src/disc/background';
 import { useDiscInput } from '../../src/disc/use-disc-input';
@@ -43,7 +45,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const sceneRef = useRef<DiscSceneHandle>(null);
   const insets = useSafeAreaInsets();
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const pointer = discPointerAvailable();
+  const { pointer, touch } = discInputCapabilities();
   const focused = useIsFocused();
   const [closing, setClosing] = useState(false);
   const closed = useRef<Promise<void> | null>(null);
@@ -151,7 +153,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         onSelect={id => disc.select(id)} onActivate={id => { void disc.activate(id); }} onKey={sendKey} />
     </View>
   ) : undefined;
-  const exit = pointer && state && (
+  const exit = pointer && state && !(touch && state.mode === 'stream') && (
     <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
       style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
       <Text style={styles.text}>{msg('ui.discExit')}</Text>
@@ -165,7 +167,9 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       {play ? <DiscFeature id={id} play={play} onSnapshot={onSnapshot} onClose={close}
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused} />
         : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
-          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
+          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream}
+              viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
+              remote={touch ? { insets, onKey: sendKey, onBack: close } : undefined} />
           : skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
             posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
             signedIn={signedIn} failed={status === 'error'} onPlay={() => { void leave('play'); }} onCancel={close} />)}
@@ -179,14 +183,19 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   );
 }
 
-function Stream({ stream, viewport, pointer, send, onError }: {
+function Stream({ stream, viewport, pointer, send, onError, remote }: {
   stream: DiscStream;
   viewport: { width: number; height: number };
   pointer: boolean;
   send(x: number, y: number, kind: 'move' | 'press'): Promise<void>;
   onError(): void;
+  remote?: { insets: DiscRemoteInsets; onKey(key: DiscKey): void; onBack(): void };
 }) {
   const frame = discFrame(viewport, stream);
+  const position = remote && discRemotePosition(frame.top, remote.insets);
+  const idle = useIdleVisibility(!position?.overlapsPicture);
+  const picturePressWasVisible = useRef(false);
+  const picturePointer = pointer && stream.pointer;
   const latestMove = useRef<{ x: number; y: number } | undefined>(undefined);
   const moving = useRef(false);
   const mounted = useRef(true);
@@ -200,9 +209,7 @@ function Stream({ stream, viewport, pointer, send, onError }: {
     // Disc input needs the menu's live latency and startup buffer.
     livePolicy: { latencyProfile: 'low' as const, targetLatencySeconds: stream.plan.livePolicy?.targetLatencySeconds ?? 1 },
   }), [stream.plan]);
-  const forward = (event: PointerEvent, kind: 'move' | 'press') => {
-    const { offsetX, offsetY } = event.nativeEvent;
-    const point = discPointer(offsetX, offsetY, frame);
+  const forward = (point: ReturnType<typeof discPointer>, kind: 'move' | 'press') => {
     if (!point) return;
     if (kind === 'press') {
       latestMove.current = undefined;
@@ -225,11 +232,31 @@ function Stream({ stream, viewport, pointer, send, onError }: {
     })();
   };
   return (
-    <View testID="disc-stream" style={[styles.frame, frame]}>
-      <DiscPicture plan={plan} onError={onError} onSessionRefresh={onError} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
-      {pointer && stream.pointer && <View style={styles.layer}
-        onPointerMove={event => forward(event, 'move')} onPointerDown={event => forward(event, 'press')} />}
-    </View>
+    <>
+      {remote && <Pressable style={styles.layer} accessible={false} focusable={false} onPressIn={idle.wake} />}
+      <View testID="disc-stream" style={[styles.frame, frame]}>
+        <DiscPicture plan={plan} onError={onError} onSessionRefresh={onError} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
+        {(picturePointer || remote) && <Pressable style={styles.layer} accessible={false} focusable={false}
+          onPointerMove={picturePointer ? event => {
+            const { offsetX, offsetY, pointerType } = event.nativeEvent;
+            if (pointerType !== 'touch') forward(discPointer(offsetX, offsetY, frame), 'move');
+          } : undefined}
+          onPointerDown={remote ? undefined : event => {
+            const { offsetX, offsetY } = event.nativeEvent;
+            forward(discPointer(offsetX, offsetY, frame), 'press');
+          }}
+          onPressIn={remote ? () => { picturePressWasVisible.current = idle.wake(); } : undefined}
+          onPress={remote ? event => {
+            const visible = idle.wake();
+            // This surface stays mounted as the pad appears, so the wake gesture can't click through.
+            if (picturePointer && picturePressWasVisible.current && visible) {
+              forward(discPressPoint(event.nativeEvent, frame), 'press');
+            }
+          } : undefined} />}
+      </View>
+      {remote && position && <DiscTouchRemote position={position} visible={idle.visible}
+        onActivity={idle.wake} onKey={remote.onKey} onBack={remote.onBack} />}
+    </>
   );
 }
 

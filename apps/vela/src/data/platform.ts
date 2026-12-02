@@ -66,7 +66,7 @@ export function listenWebHandoff(_receive: (value: { code?: string; consoleUrl?:
   return () => {};
 }
 
-/** Whether this host offers touch or a pointer to fullscreen surfaces. */
-export function discPointerAvailable(): boolean {
-  return !Platform.isTV;
+/** Input capabilities of the native disc host. */
+export function discInputCapabilities() {
+  return { pointer: !Platform.isTV, touch: !Platform.isTV };
 }
