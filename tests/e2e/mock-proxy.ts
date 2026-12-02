@@ -32,6 +32,7 @@ const mock = spawn(bun, ['run', 'mock-server/main.ts'], {
     PORT: String(mockPort),
     DEV_ORIGIN: `http://127.0.0.1:${port}`,
     VELA_MOCK_SILENT_MEDIA: '1',
+    VELA_MOCK_PROXY_MEDIA_LENGTH: '1',
     VELA_MOCK_DOWNLOADS: '1',
     // Keep the stock catalogue's photo dates stable in both browser runs.
     VELA_MOCK_NOW: '2026-11-26T15:00:00.000Z',
@@ -62,6 +63,12 @@ function proxy(request: http.IncomingMessage, response: http.ServerResponse, tar
     const responseHeaders = { ...incoming.headers };
     delete responseHeaders.connection;
     delete responseHeaders['transfer-encoding'];
+    const mediaLength = responseHeaders['x-vela-mock-media-length'];
+    delete responseHeaders['x-vela-mock-media-length'];
+    if (target.hostname === '127.0.0.1' && target.port === String(mockPort) &&
+        typeof mediaLength === 'string' && /^\d+$/.test(mediaLength)) {
+      responseHeaders['content-length'] = mediaLength;
+    }
     response.writeHead(incoming.statusCode ?? 502, responseHeaders);
     incoming.once('aborted', () => response.destroy());
     incoming.pipe(response);

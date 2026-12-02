@@ -171,6 +171,9 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   // Bun automatically applies Range to a file-backed response. Use the chunk reader below
   // when If-Range rejected the client's validator and the full original must be sent.
   if (!ignoreRange && !f.bandwidthBps && !f.stallMs && !truncate) return new Response(file.slice(start, end + 1), { status, headers });
+  // Bun sends ReadableStream responses chunked, dropping Content-Length.
+  // The local gate proxy can preserve the known size for native media loaders.
+  if (!truncate && process.env.VELA_MOCK_PROXY_MEDIA_LENGTH === '1') headers.set('X-Vela-Mock-Media-Length', String(length));
   const stop = truncate ? start + Math.floor(length / 2) : end + 1;
   let pos = start, first = true, cancelled = false;
   const wait = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(done, ms); function done() { clearTimeout(timer); req.signal.removeEventListener('abort', done); resolve(); } req.signal.addEventListener('abort', done, { once: true }); if (req.signal.aborted) done(); });
