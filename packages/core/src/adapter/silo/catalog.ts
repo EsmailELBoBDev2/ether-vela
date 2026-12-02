@@ -1,3 +1,5 @@
+import { decadeValues, facetPage, facetValue, yearValues } from '../library-facets';
+import { siloFacetGroups, siloFacets, siloFacetValues, type SiloFilters } from './facets';
 import type { CatalogueSearch, Credentials, Home, ServerDescription } from '..';
 import type * as V from '../../wire';
 import { VelaError } from '../errors';
@@ -148,8 +150,46 @@ export class SiloCatalogue {
   }
   libraryRows(id: string): Promise<V.Row[]> { return this.sections(id); }
   async libraryGenres(id: string): Promise<{ id: string; label: string }[]> {
-    const result = await this.client.request<{ genres: string[] }>(query('catalog/filters', { library_id: id, skip_technical: 'true' }));
+    const result = await this.filterData(id);
     return result.genres.map(genre => ({ id: genre, label: genre }));
+  }
+
+  private readonly filterMetadata = new Map<string, { expires: number; data: Promise<SiloFilters> }>();
+
+  private async filterData(id: string, technical = false) {
+    const viewer = (await this.credentials.get())?.viewer;
+    const scope = [id, viewer?.id, viewer?.policyRevision];
+    const key = JSON.stringify([...scope, technical]);
+    const cached = this.filterMetadata.get(JSON.stringify([...scope, true])) ?? this.filterMetadata.get(key);
+    if (cached && cached.expires > Date.now()) return cached.data;
+    const data = this.client.request<SiloFilters>(query('catalog/filters', { library_id: id, type: 'video', skip_technical: technical ? undefined : 'true' }));
+    this.filterMetadata.set(key, { expires: Date.now() + 60_000, data });
+    void data.catch(() => { if (this.filterMetadata.get(key)?.data === data) this.filterMetadata.delete(key); });
+    return data;
+  }
+
+  async libraryFacets(id: string, field: string, search = '', cursor?: string): Promise<V.Page<V.FacetValue>> {
+    if (field === 'actor' || field === 'director') {
+      if (!search.trim()) return facetPage([], search, cursor);
+      // People search spans titles the viewer can access. The browse rule matches the selected
+      // name and credit role only inside this library.
+      const result = await this.client.request<NativePage<{ name: string }>>(query('catalog/people', {
+        q: search.trim(), limit: 100,
+      }));
+      return facetPage([...new Set(result.items.map(person => person.name))].map(name => facetValue(name)), '', cursor);
+    }
+    if (field === 'year' || field === 'decade') {
+      // Silo exposes year predicates but no distinct years in catalog/filters.
+      const boundary = (sort: string) => this.client.request<NativePage<NativeItem>>(query('catalog', {
+        library_id: id, type: 'video', sort, year_min: 1, year_max: 9999, limit: 1, skip_total: 'true',
+      })).then(result => result.items[0]?.year);
+      const [first, last] = await Promise.all([boundary('year'), boundary('-year')]);
+      const years = yearValues(first, last);
+      return facetPage(field === 'decade' ? decadeValues(years) : years, search, cursor);
+    }
+    const data = ['genre', 'content_rating', 'studio', 'country', 'resolution'].includes(field)
+      ? await this.filterData(id, field === 'resolution') : { genres: [] };
+    return facetPage(siloFacetValues(data, field), search, cursor);
   }
 
   private async visibleLibraries(): Promise<V.Library[]> {
@@ -160,7 +200,7 @@ export class SiloCatalogue {
       tabs: [{ id: 'recommended', label: 'Recommended', kind: 'recommended' }, { id: 'library', label: 'Library', kind: 'library' },
         { id: 'collections', label: 'Collections', kind: 'collections' }],
       browse: { sorts: librarySorts.map(id => ({ id, directions: ['asc', 'desc'] })), defaultSort: 'title',
-        defaultDirection: 'asc', filters: { genre: true, year: true } },
+        defaultDirection: 'asc', filters: { facets: [], played: true, favorite: true } },
     }));
   }
   async libraries(request: V.LibrariesQuery): Promise<V.Page<V.Library>> {
@@ -171,11 +211,14 @@ export class SiloCatalogue {
     if (!library) throw siloError(404, 'library_not_found', 'Unknown library');
     const sort = librarySorts.find(key => key === request.sort) ?? 'title';
     const direction = request.direction ?? 'asc';
-    const result = await this.client.request<NativePage<NativeItem>>(query('catalog', {
+    const groups = siloFacetGroups(request);
+    const [result, data] = await Promise.all([this.client.request<NativePage<NativeItem>>(query('catalog', {
       library_id: id, q: request.query || undefined, type: mediaTypes[request.kind ?? ''] ?? 'video',
       sort: (direction === 'desc' ? '-' : '') + sorts[sort], genre: request.genre,
       year_min: request.year, year_max: request.year, cursor: request.cursor, limit: request.limit,
-    }));
+      groups: groups.length ? JSON.stringify(groups) : undefined,
+    })), this.filterData(id, true)]);
+    library.browse.filters.facets = siloFacets(data);
     return { library, sort, direction, total: result.total, ...page(this.entries(result.items), result.page?.next_cursor) };
   }
   async libraryCollections(id: string, cursor?: string, _tab?: string, search?: string): Promise<V.Page<V.RowEntry>> {

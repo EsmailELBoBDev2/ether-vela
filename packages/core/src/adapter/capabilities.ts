@@ -433,7 +433,7 @@ export function hasAppearance(adapter: ServerAdapter): adapter is ServerAdapter 
 
 /** Searchable discrete values; adapters without this operation advertise no facets. */
 export interface LibraryFacets {
-  libraryFacets(id: string, field: string, query?: string, cursor?: string): Promise<V.Page<V.FacetValue>>;
+  libraryFacets(id: string, field: string, query?: string, cursor?: string, tab?: string): Promise<V.Page<V.FacetValue>>;
 }
 export function hasLibraryFacets(adapter: ServerAdapter): adapter is ServerAdapter & LibraryFacets {
   return 'libraryFacets' in adapter && typeof adapter.libraryFacets === 'function';

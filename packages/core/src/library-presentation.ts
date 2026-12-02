@@ -1,5 +1,6 @@
+import { msg } from './i18n';
 import type { Card } from './models';
-import type { Feature, Library, LibraryTab } from './wire';
+import type { Feature, Library, LibraryFacet, LibraryTab } from './wire';
 
 export function libraryCard(value: unknown): 'poster' | 'landscape' | 'square' {
   return value === 'landscape' || value === 'square' ? value : 'poster';
@@ -10,6 +11,47 @@ export function libraryCardRatio(value: unknown): string {
 /** Absent tabs means a legacy server. An explicit empty/unknown-only list stays empty. */
 export function libraryTabs(tabs: Library['tabs']) {
   return tabs?.filter(tab => ['recommended', 'library', 'collections', 'people', 'live', 'view'].includes(tab.kind));
+}
+
+const facetOrder = [
+  'genre', 'year', 'decade', 'yearRange', 'contentRating', 'resolution', 'hdr',
+  'actor', 'director', 'people', 'studio', 'country',
+] as const;
+const otherCanonicalFacets = ['collection', 'tags', 'subtitles', 'recentlyAdded'] as const;
+type CanonicalFacet = (typeof facetOrder)[number] | (typeof otherCanonicalFacets)[number];
+const facetKey = (id: string) => id.toLowerCase().replace(/[_-]/g, '');
+
+// Match known server spellings while retaining the original ID for reads and writes.
+const canonicalFacets = new Map<string, CanonicalFacet>([
+  ...[...facetOrder, ...otherCanonicalFacets].map(id => [facetKey(id), id] as const),
+  ['genres', 'genre'], ['years', 'year'], ['decades', 'decade'],
+  ['contentratings', 'contentRating'], ['officialrating', 'contentRating'], ['officialratings', 'contentRating'],
+  ['resolutions', 'resolution'], ['videoresolution', 'resolution'], ['dynamicrange', 'hdr'], ['dolbyvision', 'hdr'],
+  ['actors', 'actor'], ['directors', 'director'], ['person', 'people'], ['performers', 'people'],
+  ['studios', 'studio'], ['countries', 'country'], ['collections', 'collection'], ['tag', 'tags'], ['hassubtitles', 'subtitles'],
+]);
+
+export function watchStateFacet(id: string): 'played' | 'favorite' | undefined {
+  switch (facetKey(id)) {
+    case 'played': case 'watched': case 'unwatched': case 'unplayed':
+    case 'isplayed': case 'iswatched': case 'isunwatched': case 'isunplayed': return 'played';
+    case 'favorite': case 'favorites': case 'favorited': case 'favourite': case 'favourites': case 'isfavorite': return 'favorite';
+  }
+}
+
+/** Keep common filters in the same order and preserve the server order of other filters. */
+export function libraryBrowseFacets(facets: LibraryFacet[] | undefined) {
+  function rank(id: string) {
+    const canonical = canonicalFacets.get(facetKey(id));
+    const index = facetOrder.findIndex(field => field === canonical);
+    return index < 0 ? facetOrder.length : index;
+  }
+  return facets?.filter(facet => !(facet.type === 'enum' && !facet.multi && watchStateFacet(facet.id)))
+    .sort((a, b) => rank(a.id) - rank(b.id))
+    .map(facet => {
+      const canonical = canonicalFacets.get(facetKey(facet.id));
+      return canonical ? { ...facet, label: msg(`library.facet.${canonical}`) } : facet;
+    });
 }
 
 /** Landscape art follows Ether's declared preference; poster/square retain poster art. */

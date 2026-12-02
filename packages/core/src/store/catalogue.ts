@@ -3,7 +3,7 @@
 // and dropped when the session or server changes.
 import type * as V from '../wire';
 import { mediaClass } from '../media';
-import { libraryCardArtwork } from '../library-presentation';
+import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
@@ -135,10 +135,10 @@ export class Catalogue {
     }
   }
 
-  async libraryFacets(id: string, field: string, query = '', cursor?: string, signal?: AbortSignal): Promise<V.Page<V.FacetValue>> {
+  async libraryFacets(id: string, field: string, query = '', cursor?: string, signal?: AbortSignal, tab?: string): Promise<V.Page<V.FacetValue>> {
     const adapter = (await this.session.ready()).adapter;
     if (!hasLibraryFacets(adapter)) throw new Error('Library facets are unavailable');
-    return this.retrying(() => adapter.libraryFacets(id, field, query, cursor), signal);
+    return this.retrying(() => adapter.libraryFacets(id, field, query, cursor, tab), signal);
   }
   async personDetails(id: string): Promise<{ name: string; portrait: string; knownFor: string; biography: string; birthday: string } | undefined> {
     const connection = await this.session.ready();
@@ -717,7 +717,7 @@ function libraryModel(
     presentation: library.presentation ?? (media === 'music' || media === 'audiobook' || media === 'podcast' ? { card: 'square' } : undefined),
     media,
     tabs: library.tabs,
-    facets: filters.facets,
+    facets: libraryBrowseFacets(filters.facets),
     query: query.query,
     facetFilters: query.facets,
     id: library.id,

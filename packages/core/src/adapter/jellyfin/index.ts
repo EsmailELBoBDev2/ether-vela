@@ -1,3 +1,5 @@
+import { facetPage, facetValue } from '../library-facets';
+import { jellyfinFacetQuery, jellyfinFacets, type JellyfinFilters } from './facets';
 import type { RemoteSubtitle, SubtitleLanguages, SubtitleSearchResult, TitleActions } from '../media-actions';
 import { deviceLanguages, iso6392, KNOWN_SUBTITLE_LANGUAGES, pickSubtitleLanguage, type SubtitleLanguage } from '../../subtitle-languages';
 import { homeHeroes } from '../home-heroes';
@@ -477,10 +479,50 @@ export class JellyfinAdapter
         const result = await this.request<Result>('GET', `Genres${query({ ParentId: id, UserId: (await this.credentials.get())?.viewer.id, Recursive: true })}`);
         return result.Items.filter(i => i.Name).map(i => ({ id: i.Name, label: i.Name }));
     }
+    private readonly facetMetadata = new Map<string, { expires: number; data: Promise<JellyfinFilters> }>();
+
+    private async facetScope(id: string, shelf: Shelf, tab?: string, kind?: V.TitleKind) {
+        const IncludeItemTypes = this.libraryItemParams(shelf, tab, kind).IncludeItemTypes;
+        return { UserId: (await this.credentials.get())?.viewer.id, ParentId: id, IncludeItemTypes };
+    }
+
+    private async libraryFilterData(id: string, shelf: Shelf, tab?: string, kind?: V.TitleKind): Promise<JellyfinFilters> {
+        const scope = await this.facetScope(id, shelf, tab, kind);
+        const key = JSON.stringify(scope);
+        const cached = this.facetMetadata.get(key);
+        if (cached && cached.expires > Date.now()) return cached.data;
+        const read = (endpoint: string, extra = {}) => this.request<JellyfinFilters>('GET', `Items/${endpoint}${query({ ...scope, ...extra })}`)
+            .catch(error => {
+                if (error instanceof VelaError && [400, 404, 405, 501].includes(error.status ?? 0)) return undefined;
+                throw error;
+            });
+        // Jellyfin's modern endpoint includes genre IDs and tags, but still requires Filters for years and ratings.
+        const data = Promise.all([read('Filters'), read('Filters2', { Recursive: true })]).then(([legacy, modern]) => ({ ...legacy, ...modern }));
+        this.facetMetadata.set(key, { expires: Date.now() + 60_000, data });
+        void data.catch(() => { if (this.facetMetadata.get(key)?.data === data) this.facetMetadata.delete(key); });
+        return data;
+    }
+
+    async libraryFacets(id: string, field: string, search = '', cursor?: string, tab?: string) {
+        const shelf = await this.shelf(id);
+        if (field === 'studio' || field === 'person') {
+            const p = this.paging(cursor, 50);
+            const scope = await this.facetScope(id, shelf, tab);
+            const result = await this.request<Result>('GET', `${field === 'studio' ? 'Studios' : 'Persons'}${query({
+                ...(field === 'studio' ? scope : { UserId: scope.UserId, ParentId: id }), ...p,
+                SearchTerm: search.trim() || undefined, EnableImages: false, EnableUserData: false,
+            })}`);
+            const values = result.Items.map(item => facetValue(item.Id, item.Name));
+            return this.page(values, result, p.StartIndex);
+        }
+        const data = await this.libraryFilterData(id, shelf, tab);
+        return facetPage(jellyfinFacets(data, true, await this.isEmby()).find(({ facet }) => facet.id === field)?.values ?? [], search, cursor);
+    }
+
     private libraryModel(i: Item, counts?: { books: number; audiobooks: number }): V.Library {
         const shelf = shelfOf(i.CollectionType);
         const sorts = Object.keys(sortKeys).map(id => ({ id: id as V.LibrarySort, directions: ['asc', 'desc'] as V.SortDirection[] }));
-        const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts, defaultSort: 'title', defaultDirection: 'asc', filters });
+        const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts, defaultSort: 'title', defaultDirection: 'asc', filters: { facets: [], ...filters } });
         const base = { id: i.Id, name: i.Name, artwork: this.artwork(i) };
         const media = { genre: true, year: true, played: true, favorite: true };
         const recommended = tab('recommended', 'Recommended', 'recommended');
@@ -559,33 +601,42 @@ export class JellyfinAdapter
         const counts = shelf === 'books' ? await this.bookCountsOf(id) : undefined;
         const library = this.libraryModel(item, counts);
         const order = { SortBy: sortKeys[sort], SortOrder: q.direction === 'desc' ? 'Descending' : 'Ascending' };
-        const filters = { Genres: q.genre, Years: q.year, IsPlayed: q.played, IsFavorite: q.favorite };
+        const [data, emby]: [JellyfinFilters, boolean] = await Promise.all([
+            shelf === 'live' ? {} : this.libraryFilterData(id, shelf, q.tab), this.isEmby(),
+        ]);
+        const video = ['movies', 'shows', 'mixed', 'musicvideos'].includes(shelf);
+        const legacy = library.browse.filters;
+        const facets = jellyfinFacets(data, video, emby).map(({ facet }) => facet);
+        library.browse.filters = { ...legacy, facets };
+        const { params: filters, empty } = jellyfinFacetQuery(q, data.Years, emby);
         const contents = (page: V.Page<V.RowEntry>, total?: number): V.LibraryContents => ({ library, sort, direction: q.direction ?? 'asc', ...page, ...(total !== undefined ? { total } : {}) });
+        if (empty) return contents({ items: [], continuation: 'exhausted' }, 0);
         const audiobooks = shelf === 'audiobooks' || (shelf === 'books' && (q.tab === 'audiobooks' || (!!counts && !counts.books && counts.audiobooks > 0)));
         if (audiobooks) {
             const page = await this.audiobookPage(id, p, order, filters, sort === 'title');
             return contents(page.page, page.total);
         }
-        const params: Record<string, unknown> = (() => {
-            switch (shelf) {
-                case 'music': return q.tab === 'artists' ? {} : { Recursive: true, IncludeItemTypes: q.tab === 'tracks' ? 'Audio' : 'MusicAlbum' };
-                case 'books': return { Recursive: true, IncludeItemTypes: 'Book' };
-                // Albums of photos open as directories; the root lists them with any loose photos and clips.
-                case 'photos':
-                    if (q.tab === 'photo-timeline') return { Recursive: true, IncludeItemTypes: 'Photo', SortBy: 'DateCreated,SortName' };
-                    if (q.tab === 'photo-albums') return { Recursive: true, IncludeItemTypes: 'PhotoAlbum' };
-                    return { SortBy: q.sort ? order.SortBy : 'IsFolder,SortName' };
-                case 'musicvideos': return { Recursive: true, IncludeItemTypes: 'MusicVideo' };
-                case 'playlists': return { Recursive: true, IncludeItemTypes: 'Playlist' };
-                case 'boxsets': return { Recursive: true, IncludeItemTypes: 'BoxSet' };
-                default: return { Recursive: true, IncludeItemTypes: q.kind ? Object.keys(kinds).find(k => kinds[k] === q.kind) : 'Movie,Series' };
-            }
-        })();
+        const params = this.libraryItemParams(shelf, q.tab, q.kind, q.sort);
         // Artists are read from the artists index, scoped to the library like every other listing.
         const artists = shelf === 'music' && q.tab === 'artists';
         const result = await this.request<Result>('GET', `${artists ? 'Artists/AlbumArtists' : `${user}/Items`}${query({ ...p, ParentId: id, Fields: fields, ...order, ...filters,
             EnableTotalRecordCount: true, ...(artists ? { UserId: (await this.credentials.get())?.viewer.id } : {}), ...params })}`);
         return contents(this.page(result.Items.map(i => this.entry(i, { photoAlbum: shelf === 'photos' && q.tab === 'photo-albums' })), result, p.StartIndex), result.TotalRecordCount);
+    }
+    private libraryItemParams(shelf: Shelf, tab?: string, kind?: V.TitleKind, sort?: V.LibrarySort): Record<string, unknown> {
+        switch (shelf) {
+            case 'music': return tab === 'artists' ? {} : { Recursive: true, IncludeItemTypes: tab === 'tracks' ? 'Audio' : 'MusicAlbum' };
+            case 'books': return { Recursive: true, IncludeItemTypes: 'Book' };
+            // Albums of photos open as directories; the root lists them with any loose photos and clips.
+            case 'photos':
+                if (tab === 'photo-timeline') return { Recursive: true, IncludeItemTypes: 'Photo', SortBy: 'DateCreated,SortName' };
+                if (tab === 'photo-albums') return { Recursive: true, IncludeItemTypes: 'PhotoAlbum' };
+                return { SortBy: sort ? sortKeys[sort] : 'IsFolder,SortName' };
+            case 'musicvideos': return { Recursive: true, IncludeItemTypes: 'MusicVideo' };
+            case 'playlists': return { Recursive: true, IncludeItemTypes: 'Playlist' };
+            case 'boxsets': return { Recursive: true, IncludeItemTypes: 'BoxSet' };
+            default: return { Recursive: true, IncludeItemTypes: kind ? Object.keys(kinds).find(k => kinds[k] === kind) : 'Movie,Series' };
+        }
     }
     /** A page of audiobooks with each multi-file book folded into one title. The whole library is
      * indexed first (ids and groups only), so a book's parts are never split across pages. */

@@ -130,17 +130,18 @@ function useFacetLabels() {
   const model = host.env.library?.model;
   const [labels, setLabels] = useState<Record<string, Record<string, string>>>({});
   const selectedKey = JSON.stringify(model?.facetFilters ?? {});
+  const tab = host.env.library?.tabId;
   useEffect(() => {
     if (!model?.canSearch) return;
     let active = true;
     for (const [field, ids] of Object.entries(model.facetFilters ?? {})) {
-      if (ids.every(id => labels[field]?.[id])) continue;
-      void store.catalogue.libraryFacets(model.id, field).then(page => {
+      if (model.facets?.some(facet => facet.id === field && facet.type === 'yearRange') || ids.every(id => labels[field]?.[id])) continue;
+      void store.catalogue.libraryFacets(model.id, field, undefined, undefined, undefined, tab).then(page => {
         if (active) setLabels(previous => ({ ...previous, [field]: { ...previous[field], ...Object.fromEntries(page.items.map(value => [value.id, value.label])) } }));
       }).catch(() => {}); // The Filters panel offers its own retry; chips still clear by ID.
     }
     return () => { active = false; };
-  }, [store, model?.id, model?.canSearch, selectedKey]);
+  }, [store, model?.id, model?.canSearch, selectedKey, tab]);
   const add = (field: string, values: Record<string, string>) => setLabels(previous => ({ ...previous, [field]: { ...previous[field], ...values } }));
   return [labels, add] as const;
 }
