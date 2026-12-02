@@ -54,3 +54,20 @@ Step through the recording in decoded-frame order. For each press, select the fi
 ```
 
 Use the same `summarize.mjs` command with this annotation file. The result measures key-down to visible focus in an Android-composited frame. It excludes external display scanout latency. Start with isolated moves well inside loaded rows, then match the paced and held runs to the expected visual focus sequence. For a held key the one key-down corresponds to its first visible transition. Check every subsequent transition and the final landing against the recording separately.
+
+## Recorder-off HDMI timing on the lab host
+
+The lab CLI's default recording still uses the capture stick. For the timing run, put an FFmpeg wrapper first on the lab CLI's PATH that retains `-debug_ts` output for V4L2 recording. The wrapper should otherwise forward the lab CLI's arguments unchanged. Keep the recording and trace together. The trace's video offset maps the normalized video PTS back to the homeserver's monotonic clock. Use this with a V4L2 input that reports monotonic timestamps. Audio packets can use a different clock.
+
+Bracket an Android `CLOCK_MONOTONIC` sample with homeserver `time.monotonic_ns()` immediately before and after the guarded lab shell call. Take several samples before and after recording. For each sample store `offsetLowNs = hostBeforeNs - deviceNs` and `offsetHighNs = hostAfterNs - deviceNs` in a JSON array. Intersect the brackets to retain the clock uncertainty. The device-side recorder stays off throughout.
+
+Place the FFmpeg trace and both clock sample files with the run's `presses.json`. Mark the first HDMI frame that shows each destination's outline and pass these annotations to `summarize.mjs`.
+
+```json
+{
+  "visiblePtsSeconds": [0.883333, 1.35, null],
+  "hdmiClock": {"trace": "ffmpeg.txt", "before": "clock-before.json", "after": "clock-after.json"}
+}
+```
+
+The scorer reports p50 and p95 bounds. These bounds account for the clock brackets. Capture buffering and frame sampling also affect the observed latency. Compare runs using the same capture input and video mode.

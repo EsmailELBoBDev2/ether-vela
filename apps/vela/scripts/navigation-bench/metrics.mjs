@@ -16,6 +16,38 @@ export function parsePresses(output, expectedCount) {
   return presses;
 }
 
+// FFmpeg reports the offset it applied to the V4L2 monotonic timestamps in microseconds.
+export function hdmiVideoZero(ffmpegTrace, clockSamples) {
+  const offsets = [...new Set(Array.from(ffmpegTrace.matchAll(
+    /demuxer\+ffmpeg ->[^\n]*type:video[^\n]* off:(-?\d+)/g,
+  ), ([, offset]) => Number(offset)))];
+  if (offsets.length !== 1 || !Number.isSafeInteger(offsets[0]) || offsets[0] >= 0) {
+    throw new Error("Expected a single FFmpeg HDMI video clock offset");
+  }
+  if (!clockSamples.length || clockSamples.some(({ offsetLowNs, offsetHighNs }) =>
+    !Number.isSafeInteger(offsetLowNs) || !Number.isSafeInteger(offsetHighNs) || offsetLowNs > offsetHighNs
+  )) {
+    throw new Error("Expected device-to-host monotonic clock brackets");
+  }
+  const low = Math.max(...clockSamples.map(({ offsetLowNs }) => offsetLowNs)) / 1e6;
+  const high = Math.min(...clockSamples.map(({ offsetHighNs }) => offsetHighNs)) / 1e6;
+  if (low > high) throw new Error("Device-to-host clock samples do not overlap");
+  const hostMsAtVideoZero = -offsets[0] / 1000;
+  return [hostMsAtVideoZero - high, hostMsAtVideoZero - low];
+}
+
+export function summarizeHdmiLatency(presses, visiblePtsSeconds, range) {
+  const [earliest, latest] = range;
+  const low = summarizeLatency(presses, visiblePtsSeconds, earliest);
+  const high = summarizeLatency(presses, visiblePtsSeconds, latest);
+  return {
+    matched: low.matched,
+    unmatched: low.unmatched,
+    p50BoundsMs: low.p50Ms === null ? null : [low.p50Ms, high.p50Ms],
+    p95BoundsMs: low.p95Ms === null ? null : [low.p95Ms, high.p95Ms],
+  };
+}
+
 // Frame annotations are indexed by input, with null for a press without a visible transition.
 export function summarizeLatency(presses, visiblePtsSeconds, deviceMsAtVideoZero) {
   if (!Number.isFinite(deviceMsAtVideoZero) || presses.length !== visiblePtsSeconds.length) {

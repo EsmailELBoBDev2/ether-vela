@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
+import { hdmiVideoZero, summarizeHdmiLatency, parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
 
 test("rejects host-paced fallback timestamps", () => {
   expect(() => parsePresses("    0 right dev_uptime~1020 host=300.0200", 1)).toThrow();
@@ -31,4 +31,23 @@ test("scores an on-device overlay using the key-down clock directly", () => {
     matched: 2, unmatched: 0, p50Ms: 47, p95Ms: 81,
   });
   expect(() => summarizeMonotonicLatency(presses, [123399, null])).toThrow();
+});
+
+test("carries clock uncertainty through the HDMI latency percentiles", () => {
+  const trace = [
+    "demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:0 off:-40000000 off_time:-40",
+    "demuxer+ffmpeg -> ist_index:1:0 type:audio pkt_pts:0 off:-200000000 off_time:-200",
+    "demuxer+ffmpeg -> ist_index:0:0 type:video pkt_pts:16667 off:-40000000 off_time:-40",
+  ].join("\n");
+  const samples = [
+    { offsetLowNs: 38_970_000_000, offsetHighNs: 39_000_000_000 },
+    { offsetLowNs: 38_980_000_000, offsetHighNs: 39_010_000_000 },
+  ];
+  const range = hdmiVideoZero(trace, samples);
+  expect(range).toEqual([1000, 1020]);
+  expect(summarizeHdmiLatency([{ downMs: 1020 }, { downMs: 1170 }], [0.05, 0.3], range)).toEqual({
+    matched: 2, unmatched: 0, p50BoundsMs: [30, 50], p95BoundsMs: [130, 150],
+  });
+  expect(() => hdmiVideoZero(trace, [...samples, { offsetLowNs: 1, offsetHighNs: 2 }])).toThrow();
+  expect(() => hdmiVideoZero("no camera clock", samples)).toThrow();
 });
