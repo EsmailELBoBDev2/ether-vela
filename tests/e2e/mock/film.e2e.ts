@@ -1,4 +1,4 @@
-import { expect, type Locator } from 'e2e';
+import { expect, type App, type Locator, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
@@ -18,6 +18,16 @@ async function admin(browser: Browser, path: string, body: Record<string, string
 
 async function position(scrubber: Locator) {
   return Number(await scrubber.getAttribute('aria-valuenow'));
+}
+
+async function signInForNativeOriginal(app: App, browser: Browser, screen: Screen) {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  // These cases exercise native file reads. An exposed WebGPU API without an
+  // adapter can otherwise start the packet engine and fall back before the seek.
+  await page.addInitScript(() => {
+    if (Reflect.get(navigator, 'gpu')) Object.defineProperty(navigator, 'gpu', { value: undefined });
+  });
 }
 
 async function originalLostRemaining(browser: Browser) {
@@ -138,7 +148,7 @@ describe('Film deterministic release gate', () => {
   });
 
   test('a lost original reopens the replacement at the held position and names its release', async ({ app, browser, screen }) => {
-    await signInMockViewer(app, screen);
+    await signInForNativeOriginal(app, browser, screen);
     await app.open('/vela/title/title-1-1');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
@@ -177,7 +187,7 @@ describe('Film deterministic release gate', () => {
   });
 
   test('a pinned lost original opens the version picker without losing position', async ({ app, browser, screen }) => {
-    await signInMockViewer(app, screen);
+    await signInForNativeOriginal(app, browser, screen);
     await app.open('/vela/title/title-1-2');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
