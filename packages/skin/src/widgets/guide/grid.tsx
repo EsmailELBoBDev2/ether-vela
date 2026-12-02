@@ -95,20 +95,17 @@ function SharedGuideGrid(props: GridProps) {
   const rail = railWidth(compactRail, Platform.isTV);
   const width = model.minutes * scale;
   const [body, setBody] = useState({ width: 0, height: 0 });
-  const [canvas, setCanvas] = useState({ width: 0, height: 0 });
+  const [canvasWidth, setCanvasWidth] = useState(0);
   const visibleMinutes = Math.max(30, (body.width - rail) / scale);
 
   const scrollX = useSharedValue(0);
   const scrollY = useSharedValue(0);
   const position = useRef({ x: 0, y: 0 });
   const targetX = useSharedValue(0);
-  const targetY = useSharedValue(0);
   const currentX = () => Platform.isTV ? position.current.x : scrollX.value;
   const currentY = () => Platform.isTV ? position.current.y : scrollY.value;
-  const lastPaintRow = useSharedValue(-1);
-  const [paintRow, setPaintRow] = useState(() => Math.max(0, rows.findIndex(c => c.id === landing.channelId) - 1));
+  const [tvOffset, setTVOffset] = useState(() => Math.max(0, rows.findIndex(c => c.id === landing.channelId) - 1) * row);
   const rowSlots = useRef(new ProgrammeSlots()).current;
-  const nativeList = useAnimatedRef<Animated.ScrollView>();
   const lastColumn = useSharedValue(-1);
   const lastRowBucket = useSharedValue(-1);
   const [column, setColumn] = useState(-1);
@@ -141,13 +138,9 @@ function SharedGuideGrid(props: GridProps) {
   const previousOrigin = useRef(model.startsAt);
 
   const nativeReady = Platform.isTV && body.width > 0;
-  useAnimatedReaction(() => [nativeReady && canvas.width > 0 ? targetX.value : -1, canvas.width], (next, previous) => {
+  useAnimatedReaction(() => [nativeReady && canvasWidth > 0 ? targetX.value : -1, canvasWidth], (next, previous) => {
     if (next[0]! >= 0 && (next[0] !== previous?.[0] || next[1] !== previous?.[1])) scrollNative(timeline, next[0]!, 0, false);
-  }, [nativeReady, canvas.width]);
-  useAnimatedReaction(() => [nativeReady && canvas.height > 0 ? targetY.value : -1, canvas.height], (next, previous) => {
-    if (next[0]! >= 0 && (next[0] !== previous?.[0] || next[1] !== previous?.[1])) scrollNative(nativeList, 0, next[0]!, false);
-  }, [nativeReady, canvas.height]);
-
+  }, [nativeReady, canvasWidth]);
   const onTimeline = useAnimatedScrollHandler(
     {
       onScroll: e => {
@@ -162,8 +155,6 @@ function SharedGuideGrid(props: GridProps) {
     {
       onScroll: e => {
         scrollY.value = e.contentOffset.y;
-        const paint = Math.floor(e.contentOffset.y / row);
-        if (paint !== lastPaintRow.value) { lastPaintRow.value = paint; runOnJS(setPaintRow)(paint); }
         const next = Math.floor(e.contentOffset.y / row / 4) * 4;
         if (next !== lastRowBucket.value) { lastRowBucket.value = next; runOnJS(setRowBase)(next); }
       },
@@ -189,7 +180,11 @@ function SharedGuideGrid(props: GridProps) {
   useEffect(() => {
     if (landed.current || body.width === 0) return;
     landed.current = true;
-    if (Platform.isTV && focusRow > 1) { position.current.y = (focusRow - 1) * row; targetY.value = position.current.y; scrollY.value = position.current.y; }
+    if (Platform.isTV && focusRow > 1) {
+      position.current.y = (focusRow - 1) * row;
+      scrollY.value = position.current.y;
+      setTVOffset(position.current.y);
+    }
     scrollTo(leftFor(landing.minute, visibleMinutes, model.minutes), false);
   }, [body.width, landing.minute, visibleMinutes, model.minutes, scrollTo]);
 
@@ -217,7 +212,7 @@ function SharedGuideGrid(props: GridProps) {
 
   const enterGrid = (channelId?: string) => {
     clearDirection();
-    if (!props.active || !body.width || Platform.isTV && (!canvas.width || !canvas.height) || waitingTime.current) {
+    if (!props.active || !body.width || Platform.isTV && !canvasWidth || waitingTime.current) {
       deferredEnter.current = true;
       if (channelId) deferredChannel.current = channelId;
       return;
@@ -279,8 +274,10 @@ function SharedGuideGrid(props: GridProps) {
       if (!channel) return;
       position.current.y = 0;
       setRowBase(0);
-      if (Platform.isTV) targetY.value = still ? 0 : withSpring(0, { damping: 30, stiffness: 240, overshootClamping: true });
-      else { setPaintRow(0); list.current?.scrollToOffset({ offset: 0, animated: !still }); }
+      if (Platform.isTV) {
+        scrollY.value = 0;
+        setTVOffset(0);
+      } else list.current?.scrollToOffset({ offset: 0, animated: !still });
       // Entering again lands at now on the first channel; its details show meanwhile.
       waitingTime.current = { kind: 'now', offset: 0 };
       applyTimeTarget();
@@ -298,7 +295,7 @@ function SharedGuideGrid(props: GridProps) {
       scrollTo(left, true);
       return 0;
     },
-  }), [model, rows, selected, visibleMinutes, scale, scrollTo, scrollX, props.active, body.width, canvas.width, canvas.height]);
+  }), [model, rows, selected, visibleMinutes, scale, scrollTo, scrollX, props.active, body.width, canvasWidth]);
 
   const leftMinute = Math.max(0, column) * 30;
   const window = useMemo(() => ({ from: leftMinute - MARGIN, to: leftMinute + visibleMinutes + MARGIN, left: leftMinute }), [leftMinute, visibleMinutes]);
@@ -397,10 +394,9 @@ function SharedGuideGrid(props: GridProps) {
     const offset = bandOffset(index * row, row, currentY(), visibleHeight, rows.length * row);
     if (offset !== currentY()) {
       position.current.y = offset;
-      if (!Platform.isTV) scrollY.value = offset;
+      scrollY.value = offset;
       setRowBase(Math.floor(offset / row / 4) * 4);
-      if (!Platform.isTV || immediate) setPaintRow(Math.floor(offset / row));
-      if (Platform.isTV) targetY.value = still || immediate ? offset : withSpring(offset, { damping: 30, stiffness: 240, overshootClamping: true });
+      if (Platform.isTV) setTVOffset(offset);
       else list.current?.scrollToOffset({ offset, animated: !still });
     }
     if (!opening && alignTime) {
@@ -425,7 +421,7 @@ function SharedGuideGrid(props: GridProps) {
   };
 
   useEffect(() => {
-    if (!props.active || !body.width || Platform.isTV && (!canvas.width || !canvas.height)) return;
+    if (!props.active || !body.width || Platform.isTV && !canvasWidth) return;
     if (deferredEnter.current && !waitingTime.current) { deferredEnter.current = false; enterGrid(); return; }
     if (pending.current) {
       if (cursor.current && (cursor.current.channel !== rows[pending.current.index]?.id || cursor.current.minute !== pending.current.minute)) return;
@@ -462,7 +458,7 @@ function SharedGuideGrid(props: GridProps) {
     }
     focusMinute.current = landing.minute;
     reveal(index, programmeOverlapping(channel, landing.minute) ?? null, channel);
-  }, [rows, body.width, canvas.width, canvas.height, props.active]);
+  }, [rows, body.width, canvasWidth, props.active]);
 
   const events = useRef({ onKey, select: props.onSelect, rows, selected });
   events.current = { onKey, select: props.onSelect, rows, selected };
@@ -493,7 +489,9 @@ function SharedGuideGrid(props: GridProps) {
     if (!pending.current) props.onVisible(rows.slice(range.start, range.end).map(c => c.id));
   }, [rows, firstRow, rowBase, focusRow, body.height, row, props.onVisible]);
 
-  const paint = rowWindow(paintRow, rows.length, Math.ceil(listHeight / row), 2);
+  // Position and resident rows change in the same Fabric transaction. Scrolling a
+  // separate native list first exposed a blank viewport until its new rows mounted.
+  const paint = rowWindow(Math.floor(tvOffset / row), rows.length, Math.ceil(listHeight / row), 2);
   const painted = rows.slice(paint.start, paint.end);
   const nativeRows = Platform.isTV ? rowSlots.ordered(painted, channel => channel.id) : [];
   const railRows = Platform.isTV ? nativeRows.map(({ key, index, item }) => ({ key, index: paint.start + index, channel: item }))
@@ -516,13 +514,13 @@ function SharedGuideGrid(props: GridProps) {
       {body.width > 0 ? (
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           <View style={{ width: rail, height: listHeight, overflow: 'hidden', backgroundColor: look.rail, zIndex: 3 }}>
-            <Animated.View style={[{ height: rows.length * row }, followRows]}>
+            <Animated.View style={[{ height: rows.length * row }, Platform.isTV ? undefined : followRows]}>
               {railRows.map(({ key, index, channel: c }) => (
                 <View
                   key={key}
                   style={{
                     position: 'absolute',
-                    top: index * row,
+                    top: index * row - (Platform.isTV ? tvOffset : 0),
                     left: 0,
                     borderBottomWidth: 1,
                     borderBottomColor: look.hairline,
@@ -549,23 +547,21 @@ function SharedGuideGrid(props: GridProps) {
             // the channel list, not the sideways timeline.
             scrollsToTop={false}
             onScroll={onTimeline}
-            onContentSizeChange={Platform.isTV ? width => setCanvas(old => old.width === width ? old : { ...old, width }) : undefined}
+            onContentSizeChange={Platform.isTV ? setCanvasWidth : undefined}
             scrollEventThrottle={16}
             showsHorizontalScrollIndicator={false}
             style={{ flex: 1 }}
           >
             <View style={{ width, height: listHeight }}>
               <TimeLines look={look} model={model} scale={scale} window={window} />
-              {Platform.isTV ? <Animated.ScrollView
-                ref={nativeList} onScroll={onRows} scrollEventThrottle={16} scrollEnabled={false}
-                onContentSizeChange={(_width, height) => setCanvas(old => old.height === height ? old : { ...old, height })}
-                contentOffset={{ x: 0, y: 0 }}
-                showsVerticalScrollIndicator={false} style={{ width, height: listHeight }}
-              >
-                <View style={{ width, height: rows.length * row }}>
-                  {nativeRows.map(({ key, index, item: channel }) => <View key={key} style={{ position: 'absolute', top: (paint.start + index) * row, left: 0 }}>{renderRow(channel, paint.start + index)}</View>)}
-                </View>
-              </Animated.ScrollView> : (
+              {Platform.isTV ? <View style={{ width, height: listHeight, overflow: 'hidden' }}>
+                {nativeRows.map(({ key, index, item: channel }) => {
+                  const rowIndex = paint.start + index;
+                  return <View key={key} style={{ position: 'absolute', top: rowIndex * row - tvOffset, left: 0 }}>
+                    {renderRow(channel, rowIndex)}
+                  </View>;
+                })}
+              </View> : (
               <Animated.FlatList
                 ref={list}
                 data={rows}
