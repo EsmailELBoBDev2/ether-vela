@@ -39,6 +39,10 @@ The coordinate space is the disc's (720×480/576 for DVD, 1920×1080 for Blu-ray
 - **Focus:** the client moves focus along `neighbours` with no server round trip, plays the `select` sound and sends `{ action: 'select' }` (fire and forget) so the VM's selected-button register stays right. `ok` or a tap sends `{ action: 'activate', button }`. On touch and pointer devices, buttons are hit-tested from their rects.
 - **Timing:** `autoActivate` buttons activate as soon as they're selected. Menu timeouts (still timers, DVD/HDMV timeouts) are server-owned and never sent to the client: the poll delivers what happens next.
 
+## Stream input
+
+A stream supplies the rendered picture and a pointer capability. Pointer-enabled streams accept coordinates normalized to the fitted picture, including when it is letterboxed. The disc decides which input it responds to. Touch hosts also show a directional pad and OK, which send the same disc keys as a physical remote. Back exits the disc session.
+
 ## Types
 
 The types are in `packages/protocol/disc.ts` and are the source of truth.
