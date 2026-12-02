@@ -41,7 +41,9 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
     if (!Platform.isTV || Platform.OS !== 'ios' || !active) return;
     guide.current?.setDestinations?.([]);
   }, [active]);
-  const common = { ...props, pointerEvents: active ? 'auto' as const : 'none' as const };
+  // Fabric can flatten a plain View with pointerEvents="auto", but keeps one with
+  // pointerEvents="none". Keep the route's native parent stable as screens cover and uncover it.
+  const common = { ...props, collapsable: false, pointerEvents: active ? 'auto' as const : 'none' as const };
   if (!Platform.isTV) return <View {...common} />;
   if (Platform.OS === 'android') {
     return guided ? <NativeFocusGuide ref={guide} autoFocus {...common} focusable={active} /> : <View {...common} />;
