@@ -130,8 +130,10 @@ export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVe
 /** The imperative side every implementation exports as `VelaPlayer`. */
 export interface VelaPlayerModule {
   setMediaAccess(access: MediaAccess | null): void;
-  /** Probed once per page or process; the controller adds the device and protocol versions. */
+  /** The host's current playback capabilities. The controller adds the device and protocol versions. */
   capabilities(): Promise<PlayerCapabilities>;
+  /** A host fact that can change while the app is running, such as HDR playback eligibility. */
+  onCapabilitiesChanged?(listener: () => void): () => void;
   /** What the app's audio engine plays (music, audiobooks, podcasts), for their playback requests: the
    * page's own engine in browsers and the desktop shells, the native audio player on devices. Never the
    * video player's list. */

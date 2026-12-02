@@ -5,6 +5,10 @@
 // are all decoded on the device.
 import AetherEngine
 import AVFoundation
+#if os(tvOS)
+import AVKit
+import UIKit
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -20,6 +24,7 @@ enum PlayerCapabilities {
         "pcm_alaw", "pcm_mulaw", "wmav2", "wmapro", "wmalossless",
     ]
 
+    @MainActor
     static func probe() -> [String: Any] {
         var video = ["h264"]
         let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
@@ -37,7 +42,7 @@ enum PlayerCapabilities {
         var hdr: [String] = hdrDisplay ? ["hdr10", "hlg"] : []
         let dolbyVision = false
         #else
-        let modes = AVPlayer.availableHDRModes
+        let modes = outputHDRModes()
         let hdrModes: [(AVPlayer.HDRMode, String)] = [(.hdr10, "hdr10"), (.hlg, "hlg"), (.dolbyVision, "dv")]
         var hdr = hdrModes.filter { modes.contains($0.0) }.map(\.1)
         let dolbyVision = hevc && modes.contains(.dolbyVision)
@@ -77,6 +82,25 @@ enum PlayerCapabilities {
         }
         return out
     }
+
+    #if !os(macOS)
+    @MainActor
+    private static func outputHDRModes() -> AVPlayer.HDRMode {
+        guard AVPlayer.eligibleForHDRPlayback else { return [] }
+        #if os(tvOS)
+        // An HDR-capable sink can still be locked to SDR. Keep the system's modes when
+        // it can switch the output for playback, or when the configured output has EDR headroom.
+        if #available(tvOS 16.0, *),
+           let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.keyWindow != nil }),
+           let window = scene.keyWindow,
+           !window.avDisplayManager.isDisplayCriteriaMatchingEnabled,
+           scene.screen.potentialEDRHeadroom <= 1 {
+            return []
+        }
+        #endif
+        return AVPlayer.availableHDRModes
+    }
+    #endif
 
     /// The viewer's delivery choices at probe time decide what is lossless and what keeps its heights.
     private static func audioOutput() -> [String: Any] {

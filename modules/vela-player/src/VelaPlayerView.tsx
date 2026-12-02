@@ -33,7 +33,7 @@ interface NativeMediaAccess {
 
 interface NativeModule {
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
-  capabilities(): PlayerCapabilities;
+  capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
   detachPlaybackURL(plan: string, generation: number): void;
   setMediaAccess(access: NativeMediaAccess | null): void;
@@ -44,6 +44,7 @@ interface NativeModule {
   networkMetered?(): boolean;
   deviceProfile?(): Record<string, unknown>;
   addListener?(event: 'onClaimedPlayPause', listener: () => void): { remove(): void };
+  addListener?(event: 'onCapabilitiesChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onNetwork', listener: (event: { metered?: boolean }) => void): { remove(): void };
 }
 
@@ -136,8 +137,12 @@ export const VelaPlayer: VelaPlayerModule = {
   // audio player's own files (music and audiobooks) are added for direct play.
   // Media3 and AVPlayer adapt across a multi-variant HLS master themselves (ClientCapabilities.features.adaptiveHLS;
   // core sends it only to a server that offers it).
-  capabilities: async () => ({ ...withAudioPlayback(nativeModule.capabilities(), Platform.OS), features: { adaptiveHLS: true } }),
-  audioCapabilities: async () => nativeAudioCapabilities(nativeModule.capabilities(), Platform.OS),
+  capabilities: async () => ({ ...withAudioPlayback(await nativeModule.capabilities(), Platform.OS), features: { adaptiveHLS: true } }),
+  onCapabilitiesChanged: apple ? listener => {
+    const subscription = nativeModule.addListener?.('onCapabilitiesChanged', listener);
+    return () => subscription?.remove();
+  } : undefined,
+  audioCapabilities: async () => nativeAudioCapabilities(await nativeModule.capabilities(), Platform.OS),
   setMediaAccess(access: MediaAccess | null) {
     const generation = ++accessGeneration;
     if (!access) {

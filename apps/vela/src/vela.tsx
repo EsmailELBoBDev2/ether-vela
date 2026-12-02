@@ -12,7 +12,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
 import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
-import { VelaPlayerView } from '@vela/player';
+import { VelaPlayer, VelaPlayerView } from '@vela/player';
 import { useFold } from '@vela/fold';
 import {
   loadFonts,
@@ -174,6 +174,16 @@ export function VelaProvider({ children }: { children: ReactNode }) {
     refresh();
     const subscription = Dimensions.addEventListener('change', refresh);
     return () => subscription.remove();
+  }, [store]);
+  useEffect(() => {
+    let revision = 0;
+    const unsubscribe = VelaPlayer.onCapabilitiesChanged?.(() => {
+      const current = ++revision;
+      void VelaPlayer.capabilities().then(media => {
+        if (current === revision) store.setMedia(media);
+      }).catch(() => {});
+    });
+    return () => { revision++; unsubscribe?.(); };
   }, [store]);
   usePreviewReload(store);
   const hostPreviewUrl = previewHostUrl();
