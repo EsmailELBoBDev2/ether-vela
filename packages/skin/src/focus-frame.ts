@@ -17,3 +17,22 @@ export function latestFocusFrame<T>(schedule: (run: () => void) => void, present
     clear() { latest = undefined; },
   };
 }
+
+/** Present once after a train of intents. New input replaces the pending presentation. */
+export function latestFocusAfterPause<T>(pauseMs: number, present: (target: T) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  return {
+    request(target: T) {
+      clear();
+      timer = setTimeout(() => {
+        timer = undefined;
+        present(target);
+      }, pauseMs);
+    },
+    clear,
+  };
+}
