@@ -182,7 +182,6 @@ function SharedGuideGrid(props: GridProps) {
     landed.current = true;
     if (Platform.isTV && focusRow > 1) {
       position.current.y = (focusRow - 1) * row;
-      scrollY.value = position.current.y;
       setTVOffset(position.current.y);
     }
     scrollTo(leftFor(landing.minute, visibleMinutes, model.minutes), false);
@@ -274,10 +273,8 @@ function SharedGuideGrid(props: GridProps) {
       if (!channel) return;
       position.current.y = 0;
       setRowBase(0);
-      if (Platform.isTV) {
-        scrollY.value = 0;
-        setTVOffset(0);
-      } else list.current?.scrollToOffset({ offset: 0, animated: !still });
+      if (Platform.isTV) setTVOffset(0);
+      else list.current?.scrollToOffset({ offset: 0, animated: !still });
       // Entering again lands at now on the first channel; its details show meanwhile.
       waitingTime.current = { kind: 'now', offset: 0 };
       applyTimeTarget();
@@ -394,10 +391,12 @@ function SharedGuideGrid(props: GridProps) {
     const offset = bandOffset(index * row, row, currentY(), visibleHeight, rows.length * row);
     if (offset !== currentY()) {
       position.current.y = offset;
-      scrollY.value = offset;
       setRowBase(Math.floor(offset / row / 4) * 4);
       if (Platform.isTV) setTVOffset(offset);
-      else list.current?.scrollToOffset({ offset, animated: !still });
+      else {
+        scrollY.value = offset;
+        list.current?.scrollToOffset({ offset, animated: !still });
+      }
     }
     if (!opening && alignTime) {
       const anchor = programme ? programmeMinute(programme, focusMinute.current) : Math.max(0, minute);
@@ -480,6 +479,9 @@ function SharedGuideGrid(props: GridProps) {
     if (w !== body.width || h !== body.height) setBody({ width: w, height: h });
   };
 
+  useLayoutEffect(() => {
+    if (Platform.isTV) scrollY.value = tvOffset;
+  }, [scrollY, tvOffset]);
   const followRows = useAnimatedStyle(() => ({ transform: [{ translateY: -scrollY.value }] }));
   const { start: firstRow, end: lastRow } = rowWindow(rowBase, rows.length, Math.ceil(body.height / row));
   const listHeight = Math.max(0, body.height - RULER);
@@ -491,7 +493,7 @@ function SharedGuideGrid(props: GridProps) {
 
   // Position and resident rows change in the same Fabric transaction. Scrolling a
   // separate native list first exposed a blank viewport until its new rows mounted.
-  const paint = rowWindow(Math.floor(tvOffset / row), rows.length, Math.ceil(listHeight / row), 2);
+  const paint = rowWindow(Math.floor(tvOffset / row), rows.length, Math.ceil((listHeight + tvOffset % row) / row), 0);
   const painted = rows.slice(paint.start, paint.end);
   const nativeRows = Platform.isTV ? rowSlots.ordered(painted, channel => channel.id) : [];
   const railRows = Platform.isTV ? nativeRows.map(({ key, index, item }) => ({ key, index: paint.start + index, channel: item }))
