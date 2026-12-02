@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hdmiVideoZero, summarizeHdmiLatency, parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
+import { hdmiVideoZero, summarizeHdmiLatency, summarizeHdmiSettle, parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
 
 test("rejects host-paced fallback timestamps", () => {
   expect(() => parsePresses("    0 right dev_uptime~1020 host=300.0200", 1)).toThrow();
@@ -50,4 +50,16 @@ test("carries clock uncertainty through the HDMI latency percentiles", () => {
   });
   expect(() => hdmiVideoZero(trace, [...samples, { offsetLowNs: 1, offsetHighNs: 2 }])).toThrow();
   expect(() => hdmiVideoZero("no camera clock", samples)).toThrow();
+});
+
+test("measures a hold's visible settle against key-up with the calibrated clock interval", () => {
+  const press = { downMs: 1020, upMs: 3020 };
+  expect(summarizeHdmiSettle([press], 0.15, 2.09, [1000, 1020])).toEqual({
+    releaseToSettleBoundsMs: [70, 90],
+  });
+  expect(summarizeHdmiSettle([press], 0.15, 2.0, [1010, 1030])).toEqual({
+    releaseToSettleBoundsMs: [-10, 10],
+  });
+  expect(() => summarizeHdmiSettle([press, press], 0.15, 2.09, [1000, 1020])).toThrow();
+  expect(() => summarizeHdmiSettle([press], 0.15, 0.1, [1000, 1020])).toThrow();
 });

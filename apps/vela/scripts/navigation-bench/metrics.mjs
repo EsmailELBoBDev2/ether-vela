@@ -48,6 +48,20 @@ export function summarizeHdmiLatency(presses, visiblePtsSeconds, range) {
   };
 }
 
+// Negative bounds mean the last visible movement may have settled before key-up.
+export function summarizeHdmiSettle(presses, firstVisiblePtsSeconds, settledPtsSeconds, range) {
+  const [press] = presses;
+  const [earliest, latest] = range;
+  if (presses.length !== 1 || !Number.isFinite(press.downMs) || !Number.isFinite(press.upMs) || press.upMs <= press.downMs ||
+      !Number.isFinite(firstVisiblePtsSeconds) || firstVisiblePtsSeconds < 0 ||
+      !Number.isFinite(settledPtsSeconds) || settledPtsSeconds < firstVisiblePtsSeconds ||
+      !Number.isFinite(earliest) || !Number.isFinite(latest) || latest < earliest) {
+    throw new Error("Provide one calibrated hold with visible focus and a final settled frame");
+  }
+  const offset = settledPtsSeconds * 1000 - press.upMs;
+  return { releaseToSettleBoundsMs: [earliest + offset, latest + offset] };
+}
+
 // Frame annotations are indexed by input, with null for a press without a visible transition.
 export function summarizeLatency(presses, visiblePtsSeconds, deviceMsAtVideoZero) {
   if (!Number.isFinite(deviceMsAtVideoZero) || presses.length !== visiblePtsSeconds.length) {

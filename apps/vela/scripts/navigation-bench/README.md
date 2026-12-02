@@ -71,3 +71,11 @@ Place the FFmpeg trace and both clock sample files with the run's `presses.json`
 ```
 
 The scorer reports p50 and p95 bounds. These bounds account for the clock brackets. Capture buffering and frame sampling also affect the observed latency. Compare runs using the same capture input and video mode.
+
+For a held-key run, add `settledPtsSeconds` to the recorder-off HDMI annotation.
+Use the first frame where the expected final focus is fully painted and the
+grid has stopped moving, followed by at least 250 ms without visible motion
+in that region. Keep trailing video to verify the quiet window. The scorer
+subtracts the actual key-up time. The interval can cross zero if the last
+movement settled near release. Record the starting and final titles and any
+observed repeat count alongside the annotation.
