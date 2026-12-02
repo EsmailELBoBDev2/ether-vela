@@ -647,6 +647,8 @@
   "player.version.playingRelease": "Playing {release}",
   "player.version.retrying": "Preparing… retrying in {seconds}s",
   "player.version.unavailable": "This version is no longer available. Playback continues.",
+  "player.version.cannotPlay": "This version couldn’t play. Use Auto to let the server choose a version.",
+  "player.version.useAutomatic": "Use Auto",
   "player.version.cannotSwitch": "This server cannot switch versions during playback. Playback continues.",
   "player.version.failed": "Could not switch version. Playback continues.",
   "player.subtitleSearch.open": "Search for subtitles…",

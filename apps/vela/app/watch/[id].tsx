@@ -95,6 +95,9 @@ function WatchPlayer() {
   const { width, height } = useWindowDimensions();
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
   const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest);
+  const useAutomatic = target.kind === 'title' && target.versionId
+    ? () => router.setParams({ versionId: undefined, audioTrackId: undefined, mediaSourceId: undefined })
+    : undefined;
   const skin = host('watch', id);
   const sessionId = session.view.plan?.sessionId ?? '';
   const channels = liveView.guide?.channels;
@@ -188,7 +191,7 @@ function WatchPlayer() {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan ? (
         <View pointerEvents={Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

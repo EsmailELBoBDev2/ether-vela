@@ -30,6 +30,7 @@ interface Props {
   retrying?: { seconds: number; message: string; preparing?: boolean } | null;
   onRetry(): void;
   useOriginal?: () => void;
+  useAutomatic?: () => void;
   onClose(): void;
   /** On a channel: channel up (-1) and down (+1) from the failure card. */
   zap?: (step: -1 | 1) => void;
@@ -37,11 +38,11 @@ interface Props {
   dial?: ReactNode;
 }
 
-export function Status({ look, failed, waiting, waitingLabel, retrying, onRetry, useOriginal, onClose, zap, dial }: Props) {
+export function Status({ look, failed, waiting, waitingLabel, retrying, onRetry, useOriginal, useAutomatic, onClose, zap, dial }: Props) {
   if (failed) {
     return (
       <View style={{ alignItems: 'center', gap: look.size(16) }} pointerEvents="box-none">
-        <FailureCard look={look} failed={failed} onRetry={onRetry} useOriginal={useOriginal} onClose={onClose} zap={zap} />
+        <FailureCard look={look} failed={failed} onRetry={onRetry} useOriginal={useOriginal} useAutomatic={useAutomatic} onClose={onClose} zap={zap} />
         {dial}
       </View>
     );
@@ -71,6 +72,7 @@ function FailureCard({
   failed,
   onRetry,
   useOriginal,
+  useAutomatic,
   onClose,
   zap,
 }: {
@@ -78,6 +80,7 @@ function FailureCard({
   failed: Failed;
   onRetry(): void;
   useOriginal?: () => void;
+  useAutomatic?: () => void;
   onClose(): void;
   zap?: (step: -1 | 1) => void;
 }) {
@@ -105,7 +108,11 @@ function FailureCard({
       <Text accessibilityRole="header" style={[look.display(30), { textAlign: 'center' }]}>
         {msg(failed.unreleased ? 'release.notOutYet' : 'ui.playbackInterrupted')}
       </Text>
-      {failed.message ? (
+      {useAutomatic ? (
+        <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
+          {msg('player.version.cannotPlay')}
+        </Text>
+      ) : failed.message ? (
         <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
           {failed.message}
         </Text>
@@ -119,7 +126,8 @@ function FailureCard({
           marginTop: look.size(6),
         }}
       >
-        {failed.unreleased ? null : <Pill look={look} label={msg('ui.tryAgain')} primary preferred onPress={onRetry} testID="player-retry" />}
+        {failed.unreleased ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
+        {useAutomatic ? <Pill look={look} label={msg('player.version.useAutomatic')} primary preferred onPress={useAutomatic} testID="player-use-automatic" /> : null}
         {useOriginal ? <Pill look={look} label={msg('player.streaming.useOriginal')} onPress={useOriginal} testID="player-use-original" /> : null}
         <Pill look={look} label={msg('ui.closePlayer')} preferred={failed.unreleased} onPress={onClose} testID="player-failure-close" />
       </View>

@@ -74,6 +74,8 @@ export function titleVersionArg(titleId: string, version: VersionItem | undefine
   if (id !== titleId || source) return arg;
   if (action === 'openDiscMenu') return version.disc && version.disc.menus !== 'none' ? `${id}|${version.id}` : arg;
   if (action !== 'play' || explicit) return arg;
+  // Auto is a server choice, so Play leaves the version unspecified for this row.
+  if (version.label === 'Auto' || version.label === 'Auto (best available)' || version.label.startsWith('Auto · ')) return arg;
   return `${id}||${audio ?? ''}|${start ?? ''}|${version.id}`;
 }
 

@@ -74,12 +74,11 @@ export function AppleTvSearch() {
   const query = host?.env.query ?? '';
   return (
     <ScreenActive.Provider value={isCurrent}>
-      {/* Covered by a title page, neither the keyboard nor the results take focus: the native
-          view disables its subtree (`active`). A FocusBoundary here left focus stranded after
-          the title page closed (the remote's presses reached nothing). */}
+      {/* Keep the native search mounted with its query and focus history while a route covers it.
+          Leave only the page background visible until search comes back into focus. */}
       <View style={{ flex: 1, backgroundColor: ui.page }}>
         <NativeSearchView
-          style={{ flex: 1 }}
+          style={{ flex: 1, opacity: isCurrent ? 1 : 0 }}
           placeholder={placeholder}
           active={isCurrent}
           focusResults={focusRequest}

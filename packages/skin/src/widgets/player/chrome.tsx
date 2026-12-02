@@ -516,6 +516,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
           waitingLabel={waitingLabel(view)}
           retrying={failed ? null : state.retrying ?? null}
           onRetry={state.retry}
+          useAutomatic={failed && !failed.capacity && !failed.unreleased ? state.useAutomatic : undefined}
           useOriginal={state.startFailure?.streamingCap && state.streaming ? () => {
             const streaming = state.streaming!;
             streaming.set({ [streaming.metered ? 'mobile' : 'wifi']: 'original' });
