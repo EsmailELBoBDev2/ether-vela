@@ -2,6 +2,7 @@ import { rowOf, type GridCard, type GridFocus, type GridKey, type GridShape, typ
 
 export const GRID_INTENT = 'vela-grid-intent';
 export const GRID_POSITION = 'vela-grid-position';
+const REPEAT_MOUNT_INTERVAL_MS = 175;
 
 export function stepGridIntent(target: GridTarget, direction: string, shape: GridShape): GridTarget {
   switch (direction) {
@@ -37,6 +38,8 @@ export function gridIntentFocus(options: {
   page?(): void;
   later(run: () => void): void;
   afterMount(run: () => void): void;
+  afterDelay(run: () => void, ms: number): void;
+  now(): number;
   whenQuiet(run: () => void): void;
   trace?: (event: string, value: number) => void;
 }): GridFocus {
@@ -53,6 +56,9 @@ export function gridIntentFocus(options: {
   let pageAt: number | undefined;
   let window: GridIntentWindow = { center: 0 };
   let scheduled = false;
+  let repeatDirection: string | undefined;
+  let lastPreparation = -Infinity;
+  let repeatTimer = false;
 
   const indexFor = ({ row, column }: GridTarget): number | undefined => {
     const start = row * shape.columns;
@@ -65,10 +71,11 @@ export function gridIntentFocus(options: {
       return row < center - 2 || row > center + 1 ? index : undefined;
     };
     const next = { center, anchor: outside(anchor), destination: outside(destination) };
-    if (next.center === window.center && next.anchor === window.anchor && next.destination === window.destination) return;
+    if (next.center === window.center && next.anchor === window.anchor && next.destination === window.destination) return false;
     window = next;
     options.trace?.('window', next.destination ?? center * shape.columns);
     options.window(window, background);
+    return true;
   };
   const nextPage = () => {
     if (!shape.more || pageAt === shape.total) return;
@@ -100,7 +107,21 @@ export function gridIntentFocus(options: {
     }
     const card = cards.get(index);
     if (!card) {
-      renderWindow(window.center, focused, index);
+      const now = options.now();
+      const remaining = REPEAT_MOUNT_INTERVAL_MS - (now - lastPreparation);
+      // A held direction can generate several inputs within one expensive native mount.
+      // Draw the most recent destination at the next opportunity and flush it on release.
+      if (repeatDirection !== undefined && remaining > 0) {
+        if (!repeatTimer) {
+          repeatTimer = true;
+          options.afterDelay(() => {
+            repeatTimer = false;
+            apply();
+          }, remaining);
+        }
+        return;
+      }
+      if (renderWindow(window.center, focused, index)) lastPreparation = now;
       return;
     }
     requested = index;
@@ -169,12 +190,18 @@ export function gridIntentFocus(options: {
       });
     },
     key(event: GridKey) {
+      if (event.eventKeyAction === 1 && repeatDirection !== undefined && repeatDirection === event.eventType) {
+        repeatDirection = undefined;
+        options.afterMount(apply);
+      }
       if (event.eventKeyAction !== 0) return false;
       const from = event.focusTag === undefined ? undefined : tags.get(event.focusTag) ?? recentTags.get(event.focusTag);
       if (!event.gridIntent || from === undefined || !shape.total) {
+        repeatDirection = undefined;
         pending = null;
         return false;
       }
+      repeatDirection = event.repeatCount ? event.eventType : undefined;
       focused ??= from;
       const base = pending ?? { row: rowOf(focused, shape.columns), column: focused % shape.columns };
       const target = stepGridIntent(base, event.eventType ?? '', shape);

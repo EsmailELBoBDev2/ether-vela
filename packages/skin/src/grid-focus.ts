@@ -83,6 +83,7 @@ export interface GridCard { requestTVFocus?(): void; focus?(): void }
 export interface GridKey {
   eventType?: string;
   eventKeyAction?: number;
+  repeatCount?: number;
   /** The host kept this press on its card while the destination was undrawn. */
   gridHeld?: boolean;
   /** The native host reserved this direction for the windowed grid. */

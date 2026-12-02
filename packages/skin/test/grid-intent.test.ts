@@ -7,24 +7,31 @@ function setup(total = 200, more = true) {
   const quiet: (() => void)[] = [];
   const windows: Parameters<Parameters<typeof gridIntentFocus>[0]['window']>[0][] = [];
   const pages: true[] = [];
+  const delayed: (() => void)[] = [];
+  let now = 0;
   const shape = { columns: 6, shown: 24, total, more };
   const grid = gridIntentFocus({
     later: task => { frames.push(task); }, afterMount: task => { frames.push(task); }, window: value => { windows.push(value); },
     page: () => { pages.push(true); }, whenQuiet: task => { quiet.splice(0, quiet.length, task); },
+    now: () => now, afterDelay: task => { delayed.push(task); },
   });
   grid.shape(shape);
   function draw(index: number) {
     return grid.register(index, { requestTVFocus: () => { targets.push(index); } }, index + 1);
   }
-  function key(index: number, type = 'down') {
-    return grid.key({ eventType: type, eventKeyAction: 0, gridIntent: true, focusTag: index + 1 });
+  function key(index: number, type = 'down', repeatCount = 0) {
+    return grid.key({ eventType: type, eventKeyAction: 0, gridIntent: true, focusTag: index + 1, repeatCount });
   }
   function frame() {
     for (const task of frames.splice(0)) task();
   }
   draw(0);
   grid.focused(0);
-  return { grid, draw, key, frame, targets, windows, pages, shape, quiet: () => quiet.shift()?.() };
+  return {
+    grid, draw, key, frame, targets, windows, pages, shape, delayed,
+    quiet: () => quiet.shift()?.(),
+    advance(ms: number) { now += ms; },
+  };
 }
 
 test('a whole tap train counts into one destination and never focuses an intermediate mount', () => {
@@ -101,4 +108,25 @@ test('a final partial row clamps to its last card', () => {
   h.key(5);
   h.frame();
   expect(h.targets).toEqual([7]);
+});
+
+test('held repeats defer superseded mounts and release flushes their final destination', () => {
+  const h = setup();
+  for (let i = 0; i < 4; i++) h.key(0);
+  h.frame();
+  expect(h.windows.at(-1)).toEqual({ center: 0, destination: 24 });
+  h.advance(50);
+  h.key(0, 'down', 1);
+  h.frame();
+  h.advance(50);
+  h.key(0, 'down', 2);
+  h.frame();
+  expect(h.delayed).toHaveLength(1);
+  expect(h.windows).toHaveLength(1);
+  h.grid.key({ eventType: 'down', eventKeyAction: 1 });
+  h.frame();
+  expect(h.windows.at(-1)).toEqual({ center: 0, destination: 36 });
+  h.draw(36);
+  h.frame();
+  expect(h.targets).toEqual([36]);
 });
