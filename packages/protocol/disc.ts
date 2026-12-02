@@ -42,7 +42,9 @@ export interface DiscSession {
 export type DiscState = {
   /** The session is polling toward its first interactive state. */
   preparing?: boolean;
-  progressHint?: string;
+  progressHint?: 'indexing_disc' | 'opening_disc' | (string & {});
+  /** Fraction of disc preparation completed, from 0 to 1. */
+  progress?: number;
   /** The Vela error returned when asynchronous preparation ends in failure. */
   error?: ProtocolError & { detail?: Record<string, unknown> };
 } & (

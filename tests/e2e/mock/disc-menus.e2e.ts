@@ -202,6 +202,46 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
+  test('disc indexing animates determinate progress before revealing the Blu-ray menu', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-hdmv', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const faults = (discIndexStepMs: number) =>
+        page.request.post(new URL('/__admin/faults', page.url()).href, { data: { discIndexStepMs } });
+      await app.open('/vela/title/disc-hdmv');
+      try {
+        expect((await faults(2000)).status()).toBe(200);
+        await screen.getByTestId('detail-disc-menu').press('Enter');
+        const label = 'Preparing this disc for the first time…';
+        const progress = screen.getByTestId('disc-preparation-progress');
+        await expect(screen.getByText(label, { exact: true })).toBeVisible();
+        await expect(progress).toHaveAttribute('role', 'progressbar');
+        await expect(progress).toHaveAttribute('aria-valuenow', '0');
+        await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
+        const fill = () => page.getByTestId('disc-preparation-fill').evaluate(element =>
+          element.getBoundingClientRect().width / element.parentElement!.getBoundingClientRect().width);
+        await expect.poll(async () => {
+          const fraction = await fill();
+          return fraction > 0.02 && fraction < 0.23;
+        }, { intervals: [40], timeout: 4000 }).toBe(true);
+        await expect(progress).toHaveAttribute('aria-valuenow', '50');
+        await expect.poll(fill, { timeout: 1500 }).toBeCloseTo(0.5, 2);
+        await app.screenshot('disc-indexing-progress');
+        await expect(progress).toHaveAttribute('aria-valuenow', '100');
+        await expect(screen.getByRole('menu', 'Disc menu')).toBeVisible();
+        await expect(screen.getByRole('button', 'Scene Selection')).toBeVisible();
+        await expect(progress).toHaveCount(0);
+      } finally {
+        if (await screen.getByTestId('disc-stage').isVisible()) {
+          const deletion = discResponse(page, 'DELETE');
+          await screen.getByTestId('disc-stage').press('Escape');
+          expect((await deletion).status()).toBe(204);
+        }
+        expect((await faults(0)).status()).toBe(200);
+      }
+    });
+  });
+
   test('DVD chapter selection plays to its end and Back deletes the disc session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-dvd', async () => {
