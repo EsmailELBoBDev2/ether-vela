@@ -610,7 +610,9 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
     // focus to the pager, where Select picked the first title).
     let shown = 0;
     const steadyHero = node.over === 'home.hero' && Platform.isTV;
-    const rail = horizontal && nativeGridIntent && (node.over === 'row.items' || node.over === 'detail.cast' || node.over === 'detail.extras');
+    // Cast and Extras are already mounted. Let their native focus engine move
+    // directly between controls instead of routing each move through JS.
+    const rail = horizontal && nativeGridIntent && node.over === 'row.items';
     const positions: boolean[] = [];
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
     const drawn = items(node, ctx, env).flatMap(c => {
