@@ -1973,7 +1973,6 @@ function GridTrack({ grid, rowGap, items, search }: {
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
   const focus = useMemo(() => androidTV ? gridFocus({
-    lead: columns => Math.max(1, Math.ceil(GRID_BATCH / columns)),
     wanted: count => setWanted(count),
     later: run => requestAnimationFrame(run),
   }) : null, []);

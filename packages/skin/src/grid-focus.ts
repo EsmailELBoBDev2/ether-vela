@@ -8,8 +8,8 @@
 // The activity (apps/vela/plugins/android-tv-keys.js) now keeps such a press on its card when the card
 // is inside a grid still drawing (GRID_OPEN) and hands it here. The grid adds it to a target row in the
 // focused card's column, draws until that row exists, and moves focus there (to the deepest drawn row
-// in the meantime). The target goes at most `lead` rows past the drawn ones, so letting go of a held
-// Down stops focus within a batch.
+// in the meantime). Drawing is bounded by the grid’s batch size, independently of how far the target
+// has advanced.
 
 /** The native IDs of a grid's track on Android TV, while it has rows left to draw and once drawn. The
  * activity looks for them among the focused card's ancestors: it keeps a Down press that would leave
@@ -45,14 +45,12 @@ export function belowUndrawn(index: number, shape: GridShape): boolean {
 }
 
 /** A kept Down press: one row past the pending target, else past the focused card, in that card's
- * column; never past the last row, nor more than `lead` rows past the last drawn row (at least one
- * row past the focused card). */
-export function pressDown(pending: GridTarget | null, focused: number, shape: GridShape, lead: number): GridTarget {
-  const { columns, shown, total } = shape;
+ * column, up to the last row. The drawn count limits mounting, not the destination. */
+export function pressDown(pending: GridTarget | null, focused: number, shape: GridShape): GridTarget {
+  const { columns, total } = shape;
   const from = pending ?? { row: rowOf(focused, columns), column: focused % columns };
   const last = rowOf(total - 1, columns);
-  const reach = Math.max(rowOf(Math.max(1, shown) - 1, columns) + lead, rowOf(focused, columns) + 1);
-  return { row: Math.max(from.row, Math.min(from.row + 1, last, reach)), column: from.column };
+  return { row: Math.min(from.row + 1, last), column: from.column };
 }
 
 /** The card a target names: its column in its row, or the last card when that row is shorter. */
@@ -102,7 +100,7 @@ export interface GridFocus {
 
 /** One grid's bookkeeping. `wanted` asks the grid to draw at least that many cards; `later` runs a
  * focus move after the current draw (requestAnimationFrame). */
-export function gridFocus(options: { lead: (columns: number) => number; wanted(count: number): void; later(run: () => void): void }): GridFocus {
+export function gridFocus(options: { wanted(count: number): void; later(run: () => void): void }): GridFocus {
   let shape: GridShape = { columns: 1, shown: 0, total: 0 };
   const cards = new Map<number, GridCard>();
   const tags = new Map<number, number>();
@@ -112,6 +110,7 @@ export function gridFocus(options: { lead: (columns: number) => number; wanted(c
   let moving: number | undefined;
   let scheduled = false;
   const set = (next: GridTarget | null) => {
+    if (pending?.row === next?.row && pending?.column === next?.column) return;
     pending = next;
     options.wanted(next ? drawnFor(next, shape.columns, shape.total) : 0);
   };
@@ -121,7 +120,6 @@ export function gridFocus(options: { lead: (columns: number) => number; wanted(c
     const step = stepToward(pending, focusedIndex, shape.columns, shape.total, index => index < shape.shown && cards.has(index));
     if (!step) return;
     const card = cards.get(step.index)!;
-    if (step.done) set(null);
     moving = step.index;
     if (card.requestTVFocus) card.requestTVFocus();
     else card.focus?.();
@@ -168,9 +166,9 @@ export function gridFocus(options: { lead: (columns: number) => number; wanted(c
         if (index === undefined) return false;
         // The press's card is where focus was as it arrived: focus events come after it. A press made
         // as the grid moved focus on counts from the card focus is going to.
-        focusedIndex = index;
-        const from = !pending && moving !== undefined && moving > index ? moving : index;
-        set(pressDown(pending, from, shape, options.lead(shape.columns)));
+        focusedIndex ??= index;
+        const from = Math.max(index, moving ?? index);
+        set(pressDown(pending, from, shape));
         schedule();
         return true;
       }
