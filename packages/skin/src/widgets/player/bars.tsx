@@ -24,7 +24,7 @@ import { Volume } from './volume';
 import type { Focusable } from '../../escape';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
-import { PLAYER_CHROME_TRANSITION_MS } from './idle';
+import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
 
 /** TV: focus to a control once the one it replaces has left the tree. */
 function focusLater(target: { current: Focusable | null }): void {

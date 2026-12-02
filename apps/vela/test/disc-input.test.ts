@@ -12,10 +12,10 @@ test('pointer coordinates are relative to the fitted stream picture', () => {
 test('the touch pad uses the letterbox when it can and stays clear of the disc navigation row otherwise', () => {
   const insets = { top: 24, right: 42, bottom: 20 };
   expect(discRemotePosition(200, insets)).toEqual({
-    back: { top: 36, right: 54 }, pad: { bottom: 40, alignSelf: 'center' },
+    back: { top: 36, right: 54 }, pad: { bottom: 40, alignSelf: 'center' }, overlapsPicture: false,
   });
   expect(discRemotePosition(100, insets)).toEqual({
-    back: { top: 36, right: 54 }, pad: { top: 88, right: 54 },
+    back: { top: 36, right: 54 }, pad: { top: 88, right: 54 }, overlapsPicture: true,
   });
   expect(discRemotePosition(0, insets).pad).toEqual({ top: 88, right: 54 });
 });

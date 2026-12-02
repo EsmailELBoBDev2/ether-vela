@@ -41,7 +41,7 @@ The coordinate space is the disc's (720×480/576 for DVD, 1920×1080 for Blu-ray
 
 ## Stream input
 
-A stream supplies the rendered picture and a pointer capability. Pointer-enabled streams accept coordinates normalized to the fitted picture, including when it is letterboxed. The disc decides which input it responds to. Touch hosts also show a directional pad and OK, which send the same disc keys as a physical remote. Back exits the disc session.
+A stream supplies the rendered picture and a pointer capability. Pointer-enabled streams accept coordinates normalized to the fitted picture, including when it is letterboxed. The disc decides which input it responds to. Touch hosts also show a directional pad and OK, which send the same disc keys as a physical remote. When the pad overlays the picture, it fades after the player chrome’s idle delay. The first touch brings it back and is consumed locally. Back stays visible and exits the disc session.
 
 ## Types
 

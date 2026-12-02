@@ -1,10 +1,13 @@
 // Video has no page palette. Every bar uses a dark scrim whose translucent plateau
 // covers its controls; check inks against both black and white behind that scrim.
+export const PLAYER_VIDEO_SCRIM = '#000000bf';
+export const PLAYER_GLASS_EDGE = '#ffffff45';
+
 const surface = {
   page: '#101318', raised: '#20262e', inkInverse: '#101318',
   onAccent: '#101318', control: '#ffffff24', controlHover: '#ffffff38',
-  glass: '#101318f5', glassEdge: '#ffffff45', glassEdgeStrong: '#ffffff75',
-  popover: '#101318fa', scrim: '#000000bf', track: '#ffffff70', trackStrong: '#ffffffa0',
+  glass: '#101318f5', glassEdge: PLAYER_GLASS_EDGE, glassEdgeStrong: '#ffffff75',
+  popover: '#101318fa', scrim: PLAYER_VIDEO_SCRIM, track: '#ffffff70', trackStrong: '#ffffffa0',
   focusHalo: '#ffffff66', shadow: '#000000cc',
 };
 function rgba(value: string): number[] | undefined {

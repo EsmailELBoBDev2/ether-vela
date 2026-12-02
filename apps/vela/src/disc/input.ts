@@ -30,8 +30,9 @@ export interface DiscRemoteInsets { top: number; right: number; bottom: number }
 export function discRemotePosition(pictureTop: number, insets: DiscRemoteInsets) {
   const back = { top: insets.top + 12, right: insets.right + 12 };
   const bottom = insets.bottom + 20;
-  const pad = pictureTop >= bottom + DISC_REMOTE_PAD_SIZE
-    ? { bottom, alignSelf: 'center' as const }
-    : { top: back.top + 52, right: back.right };
-  return { pad, back };
+  const overlapsPicture = pictureTop < bottom + DISC_REMOTE_PAD_SIZE;
+  const pad = overlapsPicture
+    ? { top: back.top + 52, right: back.right }
+    : { bottom, alignSelf: 'center' as const };
+  return { pad, back, overlapsPicture };
 }
