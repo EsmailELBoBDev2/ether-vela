@@ -6,7 +6,7 @@ import { msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } fr
 import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
-import { backFromNavigation, holdBack, useBackHeld } from '@vela/skin/src/menu-key';
+import { backFromNavigation, holdBack } from '@vela/skin/src/menu-key';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { useIdleVisibility } from '@vela/skin/src/widgets/player/idle-visibility';
 import { usePlaybackSession, WatchSurface } from '@vela/skin/src/widgets/player';
@@ -29,7 +29,7 @@ export default function Disc() {
 function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { store, openTitle, host } = useVela();
   const { disc } = store;
-  const { status, session, focus, streamAttempt } = useVelaState(state => state.disc);
+  const { status, session, focus, streamAttempt, error: discError, featureFailure } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
   const discState = session?.titleId === id ? session.state : undefined;
   const detail = useVelaState(state => state.titles[id]?.value);
@@ -48,6 +48,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { pointer, touch } = discInputCapabilities();
   const focused = useIsFocused();
   const [closing, setClosing] = useState(false);
+  const [returningToMenu, setReturningToMenu] = useState(false);
+  const menuReturnPending = useRef(false);
   const closed = useRef<Promise<void> | null>(null);
   const started = useRef(false);
   const last = useRef<Snapshot | null>(null);
@@ -64,33 +66,46 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     if (terminal.current?.id === plan.sessionId) return terminal.current.sent;
     const snapshot = last.current;
     const position = snapshot?.sessionId === plan.sessionId ? snapshot.position : plan.positionSeconds;
-    const sent = store.playback.flushObservation().then(() => disc.playback(event, position));
+    const sent = store.playback.flushObservation().then(() => {
+      if (latestPlay.current?.plan.sessionId === plan.sessionId) return disc.playback(event, position);
+    });
     terminal.current = { id: plan.sessionId, sent };
     return sent;
   }, [disc, store]);
 
   const dispose = useCallback(() => {
-    closed.current ??= latestPlay.current ? report('stopped').finally(() => disc.close()) : disc.close();
+    closed.current ??= disc.close();
     return closed.current;
-  }, [disc, report]);
+  }, [disc]);
 
-  const backHeld = useBackHeld();
-  const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
-  const leave = useCallback(async (destination: 'back' | 'play') => {
+  const allowClose = usePreventRemove(focused && !closing, backFromNavigation);
+  const leave = useCallback((destination: 'back' | 'play') => {
     if (closed.current) return;
     setClosing(true);
-    const playingFeature = latestPlay.current !== null;
-    const cleanup = dispose();
-    // A menu's Back press leaves immediately. Session DELETE runs independently of the UI.
-    await (playingFeature ? cleanup : Promise.resolve());
+    void dispose();
     allowClose();
     if (destination === 'play') router.replace({ pathname: '/watch/[id]', params: { id, versionId } });
     else if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/title/[id]', params: { id } });
   }, [allowClose, dispose, id, versionId]);
   const close = useCallback(() => leave('back'), [leave]);
+  const back = useCallback(() => {
+    if (closed.current || menuReturnPending.current) return;
+    if (store.getState().disc.session?.state.mode !== 'play') {
+      close();
+      return;
+    }
+    menuReturnPending.current = true;
+    setReturningToMenu(true);
+    void disc.returnToMenu().then(returned => {
+      menuReturnPending.current = false;
+      if (closed.current) return;
+      if (returned) setReturningToMenu(false);
+      else close();
+    });
+  }, [close, disc, store]);
 
-  useLayoutEffect(() => focused && !closing ? holdBack(() => { close(); return true; }) : undefined, [close, focused, closing]);
+  useLayoutEffect(() => focused && !closing ? holdBack(() => { back(); return true; }) : undefined, [back, focused, closing]);
 
   const open = useCallback(() => {
     void disc.open(id, { start: 'topMenu', versionId, viewport, pointer });
@@ -124,15 +139,20 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
 
   const onSnapshot = useCallback((snapshot: Snapshot) => {
     const plan = latestPlay.current?.plan;
-    if (!plan || snapshot.sessionId !== plan.sessionId) return;
+    if (!plan || snapshot.sessionId !== plan.sessionId || menuReturnPending.current) return;
     last.current = snapshot;
     if (snapshot.state === 'ended') queueMicrotask(() => {
-      if (snapshot.sessionId === latestPlay.current?.plan.sessionId) void report('ended');
+      if (!menuReturnPending.current && snapshot.sessionId === latestPlay.current?.plan.sessionId) void report('ended');
     });
   }, [report]);
 
+  const onFeatureFailure = useCallback((sessionId: string) => {
+    // The VM may close the media before its reply to a menu key or Stop/EOF reaches the route.
+    if (!menuReturnPending.current && terminal.current?.id !== sessionId) disc.featureFailed(sessionId);
+  }, [disc]);
+
   const sendKey = useCallback((key: DiscKey) => { void disc.key(key); }, [disc]);
-  useDiscInput(focused && !closing, key => {
+  useDiscInput(focused && !closing && !returningToMenu, key => {
     if (key === 'stop' && play) { void report('stopped'); return true; }
     if (scene) return sceneRef.current?.handleKey(key) ?? false;
     if (state?.mode === 'stream') { sendKey(key); return true; }
@@ -144,7 +164,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       }
     }
     return false;
-  }, close);
+  }, back);
 
   const sceneView = scene ? (
     <View pointerEvents="box-none" style={styles.layer}>
@@ -153,6 +173,9 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         onSelect={id => disc.select(id)} onActivate={id => { void disc.activate(id); }} onKey={sendKey} />
     </View>
   ) : undefined;
+  const opening = skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
+    posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
+    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined} onPlay={() => leave('play')} onCancel={close} />;
   const exit = pointer && state && !(touch && state.mode === 'stream') && (
     <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
       style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
@@ -164,17 +187,14 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       const { width, height } = event.nativeEvent.layout;
       setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
     }}>
-      {play ? <DiscFeature id={id} play={play} onSnapshot={onSnapshot} onClose={close}
-        sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused} />
-        : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
-          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream}
-              viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
+      {play ? <DiscFeature key={play.plan.sessionId} id={id} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
+        sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={returningToMenu ? opening : sceneView} focused={focused && !returningToMenu} />
+        : returningToMenu ? opening : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
+          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
               remote={touch ? { insets, onKey: sendKey, onBack: close } : undefined} />
-          : skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
-            posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
-            signedIn={signedIn} failed={status === 'error'} onPlay={() => { void leave('play'); }} onCancel={close} />)}
-      {(!play || scene?.overlay) && exit}
-      {!pointer && state && (!play || scene?.overlay) ? (
+          : opening)}
+      {!returningToMenu && (!play || scene?.overlay) && exit}
+      {!returningToMenu && !pointer && state && (!play || scene?.overlay) ? (
         // Keep a native focus target above the picture even while its player loads or stalls.
         <View testID="disc-remote-target" collapsable={false} accessible={false} focusable hasTVPreferredFocus
           tvParallaxProperties={{ enabled: false }} style={styles.layer} />
@@ -260,10 +280,11 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   );
 }
 
-function DiscFeature({ id, play, onSnapshot, onClose, sendKey, stop, overlay, focused }: {
+function DiscFeature({ id, play, onSnapshot, onFailure, onClose, sendKey, stop, overlay, focused }: {
   id: string;
   play: Playing;
   onSnapshot(snapshot: Snapshot): void;
+  onFailure(sessionId: string): void;
   onClose(): void;
   sendKey(key: DiscKey): void;
   stop(): void;
@@ -271,15 +292,21 @@ function DiscFeature({ id, play, onSnapshot, onClose, sendKey, stop, overlay, fo
   focused: boolean;
 }) {
   const { host } = useVela();
+  const sessionId = play.plan.sessionId;
+  const failed = useVelaState(state => state.playback.sessionId === sessionId && state.playback.phase === 'failed');
   const session = usePlaybackSession({ kind: 'title', id }, {
     kind: 'disc',
     plan: play.plan,
     failure: null,
     retrying: null,
     snapshot: onSnapshot,
-    retry: stop,
+    retry: () => onFailure(sessionId),
     updatePlan: () => {},
   });
+  const viewFailed = !!session.chrome.failure;
+  useEffect(() => {
+    if (failed || viewFailed) onFailure(sessionId);
+  }, [failed, onFailure, sessionId, viewFailed]);
   const skin = host('watch', id);
   if (!skin) return null;
   const title = play.plan.title ?? skin.env.detail?.title[0]?.name ?? msg('ui.nowPlaying');

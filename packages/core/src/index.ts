@@ -96,3 +96,5 @@ export { hasDiscMenus, type DiscMenus } from './adapter/capabilities';
 export { nextButton, spriteFrame, type DiscDirection } from './disc/scene';
 export type { DiscOpenOptions, DiscStoreState } from './store/disc';
 export type { DiscFormat, DiscInput, DiscKey, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, DiscStream, MenuButton, MenuScene, TitleDisc, Rect, Sprite } from './wire';
+
+export { discReachedEnd, discTitleDuration } from './disc/playback-end';

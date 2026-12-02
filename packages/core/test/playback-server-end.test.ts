@@ -21,7 +21,7 @@ test('a live session the server ends under the viewer stopped; anything with an 
 });
 
 /** A Playback over a fake polling server on a fake clock; `end` makes the server report a session ended. */
-async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; started: string[]; stops: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>) {
+async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; observed: number[]; started: string[]; stops: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now, warn = console.warn;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 0;
@@ -47,17 +47,22 @@ async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState
     const plan = (id: string) => ({ sessionId: id, revision: ended.has(id) ? 2 : 1, state: ended.has(id) ? 'ended' : 'playing',
       ...(target.kind === 'channel' ? { channelId: target.id, live: {} } : { titleId: target.id, durationSeconds: 600 }),
       positionSeconds: 0, audioTracks: [], subtitleTracks: [], paths: [], sourceGeneration: 1, seekGeneration: 1 } as unknown as PlaybackPlan);
+    const discPlan = { ...plan('disc'), titleId: title.id, channelId: undefined, live: undefined, durationSeconds: 600 };
+    const observed: number[] = [];
     const adapter = {
       startPlayback: async (request: { titleId?: string }) => { target = request.titleId ? title : channel; const id = `s${++sessions}`; started.push(id); return plan(id); },
-      sessionSnapshot: async (id: string) => ({ plan: plan(id) }),
+      sessionSnapshot: async (id: string) => ({ plan: id === 'disc' ? { ...discPlan, state: plan(id).state, revision: plan(id).revision } : plan(id) }),
       command: async (id: string, c: { kind: string }) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
-      reportObservation: async () => ({ ok: true }),
+      reportObservation: async (_id: string, sample: { positionSeconds: number }) => {
+        observed.push(sample.positionSeconds);
+        return { accepted: true };
+      },
       detail: async () => ({ title: {} }),
     };
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-    await run({ playback, box, end: id => ended.add(id), started, stops, advance });
+    await run({ playback, box, discPlan, observed, end: id => ended.add(id), started, stops, advance });
   } finally {
     globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; console.warn = warn;
   }
@@ -115,3 +120,17 @@ test('a title the server ends is finished, and a live stream the player played t
   });
 });
 
+test('a disc-owned rendition EOF cannot end the title or acknowledge a server stop as EOF', async () => {
+  await withServer(async ({ playback, box, discPlan, observed, end, advance, started, stops }) => {
+    await playback.attach(title, discPlan, 'disc');
+    const sample = { idempotencyKey: 'o', sourceGeneration: 1, seekGeneration: 1, sequence: 1, observedAt: '',
+      state: 'ended', playableRanges: [], selectedPathId: 'primary' } as const;
+    await playback.observe('disc', { ...sample, playableRanges: [], positionSeconds: 41 });
+    expect(observed).toEqual([]);
+    end('disc');
+    await advance(6000);
+    expect(box.get().playback).toMatchObject({ phase: 'failed', sessionId: 'disc', plan: null });
+    expect(started).toEqual([]);
+    expect(stops).toEqual([]);
+  });
+});
