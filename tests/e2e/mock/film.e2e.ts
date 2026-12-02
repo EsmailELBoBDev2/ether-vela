@@ -52,6 +52,8 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
     await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
     await expect(screen.getByRole('radio', /Director’s Cut/)).toBeDisabled();
     await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+    await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+    await screen.getByTestId('detail-play').tap();
 
     await waitForVideoReady(browser, screen);
     expect(await browser.evaluate(async () => (await fetch('/__admin/failover', { method: 'POST' })).status)).toBe(200);

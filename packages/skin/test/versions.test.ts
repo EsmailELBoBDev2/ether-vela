@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, versionAvailability, versionBadge, versionChips, versionLabel, versionMenuChips, versionMenuGroups, versionPlayArg, versionRowStatus, versionSheetFacts, versionSummary } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetFacts, versionSummary } from '../src/widgets/versions';
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
@@ -39,12 +39,6 @@ test('title action summaries use short quality facts and fall back to the versio
   expect(versionSummary(top)).toBe('4K DV');
   expect(versionSummary(auto)).toBe('Auto');
   expect(versionSummary({ ...top, resolution: undefined, dynamicRange: undefined })).toBe('4K Dolby Vision Remux');
-});
-
-test('every version, Auto in the first row included, plays by the id the server gave it', () => {
-  expect(versionPlayArg('title-1', auto)).toBe('title-1||||auto-id');
-  expect(versionPlayArg('title-1', top)).toBe('title-1||||v4k');
-  expect(versionPlayArg('title-1', auto).split('|')[4]).toBe('auto-id');
 });
 
 test('a server naming Auto as playing selects the Auto row, and conversions are from the current version', () => {
@@ -93,12 +87,24 @@ test('the Versions sheet preserves the server label with each size fact shown on
   expect(versionLabel(top)).toBe(top.label);
 });
 
-test('the compact version row puts range, audio and size on the same line as the release name', () => {
-  expect(versionSheetFacts({ ...top, label: 'SD · 9.4 GB · AndreMor · 9.4 GB', audio: undefined, dynamicRange: 'sdr' })).toEqual({
-    name: 'SD · AndreMor', chips: ['9.4 GB'],
+test('title rows keep version labels and fill in missing technical facts and release names', () => {
+  const dvd = { ...top, label: 'DVD · SD · 9.4 GB · 9.4 GB', resolution: 'SD' as const, source: 'DVD' as const };
+  expect(versionSheetFacts({ ...dvd, releaseName: 'Shrek.2.DVD' })).toEqual({
+    name: 'DVD · SD · 9.4 GB', facts: '', release: 'Shrek.2.DVD',
   });
-  expect(versionSheetFacts({ ...top, label: '1080p Blu-ray · TrueHD 7.1 · 24.5 GB' })).toEqual({
-    name: '1080p Blu-ray', chips: ['24.5 GB', 'Dolby Vision', 'TrueHD 7.1'],
+  expect(versionSheetFacts({ ...top, label: 'Collector’s Edition' })).toEqual({
+    name: 'Collector’s Edition', facts: 'Remux · 4K · 63.1 GB', release: '',
   });
-  expect(versionSheetFacts(auto)).toEqual({ name: 'Auto', chips: [] });
+  expect(versionSheetFacts(auto)).toEqual({ name: 'Auto', facts: '', release: '' });
+});
+
+test('a title choice is carried into Play, Restart and Disc menu without touching explicit requests', () => {
+  expect(titleVersionArg('title-1', top, 'play', 'title-1')).toBe('title-1||||v4k');
+  expect(titleVersionArg('title-1', top, 'play', 'title-1||audio|0')).toBe('title-1||audio|0|v4k');
+  expect(titleVersionArg('title-1', auto, 'play', 'title-1')).toBe('title-1||||auto-id');
+  expect(titleVersionArg('title-1', top, 'openDiscMenu', 'title-1')).toBe('title-1|v4k');
+  expect(titleVersionArg('title-1', top, 'openDiscMenu', 'title-1|other')).toBe('title-1|other');
+  expect(titleVersionArg('title-1', top, 'play', 'title-1||||other')).toBe('title-1||||other');
+  expect(titleVersionArg('title-1', top, 'play', 'episode-1')).toBe('episode-1');
+  expect(titleVersionArg('title-1', undefined, 'play', 'title-1')).toBe('title-1');
 });
