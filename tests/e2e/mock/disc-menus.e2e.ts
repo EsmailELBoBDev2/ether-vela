@@ -343,9 +343,28 @@ describe('Disc menus deterministic release gate', () => {
               return false;
             }), { timeout: 30_000 }).toBe(true);
             await app.screenshot('disc-bdj-playlist-recovered');
+            const right = discResponse(page, 'POST', '/input');
+            await screen.getByTestId('disc-stage').press('ArrowRight');
+            const input = await right;
+            expect(input.status()).toBe(200);
+            expect(input.request().postDataJSON()).toMatchObject({ action: 'key', key: 'right' });
+
+            const discSession = /\/vela\/v0\/disc-sessions\/[^/]+$/;
+            let releaseDeletion!: () => void;
+            const deleteAllowed = new Promise<void>(resolve => { releaseDeletion = resolve; });
+            await page.route(discSession, async route => {
+              if (route.request().method() === 'DELETE') await deleteAllowed;
+              await route.continue();
+            });
             const deletion = discResponse(page, 'DELETE');
-            await screen.getByTestId('disc-stage').press('Escape');
-            expect((await deletion).status()).toBe(204);
+            try {
+              await screen.getByTestId('disc-stage').press('Backspace');
+              await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+            } finally {
+              releaseDeletion();
+              try { expect((await deletion).status()).toBe(204); }
+              finally { await page.unroute(discSession); }
+            }
           }
           await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
         } finally {

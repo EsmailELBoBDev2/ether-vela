@@ -10,8 +10,10 @@ export function useDiscInput(active: boolean, handle: (key: DiscKey) => boolean,
   useRemote(event => {
     if (!latest.current.active || !pressed(event)) return;
     const key = mapRemoteKey(event.eventType);
-    // Back is held by the route so tvOS's Menu and Android's Back exit exactly once.
-    if (key && key !== 'back') latest.current.handle(key);
+    // Some remotes report Back through the remote emitter. The route's close action also
+    // handles hardware Back and guards against both events arriving for the same press.
+    if (key === 'back') latest.current.close();
+    else if (key) latest.current.handle(key);
   });
 
   useEffect(() => {
@@ -23,7 +25,7 @@ export function useDiscInput(active: boolean, handle: (key: DiscKey) => boolean,
       // Interactive controls keep their own Enter and Space handling.
       if ((event.key === 'Enter' || event.key === ' ') && target?.closest?.('button, [role="button"], input')) return;
       const key = mapKeyboardKey(event.key);
-      if (event.key === 'Escape') close();
+      if (key === 'back') close();
       else if (!key || !handle(key)) return;
       event.preventDefault();
       event.stopImmediatePropagation();

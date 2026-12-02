@@ -77,14 +77,15 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const leave = useCallback(async (destination: 'back' | 'play') => {
     if (closed.current) return;
     setClosing(true);
-    const active = store.getState().disc.status === 'active';
+    const playingFeature = latestPlay.current !== null;
     const cleanup = dispose();
-    if (active) await cleanup;
+    // A menu's Back press leaves immediately. Session DELETE runs independently of the UI.
+    await (playingFeature ? cleanup : Promise.resolve());
     allowClose();
     if (destination === 'play') router.replace({ pathname: '/watch/[id]', params: { id, versionId } });
     else if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/title/[id]', params: { id } });
-  }, [allowClose, dispose, id, store, versionId]);
+  }, [allowClose, dispose, id, versionId]);
   const close = useCallback(() => leave('back'), [leave]);
 
   useLayoutEffect(() => focused && !closing ? holdBack(() => { close(); return true; }) : undefined, [close, focused, closing]);
@@ -169,8 +170,11 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
             posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
             signedIn={signedIn} failed={status === 'error'} onPlay={() => { void leave('play'); }} onCancel={close} />)}
       {(!play || scene?.overlay) && exit}
-      {!pointer && state && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus
-        style={styles.remoteTarget} /> : null}
+      {!pointer && state && (!play || scene?.overlay) ? (
+        // Keep a native focus target above the picture even while its player loads or stalls.
+        <View testID="disc-remote-target" collapsable={false} accessible={false} focusable hasTVPreferredFocus
+          tvParallaxProperties={{ enabled: false }} style={styles.layer} />
+      ) : null}
     </View>
   );
 }
@@ -285,5 +289,4 @@ const styles = StyleSheet.create({
   frame: { position: 'absolute' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
   text: { color: '#fff', fontSize: 16 },
-  remoteTarget: { position: 'absolute', width: 1, height: 1 },
 });
