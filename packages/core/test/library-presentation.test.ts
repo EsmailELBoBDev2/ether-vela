@@ -1,3 +1,4 @@
+import { withLocale } from '../src/i18n';
 import { expect, test } from 'bun:test';
 import { libraryBrowseFacets, libraryCardArtwork, libraryCard, libraryCardRatio, libraryTabs } from '../src/library-presentation';
 import { libraryKey } from '../src/store/catalogue';
@@ -130,4 +131,19 @@ test('library facets share an order across server spellings and retain other boo
   expect(libraryBrowseFacets(facets)?.map(facet => facet.id)).toEqual(
     ['genres', 'year', 'decade', 'yearRange', 'content_rating', 'hdr', 'studio', 'tag', 'collection']);
   expect(facets.map(facet => facet.id)).toEqual(ids);
+});
+
+test('canonical facet labels use Vela strings and preserve custom labels and server IDs', () => {
+  const expected = {
+    genres: 'Genre', year: 'Year', decade: 'Decade', yearRange: 'Year range',
+    content_rating: 'Content rating', contentRating: 'Content rating', videoResolution: 'Resolution',
+    dynamicRange: 'HDR', directors: 'Director', actor: 'Actor', person: 'People',
+    studios: 'Studio', country: 'Country', collection: 'Collection', tag: 'Tags',
+    hasSubtitles: 'Subtitles', recentlyAdded: 'Recently added', cinematographer: 'Server title',
+  };
+  const facets = Object.keys(expected).map(id => ({ id, label: 'Server title', type: 'strings' as const, multi: true }));
+  const english = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'UTC', utcOffset: 0 });
+  const labelled = withLocale(english, () => libraryBrowseFacets(facets));
+  expect(Object.fromEntries(labelled!.map(facet => [facet.id, facet.label]))).toEqual(expected);
+  expect(facets.every(facet => facet.label === 'Server title')).toBe(true);
 });

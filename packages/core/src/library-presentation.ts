@@ -1,3 +1,4 @@
+import { msg } from './i18n';
 import type { Card } from './models';
 import type { Feature, Library, LibraryFacet, LibraryTab } from './wire';
 
@@ -14,19 +15,21 @@ export function libraryTabs(tabs: Library['tabs']) {
 
 const facetOrder = [
   'genre', 'year', 'decade', 'yearRange', 'contentRating', 'resolution', 'hdr',
-  'actor', 'director', 'person', 'studio', 'country',
+  'actor', 'director', 'people', 'studio', 'country',
 ] as const;
-type CanonicalFacet = (typeof facetOrder)[number];
-
-// Match the catalogue names Ether uses. Keep the original ID for reads and writes.
-const facetAliases: Readonly<Record<string, CanonicalFacet>> = {
-  genres: 'genre', years: 'year', decades: 'decade', yearrange: 'yearRange',
-  contentrating: 'contentRating', contentratings: 'contentRating', officialrating: 'contentRating', officialratings: 'contentRating',
-  resolutions: 'resolution', videoresolution: 'resolution', dynamicrange: 'hdr', dolbyvision: 'hdr',
-  actors: 'actor', directors: 'director', people: 'person', performers: 'person',
-  studios: 'studio', countries: 'country',
-};
+const otherCanonicalFacets = ['collection', 'tags', 'subtitles', 'recentlyAdded'] as const;
+type CanonicalFacet = (typeof facetOrder)[number] | (typeof otherCanonicalFacets)[number];
 const facetKey = (id: string) => id.toLowerCase().replace(/[_-]/g, '');
+
+// Match known server spellings while retaining the original ID for reads and writes.
+const canonicalFacets = new Map<string, CanonicalFacet>([
+  ...[...facetOrder, ...otherCanonicalFacets].map(id => [facetKey(id), id] as const),
+  ['genres', 'genre'], ['years', 'year'], ['decades', 'decade'],
+  ['contentratings', 'contentRating'], ['officialrating', 'contentRating'], ['officialratings', 'contentRating'],
+  ['resolutions', 'resolution'], ['videoresolution', 'resolution'], ['dynamicrange', 'hdr'], ['dolbyvision', 'hdr'],
+  ['actors', 'actor'], ['directors', 'director'], ['person', 'people'], ['performers', 'people'],
+  ['studios', 'studio'], ['countries', 'country'], ['collections', 'collection'], ['tag', 'tags'], ['hassubtitles', 'subtitles'],
+]);
 
 export function watchStateFacet(id: string): 'played' | 'favorite' | undefined {
   switch (facetKey(id)) {
@@ -39,13 +42,16 @@ export function watchStateFacet(id: string): 'played' | 'favorite' | undefined {
 /** Keep common filters in the same order and preserve the server order of other filters. */
 export function libraryBrowseFacets(facets: LibraryFacet[] | undefined) {
   function rank(id: string) {
-    const key = facetKey(id);
-    const canonical = facetAliases[key] ?? key;
+    const canonical = canonicalFacets.get(facetKey(id));
     const index = facetOrder.findIndex(field => field === canonical);
     return index < 0 ? facetOrder.length : index;
   }
   return facets?.filter(facet => !(facet.type === 'enum' && !facet.multi && watchStateFacet(facet.id)))
-    .sort((a, b) => rank(a.id) - rank(b.id));
+    .sort((a, b) => rank(a.id) - rank(b.id))
+    .map(facet => {
+      const canonical = canonicalFacets.get(facetKey(facet.id));
+      return canonical ? { ...facet, label: msg(`library.facet.${canonical}`) } : facet;
+    });
 }
 
 /** Landscape art follows Ether's declared preference; poster/square retain poster art. */
