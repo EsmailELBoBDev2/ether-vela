@@ -19,6 +19,8 @@ export interface SkinHost {
   fontRevision?: number;
   env: Env;
   viewport: Viewport;
+  /** Native focus events are delivered to a UI worklet. */
+  nativeFocusPaint?: boolean;
   dispatch(action: Action, arg: string): void;
   stepHero?(direction: -1 | 1): void;
   /** Screens (renderer 19): a press inside a screen or surface document, its arguments filled.
@@ -65,7 +67,12 @@ export interface ScreenPress {
 }
 
 export interface InheritedText { rows: Css; fontSize: number }
-export interface GroupState { hover: boolean; focus: boolean }
+export interface GroupState {
+  hover: boolean;
+  focus: boolean;
+  /** A menu in another window can obscure the card without sending a native blur. */
+  hideFocus?: boolean;
+}
 
 /** A route tree's host as its nodes read it (TrackedHost); any other provider gives a plain host. */
 export const HostContext = createContext<SkinHost | HostSource | null>(null);

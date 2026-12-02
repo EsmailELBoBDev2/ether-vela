@@ -33,7 +33,7 @@ import type { ComponentRef, ComponentType } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, memo, cloneElement, startTransition, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, DeviceEventEmitter, Dimensions, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, Text, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { makeMutable, type SharedValue } from 'react-native-reanimated';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Viewport } from './css';
 import { markSearchRenderEvent, profileSearchImage, useSearchCardLayout, useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
@@ -41,7 +41,8 @@ import { GroupContext, HostContext, InheritedContext, TrackedHost, WidgetInterac
 import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { SYMBOLS, viewBoxAspect } from './icons';
 import { useFocusStyles } from './focus';
-import { focusStyle, hasGroupLook } from './focus-style';
+import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type PaintStyle } from './focus-pressable';
+import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from './focus-style';
 import { isFocusVisible } from './focus-visible';
 import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, revealing, type HomeFocus } from './tv-reveal';
@@ -710,6 +711,16 @@ function rowsFor(node: RNode, c: Ctx, e: Env, ui: Interaction, group: GroupState
   return rows;
 }
 
+function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontSize: number,
+  ui: Interaction, group: GroupState | null, disabled: boolean, focus: SharedValue<boolean>): FocusPaint {
+  const variant = (on: boolean): PaintStyle => {
+    const { own } = split(rowsFor(node, ctx, env, ui, { hover: group?.hover ?? false, focus: on }, disabled));
+    const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
+    return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
+  };
+  return { focus, idle: variant(false), selected: variant(true), hideFocus: group?.hideFocus };
+}
+
 const cache = new Map<string, unknown>();
 function cached<T>(key: string, make: () => T): T {
   key = `${liteRender()}:${key}`;
@@ -924,6 +935,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const unfocusable = useContext(Unfocusable);
   const parentText = useContext(Inherited);
   const parentGroup = useGroupLook(node);
+  const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const parentDirection = useContext(Direction);
   const parentPointer = useContext(PointerInheritance);
   const band = useContext(Band);
@@ -937,10 +949,11 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   if (translated.fx.hidden) return null;
   const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
-  const Frame = frameFor(node) as typeof AView;
+  const paint = focusPaint ? paintedGroup(node, ctx, env, viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
+  const Frame = (paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   let element: ReactNode = (
-    <Frame style={{ ...style, pointerEvents: pointer.box } as ViewStyle} {...a11yProps(node, ctx, env)}>
+    <Frame style={{ ...style, pointerEvents: pointer.box } as ViewStyle} {...(paint ? { paint } : {})} {...a11yProps(node, ctx, env)}>
       {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
     </Frame>
   );
@@ -1016,6 +1029,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const parentText = useContext(Inherited);
   const parentGroup = useGroupLook(node);
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
+  // A native button owns a group's paint when it is the group's only focus target.
+  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press
+    && !node.children.some(focusableWithin) && node.children.some(supportsGroupFocusPaint));
+  const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable(false) : null, [reportsFocusPaint]);
+  const parentFocusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
@@ -1175,7 +1193,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
-  const groupValue = tvMenuOpen ? IDLE : groupUi;
+  const groupValue = tvMenuOpen ? MENU_GROUP : groupUi;
   const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
     setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
@@ -1509,7 +1527,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
     const button = press ? (
-      <Pressable ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
+      <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}
         pointerEvents={web ? undefined : pointer.content === 'none' ? 'none' : 'auto'}
         focusable={focusable}
@@ -1612,7 +1630,9 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // Keep UIKit from moving horizontally before the remote click reaches the hero handler.
     // Programmatic focus and vertical navigation still use the native focus engine.
     const trapHero = appleTV && heroButton;
-    const Frame = (guide || trapHero ? AGuide : frameFor(node)) as typeof AView;
+    const paint = parentFocusPaint && !guide && !trapHero
+      ? paintedGroup(node, ctx, env, boxViewport, text.fontSize, cardUi, parentGroup, disabled, parentFocusPaint) : null;
+    const Frame = (guide || trapHero ? AGuide : paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
     // A box around a TV button always draws as a view of its own. Left to React Native's view
     // flattening, a box whose only paint is its focus look (a cast member's ring) became a view
     // when focused and went back to nothing when blurred, moving the button between native parents
@@ -1620,7 +1640,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     element = (
-      <Frame ref={guide ? (guideRef as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
@@ -1678,7 +1698,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
   if (node.group) provided = (
     <GroupReporter.Provider value={report}>
-      <Group.Provider value={groupValue}>{provided}</Group.Provider>
+      <Group.Provider value={groupValue}><GroupFocusPaint.Provider value={ownFocusPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
     </GroupReporter.Provider>
   );
   const drawnBox = (
@@ -2135,6 +2155,7 @@ function BackgroundImage({ src }: { src: string }) {
 // ---- Leaves ----
 
 const IDLE: Interaction = { hover: false, focus: false, active: false };
+const MENU_GROUP: GroupState = { hover: false, focus: false, hideFocus: true };
 
 function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const { env, viewport, doc } = useHost();

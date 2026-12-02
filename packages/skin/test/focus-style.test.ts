@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { focusStyle, hasGroupLook } from '../src/focus-style';
+import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from '../src/focus-style';
 
 test('focus has a paired inset ring and preserves the control transform', () => {
   const transform = [{ translateY: -2 }];
@@ -41,4 +41,14 @@ test('only authored group overlays need group interaction updates', () => {
     base,
     states: [{ when: [], layer: { style: {}, groupFocus: { opacity: '1' } } }],
   })).toBe(true);
+});
+
+test('native group paint admits a complete visual look and leaves layout or text looks to the renderer', () => {
+  const base = { style: {}, groupFocus: { scale: '1.045', translate: '0px -6px', 'box-shadow': '0px 0px 0px 3px #fff' } };
+  expect(supportsGroupFocusPaint({ base, states: [] })).toBe(true);
+  expect(supportsGroupFocusPaint({ base: { style: {} }, states: [] })).toBe(false);
+  for (const [property, value] of [['width', '24px'], ['color', '#fff']]) {
+    const groupFocus = { [property]: value };
+    expect(supportsGroupFocusPaint({ base, states: [{ when: [], layer: { style: {}, groupFocus } }] })).toBe(false);
+  }
 });
