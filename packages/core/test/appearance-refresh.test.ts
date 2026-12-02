@@ -92,3 +92,30 @@ test('a transient startup failure is retried by the shared appearance read', asy
   expect(box.get().appearance.load).toBe('ready');
   expect(box.get().appearance.value?.revision).toBe(2);
 });
+
+test('an exhausted read keeps the last appearance and the next load can recover immediately', async () => {
+  const { Appearance } = await import('../src/store/appearance');
+  const { StateBox } = await import('../src/store/state');
+  let reads = 0;
+  const adapter = {
+    skinDocument: async () => ({}),
+    appearance: async () => {
+      if (++reads <= 2) throw new TypeError('Load failed');
+      return { revision: 2, defaultSkinId: 'cinematic', defaultEngineId: 'cinematic', force: false, packs: [] };
+    },
+  };
+  const session = { epoch: 0, onReset() {}, hasServer: () => true, selected: () => ({ adapter, record: { origin: 'https://server.test' } }) };
+  const previous = model(1);
+  const box = new StateBox({ appearance: ready(previous) });
+  const appearance = new Appearance(box as never, session as never, 16, 'https://app.test');
+
+  await appearance.load();
+  expect(reads).toBe(2);
+  expect(box.get().appearance.load).toBe('failed');
+  expect(box.get().appearance.value).toBe(previous);
+
+  await appearance.load();
+  expect(reads).toBe(3);
+  expect(box.get().appearance.load).toBe('ready');
+  expect(box.get().appearance.value?.revision).toBe(2);
+});
