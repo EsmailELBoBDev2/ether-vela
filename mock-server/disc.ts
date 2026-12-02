@@ -364,6 +364,10 @@ export async function discMedia(req: Request, session: Session, resource: string
   const id = session.plan.sessionId;
   const start = streamClocks.get(id);
   if (resource === 'bdj.m3u8' && start !== undefined) {
+    if (req.method === 'GET' && faults.discStreamPlaylist503s > 0) {
+      faults.discStreamPlaylist503s--;
+      return new Response(null, { status: 503, headers: { ...noStore, 'Retry-After': '1' } });
+    }
     const first = Math.floor((Date.now() - start) / 1000);
     const parts = Array.from({ length: 3 }, (_, i) => `#EXTINF:1.000,\nbdj-${first + i}.m4s`);
     return new Response(`#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-MAP:URI="bdj-init.mp4"\n${parts.join('\n')}\n`,
