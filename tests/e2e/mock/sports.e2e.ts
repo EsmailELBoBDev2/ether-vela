@@ -216,6 +216,9 @@ describe('Sports deterministic release gate', () => {
     await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByTestId('sports-hero')).toBeVisible();
 
+    // The teams picker pins its default into history after the hero renders.
+    await expect.poll(() => browser.evaluate(() => new URLSearchParams(location.search).get('teamsLeague'))).toBe('nfl');
+
     // The mock exercises the strict ref contract: game pages accept record refs,
     // while the index fixture's $key is deliberately a bare entity id.
     await app.open('/vela/screen/sports/game?event=event%3Asports%3Asports%3Anfl-nyg-phi');

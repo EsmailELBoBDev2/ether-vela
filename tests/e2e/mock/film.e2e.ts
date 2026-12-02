@@ -65,6 +65,8 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
 
   test('intro, credits, and final credits expose the right actions', async ({ app, browser, screen }) => {
     await app.open('/vela/');
+    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('vela-launch')).toBeHidden();
     const restore = await restoreEpisodes(browser);
     try {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=0');
@@ -107,6 +109,8 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
 
   test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
     await app.open('/vela/');
+    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('vela-launch')).toBeHidden();
     const restore = await restoreEpisodes(browser);
     try {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=162');

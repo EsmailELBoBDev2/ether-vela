@@ -71,3 +71,24 @@ test('a cancelled appearance request settles quietly and can be read again', asy
     expect(box.get().appearance.value?.revision).toBe(2);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('a transient startup failure is retried by the shared appearance read', async () => {
+  const { Appearance } = await import('../src/store/appearance');
+  const { StateBox, idle } = await import('../src/store/state');
+  let reads = 0;
+  const adapter = {
+    skinDocument: async () => ({}),
+    appearance: async () => {
+      if (++reads === 1) throw new TypeError('Load failed');
+      return { revision: 2, defaultSkinId: 'cinematic', defaultEngineId: 'cinematic', force: false, packs: [] };
+    },
+  };
+  const session = { epoch: 0, onReset() {}, hasServer: () => true, selected: () => ({ adapter, record: { origin: 'https://server.test' } }) };
+  const box = new StateBox({ appearance: idle<ReturnType<typeof model>>() });
+  const appearance = new Appearance(box as never, session as never, 16, 'https://app.test');
+
+  await Promise.all([appearance.load(), appearance.load()]);
+  expect(reads).toBe(2);
+  expect(box.get().appearance.load).toBe('ready');
+  expect(box.get().appearance.value?.revision).toBe(2);
+});
