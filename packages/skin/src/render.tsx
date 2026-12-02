@@ -54,7 +54,6 @@ import { ViewerAvatar } from './widgets/common/viewer-avatar';
 import { TitleVersionsScope } from './widgets/title-actions';
 import { SeasonSelector } from './widgets/season-selector';
 import { SearchField } from './widgets/search/search-field';
-import { systemSearch } from './widgets/search/system-search';
 import { animation } from './motion';
 import { Arrive, EASE_IN, MOTION } from './presence';
 import { needsAnimatedFrame } from './animated-frame';
@@ -195,7 +194,6 @@ const AText = Animated.Text;
 const frameFor = (node: RNode) => web || needsAnimatedFrame(node) ? AView : View;
 const AScroll = Animated.ScrollView;
 const web = Platform.OS === 'web';
-const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);
 /** A box that is also a TV focus guide (react-native-web has no focus guide, so only on TV). */
 const AGuide = Platform.isTV ? Animated.createAnimatedComponent(TVFocusGuideView) : AView;
 const HOME_SLOW_NODE: Extract<RNode, { kind: 'widget' }> = {
@@ -1704,7 +1702,7 @@ function focusableWithin(node: RNode): boolean {
   switch (node.kind) {
     case 'box': found = (!!node.press && node.directionalFocus !== false && selectable(node)) || (Platform.isTV && (node.readingStop === true || !!node.readingStopWhen?.length)) || node.children.some(focusableWithin); break;
     case 'repeat': found = focusableWithin(node.item); break;
-    case 'slot': found = node.slot === 'searchField' && !SYSTEM_SEARCH; break;
+    case 'slot': found = node.slot === 'searchField'; break;
     case 'widget': found = FOCUSABLE_WIDGETS.has(node.widget)
       && (node.widget !== 'rowLink' || rowLinkTakesDirectionalFocus(node.params.end === 'true')); break;
     default: found = false;
@@ -2273,8 +2271,7 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
   const inner = node.inner ? translatedBox(split(filled(node.inner, ctx, host.env, false)).own, host.viewport, text.fontSize).style : undefined;
   const Frame = frameFor(node);
   const surfaceSlots = useContext(SurfaceSlots);
-  // Apple TV searches on the system's search screen (the shell's Search opens it): no field here.
-  if (fx.hidden || (node.slot === 'searchField' && SYSTEM_SEARCH)) return null;
+  if (fx.hidden) return null;
   if (node.slot === 'mediaTitleActions') return <>{host.mediaTitleActions}</>;
   if (node.slot !== 'children' && node.slot !== 'searchField') {
     // A plugin slot draws the surfaces filling it (the app's view), or nothing.
