@@ -1,4 +1,4 @@
-import { expect, type Locator } from 'e2e';
+import { expect, type App, type Locator, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
@@ -18,6 +18,16 @@ async function admin(browser: Browser, path: string, body: Record<string, string
 
 async function position(scrubber: Locator) {
   return Number(await scrubber.getAttribute('aria-valuenow'));
+}
+
+async function signInForNativeOriginal(app: App, browser: Browser, screen: Screen) {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  // These cases exercise native file reads. An exposed WebGPU API without an
+  // adapter can otherwise start the packet engine and fall back before the seek.
+  await page.addInitScript(() => {
+    if (Reflect.get(navigator, 'gpu')) Object.defineProperty(navigator, 'gpu', { value: undefined });
+  });
 }
 
 async function originalLostRemaining(browser: Browser) {
@@ -138,7 +148,7 @@ describe('Film deterministic release gate', () => {
   });
 
   test('a lost original reopens the replacement at the held position and names its release', async ({ app, browser, screen }) => {
-    await signInMockViewer(app, screen);
+    await signInForNativeOriginal(app, browser, screen);
     await app.open('/vela/title/title-1-1');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
@@ -150,14 +160,21 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByTestId('versions-sheet')).toBeHidden();
       await screen.getByTestId('detail-play').tap();
       await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 30_000 });
-      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+      // Exercise recovery after playback started. The scrubber can be enabled
+      // while the native video is still opening or settling its initial position.
+      await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
       await seekFraction(scrubber, 0.35);
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(55);
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(55);
 
       expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: false })).toBe(200);
+      await browser.mouse.move(720, 700);
       await seekFraction(scrubber, 0.55);
+      await expect.poll(() => originalLostRemaining(browser)).toBe(0);
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-quality-button').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(90);
@@ -170,7 +187,7 @@ describe('Film deterministic release gate', () => {
   });
 
   test('a pinned lost original opens the version picker without losing position', async ({ app, browser, screen }) => {
-    await signInMockViewer(app, screen);
+    await signInForNativeOriginal(app, browser, screen);
     await app.open('/vela/title/title-1-2');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
@@ -180,11 +197,16 @@ describe('Film deterministic release gate', () => {
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
       await expect(screen.getByTestId('versions-sheet')).toBeHidden();
       await screen.getByTestId('detail-play').tap();
-      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+      // Exercise recovery after playback started. The scrubber can be enabled
+      // while the native video is still opening or settling its initial position.
+      await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
       await seekFraction(scrubber, 0.35);
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(55);
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(55);
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
 
@@ -242,6 +264,7 @@ describe('Film deterministic release gate', () => {
       expect(await browser.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
       await waitForVideoPlayback(browser, screen);
       // Paused, the controls stay up.
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
       const scrubber = screen.getByTestId('player-scrub');
