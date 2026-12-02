@@ -19,8 +19,7 @@ caffeinate -d npx --no-install e2e run --strict-cache \
 
 Use `--headed` to run the same gate with a visible browser. To check the
 shared sign-in helper in a shorter run, select `tests/e2e/mock/film.e2e.ts`.
-That suite requires a saved session, so the runner executes its sign-in
-setup in `auth.e2e.ts` first.
+Each Film case signs in with a fresh mock grant.
 
 ## Original-file presentation gap
 
