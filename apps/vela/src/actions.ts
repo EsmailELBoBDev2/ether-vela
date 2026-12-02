@@ -6,7 +6,7 @@ import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
 import { Platform } from 'react-native';
 import { opensMediaPage, type Vela as Store } from '@vela/core';
-import { focusElement, page, type SkinHost } from '@vela/skin';
+import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '../../../packages/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra, switchSection } from './browse/open';
@@ -140,14 +140,10 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
           if (place.route !== 'search') router.push('/search');
           return;
         }
-        // The search field belongs to home; a library or guide has no field to focus.
-        if (place.route !== 'home') {
-          actions.setFlag('focus-search-on-home', true);
-          return router.dismissTo('/');
-        }
-        // The field's own focus sets search-focused; on a TV it opens the keyboard.
-        if (focusElement('vela-search')) return;
-        return actions.setFlag('search-focused', true);
+        // Home reveals its search field before handing focus to the keyboard.
+        actions.setFlag('focus-search-on-home', true);
+        if (place.route !== 'home') return router.dismissTo('/');
+        return;
       case 'searchScope': return store.search.setAll(arg === 'all');
       case 'searchServerPage': return store.search.serverPage(arg);
       case 'openSearchResult':

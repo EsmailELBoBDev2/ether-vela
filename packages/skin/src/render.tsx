@@ -1161,12 +1161,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
-  // The hero folds as search takes focus. The pinned Search can open it from far down
-  // the page, so bring the field into view as soon as it is focused.
+  // The pinned Search can reopen an existing query from deep in the results.
+  // Reset before the screen transfers focus, including when the query has not changed.
+  const openingSearch = !!route && env.route === 'home' && env.flags.includes('focus-search-on-home');
   const searching = !!route && (env.query !== '' || (!!homeHeader && env.flags.includes('search-focused')));
-  useEffect(() => {
-    if (searching) scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [searching]);
+  useLayoutEffect(() => {
+    if (openingSearch || searching) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [openingSearch, searching]);
 
   // Detail routes start at their artwork, even though native focus engines try to pull Play or
   // Resume toward the centre. Both the route and a skin's nested title scroller receive the reset.
