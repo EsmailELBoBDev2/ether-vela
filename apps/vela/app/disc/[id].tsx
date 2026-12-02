@@ -164,7 +164,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         : sceneView ?? (state?.mode === 'stream'
           ? <Stream stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
           : skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
-            posterColor={title?.accent} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
+            posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
             signedIn={signedIn} error={error} onRetry={open} onCancel={close} />)}
       {(!play || scene?.overlay) && exit}
       {!pointer && state && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus

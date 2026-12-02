@@ -564,9 +564,11 @@ export function detailModel(
   const titleCard = card(data.title, '', images, artWidth);
   // Title pages use the background; shelves and episode rows keep their landscape still.
   const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images) || titleCard.backdrop;
+  const posterColor = data.title.artwork.find(item => item.kind === 'poster' && item.color)?.color;
   return {
     title: [{ ...titleCard, backdrop }],
     ...(data.title.disc ? { disc: data.title.disc } : {}),
+    ...(posterColor ? { posterColor } : {}),
     ratings: ratings(data.title),
     trailerId: trailer?.extra.id ?? '',
     trailerReady: !!trailer && (trailer.playback.kind === 'embed' || (extraPlaybackFeature && trailer.extra.availability !== 'unavailable')),
