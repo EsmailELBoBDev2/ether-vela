@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetFacts, versionSummary } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary } from '../src/widgets/versions';
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
@@ -34,6 +34,14 @@ test('version preparation retries are bounded to three attempts and honor server
 const auto: VersionItem = { id: 'auto-id', label: 'Auto', recommended: true, availability: 'instant' };
 const top: VersionItem = { ...version, id: 'v4k', label: '4K Dolby Vision Remux · TrueHD Atmos 7.1', availability: 'instant' };
 const web: VersionItem = { id: 'v1080', label: '1080p WEB-DL · DD+ 5.1', recommended: false, availability: 'cached' };
+
+test('Versions opens on the current usable row or falls back to Auto', () => {
+  const unavailable = { ...top, availability: 'unavailable' } as const;
+  expect(versionSheetEntry([auto, top, web], web.id)).toBe(web.id);
+  expect(versionSheetEntry([auto, top], undefined)).toBe(auto.id);
+  expect(versionSheetEntry([auto, unavailable], unavailable.id)).toBe(auto.id);
+  expect(versionSheetEntry([unavailable], unavailable.id)).toBeUndefined();
+});
 
 test('title action summaries use short quality facts and fall back to the version label', () => {
   expect(versionSummary(top)).toBe('4K DV');

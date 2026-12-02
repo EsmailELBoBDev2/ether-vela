@@ -1,7 +1,7 @@
 // Capability-backed title mutations shown on every built-in title surface.
 import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { useCallback, useEffect, useRef, useState, type ReactNode, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
 import { focusPressDoing } from '../escape';
@@ -15,7 +15,7 @@ import { SheetModal } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, titleVersionArg, versionAvailability, versionSheetFacts, versionSummary } from './versions';
+import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionSheetFacts, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -93,6 +93,8 @@ function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose,
   const look = useLook();
   const { small } = useHost().env;
   const actionLabel = look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' });
+  const entry = useRef<ComponentRef<typeof FocusPressable>>(null);
+  const entryId = versionSheetEntry(data.versions, currentId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const automatic = async () => {
@@ -105,19 +107,19 @@ function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose,
   };
   return (
     <SheetModal open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
-      onRequestClose={onClose} onClosed={onClosed}>
+      onRequestClose={onClose} onClosed={onClosed} initialFocus={entry}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
         <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
           contentContainerStyle={{ padding: small ? 12 : 20, gap: 8 }}>
           <Text accessibilityRole="header" style={[look.text({ 'font-size': small ? '22px' : '28px', 'font-weight': '700' }), { paddingHorizontal: 4 }]}>Versions</Text>
           {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
           {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === currentId}
-            disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
+            controlRef={version.id === entryId ? entry : undefined} disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
           {data.rememberedChoice ? <VersionControl label="Use automatic" run={() => void automatic()} disabled={!open || busy}>
             <Text style={actionLabel}>Use automatic</Text>
           </VersionControl> : null}
-          <VersionControl label="Close" run={onClose} disabled={!open}>
+          <VersionControl controlRef={entryId === undefined ? entry : undefined} label="Close" run={onClose} disabled={!open}>
             <Text style={actionLabel}>Close</Text>
           </VersionControl>
         </ScrollView>
@@ -126,8 +128,8 @@ function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose,
   );
 }
 
-function VersionRow({ version, selected, disabled, small, run }: {
-  version: VersionItem; selected: boolean; disabled: boolean; small: boolean; run(): void;
+function VersionRow({ version, selected, disabled, small, run, controlRef }: {
+  controlRef?: Ref<ComponentRef<typeof FocusPressable>>; version: VersionItem; selected: boolean; disabled: boolean; small: boolean; run(): void;
 }) {
   const look = useLook();
   const { name, facts, release } = versionSheetFacts(version);
@@ -136,7 +138,7 @@ function VersionRow({ version, selected, disabled, small, run }: {
     : version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
   const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
   return (
-    <VersionControl testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
+    <VersionControl controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
       label={[name, facts, release, versionAvailability(version)].filter(Boolean).join('. ')}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
         <Text style={[look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' }), { flex: 1 }]}>{name}</Text>
@@ -152,12 +154,12 @@ function VersionRow({ version, selected, disabled, small, run }: {
   );
 }
 
-function VersionControl({ label, selected, disabled, run, testID, children }: {
-  label: string; selected?: boolean; disabled: boolean; run(): void; testID?: string; children: ReactNode;
+function VersionControl({ label, selected, disabled, run, testID, children, controlRef }: {
+  controlRef?: Ref<ComponentRef<typeof FocusPressable>>; label: string; selected?: boolean; disabled: boolean; run(): void; testID?: string; children: ReactNode;
 }) {
   const look = useLook();
   const [focused, setFocused] = useState(false);
-  return <FocusPressable accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
+  return <FocusPressable ref={controlRef} accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
     aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
     onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     style={{

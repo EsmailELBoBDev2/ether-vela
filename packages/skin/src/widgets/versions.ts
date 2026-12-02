@@ -111,6 +111,13 @@ export function selectedVersion(versions: VersionItem[] | undefined, selectedVer
   return selectedVersionId ? versions?.find(version => version.id === selectedVersionId) : undefined;
 }
 
+/** Prefer the current row, then the first usable choice (Auto heads the list when offered). */
+export function versionSheetEntry(versions: VersionItem[], currentId: string | undefined): string | undefined {
+  const current = selectedVersion(versions, currentId);
+  if (current && current.availability !== 'unavailable') return current.id;
+  return versions.find(version => version.availability !== 'unavailable')?.id;
+}
+
 /** The release the player's converted qualities come from, by name: the release the server says
  * is playing where it says (Auto's pick included), else the chosen release; '' for the current
  * version (Auto, which is the first row and picks a release itself, or no named choice). */
