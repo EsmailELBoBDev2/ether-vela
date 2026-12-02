@@ -13,7 +13,7 @@ import { useQueryText } from './search/query-text';
 import { useSearchFocus } from './search/use-search-focus';
 import { useSearchDoneFocus } from './search/done-focus';
 import type { Focusable } from '../escape';
-import { systemSearch } from './search/system-search';
+import { openSystemSearch, systemSearch } from './search/system-search';
 import { placeholderRows } from './search/placeholder-text';
 import { fontSizeOf, textStyle } from '../translate';
 import { InheritedContext, measure, useHost, useInheritedText, useWidgetInteraction, type WidgetProps } from '../host';
@@ -60,7 +60,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         accessibilityRole="search"
         accessibilityLabel={label ?? msg('ui.searchYourLibrary')}
         testID={`search-${ctx.index}`}
-        onPress={() => host.dispatch('search', '')}
+        onPress={() => openSystemSearch(host)}
         onFocus={() => interaction.report('focus', true)}
         onBlur={() => interaction.report('focus', false)}
         style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}

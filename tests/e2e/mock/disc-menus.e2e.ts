@@ -122,7 +122,7 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
-  test('a pending disc can be cancelled or backed out of, and an opening timeout can be retried', async ({ app, browser, screen }) => {
+  test('a pending disc can be cancelled or backed out of, and an opening timeout offers recovery', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-dvd', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -149,8 +149,11 @@ describe('Disc menus deterministic release gate', () => {
         }
         expect((await setFaults(0, 1)).status()).toBe(200);
         await menu.press('Enter');
-        await expect(screen.getByText('The disc took too long to open. Try again.', { exact: true })).toBeVisible();
-        await screen.getByRole('button', 'Retry').tap();
+        await expect(screen.getByText("This disc's menu can't be opened right now", { exact: true })).toBeVisible();
+        await expect(screen.getByRole('button', 'Play the film')).toBeVisible();
+        await screen.getByRole('button', 'Back').tap();
+        await expect(menu).toBeVisible();
+        await menu.press('Enter');
         await expect(screen.getByRole('button', 'Scene Selection')).toBeVisible();
         const deleted = discResponse(page, 'DELETE');
         await screen.getByTestId('disc-stage').press('Escape');
@@ -161,7 +164,7 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
-  test('the server preparing still uses native opening controls and a terminal error can be retried', async ({ app, browser, screen }) => {
+  test('the server preparing still uses native opening controls and a terminal error offers recovery', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-dvd', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -181,10 +184,13 @@ describe('Disc menus deterministic release gate', () => {
         await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
         await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
         await expect(screen.getByTestId('disc-scene')).toHaveCount(0);
-        await expect(screen.getByText('The disc took too long to open. Try again.', { exact: true })).toBeVisible();
-        const retried = creation();
-        await screen.getByRole('button', 'Retry').tap();
-        expect(await (await retried).json()).toMatchObject({ revision: 1, state: { preparing: true } });
+        await expect(screen.getByText("This disc's menu can't be opened right now", { exact: true })).toBeVisible();
+        await expect(screen.getByRole('button', 'Play the film')).toBeVisible();
+        await screen.getByRole('button', 'Back').tap();
+        await expect(menu).toBeVisible();
+        const reopened = creation();
+        await menu.press('Enter');
+        expect(await (await reopened).json()).toMatchObject({ revision: 1, state: { preparing: true } });
         await expect(screen.getByRole('button', 'Scene Selection')).toBeVisible();
         const deletion = discResponse(page, 'DELETE');
         await screen.getByTestId('disc-stage').press('Escape');

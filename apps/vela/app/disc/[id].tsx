@@ -2,7 +2,7 @@ import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-route
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type PointerEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { msg, type DiscKey, type DiscState, type DiscStream } from '@vela/core';
+import { msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -21,15 +21,23 @@ type Playing = Extract<DiscState, { mode: 'play' }>;
 
 export default function Disc() {
   const { id, versionId } = useLocalSearchParams<{ id: string; versionId?: string }>();
-  return <DiscScreen key={id} id={id} versionId={versionId} />;
+  return <DiscScreen key={JSON.stringify([id, versionId])} id={id} versionId={versionId} />;
 }
 
 function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
-  const { store, openTitle } = useVela();
+  const { store, openTitle, host } = useVela();
   const { disc } = store;
-  const { status, session, focus, error } = useVelaState(state => state.disc);
+  const { status, session, focus } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
   const discState = session?.titleId === id ? session.state : undefined;
+  const detail = useVelaState(state => state.titles[id]?.value);
+  const title = detail?.title[0];
+  const [versionFormat, setVersionFormat] = useState<TitleDisc['format']>();
+  const defaultDisc = detail?.disc;
+  const sessionFormat = discState && session?.format;
+  const discFormat = sessionFormat ? (sessionFormat === 'dvd' ? 'dvd' : 'bluray')
+    : !versionId || versionId === defaultDisc?.versionId ? defaultDisc?.format : versionFormat;
+  const skin = host('watch', id);
   const state = discState?.preparing ? undefined : discState;
   const scene = state?.mode === 'scene' ? state.scene : undefined;
   const sceneRef = useRef<DiscSceneHandle>(null);
@@ -66,16 +74,18 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
 
   const backHeld = useBackHeld();
   const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
-  const close = useCallback(async () => {
+  const leave = useCallback(async (destination: 'back' | 'play') => {
     if (closed.current) return;
     setClosing(true);
     const active = store.getState().disc.status === 'active';
     const cleanup = dispose();
     if (active) await cleanup;
     allowClose();
-    if (router.canGoBack()) router.back();
+    if (destination === 'play') router.replace({ pathname: '/watch/[id]', params: { id, versionId } });
+    else if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/title/[id]', params: { id } });
-  }, [allowClose, dispose, id, store]);
+  }, [allowClose, dispose, id, store, versionId]);
+  const close = useCallback(() => leave('back'), [leave]);
 
   useLayoutEffect(() => focused && !closing ? holdBack(() => { close(); return true; }) : undefined, [close, focused, closing]);
 
@@ -89,6 +99,14 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   }, [open, viewport, signedIn, closing]);
   useEffect(() => () => { if (started.current) void dispose(); }, [dispose]);
   useEffect(() => signedIn ? openTitle(id) : undefined, [id, openTitle, signedIn]);
+  useEffect(() => {
+    if (!signedIn || !versionId || versionId === defaultDisc?.versionId || sessionFormat) return;
+    let active = true;
+    void store.catalogue.titleVersions(id).then(answer => {
+      if (active) setVersionFormat(answer?.versions.find(version => version.id === versionId)?.disc?.format);
+    }).catch(() => { /* The disc session supplies the format when it arrives. */ });
+    return () => { active = false; };
+  }, [defaultDisc?.versionId, id, sessionFormat, signedIn, store, versionId]);
 
   useEffect(() => {
     if (status === 'idle' && started.current && !closing && store.getState().disc.status === 'idle') close();
@@ -147,7 +165,9 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={sceneView} focused={focused} />
         : sceneView ?? (state?.mode === 'stream'
           ? <Stream stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)} />
-          : <DiscOpening state={discState} signedIn={signedIn} error={error} onRetry={open} onCancel={close} />)}
+          : skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
+            posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
+            signedIn={signedIn} failed={status === 'error'} onPlay={() => { void leave('play'); }} onCancel={close} />)}
       {(!play || scene?.overlay) && exit}
       {!pointer && state && (!play || scene?.overlay) ? <View accessible={false} focusable hasTVPreferredFocus
         style={styles.remoteTarget} /> : null}

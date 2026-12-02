@@ -182,6 +182,8 @@ export interface Extra {
 
 export interface DetailModel {
   canOpenDiscMenu?: boolean;
+  disc?: V.TitleDisc;
+  posterColor?: string;
   /** The title's own card (one item, so documents can repeat over it). */
   title: Card[];
   ratings: Rating[];
