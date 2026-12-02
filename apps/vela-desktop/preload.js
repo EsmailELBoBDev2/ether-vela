@@ -11,12 +11,14 @@ function start(shell) {
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux';
   contextBridge.exposeInMainWorld('__VELA_DESKTOP__', { version: 1, platform });
 
-  // Keep the native drag region in the page's bar while leaving controls interactive.
+  // Put drag on a leaf so Chromium doesn't inherit it into the bar's layout and
+  // decorative layers, whose drag rectangles can cover a control's no-drag rectangle.
   if (platform === 'mac') {
     window.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
       style.textContent = `
-        [data-vela-mac-topbar] { -webkit-app-region: drag; }
+        [data-vela-mac-topbar]::before { content: ''; position: absolute; inset: 0;
+          z-index: -1; -webkit-app-region: drag; }
         body:not(.vela-fullscreen) [data-vela-mac-topbar] { padding-left: 80px !important; }
         [data-vela-mac-topbar] :is(button, input, select, a, [role], [tabindex]) { -webkit-app-region: no-drag; }
         body:not(.vela-fullscreen):not(.vela-nodrag)::before { content: ''; position: fixed; top: 0; left: 0;
