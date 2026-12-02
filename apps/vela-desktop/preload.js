@@ -11,6 +11,19 @@ function start(shell) {
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux';
   contextBridge.exposeInMainWorld('__VELA_DESKTOP__', { version: 1, platform });
 
+  let fullscreen = shell.fullscreen === true;
+  contextBridge.exposeInMainWorld('__VELA_WINDOW_FULLSCREEN__', {
+    getActive: () => fullscreen,
+    toggle: () => ipcRenderer.send('vela:toggle-window-fullscreen'),
+  });
+  const updateFullscreen = () => document.body?.classList.toggle('vela-fullscreen', fullscreen);
+  window.addEventListener('DOMContentLoaded', updateFullscreen);
+  ipcRenderer.on('vela:fullscreen', (_event, full) => {
+    fullscreen = full;
+    updateFullscreen();
+    window.dispatchEvent(new Event('vela:fullscreen'));
+  });
+
   // Put drag on a leaf so Chromium doesn't inherit it into the bar's layout and
   // decorative layers, whose drag rectangles can cover a control's no-drag rectangle.
   if (platform === 'mac') {
@@ -42,16 +55,11 @@ function start(shell) {
       new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
       window.addEventListener('resize', schedule);
       document.addEventListener('fullscreenchange', schedule);
+      window.addEventListener('vela:fullscreen', schedule);
       window.addEventListener('popstate', schedule);
       schedule();
     });
   }
-  ipcRenderer.on('vela:fullscreen', (_event, full) => {
-    document.body?.classList.toggle('vela-fullscreen', full);
-    if (!full && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    window.dispatchEvent(new CustomEvent('vela:fullscreen', { detail: full }));
-    window.dispatchEvent(new Event('resize'));
-  });
   ipcRenderer.on('vela:find', () => window.dispatchEvent(new Event('vela:find')));
 
   // Offline downloads (docs/downloads.md, "Desktop bridge (version 1)"): a fixed call and subscribe

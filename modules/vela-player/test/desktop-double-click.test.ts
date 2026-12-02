@@ -1,7 +1,8 @@
 // The desktop apps (Windows WebView2, Electron on macOS and Linux) run the web bundle over a native
 // player. A double click on the picture reaches their page host as three renders, one command each
 // (packages/skin/src/widgets/player/picture-click.ts): the first click's toggle, full screen, and
-// the undo. Full screen is the page's; both play commands must reach the native player (issue #40).
+// the undo. The fullscreen request belongs to the presentation host. Both play commands must
+// still reach the native player (issue #40).
 import { afterEach, expect, test } from 'bun:test';
 import type { Command, VelaPlayerProps } from '@vela/player-api';
 import { createWindowsPlayerHost } from '../src/windows/host';
@@ -25,6 +26,7 @@ function page(desktop: 'windows' | 'electron', inWatch = false) {
   const style = () => ({ getPropertyValue: () => '', getPropertyPriority: () => '', setProperty() {} });
   const doc = {
     fullscreenElement: null as object | null,
+    fullscreenEnabled: true,
     head: { appendChild(sheet: { textContent: string }) { sheets.add(sheet); } },
     createElement: () => ({ textContent: '', remove() { sheets.delete(this); } }),
     addEventListener() {}, removeEventListener() {},
@@ -33,7 +35,7 @@ function page(desktop: 'windows' | 'electron', inWatch = false) {
   };
   const win = desktop === 'windows'
     ? { __VELA_WINDOWS__: { version: 1 }, chrome: { webview: bridge } }
-    : { __VELA_NATIVE_PLAYER__: bridge };
+    : { __VELA_NATIVE_PLAYER__: bridge, __VELA_WINDOW_FULLSCREEN__: { getActive: () => false, toggle: () => fullscreen.push('window') } };
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { ...win, devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} } });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } });
@@ -59,7 +61,7 @@ for (const desktop of ['windows', 'electron'] as const) {
     player.dispose();
   });
 
-  test(`${desktop}: a double click's full screen stays the page's and both play commands reach the native player`, async () => {
+  test(`${desktop}: a double click toggles the presentation host and both play commands reach the native player`, async () => {
     const { node, commands, fullscreen } = page(desktop);
     const props = (command?: Command) => ({ plan, command } as unknown as VelaPlayerProps);
     const host = createWindowsPlayerHost(node, props());
@@ -70,7 +72,7 @@ for (const desktop of ['windows', 'electron'] as const) {
     await settle();
     host.update(props({ id: 3, type: 'play' }));        // the undo, UNDO_AFTER_MS later
     await settle();
-    expect(fullscreen).toEqual(['enter']);
+    expect(fullscreen).toEqual([desktop === 'windows' ? 'enter' : 'window']);
     expect(commands().filter(c => c !== '-')).toEqual(['pause#1', 'play#3']);
     host.dispose();
   });

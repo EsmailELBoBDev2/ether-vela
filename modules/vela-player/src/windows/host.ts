@@ -1,3 +1,4 @@
+import { fullscreenHost } from '@vela/player-api';
 import type { VelaPlayerProps, WebPlayerHost } from '@vela/player-api';
 import { readSubtitlePreferences, updateSubtitlePreference } from '../../web/engine/universal/subtitles/preferences';
 import type { SubtitlePreferences } from '../../web/engine/universal/subtitles/types';
@@ -33,12 +34,6 @@ function seeThrough(node: HTMLElement): () => void {
       element.style.setProperty('background-image', image, imagePriority);
     }
   };
-}
-
-/** Fullscreen is the page's: the host fills the screen while the document holds a fullscreen element. */
-function toggleFullscreen() {
-  const done = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-  void done.catch(() => { /* Refused without a user gesture; the next press tries again. */ });
 }
 
 /** Subtitle appearance is the page's preference (shared with the browser engine); libmpv draws it. */
@@ -132,7 +127,7 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
       if (captionOnly) { publishCaptionInsets(); return; }
       if (next.command?.type === 'fullscreen' && next.command.id > fullscreenId) {
         fullscreenId = next.command.id;
-        toggleFullscreen();
+        void Promise.resolve(fullscreenHost()?.toggle()).catch(() => {});
       }
       const command = next.command;
       if (command?.type === 'subtitleStyle' && command.id > styleId) {
