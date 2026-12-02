@@ -72,14 +72,16 @@ async function saveTool(label, name, options = {}) {
   await Promise.all(images.map((part, index) =>
     writeFile(join(args.out, `${label}-${index}.jpg`), Buffer.from(part.data, "base64"))
   ));
-  if (result.isError) throw new Error(output);
+  if (result.isError || (name === "shell" && !/\[exit 0\]\s*$/.test(output))) {
+    throw new Error(output);
+  }
   return output;
 }
 
 await mkdir(args.out);
 await writeFile(join(args.out, "run.json"), JSON.stringify(args, null, 2) + "\n");
 await request("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "vela-navigation-bench", version: "1" } });
-await request("notifications/initialized", {});
+await request("notifications/initialized", {}, true);
 const focus = { source: "device", include_focus: true };
 const gfx = { owner: args.owner, command: `dumpsys gfxinfo ${args.app} framestats` };
 await saveTool("before", "screenshot", focus);
