@@ -1,7 +1,7 @@
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
 import { guideRender } from './diagnostics';
-import { memo, useEffect, type ComponentProps } from 'react';
+import { memo, useEffect, useRef, type ComponentProps } from 'react';
 import { Platform, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, useReducedMotion, withSpring, ReduceMotion, type SharedValue } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideProgramme } from '@vela/core';
@@ -42,7 +42,13 @@ function PassiveProgramme(props: ComponentProps<typeof Press>) {
 function LiftedProgramme(props: ComponentProps<typeof Press>) {
   const still = useReducedMotion();
   const scale = useSharedValue(1);
-  useEffect(() => { scale.value = withSpring(still || !props.selected ? 1 : 1.045, { damping: 22, stiffness: 280, mass: 0.8, reduceMotion: ReduceMotion.System }); }, [scale, still, props.selected]);
+  const goal = still || !props.selected ? 1 : 1.045;
+  const previousGoal = useRef(1);
+  useEffect(() => {
+    if (goal === previousGoal.current) return;
+    previousGoal.current = goal;
+    scale.value = withSpring(goal, { damping: 22, stiffness: 280, mass: 0.8, reduceMotion: ReduceMotion.System });
+  }, [scale, goal]);
   const frame = props.programmeFrame!;
   const lift = useAnimatedStyle(() => {
     const box = programmeFocusFrame(frame.left, frame.width, frame.scrollX.value, frame.viewportWidth, scale.value);
@@ -78,7 +84,8 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const labelled = width >= 10 * scale;
   // A past programme the archive still holds looks playable: it keeps its colour and gains a replay mark.
   const replay = p.replay === 'catchUp';
-  const label = msg('ui.programmeStartToEndChannelProgrammeDetails', {
+  const id = cellId(p.id, channel.id);
+  const label = CellSurface === PassiveProgramme ? '' : msg('ui.programmeStartToEndChannelProgrammeDetails', {
     programme: p.name,
     start: p.startLabel,
     end: p.endLabel,
@@ -89,8 +96,8 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
       lift
       programmeFrame={!Platform.isTV || selected || nearViewportEdge(props) ? { left: left + 2, width: Math.max(2, width - 4), viewportWidth: props.visibleWidth, scrollX, top, height, rowTop: props.rowTop, viewportHeight: props.visibleHeight, scrollY: props.scrollY } : undefined}
       focusable={!Platform.isTV}
-      nativeID={cellId(p.id, channel.id)}
-      testID={cellId(p.id, channel.id)}
+      nativeID={id}
+      testID={id}
       label={label}
       selected={selected}
       onPress={() => props.onPress(channel, p)}
@@ -118,9 +125,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
             : undefined,
       })}
     >
-      {elapsed > 0 ? (
-        <ProgrammeFill elapsed={elapsed} left={left + 2} scrollX={scrollX} color={look.liveFill} />
-      ) : null}
+      {elapsed > 0 ? <ProgrammeFill elapsed={elapsed} left={left + 2} scrollX={scrollX} look={look} /> : null}
       {p.tone >= 0 && width > 24 ? (
         <View
           style={{
@@ -135,16 +140,8 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
           }}
         />
       ) : null}
-      {elapsed > 0 ? (
-        <ProgrammeFill elapsed={elapsed} left={left + 2} scrollX={scrollX} color={look.accent} line />
-      ) : null}
-      {labelled ? <View style={{ flex: 1, justifyContent: 'center', gap: small ? 3 : 4, paddingLeft: 12, paddingRight: 10, minWidth: 0 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
-          {replay ? <View testID={`replay-${p.id}`}><Glyph name="replay" size={small ? 11 : 12} color={look.accent} /></View> : null}
-          <View style={{ flexShrink: 1, minWidth: 0 }}><Line look={look} size={small ? 13 : 14} weight={p.airing ? 680 : 600}>{p.name}</Line></View>
-        </View>
-        {width > 110 ? <Line look={look} size={12} color={p.airing ? look.accent : look.inkSecondary} tabular>{metaLine(p)}</Line> : null}
-      </View> : null}
+      {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} airing={p.airing}
+        replayId={replay ? p.id : undefined} details={width > 110 ? metaLine(p) : undefined} /> : null}
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.channel.id === b.channel.id && a.channel.name === b.channel.name
@@ -156,9 +153,29 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   && a.programme.episode === b.programme.episode && a.programme.tone === b.programme.tone
   && a.programme.replay === b.programme.replay && a.programme.ended === b.programme.ended);
 
-function ProgrammeFill({ elapsed, left, scrollX, color, line = false }: {
-  elapsed: number; left: number; scrollX: SharedValue<number>; color: string; line?: boolean;
+/** Selection changes reuse the same text and replay glyph, including the Text layout. */
+const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, details }: {
+  look: GuideLook;
+  small: boolean;
+  title: string;
+  airing: boolean;
+  replayId?: string;
+  details?: string;
+}) {
+  return <View style={{ flex: 1, justifyContent: 'center', gap: small ? 3 : 4, paddingLeft: 12, paddingRight: 10, minWidth: 0 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+      {replayId === undefined ? null : <View testID={`replay-${replayId}`}><Glyph name="replay" size={small ? 11 : 12} color={look.accent} /></View>}
+      <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
+    </View>
+    {details === undefined ? null : <Line look={look} size={12} color={airing ? look.accent : look.inkSecondary} tabular>{details}</Line>}
+  </View>;
+});
+
+const ProgrammeFill = memo(function ProgrammeFill({ elapsed, left, scrollX, look }: {
+  elapsed: number; left: number; scrollX: SharedValue<number>; look: GuideLook;
 }) {
   const fill = useAnimatedStyle(() => ({ width: Math.max(0, elapsed - Math.max(0, scrollX.value + 6 - left)) }));
-  return <Animated.View style={[{ position: 'absolute', left: 0, bottom: 0, ...(line ? { height: 2 } : { top: 0 }), backgroundColor: color }, fill]} />;
-}
+  return <Animated.View style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: look.liveFill }, fill]}>
+    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2, backgroundColor: look.accent }} />
+  </Animated.View>;
+});
