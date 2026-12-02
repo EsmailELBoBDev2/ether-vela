@@ -126,10 +126,11 @@ function SharedGuideGrid(props: GridProps) {
   const lastScale = useRef(scale);
   const focusMinute = useRef(-1);
   const preview = useRef<{ channel: GuideChannel; programme: GuideProgramme | null } | null>(null);
-  const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const previewFrame = useRef(0);
+  const previewPaused = useRef(false);
   const publishPreview = (deferred = false) => {
-    clearTimeout(previewTimer.current);
-    previewTimer.current = undefined;
+    cancelAnimationFrame(previewFrame.current);
+    previewFrame.current = 0;
     const selection = preview.current;
     preview.current = null;
     if (!selection) return;
@@ -155,7 +156,7 @@ function SharedGuideGrid(props: GridProps) {
   useEffect(() => { if (!props.active) clearDirection(); }, [props.active]);
   useEffect(() => () => {
     directionBurst.clear();
-    clearTimeout(previewTimer.current);
+    cancelAnimationFrame(previewFrame.current);
   }, [directionBurst]);
   const initialFocus = useRef(false);
   const previousStarts = useRef(model.dayStarts ?? {});
@@ -324,7 +325,7 @@ function SharedGuideGrid(props: GridProps) {
   const leftMinute = Math.max(0, column) * 30;
   const window = useMemo(() => ({ from: leftMinute - MARGIN, to: leftMinute + visibleMinutes + MARGIN, left: leftMinute }), [leftMinute, visibleMinutes]);
   /** Web keyboard: move focus through the grid, bringing the target into view first. */
-  const onKey = (channel: GuideChannel, p: GuideProgramme | null, key: string, prevent: () => void) => {
+  const onKey = (channel: GuideChannel, p: GuideProgramme | null, key: string, prevent: () => void, sequence?: number) => {
     if (p && key === 'Enter' && currentlyAiring(props.liveView().guide ?? model, channel.id, p.id)) {
       prevent();
       props.onWatch(channel.id);
@@ -340,8 +341,9 @@ function SharedGuideGrid(props: GridProps) {
       if (nativeReady && target) {
         const destination = { channel: target.id, programme: programme?.id, minute: focusMinute.current, after, key };
         cursor.current = destination;
-        clearTimeout(previewTimer.current);
-        directionBurst.request(destination);
+        previewPaused.current = true;
+        cancelAnimationFrame(previewFrame.current);
+        directionBurst.request(destination, sequence);
       } else {
         reveal(index, programme, target);
         if (pending.current) { pending.current.after = after; pending.current.key = key; }
@@ -433,14 +435,14 @@ function SharedGuideGrid(props: GridProps) {
     const gap = !programme && targetChannel.listed && !targetChannel.listingsUnavailable ? programmeGap(targetChannel, minute, model.minutes) : undefined;
     const id = programme ? cellId(programme.id, targetChannel.id) : gap ? gapId(targetChannel.id, gap.at) : `guide-empty-${targetChannel.id}`;
     if (nativeReady) {
-      rowFocus.set({ channel: targetChannel.id, programme: programme?.id ?? '', minute }, offset);
       if (immediate) {
-        // Give the window and its focus paint the next commit. The surrounding
-        // screen, preview artwork and retained listings follow once keys stop.
+        // The anchor signals the committed selection. Programme details cannot
+        // contend with the urgent window and focus transaction.
+        previewPaused.current = false;
         preview.current = { channel: targetChannel, programme };
-        clearTimeout(previewTimer.current);
-        previewTimer.current = setTimeout(() => publishPreviewRef.current(true), DIRECTION_PAUSE_MS);
-      } else props.onSelect(targetChannel, programme);
+      }
+      rowFocus.set({ channel: targetChannel.id, programme: programme?.id ?? '', minute }, offset);
+      if (!immediate) props.onSelect(targetChannel, programme);
     } else if (Platform.isTV || !takeFocus || !programme) props.onSelect(targetChannel, programme);
     if (takeFocus) navigation?.request(Platform.isTV ? 'guide-grid-focus' : id);
   };
@@ -498,13 +500,22 @@ function SharedGuideGrid(props: GridProps) {
 
   const events = useRef({ onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows });
   events.current = { onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows };
-  const anchorKey = useCallback((key: string, prevent: () => void) => {
+  const anchorKey = useCallback((key: string, prevent: () => void, sequence?: number) => {
     const { rows, onKey } = events.current;
     const selected = rowFocus.current();
+    if (sequence !== undefined) directionBurst.retag(sequence);
     const channel = rows.find(c => c.id === selected.channel);
     const programme = channel?.programmes.find(p => p.id === selected.programme) ?? null;
-    if (channel) onKey(channel, programme, key, prevent);
-  }, [rowFocus]);
+    if (channel) onKey(channel, programme, key, prevent, sequence);
+  }, [directionBurst, rowFocus]);
+  const anchorCommitted = useCallback((channel: string, programme: string) => {
+    const selection = preview.current;
+    if (previewPaused.current || selection?.channel.id !== channel || (selection.programme?.id ?? '') !== programme) return;
+    cancelAnimationFrame(previewFrame.current);
+    previewFrame.current = requestAnimationFrame(() => {
+      previewFrame.current = requestAnimationFrame(() => publishPreviewRef.current(true));
+    });
+  }, []);
   const anchorPress = useCallback(() => {
     const chosen = cursor.current ?? rowFocus.current();
     const channel = events.current.rows.find(c => c.id === chosen.channel);
@@ -646,19 +657,22 @@ function SharedGuideGrid(props: GridProps) {
           cell into view. Logical programme focus and its ring move only after data is ready. */}
       {Platform.isTV && body.width > 0 ? <TVFocusGuideView trapFocusUp trapFocusDown trapFocusLeft trapFocusRight
         style={{ position: 'absolute', left: rail, top: RULER, width: 2, height: 2 }}>
-        <GuideAnchor focus={rowFocus} rows={rows} onKey={anchorKey} onPress={anchorPress} />
+        <GuideAnchor focus={rowFocus} rows={rows} onKey={anchorKey} onDirectionQuiet={directionBurst.quiet} onCommitted={anchorCommitted} onPress={anchorPress} />
       </TVFocusGuideView> : null}
     </View>
   );
 }
 
-const GuideAnchor = memo(function GuideAnchor({ focus, rows, onKey, onPress }: {
+const GuideAnchor = memo(function GuideAnchor({ focus, rows, onKey, onDirectionQuiet, onCommitted, onPress }: {
   focus: GuideRowFocus;
   rows: GuideChannel[];
-  onKey(key: string, prevent: () => void): void;
+  onKey(key: string, prevent: () => void, sequence?: number): void;
+  onDirectionQuiet(sequence: number): void;
+  onCommitted(channel: string, programme: string): void;
   onPress(): void;
 }) {
   const selected = useSyncExternalStore(focus.observe, focus.current, focus.current);
+  useLayoutEffect(() => { onCommitted(selected.channel, selected.programme); }, [onCommitted, selected]);
   const channel = rows.find(c => c.id === selected.channel);
   const programme = channel?.programmes.find(p => p.id === selected.programme);
   return <Press
@@ -666,6 +680,7 @@ const GuideAnchor = memo(function GuideAnchor({ focus, rows, onKey, onPress }: {
     nativeID="guide-grid-focus"
     label={`${channel?.name ?? ''}. ${programme?.name ?? ''}. ${programme?.startLabel ?? ''}`}
     onKey={onKey}
+    onDirectionQuiet={onDirectionQuiet}
     onPress={onPress}
     style={() => ({ flex: 1, backgroundColor: 'transparent' })}
   ><View /></Press>;

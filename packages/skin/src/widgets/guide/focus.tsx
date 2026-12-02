@@ -3,11 +3,11 @@ import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
-import { useRemote, pressed } from '../player/remote';
+import { useDirectionQuiet, useRemote, pressed } from '../player/remote';
 import { holdBack } from '../../menu-key';
 
-type Key = (key: string, prevent: () => void) => void;
-interface Entry { target: Focusable; key?: Key; toolbar?: boolean; nativeGrid?: boolean }
+type Key = (key: string, prevent: () => void, sequence?: number) => void;
+interface Entry { target: Focusable; key?: Key; quiet?: (sequence: number) => void; toolbar?: boolean; nativeGrid?: boolean }
 interface Navigation {
   register(id: string, entry: Entry | null): void;
   focused(id: string): void;
@@ -97,10 +97,10 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
     return { navigation, deactivate() { current = ''; blurredFrom = ''; pending = ''; gridOwned = false; holdGridBack(false); leaving.current(); }, externalFocus(target: EventTarget | null) {
       if (target === document.body || [...entries.values()].some(entry => entry.target === target)) return;
       if (gridOwned || current || blurredFrom) { pending = ''; leaving.current(); } current = ''; blurredFrom = ''; gridOwned = false;
-    }, key(key: string) {
+    }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number) {
       const entry = entries.get(current);
       if (!entry) return;
-      if (entry.key) entry.key(key, () => {});
+      if (entry.key) entry.key(key, () => {}, sequence);
       else if (entry.toolbar && key === 'ArrowDown') latest.current();
     } };
   }, []);
@@ -111,6 +111,7 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
     document.addEventListener('focusin', focus);
     return () => document.removeEventListener('focusin', focus);
   }, [state]);
+  useDirectionQuiet(active && !nativeGuide, sequence => state.quiet(sequence));
   useRemote(event => {
     if (!enabled.current || nativeGuide) return;
     const key = remoteDirection(event.eventType);
@@ -118,7 +119,7 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
     if (Platform.OS === 'android') {
       const press = androidGuidePress(event);
       if (press === 'release') stopRepeat();
-      if (press === 'start' || press === 'repeat') state.key(key);
+      if (press === 'start' || press === 'repeat') state.key(key, event.directionSequence);
       return;
     }
     if (/^long/i.test(event.eventType)) {

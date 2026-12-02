@@ -246,6 +246,17 @@ ${navigationTrace}
     return false
   }
 
+  // Report quiet on the input thread, where an expensive React commit cannot
+  // turn delayed delivery of the next JS key event into an artificial pause.
+  private var velaDirectionSequence = 0
+  private val velaDirectionQuiet = Runnable {${traceNavigation ? `
+    android.util.Log.i("VelaNavigation", "quiet sequence=" + velaDirectionSequence + " at=" + android.os.SystemClock.uptimeMillis())` : ''}
+    val data = com.facebook.react.bridge.Arguments.createMap().apply {
+      putInt("sequence", velaDirectionSequence)
+    }
+    reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVDirectionQuiet", data)
+  }
+
   private fun isVelaTelevision(): Boolean =
      (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
       android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
@@ -313,6 +324,18 @@ ${navigationTrace}
         } else null
         val withinHero = next !== focused && isVelaHeroButton(next)
         val keyDown = event.action == android.view.KeyEvent.ACTION_DOWN
+        val directional = type == "up" || type == "down" || type == "left" || type == "right"
+        val observesQuiet = directional &&
+          focused?.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-direction-quiet"
+        val directionSequence = if (observesQuiet && keyDown) {
+          window.decorView.removeCallbacks(velaDirectionQuiet)
+          ++velaDirectionSequence
+        } else null
+        if (observesQuiet && !keyDown) {
+          window.decorView.removeCallbacks(velaDirectionQuiet)
+          val held = event.eventTime - event.downTime >= 300
+          window.decorView.postDelayed(velaDirectionQuiet, if (held) 0L else 160L)
+        }
         val grid = if (keyDown) velaGrid(focused) else null
         val gridIntent = grid != null && focused != null && isVelaIntentKey(focused, grid, type)
         if (keyDown) velaIntentAnchor = if (gridIntent && focused != null) java.lang.ref.WeakReference(focused) else null
@@ -324,6 +347,7 @@ ${navigationTrace}
           // view without one, "none" when nothing is focused. The player acts on presses that no
           // control will take (the picture is focused) without trusting a re-rendered flag.
           putInt("repeatCount", event.repeatCount)
+          if (directionSequence != null) putInt("directionSequence", directionSequence)
           if (hero && focused != null) putInt("heroTag", focused.id)
           putBoolean("withinHero", withinHero)
           // A Down can move natively as a batch mounts while the grid still owes earlier presses.

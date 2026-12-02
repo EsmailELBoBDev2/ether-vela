@@ -27,3 +27,24 @@ test('a guide burst publishes the final destination and clearing discards pendin
   await Bun.sleep(25);
   expect(seen).toEqual([20]);
 });
+
+test('a host quiet signal publishes only the matching latest input after a delayed delivery', async () => {
+  const seen: number[] = [];
+  const focus = latestFocusAfterPause<number>(10, target => seen.push(target));
+  focus.request(10, 100);
+  await Bun.sleep(25);
+  expect(seen).toEqual([]);
+  focus.request(11, 101);
+  focus.quiet(100);
+  expect(seen).toEqual([]);
+  focus.retag(102); // The final key did not change the destination.
+  focus.quiet(101);
+  expect(seen).toEqual([]);
+  focus.quiet(102);
+  focus.quiet(102);
+  expect(seen).toEqual([11]);
+  focus.request(12, 103);
+  focus.clear();
+  focus.quiet(103);
+  expect(seen).toEqual([11]);
+});
