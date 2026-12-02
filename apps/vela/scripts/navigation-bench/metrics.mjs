@@ -97,3 +97,20 @@ export function summarizeMonotonicLatency(presses, visibleDeviceMs) {
     p95Ms: percentile(0.95),
   };
 }
+
+// HWUI process counters are cumulative. A restarted or reset process has a different epoch.
+export function summarizeAndroidCounters(before, after) {
+  const epoch = (text) => /^\s*Stats since:\s*(\d+)ns/m.exec(text)?.[1];
+  if (!epoch(before) || epoch(before) !== epoch(after)) return null;
+  const delta = (pattern) => {
+    const start = Number(pattern.exec(before)?.[1]);
+    const end = Number(pattern.exec(after)?.[1]);
+    return Number.isSafeInteger(start) && Number.isSafeInteger(end) && end >= start ? end - start : null;
+  };
+  return {
+    renderedFrames: delta(/^\s*Total frames rendered:\s*(\d+)/m),
+    jankyFrames: delta(/^\s*Janky frames:\s*(\d+)/m),
+    missedVsync: delta(/^\s*Number Missed Vsync:\s*(\d+)/m),
+    missedFrameDeadlines: delta(/^\s*Number Frame deadline missed:\s*(\d+)/m),
+  };
+}

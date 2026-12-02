@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hdmiVideoZero, summarizeHdmiLatency, summarizeHdmiSettle, parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
+import { hdmiVideoZero, summarizeHdmiLatency, summarizeHdmiSettle, summarizeAndroidCounters, parsePresses, summarizeLatency, summarizeMonotonicLatency } from "../scripts/navigation-bench/metrics.mjs";
 
 test("rejects host-paced fallback timestamps", () => {
   expect(() => parsePresses("    0 right dev_uptime~1020 host=300.0200", 1)).toThrow();
@@ -62,4 +62,13 @@ test("measures a hold's visible settle against key-up with the calibrated clock 
   });
   expect(() => summarizeHdmiSettle([press, press], 0.15, 2.09, [1000, 1020])).toThrow();
   expect(() => summarizeHdmiSettle([press], 0.15, 0.1, [1000, 1020])).toThrow();
+});
+
+test("scores cumulative HWUI counters only across the same process epoch", () => {
+  const before = "Stats since: 100ns\nTotal frames rendered: 6\nJanky frames: 2 (33%)\nNumber Missed Vsync: 1";
+  const after = "Stats since: 100ns\nTotal frames rendered: 9\nJanky frames: 4 (44%)\nNumber Missed Vsync: 3";
+  expect(summarizeAndroidCounters(before, after)).toEqual({
+    renderedFrames: 3, jankyFrames: 2, missedVsync: 2, missedFrameDeadlines: null,
+  });
+  expect(summarizeAndroidCounters(before, after.replace("100ns", "101ns"))).toBeNull();
 });

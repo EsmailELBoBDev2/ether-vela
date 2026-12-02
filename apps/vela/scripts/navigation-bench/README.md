@@ -79,3 +79,10 @@ in that region. Keep trailing video to verify the quiet window. The scorer
 subtracts the actual key-up time. The interval can cross zero if the last
 movement settled near release. Record the starting and final titles and any
 observed repeat count alongside the annotation.
+
+For isolated presses, leave at least 500 ms between 30 ms taps. The graphics
+summary lists each press window's largest observed HWUI frame and count over
+budget. It also reports process-counter deltas through input and through the
+end of capture, including missed vsync and missed deadlines when Android
+publishes them. The counter snapshots include their surrounding idle time.
+HDMI capture gaps are still reported separately from Android graphics data.
