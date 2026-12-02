@@ -439,12 +439,37 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return probe;
   }
 
+  private supportsDerivedYearRange(library?: V.Library) {
+    const fields = library?.browse?.filters.facets;
+    return !fields?.some(facet => facet.type === 'yearRange')
+      && !!fields?.some(facet => facet.id === 'year' && facet.type === 'int' && facet.multi);
+  }
+
+  private async declaredYears(id: string, tab?: string) {
+    const values: V.FacetValue[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page: V.Page<V.FacetValue> = await this.libraryFacets(id, 'year', '', cursor, tab);
+      values.push(...page.items);
+      cursor = page.nextCursor;
+      if (cursor && seen.has(cursor)) throw new Error('Invalid year facet continuation');
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return values;
+  }
+
   private catalogueLibrary(library: V.Library): V.Library {
     const filters = library.browse.filters;
     const declared = filters.facets ?? [];
     const facets = [...declared, ...etherCatalogueFacets.filter(candidate => !declared.some(facet => facet.id === candidate.id)
       && (candidate.id !== 'genre' || filters.genre))];
     return { ...library, browse: { ...library.browse, filters: { ...filters, facets } } };
+  }
+
+  private withYearRange(library: V.Library): V.Library {
+    const filters = library.browse.filters;
+    return { ...library, browse: { ...library.browse, filters: { ...filters, facets: [...(filters.facets ?? []), yearRangeFacet] } } };
   }
 
   private async catalogueYears(id: string) {
@@ -476,11 +501,14 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const range = yearRange(browse.facets?.[yearRangeFacet.id]);
     if (range && !this.declaredLibraries.has(id)) await this.libraryGenres(id);
     const known = this.declaredLibraries.get(id);
-    if (range && known && !known.browse.filters.facets?.some(facet => facet.type === 'yearRange') && await this.nativeCatalogueFacets(known)) {
-      const years = await this.catalogueYears(id);
+    const derivedRange = this.supportsDerivedYearRange(known);
+    const nativeRange = range && known && !known.browse?.filters.facets?.some(facet => facet.type === 'yearRange')
+      && await this.nativeCatalogueFacets(known);
+    if (range && known && (derivedRange || nativeRange)) {
+      const years = derivedRange ? await this.declaredYears(id, browse.tab) : await this.catalogueYears(id);
       const exact = browse.facets?.year ?? (browse.year === undefined ? years.map(year => year.id) : [String(browse.year)]);
       const selection = selectedYears(exact, undefined, range);
-      if (!selection?.length) return { library: this.catalogueLibrary(known), sort: browse.sort ?? known.browse.defaultSort,
+      if (!selection?.length) return { library: nativeRange ? this.catalogueLibrary(known) : this.withYearRange(known), sort: browse.sort ?? known.browse.defaultSort,
         direction: browse.direction ?? known.browse.defaultDirection, items: [], continuation: 'exhausted' as const, total: 0 };
       const facets: Record<string, string[]> = { ...browse.facets, year: selection };
       delete facets[yearRangeFacet.id];
@@ -503,7 +531,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       library.browse = { ...library.browse, filters: { ...library.browse.filters, genres } };
     }
     this.declaredLibraries.set(id, library);
-    return { ...contents, library: await this.nativeCatalogueFacets(library) ? this.catalogueLibrary(library) : library };
+    if (await this.nativeCatalogueFacets(library)) return { ...contents, library: this.catalogueLibrary(library) };
+    return { ...contents, library: this.supportsDerivedYearRange(library) ? this.withYearRange(library) : library };
   }
 
   libraryLive(id: string, live: V.LibraryLiveQuery) {

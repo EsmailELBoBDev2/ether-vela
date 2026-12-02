@@ -1,4 +1,4 @@
-import { decadeValues, facetPage, yearValues } from '../library-facets';
+import { decadeValues, facetPage, facetValue, yearValues } from '../library-facets';
 import { siloFacetGroups, siloFacets, siloFacetValues, type SiloFilters } from './facets';
 import type { CatalogueSearch, Credentials, Home, ServerDescription } from '..';
 import type * as V from '../../wire';
@@ -154,11 +154,30 @@ export class SiloCatalogue {
     return result.genres.map(genre => ({ id: genre, label: genre }));
   }
 
-  private filterData(id: string, technical = false) {
-    return this.client.request<SiloFilters>(query('catalog/filters', { library_id: id, type: 'video', skip_technical: technical ? undefined : 'true' }));
+  private readonly filterMetadata = new Map<string, { expires: number; data: Promise<SiloFilters> }>();
+
+  private async filterData(id: string, technical = false) {
+    const viewer = (await this.credentials.get())?.viewer;
+    const scope = [id, viewer?.id, viewer?.policyRevision];
+    const key = JSON.stringify([...scope, technical]);
+    const cached = this.filterMetadata.get(JSON.stringify([...scope, true])) ?? this.filterMetadata.get(key);
+    if (cached && cached.expires > Date.now()) return cached.data;
+    const data = this.client.request<SiloFilters>(query('catalog/filters', { library_id: id, type: 'video', skip_technical: technical ? undefined : 'true' }));
+    this.filterMetadata.set(key, { expires: Date.now() + 60_000, data });
+    void data.catch(() => { if (this.filterMetadata.get(key)?.data === data) this.filterMetadata.delete(key); });
+    return data;
   }
 
   async libraryFacets(id: string, field: string, search = '', cursor?: string): Promise<V.Page<V.FacetValue>> {
+    if (field === 'actor' || field === 'director') {
+      if (!search.trim()) return facetPage([], search, cursor);
+      // People search spans titles the viewer can access. The browse rule matches the selected
+      // name and credit role only inside this library.
+      const result = await this.client.request<NativePage<{ name: string }>>(query('catalog/people', {
+        q: search.trim(), limit: 100,
+      }));
+      return facetPage([...new Set(result.items.map(person => person.name))].map(name => facetValue(name)), '', cursor);
+    }
     if (field === 'year' || field === 'decade') {
       // Silo exposes year predicates but no distinct years in catalog/filters.
       const boundary = (sort: string) => this.client.request<NativePage<NativeItem>>(query('catalog', {

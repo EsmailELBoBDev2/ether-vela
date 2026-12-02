@@ -70,36 +70,43 @@ test('Jellyfin takes genre IDs from Filters2 and years and ratings from Filters'
 test('Emby can fall back to string genres from Filters', async () => {
   const calls = routeFetch({
     'GET /Users/viewer-1/Items/movies': { Id: 'movies', Name: 'Movies', CollectionType: 'movies' },
-    'GET /Items/Filters': { Genres: ['Adventure'], Years: [1999] },
+    'GET /System/Info/Public': { ServerName: 'Emby fixture' },
+    'GET /Items/Filters': { Genres: ['Adventure', 'Drama'], Years: [1999] },
     'GET /Users/viewer-1/Items': { Items: [], TotalRecordCount: 0 },
   });
   const adapter = new JellyfinAdapter(base, new FakeCredentials());
-  expect((await adapter.libraryFacets('movies', 'genre')).items).toEqual([{ id: 'Adventure', label: 'Adventure' }]);
-  await adapter.library('movies', { query: 'Quest', facets: { genre: ['Adventure'], decade: ['1990'], resolution: ['hd'] } });
-  expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toMatchObject({ Genres: 'Adventure', Years: '1990,1991,1992,1993,1994,1995,1996,1997,1998,1999', IsHD: 'true', SearchTerm: 'Quest' });
+  expect((await adapter.libraryFacets('movies', 'genre', 'adv')).items).toEqual([{ id: 'Adventure', label: 'Adventure' }]);
+  const page = await adapter.library('movies', { query: 'Quest', facets: {
+    genre: ['Adventure', 'Drama'], decade: ['1990'], resolution: ['hd'], dynamicRange: ['DolbyVision'],
+  } });
+  expect(page.library.browse.filters.facets?.map(facet => facet.id)).toContain('dynamicRange');
+  expect(Object.fromEntries(calls.at(-1)!.url.searchParams)).toMatchObject({ Genres: 'Adventure|Drama', ExtendedVideoTypes: 'DolbyVision', Years: '1990,1991,1992,1993,1994,1995,1996,1997,1998,1999', IsHD: 'true', SearchTerm: 'Quest' });
 });
 
 test('Silo uses scope metadata and conjunctive groups with alternatives within a facet', async () => {
   const calls = routeFetch({
     'GET /api/v2/user/libraries': { items: [{ id: '1', type: 'movies', name: 'Movies' }] },
+    'GET /api/v2/catalog/people': { items: [{ id: '7', name: 'Jane Doe' }] },
     'GET /api/v2/catalog/filters': { genres: ['Drama', 'Comedy'], countries: ['CA'], content_ratings: ['PG'], studios: ['Studio'],
       technical: { resolutions: ['2160p'] } },
     'GET /api/v2/catalog': (call: Seen) => ({ items: call.url.searchParams.get('sort') === 'year' ? [{ year: 1998 }] : call.url.searchParams.get('sort') === '-year' ? [{ year: 2021 }] : [], total: 0 }),
   });
   const adapter = new SiloAdapter(base, new FakeCredentials({ ...tokens(), viewer: { id: 'u1', name: 'Viewer', policyRevision: 'silo-profile' } }), () => {});
   const page = await adapter.library('1', { query: 'name', facets: {
-    genre: ['Drama', 'Comedy'], decade: ['2020'], yearRange: ['2020:2024'], dynamicRange: ['dolby_vision'], watched: ['false'], recentlyAdded: ['30'],
+    genre: ['Drama', 'Comedy'], decade: ['2020'], yearRange: ['2020:2024'], actor: ['Jane Doe'], dynamicRange: ['dolby_vision'], watched: ['false'], recentlyAdded: ['30'],
   } });
   const params = calls.find(call => call.url.searchParams.has('groups'))!.url.searchParams;
   expect(params.get('q')).toBe('name');
   expect(JSON.parse(params.get('groups')!)).toEqual([
     { match: 'any', rules: [{ field: 'genre', op: 'is', value: 'Drama' }, { field: 'genre', op: 'is', value: 'Comedy' }] },
     { match: 'any', rules: [{ field: 'decade', op: 'is', value: 2020 }] },
-    { match: 'all', rules: [{ field: 'year', op: 'between', value: [2020, 2024] }, { field: 'dolby_vision', op: 'is', value: true },
+    { match: 'any', rules: [{ field: 'actor', op: 'is', value: 'Jane Doe' }] },
+    { match: 'all', rules: [{ field: 'title', op: 'contains', value: 'name' }, { field: 'year', op: 'between', value: [2020, 2024] }, { field: 'dolby_vision', op: 'is', value: true },
       { field: 'added_at', op: 'in_last', value: '30d' }, { field: 'watched', op: 'is', value: false }] },
   ]);
   expect(page.library.browse.filters.facets?.map(facet => facet.id)).toContain('resolution');
   expect((await adapter.libraryFacets('1', 'decade')).items.map(value => value.label)).toEqual(['2020s', '2010s', '2000s', '1990s']);
+  expect((await adapter.libraryFacets('1', 'actor', 'Ja Do')).items).toEqual([{ id: 'Jane Doe', label: 'Jane Doe' }]);
   expect((await adapter.libraryFacets('1', 'country')).items).toEqual([{ id: 'CA', label: 'CA' }]);
 });
 
