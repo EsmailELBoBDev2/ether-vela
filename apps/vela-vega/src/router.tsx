@@ -1,16 +1,42 @@
-import { createNavigationContainerRef, StackActions, useRoute } from '@react-navigation/native';
-import { createElement, useEffect, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { createNavigationContainerRef, StackActions, useNavigation, useRoute, type NavigationAction } from '@react-navigation/native';
+import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import Calendar from '../../vela/app/(sections)/calendar';
 import Live from '../../vela/app/(sections)/live';
 import PluginScreen from '../../vela/app/(sections)/screen/[id]';
 import { formatVegaPathname, resolveVegaHref, vegaRoutes, type VegaHref, type VegaRouteParams } from './route-path';
 
-export { useFocusEffect, useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
+export { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 export { formatVegaPathname, resolveVegaHref };
 
 export type Href = VegaHref;
 export const navigation = createNavigationContainerRef<Record<string, VegaRouteParams | undefined>>();
 export const routes = vegaRoutes;
+
+/** Expo Router callers can synchronously lift this guard before dispatching a removal. */
+export function usePreventRemove(
+  preventRemove: boolean,
+  onPrevented?: (event: { data: { action: NavigationAction }; repeat(): void }) => void,
+) {
+  const navigator = useNavigation();
+  const prevented = useRef(preventRemove);
+  const latest = useRef(onPrevented);
+  latest.current = onPrevented;
+  const allow = useCallback(() => { prevented.current = false; }, []);
+  useLayoutEffect(() => { prevented.current = preventRemove; }, [preventRemove]);
+  useLayoutEffect(() => navigator.addListener('beforeRemove', event => {
+    if (!prevented.current) return;
+    event.preventDefault();
+    latest.current?.({
+      data: event.data,
+      repeat() {
+        allow();
+        navigator.dispatch(event.data.action);
+      },
+    });
+  }), [navigator, allow]);
+  return allow;
+}
+
 
 function dispatch(action: 'push' | 'replace' | 'popTo', href: Href) {
   const { name, params } = resolveVegaHref(href);
