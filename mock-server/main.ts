@@ -41,9 +41,10 @@ const archiveFixture: V.Programme[] = [
   return { id: `catchup:channel-1:${start}`, channelId: 'channel-1', name, summary: '', artwork: [],
     start: new Date(start).toISOString(), end: new Date(fixtureEpoch + end * 60_000).toISOString() };
 });
-const sportsArchiveFixture = ['channel-7', 'channel-29'].map(channelId => ({
-  ...archiveFixture[1]!, id: archiveFixture[1]!.id.replace('channel-1', channelId), channelId,
-}));
+const sportsArchiveFixture = ['channel-7', 'channel-29', ...(process.env.VELA_MOCK_DELAYED_SCORE === '1' ? ['channel-56'] : [])].map(channelId => {
+  const start = channelId === 'channel-56' ? fixtureEpoch - 826_000 : Date.parse(archiveFixture[1]!.start);
+  return { ...archiveFixture[1]!, id: `catchup:${channelId}:${start}`, channelId, start: new Date(start).toISOString() };
+});
 const catchUpProgrammes = [...archiveFixture, ...sportsArchiveFixture];
 const catchUpChannels = new Set(catchUpProgrammes.map(p => p.channelId));
 const fixtureGuide = (from: number, until: number, ids: string[]) => {

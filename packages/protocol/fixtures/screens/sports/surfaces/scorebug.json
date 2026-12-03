@@ -211,42 +211,20 @@
                 "type": "box",
                 "when": [
                   { "test": "context.delayed" },
-                  { "test": "src.game.detail.playsNewest.0.at" },
                   { "test": "src.game.event.spoiler", "not": true },
-                  { "test": "src.game.detail.plays|asOf:at,at" }
+                  { "test": "src.game.detail.plays|asOf:at,scores,exact|count", "is": "eq", "value": "2" }
                 ],
                 "style": { "background-color": "$ui.ink", "padding": "7px 12px", "flex-direction": "row", "align-items": "center", "flex-shrink": "0", "gap": "8px" },
                 "below": { "440": { "padding": "4pt 5pt", "gap": "3pt" } },
                 "children": [
-                  { "type": "use", "template": "score", "with": { "value": "{src.game.detail.plays|asOf:at,scores.0}", "loser": "" } },
+                  { "type": "use", "template": "score", "with": { "value": "{src.game.detail.plays|asOf:at,scores.0,exact}", "loser": "" } },
                   {
                     "type": "text",
                     "text": "–",
                     "style": { "font-size": "17px", "font-weight": "800", "color": "$ui.inkInverse", "font-variant-numeric": "tabular-nums" },
                     "below": { "440": { "font-size": "13px" } }
                   },
-                  { "type": "use", "template": "score", "with": { "value": "{src.game.detail.plays|asOf:at,scores.1}", "loser": "" } }
-                ]
-              },
-              {
-                "type": "box",
-                "when": [
-                  { "test": "context.delayed" },
-                  { "test": "src.game.detail.playsNewest.0.at" },
-                  { "test": "src.game.event.spoiler", "not": true },
-                  { "test": "src.game.detail.plays|asOf:at,at", "not": true }
-                ],
-                "style": { "background-color": "$ui.ink", "padding": "7px 12px", "flex-direction": "row", "align-items": "center", "flex-shrink": "0", "gap": "8px" },
-                "below": { "440": { "padding": "4pt 5pt", "gap": "3pt" } },
-                "children": [
-                  { "type": "use", "template": "score", "with": { "value": "0", "loser": "" } },
-                  {
-                    "type": "text",
-                    "text": "–",
-                    "style": { "font-size": "17px", "font-weight": "800", "color": "$ui.inkInverse", "font-variant-numeric": "tabular-nums" },
-                    "below": { "440": { "font-size": "13px" } }
-                  },
-                  { "type": "use", "template": "score", "with": { "value": "0", "loser": "" } }
+                  { "type": "use", "template": "score", "with": { "value": "{src.game.detail.plays|asOf:at,scores.1,exact}", "loser": "" } }
                 ]
               },
               {
@@ -497,24 +475,22 @@
                 "template": "cap",
                 "when": [
                   { "test": "context.delayed" },
-                  { "test": "src.game.detail.playsNewest.0.at" },
                   { "test": "src.game.event.spoiler", "not": true },
-                  { "test": "src.game.detail.plays|asOf:at,clock" },
-                  { "test": "src.game.detail.plays|asOf:at,period" }
+                  { "test": "src.game.detail.plays|asOf:at,clock,exact" },
+                  { "test": "src.game.detail.plays|asOf:at,period,exact" }
                 ],
-                "with": { "state": "in", "text": "P{src.game.detail.plays|asOf:at,period} · {src.game.detail.plays|asOf:at,clock}" }
+                "with": { "state": "in", "text": "P{src.game.detail.plays|asOf:at,period,exact} · {src.game.detail.plays|asOf:at,clock,exact}" }
               },
               {
                 "type": "use",
                 "template": "cap",
                 "when": [
                   { "test": "context.delayed" },
-                  { "test": "src.game.detail.playsNewest.0.at" },
                   { "test": "src.game.event.spoiler", "not": true },
-                  { "test": "src.game.detail.plays|asOf:at,clock" },
-                  { "test": "src.game.detail.plays|asOf:at,period", "not": true }
+                  { "test": "src.game.detail.plays|asOf:at,clock,exact" },
+                  { "test": "src.game.detail.plays|asOf:at,period,exact", "not": true }
                 ],
-                "with": { "state": "in", "text": "{src.game.detail.plays|asOf:at,clock}" }
+                "with": { "state": "in", "text": "{src.game.detail.plays|asOf:at,clock,exact}" }
               }
             ]
           }
@@ -841,7 +817,11 @@
         "type": "text",
         "text": "{s:behindLive}",
         "testId": "player-scores-hidden",
-        "when": [{ "test": "context.delayed" }, { "test": "src.game.detail.playsNewest.0.at", "not": true }],
+        "when": [
+          { "test": "context.delayed" },
+          { "test": "src.game.event.spoiler", "not": true },
+          { "test": "src.game.detail.plays|asOf:at,scores,exact|count", "is": "ne", "value": "2" }
+        ],
         "style": {
           "font-size": "12px",
           "font-weight": "500",

@@ -59,12 +59,24 @@ describe('the score bug', () => {
     expect(await draw('scorebug', game, records(nfl({ state: 'post', phase: 'final', detail: 'Final' })), at('2026-11-24T19:45:00.000Z')))
       .toEqual(['NYG', '17', '–', '20', 'PHI', 'P3 · 2:30']);
     expect(await draw('scorebug', game, records(nfl()), at('2026-11-24T19:10:00.000Z'))).toEqual(['NYG', '7', '–', '0', 'PHI', 'P1 · 9:00']);
-    expect(await draw('scorebug', game, records(nfl()), at('2026-11-24T18:00:00.000Z'))).toEqual(['NYG', '0', '–', '0', 'PHI']);
+    expect(await draw('scorebug', game, records(nfl()), at('2026-11-24T18:00:00.000Z')))
+      .toEqual(['NYG', 'PHI', 'Scores hidden while behind live']);
   });
 
   test('behind live with untimed plays: scores withheld, and why', async () => {
     expect(await draw('scorebug', game, records(nfl(), untimed), { delayed: true, pictureTime: '2026-11-24T19:45:00.000Z' }))
       .toEqual(['NYG', 'vs', 'PHI', 'Live', 'Scores hidden while behind live']);
+  });
+
+  test('behind live with a timed clock but missing scores: no earlier or later score', async () => {
+    const plays = [
+      { at: '2026-11-24T19:00:00Z', scores: ['0', '0'] },
+      { at: '2026-11-24T20:00:00Z', clock: '5:46', period: 3 },
+      { at: '2026-11-24T20:12:46Z', clock: '3:02', period: 3, scores: ['66', '88'] },
+    ];
+    const detail = { plays, playsNewest: [...plays].reverse() };
+    expect(await draw('scorebug', game, records(nfl(), detail), { delayed: true, pictureTime: plays[1]!.at }))
+      .toEqual(['NYG', 'PHI', 'P3 · 5:46', 'Scores hidden while behind live']);
   });
 
   test('a spoiler-free viewer: no scores, Live, and Reveal', async () => {
