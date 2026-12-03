@@ -62,7 +62,7 @@ export interface GridProps {
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
   onVisible(ids: string[]): void;
-  onRange(from: number, to: number): void;
+  onRange(from: number, to: number, near?: { from: number; to: number }): void;
   handle: Ref<GridHandle>;
 }
 
@@ -72,6 +72,7 @@ const MARGIN = 30;
 const DIRECTION_PAUSE_MS = 180;
 // Start the next listing reads while known programmes are still moving.
 const HELD_TIME_LOOKAHEAD = 48 * 60;
+const HELD_TIME_NEAR = 9 * 60;
 
 export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still
@@ -155,7 +156,7 @@ function SharedGuideGrid(props: GridProps) {
   const cursor = useRef<GuideDestination | null>(null);
   const heldKeys = useRef<string[]>([]);
   const heldRangeRequest = useRef<number | undefined>(undefined);
-  const heldTimeRange = useRef<{ key: string; from: number; to: number } | undefined>(undefined);
+  const heldTimeRange = useRef<{ key: string; from: number; to: number; near: { from: number; to: number } } | undefined>(undefined);
   const timeCovered = (minute: number) => !model.loadedRanges
     || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
   const presentDirection = useRef<(target: GuideDestination) => void>(() => {});
@@ -258,6 +259,8 @@ function SharedGuideGrid(props: GridProps) {
       if (heldTimeRange.current) {
         heldTimeRange.current.from += added;
         heldTimeRange.current.to += added;
+        heldTimeRange.current.near.from += added;
+        heldTimeRange.current.near.to += added;
       }
       const focused = rowFocus.current();
       if (focused.minute >= 0) rowFocus.set({ ...focused, minute: focused.minute + added });
@@ -558,7 +561,7 @@ function SharedGuideGrid(props: GridProps) {
               heldRangeRequest.current = request;
               const ahead = heldTimeRange.current;
               if (ahead?.key === key && ahead.from <= missing && missing < ahead.to) {
-                onRange(ahead.from, ahead.to);
+                onRange(ahead.from, ahead.to, ahead.near);
               } else if (right) onRange(Math.min(boundary, missing - 150), missing + 540);
               else onRange(Math.min(from, missing) - 240, to + 150);
             }
@@ -586,7 +589,11 @@ function SharedGuideGrid(props: GridProps) {
         const right = key === 'ArrowRight';
         const from = focus.minute - (right ? 150 : HELD_TIME_LOOKAHEAD);
         const to = focus.minute + (right ? HELD_TIME_LOOKAHEAD : 150);
-        heldTimeRange.current = { key, from, to };
+        const near = {
+          from: right ? from : focus.minute - HELD_TIME_NEAR,
+          to: right ? focus.minute + HELD_TIME_NEAR : to,
+        };
+        heldTimeRange.current = { key, from, to, near };
         const { rows, onRange, onVisible } = events.current;
         // A horizontal hold needs listings for the drawn rows only. Overscan
         // returns with the ordinary viewport request after the final selection.
@@ -594,7 +601,7 @@ function SharedGuideGrid(props: GridProps) {
         const visible = rowWindow(Math.floor(y / row), rows.length,
           Math.ceil((Math.max(0, body.height - RULER) + y % row) / row), 0);
         onVisible(rows.slice(visible.start, visible.end).map(channel => channel.id));
-        onRange(from, to);
+        onRange(from, to, near);
       }
       heldKeys.current.push(key);
       drainHeldKeys();

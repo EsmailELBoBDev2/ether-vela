@@ -9,7 +9,7 @@ import { Tile, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure } from './diagnostics';
 import { coversRange, timeWindow } from './navigation';
-import { guideDayOffset, requestedDays, timeline } from './timeline';
+import { guideDayOffset, prependOffset, requestedDays, timeline } from './timeline';
 
 /** Where Live TV is on screen. Multiview reads the lineup and listings but never tunes the preview tile. */
 export type Surface = 'guide' | 'home' | 'watch' | 'multiview';
@@ -61,6 +61,7 @@ const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
 const WATCH_ZAP_WAIT = 1100;
+type GuideRange = { from: number; to: number };
 
 export class LiveController {
   private disposed = false;
@@ -87,7 +88,8 @@ export class LiveController {
   private loadGeneration = 0;
   private guideIds: string[] = [];
   private guideIdsKey = "";
-  private guideRange: { from: number; to: number } | undefined;
+  private guideRange: GuideRange | undefined;
+  private guideLookahead: GuideRange | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
@@ -168,6 +170,7 @@ export class LiveController {
     if (next < this.firstDay - 1 || next > this.lastDay + 1) {
       this.blocks.clear();
       this.guideRange = undefined;
+      this.guideLookahead = undefined;
       this.firstDay = this.lastDay = next;
     }
     this.day = next;
@@ -187,7 +190,25 @@ export class LiveController {
     this.scheduleFetch();
   }
 
-  setGuideRange(from: number, to: number): void {
+  setGuideRange(from: number, to: number, near?: GuideRange): void {
+    if (near) {
+      if (this.guideLookahead?.from === from && this.guideLookahead.to === to) return;
+      if (this.guideRange?.from === from && this.guideRange.to === to) {
+        this.setRequestedGuideRange(from, to);
+        return;
+      }
+      this.guideLookahead = { from, to };
+      this.setRequestedGuideRange(near.from, near.to);
+      // Advancing to the full range needs a completion even if the near
+      // request fits inside the current three-hour query boundaries.
+      this.scheduleFetch();
+      return;
+    }
+    this.guideLookahead = undefined;
+    this.setRequestedGuideRange(from, to);
+  }
+
+  private setRequestedGuideRange(from: number, to: number): void {
     const previous = this.guideRange;
     this.guideRange = { from, to };
     if (!previous || Math.floor(previous.from / 180) !== Math.floor(from / 180) || Math.ceil(previous.to / 180) !== Math.ceil(to / 180)) this.scheduleFetch();
@@ -407,6 +428,7 @@ export class LiveController {
       this.day = this.firstDay = this.lastDay = 0;
       this.clockUntil = 0;
       this.guideRange = undefined;
+      this.guideLookahead = undefined;
       // The clock has left every retained day (for example after a long sleep).
       if (!this.pendingRead) this.scheduleFetch();
     }
@@ -420,6 +442,8 @@ export class LiveController {
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     const generation = ++this.loadGeneration;
     const read = this.pendingRead;
+    const lookahead = this.guideLookahead;
+    const previousGuide = this.guide;
     const channels = this.guide?.channels ?? [];
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
@@ -475,6 +499,11 @@ export class LiveController {
         this.timing.clear(this.unavailableTimer);
         this.updateTile();
         if (!base.length && models[0]?.channels.length) this.scheduleFetch();
+        if (lookahead && this.guideLookahead === lookahead) {
+          const added = prependOffset(previousGuide?.dayStarts ?? {}, this.guide.dayStarts,
+            previousGuide?.startsAt, this.guide.startsAt);
+          this.setGuideRange(lookahead.from + added, lookahead.to + added);
+        }
         this.prefetchClock();
         this.emit();
       },
