@@ -16,8 +16,8 @@ export function pinOpeningScroll(opened: number, now: number, viewerMoved: boole
   return !viewerMoved && now - opened <= settleMs;
 }
 
-/** Keys that scroll a page (or move keyboard focus down it) in a browser. */
-const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' ', 'Spacebar']);
+/** Keys that scroll a page or move keyboard focus in a browser. */
+const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', ' ', 'Spacebar']);
 
 /** Whether a browser event is the viewer moving the page: a wheel or trackpad, a touch, a press
  * (a scrollbar drag starts with one) or a scrolling key. The opening pin only corrects scrolls
