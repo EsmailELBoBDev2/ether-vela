@@ -29,6 +29,7 @@ interface Props {
   status?: string;
   actions: readonly Row[];
   companions: readonly Companion[];
+  keyboard?: readonly { key: string; label: string }[];
   quit?: Action;
 }
 
@@ -37,7 +38,7 @@ export function InteractiveAppControls({ host, ...props }: Props) {
   return <HostContext.Provider value={host}><Controls {...props} /></HostContext.Provider>;
 }
 
-function Controls({ trigger, retry, open, status, actions, companions, quit }: Omit<Props, 'host'>) {
+function Controls({ trigger, retry, open, status, actions, companions, keyboard, quit }: Omit<Props, 'host'>) {
   const host = useHost();
   const { ui, text } = useLook();
   const insets = useSafeAreaInsets();
@@ -46,6 +47,9 @@ function Controls({ trigger, retry, open, status, actions, companions, quit }: O
   const nav = <ScrollView style={styles.scroll} contentContainerStyle={styles.rows}>
     {status ? <Text accessibilityLiveRegion="polite" style={text({ 'font-size': '14px' })} testID="interactive-status">{status}</Text> : null}
     {actions.map(({ id, ...action }, index) => <Button key={id} {...action} preferred={index === 0} />)}
+    {keyboard?.length ? <View style={[styles.companion, { borderColor: ui.glassEdge }]} testID="interactive-keyboard">
+      {keyboard.map(({ key, label }, index) => <Text key={index} style={text({ color: '$ui.inkSecondary', 'font-size': '14px' })}>{key} · {label}</Text>)}
+    </View> : null}
     {companions.map(({ slot, status, action, url }) => <View key={slot} style={[styles.companion, { borderColor: ui.glassEdge }]}>
       <Text style={text({ color: '$ui.inkSecondary', 'font-size': '14px' })}>{status}</Text>
       <Button {...action} />

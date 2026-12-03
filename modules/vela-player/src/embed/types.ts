@@ -14,6 +14,8 @@ export interface VelaEmbedViewProps {
   companionBundle?: string;
   /** The host forwards physical controller actions only during active use. */
   inputActive?: boolean;
+  /** On the web, physical keys the player declared for its own input handling. */
+  keyboardCodes?: readonly string[];
   /** The app is hidden. Close native pairings and suspend physical input immediately. */
   suspended?: boolean;
   /** Open or close the app's own menu. This does not go through the player. */

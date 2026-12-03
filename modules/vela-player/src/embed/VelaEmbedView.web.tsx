@@ -30,9 +30,10 @@ const keyboardButtons: Record<string, number> = {
   ArrowUp: 12, ArrowDown: 13, ArrowLeft: 14, ArrowRight: 15, Enter: 9, Space: 0,
 };
 
-export function VelaEmbedView({ playerUrl, handshake, interactive, command, companionBundle, inputActive, suspended, onMenuRequest,
+export function VelaEmbedView({ playerUrl, handshake, interactive, command, companionBundle, inputActive, keyboardCodes, suspended, onMenuRequest,
   onMessage, onFailure, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
   const frame = useRef<HTMLIFrameElement | null>(null);
+  const inputTarget = useRef<HTMLDivElement | null>(null);
   const companionHost = desktopCompanions();
   const localCompanions = useRef(false);
   const nonce = useRef('');
@@ -82,6 +83,9 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
     void companionHost.call('close').catch(() => undefined);
   }, [companionHost, interactive, suspended]);
   useEffect(() => {
+    if (interactive && inputActive && !suspended) inputTarget.current?.focus({ preventScroll: true });
+  }, [interactive, inputActive, suspended]);
+  useEffect(() => {
     if (!interactive || suspended) return;
     const emit = (payload: object) => {
       if (!nonce.current) return;
@@ -90,14 +94,16 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
       }), '*');
     };
     const pressed = new Set<number>();
+    const pressedKeys = new Set<string>();
     const axes = new Map<number, number>();
     let menuDown = false;
     let previousIndex: number | undefined;
     let raf: number;
     const reset = () => {
-      if (pressed.size || axes.size) emit({ type: 'reset' });
+      if (pressed.size || axes.size || pressedKeys.size) emit({ type: 'reset' });
       pressed.clear();
       axes.clear();
+      pressedKeys.clear();
       previousIndex = undefined;
     };
     const button = (index: number, down: boolean) => {
@@ -107,7 +113,7 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
     };
     const poll = () => {
       const device = Array.from(navigator.getGamepads?.() ?? []).find(candidate => candidate?.mapping === 'standard');
-      if (device?.index !== previousIndex) reset();
+      if (previousIndex !== undefined && device?.index !== previousIndex) reset();
       previousIndex = device?.index;
       const menu = !!device?.buttons[16]?.pressed;
       if (menu && !menuDown) handlers.current.onMenuRequest?.();
@@ -130,12 +136,23 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
       if (event.code === 'Escape' && event.type === 'keydown' && !event.repeat) {
         event.preventDefault();
         handlers.current.onMenuRequest?.();
-      } else if (inputActive && Object.hasOwn(keyboardButtons, event.code) &&
-          !(event.target instanceof HTMLElement && event.target.closest('button, a, [role=button]'))) {
+      } else if (inputActive && (keyboardCodes
+        ? event.target === inputTarget.current && keyboardCodes.includes(event.code)
+        : Object.hasOwn(keyboardButtons, event.code) &&
+          !(event.target instanceof HTMLElement && event.target.closest('button, a, [role=button]')))) {
         event.preventDefault();
-        button(keyboardButtons[event.code]!, event.type === 'keydown');
+        const down = event.type === 'keydown';
+        if (!keyboardCodes) {
+          button(keyboardButtons[event.code]!, down);
+          return;
+        }
+        if (pressedKeys.has(event.code) === down) return;
+        if (down) pressedKeys.add(event.code); else pressedKeys.delete(event.code);
+        emit({ type: 'key', code: event.code, down });
       }
     };
+    const target = inputTarget.current;
+    target?.addEventListener('blur', reset);
     raf = requestAnimationFrame(poll);
     window.addEventListener('blur', reset);
     window.addEventListener('keydown', key);
@@ -145,9 +162,10 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
       window.removeEventListener('blur', reset);
       window.removeEventListener('keydown', key);
       window.removeEventListener('keyup', key);
+      target?.removeEventListener('blur', reset);
       reset();
     };
-  }, [inputActive, interactive, suspended]);
+  }, [inputActive, interactive, keyboardCodes, suspended]);
   useEffect(() => {
     if (!interactive || !command) return;
     const pass = () => frame.current?.contentWindow?.postMessage(command, '*');
@@ -176,7 +194,11 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
   }, [command, companionBundle, interactive, companionHost]);
   return (
     <View style={style} testID={testID}>
-      {createElement('iframe', {
+      {createElement('div', {
+        ref: inputTarget,
+        tabIndex: interactive ? -1 : undefined,
+        style: { width: '100%', height: '100%', outline: 'none' },
+      }, createElement('iframe', {
         ref: frame,
         src: playerUrl,
         title: accessibilityLabel,
@@ -186,7 +208,7 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
         sandbox: interactive ? 'allow-scripts' : 'allow-scripts allow-same-origin allow-presentation',
         'data-testid': testID ? `${testID}-frame` : undefined,
         style: { border: 0, width: '100%', height: '100%', display: 'block', backgroundColor: '#000' },
-      })}
+      }))}
     </View>
   );
 }

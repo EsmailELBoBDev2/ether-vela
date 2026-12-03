@@ -24,7 +24,6 @@ describe('Interactive plugin apps', () => {
       const frame = page.getByTestId('interactive-display-frame').contentFrame();
       const total = frame.locator('#total');
       expect(await total.textContent()).toBe('0');
-      await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
       await page.keyboard.press('Space');
       await expect.poll(() => total.textContent()).toBe('1');
       const panel = screen.getByTestId('interactive-menu');
@@ -32,6 +31,12 @@ describe('Interactive plugin apps', () => {
       await expect(panel).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(panel).toHaveCount(0);
+      await menu.tap();
+      await screen.getByRole('button', 'Keyboard controls').tap();
+      await expect(screen.getByTestId('interactive-keyboard')).toHaveText('Space · Increment');
+      await screen.getByRole('button', 'Close menu').tap();
+      await page.keyboard.press('Space');
+      await expect.poll(() => total.textContent()).toBe('2');
       await menu.tap();
       await screen.getByRole('button', 'Pause').tap();
       await expect.poll(() => frame.locator('#mode').textContent()).toBe('Paused');

@@ -8,6 +8,7 @@ import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { useScreenAwake } from '@vela/skin/src/widgets/player/wake-lock';
 import { clientLaunchParentOrigin } from '../../../src/data/platform';
 import { readCompanionBundle, useCompanions } from '../../../src/interactive/companions';
+import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { router } from '../../../src/router';
 import { useVela } from '../../../src/vela';
 
@@ -33,6 +34,10 @@ function InteractiveAppSurface({ id }: { id: string }) {
   const [revision, setRevision] = useState(0);
   const [command, setCommand] = useState<string>();
   const [awaitingStart, setAwaitingStart] = useState(false);
+  const [startup, setStartup] = useState<'loading' | 'starting'>();
+  const [keyboard, setKeyboard] = useState<ReturnType<typeof readKeyboardHints>>();
+  const [showKeyboard, setShowKeyboard] = useState(false);
+  const keyboardCodes = useMemo(() => keyboard?.map(hint => hint.code), [keyboard]);
   const [ready, setReady] = useState(false);
   const [paused, setPaused] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -177,10 +182,27 @@ function InteractiveAppSurface({ id }: { id: string }) {
     try { reply = JSON.parse(raw); } catch { return; }
     if (reply?.protocol !== protocol || reply.version !== 1) return;
     if (reply.type === 'hello') {
-      if (!didInit.current && send('init', { muted: quietPlayback() })) didInit.current = true;
+      if (!didInit.current && send('init', { muted: quietPlayback() })) {
+        didInit.current = true;
+        setStartup('loading');
+        setMessage('');
+      }
       return;
     }
     if (reply.nonce !== nonce) return;
+    if (reply.type === 'startupProgress' && pending.current?.type === 'init') {
+      const phase = reply.payload?.phase;
+      if (phase === 'loading' || phase === 'starting') setStartup(phase);
+      return;
+    }
+    if (reply.type === 'controls') {
+      setKeyboard(readKeyboardHints(reply.payload));
+      return;
+    }
+    if (reply.type === 'menu' && ready) {
+      setMenu(open => !open);
+      return;
+    }
     if (current.current && companionMessage(reply.type, reply.payload, current.current)) return;
     if (reply.type === 'startRequired' && pending.current?.type === 'init') {
       clearTimeout(timer.current);
@@ -217,7 +239,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
     if (request.type === 'revokeController' && request.payload?.slot) clearCompanion(request.payload.slot);
     if (request.payload?.confirmationToken) setConfirmation(undefined);
     request.after?.();
-  }, [clear, clearCompanion, nonce, companionMessage, send]);
+  }, [clear, clearCompanion, nonce, companionMessage, ready, send]);
 
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -275,6 +297,9 @@ function InteractiveAppSurface({ id }: { id: string }) {
     clear();
     setReady(false);
     setAwaitingStart(false);
+    setStartup(undefined);
+    setKeyboard(undefined);
+    setShowKeyboard(false);
     setFailed(false);
     setMessage('');
     current.current = undefined;
@@ -302,6 +327,8 @@ function InteractiveAppSurface({ id }: { id: string }) {
         ? parameters[parameterKey(action.parameter)] ?? action.parameter.default : undefined }) })),
     ...(confirmation ? [{ id: 'confirm', label: confirmation.label, disabled: busy,
       onPress: () => send(confirmation.request.type, { ...confirmation.request.payload, confirmationToken: confirmation.token }, confirmation.request.after) }] : []),
+    ...(keyboard?.length && typeof document !== 'undefined' ? [{ id: 'controls', label: showKeyboard ? 'Hide keyboard controls' : 'Keyboard controls',
+      onPress: () => setShowKeyboard(open => !open) }] : []),
     ...(companion ? [{ id: 'companions', label: pairing ? 'Hide companions' : 'Companions',
       onPress: () => setPairing(open => !open) }] : []),
   ];
@@ -321,13 +348,15 @@ function InteractiveAppSurface({ id }: { id: string }) {
       };
     }) : [];
   const toggleMenu = () => setMenu(open => !open);
+  const startupLabel = startup === 'starting' ? 'Starting the app…' : startup === 'loading' ? 'Downloading app assets…'
+    : launch ? 'Connecting to the app player…' : 'Preparing the app…';
 
   return (
     <View style={styles.root} testID="interactive-surface">
       {launch && !failed && (
         <VelaEmbedView interactive playerUrl={launch.playerUrl} page="" pageOrigin=""
           handshake="" command={command} companionBundle={companionBundle} onMessage={receive}
-          inputActive={ready && !paused && !menu && !suspended} suspended={suspended}
+          inputActive={ready && !paused && !menu && !suspended} keyboardCodes={keyboardCodes} suspended={suspended}
           onMenuRequest={ready ? toggleMenu : undefined}
           onFailure={() => { clear(); setReady(false); setAwaitingStart(false); setFailed(true); setMessage('The app player closed.'); }}
           accessibilityLabel="Interactive app" style={StyleSheet.absoluteFill} testID="interactive-display" />
@@ -336,8 +365,9 @@ function InteractiveAppSurface({ id }: { id: string }) {
         trigger={ready ? { label: 'App menu', onPress: toggleMenu } : { label: 'Back', onPress: () => finish(back) }}
         retry={failed && canLaunchPluginApp() ? { label: 'Retry', onPress: retry } : undefined}
         status={ready && menu ? message || (pairing && companionLoad === 'failed' ? 'The companion page could not be loaded.' : '')
-          : !ready && !awaitingStart ? message || 'Opening app…' : undefined}
+          : !ready && !awaitingStart ? message || startupLabel : undefined}
         actions={menuActions} companions={companions}
+        keyboard={ready && menu && showKeyboard ? keyboard : undefined}
         quit={ready && menu ? { label: 'Quit app', disabled: busy, onPress: () => finish(back) } : undefined} />}
     </View>
   );

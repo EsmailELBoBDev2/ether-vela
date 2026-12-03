@@ -52,12 +52,15 @@ window.addEventListener('message', async event => {
   if (!nonce && type === 'init' && /^[a-f0-9]{32}$/.test(message.nonce)) {
     nonce = message.nonce;
     clearInterval(hello);
+    send('startupProgress', undefined, {phase:'starting'});
+    send('controls', undefined, {keyboard:[{code:'Space',key:'Space',label:'Increment'}]});
     draw();
     send('ack', id);
     send('ready');
   } else if (nonce && message.nonce === nonce) {
     if (type === 'controllerInput' && id === undefined) {
-      if (!paused && payload.slot === 1 && payload.type === 'standardButton' && payload.down) count++;
+      if (!paused && payload.slot === 1 && payload.down &&
+          (payload.type === 'key' && payload.code === 'Space' || payload.type === 'standardButton')) count++;
       draw();
       return;
     }
