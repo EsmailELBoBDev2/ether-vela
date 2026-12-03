@@ -270,12 +270,11 @@ export class JellyfinAdapter
         const episode = i.Type === 'Episode';
         const backdropId = i.ParentBackdropItemId || (episode ? i.SeriesId : undefined);
         const logoId = i.ParentLogoItemId || (episode ? i.SeriesId : undefined);
-        const seriesPoster = (episode || i.Type === 'Season') && i.SeriesId && i.SeriesPrimaryImageTag;
+        const seriesPoster = (episode || (i.Type === 'Season' && !i.ImageTags?.Primary)) && i.SeriesId && i.SeriesPrimaryImageTag;
         if (seriesPoster) art.push(this.image(i.SeriesId!, 'Primary', i.SeriesPrimaryImageTag!, 'poster'));
         for (const [type, kind] of [['Primary', 'poster'], ['Thumb', 'still'], ['Logo', 'logo']] as const)
             if (i.ImageTags?.[type] && !(episode && type === 'Logo' && logoId && i.ParentLogoImageTag))
-                if (!(seriesPoster && type === 'Primary' && !episode))
-                    art.push(this.image(i.Id, type, i.ImageTags[type], episode && type === 'Primary' ? 'still' : kind));
+                art.push(this.image(i.Id, type, i.ImageTags[type], episode && type === 'Primary' ? 'still' : kind));
         if ((!i.ImageTags?.Logo || episode) && logoId && i.ParentLogoImageTag)
             art.push(this.image(logoId, 'Logo', i.ParentLogoImageTag, 'logo'));
         if ((!i.BackdropImageTags?.[0] || episode) && backdropId && i.ParentBackdropImageTags?.[0])
@@ -299,6 +298,7 @@ export class JellyfinAdapter
             ? { reading: { locator: '', fraction, updatedAt: i.UserData?.LastPlayedDate ?? new Date(0).toISOString() } } : {};
         return {
             ...(projection.media ? { media: projection.media } : {}),
+            ...(i.Type === 'Season' && i.ChildCount !== undefined ? { episodeCount: i.ChildCount } : {}),
             id: i.Id, kind: projection.kind, name: i.Name, summary: i.Overview ?? '', year: i.ProductionYear,
             airDate: (i.Type === 'Photo' ? i.DateCreated ?? i.PremiereDate : i.PremiereDate)?.slice(0, 10), genres: i.Genres ?? [], durationSeconds: seconds(i.RunTimeTicks), rating: i.OfficialRating, ratings: [...(i.CommunityRating === undefined ? [] : [{
                         source: 'Community', kind: 'audience' as const, value: i.CommunityRating, scale: 10

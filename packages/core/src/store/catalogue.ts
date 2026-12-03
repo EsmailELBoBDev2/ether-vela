@@ -7,6 +7,7 @@ import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
+import { EtherAdapter } from '../adapter/ether';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
 import { hasDiscMenus } from '../adapter/capabilities';
@@ -330,6 +331,30 @@ export class Catalogue {
       this.box.update('library', () => ({}));
       this.box.update('collections', () => ({}));
     });
+  }
+
+  /** Older Ether servers omit episode counts on the season cards. Read those counts off
+   * the critical path, one season at a time, while the viewer is on the show page. */
+  async countSeasonEpisodes(showId: string, signal: AbortSignal): Promise<void> {
+    const epoch = this.session.epoch;
+    const connection = await this.session.ready().catch(() => undefined);
+    if (!(connection?.adapter instanceof EtherAdapter)) return;
+    const seasons = this.box.get().titles[showId]?.value?.seasons ?? [];
+    for (const season of seasons) {
+      if (signal.aborted || epoch !== this.session.epoch) return;
+      if (season.kind !== 'season' || season.itemCount !== undefined) continue;
+      const count = await connection.adapter.seasonEpisodes(season.id, signal)
+        .then(episodes => episodes?.length).catch(() => undefined);
+      if (count === undefined || signal.aborted || epoch !== this.session.epoch) continue;
+      this.box.update('titles', titles => {
+        const known = titles[showId];
+        if (!known?.value) return titles;
+        return { ...titles, [showId]: { ...known, value: { ...known.value,
+          seasons: known.value.seasons.map(card => card.id === season.id && card.itemCount === undefined
+            ? { ...card, itemCount: count } : card),
+        } } };
+      });
+    }
   }
 
   /** A title's details, read once per session unless `refresh` asks again (after playback, say). */

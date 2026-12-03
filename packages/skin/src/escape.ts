@@ -119,10 +119,8 @@ const REDRAW_MS = 1000;
 let pressedAt = 0;
 
 /** On the web, the button just pressed leaving as its own press redraws it hands focus to the
- * button drawn in its place. A season tab is drawn anew as the chosen one: its element left, focus
- * fell to the body, Enter's next press had nothing to act on, and Firefox and Safari scrolled the
- * body, which does not scroll, so PageDown, Space and the arrows did nothing on the title page
- * (Safari does not focus a clicked link, so this follows the press, not the focus). */
+ * button drawn in its place. Safari does not focus a clicked link, so this follows the press
+ * even when the redraw otherwise leaves focus on the document body. */
 export function leaveButton(target: Focusable): void {
   if (Platform.OS !== 'web' || typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
   const pressed = lastPressed;
@@ -158,7 +156,12 @@ export function useReturnFocus(focused: boolean): void {
     const apply = () => {
       if (viewerPressedSince(returned)) return;
       const target = returnFocusTarget(pressed, mounted);
-      if (target) focusOn(target);
+      if (!target) return;
+      focusOn(target);
+      if (Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|season|')) {
+        // WebKit can restore the focus while leaving the poster below the modal's scroll fold.
+        (target as HTMLElement).scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      }
     };
     const frame = requestAnimationFrame(apply);
     const timers = Platform.isTV ? RETURN_RETRY_MS.map(ms => setTimeout(apply, ms)) : [];

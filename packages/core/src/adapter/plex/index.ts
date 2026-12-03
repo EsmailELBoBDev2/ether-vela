@@ -297,7 +297,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
   private artwork(n: Node): V.ArtworkRef[] {
     const image = (type: string) => (n.Image || []).find((i: Node) => i.type === type)?.url;
     const poster = n.type === 'episode' ? n.grandparentThumb
-      : n.type === 'season' ? n.parentThumb || n.grandparentThumb || n.thumb : n.thumb || n.logo || n.composite || image('coverPoster');
+      : n.type === 'season' ? n.thumb || n.parentThumb || n.grandparentThumb : n.thumb || n.logo || n.composite || image('coverPoster');
     const refs: [string | undefined, V.ArtworkRef['kind']][] = [
       [poster, 'poster'],
       [n.type === 'episode' ? n.thumb : undefined, 'still'],
@@ -329,7 +329,10 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     let themeMusic: V.ThemeMusic | undefined;
     if (n.theme) { try { themeMusic = { url: this.mediaURL(n.theme), expiresAt: '9999-12-31T23:59:59Z' }; } catch {} }
     const lastViewedAt = Number(n.lastViewedAt) > 0 ? new Date(Number(n.lastViewedAt) * 1000).toISOString() : undefined;
-    return { ...(projection?.media ? { media: projection.media } : {}), id: photoAlbumTitle ? `album:${n.ratingKey}` : String(n.ratingKey), kind: projection?.kind ?? n.type, name: n.title || '', summary: n.summary || '', year: n.year, airDate: n.originallyAvailableAt,
+    const episodeCount = Number(n.leafCount);
+    return { ...(projection?.media ? { media: projection.media } : {}),
+      ...(n.type === 'season' && n.leafCount != null && Number.isSafeInteger(episodeCount) && episodeCount >= 0 ? { episodeCount } : {}),
+      id: photoAlbumTitle ? `album:${n.ratingKey}` : String(n.ratingKey), kind: projection?.kind ?? n.type, name: n.title || '', summary: n.summary || '', year: n.year, airDate: n.originallyAvailableAt,
       genres: (n.Genre || []).map((g: Node) => g.tag), durationSeconds: seconds(n.duration), rating: n.contentRating, ratings,
       artwork: this.artwork(n), watch: { positionSeconds: seconds(n.viewOffset), played: plexPlayed(n), favorite: false, watchlisted: false, ...(lastViewedAt ? { lastViewedAt } : {}) },
       ...(themeMusic ? { themeMusic } : {}), showId: n.grandparentRatingKey ? String(n.grandparentRatingKey) : n.type === 'season' && n.parentRatingKey != null ? String(n.parentRatingKey) : undefined,

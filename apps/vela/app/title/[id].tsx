@@ -16,9 +16,10 @@ import { ReadTitleScreen } from '../../src/experiences/read-title';
 import { GalleryTitleScreen } from '../../src/experiences/gallery-title';
 import { closeModal } from '../../src/modal-motion';
 import { libraryOpenParams } from '../../src/browse/library-query';
+import type { SkinHost } from '@vela/skin';
 
 export default function Title() {
-  const { id, library, media, galleryFrom } = useLocalSearchParams<{ id: string; library?: string; media?: string; galleryFrom?: string }>();
+  const { id, library, media, galleryFrom, parent } = useLocalSearchParams<{ id: string; library?: string; media?: string; galleryFrom?: string; parent?: string }>();
   // A music, book, audiobook, podcast or photo title draws its own page (docs/media-kinds.md):
   // known from the card that opened it, or from the title once read (its card kind: a podcast's
   // show is 'podcast', never video's 'show').
@@ -26,7 +27,22 @@ export default function Title() {
   const revision = useVelaState(state => state.auth.revision);
   const role = kind ?? media ?? '';
   const mediaPage = opensMediaPage(role);
-  const { store, openTitle } = useVela();
+  const { openTitle, store } = useVela();
+  const parentId = useVelaState(state => {
+    const title = state.titles[id ?? '']?.value?.title[0];
+    return title?.kind === 'season' && !title.poster ? parent || title.showId : undefined;
+  });
+  const parentPoster = useVelaState(state => parentId ? state.titles[parentId]?.value?.title[0]?.poster : undefined);
+  useEffect(() => {
+    if (parentId && parentId !== id) void store.catalogue.title(parentId);
+  }, [parentId, id, store]);
+  const withParentPoster = useCallback((host: SkinHost): SkinHost => {
+    const detail = host.env.detail;
+    const title = detail?.title[0];
+    return parentPoster && title && !title.poster
+      ? { ...host, env: { ...host.env, detail: { ...detail!, title: [{ ...title, poster: parentPoster }] } } }
+      : host;
+  }, [parentPoster]);
   const openedInApp = isTitleNavigation(id);
   // tvOS Menu also reaches the native stack. Close an open description/menu first.
   usePreventRemove(useBackHeld(), backFromNavigation);
@@ -64,6 +80,6 @@ export default function Title() {
       ? <GalleryTitleScreen id={id ?? ''} library={library} galleryFrom={galleryFrom} active={focused} back={back} />
       : mediaPage
         ? <MediaTitleScreen id={id ?? ''} library={library} active={focused} back={back} />
-        : <DocumentScreen route="title" entry={id ?? ''} library={library} />;
+        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withParentPoster} />;
   return <TitleChromeLayout.Provider value={reportChrome}>{content}</TitleChromeLayout.Provider>;
 }

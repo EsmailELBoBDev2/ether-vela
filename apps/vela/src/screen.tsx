@@ -54,6 +54,14 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const visibleRoute = !(Platform.isTV && Platform.OS === 'android') || documentIsVisible(route, entry, pathname);
   const isCurrent = (sectionFocused ?? navigationFocused) && visibleRoute;
   useReturnFocus(isCurrent);
+  const hasSeasonShelf = route === 'title' && host?.env.detail?.title[0]?.kind === 'show'
+    && host.env.detail.seasons.length > 1;
+  useEffect(() => {
+    if (!isCurrent || !hasSeasonShelf) return;
+    const controller = new AbortController();
+    void vela.store.catalogue.countSeasonEpisodes(entry, controller.signal);
+    return () => controller.abort();
+  }, [entry, hasSeasonShelf, isCurrent, vela.store]);
   useSearchReturn(vela.store, route === 'home' && isCurrent, host?.env.query);
   // A section coming back shows what it held at once, and catches up with the live host in a
   // deferred (interruptible) render: redrawing its whole tree before the switch could paint held
@@ -89,11 +97,14 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     if (timer === undefined) frame = requestAnimationFrame(focus);
     return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
   }, [route, isCurrent, focusSearch, setFlag]);
+  const webFocusedEntry = useRef('');
   useEffect(() => {
+    if (webFocusedEntry.current === entry) return;
     if (Platform.OS !== 'web' || !isCurrent || (route !== 'title' && route !== 'person') || host?.env.load !== 'ready') return;
     let frame = 0, attempts = 0;
     const focus = () => {
-      if (!focusElement('detail-close') && ++attempts < 120) frame = requestAnimationFrame(focus);
+      if (focusElement('detail-close')) webFocusedEntry.current = entry;
+      else if (++attempts < 120) frame = requestAnimationFrame(focus);
     };
     frame = requestAnimationFrame(focus);
     return () => cancelAnimationFrame(frame);
@@ -117,7 +128,9 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
       </View>
     );
   }
-  const tree = node ?? vela.doc?.routes[route];
+  const kind = contentHost?.env.detail?.title[0]?.kind;
+  const tree = node ?? (route === 'title' && (kind === 'show' || kind === 'season')
+    ? vela.doc?.seriesTitle : vela.doc?.routes[route]);
   if (!host || !contentHost || !tree || !drawn) return <View style={{ flex: 1 }} />;
   // Search draws in home's view, after home's nodes, while a query is open (docs/skin-schema.md).
   const search = route === 'home' && contentHost.env.query !== '' ? vela.doc?.routes.search : undefined;

@@ -8,8 +8,9 @@ describe('document action links', () => {
     expect(actionHref({ route: 'library', entry: 'films' }, 'select', 'movie-1|movie||')).toBe('/title/movie-1?library=films');
   });
 
-  test('season cards link to their show and collections keep their kind', () => {
-    expect(actionHref({ route: 'home', entry: 'home' }, 'select', 'season-2|season||show-1')).toBe('/title/show-1');
+  test('season cards link to the season page and collections keep their kind', () => {
+    expect(actionHref({ route: 'home', entry: 'home' }, 'select', 'season-2|season||show-1')).toBe('/title/season-2?parent=show-1');
+    expect(actionHref({ route: 'title', entry: 'episode-1' }, 'select', '@number:2|season||show-1')).toBe('/title/show-1');
     expect(actionHref({ route: 'home', entry: 'home' }, 'select', 'favourites|playlist')).toBe('/collection/favourites?playlist=1');
   });
 

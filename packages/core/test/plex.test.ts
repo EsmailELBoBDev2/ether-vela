@@ -313,7 +313,7 @@ describe('discoverPlexServers', () => {
   });
 });
 
-test('episode and season posters use series art, while landscape cards keep episode stills', async () => {
+test('episodes use series posters and stills, while seasons use their own posters', async () => {
   routeFetch({ 'GET /hubs/search': { MediaContainer: { Hub: [{ Metadata: [
     { ...episode, grandparentTitle: 'Severance', thumb: '/library/metadata/20/thumb', grandparentThumb: '/library/metadata/18/thumb', art: '/library/metadata/18/art' },
     { ratingKey: 19, type: 'season', title: 'Season 2', index: 2, parentRatingKey: 18, parentTitle: 'Severance', thumb: '/library/metadata/19/thumb', parentThumb: '/library/metadata/18/thumb' },
@@ -325,7 +325,7 @@ test('episode and season posters use series art, while landscape cards keep epis
     ['poster', `${ORIGIN}/library/metadata/18/thumb`], ['still', `${ORIGIN}/library/metadata/20/thumb`], ['backdrop', `${ORIGIN}/library/metadata/18/art`],
   ]);
   expect(items[1]).toMatchObject({ showName: 'Severance', seasonNumber: 2 });
-  expect(items[1]!.artwork[0]!.sizes[0]!.url).toBe(`${ORIGIN}/library/metadata/18/thumb`);
+  expect(items[1]!.artwork[0]!.sizes[0]!.url).toBe(`${ORIGIN}/library/metadata/19/thumb`);
   expect(items[2]!.artwork.map(a => a.kind)).toEqual(['still']);
 });
 

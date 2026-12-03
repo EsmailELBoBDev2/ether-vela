@@ -47,9 +47,10 @@ export function actionHref(place: Place, action: Action, arg: string, library: R
           row: place.route === 'home' && kind === 'collection' ? row.join('|') : undefined,
         }) : undefined;
       if (!TITLE_KINDS.includes(kind)) return undefined;
-      const target = kind === 'season' && showId ? showId : id;
+      const numberedSeason = kind === 'season' && id.startsWith('@number:');
+      const target = numberedSeason ? showId : id;
       const library = place.route === 'library' ? place.entry : place.library;
-      return target ? path(`/title/${encodeURIComponent(target)}`, { library }) : undefined;
+      return target ? path(`/title/${encodeURIComponent(target)}`, { library, parent: kind === 'season' && !numberedSeason ? showId : undefined }) : undefined;
     }
     default: return undefined;
   }

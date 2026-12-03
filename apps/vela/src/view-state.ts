@@ -1,4 +1,4 @@
-// The view state documents read beside the data: open flags (menus, panels), the chosen season,
+// The view state documents read beside the data: open flags (menus, panels),
 // the hero on show (rotating every 9 seconds unless motion is reduced, a
 // query is open or the hero's trailer is playing), and the system's reduced-motion setting.
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -14,8 +14,6 @@ export interface ViewState {
   /** Open this flag alone (keep- flags stay); pressed again it closes. */
   onlyFlag(flag: string): void;
   resetFlags(): void;
-  season: string;
-  setSeason(id: string): void;
   heroIndex: number;
   setHeroIndex(index: number): void;
   stepHero(direction: -1 | 1): void;
@@ -24,7 +22,6 @@ export interface ViewState {
 
 export function useViewState(heroCount: number, query: string, heroPreviewing: boolean, onHome = true): ViewState {
   const [flags, setFlags] = useState<string[]>([]);
-  const [season, setSeason] = useState('');
   const [heroIndex, setHeroIndex] = useState(0);
   const stepHero = useCallback((direction: -1 | 1) => {
     if (heroCount > 1) setHeroIndex(current => (current + direction + heroCount) % heroCount);
@@ -66,10 +63,8 @@ export function useViewState(heroCount: number, query: string, heroPreviewing: b
     toggleFlag,
     onlyFlag,
     resetFlags,
-    season,
-    setSeason,
     heroIndex: heroCount ? heroIndex % heroCount : 0,
     setHeroIndex, stepHero,
     still,
-  }), [flags, setFlag, toggleFlag, onlyFlag, resetFlags, season, heroCount, heroIndex, stepHero, still]);
+  }), [flags, setFlag, toggleFlag, onlyFlag, resetFlags, heroCount, heroIndex, stepHero, still]);
 }
