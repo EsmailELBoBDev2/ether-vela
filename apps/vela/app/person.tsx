@@ -5,13 +5,13 @@ import { BackHandler, Platform } from 'react-native';
 import { useVela, useVelaState } from '@vela/core/react';
 import { libraryCard, msg, personSectionLabels, type Card, type Load } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
-import { DocumentScreen } from '../src/screen';
+import { DetailSystemBars, DocumentScreen } from '../src/screen';
 import { closeModal } from '../src/modal-motion';
 
 /** A person's server-provided filmography, drawn by the active skin. */
 export default function PersonPage() {
   const params = useLocalSearchParams<{ id?: string; title?: string; name?: string; library?: string }>();
-  return <PersonContent key={JSON.stringify(params)} />;
+  return <DetailSystemBars><PersonContent key={JSON.stringify(params)} /></DetailSystemBars>;
 }
 
 function PersonContent() {

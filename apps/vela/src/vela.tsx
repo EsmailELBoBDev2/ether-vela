@@ -90,11 +90,13 @@ import { libraryOpenParams } from './browse/library-query';
 import { screenOf, screenPath } from './plugin-screens';
 import { useTopShelf } from './top-shelf';
 
+export type RouteSize = Pick<Viewport, 'width' | 'height'>;
+
 export interface Vela {
   /** The core store, for its actions (`vela.store.auth.signIn`, …). */
   store: Store;
   /** The host a route draws with once a document and the initial fonts are ready. */
-  host(route: RouteName, entry: string, library?: string): SkinHost | null;
+  host(route: RouteName, entry: string, library?: string, size?: RouteSize): SkinHost | null;
   doc: ResolvedDocument | null;
   docError: string | null;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
@@ -605,11 +607,18 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     }
     if (action === 'library' && arg && arg !== CALENDAR_DESTINATION && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
-  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>(),
+  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[]; windowViewport: Viewport; size?: RouteSize }>(),
     [readEnvironment]);
-  const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
+  const host = useCallback((route: RouteName, entry: string, library?: string, size?: RouteSize): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
-    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
+    const key = `${route}:${entry}:${library ?? ''}`;
+    const previous = hosts.get(key);
+    const windowViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
+    // A modal lays out in its newly rotated native frame before the global window event arrives.
+    const measured = size && (size.width !== windowViewport.width || size.height !== windowViewport.height) ? size : undefined;
+    const routeViewport = !measured ? windowViewport
+      : previous?.windowViewport === windowViewport && previous.size === measured ? previous.host.viewport
+        : { ...windowViewport, ...measured };
     const env = readEnvironment({
       state,
       view,
@@ -617,7 +626,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       route,
       entry,
       library,
-      width,
+      width: routeViewport.width,
       height: routeViewport.height,
       skinCount: documents.length,
       skinName: resolved.doc.name,
@@ -625,11 +634,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       canVisualize: visualizes,
       confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
-    const key = `${route}:${entry}:${library ?? ''}`;
     const playerPointer = hasPlayerPointer();
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
     const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
-    const previous = hosts.get(key);
     const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
     if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
@@ -668,10 +675,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       loadMore,
       prefetch,
     };
-    hosts.set(key, { inputs, host: result, links });
+    hosts.set(key, { inputs, host: result, links, windowViewport, size: measured });
     if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
-  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);
+  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(

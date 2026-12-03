@@ -324,9 +324,9 @@ function FitCell({ id, fit, measure, children }: { id: string; fit: string | nul
 
 /** Clip a layer in its own stacking context. An inset moves only the paint edge, so
  * covering a route keeps the same scroll viewport and focus coordinates for Back. */
-function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: number }) {
+function PaintBoundary({ children, top = 0, onLayout }: { children: ReactNode; top?: number; onLayout?: (event: LayoutChangeEvent) => void }) {
   return (
-    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden', zIndex: 0, marginTop: top }}>
+    <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, overflow: 'hidden', zIndex: 0, marginTop: top }}>
       <View style={{ flex: 1, minHeight: 0, marginTop: -top }}>{children}</View>
     </View>
   );
@@ -335,8 +335,9 @@ function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: numbe
 /** A route tree: its root's children scroll in the route's own vertical ScrollView. `after` is a
  * tree drawn in the same view after the route's own nodes (search, in home's view, while a query is
  * open); `lead` is the host's own element drawn first in that scroll (Apple TV search's Back). */
-function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT }: {
+function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT, onModalLayout }: {
   host: SkinHost; node: RNode; after?: RNode; lead?: ReactNode; hideLibraryViews?: boolean;
+  onModalLayout?: (event: LayoutChangeEvent) => void;
   /** The root binding context (a screen document's: screen/items screenRoot). */
   ctx?: Ctx;
   /** Off where focus belongs elsewhere as the route opens (Apple TV's search keyboard above results). */
@@ -425,7 +426,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
     </>
   );
   return host.env.route === 'title' || host.env.route === 'person'
-    ? <PaintBoundary>{content}</PaintBoundary>
+    ? <PaintBoundary onLayout={onModalLayout}>{content}</PaintBoundary>
     : <View style={{ flex: 1 }}>{content}</View>;
 }
 
@@ -437,7 +438,7 @@ function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
 }
 
 export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.after === b.after && a.lead === b.lead && a.ctx === b.ctx
-  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
+  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus && a.onModalLayout === b.onModalLayout
   && sameRouteHost(a.host, b.host, [b.node, b.after, b.host.doc.libraryViews]));
 
 /** The shared switch outside an animated library scene. */
@@ -1316,7 +1317,11 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
 
   // Detail routes start at their artwork, even though native focus engines try to pull Play or
   // Resume toward the centre. Both the route and a skin's nested title scroller receive the reset.
-  const openingAtTop = opensAtTop(env.route) && (!!route || (!!fx.scrollY && !fx.scrollX));
+  // A route can clip its own frame and delegate scrolling to an inner region.
+  const modalRoot = route && (env.route === 'title' || env.route === 'person');
+  const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
+  const routeScroll = !!route && !clipsModal;
+  const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   useLayoutEffect(() => {
     if (!openingAtTop || env.load !== 'ready') return;
     opened.current = Date.now();
@@ -1455,6 +1460,9 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const masked = !filled && !Platform.isTV && !!(fx.mask || fx.radialMask);
   const [geometry, inner] = masked ? partition(drawn, GEOMETRY) : [{}, drawn];
   const boxStyleFinal = masked ? { ...inner, flexGrow: 1 } : drawn;
+  const dialog = web && modalRoot
+    ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': env.detail?.title[0]?.name ?? 'Details' }
+    : {};
   const a11y = a11yProps(node, ctx, env);
   const hitEdge = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => {
     const value = boxStyleFinal[`border${side}Width`] ?? boxStyleFinal.borderWidth;
@@ -1469,7 +1477,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     ? { onMouseEnter: () => set('hover', true), onMouseLeave: () => set('hover', false) } : {};
 
   let element: ReactNode;
-  if (route || fx.scrollX || fx.scrollY) {
+  if (routeScroll || fx.scrollX || fx.scrollY) {
     const horizontal = !route && !!fx.scrollX && !fx.scrollY;
     const [contentStyle, scrollerStyle] = scrollStyles(boxStyleFinal, !!route, web);
     const guided = scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
@@ -1551,11 +1559,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
-        {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})}
-        {...a11y} {...(web && route && (env.route === 'title' || env.route === 'person')
-          // The page's main landmark is the screen wrapper (the skip link's target); a route
-          // adds only its dialog role, so there is exactly one main.
-          ? { role: 'dialog', 'aria-modal': true, 'aria-label': env.detail?.title[0]?.name ?? 'Details' } : {})}>
+        {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})} {...a11y} {...dialog}>
         {content}
       </AScroll>
     );
@@ -1770,7 +1774,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
           if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
         } } : {})} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
-        {...(press ? { nativeID: a11y.nativeID } : a11y)} {...stopProps}
+        {...(press ? { nativeID: a11y.nativeID } : a11y)} {...dialog} {...stopProps}
         {...(focusFrame ? { collapsable: false } : {})}>
         {paintBackground(boxStyleFinal.backgroundImage, boxStyleFinal as ViewStyle)}
         {layers}
