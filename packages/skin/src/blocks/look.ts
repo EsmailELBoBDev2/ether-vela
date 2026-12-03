@@ -10,7 +10,7 @@ import { useOptionalHost } from '../host';
 import { resolveUi } from '../resolve/ui';
 import type { UiTokens } from '../resolve/ui-defaults';
 import { tvPixelScale } from '../tv-pixel-scale';
-import { barOffset } from './bar';
+import { usePageTop } from '../page-header';
 
 export { barOffset } from './bar';
 
@@ -89,10 +89,8 @@ export function useBlockLook(): BlockLook {
   const width = host?.viewport.width ?? window.width;
   const height = host?.viewport.height ?? window.height;
   const still = host?.env.still ?? false;
-  const shell = host?.doc.document.slots?.shell;
-  const insetTop = host?.viewport.insets.top ?? 0;
   const small = width < 640;
-  const barCss = useMemo(() => barOffset(shell, small, insetTop), [shell, small, insetTop]);
+  const barTop = usePageTop(host ?? undefined);
   return useMemo(() => {
     const ui = resolveUi(block);
     const light = isLight(ui.page);
@@ -118,9 +116,9 @@ export function useBlockLook(): BlockLook {
       chipFill: alpha(ui.ink, 0.07),
       live: ui.live,
       gutter: small ? px(18) : Math.max(px(28), width * 0.04),
-      barTop: barCss ? px(barCss) : 0,
+      barTop,
       px,
       face: (weight = 400, display = false) => fontFace(display ? ui.fontDisplay : ui.font, String(weight), false),
     };
-  }, [block, width, height, small, still, barCss]);
+  }, [block, width, height, small, still, barTop]);
 }

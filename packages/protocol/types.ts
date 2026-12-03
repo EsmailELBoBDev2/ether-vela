@@ -87,6 +87,8 @@ export interface ServerCapabilities {
     playlists?: Feature & { maxEntries?: number };
     /** Whether the owner allows Favorite actions. Older servers omit this. */
     favorites?: Feature;
+    /** Missing on servers without the viewer calendar endpoint. */
+    calendar?: Feature;
     /** A client that sets ClientCapabilities.features.adaptiveHLS gets a multi-variant master (the remux as the top
      * rung when it can, transcode rungs started on demand) on an HLS path marked `adaptive` (Ether 0.3.25). */
     adaptiveHLS?: Feature & { serverHandoff?: boolean };
@@ -246,6 +248,26 @@ export interface MediaSummary { video: { codec?: string; width?: number; height?
 export type PendingPart = 'seasons' | 'episodes' | 'extras' | 'trailer';
 /** A partial answer: `pending` names the parts still in flight; ask again after `refreshAfterMs`. */
 export interface PartialAnswer { pending?: PendingPart[]; refreshAfterMs?: number }
+export type CalendarFilter = 'all' | 'mine' | 'picks';
+export interface CalendarQuery { start: string; end: string; timezone: string; filter: CalendarFilter }
+export interface CalendarEvent {
+  id: ID;
+  /** Viewer-local civil date in the requested zone. */
+  date: string;
+  airAt?: Timestamp;
+  kind: 'episode' | 'movie';
+  title: Title;
+  show?: { id: ID; name: string };
+  season?: number;
+  episode?: number;
+  episodeName?: string;
+  reason: 'following' | 'watchlist' | 'watching' | 'favorite' | 'pick';
+  watched: boolean;
+  available: boolean;
+  badges?: string[];
+}
+export interface CalendarResponse { events: CalendarEvent[] }
+
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
   /** Server-selected next episode; null means none. Omitted by older servers. */ nextUp?: Title | null;
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }

@@ -8,8 +8,7 @@
 import { useCallback, useMemo, type MutableRefObject, type ReactNode } from 'react';
 import { View } from 'react-native';
 import type { SkinHost } from '../host';
-import { headerInsetOf } from '../resolve/inherit';
-import { useMediaLook } from '../widgets/media/parts';
+import { usePageTop } from '../page-header';
 import { builtinDocument, builtinHref, builtinScreenId } from '../resolve/builtin';
 import { ScreenView, type ScreenAppActions, type ScreenDestination, type ScreenStateHandle } from './host';
 import { HOME_PLACE, placeKey, type ExperiencePlace } from './experience-route';
@@ -75,13 +74,12 @@ export function ExperienceView({ experience, libraryId, place: asked, go, host, 
   const shellHost = useMemo<SkinHost>(() => ({ ...host, children: page }), [host, page]);
   // The shell starts below the skin's navigation, wherever the skin draws it (overlay or in flow): the
   // inset is the host's, so every experience's shell gets it; the shell document adds its own space.
-  const m = useMediaLook();
-  const inset = host.doc.document.traits?.headerInset ?? headerInsetOf(host.doc.document.slots?.shell);
+  const top = usePageTop(host);
   if (!hasExperience(experience)) return <>{missing}</>;
   const shellView = <ScreenView target={shellTarget} href={builtinHref(experience, 'shell')} params={shellParams} host={shellHost} active={active} actions={pageActions} route={false} handle={shell} />;
   if (inline) return shellView;
   return (
-    <View pointerEvents="box-none" style={[{ flex: 1 }, m.box({ 'padding-top': m.small ? inset.small : inset.wide })]} testID="experience-shell">
+    <View pointerEvents="box-none" style={{ flex: 1, paddingTop: top }} testID="experience-shell">
       {shellView}
     </View>
   );
