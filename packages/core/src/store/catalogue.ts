@@ -5,7 +5,7 @@ import type * as V from '../wire';
 import { mediaClass } from '../media';
 import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
-import { clientLaunchEligible } from '../client-launch';
+import { ClientLaunchPreparation, clientLaunchEligible } from '../client-launch';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
 import { EtherAdapter } from '../adapter/ether';
@@ -94,11 +94,30 @@ interface HeldPart<T = unknown> {
 const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringify(['collection', id, row])}`;
 
 export class Catalogue {
-  async launchClientApp(id: string, parentOrigin?: string, signal?: AbortSignal): Promise<V.ClientLaunch> {
+  private readonly launchPreparation = new ClientLaunchPreparation();
+
+  prepareClientApp(id: string, parentOrigin?: string): (() => void) | undefined {
+    return this.launchPreparation.prepare(this.launchKey(id, parentOrigin), signal => this.launchClientApp(id, parentOrigin, signal));
+  }
+
+  claimClientAppPreparation(id: string, parentOrigin?: string): void {
+    this.launchPreparation.claim(this.launchKey(id, parentOrigin));
+  }
+
+  private launchKey(id: string, parentOrigin?: string): string {
+    return JSON.stringify([this.session.epoch, parentOrigin, id]);
+  }
+
+  async launchClientApp(id: string, parentOrigin?: string, signal?: AbortSignal, usePrepared = false): Promise<V.ClientLaunch> {
     const epoch = this.session.epoch;
     const { adapter } = await this.session.ready();
     if (!this.platformLaunchesApps || !(adapter instanceof EtherAdapter)) throw new Error('Interactive apps are unavailable');
     this.session.check(epoch, 'client launch');
+    if (usePrepared) {
+      const prepared = await this.launchPreparation.take(this.launchKey(id, parentOrigin), signal);
+      this.session.check(epoch, 'client launch');
+      if (prepared) return prepared;
+    }
     const launch = await adapter.launchClientApp(id, parentOrigin, signal);
     this.session.check(epoch, 'client launch');
     return launch;
@@ -340,6 +359,7 @@ export class Catalogue {
     private readonly platformLaunchesApps = false,
   ) {
     session.onReset(() => {
+      this.launchPreparation.clear();
       for (const controller of this.viewControllers) controller.abort();
       this.viewControllers.clear();
       this.libraryReads.clear();

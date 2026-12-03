@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { clientLaunchEligible, clientLaunchOrigin, parseClientLaunch } from '../src/client-launch';
+import { ClientLaunchPreparation, clientLaunchEligible, clientLaunchOrigin, parseClientLaunch } from '../src/client-launch';
 import type { ClientLaunch } from '../src/wire';
 
 const origin = 'https://ether.test/proxy';
@@ -47,4 +47,40 @@ test('preserves the opaque plugin payload and binds the companion bundle to the 
   ]) {
     expect(() => parseClientLaunch({ ...launch, companion }, origin, launch.titleId, now)).toThrow('Invalid client launch');
   }
+});
+
+test('Play consumes the matching in-flight title preparation once', async () => {
+  const preparation = new ClientLaunchPreparation();
+  const launch = fixture();
+  const response = Promise.withResolvers<ClientLaunch>();
+  let signal: AbortSignal | undefined;
+  const leave = preparation.prepare('viewer/origin/item', requestSignal => {
+    signal = requestSignal;
+    return response.promise;
+  });
+  preparation.prepare('viewer/origin/item', async () => { throw new Error('Duplicate'); });
+  expect(await preparation.take('other viewer/origin/item')).toBeUndefined();
+  preparation.claim('viewer/origin/item');
+  leave?.();
+  expect(signal?.aborted).toBe(false);
+  expect(preparation.prepare('another title', async () => launch)).toBeUndefined();
+  const play = preparation.take('viewer/origin/item');
+  response.resolve(launch);
+  expect(await play).toBe(launch);
+  expect(await preparation.take('viewer/origin/item')).toBeUndefined();
+});
+
+test('switching or leaving titles aborts unused preparation and Play refreshes an expired ticket', async () => {
+  const preparation = new ClientLaunchPreparation();
+  const signals: AbortSignal[] = [];
+  const launch = { ...fixture(), expiresAt: new Date(Date.now() - 10_000).toISOString() };
+  const request = async (signal: AbortSignal) => { signals.push(signal); return launch; };
+  preparation.prepare('first title', request);
+  preparation.prepare('second title', request);
+  expect(signals[0]?.aborted).toBe(true);
+  expect(await preparation.take('second title')).toBeUndefined();
+  const leave = preparation.prepare('third title', request);
+  leave?.();
+  expect(signals[2]?.aborted).toBe(true);
+  expect(await preparation.take('third title')).toBeUndefined();
 });

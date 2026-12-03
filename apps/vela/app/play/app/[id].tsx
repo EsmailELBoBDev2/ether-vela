@@ -123,7 +123,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
         await store.catalogue.title(id, false, signal);
         const detail = store.getState().titles[id]?.value;
         if (detail?.playTarget !== `${id}|app` || !detail.canPlay) throw new Error('App unavailable');
-        const descriptor = await store.catalogue.launchClientApp(id, parentOrigin, signal);
+        const descriptor = await store.catalogue.launchClientApp(id, parentOrigin, signal, true);
         if (signal.aborted) return;
         didInit.current = false;
         current.current = descriptor;

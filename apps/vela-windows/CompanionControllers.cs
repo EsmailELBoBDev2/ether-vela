@@ -147,7 +147,7 @@ internal sealed partial class CompanionControllers : IDisposable
             }
             if (first.Length != 3 || first[0] != "GET" || first[2] != "HTTP/1.1" ||
                 headers.GetValueOrDefault("Host") != authority) return;
-            var match = PadPath().Match(first[1]);
+            var match = CompanionPath().Match(first[1]);
             if (!match.Success) { await Reply(stream, "404 Not Found", [], "", deadline.Token); return; }
             KeyValuePair<int, Pairing> selected;
             lock (slots)
@@ -292,7 +292,7 @@ internal sealed partial class CompanionControllers : IDisposable
     [GeneratedRegex(@"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|169\.254\.)")]
     private static partial Regex PrivateAddress();
     [GeneratedRegex(@"^/companion/([A-Za-z0-9_-]{24})(?:/([A-Za-z0-9][A-Za-z0-9_.-]{0,70})?)?$")]
-    private static partial Regex PadPath();
+    private static partial Regex CompanionPath();
     [GeneratedRegex(@"^[A-Za-z0-9+/]{22}==$")]
     private static partial Regex SocketKey();
 }

@@ -12,13 +12,19 @@ describe('Interactive plugin apps', () => {
     try {
       await signInMockViewer(app, screen);
       const page = runningBrowserPage(origin);
+      let launches = 0;
+      page.on('request', request => {
+        if (request.method() === 'POST' && request.url().endsWith('/titles/mock-interactive-counter/launch')) launches++;
+      });
       await app.open('/vela/title/mock-interactive-counter');
       const play = screen.getByTestId('detail-play');
       await expect(play).toHaveAttribute('href', '/vela/play/app/mock-interactive-counter');
+      await expect.poll(() => launches).toBe(1);
       await page.clock.install();
       await play.tap();
       const menu = screen.getByRole('button', 'App menu');
       await expect(menu).toBeVisible({ timeout: 30_000 });
+      expect(launches).toBe(1);
       await page.clock.fastForward(25_000);
       await expect(screen.getByTestId('interactive-status')).toHaveCount(0);
       const frame = page.getByTestId('interactive-display-frame').contentFrame();
@@ -62,6 +68,8 @@ describe('Interactive plugin apps', () => {
       await expect.poll(() => total.textContent()).toBe('1');
       await screen.getByRole('button', 'Quit app').tap();
       await expect(play).toBeVisible();
+      await page.clock.fastForward(600);
+      expect(launches).toBe(1);
     } finally {
       await fetch(fixture, { method: 'DELETE' });
     }
@@ -75,17 +83,29 @@ describe('Interactive plugin apps', () => {
     try {
       await signInMockViewer(app, screen);
       const page = runningBrowserPage(origin);
+      let launches = 0;
+      page.on('request', request => {
+        if (request.method() === 'POST' && request.url().endsWith('/titles/mock-interactive-counter/launch')) launches++;
+      });
       await app.open('/vela/screen/counter');
       await expect(screen.getByTestId('nav-Counter')).toHaveAttribute('href', '/vela/screen/counter');
       await expect(screen.getByTestId('nav-Our Living World')).toHaveCount(0);
       const open = screen.getByRole('button', 'Open counter title');
+      await expect(open).toBeVisible();
+      await page.clock.install();
+      await page.getByRole('button', { name: 'Open counter title' }).focus();
+      await page.getByRole('button', { name: 'Play counter directly' }).focus();
+      await page.clock.fastForward(600);
+      expect(launches).toBe(0);
       await open.tap();
       await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', '/vela/play/app/mock-interactive-counter');
+      await expect.poll(() => launches).toBe(1);
       await page.keyboard.press('Escape');
       await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/screen/counter');
       await expect(open).toBeVisible();
       await screen.getByRole('button', 'Play counter directly').tap();
       await expect(screen.getByRole('button', 'App menu')).toBeVisible();
+      expect(launches).toBe(2);
       expect(new URL(await browser.url()).pathname).toBe('/vela/play/app/mock-interactive-counter');
       await screen.getByRole('button', 'App menu').tap();
       await screen.getByRole('button', 'Quit app').tap();

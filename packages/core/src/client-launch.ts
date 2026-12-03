@@ -23,6 +23,46 @@ export function clientLaunchEligible(value: { version?: number } | undefined, ho
   return hostAvailable && value?.version === 1;
 }
 
+/** Holds one unconsumed launch ticket from an explicitly opened title. */
+export class ClientLaunchPreparation {
+  private pending?: { key: string; controller: AbortController; result: Promise<ClientLaunch | undefined>; claimed: boolean };
+
+  prepare(key: string, request: (signal: AbortSignal) => Promise<ClientLaunch>): (() => void) | undefined {
+    if (this.pending?.key === key || this.pending?.claimed) return;
+    this.clear();
+    const controller = new AbortController();
+    const pending = { key, controller, result: request(controller.signal).catch(() => undefined), claimed: false };
+    this.pending = pending;
+    return () => {
+      if (this.pending === pending && !pending.claimed) this.clear();
+    };
+  }
+
+  clear(): void {
+    this.pending?.controller.abort();
+    this.pending = undefined;
+  }
+
+  claim(key: string): void {
+    if (this.pending?.key === key) this.pending.claimed = true;
+  }
+
+  async take(key: string, signal?: AbortSignal): Promise<ClientLaunch | undefined> {
+    const pending = this.pending;
+    if (pending?.key !== key) return;
+    this.pending = undefined;
+    const abort = () => pending.controller.abort();
+    if (signal?.aborted) abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      const launch = await pending.result;
+      if (launch && !signal?.aborted && Date.parse(launch.expiresAt) > Date.now()) return launch;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+    }
+  }
+}
+
 /** Only ordinary web origins and Vela's registered Electron origin may embed a player. */
 export function clientLaunchOrigin(origin: string): string | undefined {
   if (origin === 'vela-app://app') return origin;

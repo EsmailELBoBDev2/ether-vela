@@ -20,6 +20,7 @@ import { seasonByKey } from './detail-season';
 import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
+import { clientLaunchParentOrigin } from './data/platform';
 
 const TITLE_KINDS = ['', 'movie', 'show', 'season', 'episode'];
 
@@ -111,6 +112,9 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
           const params = playParams(arg);
           const title = store.getState().titles[params.id]?.value;
           if (title?.playTarget === `${params.id}|app`) {
+            if (place.route === 'title' && place.entry === params.id) {
+              store.catalogue.claimClientAppPreparation(params.id, clientLaunchParentOrigin());
+            }
             router.navigate({ pathname: '/play/app/[id]', params: { id: params.id } });
           } else {
             router.navigate({ pathname: '/watch/[id]', params });
