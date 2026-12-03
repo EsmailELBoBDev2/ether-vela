@@ -70,7 +70,7 @@ async function opfsPage(page: Page): Promise<{ page: Page; close(): Promise<void
     const fresh = context.pages()[0] ?? await context.newPage();
     fresh.setDefaultTimeout(15_000);
     await fresh.goto(url);
-    await fresh.getByRole('button', { name: 'Sign in with a username instead', exact: true }).tap();
+    await fresh.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
     await fresh.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
     await fresh.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
     await fresh.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
