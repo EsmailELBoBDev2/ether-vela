@@ -97,14 +97,22 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
 });
 
 describe('Sports release gate', { session: 'lab-viewer' }, () => {
-  test('index and a live game page expose the current airing', async ({ app, screen }) => {
+  test('index and a live event page expose its match or leaderboard', async ({ app, screen }) => {
     await app.open('/vela/screen/sports');
     await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByRole('heading', 'Sports')).toBeVisible();
     await expect(screen.getByTestId('sports-hero')).toBeVisible();
     await screen.getByTestId('sports-hero-details').tap();
 
-    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
-    await expect(screen.getByTestId('sports-game-centre')).toBeVisible();
+    const event = screen.getByTestId('sports-game');
+    await expect(event).toBeVisible({ timeout: 30_000 });
+    const match = event.getByTestId('sports-game-centre');
+    const leaderboard = event.getByText(/^Leaderboard$/).first();
+    await expect.poll(async () => await match.isVisible() || await leaderboard.isVisible()).toBe(true);
+    if (await match.isVisible()) {
+      await expect(match).toBeVisible();
+    } else {
+      await expect(leaderboard).toBeVisible();
+    }
   });
 });
