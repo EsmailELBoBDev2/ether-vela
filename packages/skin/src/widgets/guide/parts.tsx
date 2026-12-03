@@ -108,7 +108,7 @@ interface PressProps {
   role?: 'button' | 'tab';
   toggled?: boolean;
   /** Web keyboard: a key pressed while this has focus. */
-  onKey?: (key: string, prevent: () => void, sequence?: number) => void;
+  onKey?: (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
   onDirectionQuiet?(sequence: number): void;
   /** Whether the TV focus engine may land here. */
   focusable?: boolean;

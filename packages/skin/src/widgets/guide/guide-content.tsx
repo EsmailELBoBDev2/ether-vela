@@ -1,12 +1,12 @@
 import { guideSelection } from './diagnostics';
-import { GuideFocusScope, GuideToolbar } from './focus';
+import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
 import { programmeSelection } from './selection';
 import { hasFlowHeader } from '../../resolve/inherit';
 // The channel guide as an app (widget `guide`, and the Live TV route): a half-height header with
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
-import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
+import { useMemo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
@@ -216,6 +216,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const preview = (showGrid || cinematic) && !expanded ? (
     <View style={{ ...(landscape ? { width: previewWidth } : { height: headerHeight }), flexShrink: 0, overflow: 'hidden' }}>
       {picked ? (
+        <GuideDecoration>
         <GuideHero
           look={look}
           channel={picked.channel}
@@ -231,9 +232,11 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           onWatch={watch}
           onReplay={archive ? replay : undefined}
         />
+        </GuideDecoration>
       ) : null}
       {!landscape && view.tile.state !== 'off' ? (
         <View style={{ position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
+          <GuideDecoration preserve>
           <GuideTile
             look={look}
             tile={view.tile}
@@ -243,6 +246,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
             still={still}
             controller={controller}
           />
+          </GuideDecoration>
         </View>
       ) : null}
     </View>
@@ -445,6 +449,13 @@ function GuideBody(props: BodyProps) {
       />
     </View>
   );
+}
+
+/** The header keeps its height. Keep the existing preview player attached while its picture is hidden. */
+function GuideDecoration({ children, preserve = false }: { children: ReactNode; preserve?: boolean }) {
+  const lightweight = useGuideLightweight();
+  if (preserve) return <View style={lightweight ? { display: 'none' } : undefined}>{children}</View>;
+  return lightweight ? null : children;
 }
 
 /** The details follow selection; with none it shows the hand-off's channel, else the first airing. */

@@ -1,12 +1,13 @@
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
 import { useDirectionQuiet, useRemote, pressed } from '../player/remote';
+import { heldGuideDirection } from './held-direction';
 import { holdBack } from '../../menu-key';
 
-type Key = (key: string, prevent: () => void, sequence?: number) => void;
+type Key = (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
 interface Entry { target: Focusable; key?: Key; quiet?: (sequence: number) => void; toolbar?: boolean; nativeGrid?: boolean }
 interface Navigation {
   register(id: string, entry: Entry | null): void;
@@ -27,9 +28,20 @@ export const GuideRegion = createContext<'header' | 'toolbar'>('header');
 export function GuideToolbar({ children }: { children: ReactNode }) { return <GuideRegion.Provider value="toolbar">{children}</GuideRegion.Provider>; }
 export const GuideNavigation = createContext<Navigation | null>(null);
 export const useGuideNavigation = () => useContext(GuideNavigation);
+const HeldDirection = createContext<ReturnType<typeof heldGuideDirection> | null>(null);
+export const useHeldGuideDirection = () => useContext(HeldDirection);
+const inactive = () => false;
+const unsubscribed = () => () => {};
+export function useGuideLightweight() {
+  const held = useHeldGuideDirection();
+  return useSyncExternalStore(held?.subscribe ?? unsubscribed, held?.snapshot ?? inactive, held?.snapshot ?? inactive);
+}
+
 
 /** Native and DOM targets share one pending destination. Mounting it fulfils the request. */
 export function GuideFocusScope({ children, enter, leave, escape, top, rewind, active = true }: { children: ReactNode; enter(): void; leave(): void; escape(): void; top(): void; rewind(): void; active?: boolean }) {
+  const held = useMemo(heldGuideDirection, []);
+  useEffect(() => held.clear, [held]);
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const enabled = useRef(active); enabled.current = active;
   const latest = useRef(enter); latest.current = enter;
@@ -97,10 +109,10 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
     return { navigation, deactivate() { current = ''; blurredFrom = ''; pending = ''; gridOwned = false; holdGridBack(false); leaving.current(); }, externalFocus(target: EventTarget | null) {
       if (target === document.body || [...entries.values()].some(entry => entry.target === target)) return;
       if (gridOwned || current || blurredFrom) { pending = ''; leaving.current(); } current = ''; blurredFrom = ''; gridOwned = false;
-    }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number) {
+    }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number, repeat?: boolean) {
       const entry = entries.get(current);
       if (!entry) return;
-      if (entry.key) entry.key(key, () => {}, sequence);
+      if (entry.key) entry.key(key, () => {}, sequence, repeat);
       else if (entry.toolbar && key === 'ArrowDown') latest.current();
     } };
   }, []);
@@ -119,19 +131,19 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
     if (Platform.OS === 'android') {
       const press = androidGuidePress(event);
       if (press === 'release') stopRepeat();
-      if (press === 'start' || press === 'repeat') state.key(key, event.directionSequence);
+      if (press === 'start' || press === 'repeat') state.key(key, event.directionSequence, press === 'repeat');
       return;
     }
     if (/^long/i.test(event.eventType)) {
       if (Number(event.eventKeyAction) === 0) {
         if (!repeating.current) {
-          state.key(key);
-          repeating.current = setInterval(() => state.key(key), 150);
+          state.key(key, undefined, true);
+          repeating.current = setInterval(() => state.key(key, undefined, true), 150);
         }
       } else stopRepeat();
       return;
     }
     if (pressed(event)) state.key(key);
   });
-  return <GuideNavigation.Provider value={state.navigation}>{children}</GuideNavigation.Provider>;
+  return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>{children}</GuideNavigation.Provider></HeldDirection.Provider>;
 }

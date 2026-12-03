@@ -17,6 +17,7 @@ import { Line, Press } from './parts';
 
 interface RowProps {
   look: GuideLook;
+  lightweight: boolean;
   channel: GuideChannel;
   scale: number;
   row: number;
@@ -71,6 +72,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
         <ProgrammeCell
           key={Platform.isTV ? keys[index] : p.id}
           look={look}
+          lightweight={props.lightweight}
           programme={p}
           channel={channel}
           scale={scale}
@@ -92,7 +94,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
       ))}
     </View>
   );
-}, (a, b) => a.look === b.look && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
+}, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to
   && a.focus === b.focus && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch

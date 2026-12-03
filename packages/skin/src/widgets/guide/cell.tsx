@@ -12,6 +12,7 @@ import { useGuideProgrammeFocus, type GuideRowFocus } from './row-focus';
 
 export interface CellProps {
   look: GuideLook;
+  lightweight: boolean;
   programme: GuideProgramme;
   channel: GuideChannel;
   scale: number;
@@ -77,7 +78,7 @@ function metaLine(p: GuideProgramme): string {
 
 export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   guideRender('cell');
-  const { look, programme: p, channel, scale, row, small, nowMinute, scrollX } = props;
+  const { look, lightweight, programme: p, channel, scale, row, small, nowMinute, scrollX } = props;
   const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p.id);
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
@@ -129,8 +130,8 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
             : undefined,
       })}
     >
-      {elapsed > 0 ? <ProgrammeFill elapsed={elapsed} left={left + 2} scrollX={scrollX} look={look} /> : null}
-      {p.tone >= 0 && width > 24 ? (
+      {!lightweight && elapsed > 0 ? <ProgrammeFill elapsed={elapsed} left={left + 2} scrollX={scrollX} look={look} /> : null}
+      {!lightweight && p.tone >= 0 && width > 24 ? (
         <View
           style={{
             position: 'absolute',
@@ -145,10 +146,11 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
         />
       ) : null}
       {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} airing={p.airing}
-        replayId={replay ? p.id : undefined} details={width > 110 ? metaLine(p) : undefined} /> : null}
+        replayId={replay ? p.id : undefined}
+        lightweight={lightweight} hasDetails={width > 110} details={!lightweight && width > 110 ? metaLine(p) : undefined} /> : null}
     </CellSurface>
   );
-}, (a, b) => a.look === b.look && a.channel.id === b.channel.id && a.channel.name === b.channel.name
+}, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.focus === b.focus && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name
@@ -158,20 +160,26 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   && a.programme.replay === b.programme.replay && a.programme.ended === b.programme.ended);
 
 /** Selection changes reuse the same text and replay glyph, including the Text layout. */
-const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, details }: {
+const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, details, lightweight, hasDetails }: {
   look: GuideLook;
   small: boolean;
   title: string;
   airing: boolean;
+  lightweight: boolean;
+  hasDetails: boolean;
   replayId?: string;
   details?: string;
 }) {
   return <View style={{ flex: 1, justifyContent: 'center', gap: small ? 3 : 4, paddingLeft: 12, paddingRight: 10, minWidth: 0 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
-      {replayId === undefined ? null : <View testID={`replay-${replayId}`}><Glyph name="replay" size={small ? 11 : 12} color={look.accent} /></View>}
+      {replayId === undefined ? null : <View style={{ width: small ? 11 : 12 }} testID={lightweight ? undefined : `replay-${replayId}`}>
+        {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}
+      </View>}
       <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
     </View>
-    {details === undefined ? null : <Line look={look} size={12} color={airing ? look.accent : look.inkSecondary} tabular>{details}</Line>}
+    {hasDetails ? <View style={{ height: 20 }}>
+      {details === undefined ? null : <Line look={look} size={12} color={airing ? look.accent : look.inkSecondary} tabular>{details}</Line>}
+    </View> : null}
   </View>;
 });
 
