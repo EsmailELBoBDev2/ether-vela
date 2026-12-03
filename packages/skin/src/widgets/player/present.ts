@@ -270,10 +270,9 @@ function trackOptions(planned: AnyTrack[], observed: AnyTrack[], subtitle = fals
     for (const item of items) result.set(label(item), (result.get(label(item)) ?? 0) + 1);
     return result;
   };
-  const sameLabel = counts(options);
+  const sameLabel = counts(options.filter((_, index) => !entries[index]?.default));
   const described = options.map((option, index) => {
-    if (sameLabel.get(label(option)) === 1 || !entries[index]?.default) return option;
-    if (!entries.some((track, other) => !track.default && label(options[other]!) === label(option))) return option;
+    if (!entries[index]?.default || !sameLabel.has(label(option))) return option;
     return { ...option, detail: [option.detail, msg('player.audioDefault')].filter(Boolean).join(' · ') };
   });
   const duplicates = counts(described);

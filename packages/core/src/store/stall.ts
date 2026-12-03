@@ -261,7 +261,7 @@ export function stallDeadline(watch: StallWatch): number | null {
   const reconnectDeadline = watch.reconnectingSince === undefined ? -Infinity : watch.reconnectingSince + 60_000 + quiet;
   const deadline = watch.serverPreparing ? patience : Math.min(Math.max(watch.heard + quiet, reconnectDeadline), patience);
   // Since the events dropped, only playing counts: the media that went down with them is not waited for.
-  return watch.eventsLost === null ? deadline : Math.min(deadline, watch.played + quiet);
+  return watch.eventsLost === null ? deadline : Math.min(deadline, Math.max(watch.played + quiet, reconnectDeadline));
 }
 
 /** At the deadline (or after a failure the engine could not ride out): restart, or tell the viewer. */
