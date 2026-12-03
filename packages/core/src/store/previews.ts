@@ -1,7 +1,7 @@
 // Trailer previews: one muted preview at a time, on a server that offers them (Ether's broker).
 // What plays is the card the viewer rests on in a preview row, else the hero on show when the
 // server marked it previewable. Each change of mind is a new generation: the previous grant's
-// session is stopped, and the new one is asked for only after a dwell (700 ms on a card, three
+// session is stopped, and the new one is asked for only after a dwell (five seconds on a card, three
 // seconds on a new hero slide). A trailer the server is still preparing is asked again at its
 // delay, doubled per attempt, at most three times; a grant is dropped when it expires.
 import type * as V from '../wire';
@@ -14,22 +14,26 @@ import type { VelaState } from './index';
 /** The preview playing now: a card's or the hero's (the other id is ''), and its media URL. */
 export interface PreviewState {
   cardId: string;
+  rowId: string;
   heroId: string;
   url: string;
   expiresAt: number;
+  activePicture?: V.ActivePicture;
 }
 
-export const initialPreviews: PreviewState = { cardId: '', heroId: '', url: '', expiresAt: 0 };
+export const initialPreviews: PreviewState = { cardId: '', rowId: '', heroId: '', url: '', expiresAt: 0 };
 
 /** Where previews may play, as the app sees it. */
 export interface PreviewContext {
   /** Home is in front, visible, with no query open and motion allowed. */
   allowed: boolean;
+  /** The Home card preference and at least one supported input are active. */
+  cardsAllowed?: boolean;
   /** The hero on show when the server marked it previewable, else ''. */
   heroId: string;
 }
 
-const CARD_DWELL_MS = 700;
+export const CARD_DWELL_MS = 5_000;
 const HERO_DWELL_MS = 3000;
 const MAX_ATTEMPTS = 3;
 /** A hero trailer holds the carousel at most this long; then the hero counts as played. */
@@ -64,18 +68,19 @@ export class Previews {
     const previous = this.context;
     const wanted = this.desired();
     if (previous.heroId && previous.heroId !== context.heroId) this.played.delete(previous.heroId);
+    const hadCard = !!this.target.cardId;
     this.context = context;
+    if (!context.allowed || !context.cardsAllowed) this.target = { cardId: '', rowId: '' };
     // Only a change in what should play restarts: the hero carousel moving on while a card's
     // trailer plays must not stop that trailer.
-    if (this.desired() === wanted) return;
-    const newSlide = context.heroId !== previous.heroId && !this.target.cardId;
-    this.restart(newSlide ? HERO_DWELL_MS : CARD_DWELL_MS);
+    if (this.desired() === wanted && hadCard === !!this.target.cardId) return;
+    this.restart(this.target.cardId ? CARD_DWELL_MS : HERO_DWELL_MS);
   }
 
   /** Hover or focus came to (`on`) or left a card of a preview row. */
   intent(cardId: string, rowId: string, on: boolean): void {
     if (on) {
-      if (!this.previewable(cardId, rowId)) return;
+      if (!this.context.allowed || !this.context.cardsAllowed || !this.previewable(cardId, rowId)) return;
       if (this.target.cardId === cardId && this.target.rowId === rowId) return;
       this.target = { cardId, rowId };
       this.restart(CARD_DWELL_MS);
@@ -84,7 +89,7 @@ export class Previews {
     const matches = (!rowId || rowId === this.target.rowId) && (!cardId || cardId === this.target.cardId);
     if (!this.target.cardId || !matches) return;
     this.target = { cardId: '', rowId: '' };
-    this.restart(CARD_DWELL_MS);
+    this.restart(HERO_DWELL_MS);
   }
 
   /** The player declared new capabilities: later preview requests carry them. */
@@ -128,7 +133,7 @@ export class Previews {
     let preview: Awaited<ReturnType<PreviewCoordinator['request']>>;
     try {
       const coordinator = await this.coordinatorFor();
-      if (!coordinator || epoch !== this.session.epoch) return;
+      if (!coordinator || generation !== this.generation || epoch !== this.session.epoch) return;
       preview = await coordinator.request(wanted, generation, Date.now());
     } catch {
       return;
@@ -138,9 +143,11 @@ export class Previews {
       const card = this.target.cardId === wanted;
       this.box.update('previews', () => ({
         cardId: card ? wanted : '',
+        rowId: card ? this.target.rowId : '',
         heroId: card ? '' : wanted,
         url: preview.url,
         expiresAt: preview.expiresAt,
+        ...(card && preview.activePicture ? { activePicture: preview.activePicture } : {}),
       }));
       const expiry = Math.max(0, preview.expiresAt - Date.now());
       this.timer = card ? setTimeout(() => this.restart(0), expiry)

@@ -1,3 +1,5 @@
+import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
+import { rowCardAspect } from './resolve/row-presentation';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
@@ -172,6 +174,8 @@ const RouteLead = createContext<ReactNode>(null);
 const HomeScrollFocus = createContext<HomeFocus | null>(null);
 /** A horizontal row's scroll, which its lazily drawn items hear of (LazyRepeat). */
 const RowScroll = createContext<ScrollListeners | null>(null);
+const RevealPreview = createContext<((card: HostInstance) => void) | null>(null);
+
 const LoadingLibraryNav = createContext(false);
 const HiddenLibraryNav = createContext(false);
 /** The shell's navigation row (`fit: 'nav'`) reports the destinations it has no room for here. */
@@ -193,7 +197,10 @@ const InHeader = createContext(false);
 /** Inside the hidden copy that measures a navigation row: boxes draw their layout only. */
 const Measuring = createContext(false);
 /** Scroll views of row pagers, by row id, so pageNext/pagePrev can move them. */
-interface Scroller { scrollTo(options: { x?: number; y?: number; animated: boolean }): void }
+interface Scroller {
+  scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
+  getNativeScrollRef?(): HostInstance | null;
+}
 const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
 /** The masked-view package's class types predate React 19's JSX types. */
 const Masked = MaskedView as unknown as ComponentType<{ style?: ViewStyle; maskElement: ReactNode; children: ReactNode; pointerEvents?: 'box-none' }>;
@@ -648,13 +655,15 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   switch (node.kind) {
     case 'box': return node.press?.action === 'openLink'
       ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box node={node} ctx={ctx} route={route} after={after} hero={hero} /></OpenLinkControl>
+      : node.group && node.press && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
+        ? <PreviewCardBox node={node} ctx={ctx} />
       : plainBoxes && !route && !after && !hero && plainBox(node)
       ? <PlainBox node={node} ctx={ctx} /> : <Box node={node} ctx={ctx} route={route} after={after} hero={hero} />;
     case 'text': return <TextNode node={node} ctx={ctx} />;
     case 'image': return <ImageNode node={node} ctx={ctx} />;
     case 'icon': return <Icon node={node} ctx={ctx} />;
     case 'slot': return <Slot node={node} ctx={ctx} />;
-    case 'widget': return <Widget node={node} ctx={ctx} />;
+    case 'widget': return node.widget === 'cardPreview' && liteRender() ? null : <Widget node={node} ctx={ctx} />;
     // Renderer 19 blocks (docs/plugin-screens.md), drawn by ./blocks through the screen's runtime.
     case 'sections': case 'shelf': case 'grid': case 'marquee': case 'tabs': case 'table':
     case 'lineGraph': case 'player': case 'paramInput': case 'titleCard':
@@ -945,6 +954,13 @@ const GridCell = createContext<GridCellValue | null>(null);
  * the web's hover looks stay with Box. */
 const plainBoxes = Platform.OS === 'android';
 
+/** The artwork fits the card's width while its height stays tied to the original poster. */
+function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
+  const layout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
+    ? use(CardPreviewLayout) : null;
+  return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
+}
+
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
@@ -967,7 +983,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const text = inheritFrom(parentText, inherited, viewport);
   const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   if (translated.fx.hidden) return null;
-  const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  const style = usePreviewArtworkStyle(node, shrinkFor(translated.style, own, parentDirection) as typeof translated.style);
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
   const paint = focusPaint ? paintedGroup(node, ctx, env, viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
   const Frame = (paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
@@ -987,7 +1003,46 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   );
 }
 
-function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; measure?: FitMeasure }) {
+interface CardExpansion {
+  artwork: RNode;
+  artHeightPerWidth: number;
+  aspect: number;
+  frame: React.RefObject<HostInstance | null>;
+  expand(aspect: number): void;
+}
+
+function PreviewCardBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx }) {
+  const [aspect, expand] = useState(0);
+  const frame = useRef<HostInstance>(null);
+  useLayoutEffect(() => {
+    if (!web || !aspect) return;
+    const card = frame.current as unknown as HTMLElement | null;
+    const shelf = card?.closest<HTMLElement>('[data-vela-row]');
+    if (!card || !shelf) return;
+    const reveal = () => {
+      const viewport = shelf.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      const delta = bounds.left < viewport.left ? bounds.left - viewport.left : bounds.right - viewport.right;
+      if (bounds.left < viewport.left - 0.5 || bounds.right > viewport.right + 0.5) shelf.scrollLeft += delta;
+    };
+    // Reanimated changes CSS width over time. Track the DOM box throughout the transition.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(card);
+    reveal();
+    return () => observer.disconnect();
+  }, [aspect]);
+  for (const artwork of node.children) {
+    if (artwork.kind !== 'box') continue;
+    const preview = artwork.children.find(child => child.kind === 'widget' && child.widget === 'cardPreview');
+    if (preview?.kind !== 'widget' || !preview.params.artHeightPerWidth) continue;
+    const [width, height] = rowCardAspect(ctx.row?.card)?.split('/').map(Number) ?? [];
+    const artHeightPerWidth = width && height ? height / width : Number(preview.params.artHeightPerWidth);
+    if (artHeightPerWidth > 0) return <Box node={node} ctx={ctx} cardExpansion={{ artwork, artHeightPerWidth, aspect, frame, expand }} />;
+  }
+  return <Box node={node} ctx={ctx} />;
+}
+
+function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion }) {
   const host = useHost();
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
@@ -1055,6 +1110,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
+  const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
   const rowScrollRef = useRef<ScrollListeners | null>(null);
   const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
   const pagerMetrics = useRef({ x: 0, width: viewport.width, contentWidth: 0 });
@@ -1202,6 +1258,15 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
         ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
     }
+  }
+  style = usePreviewArtworkStyle(node, style);
+  const previewLayout = cardExpansion && typeof style.width === 'number'
+    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: viewport.width, expand: cardExpansion.expand } : null;
+  if (previewLayout && cardExpansion && typeof style.width === 'number') {
+    const target = Math.max(style.width, Math.min(viewport.width, previewLayout.artworkHeight * cardExpansion.aspect));
+    style = { ...style, width: target,
+      transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
+      transitionTimingFunction: ['ease-in-out'] };
   }
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
   const instant = useContext(InstantContent);
@@ -1397,12 +1462,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
     const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i] : []));
-    const onPagerScroll = node.pager && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const previewRow = horizontal && env.route === 'home' && !!ctx.row?.previewOnFocus && !liteRender();
+    const onPagerScroll = (node.pager || previewRow) && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
       pagerMetrics.current = { x: contentOffset.x, width: layoutMeasurement.width, contentWidth: contentSize.width };
       const pager = pagers.get(rowId);
       if (pager) { pager.x = contentOffset.x; pager.width = layoutMeasurement.width; pager.contentWidth = contentSize.width; }
-      reportPager(rowId, pagerEnds(contentOffset.x, layoutMeasurement.width, contentSize.width));
+      if (node.pager) reportPager(rowId, pagerEnds(contentOffset.x, layoutMeasurement.width, contentSize.width));
     } : undefined;
     const onPagerLayout = node.pager && rowId ? (e: LayoutChangeEvent) => {
       // A hidden scene (a retained section behind another) lays out at no width: its row has not
@@ -1450,6 +1516,16 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         if (web && element) element.scrollTop = 0;
       } else trackScroll?.(e);
     } : trackScroll;
+    if (previewRow && !web) content = <RevealPreview.Provider value={card => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      const target = scroller.getNativeScrollRef?.();
+      if (!target) return;
+      target.measureInWindow?.((x, _y, width) => card.measureInWindow?.((left, _top, itemWidth) => {
+        const right = left + itemWidth - x - width;
+        if (width > 0 && right > 0.5) scroller.scrollTo({ x: pagerMetrics.current.x + right, animated: false });
+      }));
+    }}>{content}</RevealPreview.Provider>;
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
@@ -1458,7 +1534,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
-        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={64}
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})}
@@ -1668,7 +1744,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const trapHero = appleTV && heroButton;
     const paint = parentFocusPaint && !guide && !trapHero
       ? paintedGroup(node, ctx, env, boxViewport, text.fontSize, cardUi, parentGroup, disabled, parentFocusPaint) : null;
-    const Frame = (guide || trapHero ? AGuide : paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
+    const Frame = (guide || trapHero ? AGuide : paint ? FocusPaintFrame : previewLayout ? AView : frameFor(node)) as typeof AView;
     // A box around a TV button always draws as a view of its own. Left to React Native's view
     // flattening, a box whose only paint is its focus look (a cast member's ring) became a view
     // when focused and went back to nothing when blurred, moving the button between native parents
@@ -1676,14 +1752,16 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     element = (
-      <Frame ref={guide ? (guideRef as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
-        {...barLayout} {...swipe} {...hoverProps}
+        {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
+          if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
+        } } : {})} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
         {...(press ? { nativeID: a11y.nativeID } : a11y)} {...stopProps}
         {...(focusFrame ? { collapsable: false } : {})}>
         {layers}
-        {content}
+        {previewLayout ? <CardPreviewLayout.Provider value={previewLayout}>{content}</CardPreviewLayout.Provider> : content}
         {button}
         {stopButton}
       </Frame>

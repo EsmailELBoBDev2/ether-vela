@@ -210,8 +210,10 @@ final class PlaybackSession {
 
     private func makePreview() -> PreviewPlayback {
         let playback = PreviewPlayback(host: host)
-        playback.onState = { [weak self] state in
-            self?.onSnapshot(["state": state])
+        playback.onState = { [weak self, weak playback] state in
+            var snapshot: [String: Any] = ["state": state]
+            if let size = playback?.videoSize { snapshot["video"] = size }
+            self?.onSnapshot(snapshot)
         }
         playback.onFailure = { [weak self] message in
             self?.onError(["kind": "source", "message": message, "recoverable": false])

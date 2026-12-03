@@ -51,6 +51,7 @@ export function environment({ state, view, live, route, entry, library, width, h
   const selectedDetail = selectedDetailRaw ? detailDateDisplay(selectedDetailRaw, dateDisplay) : undefined;
   return {
     confirmExit,
+    trailerPreviews: state.playerSettings.trailerPreviews,
     canVisualize: canVisualize === true,
     viewer: state.auth.viewer,
     viewerAvatar: home.value?.viewerAvatar ?? '',
@@ -91,7 +92,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     search: route === 'home' || route === 'search' ? searchView(state.search, searchServers(state).length >= 2 && !state.search.library) : undefined,
     live,
     // Only home draws heroes: its hero preview starting or stopping need not redraw other routes.
-    preview: { cardId: state.previews.cardId, heroId: route === 'home' ? state.previews.heroId : '' },
+    preview: { cardId: state.previews.cardId, rowId: state.previews.rowId, heroId: route === 'home' ? state.previews.heroId : '' },
   };
 }
 
@@ -111,7 +112,7 @@ export function createEnvironmentReader() {
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       resume, view.flags, view.heroIndex, view.still,
-      input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit,
+      input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, state.previews.rowId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit, state.playerSettings.trailerPreviews,
       state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];
     const key = `${route}:${entry}:${library ?? ''}`, previous = routes.get(key);
     if (previous && inputs.every((v, i) => v === previous.inputs[i])) return previous.env;

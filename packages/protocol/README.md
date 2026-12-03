@@ -240,6 +240,12 @@ initial POST retain its idempotency key and replay its original result, includin
 preparing; a new preview intent uses a new key.
 A ready grant has sessionId, URL, mimeType, expiry, purpose=preview and the source/
 seek generations needed for existing POST /sessions/:id/commands kind=stop.
+The ready grant may include `activePicture: {x, y, width, height}`. Its numbers
+are fractions of the decoded display frame (after applying sample aspect ratio
+and rotation), with `x` and `y` measured from the top left. Width and height
+are positive and the rectangle lies within the frame. Ether omits the field
+when bounds are unknown or the picture fills the frame. A first ready response
+can omit it while measurement is pending.
 Preview stop returns an ended PlaybackPlan with purpose=preview. There is no new
 /sessions/:id/stop endpoint and no normal playback observation/SSE requirement for
 preview clients. Discarded late ready results must also be stopped.

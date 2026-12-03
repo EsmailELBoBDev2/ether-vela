@@ -70,7 +70,7 @@ export function createWebPreview(
   const report = (next: PreviewState) => {
     if (next === state) return;
     state = next;
-    props.onSnapshot?.(previewSnapshot(state));
+    props.onSnapshot?.(previewSnapshot(state, video.videoWidth, video.videoHeight));
   };
 
   const release = () => {
@@ -78,6 +78,8 @@ export function createWebPreview(
     loaded = '';
     state = null;
     seeked = false;
+    lastFrame = undefined;
+    presentedFrames = 0;
     report('loading');
     video.pause();
     if (video.hasAttribute('src')) {
@@ -131,23 +133,29 @@ export function createWebPreview(
   };
 
   let seeked = false;
-  let lastFrame = 0;
+  let lastFrame: number | undefined;
+  let presentedFrames = 0;
   let lastProgress = performance.now();
-  const frame = () => {
+  const frame = (mediaTime: number) => {
     if (disposed) return;
-    if (video.currentTime !== lastFrame && !video.paused && !video.seeking && seeked && video.readyState >= 2) {
-      lastFrame = video.currentTime;
+    if (mediaTime !== lastFrame && !video.paused && !video.seeking && seeked && video.readyState >= 2) {
+      lastFrame = mediaTime;
       lastProgress = performance.now();
       report('playing');
     } else if (state === 'playing' && performance.now() - lastProgress > 1500) report('loading');
   };
   const progress = setInterval(() => {
-    if (!video.requestVideoFrameCallback) frame();
+    if (!video.requestVideoFrameCallback) {
+      const quality = video.getVideoPlaybackQuality?.();
+      const frames = quality ? quality.totalVideoFrames - quality.droppedVideoFrames : 0;
+      if (frames > presentedFrames) frame(video.currentTime);
+      presentedFrames = frames;
+    }
     if (state === 'playing' && performance.now() - lastProgress > 1500) report('loading');
   }, 100);
-  const decoded = () => {
+  const decoded: VideoFrameRequestCallback = (_now, metadata) => {
     if (disposed) return;
-    frame();
+    frame(metadata.mediaTime);
     video.requestVideoFrameCallback?.(decoded);
   };
   video.requestVideoFrameCallback?.(decoded);

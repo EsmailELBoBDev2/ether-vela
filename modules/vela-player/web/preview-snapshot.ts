@@ -1,11 +1,10 @@
-// A preview's snapshot: only its state is meaningful; every other field is empty, since a preview
-// has no session, tracks or telemetry (docs/architecture.md).
+// A preview reports playback state and decoded video dimensions for in-card layout.
 import type { Snapshot } from '@vela/player-api';
 import { readSubtitlePreferences } from './engine/universal/subtitles/preferences';
 
 export type PreviewState = 'loading' | 'playing' | 'ended' | 'failed';
 
-export function previewSnapshot(state: PreviewState): Snapshot {
+export function previewSnapshot(state: PreviewState, width = 0, height = 0): Snapshot {
   return {
     sessionId: null,
     sourceGeneration: 0,
@@ -21,7 +20,7 @@ export function previewSnapshot(state: PreviewState): Snapshot {
     audioTracks: [],
     subtitleTracks: [],
     renditions: [],
-    video: null,
+    video: width > 0 && height > 0 ? { width, height, codec: '', dynamicRange: null } : null,
     currentBitrateBps: null,
     requiredBandwidthBps: null,
     bufferAheadSeconds: null,
