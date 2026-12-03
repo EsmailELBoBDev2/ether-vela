@@ -56,6 +56,7 @@ interface NativeViewProps {
   metadata?: PlayerMetadata;
   command?: Command;
   ambient?: boolean;
+  systemMediaControls?: boolean;
   tile?: number;
   videoFill?: boolean;
   captionInsets?: CaptionInsets;
@@ -247,6 +248,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     metadata: props.metadata,
     command: sent.current,
     ambient: props.ambient,
+    systemMediaControls: props.systemMediaControls,
     tile: props.tile,
     videoFill: props.videoFill === true,
     captionInsets: props.captionInsets,

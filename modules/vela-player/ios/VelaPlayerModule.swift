@@ -294,6 +294,9 @@ public final class VelaPlayerModule: Module {
             Prop("ambient") { (view: VelaPlayerView, ambient: Bool?) in
                 view.setAmbient(ambient ?? false)
             }
+            Prop("systemMediaControls") { (view: VelaPlayerView, enabled: Bool?) in
+                view.setSystemMediaControls(enabled ?? true)
+            }
             Prop("tile") { (view: VelaPlayerView, tile: Int?) in
                 view.setTile(tile)
             }

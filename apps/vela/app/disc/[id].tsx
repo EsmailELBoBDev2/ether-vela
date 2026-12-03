@@ -270,7 +270,8 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
     <>
       {remote && <Pressable style={styles.layer} accessible={false} focusable={false} onPressIn={idle.wake} />}
       <View testID="disc-stream" style={[styles.frame, frame]}>
-        <DiscPicture plan={plan} onError={onError} onSessionRefresh={onError} ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
+        <DiscPicture plan={plan} systemMediaControls={false} onError={onError} onSessionRefresh={onError}
+          ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
         {(picturePointer || remote) && <Pressable style={styles.layer} accessible={false} focusable={false}
           onPointerMove={picturePointer ? event => {
             const { offsetX, offsetY, pointerType } = event.nativeEvent;

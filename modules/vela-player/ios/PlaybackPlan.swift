@@ -30,6 +30,17 @@ struct VelaPlan: Decodable {
         return seconds
     }
 
+    /// A low-delay plan can report the edge as its position. That edge is already old by the time
+    /// the manifest is opened; let the live player pick its start from the current manifest.
+    private var joinsLowLatencyEdge: Bool {
+        lowLatencySeconds != nil && live?.liveEdgeSeconds == positionSeconds
+    }
+
+    var explicitLiveStart: Double? {
+        guard isLive, !joinsLowLatencyEdge, live?.mode == "startOver" || seekGeneration > 0 else { return nil }
+        return positionSeconds
+    }
+
     var mediaIdentity: String { "\(sessionId):\(sourceGeneration):\(seekGeneration):\(revision):\(selectedPathId)" }
 
     var selectedPath: VelaPlanPath? {
@@ -241,6 +252,7 @@ struct VelaFallback: Decodable {
 
 struct VelaPlanLive: Decodable {
     let mode: String?
+    let liveEdgeSeconds: Double?
 }
 
 struct VelaPlanLivePolicy: Decodable {

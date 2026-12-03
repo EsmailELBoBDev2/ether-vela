@@ -61,6 +61,7 @@ final class VelaPlayerView: ExpoView {
     override func layoutSubviews() { super.layoutSubviews(); session.layout() }
     func commitProps() { session.commitProps() }
     func setAmbient(_ value: Bool) { session.setAmbient(value) }
+    func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }
     func setTile(_ value: Int?) { session.setTile(value) }
     func setCaptionInsets(_ value: [String: Any]?) { session.setCaptionInsets(value) }
     func setVideoFill(_ value: Bool) { session.setVideoFill(value) }

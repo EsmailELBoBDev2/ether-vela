@@ -71,6 +71,8 @@ export interface VelaPlayerProps {
   command?: Command;
   /** A muted preview (hero or live tile): no observations, no fullscreen or picture-in-picture. */
   ambient?: boolean;
+  /** False leaves transport input with the containing surface, for example a rendered disc menu. */
+  systemMediaControls?: boolean;
   /** One tile (0-based) of a multiview grid: up to four live views playing side by side, each with its
    * own decoder and session. A tile starts muted and becomes the audible one only by a `mute` command;
    * it never claims the system's media controls or the display's mode, and the screen stays awake while

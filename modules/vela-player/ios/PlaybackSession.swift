@@ -50,6 +50,7 @@ final class PlaybackSession {
     private var pendingSeek: Double?
     private var wantsPlay = true
     private var ambient = false
+    private var systemMediaControls = true
     /// One tile of a multiview grid (`tile`): audible only by a mute command, never the system's media owner.
     private var tile: Int?
     private var videoFill = false
@@ -145,6 +146,17 @@ final class PlaybackSession {
     func setAmbient(_ value: Bool) {
         ambient = value
         report.waitForFrame = value
+    }
+
+    func setSystemMediaControls(_ value: Bool) {
+        guard systemMediaControls != value else { return }
+        systemMediaControls = value
+        if !value {
+            host.release(self)
+        } else if !ambient, tile == nil, player != nil {
+            host.claim(self)
+            updateNowPlaying()
+        }
     }
 
     /// The viewer fills the screen with a full-screen watch's picture (cropping) instead of fitting it.
@@ -302,7 +314,7 @@ final class PlaybackSession {
     // MARK: System media controls
 
     private func updateNowPlaying() {
-        guard !ambient, tile == nil, previewSource == nil, player != nil, state.loaded else {
+        guard systemMediaControls, !ambient, tile == nil, previewSource == nil, player != nil, state.loaded else {
             return
         }
         let artwork = nowPlayingArtwork.flatMap(resolve)
@@ -354,7 +366,7 @@ final class PlaybackSession {
         // Until the engine's clock arrives, the title position the item starts at (not zero).
         if !plan.isLive { state.position = plan.positionSeconds }
         pendingSeek = nil
-        pendingLiveStart = plan.isLive && (plan.live?.mode == "startOver" || plan.seekGeneration > 0) ? plan.positionSeconds : nil
+        pendingLiveStart = plan.explicitLiveStart
         report.pathId = path.id
         report.backend = path.isOriginalFile ? "aether-original" : "aether-hls"
         if !ambient {
@@ -380,7 +392,7 @@ final class PlaybackSession {
             self.report.backend = backend + (path.isOriginalFile ? "-original" : "-hls")
             print("[vela-player] backend \(backend), session \(plan.sessionId), path \(path.id)")
         }
-        if !ambient, tile == nil {
+        if systemMediaControls, !ambient, tile == nil {
             host.claim(self)
         }
         let heartbeat = Timer(timeInterval: PlayerReport.heartbeatInterval / 4, repeats: true) { [weak self] _ in

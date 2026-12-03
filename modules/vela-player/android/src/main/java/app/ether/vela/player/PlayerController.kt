@@ -99,6 +99,13 @@ internal class PlayerController(
   private val ownsDisplay: Boolean get() = !ambient && tile == null
 
   // The system's media session (notification, lock screen, Bluetooth, Assistant): full watch only.
+  var systemMediaControls = true
+    set(value) {
+      if (field == value) return
+      field = value
+      if (!value) MediaSessionHub.release(this)
+      else if (ownsDisplay && engine != null) MediaSessionHub.claim(context, this)
+    }
 
   private var info: SessionInfo? = null
 
@@ -203,7 +210,7 @@ internal class PlayerController(
     // plan's playlist begins at the programme's start, where it is joined (its plan position).
     val firstJoin = next.live && startedLiveSession != next.sessionId
     val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin }
-    val liveEdge = next.timeshiftClock?.edgeSeconds
+    val liveEdge = next.timeshiftClock?.edgeSeconds ?: next.lowLatencyEdgeSeconds
     val initialLiveJoin = firstJoin && !next.startOver && recoveryAtMs == null &&
       ((liveEdge != null && (next.positionSeconds <= 0.0 || next.positionSeconds == liveEdge)) ||
         (next.seekGeneration == 0 && next.positionSeconds <= 0.0))
@@ -361,7 +368,7 @@ internal class PlayerController(
     client.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
     client.play(wantsPlay)
     client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
-    if (ownsDisplay) MediaSessionHub.claim(context, this)
+    if (ownsDisplay && systemMediaControls) MediaSessionHub.claim(context, this)
     report.publish(state, null, force = true)
   }
 

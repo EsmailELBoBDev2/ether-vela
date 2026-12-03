@@ -211,6 +211,9 @@ class VelaPlayerModule : Module() {
       Prop("ambient") { view: VelaPlayerView, ambient: Boolean? ->
         view.setAmbient(ambient ?: false)
       }
+      Prop("systemMediaControls") { view: VelaPlayerView, enabled: Boolean? ->
+        view.setSystemMediaControls(enabled ?: true)
+      }
       Prop("tile") { view: VelaPlayerView, tile: Int? ->
         view.setTile(tile)
       }
