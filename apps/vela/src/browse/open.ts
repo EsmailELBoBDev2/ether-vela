@@ -35,8 +35,8 @@ export function openLibrary(store: Store, id: string, fromRoute: string): void {
   else switchSection(options => router.push(target, options));
 }
 
-export function openCollection(id: string, kind?: string): void {
-  router.push({ pathname: '/collection/[id]', params: { id, ...(kind === 'playlist' ? { playlist: '1' } : {}) } });
+export function openCollection(id: string, kind?: string, row?: string): void {
+  router.push({ pathname: '/collection/[id]', params: { id, ...(kind === 'playlist' ? { playlist: '1' } : {}), ...(row ? { row } : {}) } });
 }
 
 /** `playExtra {extra.id}`: a trailer or featurette, played on the watch route. */
