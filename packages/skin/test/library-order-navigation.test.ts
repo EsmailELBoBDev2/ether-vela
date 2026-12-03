@@ -541,6 +541,45 @@ describe('Home without the libraries the viewer hid', () => {
     expect(adoptHome(adopted, unknown)).toBe(adopted);
   });
 
+  describe('a series hero whose action plays one of its episodes', () => {
+    // Plex: Recently Added lists series 10 (library 1); Next Up lists its episode 11, part watched.
+    const art = [{ kind: 'backdrop', sizes: [{ width: 1920, height: 1080, url: 'https://media.example/b.jpg' }] }];
+    const series = { id: '10', kind: 'show', name: 'Series', summary: '', genres: [], artwork: art, libraryId: '1' };
+    const model = (episodeLibrary?: string) => {
+      const episode = { id: '11', kind: 'episode', name: 'Episode', summary: '', genres: [], artwork: [], showId: '10', seasonNumber: 3, episodeNumber: 7,
+        durationSeconds: 1000, watch: { positionSeconds: 300, played: false, favorite: false, watchlisted: false }, ...(episodeLibrary ? { libraryId: episodeLibrary } : {}) };
+      const rows = [
+        { id: 'recent', name: 'Recent', purpose: 'recentlyAdded', receiptToken: '', items: [{ id: '10', kind: 'title', receiptToken: '', title: series }], continuation: 'exhausted' },
+        { id: 'next', name: 'Next Up', purpose: 'nextUp', receiptToken: '', items: [{ id: '11', kind: 'title', receiptToken: '', title: episode }], continuation: 'exhausted' },
+      ];
+      const off = { available: false };
+      return homeModel({ viewer: { id: 'v', name: 'Viewer' }, defaultSkinId: 'cinematic', rows,
+        heroes: [{ title: series, receiptToken: '', reason: 'featured', action: { kind: 'details', titleId: '10' } }],
+        capabilities: { skins: [], features: { liveTV: off, aiSearch: off, descriptiveSearch: off } } } as unknown as Bootstrap);
+    };
+    const action = (value: HomeModel | undefined) => value?.heroActions.map(item => `${item.heroId} ${item.action} ${item.targetId} ${item.targetKind}`);
+
+    test('an episode no library names: the hero stays and offers its details, not that episode', () => {
+      const read = model();
+      expect(action(read)).toEqual(['10 resume 11 episode']);
+      const shown = homeForNavigation(read, true, ['2']);
+      expect(rowIds(shown)).toEqual(['recent: 10']);
+      expect(shown?.hero.map(item => item.id)).toEqual(['10']);
+      expect(action(shown)).toEqual(['10 details 10 show']);
+      expect(shown?.heroActions[0]).toMatchObject({ actionDetail: '', progress: 0 });
+      expect(shown?.heroActions[0]!.actionLabel).not.toContain('7');
+    });
+
+    test('an episode in a shown library keeps the action; one in a hidden library drops it; nothing hidden changes nothing', () => {
+      const placed = model('1');
+      expect(action(homeForNavigation(placed, true, ['2']))).toEqual(['10 resume 11 episode']);
+      expect(homeForNavigation(placed, true, ['2'])).toBe(placed);
+      expect(action(homeForNavigation(model('2'), true, ['2']))).toEqual(['10 details 10 show']);
+      const read = model();
+      expect(homeForNavigation(read, true, [])).toBe(read);
+    });
+  });
+
   test('a See all page reopened from Home after the library became known filters the card it already held', () => {
     const box = new StateBox({ home: ready(home), rows: {} } as unknown as VelaState);
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter: {}, images: async () => undefined }) };
@@ -552,6 +591,7 @@ describe('Home without the libraries the viewer hid', () => {
     expect(rowForNavigation(cached(), true, ['music'])?.items.map(item => item.id)).toEqual(['heat']);
     rows.seed(row([card('pilot', 'shows'), card('heat', 'movies')]));
     expect(rowForNavigation(cached(), true, ['shows'])?.items.map(item => item.id)).toEqual(['heat']);
+    expect(rowForNavigation(cached(), true, ['music'])?.items.map(item => item.id)).toEqual(['pilot', 'heat']);
   });
 
   test('a hidden Live TV and a hidden library both leave Home', () => {

@@ -1,7 +1,7 @@
 // The shell's navigation (env.navigation): the server's libraries in the viewer's order without
 // the ones they hid, with plugin screens after Live TV. Guide-only servers get a Live TV
 // destination in the same ordered list. Home leaves out the titles of the libraries they hid.
-import { arrangeLibraries, homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, msg, shownHeroCards, viewerLibraryOrder, withoutHiddenLibraries, type Card, type Destination, type Row, type VelaState } from '@vela/core';
+import { arrangeLibraries, homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, msg, shownHeroCards, viewerLibraryOrder, withoutHiddenLibraries, type Card, type Destination, type HomeModel, type Row, type VelaState } from '@vela/core';
 import { calendarOffered } from '@vela/core';
 import { withScreens } from './plugin-screens';
 
@@ -42,10 +42,31 @@ export function homeForNavigation(home: VelaState['home']['value'], showLive: bo
     return items === row.items ? [row] : items.length || row.continuation === 'more' ? [{ ...row, items }] : [];
   });
   const hero = shownHeroCards(home.hero, hidden);
-  if (hero === home.hero && rows.length === home.rows.length && rows.every((row, index) => row === home.rows[index])) return home;
-  if (hero === home.hero) return { ...home, rows };
+  const heroActions = shownHeroActions(home, hero, hidden);
+  if (hero === home.hero && heroActions === home.heroActions && rows.length === home.rows.length && rows.every((row, index) => row === home.rows[index])) return home;
+  if (hero === home.hero) return { ...home, rows, heroActions };
   const shown = new Set(hero.map(item => item.id));
-  return { ...home, rows, hero, heroActions: home.heroActions.filter(action => shown.has(action.heroId)), heroPreviewIds: home.heroPreviewIds.filter(id => shown.has(id)) };
+  return { ...home, rows, hero, heroActions, heroPreviewIds: home.heroPreviewIds.filter(id => shown.has(id)) };
+}
+
+/** The actions of the heroes shown (`hero`). While libraries are hidden, an action that plays
+ * another title (a series' next episode) stays only when that title, as Home's rows have it, is one
+ * Home shows; otherwise the hero offers its own details. The same list when none changes. */
+function shownHeroActions(home: HomeModel, hero: Card[], hidden: readonly string[] | undefined): HomeModel['heroActions'] {
+  if (!hidden?.length) return home.heroActions;
+  const shown = new Set(hero.map(item => item.id));
+  let changed = false;
+  const cards = new Map(home.rows.flatMap(row => row.items.map(card => [card.id, card] as const)));
+  const actions = home.heroActions.flatMap(action => {
+    if (!shown.has(action.heroId)) { changed = true; return []; }
+    if (action.targetId === action.heroId || action.action === 'details') return [action];
+    const target = cards.get(action.targetId);
+    if (target && withoutHiddenLibraries([target], hidden).length) return [action];
+    changed = true;
+    return [{ ...action, action: 'details' as const, targetId: action.heroId, targetKind: hero.find(item => item.id === action.heroId)?.kind ?? '',
+      actionLabel: msg('hero.action.details'), actionDetail: '', progress: 0 }];
+  });
+  return changed ? actions : home.heroActions;
 }
 
 /** The heroes Home draws (env.home's): the hero rotation and the trailer previews count these. */
