@@ -137,7 +137,8 @@ Documents that use the ratings repeat or its bindings declare `renderer: 23`. Re
 ## Renderer 27
 
 The root `sections` block of a standalone plugin section or page gets the built-in horizontal
-page gutter inside the host’s safe area. Root padding declarations can override it. Earlier
+page gutter inside the host’s safe area and 22 logical pixels below the navigation or page
+frame’s Back strip. Root padding declarations can override these. Earlier
 documents, embedded experiences and plugin surfaces keep their previous layout.
 
 ## Profile menu

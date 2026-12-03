@@ -393,7 +393,9 @@ which today means a quarter larger on TV and Android TV's pixel scale. This is t
   that predate plugin screens show no Sports screen.
 - Renderer 27 gives the root `sections` of a standalone plugin `section` or `page` the same
   horizontal gutter as the built-in pages. A root `padding`, `padding-left` or `padding-right`
-  declaration may override either side. The route already supplies the safe-area inset.
+  declaration may override either side. The root also leaves 22 logical pixels after the shell
+  header or page frame’s Back strip. A root `padding-top` can set that space directly. The
+  route already supplies the safe-area inset.
   Documents declaring renderer 26 or earlier keep their existing layout, including Sports’
   child insets. Nested blocks use the root gutter and keep explicit child padding. Remove
   matching child gutters when opting into renderer 27.

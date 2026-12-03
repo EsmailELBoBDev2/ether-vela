@@ -19,11 +19,11 @@ export function sectionsContentPadding(node: Pick<RNode, 'base' | 'states'>, ctx
   return { top: pick('top'), bottom: pick('bottom'), left: pick('left'), right: pick('right') };
 }
 
-/** Horizontal declarations from a root using the shared page gutter. The ordinary box
+/** Inset declarations from a root using the shared page gutter. The ordinary box
  * translator reads the shorthand, viewport units and tokens as it does for any other box. */
 export function sectionsPagePadding(node: Pick<RNode, 'base' | 'states'>, ctx: Ctx, env: Env) {
   const css = { ...node.base.style, ...node.states.find(state => holds(state.when, ctx, env))?.layer.style };
-  const rows = ['padding', 'padding-left', 'padding-right'] as const;
+  const rows = ['padding', 'padding-top', 'padding-left', 'padding-right'] as const;
   return Object.fromEntries(rows.flatMap(row => {
     const template = css[row];
     const value = template === undefined ? undefined : fillRow(row, template, ctx, env);

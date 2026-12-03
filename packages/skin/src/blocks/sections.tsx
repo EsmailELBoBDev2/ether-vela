@@ -157,7 +157,6 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   // An embedded page's own padding rows (from the style in force) pad its scroll content, so the end
   // space counts in the scroll, as the music pages' contentContainerStyle did.
   const content = embedded ? sectionsContentPadding(node, ctx, host.env, px) : {};
-  const topPad = embedded ? content.top ?? 0 : isPage ? 0 : look.barTop + px(look.tv ? 8 : 12);
   // Android scrolls upward to expose the focused control at the viewport's top edge.
   // Place that edge below the shell bar so focus stays visible on the way back up.
   const viewportTop = guidedTV && !embedded && !isPage ? look.barTop : 0;
@@ -172,9 +171,14 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const right = rootPadding?.paddingRight ?? look.gutter;
   const sidePads = embedded ? { paddingLeft: content.left ?? 0, paddingRight: content.right ?? 0 }
     : rootPadding ? { paddingLeft: left, paddingRight: right } : {};
-  const sideWidth = (side: typeof left) => typeof side === 'number' ? side
-    : typeof side === 'string' && side.endsWith('%') ? look.width * parseFloat(side) / 100 : 0;
-  const contentWidth = rootPadding ? Math.max(0, look.width - sideWidth(left) - sideWidth(right)) : inheritedContentWidth;
+  const paddingPoints = (value: unknown) => typeof value === 'number' ? Math.max(0, value)
+    : typeof value === 'string' && value.endsWith('%') ? Math.max(0, look.width * parseFloat(value) / 100) : undefined;
+  const contentWidth = rootPadding ? Math.max(0, look.width - (paddingPoints(left) ?? 0) - (paddingPoints(right) ?? 0))
+    : inheritedContentWidth;
+  const headerClearance = isPage ? 0 : look.barTop;
+  const topPad = embedded ? content.top ?? 0 : headerClearance + (rootPadding
+    ? paddingPoints(rootPadding.paddingTop) ?? px(22)
+    : isPage ? 0 : px(look.tv ? 8 : 12));
 
   const inheritedRows: Record<string, string> = {};
   for (const [k, v] of Object.entries(node.base.style ?? {})) {

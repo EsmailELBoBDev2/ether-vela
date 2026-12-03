@@ -74,9 +74,9 @@ describe('renderer 27 plugin page gutters', () => {
   test('passes declared horizontal sides and shorthand to the shared layout translator', async () => {
     const { sectionsPagePadding } = await import('../src/blocks/sections-padding');
     const node = resolved({ renderer: 27, tree: { ...sections, style: { padding: '0px max(28px, 4vw)', 'padding-bottom': '5px' },
-      states: [{ when: [{ test: 'env.tv' }], style: { 'padding-left': '0px' } }] } });
+      states: [{ when: [{ test: 'env.tv' }], style: { 'padding-left': '0px', 'padding-top': '20px' } }] } });
     expect(sectionsPagePadding(node, root(), env)).toEqual({ padding: '0px max(28px, 4vw)' });
-    expect(sectionsPagePadding(node, root(), { ...env, tv: true })).toEqual({ padding: '0px max(28px, 4vw)', 'padding-left': '0px' });
+    expect(sectionsPagePadding(node, root(), { ...env, tv: true })).toEqual({ padding: '0px max(28px, 4vw)', 'padding-left': '0px', 'padding-top': '20px' });
     expect(sectionsPagePadding(resolved({ renderer: 27 }), root(), env)).toEqual({});
   });
 });
