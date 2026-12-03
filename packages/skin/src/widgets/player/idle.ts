@@ -5,6 +5,7 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { PLAYER_CHROME_IDLE_MS, useIdleVisibility, type Idle } from './idle-visibility';
+import { pictureTouch } from './picture-tap';
 import { fromViewer, pressed, useRemote } from './remote';
 
 /** A television is watched from across the room and worked with a remote: it waits longer. */
@@ -24,12 +25,16 @@ export function useIdle(hold: boolean): Idle {
       last = now;
       wake();
     };
-    window.addEventListener('pointermove', onActivity);
-    window.addEventListener('pointerdown', onActivity);
+    // A finger on the picture is left to the picture's own tap (picture-tap.ts).
+    const onPointer = (event: PointerEvent) => {
+      if (!pictureTouch(event)) onActivity();
+    };
+    window.addEventListener('pointermove', onPointer);
+    window.addEventListener('pointerdown', onPointer);
     window.addEventListener('keydown', onActivity);
     return () => {
-      window.removeEventListener('pointermove', onActivity);
-      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('pointermove', onPointer);
+      window.removeEventListener('pointerdown', onPointer);
       window.removeEventListener('keydown', onActivity);
     };
   }, [wake]);
