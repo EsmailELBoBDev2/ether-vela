@@ -846,3 +846,43 @@ describe('library lookups across a change of viewer', () => {
     expect(item?.kind === 'title' ? item.title.libraryId : undefined).toBe('hidden');
   });
 });
+
+describe('whether a read waits for the library lookups', () => {
+  const routes = (held: Promise<void>) => routeFetch({
+    'GET /jf/Users/viewer-1/Views': { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }] },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [movie], TotalRecordCount: 1 },
+    'GET /jf/Items/m1/Ancestors': async () => { await held; return ancestors('movies'); },
+  });
+  const libraryOf = (row: V.Row) => row.items.map(item => item.kind === 'title' ? item.title.libraryId : 'not a title');
+
+  test('a read told not to wait answers before any Ancestors reply; the library found later is kept and published', async () => {
+    const held = Promise.withResolvers<void>();
+    routes(held.promise);
+    const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+    (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 5_000;
+    (adapter as unknown as { waitForLibraries?(wait: () => boolean): void }).waitForLibraries?.(() => false);
+    const published: string[] = [];
+    adapter.onLibrariesNamed(named => { for (const [key, library] of named) published.push(`${key}@${library}`); });
+    try {
+      expect(libraryOf(await adapter.row('resume'))).toEqual([undefined]);
+      held.resolve();
+      for (let n = 0; n < 50 && !published.length; n++) await new Promise(resolve => setTimeout(resolve, 2));
+      expect(published).toEqual(['m1@movies']);
+      expect([...adapter.namedLibraries()]).toEqual([['m1', 'movies']]);
+      // The next read names it from what is kept, asking nothing.
+      expect(libraryOf(await adapter.row('resume'))).toEqual(['movies']);
+    } finally { held.resolve(); }
+  }, 1_000);
+
+  test('a read told to wait, or told nothing, waits for the lookups as before', async () => {
+    for (const wait of [undefined, () => true]) {
+      const held = Promise.withResolvers<void>();
+      routes(held.promise);
+      const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+      if (wait) (adapter as unknown as { waitForLibraries?(wait: () => boolean): void }).waitForLibraries?.(wait);
+      const read = adapter.row('resume');
+      setTimeout(() => held.resolve(), 10);
+      expect(libraryOf(await read)).toEqual(['movies']);
+    }
+  });
+});

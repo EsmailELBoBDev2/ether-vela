@@ -72,6 +72,15 @@ export function shownHeroes(state: Pick<VelaState, 'auth' | 'home' | 'libraryOrd
   return shownHeroCards(state.home.value?.hero ?? [], homeHiddenLibraries(state));
 }
 
+/** The index of the hero on show once the heroes shown change from `before` to `after`: the same
+ * title wherever it is now (a library named late can place another title ahead of it), else the
+ * first. The same index when the titles shown are the same. */
+export function heroAfter(before: readonly string[], index: number, after: readonly string[]): number {
+  const id = before[index % Math.max(1, before.length)];
+  const at = id === undefined ? -1 : after.indexOf(id);
+  return at >= 0 ? at : 0;
+}
+
 /** The row a See all page starts from. Opened from Home, Home's row as read, titles of hidden
  * libraries included: the page filters what it draws, so showing a library again finds every title
  * there. Opened anywhere else (a library's rows), the row as handed in, even when Home has a row

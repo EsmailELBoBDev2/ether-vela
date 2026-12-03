@@ -323,7 +323,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const multiviewContext = useMultiview();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
-  const view = useViewState(shownHeroes(state).length, state.search.query, heroPreviewing, pathname === '/');
+  const view = useViewState(shownHeroes(state).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);

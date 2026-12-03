@@ -226,7 +226,10 @@ export class Home {
       });
       this.readOnHidden();
     });
-    this.naming = { adapter, stop };
+    // Reads wait for the server's library lookups only while the viewer hides a library; the
+    // lookups run on behind the read either way and reach Home above.
+    adapter.waitForLibraries?.(() => !!homeHiddenLibraries(this.box.get())?.length);
+    this.naming = { adapter, stop: () => { stop(); adapter.waitForLibraries?.(undefined); } };
   }
 
   /** The libraries the server has named for the viewer so far (LateLibraries.namedLibraries). */

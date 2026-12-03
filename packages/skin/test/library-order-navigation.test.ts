@@ -617,3 +617,26 @@ describe('Home without the libraries the viewer hid', () => {
     expect(rowIds(homeForNavigation(live, false, ['shows']))).toEqual(['continue: heat', 'picks: box', 'plugin: ']);
   });
 });
+
+describe('the hero on show follows its title when the shown heroes change', () => {
+  const { heroAfter } = navigation as unknown as { heroAfter?: (before: readonly string[], index: number, after: readonly string[]) => number };
+  const after = (before: string[], index: number, next: string[]) => heroAfter!(before, index, next);
+
+  test('a late lookup that places a higher-ranked title first keeps the hero shown, at its new index', () => {
+    expect(after(['heat', 'pilot', 'noir'], 0, ['ronin', 'heat', 'pilot', 'noir'])).toBe(1);
+    expect(after(['heat', 'pilot', 'noir'], 2, ['ronin', 'heat', 'pilot', 'noir'])).toBe(3);
+    // Rotation goes on from the title kept.
+    expect(['ronin', 'heat', 'pilot', 'noir'][(after(['heat', 'pilot', 'noir'], 0, ['ronin', 'heat', 'pilot', 'noir']) + 1) % 4]).toBe('pilot');
+  });
+
+  test('a hero no longer shown gives way to the first shown hero', () => {
+    expect(after(['heat', 'pilot', 'noir'], 1, ['heat', 'noir'])).toBe(0);
+    expect(after(['heat', 'pilot'], 0, ['pilot', 'noir'])).toBe(0);
+    expect(after(['heat'], 0, [])).toBe(0);
+  });
+
+  test('with no change the index stays as it was', () => {
+    expect(after(['heat', 'pilot', 'noir'], 2, ['heat', 'pilot', 'noir'])).toBe(2);
+    expect(after([], 0, ['heat', 'pilot'])).toBe(0);
+  });
+});

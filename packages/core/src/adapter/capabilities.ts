@@ -130,6 +130,9 @@ export interface LateLibraries {
   onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>) => void): () => void;
   /** Every library named so far for the current viewer and their libraries, by the same ids. */
   namedLibraries(): ReadonlyMap<string, string>;
+  /** Whether a read waits (a while) for the libraries of its titles: Home says so only while the
+   * viewer hides a library. Reads wait until told otherwise; `undefined` goes back to that. */
+  waitForLibraries?(wait: (() => boolean) | undefined): void;
 }
 export function hasLateLibraries(adapter: ServerAdapter): adapter is ServerAdapter & LateLibraries {
   return 'onLibrariesNamed' in adapter && typeof adapter.onLibrariesNamed === 'function'

@@ -419,6 +419,11 @@ export class JellyfinAdapter
         this.libraryListeners.add(named);
         return () => { this.libraryListeners.delete(named); };
     }
+    /** Whether reads wait for the library lookups (LateLibraries.waitForLibraries); unset, they do. */
+    private libraryWait?: () => boolean;
+    waitForLibraries(wait: (() => boolean) | undefined): void {
+        this.libraryWait = wait;
+    }
     namedLibraries(): ReadonlyMap<string, string> {
         return this.lookups?.context?.libraryOf ?? new Map();
     }
@@ -452,7 +457,8 @@ export class JellyfinAdapter
      * First by the title's own ParentId on the row (`parents`), when it is one of the viewer's views
      * (a server may list a movie or series under the view itself): no request. Else by its ancestors
      * (lookUpLibrary): at most 40 new lookups a read; Home waits for them, and for the views, at most
-     * lookupDeadlineMs. A title still unknown then names none (while the viewer hides a library, Home
+     * lookupDeadlineMs, and only while the viewer hides a library (libraryWait); else they run on
+     * behind the read. A title still unknown then names none (while the viewer hides a library, Home
      * leaves it out until one is named). Each library first named goes to onLibrariesNamed, however late. */
     private async named(rows: V.Row[], parents: ReadonlyMap<string, string>, scope: LookupScope | undefined): Promise<V.Row[]> {
         const keyOf = (title: V.Title) => title.showId || title.id;
@@ -481,12 +487,16 @@ export class JellyfinAdapter
             if (waits.length) await Promise.all(waits);
             return context;
         };
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const deadline = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.lookupDeadlineMs); });
-        try {
-            await Promise.race([classify(), deadline]);
-        } finally {
-            clearTimeout(timer);
+        // A lookup that fails is no failure of the read: the next read that needs it asks again.
+        const naming = classify().catch(() => undefined);
+        if (this.libraryWait?.() ?? true) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const deadline = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.lookupDeadlineMs); });
+            try {
+                await Promise.race([naming, deadline]);
+            } finally {
+                clearTimeout(timer);
+            }
         }
         // What the sign-in knows now, the views as they are now (a read meanwhile may have learned
         // more), or nothing once it is no longer the current one.

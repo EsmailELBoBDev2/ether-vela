@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { shouldRotateHero } from '@vela/skin/src/hero-rotation';
+import { heroAfter } from './navigation';
 
 const HERO_SECONDS = 9;
 
@@ -22,10 +23,21 @@ export interface ViewState {
   still: boolean;
 }
 
-export function useViewState(heroCount: number, query: string, heroPreviewing: boolean, onHome = true): ViewState {
+/** `heroIds`: the titles of the heroes Home shows, in order. */
+export function useViewState(heroIds: readonly string[], query: string, heroPreviewing: boolean, onHome = true): ViewState {
+  const heroCount = heroIds.length;
   const [flags, setFlags] = useState<string[]>([]);
   const [season, setSeason] = useState('');
-  const [heroIndex, setHeroIndex] = useState(0);
+  const [chosenHero, setHeroIndex] = useState(0);
+  // The hero on show is a title: when the heroes shown change (a library named late places another
+  // title ahead of it), it stays on that title, or goes to the first when it is no longer shown.
+  const [shownIds, setShownIds] = useState(heroIds);
+  let heroIndex = chosenHero;
+  if (shownIds.length !== heroIds.length || shownIds.some((id, index) => id !== heroIds[index])) {
+    heroIndex = heroAfter(shownIds, chosenHero, heroIds);
+    setShownIds(heroIds);
+    if (heroIndex !== chosenHero) setHeroIndex(heroIndex);
+  }
   const stepHero = useCallback((direction: -1 | 1) => {
     if (heroCount > 1) setHeroIndex(current => (current + direction + heroCount) % heroCount);
   }, [heroCount]);
