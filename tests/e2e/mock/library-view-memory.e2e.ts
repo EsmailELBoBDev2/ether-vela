@@ -2,7 +2,8 @@ import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser, type WebRoute } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 
-const PREFERENCE = 'vela.pref.library-views.v2';
+// Each entry is stored under its own key, `vela.pref.library-views.v3.<["server","viewer","library"]>`.
+const PREFERENCE = 'vela.pref.library-views.v3';
 // The library page on show: its selected tab's name and the address's parameters, and with `sort`
 // the sort control's summary. A tab draws its label twice (a hidden copy keeps its width), so its
 // name is read from its accessible label, as the other library specs read controls.
@@ -14,11 +15,13 @@ const shown = (browser: Browser, sort = false) => browser.evaluate(withSort => {
     params: Object.fromEntries(new URLSearchParams(location.search)),
   };
 }, sort);
-// The saved entries by viewer and library (the key's server id left out).
-const saved = (browser: Browser) => browser.evaluate(key => Object.entries(JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, Record<string, string>>)
-  .map(([entry, choice]) => { const [, viewer = '', library = ''] = JSON.parse(entry) as string[]; return { viewer, library, choice }; }), PREFERENCE);
+// The saved entries by viewer and library (the key's server id left out), in key order.
+const saved = (browser: Browser) => browser.evaluate(prefix => Object.keys(localStorage).filter(key => key.startsWith(`${prefix}.`) && localStorage.getItem(key)).sort()
+  .map(key => { const [, viewer = '', library = ''] = JSON.parse(key.slice(prefix.length + 1)) as string[]; return { viewer, library, choice: JSON.parse(localStorage.getItem(key)!) as Record<string, string> }; }), PREFERENCE);
+// Every stored entry key of the library view memory.
+const preferenceKeys = (browser: Browser) => browser.evaluate(prefix => Object.keys(localStorage).filter(key => key.startsWith(`${prefix}.`)), PREFERENCE);
 const clearPreference = (browser: Browser) =>
-  browser.evaluate(key => { try { localStorage.removeItem(key); } catch { /* No page to clear. */ } return null; }, PREFERENCE).catch(() => {});
+  browser.evaluate(prefix => { try { for (const key of Object.keys(localStorage)) if (key.startsWith(`${prefix}.`)) localStorage.removeItem(key); } catch { /* No page to clear. */ } return null; }, PREFERENCE).catch(() => {});
 const openMovies = async (app: App, screen: Screen, search = '') => {
   await app.open(`/vela/library/movies${search}`);
   await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
@@ -94,12 +97,12 @@ describe('Library view memory release gate', () => {
       await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
       expect(await moviesLinks(browser)).toEqual(['/vela/library/movies?view=library&sort=year&dir=desc']);
       // A reload keeps them, and launching writes nothing over the stored entries.
-      await browser.addInitScript(key => {
+      await browser.addInitScript(prefix => {
         const writes: string[] = [];
         (window as unknown as { preferenceWrites: string[] }).preferenceWrites = writes;
         const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function (name: string, value: string) {
-          if (name === key) writes.push(value);
+          if (name.startsWith(`${prefix}.`)) writes.push(value);
           return set.call(this, name, value);
         };
       }, PREFERENCE);
@@ -116,7 +119,7 @@ describe('Library view memory release gate', () => {
       expect(await saved(browser)).toEqual(entry);
 
       // The second viewer signs in on this device with the first viewer's choice still stored.
-      const stored = await browser.evaluate(key => localStorage.getItem(key), PREFERENCE);
+      const stored = await browser.evaluate(keys => keys.map(key => [key, localStorage.getItem(key) ?? '']), await preferenceKeys(browser));
       await browser.route(auth, second);
       routed = true;
       await app.clearState();
@@ -124,7 +127,7 @@ describe('Library view memory release gate', () => {
       await screen.getByRole('textbox', 'Password').fill('vela');
       await screen.getByRole('button', 'Sign in').tap();
       await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
-      await browser.evaluate(([key, value]) => { localStorage.setItem(key!, value!); return null; }, [PREFERENCE, stored ?? '{}']);
+      await browser.evaluate(entries => { for (const [key, value] of entries) localStorage.setItem(key!, value!); return null; }, stored);
       await reload(browser);
       await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
       await fromNavigation(browser, screen);
@@ -266,6 +269,23 @@ describe('Library view memory release gate', () => {
       await second.activate();
       await screen.getByRole('tab', 'Collections').first().tap();
       await expect.poll(() => saved(browser)).toEqual([{ ...shows, choice: { view: 'collections' } }]);
+
+      // A TV Shows save lands between a Movies save's read and its write: the first tab's next write
+      // to Movies first writes TV Shows' Library, as the second tab's save landing in that gap would.
+      await first.activate();
+      await browser.evaluate(prefix => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (name: string, value: string) {
+          if (name.startsWith(`${prefix}.`) && name.endsWith(',"movies"]')) {
+            Storage.prototype.setItem = set;
+            set.call(this, name.replace(',"movies"]', ',"shows"]'), JSON.stringify({ view: 'library' }));
+          }
+          return set.call(this, name, value);
+        };
+        return null;
+      }, PREFERENCE);
+      await screen.getByRole('tab', 'Library').first().tap();
+      await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }, { ...shows, choice: { view: 'library' } }]);
     } finally {
       if (second && !second.isClosed()) await second.close();
       await clearPreference(browser);

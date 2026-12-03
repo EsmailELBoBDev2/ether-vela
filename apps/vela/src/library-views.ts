@@ -1,77 +1,106 @@
 // The tab and sort each viewer last chose in each library belong to this device (core
-// store/library-views.ts): read at launch, then each entry the app changes or removes is written
-// over what is stored at that moment, so a second browser tab's entries survive, and the app takes
-// what is stored for every other entry; that tab's writes come back through the page's `storage`
-// event. Storage reads and writes are synchronous (SecretStore: localStorage on the web), so each
-// read, merge and write runs whole, with nothing else in this tab between them.
+// store/library-views.ts). Each library's entry is stored under its own key, so a save writes only
+// that entry and can never erase another library's, whatever another browser tab writes meanwhile.
+// The entries of the active viewer's libraries are read when that viewer or the library list
+// changes and on the page's `storage` event when another tab writes, and a library's own entry again
+// before each change to it (so the change applies to the entry as stored at that moment). Two tabs saving the same library at once:
+// the later write wins that one entry. Storage reads and writes are synchronous (SecretStore:
+// localStorage on the web) and SecretStore cannot list its keys, so nothing here needs to: when a
+// server is forgotten, the entries this run holds for it are cleared, and any others stay stored.
 import { useEffect } from 'react';
-import type { SecretStore, Vela } from '@vela/core';
+import { libraryViewKey, type SecretStore, type Vela, type VelaState } from '@vela/core';
 import { preferences } from './data/preferences';
 
-// v2 holds the same map as v1, written entry by entry. A v1 map (written whole from one launch's
-// snapshot) is read while no v2 map is stored, and v2 is then written, even empty, so v1 is never
-// read again; v1 itself is left as it is.
-const LIBRARY_VIEWS = 'library-views.v2';
+// v3: one key per entry, `library-views.v3.<libraryViewKey>`; an empty value is a cleared entry.
+// While a library has no v3 key, its entry is read from the v2 map (else the v1 map), as read at
+// launch; nothing is copied, and v2 and v1 are never written. The first save or clear writes the key.
+const LIBRARY_VIEWS = 'library-views.v3';
+const LIBRARY_VIEWS_V2 = 'library-views.v2';
 const LIBRARY_VIEWS_V1 = 'library-views';
+const entryKey = (key: string) => `${LIBRARY_VIEWS}.${key}`;
 
 type StorageEvents = { addEventListener(type: 'storage', listener: () => void): void; removeEventListener(type: 'storage', listener: () => void): void };
 
 const parsed = (text: string | null): unknown => {
-  try { return JSON.parse(text ?? 'null'); } catch { return null; /* Unreadable: start empty. */ }
+  try { return JSON.parse(text || 'null'); } catch { return null; /* Unreadable: no entry. */ }
 };
 
+/** The keys of the active viewer's entries for the libraries listed now. */
+const viewerKeys = ({ auth: { serverId, viewerId }, libraries }: Pick<VelaState, 'auth' | 'libraries'>) =>
+  serverId && viewerId ? (libraries.value ?? []).map(library => libraryViewKey(serverId, viewerId, library.id)) : [];
+
 export function keepLibraryViews(store: Vela, storage: SecretStore, page?: StorageEvents): () => void {
-  // A read that throws is `undefined`: nothing is loaded, migrated or written over from it.
+  // A read that throws is `undefined`: nothing is loaded from it or written over it.
   const read = (key: string): string | null | undefined => {
     try { return storage.get(key); } catch { return undefined; }
   };
-  let stored = read(LIBRARY_VIEWS);
-  const v1 = stored === null ? read(LIBRARY_VIEWS_V1) : undefined;
-  // Migrated only from a v1 read that worked (absent counts): a failed one is tried again next launch.
-  const migrate = stored === null && v1 !== undefined;
-  store.libraryViews.load(parsed((stored === null ? v1 : stored) ?? null));
-  // Only after hydrating: what is written is always the store's own, never an earlier snapshot.
+  const write = (key: string, value: string) => {
+    try { storage.set(key, value); return true; } catch { return false; /* Kept for this run only. */ }
+  };
+  // The text last read or written for each entry key, so an unchanged read changes nothing.
+  const texts = new Map<string, string>();
+  // Entries whose last read threw: a change to one is kept for this run, never written over it.
+  const unread = new Set<string>();
+  // An older map whose read throws gives no fallback this run, and an entry with no key of its own
+  // is then unread: a change to it is kept for this run, never written over what could not be read.
+  const v2 = read(LIBRARY_VIEWS_V2);
+  const olderText = v2 === null ? read(LIBRARY_VIEWS_V1) : v2;
+  const older = parsed(olderText ?? null);
+  const fallback = (key: string): unknown => older && typeof older === 'object' ? (older as Record<string, unknown>)[key] : undefined;
   let saved = store.getState().libraryViews;
+  let scope = store.getState();
   let refreshing = false;
-  // Memory takes `text` as stored, without writing it back.
-  const take = (text: string | null) => {
-    stored = text;
-    refreshing = true;
-    try { store.libraryViews.refresh(parsed(text)); } finally { refreshing = false; }
-  };
-  const write = (value: string) => {
-    try { storage.set(LIBRARY_VIEWS, value); } catch { return; /* Kept for this run only. */ }
-    take(value);
-  };
-  if (migrate) write(JSON.stringify(saved));
-  const unsubscribe = store.subscribe(() => {
-    const libraryViews = store.getState().libraryViews;
-    if (libraryViews === saved) return;
-    const before = saved;
-    saved = libraryViews;
-    if (refreshing) return;
-    const now = read(LIBRARY_VIEWS);
-    if (now === undefined) return;
-    const current = parsed(now);
-    const next: Record<string, unknown> = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {};
-    for (const key of new Set([...Object.keys(before), ...Object.keys(libraryViews)])) {
-      if (before[key] === libraryViews[key]) continue;
-      if (libraryViews[key]) next[key] = libraryViews[key];
+  // Take these entries as stored now, without writing them back.
+  const refresh = (keys: string[]) => {
+    const next = { ...store.getState().libraryViews };
+    let changed = false;
+    for (const key of keys) {
+      const own = read(entryKey(key));
+      const lost = own === undefined || (own === null && olderText === undefined);
+      if (lost) unread.add(key);
+      else unread.delete(key);
+      if (lost) continue;
+      const earlier = own === null ? fallback(key) : undefined;
+      const text = own ?? (earlier ? JSON.stringify(earlier) : '');
+      if (text === (texts.get(key) ?? (next[key] ? JSON.stringify(next[key]) : ''))) continue;
+      texts.set(key, text);
+      const choice = parsed(text);
+      if (choice && typeof choice === 'object') next[key] = choice as (typeof next)[string];
       else delete next[key];
+      changed = true;
     }
-    write(JSON.stringify(next));
-  });
-  const refresh = () => {
-    const now = read(LIBRARY_VIEWS);
-    if (now !== undefined && now !== stored) take(now);
+    if (!changed) return;
+    refreshing = true;
+    try { store.libraryViews.refresh(next); } finally { refreshing = false; }
   };
-  page?.addEventListener('storage', refresh);
-  // A change applies to what is stored now, even before this tab has another tab's event.
-  store.libraryViews.beforeChange = refresh;
+  const refreshViewer = () => refresh(viewerKeys(store.getState()));
+  const unsubscribe = store.subscribe(() => {
+    const state = store.getState();
+    const libraryViews = state.libraryViews;
+    if (libraryViews !== saved) {
+      const before = saved;
+      saved = libraryViews;
+      // Each changed or removed entry is written under its own key, and nothing else.
+      if (!refreshing) for (const key of new Set([...Object.keys(before), ...Object.keys(libraryViews)])) {
+        if (before[key] === libraryViews[key] || unread.has(key)) continue;
+        const text = libraryViews[key] ? JSON.stringify(libraryViews[key]) : '';
+        if (write(entryKey(key), text)) texts.set(key, text);
+      }
+    }
+    if (state.auth.serverId !== scope.auth.serverId || state.auth.viewerId !== scope.auth.viewerId || state.libraries.value !== scope.libraries.value) {
+      scope = state;
+      refreshViewer();
+    }
+  });
+  // A change applies to its entry as stored now, even before this tab has another tab's event.
+  const beforeChange = (key: string) => refresh([key]);
+  refreshViewer();
+  page?.addEventListener('storage', refreshViewer);
+  store.libraryViews.beforeChange = beforeChange;
   return () => {
     unsubscribe();
-    page?.removeEventListener('storage', refresh);
-    if (store.libraryViews.beforeChange === refresh) store.libraryViews.beforeChange = undefined;
+    page?.removeEventListener('storage', refreshViewer);
+    if (store.libraryViews.beforeChange === beforeChange) store.libraryViews.beforeChange = undefined;
   };
 }
 

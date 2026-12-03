@@ -101,9 +101,9 @@ export class LibraryViews {
     this.box.update('libraryViews', () => next);
   }
 
-  /** Run before each change, so the change applies to the entries as stored at that moment (a
-   * second browser tab may have changed them). */
-  beforeChange?: () => void;
+  /** Run with an entry's key before each change to it, so the change applies to the entry as
+   * stored at that moment (a second browser tab may have changed it). */
+  beforeChange?: (key: string) => void;
 
   /** Keep the fields the viewer changed for a library (those `change` names: the tab, or the sort
    * and direction), for the active viewer, leaving the others as held; a changed field equal to the
@@ -113,7 +113,7 @@ export class LibraryViews {
     const { serverId, viewerId } = this.box.get().auth;
     if (!serverId || !viewerId || !libraryId) return;
     const key = libraryViewKey(serverId, viewerId, libraryId);
-    this.beforeChange?.();
+    this.beforeChange?.(key);
     const edited = libraryViewChoice(change, defaults) ?? {};
     const sorted = 'sort' in change || 'direction' in change;
     this.box.update('libraryViews', current => {
