@@ -4,6 +4,7 @@ import { canSeeAll, mergeRow, Rows } from '../src/store/rows';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
+import { VelaError } from '../src/adapter/errors';
 const card = (id: string) => ({ id, kind: 'movie' } as Card);
 const row = (items = [card('1')]): Row => ({ id: 'r', name: 'Shelf', purpose: 'recommendation', items, nextCursor: '', continuation: 'exhausted', receipt: '', previewOnFocus: false, presentation: '', layout: 'standard', personal: false });
 describe('row See all', () => {
@@ -72,4 +73,18 @@ test('failed continuation retains its page and can be retried', async () => {
   fail = false;
   await store.load('r', true);
   expect(box.get().rows.r?.load).toBe('ready');
+});
+
+test('a page read refused because the libraries Home trusted changed meanwhile reads again, not expired', async () => {
+  const box = new StateBox({ rows: {}, home: { value: undefined } } as unknown as VelaState);
+  let trust = 0;
+  let calls = 0;
+  const session = { epoch: 0, onReset: () => {}, ready: async () => ({ adapter: { row: async () => {
+    if (++calls === 1) { trust++; throw new VelaError({ class: 'transient', code: 'lookup_superseded', message: 'Signed in again meanwhile' } as never, 409); }
+    return { id: 'r', name: 'Shelf', receiptToken: '', items: [], continuation: 'exhausted' };
+  } }, images: async () => undefined }) } as unknown as Session;
+  const rows = new Rows(box, session, () => 320, async () => undefined, undefined, () => trust);
+  await rows.load('r');
+  expect(box.get().rows.r?.load).toBe('ready');
+  expect(calls).toBe(2);
 });

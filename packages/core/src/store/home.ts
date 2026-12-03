@@ -147,9 +147,10 @@ export class Home {
   /**
    * Home does not wait for Jellyfin's library lookups while nothing is hidden, so what they named
    * then is not trusted once the viewer hides a first library: Home stops them and forgets what
-   * they named, drops the libraries they put on its cards (a library's own row keeps its own), and
-   * reads Home once more, waiting for them. Reads started before commit nothing. A library hidden
-   * before Home is read (stored, or another one hidden after) needs none of this.
+   * they named, drops what it holds (Home itself and the See all pages, which read again when
+   * opened) and reads Home once more, waiting for them, without waiting for a read under way.
+   * Reads started before commit nothing. A library hidden before Home is read (stored, or another
+   * one hidden after) needs none of this.
    */
   private distrustLibraries(): void {
     const state = this.box.get();
@@ -167,14 +168,15 @@ export class Home {
     this.reconcileGeneration++;
     this.reconcileController?.abort();
     this.reconcileController = undefined;
-    this.box.update('home', home => {
-      if (!home.value) return home;
-      const rows = home.value.rows.map(row => ({ ...row, items: withoutNamedLibraries(row.items, ownLibrary(row.id)) }));
-      return { ...home, value: { ...home.value, hero: withoutNamedLibraries(home.value.hero), rows } };
-    });
-    this.box.update('rows', rows => Object.fromEntries(Object.entries(rows).map(([id, page]) =>
-      [id, page.value ? { ...page, value: { ...page.value, items: withoutNamedLibraries(page.value.items, ownLibrary(id)) } } : page])));
-    void this.retry();
+    // A page being read reads again when it lands (Rows.load).
+    this.box.update('rows', rows => Object.fromEntries(Object.entries(rows).filter(([, page]) => page.load === 'loading')));
+    if (state.home.load === 'idle') return;
+    this.controller?.abort();
+    this.reading = undefined;
+    this.controller = undefined;
+    // Home loads again from nothing: a read that fails shows Try again.
+    this.box.update('home', home => ({ ...initialHome, progressRevision: home.progressRevision }));
+    void this.load();
   }
 
   /** Read home unless it is already read or being read. */
@@ -847,22 +849,6 @@ export class Home {
   ensureLibraries(): void {
     if (this.box.get().libraries.load === 'idle') void this.libraries();
   }
-}
-
-/** The library a Jellyfin library's own row (`library:<id>:latest`, `:nextup`) lists titles from. */
-function ownLibrary(rowId: string): string | undefined {
-  return /^library:(.+):(latest|nextup)$/.exec(rowId)?.[1];
-}
-
-/** Cards without the libraries named for them, but the one their row lists them from (`own`). The
- * same list when none changes. */
-function withoutNamedLibraries<T extends { libraryId?: string }>(cards: T[], own?: string): T[] {
-  if (!cards.some(card => card.libraryId !== undefined && card.libraryId !== own)) return cards;
-  return cards.map(card => {
-    if (card.libraryId === undefined || card.libraryId === own) return card;
-    const { libraryId: _named, ...rest } = card;
-    return rest as T;
-  });
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {

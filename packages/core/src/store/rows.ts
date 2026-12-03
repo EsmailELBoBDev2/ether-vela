@@ -79,6 +79,11 @@ export class Rows {
     const trust = this.trust();
     const signal = this.resets.signal;
     this.box.update('rows', rows => ({ ...rows, [id]: loading(previous) }));
+    // Read with libraries Home no longer trusts: read the page afresh.
+    const again = () => {
+      this.box.update('rows', ({ [id]: _dropped, ...rest }) => rest);
+      return this.load(id);
+    };
     let connection: Connection | undefined;
     try {
       connection = await this.session.ready();
@@ -95,6 +100,7 @@ export class Rows {
         if (this.expired.has(wire)) throw this.expired.get(wire);
         mapped = await read(wire, more ? value!.nextCursor : undefined);
       } catch (error) {
+        if (trust !== this.trust()) return again();
         // The row as last drawn (this page, else Home) is found again in Home read afresh.
         const shown = value ?? this.box.get().home.value?.rows.find(row => row.id === wire) ?? this.shown.get(id);
         if (!supersededRow(error) || !shown) throw error;
@@ -120,13 +126,7 @@ export class Rows {
       const adapter = connection.adapter;
       const result = hasLateLibraries(adapter) ? { ...merged, items: withNamedLibraries(merged.items, adapter.namedLibraries()) } : merged;
       // Read with libraries Home no longer trusts: read again.
-      if (trust !== this.trust()) {
-        this.box.update('rows', rows => {
-          const { [id]: page, ...rest } = rows;
-          return page?.value ? { ...rows, [id]: ready(page.value) } : rest;
-        });
-        return this.load(id, more);
-      }
+      if (trust !== this.trust()) return again();
       if (!more) seen.clear();
       if (mapped.nextCursor) seen.add(mapped.nextCursor);
       this.cursors.set(id, seen);

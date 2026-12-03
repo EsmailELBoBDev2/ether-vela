@@ -188,8 +188,8 @@ test('with nothing hidden, a title whose lookup failed shows on Home, and Home r
 describe('Home with nothing hidden does not wait for the library lookups', () => {
   const films = { Items: [film, { ...film, Id: 'm2', Name: 'Other' }], TotalRecordCount: 2 };
   const shown = (store: ReturnType<typeof vela>) =>
-    withoutHiddenLibraries(store.getState().home.value!.rows[0]!.items, homeHiddenLibraries(store.getState())).map(card => card.id);
-  const libraries = (store: ReturnType<typeof vela>) => store.getState().home.value!.rows[0]!.items.map(card => card.libraryId);
+    withoutHiddenLibraries(store.getState().home.value?.rows[0]?.items ?? [], homeHiddenLibraries(store.getState())).map(card => card.id);
+  const libraries = (store: ReturnType<typeof vela>) => store.getState().home.value?.rows[0]?.items.map(card => card.libraryId) ?? [undefined];
   const rejections: unknown[] = [];
   const rejected = (reason: unknown) => { rejections.push(reason); };
   beforeEach(() => { rejections.length = 0; process.on('unhandledRejection', rejected); });
@@ -302,7 +302,7 @@ describe('the first library hidden after Home opened with none hidden', () => {
   const shownNow = (store: Store) => {
     const state = store.getState();
     const hidden = homeHiddenLibraries(state);
-    return state.home.value!.rows.flatMap(row => withoutHiddenLibraries(row.items, hidden).map(card => card.id));
+    return (state.home.value?.rows ?? []).flatMap(row => withoutHiddenLibraries(row.items, hidden).map(card => card.id));
   };
   const settle = () => new Promise(resolve => setTimeout(resolve, 20));
   const reads = (seen: Seen[], path: string) => seen.filter(({ url }) => url.pathname === path).length;
@@ -507,4 +507,78 @@ describe('with a library already hidden, reads are as they were (PRIOR)', () => 
       expect(labels(store)).toEqual(['m1@library-A']);
     } finally { held.resolve(); }
   }, 5_000);
+});
+
+describe('what Home held when the first library is hidden', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  const reads = (seen: Seen[], path: string) => seen.filter(({ url }) => url.pathname === path).length;
+  const shownIn = (store: Awaited<ReturnType<typeof signedIn>>, id: string) =>
+    withoutHiddenLibraries(store.getState().rows[id]?.value?.items ?? [], homeHiddenLibraries(store.getState())).length;
+
+  test('a See all page longer than Home is dropped and reads again in full', async () => {
+    const titles = Array.from({ length: 22 }, (_, i) => ({ ...film, Id: `m${i}`, Name: `Film ${i}`, ParentId: 'shows' }));
+    const seen = signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': ({ url }: Seen) => {
+        const start = Number(url.searchParams.get('StartIndex') ?? 0), limit = Number(url.searchParams.get('Limit') ?? 100);
+        return { Items: titles.slice(start, start + limit), TotalRecordCount: titles.length };
+      },
+      'GET /jf/Users/A/Views': { Items: [view('movies'), view('shows')] },
+    });
+    const store = await signedIn();
+    await store.home.load();
+    await store.rows.load('resume');
+    expect(shownIn(store, 'resume')).toBe(22);
+    store.libraryOrders.setHidden('movies', true);
+    await until(() => store.getState().home.load === 'ready' && reads(seen, '/jf/Users/A/Items/Resume') === 3);
+    await settle();
+    // Not kept with what it was read with: the page reads again when it is opened (or at once, open).
+    expect(store.getState().rows.resume).toBeUndefined();
+    await store.rows.load('resume');
+    expect(shownIn(store, 'resume')).toBe(22);
+  });
+
+  test('a waiting read that fails leaves Home failed, with Try again, not empty', async () => {
+    let refuse = false;
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => refuse ? new Response('no', { status: 400 }) : { Items: [film], TotalRecordCount: 1 },
+      'GET /jf/Users/A/Views': { Items: [view('movies'), view('shows')] },
+      'GET /jf/Items/m1/Ancestors': [view('shows')],
+    });
+    const store = await signedIn();
+    await store.home.load();
+    refuse = true;
+    store.libraryOrders.setHidden('movies', true);
+    await until(() => store.getState().home.load === 'failed');
+    expect(store.getState().home.value).toBeUndefined();
+    refuse = false;
+    await store.home.retry();
+    expect(store.getState().home.load).toBe('ready');
+    expect(withoutHiddenLibraries(store.getState().home.value!.rows[0]!.items, ['movies']).map(card => card.id)).toEqual(['m1']);
+  });
+
+  test('a stalled Home read does not hold up the waiting one, and signing out meanwhile leaves Home unread, not failed', async () => {
+    const stalled = Promise.withResolvers<void>();
+    let stall = false;
+    const seen = signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': async () => { if (stall) await stalled.promise; return { Items: [film], TotalRecordCount: 1 }; },
+      'GET /jf/Users/A/Views': { Items: [view('movies'), view('shows')] },
+      'GET /jf/Items/m1/Ancestors': [view('shows')],
+    });
+    const store = await signedIn();
+    try {
+      await store.home.load();
+      stall = true;
+      void store.home.load();
+      await until(() => reads(seen, '/jf/Users/A/Items/Resume') >= 2);
+      const before = reads(seen, '/jf/Users/A/Items/Resume');
+      store.libraryOrders.setHidden('movies', true);
+      await until(() => reads(seen, '/jf/Users/A/Items/Resume') > before);
+      await store.auth.signOut();
+      await until(() => store.getState().auth.phase === 'signed-out');
+      stalled.resolve();
+      await settle();
+      expect(store.getState().home.load).not.toBe('failed');
+      expect(store.getState().home.value).toBeUndefined();
+    } finally { stalled.resolve(); }
+  });
 });
