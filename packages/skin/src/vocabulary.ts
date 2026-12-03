@@ -301,7 +301,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.byline': from('card', x => x.media?.byline ?? ''),
   'card.hasProgress': from('card', x => yes(hasProgress(x))),
   'card.label': from('card', cardName),
-  'card.kindId': from('card', kindId),
+  'card.kindId': (c, e) => c.card ? kindId(c.card) + (
+    c.card.kind === 'collection' && c.row && e.route === 'home' && !e.query ? `||${c.row.key ?? c.row.id}` : ''
+  ) : '',
   'hero.kindId': from('hero', kindId),
   // A phone's narrow cards wrap their facts between facts; wider and TV layouts keep the one line.
   'card.facts': (c, e) => c.card ? e.small && !e.tv ? cardFacts([c.card.facts], c.card.rating) : joinMeta([c.card.facts]) : '',

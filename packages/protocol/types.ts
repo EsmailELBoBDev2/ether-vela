@@ -566,6 +566,12 @@ export interface WatchRequest extends Mutation { played?: boolean; favorite?: bo
 export interface Collection { id: ID; kind: 'collection' | 'playlist' | 'directory'; name: string; summary?: string; artwork: ArtworkRef[];
   /** Playlist-only fields. */ smart?: boolean; entryCount?: number; updatedAt?: Timestamp }
 export interface CollectionContents extends Page<RowEntry> { collection: Collection }
+export interface CollectionPage {
+  collection: { id: ID; kind: 'collection'; name: string; summary: string };
+  /** A Home collection layout omits the Home feed's purpose. */
+  rows: (Omit<Row, 'purpose'> & { purpose?: RowPurpose })[];
+  seeAll: { href: string };
+}
 
 /** One page of a viewer's likes of one role, newest first (or the viewer's own order). */
 export interface FavoriteTitlesPage extends Page<{ id: ID; kind: 'title'; title: Title; likedAt: Timestamp; receiptToken: string }> { total: number }

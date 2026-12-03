@@ -42,3 +42,11 @@ test('disc menu links preserve the optional version ID', () => {
   expect(actionHref(place, 'openDiscMenu', 'movie-1')).toBe('/disc/movie-1');
   expect(actionHref(place, 'openDiscMenu', 'movie-1|dvd-2')).toBe('/disc/movie-1?versionId=dvd-2');
 });
+
+test('only a Home collection card can carry its originating row', () => {
+  const arg = 'set/1|collection|receipt||row/2?view=home|opaque';
+  expect(actionHref({ route: 'home', entry: 'home' }, 'select', arg))
+    .toBe('/collection/set%2F1?row=row%2F2%3Fview%3Dhome%7Copaque');
+  expect(actionHref({ route: 'library', entry: 'movies' }, 'select', arg)).toBe('/collection/set%2F1');
+  expect(actionHref({ route: 'home', entry: 'home' }, 'select', 'set/1|collection')).toBe('/collection/set%2F1');
+});

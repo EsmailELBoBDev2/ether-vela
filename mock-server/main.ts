@@ -1103,6 +1103,27 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     }
     return cached(req, placement === 'home' ? homeRows(g, url, screensBootstrap(req, g.viewer.id).homeRows) : page([], url, g, `rows:${placement}`), `${g.id}:${req.headers.get('x-vela-screen-renderer') ?? ''}`);
   }
+  const collectionPageMatch = /^\/collections\/([^/]+)\/page$/.exec(path);
+  if (method === 'GET' && collectionPageMatch) {
+    const row = rows.find(candidate => candidate.id === decodeURIComponent(collectionPageMatch[1]!));
+    const origin = url.searchParams.get('row');
+    if (process.env.VELA_MOCK_COLLECTION_PAGES !== '1' || row?.id !== 'row-2'
+      || origin !== squareCollections.id) {
+      fail('not-found', 'collection_page_not_found', 'Collection page not found');
+    }
+    const items = boundRow(g, row).items.filter(item => item.kind === 'title').map(item => ({ ...item, receiptToken: '' }));
+    const sharedRows: V.CollectionPage['rows'] = [
+      { id: `${row.id}:ranked`, name: 'Collection Top Picks', presentation: 'ranked', card: 'landscape',
+        role: 'movie', experience: 'watch', items: items.slice(0, 4), receiptToken: '', continuation: 'exhausted' },
+      { id: `${row.id}:square`, name: 'More from this Collection', layout: 'tiles', card: 'square',
+        role: 'movie', experience: 'watch', items: items.slice(4, 8), receiptToken: '', continuation: 'exhausted' },
+    ];
+    return cached(req, {
+      collection: { id: row.id, kind: 'collection', name: row.name, summary: 'Explore this collection in curated shelves.' },
+      rows: sharedRows.filter(shelf => shelf.items.length),
+      seeAll: { href: `/vela/v0/collections/${row.id}` },
+    } satisfies V.CollectionPage, `${g.id}:${origin}`);
+  }
   const collectionMatch = /^\/collections\/([^/]+)$/.exec(path);
   if (method === 'GET' && collectionMatch) {
     const row = rows.find(r => r.id === collectionMatch[1]);
