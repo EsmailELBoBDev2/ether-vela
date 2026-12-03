@@ -38,6 +38,11 @@ export async function loadSession(context: HostContext, session: PlaybackSession
       publishHostState(context);
     }, 1000);
   const versionChanged = session.selectedVersionId !== context.session.current?.selectedVersionId;
+  const returningLive = context.session.current?.id === session.id && context.session.current.startOver
+    && session.live && !session.startOver;
+  // The Go live plan has already chosen the new position. A queued seek from the archive
+  // is in the old timeline and must not be sent against the new source.
+  if (returningLive) context.session.pendingSeek = undefined;
   if (versionChanged) {
     context.session.pendingSeek = undefined;
     context.session.pendingSwitch = undefined;

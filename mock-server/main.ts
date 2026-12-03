@@ -272,6 +272,14 @@ function fail(cls: V.ProtocolError['class'], code: string, message: string, extr
   const status = statusOverride ?? { auth: 401, policy: 403, 'not-found': 404, source: 502, decoder: 422, playback: 422, capacity: 503, transient: 503, request: 400, conflict: 409 }[cls];
   throw Response.json({ error: { class: cls, code, message, retry: { allowed: ['capacity', 'transient'].includes(cls), ...(cls === 'capacity' ? { afterSeconds: 3, maxAttempts: 3 } : {}) }, ...extra } } satisfies V.ErrorResponse, { status, headers: { 'Cache-Control': 'no-store', ...(cls === 'capacity' ? { 'Retry-After': '3' } : {}) } });
 }
+function checkGenerations(body: { sourceGeneration?: unknown; seekGeneration?: unknown }, currentGenerations: V.Generations): void {
+  const source = body.sourceGeneration ?? 0;
+  const seek = body.seekGeneration ?? 0;
+  if (typeof source !== 'number' || !Number.isInteger(source) || source < 0
+    || typeof seek !== 'number' || !Number.isInteger(seek) || seek < 0) fail('request', 'invalid_request', 'Invalid generations');
+  if (source !== currentGenerations.sourceGeneration || seek !== currentGenerations.seekGeneration)
+    fail('conflict', 'stale_generation', 'stale generation', { currentGenerations });
+}
 const mac = (value: string) => createHmac('sha256', secret).update(value).digest('base64url');
 function signedArtwork(g: Grant, id: string, kind: V.ArtworkRef['kind']): V.ArtworkRef {
   const ref = artwork(id, kind);
@@ -1467,13 +1475,15 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (preview) {
       if (preview.owner !== g.id) fail('not-found', 'session_not_found', 'Preview not found');
       if (method !== 'POST' || match[2] !== 'commands' || body.kind !== 'stop') fail('policy', 'preview_command_unavailable', 'Preview sessions accept only stop');
-      if (body.sourceGeneration !== preview.grant.sourceGeneration || body.seekGeneration !== preview.grant.seekGeneration) fail('conflict', 'stale_generation', 'Use preview grant generations', { currentGenerations: { sourceGeneration: preview.grant.sourceGeneration, seekGeneration: preview.grant.seekGeneration } });
+      checkGenerations(body, { sourceGeneration: preview.grant.sourceGeneration, seekGeneration: preview.grant.seekGeneration });
       return json(stopPreview(preview));
     }
     const s = currentSession(match[1], g);
     if (method === 'GET') return match[2] === 'events' ? events(s, req, () => !g.revoked && g.expires > Date.now()) : json(snapshot(s));
     if (method === 'POST' && ['commands', 'observations'].includes(match[2])) {
-      if (body.sourceGeneration !== s.plan.sourceGeneration || body.seekGeneration !== s.plan.seekGeneration) fail('conflict', 'stale_generation', 'Refresh session state', { currentGenerations: { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration } });
+      const implicitReplan = match[2] === 'commands' && body.kind === 'replan'
+        && body.sourceGeneration == null && body.seekGeneration == null;
+      if (!implicitReplan) checkGenerations(body, { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration });
       if (s.plan.state === 'ended') fail('conflict', 'session_ended', 'Session ended');
       if (match[2] === 'observations') {
         if (!Number.isInteger(body.sequence) || body.sequence < 1 || !Array.isArray(body.playableRanges) || !Number.isFinite(body.positionSeconds) || !['playing','paused','buffering','ended'].includes(body.state)) fail('request', 'invalid_observation', 'Invalid observation');

@@ -6,6 +6,75 @@ import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-re
 import { signInMockViewer } from './sign-in';
 
 describe('Live TV catch-up release gate', () => {
+  test('Go live keeps the retuned session when a retiring archive observation returns 404', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const setFixture = (enabled: boolean) => browser.evaluate(value => fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ catchUpFixture: value }),
+    }).then(reply => reply.ok), enabled);
+    expect(await setFixture(true)).toBe(true);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const observations = /\/vela\/v0\/sessions\/[^/]+\/observations$/;
+    const commands = /\/vela\/v0\/sessions\/[^/]+\/commands$/;
+    const oldObservation = Promise.withResolvers<void>();
+    const retireArchive = Promise.withResolvers<void>();
+    const archiveRetired = Promise.withResolvers<void>();
+    const seen: { kind: string; sourceGeneration: number; seekGeneration: number }[] = [];
+    let heldObservation = false;
+    try {
+      const programme = await browser.evaluate(async () => {
+        const guide = await fetch('/__admin/catch-up-fixture').then(reply => reply.json()) as { id: string }[];
+        return guide[1]!.id;
+      });
+      await app.open(`/vela/watch/${encodeURIComponent(programme)}?kind=programme&channelId=channel-1&from=start`);
+      await waitForVideoPlayback(browser, screen);
+      await page.route(observations, async route => {
+        if (heldObservation) return route.continue();
+        heldObservation = true;
+        oldObservation.resolve();
+        await retireArchive.promise;
+        await route.fulfill({ status: 404, json: {
+          error: { class: 'not-found', code: 'not_found', message: 'Archive tune replaced', retry: { allowed: false } },
+        } });
+        archiveRetired.resolve();
+      });
+      await page.route(commands, async route => {
+        const command = route.request().postDataJSON() as typeof seen[number];
+        seen.push(command);
+        if (command.kind === 'goLive') {
+          retireArchive.resolve();
+          await archiveRetired.promise;
+        }
+        await route.continue();
+      });
+      await oldObservation.promise;
+      await browser.mouse.move(720, 440);
+      const reply = page.waitForResponse(response => commands.test(new URL(response.url()).pathname)
+        && response.request().postDataJSON().kind === 'goLive');
+      await screen.getByTestId('player-go-live').tap();
+      const response = await reply;
+      expect(response.status()).toBe(200);
+      const live = await response.json() as PlaybackPlan;
+      expect(live.positionSeconds).toBe(live.live?.liveEdgeSeconds!);
+      expect(live.catchUp).toBeUndefined();
+      await expect(screen.getByTestId('player-live-mark')).toBeVisible();
+      await waitForVideoPlayback(browser, screen);
+      const toggle = screen.getByTestId('player-toggle');
+      await browser.mouse.move(730, 450);
+      await toggle.tap();
+      await expect(toggle).toHaveAttribute('aria-label', 'Play');
+      expect(seen).toMatchObject([
+        { kind: 'goLive', sourceGeneration: live.sourceGeneration - 1, seekGeneration: live.seekGeneration - 1 },
+        { kind: 'pause', sourceGeneration: live.sourceGeneration, seekGeneration: live.seekGeneration },
+      ]);
+    } finally {
+      retireArchive.resolve();
+      await page.unroute(observations);
+      await page.unroute(commands);
+      await app.open('/vela/');
+      expect(await setFixture(false)).toBe(true);
+    }
+  });
+
   test('the guide replays an archive and Start over can pause, rewind and return live', async ({ app, browser, screen }) => {
     // Full navigations rotate the grant. Give each repetition its own grant.
     await signInMockViewer(app, screen);

@@ -6,6 +6,7 @@ import type { Session } from '../src/store/session';
 import type { PlaybackPlan } from '../src/wire';
 import type { PlaybackTarget } from '../src/store/playback';
 import { VelaError } from '../src/adapter/errors';
+import type { SessionCommand } from '../../protocol/types';
 
 const S = 1000;
 
@@ -19,7 +20,10 @@ async function withHarness(run: (h: {
   stops: string[];
   plan: (id: string) => PlaybackPlan;
   advance: (ms: number) => Promise<void>;
-}) => Promise<void>, preparePlan?: (plan: PlaybackPlan) => void): Promise<void> {
+}) => Promise<void>, preparePlan?: (plan: PlaybackPlan) => void, hooks?: {
+  command?(plan: PlaybackPlan, command: SessionCommand): void | Promise<void>;
+  observe?(): never;
+}): Promise<void> {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 0;
@@ -53,25 +57,35 @@ async function withHarness(run: (h: {
       plans.set(id, next);
       return next;
     };
+    const command = async (id: string, c: SessionCommand) => {
+      const current = plan(id);
+      await hooks?.command?.(current, c);
+      if (c.kind === 'stop') stops.push(id);
+      return current;
+    };
     const adapter = {
       startPlayback: async () => { if (refusal) throw refusal; const id = `s${++sessions}`; started.push(id); return plan(id); },
       sessionSnapshot: async (id: string) => {
         if (expired.has(id)) throw new VelaError({ class: 'not-found', code: 'session_not_found', message: 'Session expired', retry: { allowed: false } }, 404);
         return { plan: plan(id) };
       },
-      command: async (id: string, c: { kind: string }) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
-      goLive: async (id: string) => {
-        const next = { ...plan(id), live: { mode: 'adaptive' as const } };
+      command,
+      goLive: async (id: string, c: SessionCommand) => {
+        const previous = await command(id, c);
+        const next = { ...previous, sourceGeneration: previous.sourceGeneration + 1, seekGeneration: previous.seekGeneration + 1,
+          live: { mode: 'adaptive' as const } };
         delete next.catchUp;
         plans.set(id, next);
         return next;
       },
+      reportObservation: async () => hooks?.observe?.() ?? { accepted: true },
       titleVersions: async () => [],
       clearVersionChoice: async () => ({}),
       switchVersion: async (id: string, command: { versionId: string }) => ({ ...plan(id), selectedVersionId: command.versionId }),
       detail: async () => ({ title: {} }),
     };
-    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
+    let request = 0;
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => `key-${++request}`, client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
     await run({ expire: id => expired.add(id), refuse: error => { refusal = error; }, playback, box, started, stops, plan, advance });
@@ -260,6 +274,76 @@ test('Go live restores a Start over watch’s budget after a stall and an expiry
     plan.live = { mode: 'startOver', windowStartSeconds: 0, liveEdgeSeconds: 7200 };
     plan.catchUp = { channelId: 'news', startAt: '2026-11-25T00:00:00Z' };
     delete plan.channelId;
+  });
+});
+
+test('Go live holds the same session when the outgoing archive observation returns 404', async () => {
+  const arrived = Promise.withResolvers<void>();
+  const retuned = Promise.withResolvers<void>();
+  const commands: SessionCommand[] = [];
+  await withHarness(async ({ playback, box, started, stops, advance }) => {
+    await playback.start(startOver);
+    const live = playback.liveTransport('s1', { kind: 'goLive' });
+    await arrived.promise;
+    const observation = playback.observe('s1', {
+      sourceGeneration: 0, seekGeneration: 0, sequence: 1, state: 'playing', positionSeconds: 12, playableRanges: [],
+      observedAt: new Date().toISOString(), selectedPathId: '', idempotencyKey: 'archive-observation',
+    }).catch(() => {
+      playback.recover('s1');
+      return null;
+    });
+    const pause = playback.liveTransport('s1', { kind: 'pause' });
+    await advance(1100);
+    expect(commands.map(c => c.kind)).toEqual(['goLive']);
+    expect(stops).toEqual([]);
+    retuned.resolve();
+    expect(await live).toBe(true);
+    expect(await observation).toEqual({ accepted: true });
+    expect(await pause).toBe(true);
+    expect(commands).toMatchObject([
+      { kind: 'goLive', sourceGeneration: 0, seekGeneration: 0 },
+      { kind: 'pause', sourceGeneration: 1, seekGeneration: 1 },
+    ]);
+    expect(started).toEqual(['s1']);
+    expect(box.get().playback.plan?.catchUp).toBeUndefined();
+  }, plan => {
+    plan.catchUp = { channelId: 'news', startAt: '2026-11-25T00:00:00Z' };
+    plan.live = { mode: 'startOver' };
+  }, {
+    async command(_, command) {
+      commands.push(command);
+      if (command.kind === 'goLive') {
+        arrived.resolve();
+        await retuned.promise;
+      }
+    },
+    observe() {
+      throw new VelaError({ class: 'not-found', code: 'not_found', message: 'Old media retired', retry: { allowed: false } }, 404);
+    },
+  });
+});
+
+test('a live command retries stale_generation once with both authoritative generations and a fresh key', async () => {
+  const attempts: SessionCommand[] = [];
+  await withHarness(async ({ playback, box }) => {
+    await playback.start(channel);
+    expect(await playback.liveTransport('s1', { kind: 'pause' })).toBe(true);
+    expect(attempts).toMatchObject([
+      { kind: 'pause', sourceGeneration: 0, seekGeneration: 0 },
+      { kind: 'pause', sourceGeneration: 2, seekGeneration: 3 },
+    ]);
+    expect(attempts[0]!.idempotencyKey).not.toBe(attempts[1]!.idempotencyKey);
+    expect(box.get().playback.plan).toMatchObject({ sourceGeneration: 2, seekGeneration: 3 });
+  }, undefined, {
+    command(plan, command) {
+      if (command.kind !== 'pause') return;
+      attempts.push(command);
+      if (attempts.length === 1) {
+        Object.assign(plan, { sourceGeneration: 2, seekGeneration: 3 });
+        throw new VelaError({ class: 'conflict', code: 'stale_generation', message: 'stale generation',
+          retry: { allowed: false }, currentGenerations: { sourceGeneration: 2, seekGeneration: 3 } }, 409);
+      }
+    },
   });
 });
 

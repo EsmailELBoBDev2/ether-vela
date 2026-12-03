@@ -101,6 +101,24 @@ describe.skipIf(!mediaGenerated)('catch-up playback', () => {
     expect(live.state).toBe('ready');
     expect(live.catchUp).toBeUndefined();
     expect(live.live?.mode).toBe('adaptive');
+    expect(live.positionSeconds).toBe(live.live?.liveEdgeSeconds!);
+    const currentGenerations = { sourceGeneration: paused.sourceGeneration + 1, seekGeneration: paused.seekGeneration + 1 };
+    expect(live).toMatchObject(currentGenerations);
+    const endpoint = `/sessions/${plan.sessionId}/commands`;
+    for (const stale of [
+      { ...currentGenerations, sourceGeneration: paused.sourceGeneration },
+      { ...currentGenerations, seekGeneration: paused.seekGeneration },
+    ]) {
+      const response = await post(endpoint, { kind: 'pause', ...stale, idempotencyKey: key() });
+      expect(response.status).toBe(409);
+      expect(await errorOf(response)).toEqual({
+        class: 'conflict', code: 'stale_generation', message: 'stale generation',
+        retry: { allowed: false }, currentGenerations,
+      });
+    }
+    const next = await post(endpoint, { kind: 'pause', ...currentGenerations, idempotencyKey: key() });
+    expect(next.status).toBe(200);
+    expect(await next.json()).toMatchObject({ state: 'paused', ...currentGenerations });
   });
 
   test('refusals: no archive, outside the archive, the provider has nothing', async () => {
