@@ -77,6 +77,9 @@ class LookupScope {
      * whether it got one (not when the scope is dropped). */
     slots = 4;
     queue: ((granted: boolean) => void)[] = [];
+    /** Reads that did not wait and whose views have not answered yet: until they do, what the last
+     * views named may be out of date, and namedLibraries names nothing. */
+    checking = 0;
     constructor(readonly id: string, readonly tokens: V.Tokens) {}
 }
 /** An id as Jellyfin compares it: without case or dashes. */
@@ -425,7 +428,7 @@ export class JellyfinAdapter
         this.libraryWait = wait;
     }
     namedLibraries(): ReadonlyMap<string, string> {
-        return this.lookups?.context?.libraryOf ?? new Map();
+        return this.lookups && !this.lookups.checking ? this.lookups.context?.libraryOf ?? new Map() : new Map();
     }
     /** Drops the current sign-in's lookups: their requests stop, their waiters give up, and what
      * they knew is not used again. */
@@ -466,10 +469,19 @@ export class JellyfinAdapter
         // Rows read for a viewer or session that has since changed name nothing.
         if (!titles.length || !scope || this.lookups !== scope) return rows;
         // Naming goes on past the wait (a library found later is kept and published); the read
-        // waits for it at most lookupDeadlineMs, the Views read included.
+        // waits for it at most lookupDeadlineMs, the Views read included, and only while the viewer
+        // hides a library (libraryWait). A read that does not wait names nothing itself: what the
+        // last views named may be out of date until this read's views answer, then it publishes
+        // what they confirm, the libraries already known included.
+        const wait = this.libraryWait?.() ?? true;
+        if (!wait) scope.checking++;
         const classify = async (): Promise<LibraryLookups | undefined> => {
-            const context = await this.libraryLookups(scope).catch(() => undefined);
+            const context = await this.libraryLookups(scope).catch(() => undefined).finally(() => { if (!wait) scope.checking--; });
             if (!context || this.lookups !== scope || scope.context !== context) return undefined;
+            if (!wait) {
+                const known = new Map(titles.flatMap(key => { const library = context.libraryOf.get(key); return library ? [[key, library] as const] : []; }));
+                if (known.size) for (const listener of this.libraryListeners) listener(known);
+            }
             const now = Date.now();
             const byParent = new Map<string, string>();
             let started = 0;
@@ -489,7 +501,7 @@ export class JellyfinAdapter
         };
         // A lookup that fails is no failure of the read: the next read that needs it asks again.
         const naming = classify().catch(() => undefined);
-        if (this.libraryWait?.() ?? true) {
+        if (wait) {
             let timer: ReturnType<typeof setTimeout> | undefined;
             const deadline = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.lookupDeadlineMs); });
             try {
@@ -500,7 +512,7 @@ export class JellyfinAdapter
         }
         // What the sign-in knows now, the views as they are now (a read meanwhile may have learned
         // more), or nothing once it is no longer the current one.
-        const known = this.lookups === scope ? scope.context?.libraryOf : undefined;
+        const known = wait && this.lookups === scope ? scope.context?.libraryOf : undefined;
         const name = (entry: V.RowEntry): V.RowEntry => {
             const libraryId = entry.kind === 'title' && !entry.title.libraryId ? known?.get(keyOf(entry.title)) : undefined;
             return libraryId && entry.kind === 'title' ? { ...entry, title: { ...entry.title, libraryId } } : entry;

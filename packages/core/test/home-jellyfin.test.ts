@@ -86,8 +86,13 @@ test('a lookup one viewer started that answers after the next viewer signed in c
     // (Lookups an earlier test left waiting may still reach this server as another viewer.)
     const ancestors = () => seen.filter(({ url }) => url.pathname.endsWith('/Ancestors') && url.searchParams.get('UserId') !== 'viewer-1');
     expect(ancestors().map(({ url, headers }) => [url.searchParams.get('UserId'), headers.get('X-Emby-Token')])).toEqual([['A', 'token-A'], ['B', 'token-B']]);
-    // B's next read asks nothing: A's answer was not kept for B.
+    // B's next read asks nothing: A's answer was not kept for B (checked once its lookups, which
+    // run behind the read, have read B's views again and settled).
+    const views = () => seen.filter(({ url }) => url.pathname === '/jf/Users/B/Views').length;
+    const viewsBefore = views();
     await store.home.load();
+    await until(() => views() > viewsBefore);
+    await new Promise(resolve => setTimeout(resolve, 20));
     expect(ancestors()).toHaveLength(2);
     expect(shown()?.libraryId).toBe('library-B');
   } finally {
@@ -276,4 +281,33 @@ describe('Home with nothing hidden does not wait for the library lookups', () =>
     expect(ancestors).toBe(2);
     expect(rejections).toEqual([]);
   });
+});
+
+test('a library the server moved a title to replaces the one an earlier read named, once this read has its views', async () => {
+  // Nothing hidden: Home names Film under library A, from its row's ParentId.
+  let views: string[] = ['library-A'];
+  let parent = 'library-A';
+  let held: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  signedInRoutes({
+    'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+    'GET /jf/Users/A/Views': async () => { await held?.promise; return { Items: views.map(view) }; },
+    'GET /jf/Items/m1/Ancestors': [],
+  });
+  const store = await signedIn();
+  const library = () => store.getState().home.value!.rows[0]!.items[0]!.libraryId;
+  await store.home.load();
+  await until(() => library() === 'library-A');
+  // The server replaces A with B and lists the film under B; its views answer late.
+  views = ['library-B'];
+  parent = 'library-B';
+  held = Promise.withResolvers<void>();
+  try {
+    await store.home.load();
+    // Not yet confirmed by this read's views: A is not taken from the last read's answer.
+    expect(library()).not.toBe('library-A');
+    held.resolve();
+    await until(() => library() === 'library-B');
+    hide(store, 'library-B');
+    expect(withoutHiddenLibraries(store.getState().home.value!.rows[0]!.items, homeHiddenLibraries(store.getState()))).toEqual([]);
+  } finally { held.resolve(); }
 });

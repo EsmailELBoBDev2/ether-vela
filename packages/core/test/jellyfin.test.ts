@@ -857,7 +857,7 @@ describe('whether a read waits for the library lookups', () => {
 
   test('a read told not to wait answers before any Ancestors reply; the library found later is kept and published', async () => {
     const held = Promise.withResolvers<void>();
-    routes(held.promise);
+    const seen = routes(held.promise);
     const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
     (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 5_000;
     (adapter as unknown as { waitForLibraries?(wait: () => boolean): void }).waitForLibraries?.(() => false);
@@ -869,8 +869,15 @@ describe('whether a read waits for the library lookups', () => {
       for (let n = 0; n < 50 && !published.length; n++) await new Promise(resolve => setTimeout(resolve, 2));
       expect(published).toEqual(['m1@movies']);
       expect([...adapter.namedLibraries()]).toEqual([['m1', 'movies']]);
-      // The next read names it from what is kept, asking nothing.
-      expect(libraryOf(await adapter.row('resume'))).toEqual(['movies']);
+      // The next read, which does not wait either, names nothing itself until its views answer;
+      // then it publishes what they confirm, asking no Ancestors again.
+      published.length = 0;
+      expect(libraryOf(await adapter.row('resume'))).toEqual([undefined]);
+      expect([...adapter.namedLibraries()]).toEqual([]);
+      for (let n = 0; n < 50 && !published.length; n++) await new Promise(resolve => setTimeout(resolve, 2));
+      expect(published).toEqual(['m1@movies']);
+      expect([...adapter.namedLibraries()]).toEqual([['m1', 'movies']]);
+      expect(seen.filter(({ url }) => url.pathname.endsWith('/Ancestors'))).toHaveLength(1);
     } finally { held.resolve(); }
   }, 1_000);
 

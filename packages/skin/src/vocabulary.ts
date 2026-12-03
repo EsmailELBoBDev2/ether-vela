@@ -638,6 +638,8 @@ const IDENTITY = new Set(['home.rows', 'row.items', 'library.rows', 'search.titl
  * their cards, their identity. */
 export function itemKey(c: Ctx, over?: string): string {
   if (over === 'detail.episodes' && c.card) return c.card.id;
+  // The hero on show by its title: kept when a title placed ahead of it moves its index.
+  if (over === 'home.hero' && c.hero) return c.hero.id;
   if (over && IDENTITY.has(over) && c.key) return c.key;
   const item = Object.values(c).find((v): v is { id: string } => typeof v === 'object' && v !== null && typeof (v as { id?: unknown }).id === 'string');
   return `${c.index}:${item?.id ?? (typeof c.fact === 'string' ? c.fact : '')}`;
