@@ -24,8 +24,8 @@ describe('Interactive plugin apps', () => {
       await player.evaluate(element => {
         // Simulate a player that can still paint but stops processing bridge commands.
         element.ownerDocument.documentElement.style.background = 'black';
+        element.ownerDocument.documentElement.dataset.stalled = 'true';
         element.ownerDocument.body.hidden = true;
-        window.addEventListener('message', event => event.stopImmediatePropagation(), true);
       });
       await page.keyboard.press('Escape');
       const quit = page.getByRole('button', { name: 'Quit app', exact: true });
@@ -37,8 +37,8 @@ describe('Interactive plugin apps', () => {
 
       await play.tap();
       await expect(screen.getByRole('button', 'App menu')).toBeVisible();
-      await display.contentFrame().locator('#total').evaluate(() => {
-        window.addEventListener('message', event => event.stopImmediatePropagation(), true);
+      await display.contentFrame().locator('#total').evaluate(element => {
+        element.ownerDocument.documentElement.dataset.stalled = 'true';
       });
       await page.goBack();
       await expect(play).toBeVisible();

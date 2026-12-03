@@ -62,6 +62,7 @@ window.addEventListener('message', async event => {
     send('ack', id);
     send('ready');
   } else if (nonce && message.nonce === nonce) {
+    if (document.documentElement.dataset.stalled === 'true') return;
     if (type === 'layout' && id === undefined) {
       layout.textContent = JSON.stringify({count:++layoutCount,reserved:payload.reserved});
       return;
