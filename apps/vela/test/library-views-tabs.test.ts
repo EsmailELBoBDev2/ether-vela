@@ -27,12 +27,13 @@ const libraries = ['movies', 'shows', 'documentaries'].map(library);
 
 /** One browser's storage, with a `storage` event for every tab but the writer, as browsers do: at
  * once, or held until `deliver()` (a tab that has not had its event yet), or never. Storage reads
- * and writes are synchronous, as `SecretStore` (localStorage on the web) is. */
-function browser(initial: Record<string, string> = {}) {
+ * and writes are synchronous, as `SecretStore` (localStorage on the web) is. The page's storage lists
+ * its keys; with `lists: false` it is a native store, which cannot. */
+function browser(initial: Record<string, string> = {}, { lists = true } = {}) {
   const values = new Map(Object.entries(initial));
   const writes: string[] = [];
   const reads: string[] = [];
-  let failWrites = false;
+  let failWrites: boolean | ((key: string) => boolean) = false;
   const pages = new Set<{ notify: () => void }>();
   const tab = (events: 'now' | 'later' | 'none' = 'now', get: (key: string) => string | null = key => values.get(key) ?? null, shown: Destination[] | null = libraries, gap?: () => void) => {
     const listeners = new Set<() => void>();
@@ -42,13 +43,14 @@ function browser(initial: Record<string, string> = {}) {
     let between = gap;
     const page = { notify: () => { if (events === 'later') held++; else for (const listener of listeners) listener(); } };
     if (events !== 'none') pages.add(page);
-    const storage: SecretStore = {
+    const storage: SecretStore & { keys?(): string[] } = {
+      ...(lists ? { keys: () => [...values.keys()] } : {}),
       get: key => { reads.push(key); return get(key); },
       set: (key, value) => {
         const run = between;
         between = undefined;
         run?.();
-        if (failWrites) throw new Error('storage full');
+        if (failWrites === true || (failWrites && failWrites(key))) throw new Error('storage full');
         values.set(key, value);
         writes.push(key);
         for (const other of pages) if (other !== page) other.notify();
@@ -69,6 +71,7 @@ function browser(initial: Record<string, string> = {}) {
     const pressTab = (id: string, view: string) => press(id, { view });
     return {
       views, stop, deliver, press, pressTab, box,
+      signIn: (serverId: string, viewerId: string) => box.update('auth', auth => ({ ...auth, serverId, viewerId })),
       forget: (serverId: string) => forget(serverId),
       showLibraries: (value: Destination[]) => box.update('libraries', current => ({ ...current, value })),
       inGap: (save: () => void) => { between = save; },
@@ -78,7 +81,7 @@ function browser(initial: Record<string, string> = {}) {
   // The entries stored under their own keys, by library key; a cleared entry is an empty value.
   const stored = () => Object.fromEntries([...values].filter(([key, value]) => key.startsWith(`${V3}.`) && value)
     .map(([key, value]) => [key.slice(V3.length + 1), JSON.parse(value)]));
-  return { tab, stored, values, writes, reads, failWrites: (fail: boolean) => { failWrites = fail; } };
+  return { tab, stored, values, writes, reads, failWrites: (fail: boolean | ((key: string) => boolean)) => { failWrites = fail; } };
 }
 
 test('a TV Shows save between a Movies save\'s read and its write: both survive', () => {
@@ -271,4 +274,93 @@ test('forgetting a server clears the keys of its entries this tab holds', () => 
   tab.forget('srv-1');
   expect(page.stored()).toEqual({});
   expect(tab.all()).toEqual({});
+});
+
+const secondViewer = libraryViewKey('srv-1', 'viewer-b', 'movies');
+const otherServer = libraryViewKey('srv-2', 'viewer-a', 'movies');
+
+test('forgetting a server clears its entries this tab never loaded: another viewer\'s, and the older maps\' under empty keys of their own', () => {
+  // A v3 entry for a second viewer, never loaded in this session, and one on another server.
+  const v2 = JSON.stringify({ [libraryViewKey('srv-1', 'viewer-c', 'shows')]: { view: 'library' }, [otherServer]: { view: 'library' } });
+  const v1 = JSON.stringify({ [libraryViewKey('srv-1', 'viewer-d', 'shows')]: { view: 'library' } });
+  const page = browser({ [`${V3}.${secondViewer}`]: JSON.stringify({ view: 'library', sort: 'year', direction: 'desc' }), [`${V3}.${otherServer}`]: JSON.stringify({ view: 'collections' }), [V2]: v2, [V1]: v1 });
+  const tab = page.tab();
+  expect(tab.all()).toEqual({});
+  tab.forget('srv-1');
+  expect(page.stored()).toEqual({ [otherServer]: { view: 'collections' } });
+  // The older maps are only read: an empty key of its own stands over each of the server's entries.
+  expect(page.values.get(V2)).toBe(v2);
+  expect(page.values.get(V1)).toBe(v1);
+  expect(page.values.get(`${V3}.${libraryViewKey('srv-1', 'viewer-c', 'shows')}`)).toBe('');
+  expect(page.values.get(`${V3}.${libraryViewKey('srv-1', 'viewer-d', 'shows')}`)).toBe('');
+  // The server added again: nothing of the old entries comes back, for any viewer.
+  for (const viewerId of ['viewer-a', 'viewer-b', 'viewer-c', 'viewer-d']) {
+    const next = page.tab();
+    next.signIn('srv-1', viewerId);
+    expect(next.all()).toEqual({});
+  }
+});
+
+test('on a native store, which cannot list its keys, a server\'s index names every entry written for it, so forgetting the server clears entries an earlier run wrote for another viewer', () => {
+  const page = browser({}, { lists: false });
+  // An earlier run: the second viewer saves Movies, and Shows on another server.
+  const earlier = page.tab();
+  earlier.signIn('srv-1', 'viewer-b');
+  earlier.press('movies', { sort: 'year', direction: 'desc' });
+  earlier.signIn('srv-2', 'viewer-a');
+  earlier.pressTab('movies', 'collections');
+  earlier.stop();
+  // This run: the first viewer forgets the server, never having loaded the second viewer's entry.
+  const tab = page.tab();
+  expect(tab.all()).toEqual({});
+  tab.forget('srv-1');
+  expect(page.stored()).toEqual({ [otherServer]: { view: 'collections' } });
+  const next = page.tab();
+  next.signIn('srv-1', 'viewer-b');
+  expect(next.all()).toEqual({});
+});
+
+test('on a native store, an entry is written only once its server\'s index names it: an index that cannot be read keeps the change for this run', () => {
+  const page = browser({}, { lists: false });
+  const tab = page.tab('now', key => {
+    if (key.startsWith(`${V3}-server.`)) throw new Error('storage unavailable');
+    return page.values.get(key) ?? null;
+  });
+  tab.press('movies', { sort: 'year', direction: 'desc' });
+  expect(tab.viewer('movies')).toEqual({ sort: 'year', direction: 'desc' });
+  expect(page.stored()).toEqual({});
+});
+
+test('on a native store, an entry whose clear fails stays in its server\'s index, so the next forget clears it', () => {
+  const page = browser({}, { lists: false });
+  const earlier = page.tab();
+  earlier.signIn('srv-1', 'viewer-b');
+  earlier.press('movies', { sort: 'year', direction: 'desc' });
+  earlier.pressTab('shows', 'library');
+  earlier.stop();
+  const tab = page.tab();
+  page.failWrites(key => key === `${V3}.${secondViewer}`);
+  tab.forget('srv-1');
+  expect(page.stored()).toEqual({ [secondViewer]: { sort: 'year', direction: 'desc' } });
+  expect(JSON.parse(page.values.get(`${V3}-server.srv-1`)!)).toEqual([secondViewer]);
+  page.failWrites(false);
+  tab.forget('srv-1');
+  expect(page.stored()).toEqual({});
+  expect(page.values.get(`${V3}-server.srv-1`)).toBe('');
+});
+
+test('two tabs forgetting two servers at once over the older map: both servers\' old entries stay gone', () => {
+  const first = libraryViewKey('srv-1', 'viewer-c', 'shows');
+  const second = libraryViewKey('srv-2', 'viewer-c', 'shows');
+  const page = browser({ [V2]: JSON.stringify({ [first]: { view: 'library' }, [second]: { view: 'collections' } }) });
+  const one = page.tab('later');
+  const two = page.tab('later');
+  // The second tab's forget lands after the first tab read the older map, before its first write.
+  one.inGap(() => two.forget('srv-2'));
+  one.forget('srv-1');
+  for (const [serverId, viewerId] of [['srv-1', 'viewer-c'], ['srv-2', 'viewer-c']] as const) {
+    const next = page.tab();
+    next.signIn(serverId, viewerId);
+    expect(next.all()).toEqual({});
+  }
 });

@@ -129,8 +129,13 @@ export class LibraryViews {
     });
   }
 
+  /** Run with a removed server's id once its held entries are dropped, so stored entries this run
+   * never loaded can be cleared too. */
+  serverRemoved?: (serverId: string) => void;
+
   removeServer(serverId: string): void {
     if (!serverId) return;
     this.box.update('libraryViews', current => removeServerLibraryViews(current, serverId));
+    this.serverRemoved?.(serverId);
   }
 }

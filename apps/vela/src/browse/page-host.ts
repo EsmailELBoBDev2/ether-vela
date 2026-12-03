@@ -31,12 +31,13 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
   // A Smart View (or a tab listing one level) reads with its own sort or direction over the route's.
   const tab = model?.tabs?.find(candidate => candidate.id === library.page.tabId);
   const own = tab?.kind === 'view' || (tab?.kind === 'library' && tab.level) ? tab : undefined;
-  // Kept only when the sort or direction on show changes, so pressing the one on show never
-  // replaces a different saved choice.
-  const sorted = (next: LibraryQuery) => {
+  // Kept when the sort or direction on show changes, and when the viewer picks a sort from the list
+  // even if it is the one on show (a link can show the default over a saved sort). A Smart View's
+  // own sort and direction stay on show, so nothing picked there is kept.
+  const sorted = (next: LibraryQuery, picked = false) => {
     const sort = own?.sort ?? next.sort;
     const direction = own?.direction ?? next.direction;
-    const changed = next !== query && (!model || sort !== model.sort || (!!direction && direction !== model.direction));
+    const changed = next !== query && (!model || (picked && !own) || sort !== model.sort || (!!direction && direction !== model.direction));
     if (changed && !inCollection) remember?.({ sort: next.sort, direction: next.direction });
     view(next);
   };
@@ -65,7 +66,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
         return host.dispatch(action, arg);
       }
       case 'librarySort':
-        return sorted(sortedBy(query, model, arg));
+        return sorted(sortedBy(query, model, arg), true);
       case 'librarySortFlip':
         return sorted(flipped(query, model));
       case 'libraryFilter':

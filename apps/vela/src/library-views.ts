@@ -5,8 +5,9 @@
 // changes and on the page's `storage` event when another tab writes, and a library's own entry again
 // before each change to it (so the change applies to the entry as stored at that moment). Two tabs saving the same library at once:
 // the later write wins that one entry. Storage reads and writes are synchronous (SecretStore:
-// localStorage on the web) and SecretStore cannot list its keys, so nothing here needs to: when a
-// server is forgotten, the entries this run holds for it are cleared, and any others stay stored.
+// localStorage on the web). When a server is forgotten, every stored entry for it is cleared, for
+// every viewer, loaded or not: the page's storage lists its keys; a native store cannot, so there
+// each server has an index of the entry keys written for it (see `indexed`).
 import { useEffect } from 'react';
 import { libraryViewKey, type SecretStore, type Vela, type VelaState } from '@vela/core';
 import { preferences } from './data/preferences';
@@ -18,6 +19,8 @@ const LIBRARY_VIEWS = 'library-views.v3';
 const LIBRARY_VIEWS_V2 = 'library-views.v2';
 const LIBRARY_VIEWS_V1 = 'library-views';
 const entryKey = (key: string) => `${LIBRARY_VIEWS}.${key}`;
+// Native only: `library-views.v3-server.<serverId>`, a JSON list of the entry keys written for it.
+const serverIndex = (serverId: string) => `${LIBRARY_VIEWS}-server.${serverId}`;
 
 type StorageEvents = { addEventListener(type: 'storage', listener: () => void): void; removeEventListener(type: 'storage', listener: () => void): void };
 
@@ -29,7 +32,15 @@ const parsed = (text: string | null): unknown => {
 const viewerKeys = ({ auth: { serverId, viewerId }, libraries }: Pick<VelaState, 'auth' | 'libraries'>) =>
   serverId && viewerId ? (libraries.value ?? []).map(library => libraryViewKey(serverId, viewerId, library.id)) : [];
 
-export function keepLibraryViews(store: Vela, storage: SecretStore, page?: StorageEvents): () => void {
+/** The server of an entry key, if it is one. */
+const serverOf = (key: string): string | undefined => {
+  const parts = parsed(key);
+  return Array.isArray(parts) && parts.length === 3 && typeof parts[0] === 'string' ? parts[0] : undefined;
+};
+
+/** `storage.keys`, where the store lists its keys (the page's storage), finds a forgotten server's
+ * entries; without it, saves keep an index of them for each server. */
+export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): string[] }, page?: StorageEvents): () => void {
   // A read that throws is `undefined`: nothing is loaded from it or written over it.
   const read = (key: string): string | null | undefined => {
     try { return storage.get(key); } catch { return undefined; }
@@ -74,6 +85,46 @@ export function keepLibraryViews(store: Vela, storage: SecretStore, page?: Stora
     try { store.libraryViews.refresh(next); } finally { refreshing = false; }
   };
   const refreshViewer = () => refresh(viewerKeys(store.getState()));
+  // On a store that cannot list its keys, an entry is written only once its server's index names it,
+  // so no stored entry is missing from the index. A native store has one writer, this run, and its
+  // calls are synchronous, so the index's read and write cannot interleave with another's.
+  const indexed = (key: string) => {
+    if (storage.keys) return true;
+    const serverId = serverOf(key);
+    if (!serverId) return false;
+    const text = read(serverIndex(serverId));
+    const list = parsed(text ?? null) ?? [];
+    if (text === undefined || !Array.isArray(list)) return false;
+    return list.includes(key) || write(serverIndex(serverId), JSON.stringify([...list, key]));
+  };
+  // Every stored entry of a forgotten server is cleared, whoever saved it. The older maps are only
+  // read: each of the server's entries there gets an empty key of its own, which stands over it, so
+  // the server added again does not read it back (the empty key holds no choice). On a native store
+  // the index keeps the keys whose clear failed, so the next forget tries them again.
+  const serverRemoved = (serverId: string) => {
+    for (const name of [LIBRARY_VIEWS_V2, LIBRARY_VIEWS_V1]) {
+      const map = parsed(read(name) ?? null);
+      if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+      for (const key of Object.keys(map)) {
+        if (serverOf(key) === serverId && read(entryKey(key)) === null && write(entryKey(key), '')) texts.set(key, '');
+      }
+    }
+    let keys: unknown = [];
+    try {
+      keys = storage.keys
+        ? storage.keys().filter(name => name.startsWith(`${LIBRARY_VIEWS}.`)).map(name => name.slice(LIBRARY_VIEWS.length + 1))
+        : parsed(read(serverIndex(serverId)) ?? null) ?? [];
+    } catch { /* Not listed: the entries held were cleared. */ }
+    const failed: string[] = [];
+    for (const key of Array.isArray(keys) ? keys : []) {
+      if (typeof key !== 'string' || serverOf(key) !== serverId) continue;
+      const text = read(entryKey(key));
+      if (text === null || text === '') continue;
+      if (text !== undefined && write(entryKey(key), '')) texts.set(key, '');
+      else failed.push(key);
+    }
+    if (!storage.keys && read(serverIndex(serverId))) write(serverIndex(serverId), failed.length ? JSON.stringify(failed) : '');
+  };
   const unsubscribe = store.subscribe(() => {
     const state = store.getState();
     const libraryViews = state.libraryViews;
@@ -84,7 +135,7 @@ export function keepLibraryViews(store: Vela, storage: SecretStore, page?: Stora
       if (!refreshing) for (const key of new Set([...Object.keys(before), ...Object.keys(libraryViews)])) {
         if (before[key] === libraryViews[key] || unread.has(key)) continue;
         const text = libraryViews[key] ? JSON.stringify(libraryViews[key]) : '';
-        if (write(entryKey(key), text)) texts.set(key, text);
+        if ((!text || indexed(key)) && write(entryKey(key), text)) texts.set(key, text);
       }
     }
     if (state.auth.serverId !== scope.auth.serverId || state.auth.viewerId !== scope.auth.viewerId || state.libraries.value !== scope.libraries.value) {
@@ -97,10 +148,12 @@ export function keepLibraryViews(store: Vela, storage: SecretStore, page?: Stora
   refreshViewer();
   page?.addEventListener('storage', refreshViewer);
   store.libraryViews.beforeChange = beforeChange;
+  store.libraryViews.serverRemoved = serverRemoved;
   return () => {
     unsubscribe();
     page?.removeEventListener('storage', refreshViewer);
     if (store.libraryViews.beforeChange === beforeChange) store.libraryViews.beforeChange = undefined;
+    if (store.libraryViews.serverRemoved === serverRemoved) store.libraryViews.serverRemoved = undefined;
   };
 }
 

@@ -1,6 +1,7 @@
 // A library opened afresh starts from its viewer's saved tab and sort where the library still
 // offers them; the library page's presses, through the host's dispatch, against a viewer who
-// already has a different choice saved: only a press that changes what is on show keeps anything.
+// already has a different choice saved: a press that changes what is on show, or a sort picked from
+// the list, keeps its field.
 import { expect, mock, test } from 'bun:test';
 import { libraryKey, type Destination, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela, type VelaState } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
@@ -139,15 +140,11 @@ function page(tabId: string, query: LibraryQuery = {}, extra: { model?: object; 
 }
 const kept = { view: 'library', sort: 'year', direction: 'desc' };
 
-test('pressing the tab, sort or direction already on show keeps the saved choice', () => {
+test('pressing the tab already on show keeps the saved choice, and so does a sort picked in a Smart View', () => {
   // A link naming the library's opening: its own tab pressed again.
   const opening = page('recommended', {}, { model: { sort: 'server', direction: 'asc' } });
   opening.dispatch('libraryView', 'recommended');
   expect(routed).toHaveLength(1);
-  expect(opening.saved()).toEqual(kept);
-  // The sort on show picked again: a new query naming the same sort and direction.
-  opening.dispatch('librarySort', 'server');
-  expect(routed).toHaveLength(2);
   expect(opening.saved()).toEqual(kept);
   // A Smart View reads with its own sort and direction, so a sort picked there changes nothing on show.
   const smart = page('recent', {}, { model: { sort: 'lastViewed', direction: 'desc' } });
@@ -155,6 +152,21 @@ test('pressing the tab, sort or direction already on show keeps the saved choice
   smart.dispatch('librarySortFlip', '');
   expect(routed).toHaveLength(2);
   expect(smart.saved()).toEqual(kept);
+});
+
+test('after a link to Library shows the default sort, picking that sort is kept and keeps the saved tab; opening the link alone keeps nothing', () => {
+  // Saved: Library by year, descending. The link `?view=library` shows Library in Recommended order.
+  const linked = page('library', {}, { model: { sort: 'server', direction: 'asc' } });
+  expect(linked.saved()).toEqual(kept);
+  // Recommended order picked from the sorts: the saved sort is cleared and the saved tab stays, so
+  // the navigation opens Library in Recommended order.
+  linked.dispatch('librarySort', 'server');
+  expect(routed).toHaveLength(1);
+  expect(linked.saved()).toEqual({ view: 'library' });
+  // A sort picked that is the saved one is kept as it is.
+  const again = page('library', { sort: 'year', direction: 'desc' }, { model: { sort: 'year', direction: 'desc' } });
+  again.dispatch('librarySort', 'year');
+  expect(again.saved()).toEqual(kept);
 });
 
 test('a collection\'s page keeps nothing: neither its sort nor its heading\'s Back', () => {
