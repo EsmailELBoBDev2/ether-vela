@@ -50,12 +50,13 @@ test('a held repeat keeps one waiting step until presentation acknowledges the p
   const input = guideDirectionQueue();
   input.input('ArrowRight', true);
   expect(input.peek()).toBe('ArrowRight');
-  input.take();
-  input.waitForCommit();
+  input.waitForCommit(input.take());
+  expect(input.waitingRepeat()).toBe(true);
   for (let i = 0; i < 48; i++) input.input('ArrowRight', true);
   expect(input.peek()).toBeUndefined();
   expect(input.idle()).toBe(false);
   input.committed();
+  expect(input.waitingRepeat()).toBe(false);
   expect(input.peek()).toBe('ArrowRight');
   input.take();
   expect(input.idle()).toBe(true);
@@ -64,6 +65,7 @@ test('a held repeat keeps one waiting step until presentation acknowledges the p
 test('fresh presses replace stale repeats and retain all twenty paced steps in order', () => {
   const input = guideDirectionQueue();
   input.waitForCommit();
+  expect(input.waitingRepeat()).toBe(false);
   input.input('ArrowRight', true);
   const presses = Array.from({ length: 20 }, (_, i) => i % 2 ? 'ArrowDown' : 'ArrowLeft');
   for (const key of presses) input.input(key, false);

@@ -2,7 +2,7 @@
 export function guideDirectionQueue() {
   const presses: string[] = [];
   let repeat: string | undefined;
-  let awaitingCommit = false;
+  let awaitingCommit: 'press' | 'repeat' | undefined;
   const quiet = () => { repeat = undefined; };
   return {
     input(key: string, isRepeat: boolean) {
@@ -14,17 +14,22 @@ export function guideDirectionQueue() {
     },
     peek: () => awaitingCommit ? undefined : presses[0] ?? repeat,
     take() {
-      if (presses.length) presses.shift();
-      else quiet();
+      if (presses.length) {
+        presses.shift();
+        return false;
+      }
+      quiet();
+      return true;
     },
-    waitForCommit() { awaitingCommit = true; },
-    committed() { awaitingCommit = false; },
+    waitForCommit(isRepeat = false) { awaitingCommit = isRepeat ? 'repeat' : 'press'; },
+    committed() { awaitingCommit = undefined; },
+    waitingRepeat: () => awaitingCommit === 'repeat',
     idle: () => !awaitingCommit && presses.length === 0 && repeat === undefined,
     quiet,
     clear() {
       presses.length = 0;
       quiet();
-      awaitingCommit = false;
+      awaitingCommit = undefined;
     },
   };
 }

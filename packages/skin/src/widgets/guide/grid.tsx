@@ -572,10 +572,10 @@ function SharedGuideGrid(props: GridProps) {
         }
       }
       heldRangeRequest.current = undefined;
-      heldInput.take();
+      const repeat = heldInput.take();
       const previous = cursor.current;
       onKey(channel, programme, key, () => {}, undefined, true);
-      if (cursor.current && cursor.current !== previous) heldInput.waitForCommit();
+      if (cursor.current && cursor.current !== previous) heldInput.waitForCommit(repeat);
     }
   }, [heldInput, rowFocus]);
   useEffect(() => { if (props.active) drainHeldKeys(); }, [props.active, model, rows, drainHeldKeys]);
@@ -652,10 +652,18 @@ function SharedGuideGrid(props: GridProps) {
   }, [held, heldInput, rowFocus]);
   useEffect(() => held?.subscribeQuiet(() => {
     heldInput.quiet();
+    if (pending.current && heldInput.waitingRepeat()) {
+      // A repeat awaiting row listings has yet to change the visible focus.
+      pending.current = null;
+      cursor.current = null;
+      focusMinute.current = rowFocus.current().minute;
+      previewPaused.current = false;
+      heldInput.committed();
+    }
     heldFrame.flush();
     drainHeldKeys();
     schedulePreview();
-  }), [drainHeldKeys, held, heldFrame, heldInput, schedulePreview]);
+  }), [drainHeldKeys, held, heldFrame, heldInput, rowFocus, schedulePreview]);
   const anchorQuiet = useCallback((sequence: number) => {
     directionBurst.quiet(sequence);
     held?.quiet(sequence);
