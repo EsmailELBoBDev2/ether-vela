@@ -6,6 +6,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { msg, number, type Card } from '@vela/core';
 import { ChromeButton } from './button';
 import type { PlayerLook } from './look';
+import type { Strip } from './up-next-strips';
 
 interface Props {
   episode: Card;
@@ -78,19 +79,42 @@ export function UpNextCard({ episode, look, width, height, deadline, remainingMs
   );
 }
 
-export function UpNextBackdrop({ episode, look, progress, portrait }: {
+export function UpNextBackdrop({ episode, look, progress, portrait, around }: {
   episode: Card; look: PlayerLook; progress: Animated.Value; portrait: boolean;
+  /** Where the video is composited beneath the page: draw only these strips around the inset. */
+  around?: { strips: Strip[]; width: number; height: number };
 }) {
   const art = episode.backdrop || episode.thumbnail || episode.poster;
+  const layer = <>
+    {art ? <Image source={{ uri: art }} contentFit="cover" contentPosition={portrait ? 'top center' : 'center'}
+      style={portrait ? { width: '100%', height: '68%' } : StyleSheet.absoluteFill} /> : null}
+    <LinearGradient colors={portrait ? ['transparent', look.page, look.page] : [look.page, look.scrim, 'transparent']}
+      locations={portrait ? [0.17, 0.68, 1] : [0, 0.34, 0.86]}
+      end={portrait ? { x: 0, y: 1 } : { x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
+    {!portrait ? <LinearGradient colors={['transparent', look.page]} locations={[0.4, 0.94]}
+      style={StyleSheet.absoluteFill} /> : null}
+  </>;
+  if (!around) {
+    return (
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: look.page, opacity: progress }]}>
+        {layer}
+      </Animated.View>
+    );
+  }
+  // Each strip clips one stage-sized copy of the layer, shifted so the copies line up; the same
+  // progress that moves the picture moves the strips' edges, in the same animation frame.
+  const at = (from: number, to: number) => progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: look.page, opacity: progress }]}>
-      {art ? <Image source={{ uri: art }} contentFit="cover" contentPosition={portrait ? 'top center' : 'center'}
-        style={portrait ? { width: '100%', height: '68%' } : StyleSheet.absoluteFill} /> : null}
-      <LinearGradient colors={portrait ? ['transparent', look.page, look.page] : [look.page, look.scrim, 'transparent']}
-        locations={portrait ? [0.17, 0.68, 1] : [0, 0.34, 0.86]}
-        end={portrait ? { x: 0, y: 1 } : { x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-      {!portrait ? <LinearGradient colors={['transparent', look.page]} locations={[0.4, 0.94]}
-        style={StyleSheet.absoluteFill} /> : null}
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: progress }]}>
+      {around.strips.map(({ key, from, to }) => (
+        <Animated.View key={key} style={{ position: 'absolute', overflow: 'hidden',
+          left: at(from.left, to.left), top: at(from.top, to.top), right: at(from.right, to.right), bottom: at(from.bottom, to.bottom) }}>
+          <Animated.View style={{ position: 'absolute', width: around.width, height: around.height, backgroundColor: look.page,
+            left: at(-from.left, -to.left), top: at(-from.top, -to.top) }}>
+            {layer}
+          </Animated.View>
+        </Animated.View>
+      ))}
     </Animated.View>
   );
 }
