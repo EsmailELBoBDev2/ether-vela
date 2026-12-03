@@ -9,9 +9,16 @@
 package app.ether.vela.player
 
 import android.app.Activity
+import android.content.Context
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.SystemClock
+import android.util.Log
 import android.view.Display
 import android.view.Surface
 
@@ -35,7 +42,8 @@ internal object DisplayMatching {
       val attributes = activity.window.attributes
       val id = wanted?.id ?: 0
       if (attributes.preferredDisplayModeId != id) {
-        if (wanted != null && id != display.mode.modeId) onModeSwitch()
+        if (id != display.mode.modeId) onModeSwitch()
+        Log.i("vela-media3", "display mode request ${attributes.preferredDisplayModeId} -> $id (active ${display.mode.modeId})")
         attributes.preferredDisplayModeId = id
         activity.window.attributes = attributes
       }
@@ -88,4 +96,40 @@ internal object DisplayMatching {
   private fun current(display: Display) = facts(display.mode)
 
   private fun modes(display: Display) = display.supportedModes.map(::facts)
+}
+
+/** Follows HDMI route changes only while a display-mode request can still affect playback. */
+internal class DisplaySwitchAudioMonitor(context: Context, private val main: Handler) {
+  private val audio = context.getSystemService(AudioManager::class.java)
+  private val transition = DisplayModeTransition()
+  private val timeout = Runnable { clear() }
+  private val devices = object : AudioDeviceCallback() {
+    override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+      if (removed.any(::isHdmi)) transition.hdmiRemoved(SystemClock.elapsedRealtime())
+    }
+
+    override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+      if (added.any(::isHdmi)) transition.hdmiAdded(SystemClock.elapsedRealtime())
+    }
+  }
+
+  fun active() = transition.active(SystemClock.elapsedRealtime())
+
+  fun requested() {
+    audio?.unregisterAudioDeviceCallback(devices)
+    audio?.registerAudioDeviceCallback(devices, main)
+    transition.requested(SystemClock.elapsedRealtime())
+    main.removeCallbacks(timeout)
+    main.postDelayed(timeout, DisplayModeTransition.TIMEOUT_MS)
+  }
+
+  fun clear() {
+    main.removeCallbacks(timeout)
+    audio?.unregisterAudioDeviceCallback(devices)
+    transition.clear()
+  }
+
+  private fun isHdmi(device: AudioDeviceInfo) = device.isSink && device.type in setOf(
+    AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC, AudioDeviceInfo.TYPE_HDMI_EARC,
+  )
 }
