@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { JellyfinAdapter } from '../src/adapter/jellyfin';
 import { VelaError } from '../src/adapter/errors';
-import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
+import { FakeCredentials, restoreFetch, routeFetch, tokens, type Seen } from './helpers';
 import type * as V from '../src/wire';
 import { withoutHiddenLibraries } from '../src/library-order';
 
@@ -334,8 +334,9 @@ test('a mixed-library Home names the library of each server-wide title from its 
   const lookups = () => seen.filter(call => call.url.pathname.endsWith('/Views') || call.url.pathname.endsWith('/Ancestors'));
   expect(lookups().map(call => call.url.pathname.replace('/jf/', ''))).toEqual(['Users/viewer-1/Views', 'Items/s1/Ancestors', 'Items/m1/Ancestors']);
   expect(lookups()[1]!.url.searchParams.get('UserId')).toBe('viewer-1');
+  // The next read reads the libraries again (they may have changed) and looks nothing up.
   await adapter.home();
-  expect(lookups()).toHaveLength(3);
+  expect(lookups().slice(3).map(call => call.url.pathname.replace('/jf/', ''))).toEqual(['Users/viewer-1/Views']);
 });
 
 test('overlapping reads share the four lookups in flight and join a lookup already running', async () => {
@@ -415,4 +416,380 @@ test('the library lookup is bounded and keeps every answer it has when one fails
   expect(next.m8).toBe(libraryOfId('m8'));
   expect(next.m45).toBe(libraryOfId('m45'));
   expect(next.grouped).toBeUndefined();
+});
+
+test('an ancestor library is matched to a view by its id in any case or dash form, never by its name', async () => {
+  const views = [
+    { Id: 'f00dcafe00000000000000000000000a', Name: 'Movies', CollectionType: 'movies' },
+    { Id: 'v-shows', Name: 'Shows', CollectionType: 'tvshows' },
+    { Id: 'v-films', Name: 'Films', CollectionType: 'movies' },
+    { Id: 'v-films-4k', Name: 'Films', CollectionType: 'movies' },
+    { Id: 'v-kids', Name: 'Kids', CollectionType: 'movies' },
+  ];
+  const folder = (Id: string, Name: string, CollectionType: string) => ({ Id, Name, Type: 'CollectionFolder', CollectionType });
+  routeFetch({
+    'GET /jf/Users/viewer-1/Views': { Items: views },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: ['cased', 'films', 'kids'].map(Id => ({ ...movie, Id })).concat([{ ...episode } as never]), TotalRecordCount: 4 },
+    // The view's id, upper case and with dashes.
+    'GET /jf/Items/cased/Ancestors': [folder('F00DCAFE-0000-0000-0000-00000000000A', 'Movies', 'movies'), { Id: 'root', Name: 'Media Folders', Type: 'UserRootFolder' }],
+    // A library folder under an id the views do not list (a folder inside a grouped view, say): its
+    // name may be another view's, so it names none, nor is the title's ParentId asked.
+    'GET /jf/Items/s1/Ancestors': [{ Id: 's1', Name: 'Severance', Type: 'Series' }, folder('physical-shows', 'Shows', 'tvshows')],
+    'GET /jf/Items/films/Ancestors': [folder('physical-films', 'Films', 'movies')],
+    'GET /jf/Items/kids/Ancestors': [folder('physical-kids', 'Kids', '')],
+    'GET /jf/Users/viewer-1/Items/s1': { Id: 's1', Name: 'Severance', Type: 'Series', ParentId: 'v-shows' },
+  });
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  const row = await adapter.row('resume', undefined, 4);
+  expect(row.items.map(item => item.kind === 'title' ? `${item.title.id}@${item.title.libraryId}` : '')).toEqual(
+    ['cased@f00dcafe00000000000000000000000a', 'films@undefined', 'kids@undefined', 'e1@undefined']);
+});
+
+test('an empty ancestors answer, as a server that lists no library folder gives, falls back to the title\'s own ParentId', async () => {
+  const seen = routeFetch({
+    'GET /jf/Users/viewer-1/Views': { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }, { Id: 'shows', Name: 'Shows', CollectionType: 'tvshows' }] },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [{ ...episode }, { ...movie }], TotalRecordCount: 2 },
+    'GET /jf/Items/s1/Ancestors': [],
+    'GET /jf/Items/m1/Ancestors': [],
+    // A movie or series names the view that lists it as its parent.
+    'GET /jf/Users/viewer-1/Items/s1': { Id: 's1', Name: 'Severance', Type: 'Series', ParentId: 'SHOWS' },
+    'GET /jf/Users/viewer-1/Items/m1': { ...movie, ParentId: 'movies' },
+  });
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  const row = await adapter.row('resume', undefined, 2);
+  expect(row.items.map(item => item.kind === 'title' ? `${item.title.id}@${item.title.libraryId}` : '')).toEqual(['e1@shows', 'm1@movies']);
+  // Once named, a title is not looked up again.
+  const count = seen.length;
+  await adapter.row('resume', undefined, 2);
+  expect(seen.slice(count).map(call => call.url.pathname)).toEqual(['/jf/Users/viewer-1/Items/Resume', '/jf/Users/viewer-1/Views']);
+});
+
+test('a title no library matched is asked about again after a short while, not kept unnamed for the adapter\'s life', async () => {
+  let parent = 'elsewhere';
+  const asked: string[] = [];
+  routeFetch({
+    'GET /jf/Users/viewer-1/Views': { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }] },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [{ ...movie }], TotalRecordCount: 1 },
+    'GET /jf/Items/m1/Ancestors': () => { asked.push('ancestors'); return []; },
+    'GET /jf/Users/viewer-1/Items/m1': () => { asked.push('item'); return { ...movie, ParentId: parent }; },
+  });
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  (adapter as unknown as { libraryMissMs: number }).libraryMissMs = 30;
+  const libraryOf = async () => (await adapter.row('resume', undefined, 1)).items.map(item => item.kind === 'title' ? item.title.libraryId : '')[0];
+  expect(await libraryOf()).toBeUndefined();
+  expect(asked).toEqual(['ancestors', 'item']);
+  // Straight after, the miss stands.
+  expect(await libraryOf()).toBeUndefined();
+  expect(asked).toHaveLength(2);
+  // A while later the server names it, and the title is asked about again.
+  parent = 'movies';
+  await new Promise(resolve => setTimeout(resolve, 40));
+  expect(await libraryOf()).toBe('movies');
+  expect(asked).toEqual(['ancestors', 'item', 'ancestors', 'item']);
+});
+
+test('library lookups that hang give up at their own deadline, and what waits for a slot stays bounded', async () => {
+  const hung = ['h0', 'h1', 'h2', 'h3'];
+  const ids = [...hung, ...Array.from({ length: 60 }, (_, n) => `m${n}`)];
+  const asked: string[] = [];
+  let viewReads = 0;
+  const routes: Record<string, unknown> = {
+    'GET /jf/Users/viewer-1/Views': async () => { viewReads++; await new Promise(resolve => setTimeout(resolve, 5)); return { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }] }; },
+    'GET /jf/Users/viewer-1/Items/Resume': (r: { url: URL }) => {
+      const limit = Number(r.url.searchParams.get('Limit'));
+      return { Items: ids.slice(0, limit).map(Id => ({ ...movie, Id })), TotalRecordCount: limit };
+    },
+  };
+  for (const id of ids) {
+    routes[`GET /jf/Items/${id}/Ancestors`] = () => { asked.push(id); return hung.includes(id) ? [] : ancestors('movies'); };
+    // The four hung titles' own reads never answer.
+    if (hung.includes(id)) routes[`GET /jf/Users/viewer-1/Items/${id}`] = () => new Promise(() => {});
+  }
+  routeFetch(routes as never);
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  const inner = adapter as unknown as { lookupDeadlineMs: number; lookupRequestMs: number; lookups?: { queue: unknown[] } };
+  inner.lookupDeadlineMs = 20;
+  inner.lookupRequestMs = 60;
+  // Two reads at once share one Views read; the second adds only as many as the queue has room for.
+  await Promise.all([adapter.row('resume', undefined, 44), adapter.row('resume', undefined, 64)]);
+  expect(viewReads).toBe(1);
+  expect(inner.lookups!.queue.length).toBeLessThanOrEqual(40);
+  // The hung reads give up at their deadline; the titles behind them are looked up.
+  await new Promise(resolve => setTimeout(resolve, 150));
+  expect(asked).toContain('m0');
+  const named = await adapter.row('resume', undefined, 64);
+  expect(named.items.map(item => item.kind === 'title' ? item.title.libraryId : '')[4]).toBe('movies');
+});
+
+/** A server whose Jellyfin interface answers as Ether's does: Ancestors is an empty list for a movie
+ * or series, and the title's own ParentId, on the Home rows too, is the id of the view that lists it. */
+function etherLike() {
+  const views = [
+    { Id: '00000000000000044a2a7255e986ab46', Name: 'Trending Now', CollectionType: 'movies' },
+    { Id: '00000000000000040000000000000001', Name: 'Movies', CollectionType: 'movies' },
+    { Id: '00000000000000040000000000000002', Name: 'TV Shows', CollectionType: 'tvshows' },
+    { Id: '00000000000000042000000000000001', Name: 'Collections', CollectionType: 'boxsets' },
+  ];
+  const art = { ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'] };
+  const film = { ...movie, ...art, Id: 'film-1', ParentId: views[1]!.Id };
+  const show = { Id: 'show-1', Name: 'Severance', Type: 'Series', ...art, ParentId: views[2]!.Id };
+  const asked: string[] = [];
+  const seen = routeFetch({
+    'GET /jf/System/Info/Public': { Id: 'ether', ServerName: 'Ether', Version: '10.10.0' }, 'GET /jf/QuickConnect/Enabled': false, 'GET /jf/LiveTv/Info': {},
+    'GET /jf/Users/viewer-1/Views': { Items: views },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [film], TotalRecordCount: 1 },
+    'GET /jf/Shows/NextUp': { Items: [], TotalRecordCount: 0 },
+    'GET /jf/Users/viewer-1/Items': { Items: [film, show], TotalRecordCount: 2 },
+    'GET /jf/Items/film-1/Ancestors': () => { asked.push('Items/film-1/Ancestors'); return []; },
+    'GET /jf/Items/show-1/Ancestors': () => { asked.push('Items/show-1/Ancestors'); return []; },
+    'GET /jf/Users/viewer-1/Items/film-1': () => { asked.push('Users/viewer-1/Items/film-1'); return film; },
+    'GET /jf/Users/viewer-1/Items/show-1': () => { asked.push('Users/viewer-1/Items/show-1'); return show; },
+  });
+  return { seen, asked, views };
+}
+
+test('on a server whose rows carry the view as ParentId (Ether), a Home read makes zero lookup requests', async () => {
+  const { seen, asked } = etherLike();
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  const home = await adapter.home();
+  const named = [...home.heroes!.map(hero => hero.title), ...(home.rows as V.Row[]).flatMap(row => row.items.flatMap(item => item.kind === 'title' ? [item.title] : []))];
+  expect([...new Set(named.map(title => `${title.id}@${title.libraryId}`))].sort()).toEqual(['film-1@00000000000000040000000000000001', 'show-1@00000000000000040000000000000002']);
+  expect(asked).toEqual([]);
+  // Its libraries are read once a read, to know which the viewer has; nothing is asked per title.
+  expect(seen.filter(call => call.url.pathname.endsWith('/Views'))).toHaveLength(1);
+  await adapter.home();
+  expect(asked).toEqual([]);
+  // A hidden library hides its titles without a request.
+  expect([...new Set(withoutHiddenLibraries(named, ['00000000000000040000000000000002']).map(title => title.id))]).toEqual(['film-1']);
+});
+
+test('the title\'s own read is asked only when its row had no ParentId and no library folder came back, and a failed read is asked again', async () => {
+  let failing = true;
+  const asked: string[] = [];
+  routeFetch({
+    'GET /jf/Users/viewer-1/Views': { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }] },
+    // m1 comes with a ParentId that is a folder, not a view (as on Jellyfin); m2 with none.
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [{ ...movie, ParentId: 'folder-1' }, { ...movie, Id: 'm2' }], TotalRecordCount: 2 },
+    'GET /jf/Items/m1/Ancestors': () => { asked.push('m1 ancestors'); return []; },
+    'GET /jf/Items/m2/Ancestors': () => { asked.push('m2 ancestors'); return []; },
+    'GET /jf/Users/viewer-1/Items/m2': () => { asked.push('m2 item'); return failing ? new Response('busy', { status: 503 }) : { ...movie, Id: 'm2', ParentId: 'movies' }; },
+  });
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  const libraries = async () => (await adapter.row('resume', undefined, 2)).items.map(item => item.kind === 'title' ? `${item.title.id}@${item.title.libraryId}` : '');
+  expect(await libraries()).toEqual(['m1@undefined', 'm2@undefined']);
+  expect(asked).toEqual(['m1 ancestors', 'm2 ancestors', 'm2 item']);
+  // m1 is a miss for a while; m2's failed read is not, so the next read asks about it again.
+  failing = false;
+  expect(await libraries()).toEqual(['m1@undefined', 'm2@movies']);
+  expect(asked).toEqual(['m1 ancestors', 'm2 ancestors', 'm2 item', 'm2 ancestors', 'm2 item']);
+});
+
+for (const change of ['viewer', 'views'] as const) {
+  for (const known of ['match', 'miss'] as const) {
+    test(`a ${known} kept for one viewer and set of views is not used after the ${change} change${change === 'views' ? '' : 's'}`, async () => {
+      let changed = false;
+      let lookups = 0;
+      const view = (Id: string) => ({ Id, Name: Id, Type: 'CollectionFolder', CollectionType: 'movies' });
+      const first = known === 'match' ? 'old-library' : 'unrelated';
+      routeFetch({
+        'GET /jf/Users/A/Views': () => ({ Items: [view(changed && change === 'views' ? 'new-library' : first)] }),
+        'GET /jf/Users/B/Views': { Items: [view('new-library')] },
+        'GET /jf/Users/A/Items/Resume': { Items: [movie], TotalRecordCount: 1 },
+        'GET /jf/Users/B/Items/Resume': { Items: [movie], TotalRecordCount: 1 },
+        'GET /jf/Items/m1/Ancestors': ({ url }: Seen) => {
+          lookups++;
+          return [view(changed && (change === 'views' || url.searchParams.get('UserId') === 'B') ? 'new-library' : 'old-library')];
+        },
+      });
+      const credentials = new FakeCredentials(tokens('token-A', 'A'));
+      const adapter = new JellyfinAdapter(BASE, credentials);
+      const library = async () => {
+        const item = (await adapter.row('resume')).items[0];
+        return item?.kind === 'title' ? item.title.libraryId : undefined;
+      };
+      expect(await library()).toBe(known === 'match' ? 'old-library' : undefined);
+      changed = true;
+      if (change === 'viewer') await credentials.set(tokens('token-B', 'B'));
+      expect(await library()).toBe('new-library');
+      expect(lookups).toBe(2);
+    });
+  }
+}
+
+describe('library lookups across a change of viewer', () => {
+  const view = (Id: string) => ({ Id, Name: Id, Type: 'CollectionFolder', CollectionType: 'movies' });
+  const film = (ParentId?: string) => ({ ...movie, ...(ParentId ? { ParentId } : {}) });
+  const libraryOf = async (adapter: JellyfinAdapter) => {
+    const item = (await adapter.row('resume')).items[0];
+    return item?.kind === 'title' ? item.title.libraryId : undefined;
+  };
+  /** A signs out and B signs in on the same adapter. */
+  const switchViewer = async (adapter: JellyfinAdapter, credentials: FakeCredentials) => {
+    await adapter.revokeSession({ refreshToken: 'token-A', idempotencyKey: 'logout' });
+    await credentials.set(null);
+    await credentials.set(tokens('token-B', 'B'));
+  };
+
+  test('A\'s libraries answering after B\'s read neither replace B\'s lookups nor name anything for B', async () => {
+    const stalled = Promise.withResolvers<void>();
+    let bAncestors = 0;
+    routeFetch({
+      'GET /jf/Users/A/Views': async () => { await stalled.promise; return { Items: [view('lib-A')] }; },
+      'GET /jf/Users/B/Views': { Items: [view('lib-A'), view('lib-B')] },
+      'GET /jf/Users/A/Items/Resume': { Items: [film()], TotalRecordCount: 1 },
+      'GET /jf/Users/B/Items/Resume': { Items: [film()], TotalRecordCount: 1 },
+      'GET /jf/Items/m1/Ancestors': ({ url }: Seen) => {
+        if (url.searchParams.get('UserId') === 'A') return [view('lib-A')];
+        if (url.searchParams.get('UserId') === 'B') bAncestors++;
+        return [view('lib-B')];
+      },
+      'POST /jf/Sessions/Logout': new Response(null, { status: 204 }),
+    });
+    const credentials = new FakeCredentials(tokens('token-A', 'A'));
+    const adapter = new JellyfinAdapter(BASE, credentials);
+    (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 30;
+    // A's read gives up waiting for its libraries.
+    expect(await libraryOf(adapter)).toBeUndefined();
+    await switchViewer(adapter, credentials);
+    expect(await libraryOf(adapter)).toBe('lib-B');
+    stalled.resolve();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    // B's lookups are still B's: the next read asks nothing again.
+    expect(await libraryOf(adapter)).toBe('lib-B');
+    expect(bAncestors).toBe(1);
+  });
+
+  test('a row A read that answers after B signed in names nothing for B', async () => {
+    const stalled = Promise.withResolvers<void>();
+    routeFetch({
+      'GET /jf/Users/A/Views': { Items: [view('view-A')] },
+      'GET /jf/Users/B/Views': { Items: [view('view-A'), view('view-B')] },
+      // As A sees it, the film is listed under A's view; as B sees it, under B's.
+      'GET /jf/Users/A/Items/Resume': async () => { await stalled.promise; return { Items: [film('view-A')], TotalRecordCount: 1 }; },
+      'GET /jf/Users/B/Items/Resume': { Items: [film('view-B')], TotalRecordCount: 1 },
+      'POST /jf/Sessions/Logout': new Response(null, { status: 204 }),
+    });
+    const credentials = new FakeCredentials(tokens('token-A', 'A'));
+    const adapter = new JellyfinAdapter(BASE, credentials);
+    const late = libraryOf(adapter);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await switchViewer(adapter, credentials);
+    stalled.resolve();
+    await late;
+    expect(await libraryOf(adapter)).toBe('view-B');
+  });
+
+  test('a new sign-in of the same viewer starts its lookups afresh, even when its libraries do not answer', async () => {
+    let refused = false;
+    routeFetch({
+      'GET /jf/Users/A/Views': () => refused ? new Response('busy', { status: 503 }) : { Items: [view('lib-A')] },
+      'GET /jf/Users/A/Items/Resume': { Items: [film()], TotalRecordCount: 1 },
+      'GET /jf/Items/m1/Ancestors': [view('lib-A')],
+      'POST /jf/Sessions/Logout': new Response(null, { status: 204 }),
+    });
+    const credentials = new FakeCredentials(tokens('token-A', 'A'));
+    const adapter = new JellyfinAdapter(BASE, credentials);
+    expect(await libraryOf(adapter)).toBe('lib-A');
+    await adapter.revokeSession({ refreshToken: 'token-A', idempotencyKey: 'logout' });
+    // A read while signing out still holds the old token: what it learns stays with that sign-in.
+    expect(await libraryOf(adapter)).toBe('lib-A');
+    await credentials.set(tokens('token-A2', 'A'));
+    refused = true;
+    expect(await libraryOf(adapter)).toBeUndefined();
+  });
+
+  test('Home\'s rows are not read once the viewer whose views it waited for has signed out', async () => {
+    const stalled = Promise.withResolvers<void>();
+    const seen = routeFetch({
+      'GET /jf/Users/Me': { Configuration: { LatestItemsExcludes: ['excluded'] } },
+      'GET /jf/DisplayPreferences/usersettings': { CustomPrefs: { homesection0: 'latestmedia' } },
+      'GET /jf/Users/A/Views': async () => { await stalled.promise; return { Items: Array.from({ length: 9 }, (_, index) => view(`lib-${index}`)) }; },
+      'GET /jf/Users/B/Views': { Items: [view('lib-B')] },
+      'POST /jf/Sessions/Logout': new Response(null, { status: 204 }),
+    });
+    const credentials = new FakeCredentials(tokens('token-A', 'A'));
+    const adapter = new JellyfinAdapter(BASE, credentials);
+    const home = adapter.rows({ placement: 'home' }).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await switchViewer(adapter, credentials);
+    stalled.resolve();
+    await home;
+    expect(seen.filter(call => /\/Users\/[^/]+\/Items$/.test(call.url.pathname))).toEqual([]);
+  });
+
+  test('a lookup that answers after sign-out asks nothing more', async () => {
+    const stalled = Promise.withResolvers<void>();
+    const seen = routeFetch({
+      'GET /jf/Users/A/Views': { Items: [view('lib-A')] },
+      'GET /jf/Users/A/Items/Resume': { Items: [film()], TotalRecordCount: 1 },
+      'GET /jf/Items/m1/Ancestors': async () => { await stalled.promise; return []; },
+      'GET /jf/Users/A/Items/m1': { ...movie, ParentId: 'lib-A' },
+      'POST /jf/Sessions/Logout': new Response(null, { status: 204 }),
+    });
+    const credentials = new FakeCredentials(tokens('token-A', 'A'));
+    const adapter = new JellyfinAdapter(BASE, credentials);
+    (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 30;
+    expect(await libraryOf(adapter)).toBeUndefined();
+    await adapter.revokeSession({ refreshToken: 'token-A', idempotencyKey: 'logout' });
+    stalled.resolve();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(seen.filter(call => call.url.pathname === '/jf/Users/A/Items/m1')).toEqual([]);
+  });
+
+  test('the next viewer\'s lookups start at once, with slots of their own, and the last one\'s are stopped', async () => {
+    const stalled = Promise.withResolvers<void>();
+    const films = Array.from({ length: 44 }, (_, index) => ({ ...movie, Id: `a${index}` }));
+    let bAncestors = 0;
+    routeFetch({
+      'GET /jf/Users/A/Views': { Items: [view('lib-A')] },
+      'GET /jf/Users/B/Views': { Items: [view('lib-B')] },
+      'GET /jf/Users/A/Items/Resume': { Items: films, TotalRecordCount: films.length },
+      'GET /jf/Users/B/Items/Resume': { Items: [{ ...movie, Id: 'b1' }], TotalRecordCount: 1 },
+      'GET /jf/Items/b1/Ancestors': () => { bAncestors++; return [view('lib-B')]; },
+      'POST /jf/Sessions/Logout': new Response(null, { status: 204 }),
+      ...Object.fromEntries(films.map(film => [`GET /jf/Items/${film.Id}/Ancestors`, async () => { await stalled.promise; return [view('lib-A')]; }])),
+    });
+    const routed = globalThis.fetch;
+    const signals: AbortSignal[] = [];
+    globalThis.fetch = Object.assign((input: string | URL | Request, init?: RequestInit) => {
+      if (/\/Items\/a\d+\/Ancestors/.test(String(input)) && init?.signal) signals.push(init.signal);
+      return routed(input, init);
+    }, { preconnect: () => {} }) as typeof fetch;
+    const credentials = new FakeCredentials(tokens('token-A', 'A'));
+    const adapter = new JellyfinAdapter(BASE, credentials);
+    (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 30;
+    try {
+      // Two reads: 4 lookups in flight and 40 waiting.
+      await libraryOf(adapter);
+      await libraryOf(adapter);
+      expect(signals).toHaveLength(4);
+      await switchViewer(adapter, credentials);
+      expect(signals.every(signal => signal.aborted)).toBe(true);
+      expect(await libraryOf(adapter)).toBe('lib-B');
+      expect(bAncestors).toBe(1);
+      expect(signals).toHaveLength(4);
+    } finally { stalled.resolve(); }
+  });
+
+  test('a read labels its titles from what its sign-in knows when it ends, not from the views it started with', async () => {
+    const stalled = Promise.withResolvers<void>();
+    let viewsRead = 0;
+    let resumeRead = 0;
+    routeFetch({
+      'GET /jf/Users/A/Views': () => ++viewsRead === 1 ? { Items: [view('visible')] } : { Items: [view('visible'), view('hidden')] },
+      'GET /jf/Users/A/Items/Resume': () => ++resumeRead === 1
+        ? { Items: [film('visible'), { ...movie, Id: 'm2' }], TotalRecordCount: 2 }
+        : { Items: [film('hidden')], TotalRecordCount: 1 },
+      'GET /jf/Items/m2/Ancestors': async () => { await stalled.promise; return []; },
+    });
+    const adapter = new JellyfinAdapter(BASE, new FakeCredentials(tokens('token-A', 'A')));
+    (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 1_000;
+    const home = adapter.row('resume');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    // A See all read meanwhile finds the views changed and the film in the hidden one.
+    expect(await libraryOf(adapter)).toBe('hidden');
+    stalled.resolve();
+    const item = (await home).items[0];
+    expect(item?.kind === 'title' ? item.title.libraryId : undefined).toBe('hidden');
+  });
 });
