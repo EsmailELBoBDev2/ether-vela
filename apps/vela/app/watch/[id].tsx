@@ -125,10 +125,11 @@ function WatchPlayer() {
   const detailTitle = skin?.env.detail?.title[0];
   const next = useNextEpisode(!offline && !local && target.kind === 'title' && detailTitle?.id === id ? detailTitle : undefined);
   const [episodeHandoff, setEpisodeHandoff] = useState<string | null>(null);
-  const playbackFailed = useVelaState(state => state.playback.target?.id === id && state.playback.phase === 'failed');
+  const terminalPlaybackFailure = useVelaState(state => state.playback.target?.id === id &&
+    state.playback.phase === 'failed' && state.playback.retryAfterSeconds === 0);
   useEffect(() => {
-    if (episodeHandoff === id && (sessionId || playbackFailed)) setEpisodeHandoff(null);
-  }, [episodeHandoff, id, playbackFailed, sessionId]);
+    if (episodeHandoff === id && (sessionId || terminalPlaybackFailure)) setEpisodeHandoff(null);
+  }, [episodeHandoff, id, terminalPlaybackFailure, sessionId]);
   const nextEpisode = useMemo<NextEpisode | null>(() => next ? {
     episode: next,
     label: episodeLabel(next),
