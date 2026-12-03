@@ -2,6 +2,7 @@ import { ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusPressable } from '../../focus';
 import { HostContext, useHost, type SkinHost } from '../../host';
+import { cardMenuBackground } from '../../resolve/ui';
 import { useInteraction } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
 import { useLook } from '../common/look';
@@ -58,7 +59,7 @@ function Controls({ trigger, retry, open, status, actions, companions, keyboard,
     {quit && <Button {...quit} />}
     {open && <Button label="Close menu" onPress={trigger.onPress} />}
   </ScrollView>;
-  const surface = { backgroundColor: ui.popover, borderColor: ui.glassEdgeStrong, borderRadius: ui.radiusPanel };
+  const surface = { backgroundColor: cardMenuBackground(ui), borderColor: ui.glassEdgeStrong, borderRadius: ui.radiusPanel };
 
   return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
     <View style={[styles.toolbar, { top: insets.top + 12, right: insets.right + 12 }]}>

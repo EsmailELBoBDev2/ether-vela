@@ -319,7 +319,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
     { id: 'primary', label: paused ? 'Resume' : 'Pause', disabled: busy, onPress: () => send(primary) },
     ...[...actionParameters].map(([key, parameter]) => {
       const value = parameters[key] ?? parameter.default;
-      return { id: key, label: `${parameter.label} ${value}`, disabled: busy,
+      return { id: key, label: `${parameter.label}: ${value}`, disabled: busy,
         onPress: () => setParameters(previous => ({ ...previous, [key]: value < parameter.max ? value + 1 : parameter.min })) };
     }),
     ...actions.map(action => ({ id: `plugin:${action.id}`, label: action.label, disabled: busy,
