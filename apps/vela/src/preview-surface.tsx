@@ -9,6 +9,9 @@ import { CARD_FADE_OUT_MS } from '@vela/skin/src/widgets/common/preview';
 const NO_EXPIRY = '9999-12-31T00:00:00.000Z';
 const PAUSE: Command = { id: 1, type: 'pause' };
 const EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
+// Some trailers encode a 2.40:1 picture inside a 16:9 frame. Aspect fill sees
+// those bars as part of the picture. Crop them inside the card's artwork clip.
+const CARD_PICTURE_SCALE = 2.40 / (16 / 9);
 
 export function PreviewSurface({ url, onEnded, onFadeIn, leaving = false, leaveDelay = 0 }: {
   url: string;
@@ -47,6 +50,11 @@ export function PreviewSurface({ url, onEnded, onFadeIn, leaving = false, leaveD
     callbacks.current.onEnded?.();
   }, [show]);
   return <Animated.View style={[StyleSheet.absoluteFill, { opacity }]} pointerEvents="none">
-    <VelaPlayerView preview={preview} command={leaving ? PAUSE : undefined} style={StyleSheet.absoluteFill} onSnapshot={snapshot} onError={failed} />
+    <VelaPlayerView preview={preview} command={leaving ? PAUSE : undefined} style={onFadeIn ? styles.cardPicture : StyleSheet.absoluteFill}
+      onSnapshot={snapshot} onError={failed} />
   </Animated.View>;
 }
+
+const styles = StyleSheet.create({
+  cardPicture: { ...StyleSheet.absoluteFillObject, transform: [{ scale: CARD_PICTURE_SCALE }] },
+});
