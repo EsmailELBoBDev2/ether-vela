@@ -44,6 +44,15 @@ command -v node >/dev/null 2>&1 || { echo "Error: 'node' not found on PATH" >&2;
 
 cd "$APP_DIR"
 
+# The SDK rewrites the source manifest while resolving native module dependencies.
+original_manifest=$(mktemp)
+cp manifest.toml "$original_manifest"
+restore_manifest() {
+  cp "$original_manifest" "$APP_DIR/manifest.toml"
+  rm -f "$original_manifest"
+}
+trap restore_manifest EXIT
+
 echo "==> [1/6] Auditing release preconditions"
 node -e '
   const fs = require("node:fs");
