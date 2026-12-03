@@ -71,7 +71,7 @@ const MARGIN = 30;
 // Keep paced taps coalesced. Held input presents lightweight intermediate rows.
 const DIRECTION_PAUSE_MS = 180;
 // Start the next listing reads while known programmes are still moving.
-const HELD_TIME_LOOKAHEAD = 42 * 60;
+const HELD_TIME_LOOKAHEAD = 48 * 60;
 
 export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still
@@ -517,8 +517,14 @@ function SharedGuideGrid(props: GridProps) {
     reveal(index, programmeOverlapping(channel, landing.minute) ?? null, channel);
   }, [model.loadedRanges, rows, body.width, canvasWidth, props.active]);
 
-  const events = useRef({ onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model, onRange: props.onRange });
-  events.current = { onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model, onRange: props.onRange };
+  const events = useRef({
+    onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model,
+    onRange: props.onRange, onVisible: props.onVisible,
+  });
+  events.current = {
+    onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model,
+    onRange: props.onRange, onVisible: props.onVisible,
+  };
   const drainHeldKeys = useCallback(() => {
     const { rows, onKey, model, onRange } = events.current;
     const keys = heldKeys.current;
@@ -581,7 +587,14 @@ function SharedGuideGrid(props: GridProps) {
         const from = focus.minute - (right ? 150 : HELD_TIME_LOOKAHEAD);
         const to = focus.minute + (right ? HELD_TIME_LOOKAHEAD : 150);
         heldTimeRange.current = { key, from, to };
-        events.current.onRange(from, to);
+        const { rows, onRange, onVisible } = events.current;
+        // A horizontal hold needs listings for the drawn rows only. Overscan
+        // returns with the ordinary viewport request after the final selection.
+        const y = rowFocus.offset();
+        const visible = rowWindow(Math.floor(y / row), rows.length,
+          Math.ceil((Math.max(0, body.height - RULER) + y % row) / row), 0);
+        onVisible(rows.slice(visible.start, visible.end).map(channel => channel.id));
+        onRange(from, to);
       }
       heldKeys.current.push(key);
       drainHeldKeys();
@@ -593,7 +606,7 @@ function SharedGuideGrid(props: GridProps) {
     const channel = rows.find(c => c.id === selected.channel);
     const programme = channel?.programmes.find(p => p.id === selected.programme) ?? null;
     if (channel) onKey(channel, programme, key, prevent, sequence);
-  }, [directionBurst, drainHeldKeys, held, rowFocus]);
+  }, [body.height, directionBurst, drainHeldKeys, held, row, rowFocus]);
   const anchorQuiet = useCallback((sequence: number) => {
     directionBurst.quiet(sequence);
     if (held?.quiet(sequence)) heldFrame.flush();
