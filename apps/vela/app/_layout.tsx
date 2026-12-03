@@ -74,7 +74,7 @@ function Screens() {
         // presented in a view controller of its own is outside it, so no focus request lands.
         options={{
           presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
-          contentStyle: { ...bars, backgroundColor: 'transparent' },
+          contentStyle: { backgroundColor: 'transparent' },
         }}
       />
       {/* Playback must present above title/person modals. A card is pushed beneath their
@@ -106,7 +106,7 @@ function Screens() {
           contentStyle: { ...bars, backgroundColor: 'transparent' },
         }}
       />
-      <Stack.Screen name="person" options={{ presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal', contentStyle: { ...bars, backgroundColor: 'transparent' } }} />
+      <Stack.Screen name="person" options={{ presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
     </Stack>
   );
 }

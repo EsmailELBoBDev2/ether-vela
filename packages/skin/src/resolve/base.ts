@@ -176,7 +176,8 @@ export const velaBase: SkinDocument = {
   },
   templates: { velaSummary: summary, velaCastPerson: castPerson, velaPersonCard: gridCard, velaPersonClose: (((title as BoxNode).children![0] as BoxNode).children![0] as BoxNode).children![0]!, velaEpisodeContext: episodeContext, velaCardContext: cardContext, velaCard: card, velaCardHero: heroCard, velaCardWide: wideCard, velaCardTile: tileCard, velaRow: row, velaRowHero: heroRow, velaRowWide: wideRow, velaRowTile: tileRow, velaSeeAll: seeAll, velaLibraryRow: libraryRow, velaRelatedRow: relatedRow, velaLibraryViews: libraryViews, velaLibraryFilters: libraryFilters, velaLibraryAlternative: libraryAlternative },
   slots: { shell, home },
-  routes: { title: episodePage(title), person: personRoute, library, auth, collection, search },
+  // Normalize the episode rows inside the frame without treating its root as an episode list.
+  routes: { title: { ...title, children: title.children?.map(child => episodePage(child)) }, person: personRoute, library, auth, collection, search },
   // Home and the title page draw their own loading and failure; home fades under the floating bar.
   status: true,
   traits: { barMask: true },

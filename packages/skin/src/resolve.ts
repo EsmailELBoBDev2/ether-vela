@@ -156,6 +156,8 @@ export interface ResolvedDocument {
   routes: Partial<Record<RouteName, RNode>>;
   /** Shared video series pages use the active skin’s theme. */
   seriesTitle: RNode;
+  /** Resolve only the open detail tree when its native frame resizes before the main window. */
+  detailAtWidth(page: 'title' | 'person' | 'series', width: number): RNode | undefined;
   collectionRows?: RNode;
   /** The title page with the media page in its scroll region, for music, book and audiobook
    * titles (resolve/media-title.ts); none when the title page has no such region. */
@@ -919,10 +921,10 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   const strings = { ...doc.strings?.en, ...doc.strings?.[locale.split('-')[0]], ...doc.strings?.[locale] };
   const r: Context = { doc, ui: resolveUi(doc.ui), strings, width, count: 0, unsupported: new Set() };
   const home = doc.slots?.home ?? doc.routes?.home;
-  const route = (name: string, tree: Node) => {
-    const resolved = convert(tree, 1, r);
-    if (name === 'title') return withTitleActions(resolved, r);
-    return name === 'collection' ? collectionContinuation(resolved, r) : resolved;
+  const route = (name: string, tree: Node, scope = r) => {
+    const resolved = convert(tree, 1, scope);
+    if (name === 'title') return withTitleActions(resolved, scope);
+    return name === 'collection' ? collectionContinuation(resolved, scope) : resolved;
   };
   const media = () => {
     const tree = mediaTitleTree(doc.routes?.title);
@@ -943,6 +945,19 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
       const tree = series();
       Object.defineProperty(this, 'seriesTitle', { value: tree });
       return tree;
+    },
+    detailAtWidth(page, viewWidth) {
+      if (viewWidth !== width) {
+        const tree = page === 'series' ? velaBase.routes!.title : doc.routes?.[page];
+        if (tree) {
+          try {
+            return route(page === 'series' ? 'title' : page, tree, { ...r, width: viewWidth, count: 0, unsupported: new Set() });
+          } catch (error) {
+            console.warn(`${doc.name}: detail page could not be resolved at ${viewWidth}px: ${String(error)}`);
+          }
+        }
+      }
+      return page === 'series' ? resolved.seriesTitle : resolved.routes[page];
     },
     id: doc.id,
     name: doc.name,

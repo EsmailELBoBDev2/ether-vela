@@ -28,14 +28,21 @@ describe('Season posters', () => {
       await settled();
       if (height < 500) {
         await expect.poll(focused).toBe('detail-play');
-        await second.focus();
-        await settled();
-        await page.getByTestId('season-shelf').evaluate(shelf => {
+        const scroll = await page.getByTestId('season-shelf').evaluate(shelf => {
           const scroll = shelf.closest<HTMLElement>('[id="title-scroll-show-meridian"]')!;
           const frame = scroll.getBoundingClientRect();
           const bounds = shelf.getBoundingClientRect();
-          scroll.scrollTop += (bounds.top + bounds.bottom - frame.top - frame.bottom) / 2;
+          const route = scroll.closest<HTMLElement>('[data-testid="detail-route"]')!;
+          return {
+            rootOverflow: getComputedStyle(route).overflowY,
+            x: frame.left + frame.width / 2,
+            y: frame.top + frame.height / 2,
+            distance: (bounds.top + bounds.bottom - frame.top - frame.bottom) / 2,
+          };
         });
+        expect(scroll.rootOverflow).toBe('hidden');
+        await page.mouse.move(scroll.x, scroll.y);
+        await page.mouse.wheel(0, scroll.distance);
       } else {
         await page.mouse.move(width / 2, 680);
         await page.mouse.wheel(0, 470);
@@ -76,6 +83,19 @@ describe('Season posters', () => {
       await expect.poll(shelfInFrame).toBe(true);
       await settled();
       await app.screenshot(`show-season-focus-restored-${width}`);
+      if (width === 390) {
+        const frameFits = (gutter: number, bottom: number) => page.getByTestId('detail-frame').evaluate((frame, expected) => {
+          const bounds = frame.getBoundingClientRect();
+          return Math.abs(bounds.left - expected.gutter) <= 1
+            && Math.abs(innerWidth - bounds.right - expected.gutter) <= 1
+            && Math.abs(innerHeight - bounds.bottom - expected.bottom) <= 1;
+        }, { gutter, bottom });
+        await browser.setViewport({ width: 760, height: 360 });
+        await expect.poll(() => frameFits(30, 8), { timeout: 1000 }).toBe(true);
+        await browser.setViewport({ width, height });
+        await expect.poll(() => frameFits(0, 0), { timeout: 1000 }).toBe(true);
+        await expect.poll(focused).toBe('season-season-meridian-2');
+      }
     });
   }
 

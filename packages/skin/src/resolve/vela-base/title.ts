@@ -1096,16 +1096,16 @@ const closeStrip: BoxNode = {
 };
 
 // The page frame; the scrim, blur and dissolve behind it are the route column's (the foundation's).
-// The frame starts below the shell's 56px bar, so its close button never sits on the bar's
-// profile (a 540px-tall TV screen leaves only 22px of 4vh). Its spacing is the frame's margin:
-// the root is the route's scroll view, whose own padding native ignores.
-export const title: Node = {
+// The frame starts below the shell's bar and fills the rest of the modal, leaving the
+// scroll region inside it as the only vertical scroller.
+export const title: BoxNode = {
   type: 'box',
   // The web host closes the page on a click that lands here but outside the frame.
   testId: 'detail-route',
   style: {
-  position: 'absolute',
-  inset: '0px',
+  flex: '1',
+  'min-height': '0px',
+  'overflow-y': 'hidden',
   display: 'flex',
   'flex-direction': 'column',
   color: '$ui.ink',
@@ -1120,23 +1120,20 @@ export const title: Node = {
 position: 'relative',
 display: 'flex',
 'flex-direction': 'column',
-// A fixed frame, exactly the screen less its margins: the route itself never scrolls,
-// only the region inside the frame does. Otherwise a TV's focus engine scrolls the whole
-// page to the focused action and carries the frame and its close button under the bar.
-height: 'calc(100vh - max(4vh, 92px) - 4vh)',
-'flex-shrink': '0',
+flex: '1',
+'min-height': '0px',
 'overflow-x': 'hidden',
 'overflow-y': 'hidden',
 'border-radius': '$ui.radiusPanel',
 'background-color': '$ui.page',
 'box-shadow': '0px 50px 160px $ui.shadow, 0px 0px 0px 1px $ui.glassEdge',
-margin: '4vh 4vw',
+margin: '4vh 4%',
 'margin-top': 'max(4vh, 92px)',
   },
-  small: { 'border-radius': '0px', margin: '0px', 'margin-top': '0px', height: '100dvh' },
+  small: { 'border-radius': '0px', margin: '0px', 'margin-top': '0px' },
   states: [{ when: [shortLandscape, { ...small, not: true }], style: {
     'margin-top': 'calc(64px + env(safe-area-inset-top))',
-    height: 'calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom))',
+    'margin-bottom': 'calc(8px + env(safe-area-inset-bottom))',
   } }],
   children: [
 // The close button stands in a strip across the frame's top. On a TV the strip is a focus

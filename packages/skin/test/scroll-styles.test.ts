@@ -70,11 +70,14 @@ describe('every built-in title page scrolls on the web', () => {
     test(`${name} at ${width}x${height}`, () => {
       const m = measure(width, height);
       const resolved = resolveDocument(doc, width, 'en');
-      for (const tree of [resolved.routes.title, resolved.routes.person, resolved.mediaTitle]) {
+      for (const tree of [resolved.routes.title, resolved.routes.person, resolved.mediaTitle, resolved.seriesTitle]) {
         if (!tree || tree.kind !== 'box') continue;
         const { style } = boxStyle(literal(tree), m);
         const [content, scroller] = scrollStyles(style as Record<string, unknown>, true, true);
-        if (content.height === undefined) {
+        if (clips(scroller.overflowY) && content.height === undefined) {
+          expect(Number(scroller.flexGrow)).toBeGreaterThan(0);
+          expect(boundedRegion(tree, m)).toBe(true);
+        } else if (content.height === undefined) {
           // The window scrolls the page: the route must not clip it.
           expect(clips(scroller.overflowY) || clips(scroller.overflow)).toBe(false);
         } else {
@@ -85,4 +88,11 @@ describe('every built-in title page scrolls on the web', () => {
       }
     });
   }
+
+  test('the episode authoring pass leaves the series modal frame in charge of scrolling', () => {
+    const series = resolveDocument(cinematicDoc, 760, 'en').seriesTitle as Box;
+    expect(series.id).not.toBe('episode-list');
+    expect(literal(series)['overflow-y']).toBe('hidden');
+    expect(boundedRegion(series, measure(760, 360))).toBe(true);
+  });
 });

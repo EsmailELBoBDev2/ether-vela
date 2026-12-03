@@ -21,6 +21,16 @@ for (const doc of [cinematicDoc, marquee] as SkinDocument[]) {
     expect(shape(lazy.mediaTitleSlot)).toBe(shape(eager.mediaTitleSlot));
     expect([...lazy.unsupported].sort()).toEqual([...eager.unsupported].sort());
   });
+
+  test(`${doc.id}: resizing a detail frame draws the new width without resolving other routes`, () => {
+    const wide = resolveDocument(doc, 1280, 'en', undefined, { lazy: true });
+    const small = resolveDocument(doc, 390, 'en', undefined, { lazy: true });
+    const before = [...wide.unsupported];
+    expect(shape(wide.detailAtWidth('series', 390))).toBe(shape(small.seriesTitle));
+    expect(shape(wide.detailAtWidth('title', 390))).toBe(shape(small.routes.title));
+    expect(shape(wide.detailAtWidth('person', 390))).toBe(shape(small.routes.person));
+    expect(wide.unsupported).toEqual(before);
+  });
 }
 
 test('a lazy route is resolved once, when first read', () => {
