@@ -1,6 +1,6 @@
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ClientLaunch, Library, Title } from '../packages/protocol/types';
 
 export const gameTitle: Title = {
@@ -99,9 +99,11 @@ async function extract(archive: string, destination: string, ...entries: string[
   if (await proc.exited) throw new Error('Could not extract the pinned Games fixture runtime');
 }
 
-async function prepareAssets() {
-  if (process.env.VELA_MOCK_GAMES_RUNTIME) return process.env.VELA_MOCK_GAMES_RUNTIME;
-  const root = await mkdtemp(join(tmpdir(), 'vela-mock-games-'));
+async function prepareAssets(destination?: string) {
+  if (!destination && process.env.VELA_MOCK_GAMES_RUNTIME) return process.env.VELA_MOCK_GAMES_RUNTIME;
+  const parent = destination ? dirname(destination) : tmpdir();
+  await mkdir(parent, { recursive: true });
+  const root = await mkdtemp(join(parent, 'vela-mock-games-'));
   const archive = join(root, 'runtime.7z');
   try {
     const response = await fetch(archiveUrl, { signal: AbortSignal.timeout(120_000) });
@@ -116,6 +118,10 @@ async function prepareAssets() {
       await rm(join(root, 'data/cores', variant + '-wasm.data'));
     }
     await rm(archive);
+    if (destination) {
+      await rename(root, destination);
+      return destination;
+    }
     return root;
   } catch (error) {
     await rm(root, { recursive: true, force: true });
@@ -222,9 +228,19 @@ export async function mockGameResource(req: Request, origin: string): Promise<Re
   const assetAllowed = sharedAssets.some(asset => resource === 'data/' + asset) ||
     variants.some(variant => files(variant).some(name => resource === 'data/cores/extracted/' + variant + '/' + name));
   if (assetAllowed) {
-    assetRoot ??= prepareAssets();
+    assetRoot ??= prepareAssets().catch(error => {
+      assetRoot = undefined;
+      throw error;
+    });
     const file = Bun.file(join(await assetRoot, resource));
     if (await file.exists()) return new Response(file, { headers: { ...hdr, 'Content-Type': file.type || type } });
   }
   return empty(404);
+}
+
+if (import.meta.main) {
+  const destination = process.argv[2];
+  if (destination === '--digest') console.log(digest);
+  else if (destination) await prepareAssets(destination);
+  else throw new Error('Supply a runtime destination or --digest');
 }
