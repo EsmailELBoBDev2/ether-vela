@@ -15,6 +15,21 @@ test('focus applies the latest destination once for a burst', () => {
   expect(seen).toEqual([20]);
 });
 
+test('quiet can flush the final destination without replaying the queued frame', () => {
+  const frames: (() => void)[] = [];
+  const seen: number[] = [];
+  const focus = latestFocusFrame<number>(run => frames.push(run), target => seen.push(target));
+  focus.request(1);
+  focus.request(2);
+  focus.flush();
+  expect(seen).toEqual([2]);
+  frames.shift()?.();
+  expect(seen).toEqual([2]);
+  focus.request(3);
+  frames.shift()?.();
+  expect(seen).toEqual([2, 3]);
+});
+
 test('a guide burst publishes the final destination and clearing discards pending input', async () => {
   const seen: number[] = [];
   const focus = latestFocusAfterPause<number>(10, target => seen.push(target));

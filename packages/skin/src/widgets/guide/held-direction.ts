@@ -48,9 +48,10 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
       publish(true);
     },
     quiet(suppliedSequence: number) {
-      if (!active || sequence !== suppliedSequence) return;
+      if (!active || sequence !== suppliedSequence) return false;
       clearTimeout(timer);
       timer = setTimeout(expire, Math.max(0, pause - (Date.now() - lastInput)));
+      return true;
     },
     waitForPresentation() { finishPresentation = null; },
     presented(commit: () => void) {

@@ -8,7 +8,7 @@ import { useLiveContext } from './live';
 import { useGuideLightweight, useGuideNavigation, useHeldGuideDirection } from './focus';
 import { bandOffset, deepInGuide, guideEscapeKey, ProgrammeSlots, programmeMinute, resolveTimeTarget, rowWindow, prefetchRows, type TimeTarget } from './navigation';
 import { BackToTop } from './back-to-top';
-import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
@@ -90,6 +90,8 @@ function SharedGuideGrid(props: GridProps) {
   const navigation = useGuideNavigation();
   const held = useHeldGuideDirection();
   const lightweight = useGuideLightweight();
+  const deferredLightweight = useDeferredValue(lightweight);
+  const simplifyRows = lightweight || deferredLightweight;
   useEffect(() => props.active ? startGuideFrames() : undefined, [props.active]);
   const { look, model, rows, small, zoom, still, selected, landing } = props;
   const scale = minuteWidth(small, zoom);
@@ -350,7 +352,7 @@ function SharedGuideGrid(props: GridProps) {
     const previous = nativeReady ? cursor.current : null;
     if (previous) {
       channel = rows.find(row => row.id === previous.channel) ?? channel;
-      p = channel.programmes.find(programme => programme.id === previous.programme) ?? null;
+      p = guideFocusSelection(channel, previous.minute, previous.programme).programme;
       focusMinute.current = previous.minute;
     }
     const move = (index: number, programme: GuideProgramme | null, target: GuideChannel = rows[index]!, after?: string) => {
@@ -540,8 +542,8 @@ function SharedGuideGrid(props: GridProps) {
   }, [directionBurst, drainHeldKeys, held, rowFocus]);
   const anchorQuiet = useCallback((sequence: number) => {
     directionBurst.quiet(sequence);
-    held?.quiet(sequence);
-  }, [directionBurst, held]);
+    if (held?.quiet(sequence)) heldFrame.flush();
+  }, [directionBurst, held, heldFrame]);
   const schedulePreview = useCallback(() => {
     const selection = preview.current;
     const committed = committedSelection.current;
@@ -588,12 +590,13 @@ function SharedGuideGrid(props: GridProps) {
   const { start: firstRow, end: lastRow } = rowWindow(rowBase, rows.length, Math.ceil(body.height / row));
   const listHeight = Math.max(0, body.height - RULER);
   useEffect(() => {
-    if (!pending.current) props.onRange(window.from - 120, window.to + 120);
-  }, [window.from, window.to, props.onRange]);
+    if (!simplifyRows && !pending.current) props.onRange(window.from - 120, window.to + 120);
+  }, [simplifyRows, window.from, window.to, props.onRange]);
   useEffect(() => {
+    if (simplifyRows || pending.current) return;
     const range = prefetchRows(rowBase, rows.length, Math.ceil(body.height / row), rowDirection.current);
-    if (!pending.current) props.onVisible(rows.slice(range.start, range.end).map(c => c.id));
-  }, [rows, firstRow, rowBase, focusRow, body.height, row, props.onVisible]);
+    props.onVisible(rows.slice(range.start, range.end).map(c => c.id));
+  }, [simplifyRows, rows, firstRow, rowBase, focusRow, body.height, row, props.onVisible]);
 
   // Position and resident rows change in the same Fabric transaction. Scrolling a
   // separate native list first exposed a blank viewport until its new rows mounted.
@@ -603,7 +606,7 @@ function SharedGuideGrid(props: GridProps) {
   const railRows = Platform.isTV ? nativeRows.map(({ key, index, item }) => ({ key, index: paint.start + index, channel: item }))
     : rows.slice(firstRow, lastRow).map((channel, index) => ({ key: channel.id, index: firstRow + index, channel }));
   const renderRow = (item: GuideChannel, index: number) => <TimelineRow
-    look={look} lightweight={lightweight} channel={item} scale={scale} row={row} small={small} width={width}
+    look={look} lightweight={simplifyRows} channel={item} scale={scale} row={row} small={small} width={width}
     window={window} visibleWidth={body.width - rail} visibleHeight={listHeight} rowTop={index * row} scrollY={scrollY} nowMinute={model.nowMinute}
     focus={nativeReady ? rowFocus : undefined}
     selectedChannel={!nativeReady && item.id === selected.channel}
@@ -636,7 +639,7 @@ function SharedGuideGrid(props: GridProps) {
                   <RailCell
                     look={look}
                     channel={c}
-                    lightweight={lightweight}
+                    lightweight={simplifyRows}
                     small={compactRail}
                     width={rail}
                     row={row}
