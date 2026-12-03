@@ -11,8 +11,22 @@ function start(shell) {
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux';
   contextBridge.exposeInMainWorld('__VELA_DESKTOP__', { version: 1, platform });
 
+  let fullscreen = shell.fullscreen === true;
+  contextBridge.exposeInMainWorld('__VELA_WINDOW_FULLSCREEN__', {
+    getActive: () => fullscreen,
+    toggle: () => ipcRenderer.send('vela:toggle-window-fullscreen'),
+  });
+  const updateFullscreen = () => document.body?.classList.toggle('vela-fullscreen', fullscreen);
+  window.addEventListener('DOMContentLoaded', updateFullscreen);
+  ipcRenderer.on('vela:fullscreen', (_event, full) => {
+    fullscreen = full;
+    updateFullscreen();
+    window.dispatchEvent(new Event('vela:fullscreen'));
+  });
+
   // Put drag on a leaf so Chromium doesn't inherit it into the bar's layout and
   // decorative layers, whose drag rectangles can cover a control's no-drag rectangle.
+  // The body strip comes before page controls in layout order so their no-drag regions cut it out.
   if (platform === 'mac') {
     window.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
@@ -23,6 +37,14 @@ function start(shell) {
         [data-vela-mac-topbar] :is(button, input, select, a, [role], [tabindex]) { -webkit-app-region: no-drag; }
         body:not(.vela-fullscreen):not(.vela-nodrag)::before { content: ''; position: fixed; top: 0; left: 0;
           width: 80px; height: 32px; z-index: 2147483647; -webkit-app-region: drag; }
+        body.vela-drag-strip:not(.vela-fullscreen):not(.vela-nodrag)::before {
+          width: 100%; pointer-events: none;
+        }
+        body.vela-drag-strip :is(button, input, select, textarea, label, summary, a[href],
+          [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"]),
+          [role="button"], [role="link"], [role="tab"], [role^="menuitem"], [role="checkbox"],
+          [role="radio"], [role="switch"], [role="slider"], [role="combobox"], [role="option"],
+          [role="textbox"]) { -webkit-app-region: no-drag; }
       `;
       document.head.appendChild(style);
       let scheduled = false;
@@ -37,21 +59,17 @@ function start(shell) {
         const bars = [...document.querySelectorAll('[role="navigation"]')];
         const top = off ? undefined : bars.find(el => { const r = el.getBoundingClientRect(); return r.top < 32 && r.bottom > 0 && r.width > 0; });
         for (const bar of bars) bar.toggleAttribute('data-vela-mac-topbar', bar === top);
+        document.body.classList.toggle('vela-drag-strip', !off && !top);
       };
       const schedule = () => { if (!scheduled) { scheduled = true; requestAnimationFrame(update); } };
       new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
       window.addEventListener('resize', schedule);
       document.addEventListener('fullscreenchange', schedule);
+      window.addEventListener('vela:fullscreen', schedule);
       window.addEventListener('popstate', schedule);
       schedule();
     });
   }
-  ipcRenderer.on('vela:fullscreen', (_event, full) => {
-    document.body?.classList.toggle('vela-fullscreen', full);
-    if (!full && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    window.dispatchEvent(new CustomEvent('vela:fullscreen', { detail: full }));
-    window.dispatchEvent(new Event('resize'));
-  });
   ipcRenderer.on('vela:find', () => window.dispatchEvent(new Event('vela:find')));
 
   // Offline downloads (docs/downloads.md, "Desktop bridge (version 1)"): a fixed call and subscribe

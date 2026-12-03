@@ -17,6 +17,7 @@ import { playerBackAction } from './back-action';
 import { InfoCard } from './info-card';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
+import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
@@ -95,7 +96,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   const latest = state.latestSnapshot?.();
   const snapshot = latest && state.snapshot && latest !== state.snapshot && belongs(latest, state.plan)
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
-  const view = useMemo(() => present(state.plan, snapshot), [state.plan, snapshot]);
+  const fullscreen = usePlayerFullscreen(state.routeFocused !== false);
+  const view = useMemo(() => {
+    const playback = present(state.plan, snapshot);
+    return { ...playback, fullscreen: fullscreen.available || playback.fullscreen, fullscreenActive: fullscreen.active };
+  }, [state.plan, snapshot, fullscreen.available, fullscreen.active]);
+  const toggleFullscreen = () => {
+    if (fullscreen.available) togglePlayerFullscreen();
+    else if (view.fullscreen) state.send({ type: 'fullscreen' });
+  };
   const [opened, setOpened] = useState<Opened>(null);
   const [info, setInfo] = useState(false);
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
@@ -315,9 +324,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
     toggleInfo,
-    fullscreen: () => {
-      if (view.fullscreen) send({ type: 'fullscreen' });
-    },
+    fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
     closeInfo: () => setInfo(false),
@@ -349,7 +356,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
       });
       lastClick.current = click.memory;
       if (click.now === 'pause') live.leftLive();
-      if (click.now) send({ type: click.now });
+      if (click.now === 'fullscreen') toggleFullscreen();
+      else if (click.now) send({ type: click.now });
       const later = click.later;
       // The view takes one command a render: the undo follows full screen once the host has it.
       if (later) pendingUndo.current = {
@@ -430,6 +438,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   // Fade across the whole picture, including the area under side insets or a book's other pane.
   const bleed = useMemo(() => (look.small ? { left: -frame.left, right: -frame.right } : undefined), [look.small, frame.left, frame.right]);
   const steady = useSteady({
+    toggleFullscreen,
     stepFrom: recentStep, seek, seekBy, toggle, toggleInfo, closeMenu: () => setOpened(null),
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
@@ -492,6 +501,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
           onMenuLayout={steady.onMenuLayout}
           bleed={bleed}
           send={send}
+          toggleFullscreen={steady.toggleFullscreen}
           seek={steady.seek}
           seekBy={steady.seekBy}
           toggle={steady.toggle}

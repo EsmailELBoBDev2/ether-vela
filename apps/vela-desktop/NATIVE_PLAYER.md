@@ -58,9 +58,11 @@ ids are ignored. Events must not escape after disposal.
 Main owns transparent BrowserWindow creation (required before first show),
 background switching, lifecycle, host teardown and fullscreen window behavior.
 Renderer clears player ancestors only while native mounted and restores them on
-dispose/fallback. Renderer owns DOM fullscreen and reports rectangle changes on
-resize, scroll, ResizeObserver and fullscreen changes. Native views must remain
-below web content, accept no input, and follow bounds/fullscreen/backing scale.
+dispose/fallback. The player chrome requests native window fullscreen through
+preload and reads the state reported by the completed window transition. The
+renderer reports rectangle changes on resize, scroll, and ResizeObserver. Native
+views must remain below web content, accept no input, and follow
+bounds/fullscreen/backing scale.
 
 Ownership: shared main.js/preload.js/build.mjs/package.json and renderer bridge:
 macOS/Electron agent. Linux agent owns linux/** and its packaging helper; send

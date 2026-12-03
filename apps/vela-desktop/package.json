@@ -30,6 +30,7 @@
       "package.json",
       "build/icon.png",
       "native-player.js",
+      "fullscreen.js",
       "load-guard.js",
       "bundle-server.js",
       "downloads.js",
