@@ -84,7 +84,7 @@ describe('Season posters', () => {
       await settled();
       await app.screenshot(`show-season-focus-restored-${width}`);
       if (width === 390) {
-        const artwork = await page.getByTestId('season-season-meridian-2').locator('img').first().elementHandle();
+        const artwork = await page.getByTestId('season-shelf').locator('img').nth(1).elementHandle({ timeout: 3_000 });
         const frameFits = (gutter: number, bottom: number) => page.getByTestId('detail-frame').evaluate((frame, expected) => {
           const bounds = frame.getBoundingClientRect();
           return Math.abs(bounds.left - expected.gutter) <= 1
