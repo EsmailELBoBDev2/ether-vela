@@ -550,6 +550,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     () => ({ width, height, insets, headerTop, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
     [width, height, insets, headerTop, safeArea.left, safeArea.right, fold],
   );
+  // Auth draws its backdrop across the whole window. Its stage positions the controls
+  // using the physical insets because the navigator gives these routes zero padding.
+  const authViewport: Viewport = useMemo(
+    () => ({ ...viewport, width: windowSize.width, insets: safeArea, sides: undefined }),
+    [viewport, windowSize.width, safeArea],
+  );
   // Ordinary content screens can have their system bars consumed by the navigator.
   const contentViewport: Viewport = useMemo(() => navigatorPadsSystemBars
     ? { ...viewport, height: height - insets.top - insets.bottom, insets: NO_INSETS, windowInsets: insets }
@@ -598,7 +604,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     [readEnvironment]);
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
-    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
+    const routeViewport = route === 'auth' ? authViewport : route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
@@ -660,7 +666,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     hosts.set(key, { inputs, host: result, links });
     if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
-  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);
+  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, authViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(
