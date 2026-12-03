@@ -6,10 +6,12 @@ import { DismissScope } from '@vela/skin/src/escape';
 import { SheetModal } from '@vela/skin/src/widgets/common/sheet-modal';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Arrive } from '@vela/skin/src/presence';
+import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
 
 /** The single app-owned sheet opened by the shared title and card action definitions. */
 /** `open`: it stays drawn while it leaves, then the app lets it go. */
 export function AddToPlaylist({ titleId, titleKind, open, close }: { titleId: string; titleKind?: string; open: boolean; close(): void }) {
+  useRefreshOwnerFeaturesOnOpen(open ? titleId : undefined);
   const store = useVela();
   const memberships = useVelaState(state => state.playlists.memberships[titleId]);
   const notice = useVelaState(state => state.playlists.notice);

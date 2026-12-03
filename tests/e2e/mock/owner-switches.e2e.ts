@@ -17,6 +17,8 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     expect(response.status()).toBe(200);
     return (await response.json()).revision as number;
   };
+  // React Native Web turns visibility changes into AppState foreground events.
+  const foreground = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const count = (id: string) => page.getByTestId(id).count();
   const absent = (id: string) => expect.poll(() => count(id), { timeout: 25_000 }).toBe(0);
   const shown = (id: string) => expect(screen.getByTestId(id)).toBeVisible({ timeout: 25_000 });
@@ -39,11 +41,17 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await app.screenshot('owner-switches-detail-off');
 
     expect(await flip(true, true)).toBe(off + 1);
+    await foreground();
     await shown('detail-watch-favourite');
     await shown('detail-add-playlist');
     expect(await page.evaluate(() => document.documentElement.dataset.ownerSwitchTest)).toBe('same-document');
     await app.screenshot('owner-switches-detail-on');
 
+    await flip(true, false);
+    await screen.getByTestId('detail-add-playlist').tap();
+    await absent('detail-add-playlist');
+    await absent('new-playlist-name');
+    await flip(true, true);
     await app.open('/vela/');
     await shown('profile-menu');
     await screen.getByTestId('profile-menu').tap();
@@ -53,7 +61,11 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await card.click({ button: 'right' });
     await shown('card-context-favorite');
     await shown('card-context-playlist');
+    await page.keyboard.press('Escape');
+    await absent('card-context-menu');
     await flip(false, false);
+    await card.click({ button: 'right' });
+    await shown('card-context-menu');
     await absent('card-context-favorite');
     await absent('card-context-playlist');
     await page.keyboard.press('Escape');
@@ -67,6 +79,7 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await shown('music-play');
     await absent('like-album-paper-boats');
     await flip(true, true);
+    await foreground();
     await shown('music-new-playlist');
     await shown('music-library-liked');
     await shown('like-album-paper-boats');
@@ -81,6 +94,7 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await app.screenshot('owner-switches-music-on');
 
     await flip(false, true);
+    await foreground();
     await expect.poll(() => playerHeart.count(), { timeout: 25_000 }).toBe(0);
     await absent('like-album-paper-boats');
     await shown('music-new-playlist');
@@ -89,6 +103,7 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await shown('playlist-drawer');
 
     await flip(true, false);
+    await foreground();
     await expect.poll(() => playerHeart.count(), { timeout: 25_000 }).toBe(1);
     await absent('music-new-playlist');
     await absent('playlist-drawer');

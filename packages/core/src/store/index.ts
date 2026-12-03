@@ -195,7 +195,9 @@ export function createVela(options: VelaOptions): Vela {
   audio.setContinuation(id => music.continuation(id));
   const screens = new Screens(box, session, options.rendererVersion);
   const vela: Vela = {
-    refreshOwnerFeatures: () => session.refreshOwnerFeatures(),
+    refreshOwnerFeatures: async () => {
+      if (box.get().auth.phase === 'signed-in') await session.refreshOwnerFeatures();
+    },
     getState: box.get,
     subscribe: box.subscribe,
     async start() {

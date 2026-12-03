@@ -13,6 +13,7 @@ import {
   type NativeSyntheticEvent,
   type ViewStyle,
 } from 'react-native';
+import { useRefreshOwnerFeaturesOnOpen } from '../owner-features';
 import { cardContextActions, supportsTitleActions, type CardContextAction, type CardPress } from '../card-context-actions';
 import { placeAtPoint, placeAtRect, type Point, type Rect, type Size } from '../card-context-placement';
 import { isMenuPress, macPlatform, passRightClickThrough } from '../context-menu-reopen';
@@ -82,6 +83,7 @@ async function copyLink(href: string): Promise<void> {
 }
 
 export function CardContextMenu({ card, primary, href, anchor, mode, opener, continueWatching, playlistEntry, favorite, close }: Props) {
+  useRefreshOwnerFeaturesOnOpen(`${card.kind}:${card.id}`);
   const host = useHost();
   const vela = useVela();
   const look = useLook();

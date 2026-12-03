@@ -32,6 +32,31 @@ describe('EtherAdapter against the mock server', () => {
     expect(home.rows.length).toBeGreaterThan(0);
   });
 
+  test('an explicit capabilities read sends the ETag and reuses a 304 answer', async () => {
+    const read = globalThis.fetch;
+    const responses: { sent: string | null; received: string | null; status: number }[] = [];
+    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await read(input, init);
+      if (new URL(String(input)).pathname === '/vela/v0/capabilities') {
+        responses.push({ sent: new Headers(init?.headers).get('If-None-Match'), received: response.headers.get('ETag'), status: response.status });
+      }
+      return response;
+    }, { preconnect: read.preconnect });
+    try {
+      const client = new EtherAdapter(mock.url, new FakeCredentials(null), 'test-client');
+      const cached = await client.describe();
+      expect(await client.describe(true)).toEqual(cached);
+      const etag = responses[0]?.received;
+      expect(etag).toBeTruthy();
+      expect(responses).toEqual([
+        { sent: null, received: etag, status: 200 },
+        { sent: etag, received: etag, status: 304 },
+      ]);
+    } finally {
+      globalThis.fetch = read;
+    }
+  });
+
   test('Ether title feedback round-trips and the two reactions clear each other', async () => {
     const id = 'title-1-2';
     const action = await adapter.titleActions(id);

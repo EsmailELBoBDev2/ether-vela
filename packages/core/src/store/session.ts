@@ -4,7 +4,7 @@
 // the epoch moves on and every slice drops what it read under the old one.
 import type * as V from '../wire';
 import type { ServerAdapter } from '../adapter';
-import { capabilitiesOf } from '../adapter/advertise';
+import { advertise, capabilitiesOf } from '../adapter/advertise';
 import { ownerFeatures, type OwnerFeatures } from './owner-features';
 import { hasClientDeclaration, hasPasswordSignIn } from '../adapter/capabilities';
 import { etherConnection, nativeConnection, type Connection } from '../adapter/connection';
@@ -320,9 +320,9 @@ export class Session {
     const epoch = this.epoch;
     const read = (async () => {
       try {
-        const { record, adapter } = this.selected();
-        if (record.kind !== 'ether') return;
-        const capabilities = await capabilitiesOf(adapter);
+        const { adapter } = this.selected();
+        if (!(adapter instanceof EtherAdapter)) return;
+        const capabilities = advertise(adapter, await adapter.describe(true));
         if (epoch === this.epoch) this.adoptCapabilities(capabilities, true);
       } catch {
         // A transient failure leaves the last known switches in effect.
