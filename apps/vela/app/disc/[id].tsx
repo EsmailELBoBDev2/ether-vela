@@ -231,6 +231,25 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   const idle = useIdleVisibility(!position?.overlapsPicture);
   const picturePressWasVisible = useRef(false);
   const picturePointer = pointer && stream.pointer;
+  const [presented, setPresented] = useState(false);
+  const failed = useRef(false);
+  const latestError = useRef(onError);
+  latestError.current = onError;
+  const fail = useCallback(() => {
+    if (failed.current) return;
+    failed.current = true;
+    latestError.current();
+  }, []);
+  useEffect(() => {
+    if (presented) return;
+    // A playable playlist can still fail to produce a picture in the host.
+    const deadline = setTimeout(fail, 20_000);
+    return () => clearTimeout(deadline);
+  }, [fail, presented]);
+  const onSnapshot = (snapshot: Snapshot) => {
+    if (snapshot.sessionId === stream.plan.sessionId &&
+      (snapshot.state === 'playing' || snapshot.state === 'paused')) setPresented(true);
+  };
   const latestMove = useRef<{ x: number; y: number } | undefined>(undefined);
   const moving = useRef(false);
   const mounted = useRef(true);
@@ -270,7 +289,7 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
     <>
       {remote && <Pressable style={styles.layer} accessible={false} focusable={false} onPressIn={idle.wake} />}
       <View testID="disc-stream" style={[styles.frame, frame]}>
-        <DiscPicture plan={plan} systemMediaControls={false} onError={onError} onSessionRefresh={onError}
+        <DiscPicture plan={plan} systemMediaControls={false} onSnapshot={onSnapshot} onError={fail} onSessionRefresh={fail}
           ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
         {(picturePointer || remote) && <Pressable style={styles.layer} accessible={false} focusable={false}
           onPointerMove={picturePointer ? event => {
