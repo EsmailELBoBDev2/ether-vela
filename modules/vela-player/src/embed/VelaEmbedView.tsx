@@ -13,6 +13,14 @@ interface NativeProps {
   page: string;
   pageOrigin: string;
   frameUrl: string;
+  interactiveUrl?: string;
+  command?: string;
+  companionBundle?: string;
+  remoteOnly?: boolean;
+  inputActive?: boolean;
+  suspended?: boolean;
+  bridgeScript?: string;
+  onMenuRequest?(): void;
   onEmbedMessage(event: NativeSyntheticEvent<{ data: string }>): void;
   onEmbedFailure(event: NativeSyntheticEvent<{ reason: string }>): void;
   accessibilityLabel?: string;
@@ -24,6 +32,12 @@ interface NativeProps {
 export function canEmbed(): boolean {
   return !Platform.isTV && (Platform.OS === 'ios' || Platform.OS === 'android');
 }
+
+/** Whether this native device has a WebView for a interactive. */
+export function canLaunchPluginApp(): boolean {
+  return Platform.OS === 'android' || (Platform.OS === 'ios' && !Platform.isTV);
+}
+export function canListenForCompanions(): boolean { return canLaunchPluginApp(); }
 
 let native: ComponentType<NativeProps> | null = null;
 function nativeView(): ComponentType<NativeProps> {
@@ -37,12 +51,34 @@ function frameOf(playerUrl: string): string {
   return `${url.origin}${url.pathname}`;
 }
 
-export function VelaEmbedView({ playerUrl, page, pageOrigin, onMessage, onFailure, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
-  if (!canEmbed()) return <View style={style} testID={testID} />;
+// Injected by the app into its dedicated top-level WebView. The player itself uses only postMessage.
+const bridgeScript = `(() => {
+  const outgoing = new Set(['hello', 'ready', 'startRequired', 'ack', 'error', 'quit',
+    'controllerReserved', 'controllerJoined', 'controllerLeft']);
+  window.addEventListener('message', event => {
+    if (event.source !== window || typeof event.data !== 'string') return;
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message?.protocol !== 'ether.clientLaunch' || message.version !== 1 || !outgoing.has(message.type)) return;
+    if (window.VelaEmbed) window.VelaEmbed.postMessage(event.data);
+    else window.webkit?.messageHandlers?.velaEmbed?.postMessage(event.data);
+  });
+})();`;
+
+export function VelaEmbedView({ playerUrl, page, pageOrigin, interactive, command, companionBundle, inputActive, suspended, onMenuRequest, onMessage, onFailure, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
+  if (!(interactive ? canLaunchPluginApp() : canEmbed())) return <View style={style} testID={testID} />;
   return createElement(nativeView(), {
     page,
     pageOrigin,
     frameUrl: frameOf(playerUrl),
+    interactiveUrl: interactive ? playerUrl : undefined,
+    command,
+    companionBundle,
+    inputActive,
+    suspended,
+    bridgeScript: interactive ? bridgeScript : undefined,
+    onMenuRequest,
+    remoteOnly: interactive && Platform.isTV,
     onEmbedMessage: event => onMessage(event.nativeEvent.data),
     onEmbedFailure: event => onFailure(event.nativeEvent.reason),
     accessibilityLabel,

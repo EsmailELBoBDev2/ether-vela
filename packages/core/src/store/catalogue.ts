@@ -5,6 +5,7 @@ import type * as V from '../wire';
 import { mediaClass } from '../media';
 import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
+import { clientLaunchEligible } from '../client-launch';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
 import { EtherAdapter } from '../adapter/ether';
@@ -93,6 +94,16 @@ interface HeldPart<T = unknown> {
 const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringify(['collection', id, row])}`;
 
 export class Catalogue {
+  async launchClientApp(id: string, parentOrigin?: string, signal?: AbortSignal): Promise<V.ClientLaunch> {
+    const epoch = this.session.epoch;
+    const { adapter } = await this.session.ready();
+    if (!this.platformLaunchesApps || !(adapter instanceof EtherAdapter)) throw new Error('Interactive apps are unavailable');
+    this.session.check(epoch, 'client launch');
+    const launch = await adapter.launchClientApp(id, parentOrigin, signal);
+    this.session.check(epoch, 'client launch');
+    return launch;
+  }
+
   async titleVersions(id: string): Promise<V.TitleVersions | null> {
     const connection = await this.session.ready();
     const capabilities = await capabilitiesOf(connection.adapter);
@@ -326,6 +337,7 @@ export class Catalogue {
     private readonly refreshHome: () => void = () => {},
     /** This device plays YouTube trailers in the privacy-enhanced embed (VelaPlatform.trailerEmbed). */
     private readonly platformEmbedsTrailers = false,
+    private readonly platformLaunchesApps = false,
   ) {
     session.onReset(() => {
       for (const controller of this.viewControllers) controller.abort();
@@ -442,8 +454,49 @@ export class Catalogue {
     );
     if (answer.title.disc && answer.title.disc.menus !== 'none' &&
       hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
+    if (answer.title.clientLaunch !== undefined) {
+      model.canPlay = clientLaunchEligible(answer.title.clientLaunch, this.platformLaunchesApps && connection.adapter instanceof EtherAdapter);
+      if (model.canPlay) model.playTarget = `${id}|app`;
+    }
+    if (connection.adapter instanceof EtherAdapter && answer.title.libraryId && answer.title.level) {
+      try {
+        const levels = await connection.adapter.libraryLevels(answer.title.libraryId);
+        const children = levels.filter(level => level.parent === answer.title.level);
+        if (children.length) {
+          model.related = await this.childRows(connection.adapter, id, answer.title.libraryId, children, images, signal);
+          model.seasons = [];
+          model.episodes = [];
+          model.pending = model.pending.filter(section => section !== 'seasons' && section !== 'episodes');
+        }
+      } catch {
+        signal?.throwIfAborted();
+        // The standard detail answer remains usable if plugin children fail to load.
+      }
+    }
     this.pending.answered(id, answer);
     return { model, answer };
+  }
+
+  private async childRows(
+    adapter: EtherAdapter, id: string, library: string, levels: V.LibraryLevel[], images: Images, signal?: AbortSignal,
+  ): Promise<Row[]> {
+    return (await Promise.all(levels.map(async level => {
+      const items = new Map<string, V.RowEntry>();
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      for (let page = 0; page < 100; page++) {
+        const result = await adapter.children(id, cursor, 100, undefined, signal, false, level.key);
+        for (const title of result.items) items.set(title.id, { id: title.id, kind: 'title', title, receiptToken: '' });
+        if (result.continuation !== 'more') break;
+        if (!result.nextCursor || seen.has(result.nextCursor)) throw new Error('Invalid title children continuation');
+        cursor = result.nextCursor;
+        seen.add(cursor);
+      }
+      return feedRow({
+        id: `${id}:${level.key}`, library, name: level.label, purpose: 'recommendation',
+        continuation: 'exhausted', receiptToken: '', items: [...items.values()],
+      }, images, this.artWidth());
+    }))).filter(row => row.items.length > 0);
   }
 
   private titleDetail(connection: Connection, id: string, signal?: AbortSignal): Promise<V.TitleDetail> {

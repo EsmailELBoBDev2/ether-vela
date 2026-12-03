@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -20,6 +21,7 @@ internal sealed class MainWindow : Form
     private readonly string windowPath;
     private Playback? playback;
     private Downloads? downloads;
+    private CompanionControllers? companionControllers;
     private PlaybackSettings playbackSettings = new();
     private string playerId = "";
     private string? mediaOrigin;
@@ -56,6 +58,7 @@ internal sealed class MainWindow : Form
             timer.Dispose();
             playback?.Dispose();
             downloads?.Dispose();
+            companionControllers?.Dispose();
             browser.Dispose();
             mediaHeaders.Clear();
         };
@@ -98,10 +101,15 @@ internal sealed class MainWindow : Form
             };
             browser.CoreWebView2.WebMessageReceived += Receive;
             browser.CoreWebView2.AddWebResourceRequestedFilter(AppOrigin + "/*", CoreWebView2WebResourceContext.All);
+            foreach (var scheme in new[] { "http", "https" })
+                browser.CoreWebView2.AddWebResourceRequestedFilter(
+                    scheme + "://*/vela/v0/titles/*/launch", CoreWebView2WebResourceContext.Fetch,
+                    CoreWebView2WebResourceRequestSourceKinds.Document);
             // Offline downloads live beside the WebView profile (%LOCALAPPDATA%\Vela\vela-downloads, or VELA_DATA_DIR's).
             downloads = new Downloads(Path.Combine(dataPath, "vela-downloads"), PostDownloadEvent, PickSaveTarget);
             browser.CoreWebView2.WebResourceRequested += (_, e) =>
             {
+                SetClientLaunchOrigin(e.Request);
                 if (downloads?.TryServe(environment, e) != true) BundledUi.Serve(environment, e);
             };
             browser.CoreWebView2.ContainsFullScreenElementChanged += (_, _) =>
@@ -119,6 +127,7 @@ internal sealed class MainWindow : Form
                 "Object.defineProperty(window, '__VELA_DESKTOP__', { value: Object.freeze({version:1, platform:'windows'}) }); }");
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(WindowKeys);
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(DownloadsBridge);
+            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(CompanionControllersBridge);
             if (smokeOutput != null)
             {
                 browser.CoreWebView2.NavigationCompleted += async (_, e) =>
@@ -146,6 +155,21 @@ internal sealed class MainWindow : Form
                 Close();
             }
         }
+    }
+
+    // WebView2 omits Origin with web security disabled. Only authenticated launch fetches
+    // with a browser-generated referrer from the bundled UI may use its exact origin.
+    private static void SetClientLaunchOrigin(CoreWebView2WebResourceRequest request)
+    {
+        var headers = request.Headers;
+        if (request.Method != "POST" || headers.Contains("Origin") ||
+            !headers.Contains("Authorization") || headers.GetHeader("Authorization").Length == 0 ||
+            !headers.Contains("Referer") ||
+            headers.GetHeader("Referer") != AppOrigin + "/" ||
+            !Uri.TryCreate(request.Uri, UriKind.Absolute, out var address) ||
+            (address.Scheme != "http" && address.Scheme != "https") || address.Query.Length != 0 ||
+            !Regex.IsMatch(address.AbsolutePath, @"^/vela/v0/titles/[^/]+/launch$")) return;
+        headers.SetHeader("Origin", AppOrigin);
     }
 
     // A dark title bar in Vela's page colour (Windows 10 20H1 and later; caption colours on Windows 11).
@@ -221,6 +245,11 @@ internal sealed class MainWindow : Form
                 SetFullscreen(TextOf(message, "key") == "F11" && !fullscreen);
                 return;
             }
+            if (kind == "companion-controllers-call")
+            {
+                CallCompanionControllers(message);
+                return;
+            }
             if (kind == "downloads-call")
             {
                 CallDownloads(TextOf(message, "requestId"), TextOf(message, "method"),
@@ -287,6 +316,75 @@ internal sealed class MainWindow : Form
                 recoverable = false });
         }
     }
+
+    private void CallCompanionControllers(JsonElement request)
+    {
+        string? id = TextOf(request, "id");
+        if (id is not { Length: > 0 and <= 24 } || !id.All(char.IsAsciiDigit)) return;
+        string? method = TextOf(request, "method");
+        var slot = request.TryGetProperty("slot", out var place) && place.ValueKind == JsonValueKind.Number &&
+            place.TryGetInt32(out int parsed) ? parsed : -1;
+        object? result = null;
+        try
+        {
+            switch (method)
+            {
+                case "reserve" when slot is >= 2 and <= 4 && request.TryGetProperty("hints", out var hints):
+                    companionControllers ??= CompanionControllers.Open(hints, payload =>
+                    {
+                        if (IsDisposed || Disposing || !IsHandleCreated) return;
+                        BeginInvoke(() => { if (!IsDisposed) Post(new { kind = "companion-controllers-input", payload }); });
+                    });
+                    result = companionControllers?.Reserve(slot);
+                    break;
+                case "revoke" when companionControllers is not null && slot is >= 2 and <= 4:
+                    companionControllers.Revoke(slot);
+                    result = true;
+                    break;
+                case "close":
+                    companionControllers?.Dispose();
+                    companionControllers = null;
+                    break;
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or System.Net.Sockets.SocketException) { }
+        Post(new { kind = "companion-controllers-reply", id, result });
+    }
+
+    private const string CompanionControllersBridge = """
+        if (window === window.top && location.origin === 'http://vela.localhost' && window.chrome?.webview) {
+          const webview = window.chrome.webview;
+          const pending = new Map();
+          const listeners = new Set();
+          let sequence = 0;
+          webview.addEventListener('message', ({data}) => {
+            if (data?.kind === 'companion-controllers-reply') {
+              const resolve = pending.get(data.id);
+              pending.delete(data.id);
+              resolve?.(data.result);
+            } else if (data?.kind === 'companion-controllers-input') {
+              for (const listener of listeners) listener(data.payload);
+            }
+          });
+          window.__VELA_COMPANION_CONTROLLERS__ = {
+            canListen: true,
+            call(method, slot, hints) {
+              const id = String(++sequence);
+              return new Promise(resolve => {
+                pending.set(id, resolve);
+                webview.postMessage({kind: 'companion-controllers-call', id, method, slot, hints});
+                setTimeout(() => {
+                  if (pending.delete(id)) resolve(null);
+                }, 4000);
+              });
+            },
+            subscribe(listener) {
+              listeners.add(listener);
+              return () => { listeners.delete(listener); };
+            }
+          };
+        }
+        """;
 
     /// <summary>A bridge call from the trusted page (Receive checked the source): a known method with a
     /// well-formed request id; Downloads validates every argument. Replies carry a message, never a URL.</summary>

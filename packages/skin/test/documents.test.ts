@@ -564,6 +564,10 @@ test('Home artwork frames use the declared row aspect at TV width', async () => 
       for (const frame of frames) {
         const aspect = fill(frame.base.style['aspect-ratio'], { ...context, row: { ...row, card } }, {} as never);
         expect(aspect, name).toBe(ratio);
+        const levelAspect = fill(frame.base.style['aspect-ratio'], {
+          ...context, row: { ...row, card }, card: { ...context.card, cardShape: 'landscape' },
+        }, {} as never);
+        expect(levelAspect, name).toBe('16 / 9');
       }
     }
   }

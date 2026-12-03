@@ -62,8 +62,13 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   // A plugin's video title (a concert) names its container (the artist): its byline, and a link back.
   const container = media ? undefined : videoParents(title)[0];
   const role = media ? '' : videoRole(title);
+  const shape = title.presentation?.cardShape;
+  const actions = title.presentation?.viewerActions;
+  const artwork = pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media);
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
+    ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
+    ...(Array.isArray(actions) ? { viewerActions: actions } : {}),
     ...(media?.class === 'photo' && media.role === 'album' && title.media?.childCount !== undefined ? { itemCount: media.childCount } : {}),
     ...(title.kind === 'season' && title.episodeCount !== undefined ? { itemCount: title.episodeCount } : {}),
     id: title.id,
@@ -104,7 +109,8 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     seasonNumberLabel: title.seasonNumber ? number(title.seasonNumber) : '',
     episodeNumberLabel: title.episodeNumber ? number(title.episodeNumber) : '',
     facts: factsLine([title.kind === 'episode' ? airDateLabel(title.airDate) || yearLabel : yearLabel, rating, durationLabel]),
-    ...pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media),
+    ...artwork,
+    ...(shape === 'landscape' ? { poster: artwork.poster || artwork.thumbnail || artwork.backdrop } : {}),
     receipt,
   }, title.dateDisplay), media, title), container);
 }
@@ -566,6 +572,10 @@ export function detailModel(
     return card({ ...episode, seasonId }, '', images, artWidth, rowBackdropWidth);
   };
   const titleCard = card(data.title, '', images, artWidth);
+  const declaredFacts = data.title.presentation?.detailFacts;
+  const facts = Array.isArray(declaredFacts) ? declaredFacts
+    .filter(fact => typeof fact?.label === 'string' && fact.label.trim() && typeof fact.value === 'string' && fact.value.trim())
+    .map(fact => msg('detail.labelledFact', { label: fact.label, value: fact.value })) : [];
   // Title pages use the background; shelves and episode rows keep their landscape still.
   const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images) || titleCard.backdrop;
   const posterColor = data.title.artwork.find(item => item.kind === 'poster' && item.color)?.color;
@@ -579,7 +589,7 @@ export function detailModel(
     themeMusicUrl: theme.url,
     themeMusicExpiresAt: theme.expiresAt,
     related: [],
-    mediaFacts: mediaFacts(data),
+    mediaFacts: [...facts, ...mediaFacts(data)],
     resumePosition: clock(position),
     crew: (data.crew ?? []).map(credit),
     crewPeople: (data.crew ?? []).map(person),

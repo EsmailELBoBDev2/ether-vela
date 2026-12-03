@@ -234,6 +234,7 @@
   "ui.watchProgress": "Watch progress",
   "ui.watchTrailer": "Watch trailer",
   "ui.episodes": "Episodes",
+  "detail.labelledFact": "{label}: {value}",
   "ui.continueWatching": "CONTINUE WATCHING",
   "ui.upNext": "UP NEXT",
   "ui.resumeEpisode": "Resume episode",

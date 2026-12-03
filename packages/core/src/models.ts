@@ -59,6 +59,8 @@ export interface Card {
   media?: CardMedia;
   /** The card's own cover shape ('' or absent: the row's or library's). */
   shape?: CardShape;
+  cardShape?: V.LibraryCard;
+  viewerActions?: V.TitleViewerAction[];
   /** A plugin's video child's own role (a concert; features.pluginLevels); absent for other titles. */
   videoRole?: string;
 }
@@ -196,6 +198,8 @@ export interface DetailModel {
   crew: string[];
   crewPeople: Person[];
   canPlay: boolean;
+  /** An optional player-specific target for the shared Play action. */
+  playTarget?: string;
   resumeSeconds: number;
   seasons: Card[];
   episodes: Card[];
