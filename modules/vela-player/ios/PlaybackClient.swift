@@ -339,7 +339,7 @@ final class PlaybackClient {
                         print("[vela-live] rate=\(player.rate) position=\(player.currentTime().seconds) offset=\(offset) status=\(player.timeControlStatus.rawValue)"
                               + " route=\(self.engine?.videoRoute.rawValue ?? "none") window=\(window?.start ?? .nan)...\(window?.edge ?? .nan) latency=\(window?.latency ?? .nan)")
                         if let target = self.lowLatencySeconds, let item {
-                            print("[vela-live] target=\(target) recommended=\(item.recommendedTimeOffsetFromLive.seconds)"
+                            NSLog("%@", "[vela-live] edgeOffset=\(offset) target=\(target) recommended=\(item.recommendedTimeOffsetFromLive.seconds)"
                                   + " configured=\(item.configuredTimeOffsetFromLive.seconds) forwardBuffer=\(item.preferredForwardBufferDuration)"
                                   + " waitsToMinimizeStalling=\(player.automaticallyWaitsToMinimizeStalling)")
                         }
