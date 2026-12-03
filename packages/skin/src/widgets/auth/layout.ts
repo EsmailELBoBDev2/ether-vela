@@ -55,6 +55,8 @@ export interface HorizonInput {
   touch?: boolean;
   /** A step past the first: the horizon rises and the sail shrinks, giving the step the water. */
   deep?: boolean;
+  /** A full-screen profile picker draws its own heading over the scene. */
+  immersive?: boolean;
 }
 
 export interface HorizonPlan {
@@ -78,11 +80,12 @@ const SAIL_MIN = 34;
  * and a large sail; a long one lifts the horizon and the sail shrinks), never below the hero line
  * (half the usable height on the first step, about a quarter deeper in the flow), never above the
  * top band. A keyboard lifts it out of the way. */
-export function horizonPlan({ viewport, height, keyboard, content, tv = false, touch = false, deep = false }: HorizonInput): HorizonPlan {
+export function horizonPlan({ viewport, height, keyboard, content, tv = false, touch = false, deep = false, immersive = false }: HorizonInput): HorizonPlan {
   const { insets } = viewport;
   const top = insets.top;
   const bottom = keyboard > 0 ? keyboard + 12 : Math.max(insets.bottom, tv ? 48 : 20);
   const usable = Math.max(0, height - bottom);
+  if (immersive) return { horizon: top, sail: 0, contentTop: top, contentBottom: bottom, split: false, pane: 0 };
   const compact = !tv && touch && Math.min(viewport.width, viewport.height) < 600;
   const fold = viewport.fold;
   const maxSail = tv ? SAIL_MAX.tv : compact ? SAIL_MAX.phone : SAIL_MAX.large;

@@ -46,6 +46,13 @@ describe('horizon plan', () => {
     expect(plan.sail).toBe(172);
     expect(plan.split).toBe(false);
   });
+  test('the immersive profile picker keeps the sail and horizon clear of its heading', () => {
+    const viewport = { width: 1280, height: 720, insets: { top: 24, bottom: 24, left: 0, right: 0 } };
+    const plan = horizonPlan({ viewport, height: 720, keyboard: 0, content: 480, tv: true, immersive: true });
+    expect(plan.horizon).toBe(viewport.insets.top);
+    expect(plan.sail).toBe(0);
+  });
+
   test('deeper steps raise the horizon and shrink the sail', () => {
     const first = horizonPlan({ ...phone(402, 874), content: 300 });
     const deep = horizonPlan({ ...phone(402, 874), content: 300, deep: true });

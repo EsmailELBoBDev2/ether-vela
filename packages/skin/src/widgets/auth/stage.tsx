@@ -96,7 +96,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
     return () => clearTimeout(timer);
   }, [ready, first]);
   const layout = authLayout(viewport, height - keyboard.height, tv, touch);
-  const plan = horizonPlan({ viewport, height, keyboard: keyboard.height, content, tv, touch, deep });
+  const plan = horizonPlan({ viewport, height, keyboard: keyboard.height, content, tv, touch, deep, immersive });
   const maxSail = horizonPlan({ viewport, height, keyboard: 0, content: 1, tv, touch }).split ? 132 : tv ? 240 : layout.compact ? 172 : 220;
   // The horizon glides to new steps; while the keyboard moves it keeps the keyboard's pace; the
   // very first placement (before the step was measured) is not a move at all.
