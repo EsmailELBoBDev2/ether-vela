@@ -5,14 +5,14 @@ import { retainedHost } from './retained-host';
 // library, a collection) adds it to the host with `page`.
 import { useIsFocused, usePathname } from 'expo-router';
 import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
-import { Animated, Platform, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Animated, Platform, Text, View } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
 import { viewerScrolledSince } from '@vela/skin/src/opening-scroll';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
-import { useVela, type RouteSize } from './vela';
+import { useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
 import { SectionShellHostContext, useSectionFocus } from './section-focus';
@@ -52,13 +52,7 @@ interface Props {
 export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus }: Props) {
   const vela = useVela();
   const modal = route === 'title' || route === 'person';
-  const [modalSize, setModalSize] = useState<RouteSize>();
-  const onModalLayout = useCallback(({ nativeEvent: { layout: { width, height } } }: LayoutChangeEvent) => {
-    if (width > 0 && height > 0) {
-      setModalSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
-    }
-  }, []);
-  const app = vela.host(route, entry, library, modal ? modalSize : undefined);
+  const app = vela.host(route, entry, library);
   const host = useMemo(() => app && page ? page(app) : app, [app, page]);
   const season = route === 'title' ? host?.env.season : '';
   useEffect(() => {
@@ -152,11 +146,8 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   }, [entry, host?.env.load, initialTVFocus, isCurrent]);
   const kind = contentHost?.env.detail?.title[0]?.kind;
   const series = route === 'title' && (kind === 'show' || kind === 'season');
-  const detailPage = series ? 'series' : route === 'title' || route === 'person' ? route : undefined;
-  const layoutWidth = modalSize && contentHost?.viewport.width;
-  const tree = useMemo(() => node ?? (detailPage && layoutWidth
-    ? vela.doc?.detailAtWidth(detailPage, layoutWidth)
-    : series ? vela.doc?.seriesTitle : vela.doc?.routes[route]), [node, detailPage, layoutWidth, vela.doc, series, route]);
+  const doc = contentHost?.doc;
+  const tree = node ?? (series ? doc?.seriesTitle : doc?.routes[route]);
   if (vela.docError) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
@@ -166,11 +157,10 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   }
   if (!host || !contentHost || !tree || !drawn) return <View style={{ flex: 1 }} />;
   // Search draws in home's view, after home's nodes, while a query is open (docs/skin-schema.md).
-  const search = route === 'home' && contentHost.env.query !== '' ? vela.doc?.routes.search : undefined;
+  const search = route === 'home' && contentHost.env.query !== '' ? doc?.routes.search : undefined;
   const content = route === 'library' ? <LibraryScenes host={contentHost} node={tree} openingFocus={libraryOpeningFocus}
-    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} after={search}
-      onModalLayout={modal && Platform.OS !== 'web' ? onModalLayout : undefined} />;
-  const shell = route === 'title' || route === 'person' || sharedShell ? undefined : vela.doc?.shell;
+    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} after={search} />;
+  const shell = route === 'title' || route === 'person' || sharedShell ? undefined : doc?.shell;
   const mainId = `vela-main-${route}-${library ?? 'all'}`.replace(/[^a-z0-9_-]/gi, '-');
   const main = <View nativeID={mainId} accessibilityRole={Platform.OS === 'web' ? 'main' as never : undefined} {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})} style={{ flex: 1 }}>{wrap ? wrap(content, contentHost, isCurrent) : content}</View>;
   // The transparent navigator modal fills the viewport, including the section shell's header.
