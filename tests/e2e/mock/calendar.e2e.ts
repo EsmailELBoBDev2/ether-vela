@@ -5,7 +5,7 @@ import { signInMockViewer } from './sign-in';
 
 describe('Viewer Calendar', () => {
   test('starts in Week, uses an inline Month grid and day sheet, and opens title detail', async ({ app, browser, screen }) => {
-    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.setViewport({ width: 1920, height: 1080 });
     await signInMockViewer(app, screen);
     await screen.getByRole('link', 'Calendar').tap();
     await expect(screen.getByTestId('calendar')).toBeVisible();
@@ -20,7 +20,7 @@ describe('Viewer Calendar', () => {
     const expectClearOfTopBar = async () => {
       const toolbarBounds = (await toolbar.boundingBox())!;
       const profileBounds = (await page.getByTestId('profile-menu').boundingBox())!;
-      expect(toolbarBounds.y).toBeGreaterThanOrEqual(profileBounds.y + profileBounds.height);
+      expect(toolbarBounds.y).toBeGreaterThanOrEqual(profileBounds.y + profileBounds.height + 4);
     };
     const capture = async (name: string) => {
       const directory = process.env.VELA_CALENDAR_SCREENSHOTS;
@@ -64,6 +64,7 @@ describe('Viewer Calendar', () => {
       await expect(week).not.toBeVisible();
       await expect(event).not.toBeVisible();
       await expect(screen.getByTestId('calendar-chip-release:episode-1-3')).toBeVisible();
+      await expectClearOfTopBar();
       await capture('month');
       await set({ calendarEmptyPicks: false });
       await screen.getByRole('button', 'All').tap();
@@ -72,7 +73,11 @@ describe('Viewer Calendar', () => {
       const gridTop = (await grid.boundingBox())!.y;
       const weekCount = await grid.locator(':scope > div').count();
       await browser.setViewport({ width: 1440, height: Math.round(gridTop + weekCount * 96 + 8) });
-      await screen.getByTestId(dayId!.replace('calendar-day-', 'calendar-more-')).tap();
+      const overflowId = dayId!.replace('calendar-day-', 'calendar-more-');
+      const dayCell = page.getByTestId(overflowId).locator('../..');
+      await expect.poll(async () => (await page.getByTestId(overflowId).textContent())?.trim()).toBe('+1');
+      expect(await dayCell.locator('[data-testid^="calendar-chip-"]').count()).toBe(1);
+      await screen.getByTestId(overflowId).tap();
       await expect(screen.getByTestId('calendar-day-sheet')).toBeVisible();
       await expect(screen.getByTestId('calendar-event-release:title-1-4')).toBeVisible();
       await screen.getByRole('button', 'Close day').tap();
