@@ -137,8 +137,8 @@ export function StepFrame({ title, subtitle, heading, body, actions, align = 'sp
       {align !== 'spread' && !split ? <View style={{ flexGrow: align === 'low' ? 1.4 : 1 }} /> : null}
       <View style={{ gap: gap + 4 }} onLayout={event => { sizes.current.top = event.nativeEvent.layout.height; report(); }}>
         {(heading || title || subtitle) && !minimal ? (
-          <View style={{ gap: 8, alignItems: 'center' }}>
-            {heading ? <Rise index={index++}>{heading}</Rise> : title ? <Rise index={index++}><Title>{title}</Title></Rise> : null}
+          <View style={{ gap: 8 }}>
+            {heading ? <Rise index={index++} style={{ alignItems: 'center' }}>{heading}</Rise> : title ? <Rise index={index++}><Title>{title}</Title></Rise> : null}
             {subtitle ? <Rise index={index++}><Subtitle>{subtitle}</Subtitle></Rise> : null}
           </View>
         ) : null}
