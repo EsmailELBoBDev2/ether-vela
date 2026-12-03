@@ -11,7 +11,7 @@ test('tail credits win over the first credits break and fallback starts 25 secon
     { kind: 'credits', startSeconds: 160, endSeconds: 180, final: true },
   ];
   expect(upNextStart(markers, 180)).toBe(160);
-  expect(upNextStart(markers.slice(0, 2), 180)).toBe(120);
+  expect(upNextStart(markers.slice(0, 2), 180)).toBeNull();
   expect(upNextStart(markers.slice(0, 1), 180)).toBe(155);
   expect(upNextStart(undefined, 20)).toBe(10);
   expect(upNextStart(undefined, 0)).toBeNull();
@@ -58,4 +58,17 @@ test('three consecutive autoplays require confirmation unless the viewer interve
   expect(tickUpNext(confirm, { ...frame, streak, ended: true })).toBe(confirm);
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, streak, ended: true }).phase).toBe('advance');
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, streak: 12, ended: true, promptAfter: 0 }).phase).toBe('advance');
+});
+
+test('credits with a scene after them leave Up Next to the end of the episode', () => {
+  const credits: PlaybackPlan['markers'] = [{ kind: 'credits', startSeconds: 120, endSeconds: 140 }];
+  expect(upNextStart(credits, 180)).toBeNull();
+  expect(upNextStart([{ kind: 'intro', startSeconds: 4, endSeconds: 12 }, ...credits], 180)).toBeNull();
+  // Unflagged credits that run to the end are the tail credits.
+  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 179 }], 180)).toBe(150);
+  // With the duration unknown only flagged tail credits count.
+  for (const unknown of [0, Number.NaN]) {
+    expect(upNextStart(credits, unknown)).toBeNull();
+    expect(upNextStart([{ ...credits[0]!, final: true }], unknown)).toBe(120);
+  }
 });
