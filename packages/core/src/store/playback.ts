@@ -1896,7 +1896,8 @@ export class Playback {
         this.open.clear();
         this.offer({ ...marks, rank: REPORTED, seconds });
         this.lastPosition = { sessionId, seconds, ended: false };
-        this.patch({ plan, phase: 'playing', versions: sessionVersionsOf(plan) ?? this.box.get().playback.versions });
+        this.patch({ plan: { ...plan, positionSeconds: seconds }, phase: 'playing',
+          versions: sessionVersionsOf(plan) ?? this.box.get().playback.versions });
         return 'version_unavailable';
       }
       if (plan.state === 'ended' || plan.sourceGeneration <= (failedSourceGeneration ?? before.sourceGeneration)) return 'gone';

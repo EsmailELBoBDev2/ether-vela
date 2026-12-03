@@ -466,7 +466,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       if (belongs(next, plan)) {
         presented.current = presentedAfter(presented.current, reported.current, next);
         reported.current = next;
-        position.current = next.position;
+        if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
         paused.current = next.state === 'paused';
         for (const [track, pending] of [['audio', pendingAudio], ['subtitle', pendingSubtitle]] as const) {
           const chosen = pending.current;
@@ -561,7 +561,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,
-      snapshot: playback.phase === 'preparing' ? null : snapshot,
+      snapshot: playback.phase === 'preparing' ? null
+        : snapshot && plan?.sourceFailure === 'version_unavailable'
+          ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }
+          : snapshot,
       startFailure: owner
         ? ownedStartFailure(owned?.failure ?? null, playback, chromeTarget)
         : startFailure(playback, chromeTarget, airDate),
