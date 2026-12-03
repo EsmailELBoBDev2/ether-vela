@@ -516,7 +516,8 @@ export class Playback {
             }
           }
         }
-        if ((evicted || resume.kind === 'edge') && plan.live?.timeshift && this.run === run && epoch === this.session.epoch) {
+        if ((evicted || resume.kind === 'edge') && plan.live?.timeshift && !atLiveEdge(plan, plan.positionSeconds)
+          && this.run === run && epoch === this.session.epoch) {
           plan = await command({ kind: 'goLive' });
         }
       } catch (error) {
@@ -854,6 +855,9 @@ export class Playback {
           await delay(POLL_SECONDS * 1000, controller.signal);
         } catch (error) {
           if (controller.signal.aborted) break;
+          const goLive = this.goLiveInFlight;
+          if (goLive?.sessionId === sessionId && await goLive.result) continue;
+          if (controller.signal.aborted) break;
           // Only the events connection was lost (it ended, the network dropped it, the server was
           // briefly unavailable): the media plays on, so the stream is followed again. A server's
           // own answer (the session is gone, the request refused, an error event) restarts at once.
@@ -991,6 +995,13 @@ export class Playback {
   recover(sessionId: string, reason = 'failed', livePosition?: number): void {
     const run = this.run;
     const current = this.box.get().playback;
+    const goLive = this.goLiveInFlight;
+    if (goLive?.sessionId === sessionId) {
+      void goLive.result.then(accepted => {
+        if (!accepted && this.run === run) this.recover(sessionId, reason, livePosition);
+      });
+      return;
+    }
     if (sessionId.startsWith('local-') && current.sessionId === sessionId) {
       this.patch({ phase: 'failed', error: 'Could not play this download' });
       return;
@@ -1178,14 +1189,20 @@ export class Playback {
   }
 
   private pendingLiveTransport?: { sessionId: string; result: Promise<boolean> };
+  private goLiveInFlight?: { sessionId: string; result: Promise<boolean> };
 
   liveTransport(sessionId: string, command: { kind: 'pause' | 'resume' | 'goLive' } | { kind: 'seek'; positionSeconds: number }): Promise<boolean> {
     const queue = this.pendingLiveTransport?.sessionId === sessionId ? this.pendingLiveTransport.result : Promise.resolve();
     const result = queue.then(() => {
       const plan = this.box.get().playback.plan;
       if (!plan?.live || plan.sessionId !== sessionId) return false;
-      return this.command(sessionId, { ...command, sourceGeneration: plan.sourceGeneration,
+      const sent = this.command(sessionId, { ...command, sourceGeneration: plan.sourceGeneration,
         seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key() });
+      if (command.kind !== 'goLive') return sent;
+      this.goLiveInFlight = { sessionId, result: sent };
+      return sent.finally(() => {
+        if (this.goLiveInFlight?.result === sent) this.goLiveInFlight = undefined;
+      });
     });
     this.pendingLiveTransport = { sessionId, result };
     void result.then(() => {
@@ -1658,8 +1675,8 @@ export class Playback {
     try {
       return await sendCommand(api, sessionId, command);
     } catch (error) {
-      // A stop, seek, pause, resume or track change can race a generation the server moved on its own (an
-      // authorized switch or recovery). Each names an absolute outcome, so it is retried once
+      // Absolute commands can race an authorized switch, Go live, or server-side recovery.
+      // Each is retried once
       // when the server supplies the authoritative generations, with a new key because the
       // rejected precondition is itself idempotently recorded. The viewer's own quality pick is
       // still wanted after a version switch, so it is retried the same way while the session
@@ -1950,7 +1967,19 @@ export class Playback {
         throw new Error('Playback viewer changed');
       }
       const adapter = held?.adapter ?? (await this.session.ready()).adapter;
-      return adapter.reportObservation(sessionId, observation);
+      try {
+        return await adapter.reportObservation(sessionId, observation);
+      } catch (error) {
+        // Ether can retire the archive media before it publishes Go live's new generations.
+        // An observation of that archive must not restart and stop the retuned session.
+        if (!(error instanceof VelaError) || (error.status !== 404 && error.status !== 410)) throw error;
+        const goLive = this.goLiveInFlight;
+        if (goLive?.sessionId === sessionId && await goLive.result) return { accepted: true } as const;
+        const current = this.box.get().playback.plan;
+        if (current?.sessionId === sessionId && (current.sourceGeneration > observation.sourceGeneration
+          || current.seekGeneration > observation.seekGeneration)) return { accepted: true } as const;
+        throw error;
+      }
     })();
     this.reporting = sent.catch(() => undefined);
     // A session may go on past the player's end (a multi-part title's next part): show its plan at once.
