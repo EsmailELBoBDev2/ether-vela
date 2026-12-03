@@ -9,18 +9,6 @@ import { appRenderTier } from '../../vela/src/render-tier';
 import SignIn from '../../vela/app/(auth)/sign-in';
 import Connect from '../../vela/app/(auth)/connect';
 import Sections from '../../vela/app/(sections)/_layout';
-import Title from '../../vela/app/title/[id]';
-import Disc from '../../vela/app/disc/[id]';
-import Watch from '../../vela/app/watch/[id]';
-import Search from '../../vela/app/search';
-import Row from '../../vela/app/row/[id]';
-import Person from '../../vela/app/person';
-import Collection from '../../vela/app/collection/[id]';
-import PluginPage from '../../vela/app/screen/[id]/[page]';
-import Game from '../../vela/app/game/[id]';
-import Playlists from '../../vela/app/playlists';
-import Libraries from '../../vela/app/libraries';
-import Multiview from '../../vela/app/multiview';
 import { config } from './config';
 import { reportMediaProbe } from './media-probe';
 import { loadPreferences, loadSecrets } from './storage';
@@ -44,6 +32,7 @@ export function App() {
       <NavigationContainer ref={navigation} theme={DarkTheme}>
         <VelaProvider>
           <SurfaceProvider>
+            {/* Defer feature modules until the stack first opens their screens. */}
             <Stack.Navigator initialRouteName="/sign-in">
               <Stack.Screen name="/sign-in" component={SignIn} initialParams={{ returnTo: config.returnTo }} />
               <Stack.Screen name="/connect" component={Connect} />
@@ -52,18 +41,18 @@ export function App() {
               <Stack.Screen name="/live" component={Sections} />
               <Stack.Screen name="/library/[id]" component={Sections} />
               <Stack.Screen name="/screen/[id]" component={Sections} />
-              <Stack.Screen name="/title/[id]" component={Title} />
-              <Stack.Screen name="/disc/[id]" component={Disc} />
-              <Stack.Screen name="/watch/[id]" component={Watch} />
-              <Stack.Screen name="/search" component={Search} />
-              <Stack.Screen name="/row/[id]" component={Row} />
-              <Stack.Screen name="/person" component={Person} />
-              <Stack.Screen name="/collection/[id]" component={Collection} />
-              <Stack.Screen name="/screen/[id]/[page]" component={PluginPage} />
-              <Stack.Screen name="/game/[id]" component={Game} />
-              <Stack.Screen name="/playlists" component={Playlists} />
-              <Stack.Screen name="/libraries" component={Libraries} />
-              <Stack.Screen name="/multiview" component={Multiview} />
+              <Stack.Screen name="/title/[id]" getComponent={() => require('../../vela/app/title/[id]').default} />
+              <Stack.Screen name="/disc/[id]" getComponent={() => require('../../vela/app/disc/[id]').default} />
+              <Stack.Screen name="/watch/[id]" getComponent={() => require('../../vela/app/watch/[id]').default} />
+              <Stack.Screen name="/search" getComponent={() => require('../../vela/app/search').default} />
+              <Stack.Screen name="/row/[id]" getComponent={() => require('../../vela/app/row/[id]').default} />
+              <Stack.Screen name="/person" getComponent={() => require('../../vela/app/person').default} />
+              <Stack.Screen name="/collection/[id]" getComponent={() => require('../../vela/app/collection/[id]').default} />
+              <Stack.Screen name="/screen/[id]/[page]" getComponent={() => require('../../vela/app/screen/[id]/[page]').default} />
+              <Stack.Screen name="/game/[id]" getComponent={() => require('../../vela/app/game/[id]').default} />
+              <Stack.Screen name="/playlists" getComponent={() => require('../../vela/app/playlists').default} />
+              <Stack.Screen name="/libraries" getComponent={() => require('../../vela/app/libraries').default} />
+              <Stack.Screen name="/multiview" getComponent={() => require('../../vela/app/multiview').default} />
             </Stack.Navigator>
             <SurfaceToasts />
           </SurfaceProvider>
