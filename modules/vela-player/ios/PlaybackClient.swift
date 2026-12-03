@@ -342,6 +342,10 @@ final class PlaybackClient {
                             NSLog("%@", "[vela-live] edgeOffset=\(offset) target=\(target) recommended=\(item.recommendedTimeOffsetFromLive.seconds)"
                                   + " configured=\(item.configuredTimeOffsetFromLive.seconds) forwardBuffer=\(item.preferredForwardBufferDuration)"
                                   + " waitsToMinimizeStalling=\(player.automaticallyWaitsToMinimizeStalling)")
+                            if let events = item.accessLog()?.events, let event = events.last {
+                                NSLog("%@", "[vela-live] accessEvent=\(events.count) startup=\(event.startupTime)"
+                                      + " indicatedBitrate=\(event.indicatedBitrate) segmentsDownloaded=\(event.numberOfSegmentsDownloaded)")
+                            }
                         }
                     }
                 }.store(in: &self.subscriptions)
