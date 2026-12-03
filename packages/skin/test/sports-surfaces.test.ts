@@ -60,7 +60,7 @@ describe('the score bug', () => {
       .toEqual(['NYG', '17', '–', '20', 'PHI', 'P3 · 2:30']);
     expect(await draw('scorebug', game, records(nfl()), at('2026-11-24T19:10:00.000Z'))).toEqual(['NYG', '7', '–', '0', 'PHI', 'P1 · 9:00']);
     expect(await draw('scorebug', game, records(nfl()), at('2026-11-24T18:00:00.000Z')))
-      .toEqual(['NYG', 'PHI', 'Scores hidden while behind live']);
+      .toEqual(['NYG', 'vs', 'PHI', 'Scores hidden while behind live']);
   });
 
   test('behind live with untimed plays: scores withheld, and why', async () => {
@@ -76,7 +76,11 @@ describe('the score bug', () => {
     ];
     const detail = { plays, playsNewest: [...plays].reverse() };
     expect(await draw('scorebug', game, records(nfl(), detail), { delayed: true, pictureTime: plays[1]!.at }))
-      .toEqual(['NYG', 'PHI', 'P3 · 5:46', 'Scores hidden while behind live']);
+      .toEqual(['NYG', 'vs', 'PHI', 'P3 · 5:46', 'Scores hidden while behind live']);
+    expect(await draw('scorebug', game, records(nfl(), detail), { delayed: true, pictureTime: plays[0]!.at }))
+      .toEqual(['NYG', '0', '–', '0', 'PHI']);
+    expect(await draw('scorebug', game, records(nfl(), detail), { delayed: true }))
+      .toEqual(['NYG', 'vs', 'PHI', 'Scores hidden while behind live']);
   });
 
   test('a spoiler-free viewer: no scores, Live, and Reveal', async () => {

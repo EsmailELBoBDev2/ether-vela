@@ -236,11 +236,12 @@ function pluralPipe(before: Value, key: string, args: Record<string, Arg>, scope
   };
 }
 
-/** The picture's time for `asOf`: the context's `pictureTime`, else now (live). */
+/** The picture's time for `asOf`. Only live playback can fall back to the current time. */
 function pictureTime(c: Ctx): number {
   const t = c.screen?.page.context?.pictureTime;
   const at = typeof t === 'number' ? t : t ? Date.parse(String(t)) : NaN;
-  return Number.isFinite(at) || c.screen?.page.context?.delayed ? at : Date.now();
+  if (Number.isFinite(at)) return at;
+  return c.screen?.page.context?.delayed ? NaN : Date.now();
 }
 
 /** A time value (ISO text or epoch ms) as epoch ms; NaN when neither. */
@@ -253,11 +254,10 @@ export function timeOf(value: unknown): number {
 /**
  * `{list|asOf:at}`: of a list of timed items, the newest whose `at` is at or before the picture's
  * time (the context's `pictureTime`; now when live). `asOf:at,score.mtl` reads a path of that item.
- * `asOf:at,score.mtl,exact` reads only the selected item, even if that field is missing.
  * At live, a list with no times keeps its last value. Delayed playback needs a timed value.
  */
 function asOfPipe(before: Value, spec: string): Value {
-  const [at = 'at', path = '', mode] = spec.split(',').map(s => s.trim());
+  const [at = 'at', path = ''] = spec.split(',').map(s => s.trim());
   const atPath = at.split('.'), valuePath = path ? path.split('.') : [];
   return (c, e) => {
     const read = reader(c);
@@ -271,7 +271,7 @@ function asOfPipe(before: Value, spec: string): Value {
       if (!Number.isFinite(t)) continue;
       timed = true;
       if (t > limit || t < bestAt) continue;
-      if (mode !== 'exact' && valuePath.length && walk(entry, valuePath, read) == null) continue;
+      if (valuePath.length && walk(entry, valuePath, read) == null) continue;
       best = entry;
       bestAt = t;
     }
