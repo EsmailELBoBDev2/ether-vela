@@ -73,7 +73,11 @@ describe('Viewer Calendar', () => {
       const gridTop = (await grid.boundingBox())!.y;
       const weekCount = await grid.locator(':scope > div').count();
       await browser.setViewport({ width: 1440, height: Math.round(gridTop + weekCount * 96 + 8) });
-      await screen.getByTestId(dayId!.replace('calendar-day-', 'calendar-more-')).tap();
+      const overflowId = dayId!.replace('calendar-day-', 'calendar-more-');
+      const dayCell = page.getByTestId(overflowId).locator('../..');
+      await expect.poll(async () => (await page.getByTestId(overflowId).textContent())?.trim()).toBe('+1');
+      expect(await dayCell.locator('[data-testid^="calendar-chip-"]').count()).toBe(1);
+      await screen.getByTestId(overflowId).tap();
       await expect(screen.getByTestId('calendar-day-sheet')).toBeVisible();
       await expect(screen.getByTestId('calendar-event-release:title-1-4')).toBeVisible();
       await screen.getByRole('button', 'Close day').tap();

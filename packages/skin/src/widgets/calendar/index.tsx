@@ -9,6 +9,7 @@ import { usePageTop } from '../../page-header';
 import { gutter, gutterSmall } from '../../resolve/vela-base/look';
 import { navBase } from '../../resolve/vela-base/shell';
 import { titleLines } from './title-lines';
+import { monthEventSplit } from './month-capacity';
 import { focusPressed, notePress, trackButton } from '../../escape';
 import type { SkinHost } from '../../host';
 import { resolveUi } from '../../resolve/ui';
@@ -90,7 +91,7 @@ export function CalendarWidget(props: Props) {
   });
   const cellHeader = Math.ceil(25 * scale);
   const monthItemHeight = Math.ceil(27 * scale);
-  // Each row gets an equal share of the measured grid. Reserve one item slot for the overflow button.
+  // Each row gets an equal share of the measured grid below its date header.
   const monthSlots = Math.max(0, Math.floor(((gridHeight - gap * (weeks.length - 1)) / weeks.length - cellHeader - 2 * gap - 2) / monthItemHeight));
   const controls = { look, remote, active: active && sheetDay === null && !filtersOpen, scale };
   const toolbarControls = { ...controls, height: controlHeight, compact: compactToolbar,
@@ -295,35 +296,31 @@ const MonthCell = memo(function MonthCell({ day, today, outside, events, locale,
   cellHeader: number; itemHeight: number; slots: number; showDay(day: string): void; open(target: string): void;
 }) {
   const { look, scale } = controls;
-  const shown = events.length <= slots ? events.length : Math.max(0, slots - 1);
-  const more = events.length - shown;
+  const { shown, more } = monthEventSplit(events.length, slots);
   const date = dayText(locale, day, { day: 'numeric' });
   const style = { height: cellHeader, borderWidth: 1, borderColor: 'transparent', borderRadius: look.radiusCell,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: gap } as const;
-  const items = <>
-    <Text numberOfLines={1} style={{ ...look.font(770), fontSize: 15 * scale,
-      color: today ? look.accent : outside ? look.inkQuiet : look.ink }}>{date}</Text>
-    {more > 0 && slots === 0 ? <Text style={{ ...look.font(750), fontSize: 10 * scale, color: look.accent }}>
-      {msg('calendar.moreCount', { count: number(more) })}
-    </Text> : null}
-  </>;
+    justifyContent: 'center', paddingHorizontal: gap } as const;
+  const dateTextNode = <Text numberOfLines={1} style={{ ...look.font(770), fontSize: 15 * scale,
+    color: today ? look.accent : outside ? look.inkQuiet : look.ink }}>{date}</Text>;
   const inspect = () => showDay(day);
   return <View style={{
     flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', padding: gap,
     borderWidth: 1, borderRadius: look.radiusCell, borderColor: today ? look.accent : look.edge,
     backgroundColor: today ? look.ruler : outside ? look.page : look.panel,
   }}>
-    {events.length ? <Control {...controls} testID={`calendar-day-${day}`}
-      label={dayLabel(locale, day, today)} style={style} onPress={inspect}>{items}</Control> : <View style={style}>{items}</View>}
+    <View style={{ flexDirection: 'row', flexShrink: 0 }}>
+      {events.length ? <Control {...controls} testID={`calendar-day-${day}`}
+        label={dayLabel(locale, day, today)} style={{ ...style, flex: 1 }} onPress={inspect}>{dateTextNode}</Control>
+        : <View style={style}>{dateTextNode}</View>}
+      {more > 0 ? <Control {...controls} testID={`calendar-more-${day}`}
+        label={msg('calendar.more', { count: number(more) })} onPress={inspect}
+        style={{ ...style, flexShrink: 0 }}>
+        <Text numberOfLines={1} style={{ ...look.font(750), fontSize: Math.max(9, 12 * scale), color: look.accent }}>
+          {msg('calendar.moreCount', { count: number(more) })}
+        </Text>
+      </Control> : null}
+    </View>
     {events.slice(0, shown).map(event => <MonthEvent key={event.id} {...controls} event={event} height={itemHeight} width={width - 2 * gap - 2} open={open} />)}
-    {more > 0 && slots > 0 ? <Control {...controls} testID={`calendar-more-${day}`}
-      label={msg('calendar.more', { count: number(more) })} onPress={inspect}
-      style={{ height: itemHeight, flexShrink: 0, borderWidth: 1, borderColor: 'transparent', borderRadius: look.radiusCell,
-        justifyContent: 'center', paddingHorizontal: gap }}>
-      <Text numberOfLines={1} style={{ ...look.font(750), fontSize: Math.max(9, 12 * scale), color: look.accent }}>
-        {msg('calendar.moreCount', { count: number(more) })}
-      </Text>
-    </Control> : null}
   </View>;
 });
 
