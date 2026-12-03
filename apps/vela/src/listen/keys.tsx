@@ -52,7 +52,7 @@ export function useListenKeys(store: Store, app: ListenKeysApp, help: () => void
         role: (event.target as HTMLElement | null)?.getAttribute?.('role'),
         spoken: listeningWords(app.listening).transport === 'spoken', playing: !!item,
       });
-      if (!command) return;
+      if (!command || command.kind === 'like' && !store.getState().ownerFeatures.favoritesAllowed) return;
       event.preventDefault();
       event.stopPropagation();
       if (runAudioKey(store, command)) return;

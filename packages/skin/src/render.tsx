@@ -511,6 +511,13 @@ function HeroCopy({ node, ctx }: { node: Extract<RNode, { kind: 'repeat' }>; ctx
   })}</>;
 }
 
+function ownerAllowsPress(press: RPress | undefined, ctx: Ctx, env: Env): boolean {
+  if (press?.action === 'playlists' || press?.action === 'addToPlaylist') return env.canPlaylists;
+  if (press?.action !== 'plugin') return true;
+  const name = fill(press.args?.name, ctx, env);
+  return name !== 'ether.favorite' && name !== 'vela.like' || env.favoritesAllowed;
+}
+
 /** A screen press with its arguments and optimistic patch filled where it was drawn. */
 function screenPress(press: RPress, arg: string, node: RNode, ctx: Ctx, env: Env): ScreenPress {
   const args = Object.fromEntries(Object.entries(press.args ?? {}).map(([name, value]) => {
@@ -586,6 +593,7 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
   const horizontal = useContext(RowScroll) !== null;
+  if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
     && node.children.some(child => child.id === 'vela-library-views')) {
@@ -660,7 +668,7 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
 }
 
 function railFocusable(node: RNode, ctx: Ctx, env: Env): boolean {
-  if (node.kind !== 'box' || !holds(node.when, ctx, env)) return false;
+  if (node.kind !== 'box' || !holds(node.when, ctx, env) || !ownerAllowsPress(node.press, ctx, env)) return false;
   return !!node.press && node.directionalFocus !== false && selectable(node) && (!node.disabled || !holds(node.disabled, ctx, env))
     || node.children.some(child => railFocusable(child, ctx, env));
 }

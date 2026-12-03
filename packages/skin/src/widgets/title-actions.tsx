@@ -191,7 +191,8 @@ export function TitleActions() {
     if (id) void vela.catalogue.titleActions(id).then(value => { if (live) setActions(value); }).catch(() => {});
     return () => { live = false; };
   }, [vela, id]);
-  const hasWatchActions = !!actions && (actions.watched || actions.favorite || actions.watchlist || actions.notInterested);
+  const canFavorite = host.env.favoritesAllowed && actions?.favorite;
+  const hasWatchActions = !!actions && (actions.watched || canFavorite || actions.watchlist || actions.notInterested);
   const supportsDownloads = useVelaState(state => state.downloads.supported);
   const downloadTitle = supportsDownloads && (title?.kind === 'movie' || title?.kind === 'episode');
   if (!title || (!hasWatchActions && !host.env.canPlaylists && !downloadTitle)) return null;
@@ -220,7 +221,7 @@ export function TitleActions() {
             ? actions.watch.played ? 'cardMenu.markShowUnwatched' : 'cardMenu.markShowWatched'
             : actions.watch.played ? 'cardMenu.markUnwatched' : 'cardMenu.markWatched')}
           run={() => void change({ played: !actions.watch.played })} /> : null}
-        {actions?.favorite ? <ActionButton testID="detail-watch-favourite" disabled={busy}
+        {canFavorite && actions ? <ActionButton testID="detail-watch-favourite" disabled={busy}
           icon={actions.watch.favorite ? 'heart-fill' : 'heart'} active={actions.watch.favorite}
           label={msg(actions.watch.favorite ? 'cardMenu.removeFavourite' : 'cardMenu.addFavourite')}
           run={() => void change({ favorite: !actions.watch.favorite })} /> : null}

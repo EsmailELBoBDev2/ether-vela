@@ -166,8 +166,9 @@ export class Home {
       await this.session.negotiate(api);
       const home = await this.readBootstrap(connection, false, signal);
       const bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
+      if (signal.aborted) return;
       this.session.check(epoch, 'home');
-      this.session.features = bootstrap.capabilities.features;
+      this.session.adoptCapabilities(bootstrap.capabilities);
       this.session.searchCapabilities = bootstrap.capabilities;
       this.settleExperiences();
       const images = await connection.images();
@@ -445,9 +446,7 @@ export class Home {
       }
       return next;
     }));
-    if (!signal.aborted && this.session.features) {
-      this.session.features = { ...this.session.features, liveTV: capabilities.features.liveTV };
-    }
+    if (!signal.aborted) this.session.adoptCapabilities(capabilities);
     return { ...fresh, rows };
   }
 

@@ -54,22 +54,23 @@ export function useLibraryRows(libraryId: string): { rows: Row[]; loading: boole
 export function usePlaylists(): { playlists: PlaylistModel[]; liked: PlaylistModel | undefined; loading: boolean } {
   const store = useVela();
   const list = useVelaState(state => state.playlists.list);
-  const available = useVelaState(state => state.home.value?.playlistsAvailable === true);
+  const available = useVelaState(state => state.ownerFeatures.playlistsAvailable);
   useEffect(() => { if (available && list.load === 'idle') void store.playlists.load(); }, [store, available, list.load]);
+  const favoritesAllowed = useVelaState(state => state.ownerFeatures.favoritesAllowed);
   return useMemo(() => {
-    const all = list.value ?? [];
+    const all = available ? list.value ?? [] : [];
     // S0: Ether's marked favourites playlist; S1 serves liked items by role (plan §2.1).
     const liked = all.find(p => p.name === 'Favorites');
-    return { playlists: all.filter(p => p !== liked), liked, loading: list.load === 'loading' && !list.value };
-  }, [list]);
+    return { playlists: all.filter(p => p !== liked), liked: favoritesAllowed ? liked : undefined, loading: list.load === 'loading' && !list.value };
+  }, [list, available, favoritesAllowed]);
 }
 
 export function usePlaylist(id: string | undefined): Loadable<CollectionModel> | undefined {
   const store = useVela();
   const value = useVelaState(state => (id ? state.collections[id] : undefined));
-  const available = useVelaState(state => state.home.value?.playlistsAvailable === true);
+  const available = useVelaState(state => state.ownerFeatures.playlistsAvailable);
   useEffect(() => { if (id && available) void store.playlists.open(id); }, [store, id, available]);
-  return value;
+  return available ? value : undefined;
 }
 
 export type Liked = { tracks: Card[]; albums: Card[]; artists: Card[]; loading: boolean; trackTotal: number; moreTracks: boolean; loadMoreTracks(): void };
@@ -79,8 +80,8 @@ export type Liked = { tracks: Card[]; albums: Card[]; artists: Card[]; loading: 
 export function useLiked(): Liked {
   const store = useVela();
   const listed = useVelaState(state => state.music.liked);
-  const byRole = store.music.likedAvailable;
-  const features = useVelaState(state => state.home.value?.playlistsAvailable);
+  const features = useVelaState(state => state.ownerFeatures);
+  const byRole = features.favoritesAllowed && store.music.likedAvailable;
   useEffect(() => {
     if (!byRole) return;
     for (const role of ['track', 'album', 'artist']) void store.music.liked(role);
@@ -109,11 +110,17 @@ export function useLiked(): Liked {
 export function useRecent(): { items: import('@vela/core').RecentContext[]; available: boolean } {
   const store = useVela();
   const recent = useVelaState(state => state.music.recent);
+  const { favoritesAllowed, playlistsAvailable } = useVelaState(state => state.ownerFeatures);
   const phase = useVelaState(state => state.audio.queue?.source?.id);
   const available = store.music.recentAvailable;
   // Read on open and whenever a new source starts playing, so Home reflects it.
   useEffect(() => { if (available) void store.music.recent(true); }, [store, available, phase]);
-  return { items: recent.value ?? [], available };
+  const items = (recent.value ?? []).filter(item => {
+    if (item.kind === 'playlist') return playlistsAvailable !== false;
+    if (item.kind === 'favorites') return favoritesAllowed && (store.music.likedAvailable || playlistsAvailable !== false);
+    return true;
+  });
+  return { items, available };
 }
 
 /** The library's own titles (its root level: books, shows), the first page in the server's order. */
