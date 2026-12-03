@@ -7,13 +7,15 @@ internal static class Program
     {
         if (args.Length == 2 && args[0] == "--av-report") { AvReport.Write(args[1]); return; }
         if (args.Length == 3 && args[0] == "--av-play") { AvReport.Play(args[1], args[2]); return; }
+        string? smokeOutput = args.Length == 2 && args[0] == "--ui-smoke" ? args[1] : null;
         ApplicationConfiguration.Initialize();
         try
         {
-            Application.Run(new MainWindow());
+            Application.Run(new MainWindow(smokeOutput));
         }
         catch (Exception error)
         {
+            if (smokeOutput != null) { UiSmoke.Fail(smokeOutput, error); return; }
             MessageBox.Show($"Vela could not start. {error.GetType().Name}", "Vela",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }

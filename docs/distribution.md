@@ -161,7 +161,42 @@ Emby or Plex server the viewer adds. They update from Vela's GitHub releases, no
 `<release folder>` is the extracted `vela-<version>.tar.gz`. Attach the installers to the same
 `v<version>` GitHub release after `publish.ts`, for example
 `gh release upload v<version> Vela-Setup-*.exe Vela-*.dmg Vela-*.zip Vela-*.AppImage Vela-*.deb`.
-The apps look for a `Vela-Setup-*-x64.exe` asset (Windows) and the release page (macOS, Linux).
+The Windows updater looks for `Vela-Setup-*-<process architecture>.exe` so an ARM64 install
+only receives ARM64 updates. The macOS and Linux apps use the release page.
+
+### Experimental Windows ARM64
+
+On a Windows build host with the .NET 8 SDK and Inno Setup 6.3 or newer, use the
+same verified web release folder and select the target architecture:
+
+```powershell
+./apps/vela-windows/build.ps1 -Version 0.2.87 -Architecture arm64 -Ui C:\release\ui
+```
+
+This produces `Vela-Setup-0.2.87-arm64.exe` and its SHA-256 sidecar under
+`apps/vela-windows/dist`. The .NET host, libmpv and WebView2 loader are ARM64.
+Inno Setup 6 uses an x86 installer stub and admits ARM64 Windows only for this
+package. The app uses the native Microsoft Evergreen WebView2 Runtime on Windows
+11. If the runtime is missing, install it from Microsoft's WebView2 download page.
+Use the same [signing options](../apps/vela-windows/SIGNING.md) for either architecture.
+
+Both packages use the LGPL Zhongfly/mpv-winbuild-cmake release
+`2026-11-22-c2a42f414f` (mpv `v0.42.0-225-gc2a42f414`, FFmpeg `329157f58`).
+The upstream nightly assets expire. Keep a copy of the correct archive and pass it
+with `-MpvArchive` for future local builds. The SHA-256 check also applies to local archives.
+
+The [experimental Actions workflow](../.github/workflows/windows-experimental.yml)
+uses a published web bundle by version, builds both architectures, checks PE machine
+types and runs silent installer, libmpv initialization and WebView2 startup checks.
+It uploads the ARM64 installer and smoke evidence to Actions. The existing x64 release
+and regular CI jobs remain independent. Share the experimental installer separately
+from the public release.
+
+The ARM64 libmpv includes D3D11VA and D3D12VA support. Vela's shared Windows playback
+defaults to D3D11 rendering and mpv's `hwdec=auto-safe`. The hosted smoke checks
+do not qualify playback or confirm which hardware decoder is selected. Snapdragon
+playback, including high-bitrate 4K HEVC, HDR, audio output, frame drops and
+battery impact, requires a physical ARM64 Windows device.
 
 ## TestFlight (Apple TV, iPhone and iPad)
 
