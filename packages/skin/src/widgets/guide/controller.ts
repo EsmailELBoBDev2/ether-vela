@@ -490,7 +490,8 @@ export class LiveController {
           this.scheduleFetch();
           if (!this.guide) return;
         }
-        this.guide = timeline(this.blocks, this.day);
+        const guide = timeline(this.blocks, this.day);
+        this.guide = guide;
         this.load = 'ready';
         this.clockUntil = Math.max(this.clockUntil, ...models.map(model => model.currentUntil ?? 0));
         if (this.pendingRead === read) this.pendingRead = undefined;
@@ -500,8 +501,8 @@ export class LiveController {
         this.updateTile();
         if (!base.length && models[0]?.channels.length) this.scheduleFetch();
         if (lookahead && this.guideLookahead === lookahead) {
-          const added = prependOffset(previousGuide?.dayStarts ?? {}, this.guide.dayStarts,
-            previousGuide?.startsAt, this.guide.startsAt);
+          const added = prependOffset(previousGuide?.dayStarts ?? {}, guide.dayStarts,
+            previousGuide?.startsAt, guide.startsAt);
           this.setGuideRange(lookahead.from + added, lookahead.to + added);
         }
         this.prefetchClock();
