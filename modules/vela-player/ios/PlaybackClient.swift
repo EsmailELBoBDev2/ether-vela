@@ -344,7 +344,7 @@ final class PlaybackClient {
                                   + " waitsToMinimizeStalling=\(player.automaticallyWaitsToMinimizeStalling)")
                             if let events = item.accessLog()?.events, let event = events.last {
                                 NSLog("%@", "[vela-live] accessEvent=\(events.count) startup=\(event.startupTime)"
-                                      + " indicatedBitrate=\(event.indicatedBitrate) segmentsDownloaded=\(event.numberOfSegmentsDownloaded)")
+                                      + " indicatedBitrate=\(event.indicatedBitrate) mediaRequests=\(event.numberOfMediaRequests)")
                             }
                         }
                     }
