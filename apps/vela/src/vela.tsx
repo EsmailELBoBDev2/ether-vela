@@ -9,7 +9,7 @@ import type { SkinDocument } from '../../../packages/protocol/skin';
 import { usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
+import { AppState, Dimensions, Platform } from 'react-native';
 import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
 import { VelaPlayer, VelaPlayerView } from '@vela/player';
@@ -17,12 +17,12 @@ import { useFold } from '@vela/fold';
 import {
   loadFonts,
   RENDERER_VERSION,
-  resolveDocument,
   type ResolvedDocument,
   type RouteName,
   type SkinHost,
   type Viewport,
 } from '@vela/skin';
+import { prepareDocument } from '@vela/skin/src/resolve';
 import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
@@ -31,7 +31,7 @@ import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
-import { navigatorPadsSystemBars, NO_INSETS, useScreenInsets, useViewportInsets } from './screen-insets';
+import { navigatorPadsSystemBars, NO_INSETS, useScreenInsets, useViewportFrame } from './screen-insets';
 import { config } from './data/config';
 import { parityAudioSpec, startParityAudio } from './parity';
 import { setQuietPlayback } from '@vela/skin/src/quiet-playback';
@@ -90,13 +90,11 @@ import { libraryOpenParams } from './browse/library-query';
 import { screenOf, screenPath } from './plugin-screens';
 import { useTopShelf } from './top-shelf';
 
-export type RouteSize = Pick<Viewport, 'width' | 'height'>;
-
 export interface Vela {
   /** The core store, for its actions (`vela.store.auth.signIn`, …). */
   store: Store;
   /** The host a route draws with once a document and the initial fonts are ready. */
-  host(route: RouteName, entry: string, library?: string, size?: RouteSize): SkinHost | null;
+  host(route: RouteName, entry: string, library?: string): SkinHost | null;
   doc: ResolvedDocument | null;
   docError: string | null;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
@@ -321,13 +319,11 @@ interface AppHostProps {
 
 /** The active document and the hosts routes draw with. Inside LiveProvider, so env.live reads it. */
 function AppHost({ store, state, live, children }: AppHostProps) {
-  const windowSize = useWindowDimensions();
-  const { safeArea, headerTop } = useViewportInsets(windowSize);
+  const { width: windowWidth, height, safeArea, headerTop } = useViewportFrame();
   // Screens are padded by the side insets (useSideInsets): a document lays out in the width between
   // them, and its env(safe-area-inset-left/right) is then zero. A phone's notch in landscape, or the
   // Dynamic Island on the right edge of an unfolded iPhone, never covers a control.
-  const width = windowSize.width - safeArea.left - safeArea.right;
-  const height = windowSize.height;
+  const width = windowWidth - safeArea.left - safeArea.right;
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
   const liveView = useLiveBindings();
   const multiviewContext = useMultiview();
@@ -446,10 +442,17 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const packMark = appearance?.packs.find(pack => pack.id === raw.id)?.wordmark;
   const branding = useMemo(() => packMark ? { ...appearance?.branding, wordmark: { url: packMark, width: 240, height: 60 } } : appearance?.branding, [packMark, appearance?.branding]);
   const lastGoodSkin = useRef<ResolvedDocument | null>(null);
+  const prepared = useMemo(() => {
+    try {
+      return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin }), error: null };
+    } catch (error) {
+      return { read: null, error: String(error) };
+    }
+  }, [raw, branding, previewSkin]);
   const resolved = useMemo(() => {
     try {
-      // Home first: other routes resolve as they are first drawn (a Studio preview is checked whole).
-      const doc = resolveDocument(raw, width, 'en', branding, { lazy: !previewSkin });
+      const doc = prepared.read?.(width);
+      if (!doc) return { doc: previewSkin ? lastGoodSkin.current : null, error: lastGoodSkin.current && previewSkin ? null : prepared.error };
       lastGoodSkin.current = doc;
       return { doc, error: null };
     } catch (error) {
@@ -458,7 +461,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       }
       return { doc: null, error: String(error) };
     }
-  }, [raw, width, branding, previewSkin]);
+  }, [prepared, width, previewSkin]);
 
   useEffect(() => {
     updateFontLoad('loading');
@@ -607,18 +610,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     }
     if (action === 'library' && arg && arg !== CALENDAR_DESTINATION && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
-  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[]; windowViewport: Viewport; size?: RouteSize }>(),
+  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>(),
     [readEnvironment]);
-  const host = useCallback((route: RouteName, entry: string, library?: string, size?: RouteSize): SkinHost | null => {
+  const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
     const key = `${route}:${entry}:${library ?? ''}`;
     const previous = hosts.get(key);
-    const windowViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
-    // A modal lays out in its newly rotated native frame before the global window event arrives.
-    const measured = size && (size.width !== windowViewport.width || size.height !== windowViewport.height) ? size : undefined;
-    const routeViewport = !measured ? windowViewport
-      : previous?.windowViewport === windowViewport && previous.size === measured ? previous.host.viewport
-        : { ...windowViewport, ...measured };
+    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
@@ -675,7 +673,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       loadMore,
       prefetch,
     };
-    hosts.set(key, { inputs, host: result, links, windowViewport, size: measured });
+    hosts.set(key, { inputs, host: result, links });
     if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
   }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);

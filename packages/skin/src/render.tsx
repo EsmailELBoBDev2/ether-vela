@@ -324,9 +324,9 @@ function FitCell({ id, fit, measure, children }: { id: string; fit: string | nul
 
 /** Clip a layer in its own stacking context. An inset moves only the paint edge, so
  * covering a route keeps the same scroll viewport and focus coordinates for Back. */
-function PaintBoundary({ children, top = 0, onLayout }: { children: ReactNode; top?: number; onLayout?: (event: LayoutChangeEvent) => void }) {
+function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: number }) {
   return (
-    <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, overflow: 'hidden', zIndex: 0, marginTop: top }}>
+    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden', zIndex: 0, marginTop: top }}>
       <View style={{ flex: 1, minHeight: 0, marginTop: -top }}>{children}</View>
     </View>
   );
@@ -335,9 +335,8 @@ function PaintBoundary({ children, top = 0, onLayout }: { children: ReactNode; t
 /** A route tree: its root's children scroll in the route's own vertical ScrollView. `after` is a
  * tree drawn in the same view after the route's own nodes (search, in home's view, while a query is
  * open); `lead` is the host's own element drawn first in that scroll (Apple TV search's Back). */
-function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT, onModalLayout }: {
+function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT }: {
   host: SkinHost; node: RNode; after?: RNode; lead?: ReactNode; hideLibraryViews?: boolean;
-  onModalLayout?: (event: LayoutChangeEvent) => void;
   /** The root binding context (a screen document's: screen/items screenRoot). */
   ctx?: Ctx;
   /** Off where focus belongs elsewhere as the route opens (Apple TV's search keyboard above results). */
@@ -426,7 +425,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
     </>
   );
   return host.env.route === 'title' || host.env.route === 'person'
-    ? <PaintBoundary onLayout={onModalLayout}>{content}</PaintBoundary>
+    ? <PaintBoundary>{content}</PaintBoundary>
     : <View style={{ flex: 1 }}>{content}</View>;
 }
 
@@ -438,7 +437,7 @@ function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
 }
 
 export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.after === b.after && a.lead === b.lead && a.ctx === b.ctx
-  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus && a.onModalLayout === b.onModalLayout
+  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
   && sameRouteHost(a.host, b.host, [b.node, b.after, b.host.doc.libraryViews]));
 
 /** The shared switch outside an animated library scene. */
