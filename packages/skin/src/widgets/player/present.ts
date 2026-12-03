@@ -257,7 +257,32 @@ function trackOptions(planned: AnyTrack[], observed: AnyTrack[], subtitle = fals
     tracks.set(track.id, { ...previous, ...track, name: track.name ?? track.label ?? previous?.name,
       language: track.language ?? previous?.language, codec: subtitle ? [track.codec, previous?.codec].find(codec => subtitleFormat(codec)) : track.codec || previous?.codec });
   }
-  return [...tracks.values()].map(track => trackOption(track, subtitle));
+  const options = [...tracks.values()].map(track => trackOption(track, subtitle));
+  if (!subtitle) return options;
+
+  // Language, format and flags are already in the visible metadata. Number
+  // only the choices those attributes cannot distinguish.
+  const label = (option: TrackOption) => JSON.stringify([option.name, option.detail]);
+  const counts = (items: TrackOption[]) => {
+    const result = new Map<string, number>();
+    for (const item of items) result.set(label(item), (result.get(label(item)) ?? 0) + 1);
+    return result;
+  };
+  const duplicates = counts(options);
+  const reserved = new Set(duplicates.keys());
+  const ordinals = new Map<string, number>();
+  return options.map(option => {
+    const key = label(option);
+    if (duplicates.get(key) === 1) return option;
+    let ordinal = ordinals.get(key) ?? 0;
+    let unique: TrackOption;
+    do {
+      unique = { ...option, name: `${option.name} (${++ordinal})` };
+    } while (reserved.has(label(unique)));
+    ordinals.set(key, ordinal);
+    reserved.add(label(unique));
+    return unique;
+  });
 }
 
 const SUBTITLE_FORMATS: Record<string, string> = {

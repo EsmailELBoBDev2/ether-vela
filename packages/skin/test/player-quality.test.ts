@@ -358,3 +358,17 @@ test('Automatic restarts only when the active native adaptive path carries a ses
   expect(cappedAutomaticSelected(plan, 'path:primary')).toBe(false);
   expect(cappedAutomaticSelected(adaptivePlan(), 'path:adaptive-hls')).toBe(false);
 });
+
+test('subtitle menu numbers only identical choices and keeps their stream IDs', () => {
+  const source = plan();
+  source.subtitleTracks = [
+    { id: 'fr-a', kind: 'subtitle', name: 'French-FORCED-PGS', language: 'fr', codec: 'pgs', forced: true },
+    { id: 'fr-b', kind: 'subtitle', name: 'French-FORCED-PGS', language: 'fr', codec: 'pgs', forced: true },
+    { id: 'fr-sdh', kind: 'subtitle', name: 'French-FORCED-PGS', language: 'fr', codec: 'pgs', forced: true, hearingImpaired: true },
+  ];
+  expect(present(source, null).subtitles).toEqual([
+    { id: 'fr-a', name: 'French-FORCED-PGS (1)', detail: '' },
+    { id: 'fr-b', name: 'French-FORCED-PGS (2)', detail: '' },
+    { id: 'fr-sdh', name: 'French-FORCED-PGS', detail: 'SDH' },
+  ]);
+});
