@@ -1,6 +1,7 @@
 import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
 import { programmeSelection } from './selection';
+import { guideDetailsProgramme } from './focus-selection';
 import { hasFlowHeader } from '../../resolve/inherit';
 import { PageHeaderBottom, usePageTop } from '../../page-header';
 // The channel guide as an app (widget `guide`, and the Live TV route): a half-height header with
@@ -30,6 +31,12 @@ export interface GuideFocus {
   channelId: string;
   programmeId: string;
   minute: number;
+}
+
+interface DetailsSelection {
+  channel: string;
+  programme: string;
+  snapshot?: GuideProgramme | null;
 }
 
 export function GuideWidget({ params }: WidgetProps) {
@@ -99,7 +106,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const landscape = env.landscapePhone === true;
   const still = env.still;
   const side = Math.max(gutter(small, viewport.width), viewport.insets.left, viewport.insets.right);
-  const [selected, setSelected] = useState(() => {
+  const [selected, setSelected] = useState<DetailsSelection>(() => {
     const channel = model.channels.find(c => c.id === (focus?.channelId || view.tunedId)) ?? model.channels[0];
     return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
   });
@@ -141,8 +148,9 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
-    setSelected(old => old.channel === channel.id && old.programme === (programme?.id ?? '')
-      ? old : { channel: channel.id, programme: programme?.id ?? '' });
+    setSelected(old => old.channel === channel.id && old.programme === (programme?.id ?? '') &&
+      old.snapshot?.at === programme?.at && old.snapshot !== undefined
+      ? old : { channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
   }, []);
   useEffect(() => {
     if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
@@ -467,14 +475,14 @@ function GuideDecoration({ children, preserve = false }: { children: ReactNode; 
 }
 
 /** The details follow selection; with none it shows the hand-off's channel, else the first airing. */
-function pickHero(model: GuideModel, selected: { channel: string; programme: string }, handOff?: GuideFocus) {
+function pickHero(model: GuideModel, selected: DetailsSelection, handOff?: GuideFocus) {
   const id = selected.channel || handOff?.channelId || model.channels.find(c => c.nowId)?.id || model.channels[0]?.id;
   const channel = model.channels.find(c => c.id === id);
   if (!channel) return undefined;
   if (selected.channel && !selected.programme) return { channel, programme: undefined };
   const wanted = selected.channel ? selected.programme : handOff?.programmeId || channel.nowId;
-  const programme =
-    channel.programmes.find(p => p.id === wanted) ?? channel.programmes.find(p => p.id === channel.nowId);
+  const programme = guideDetailsProgramme(channel, wanted, selected.snapshot)
+    ?? (selected.snapshot === undefined ? channel.programmes.find(p => p.id === channel.nowId) : undefined);
   return { channel, programme };
 }
 

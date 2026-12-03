@@ -1,9 +1,9 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import type { GuideProgramme } from '@vela/core';
+import { guideProgrammeOutlined, type GuideSelection } from './focus-selection';
 
-interface RowFocus {
-  channel: string;
-  programme: string;
-  minute: number;
+interface RowFocus extends GuideSelection {
+  label?: string;
 }
 
 export function guideRowFocus(initial: RowFocus, initialOffset = 0) {
@@ -41,7 +41,8 @@ export function guideRowFocus(initial: RowFocus, initialOffset = 0) {
     },
     set(next: RowFocus, nextOffset = offset) {
       const old = current;
-      const changed = old.channel !== next.channel || old.programme !== next.programme || old.minute !== next.minute;
+      const changed = old.channel !== next.channel || old.programme !== next.programme ||
+        old.minute !== next.minute || old.label !== next.label;
       if (changed) current = next;
       notifyViewport(nextOffset);
       if (!changed) return;
@@ -69,9 +70,9 @@ export function useGuideRowFocus(focus: GuideRowFocus | undefined, channel: stri
   return useSyncExternalStore(subscribe, read, read);
 }
 
-export function useGuideProgrammeFocus(focus: GuideRowFocus | undefined, channel: string, programme: string) {
+export function useGuideProgrammeFocus(focus: GuideRowFocus | undefined, channel: string, programme: GuideProgramme) {
   const subscribe = useRowSubscription(focus, channel);
-  const read = useCallback(() => focus?.read(channel)?.programme === programme, [focus, channel, programme]);
+  const read = useCallback(() => guideProgrammeOutlined(focus?.read(channel), channel, programme), [focus, channel, programme]);
   return useSyncExternalStore(subscribe, read, read);
 }
 

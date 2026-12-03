@@ -79,7 +79,7 @@ function metaLine(p: GuideProgramme): string {
 export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   guideRender('cell');
   const { look, lightweight, programme: p, channel, scale, row, small, nowMinute, scrollX } = props;
-  const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p.id);
+  const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p);
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
   const width = p.span * scale;

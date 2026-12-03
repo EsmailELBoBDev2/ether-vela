@@ -6,6 +6,8 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
   let lastInput = 0;
   let sequence: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let quietElapsed = false;
+  let finishPresentation: (() => void) | null | undefined;
   const listeners = new Set<() => void>();
 
   const publish = (next: boolean) => {
@@ -17,7 +19,18 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
     clearTimeout(timer);
     timer = undefined;
     sequence = undefined;
+    quietElapsed = false;
+    finishPresentation = undefined;
     publish(false);
+  };
+  const finish = () => {
+    if (!active || !quietElapsed || finishPresentation === null) return;
+    finishPresentation?.();
+    clear();
+  };
+  const expire = () => {
+    quietElapsed = true;
+    finish();
   };
   return {
     snapshot: () => active,
@@ -28,15 +41,21 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
     input(repeat: boolean, nextSequence?: number) {
       if (!repeat && !active) return;
       clearTimeout(timer);
+      quietElapsed = false;
       lastInput = Date.now();
       sequence = nextSequence;
-      if (sequence === undefined) timer = setTimeout(clear, pause);
+      if (sequence === undefined) timer = setTimeout(expire, pause);
       publish(true);
     },
     quiet(suppliedSequence: number) {
       if (!active || sequence !== suppliedSequence) return;
       clearTimeout(timer);
-      timer = setTimeout(clear, Math.max(0, pause - (Date.now() - lastInput)));
+      timer = setTimeout(expire, Math.max(0, pause - (Date.now() - lastInput)));
+    },
+    waitForPresentation() { finishPresentation = null; },
+    presented(commit: () => void) {
+      finishPresentation = commit;
+      finish();
     },
     clear,
   };
