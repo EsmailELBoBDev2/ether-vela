@@ -312,7 +312,7 @@ export const shell: Node = {
               small: { 'margin-right': '2px', 'padding-left': '6px', 'padding-right': '6px' } as Style,
               children: [wordmark(24, 20)],
             },
-            // The room the destinations fit to (`fit`): the row keeps what fits, More the rest.
+            // The row keeps what fits and More gets the rest. Clip the room while the row is remeasured.
             {
               type: 'box',
               style: {
@@ -321,6 +321,7 @@ export const shell: Node = {
                 'flex-direction': 'row',
                 flex: '1',
                 'min-width': '0px',
+                'overflow-x': 'hidden',
                 'align-items': 'center',
               },
               small: { display: 'none' },
