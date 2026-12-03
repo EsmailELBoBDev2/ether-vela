@@ -3,6 +3,12 @@
 Target device: **Fire TV Stick 4K Select** (`armv7`, Vega OS 2.1 / OE 4.0.0, React Native for Vega 0.83)
 Package ID: `org.vela.vega`
 
+## Follow-up QA on Fire TV Stick 4K Select
+
+- The lightweight box renderer now calls the same background painter as the full renderer. The Vega host uses its native Expo linear gradient for the header. HDMI captures of the same Cinematic Dune: Part Two hero show readable navigation labels, metadata and synopsis after the fix. The published Google TV build supplied a visual reference with a different hero.
+- Pressing Down from Calendar used to abort Vega with a JavaScript exception in the system implementation of `setNativeProps`. Vega now declares that it cannot use imperative view updates. The shared Calendar control paints the same focus outline through React on that host. Hardware Down reached the Month control and left the week grid usable.
+- The hardware startup probe measured 1.58 s from the return of the launch command to JavaScript entry. Relative to entry, storage settled at 0.20 s, the navigator was ready at 1.04 s, session refresh began at 1.05 s and Home bootstrap began at 2.66 s. Bootstrap headers arrived at 3.46 s and the Home state committed at 4.07 s. The three-second target requires another hardware measurement after the session and Home preload change.
+
 ## Integrated release candidate
 
 The production VPKG built from main's Vega integration plus the audio and removal-guard fixes passed third-party and ABI validation with Vega SDK 2.0.15159. It is 8,607,777 bytes and has SHA-256 `82c5df76050c7ca32a2785e907f4cc2b86f03ec4238b61d23e819e237d818cea`. The lab ran the same code with a separate package ID so the existing install could stay in place.
