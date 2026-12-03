@@ -155,7 +155,7 @@ function SharedGuideGrid(props: GridProps) {
   const cursor = useRef<GuideDestination | null>(null);
   const heldKeys = useRef<string[]>([]);
   const heldRangeRequest = useRef<number | undefined>(undefined);
-  const heldTimeDirection = useRef<string | undefined>(undefined);
+  const heldTimeRange = useRef<{ key: string; from: number; to: number } | undefined>(undefined);
   const timeCovered = (minute: number) => !model.loadedRanges
     || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
   const presentDirection = useRef<(target: GuideDestination) => void>(() => {});
@@ -165,7 +165,7 @@ function SharedGuideGrid(props: GridProps) {
     cursor.current = null;
     heldKeys.current.length = 0;
     heldRangeRequest.current = undefined;
-    heldTimeDirection.current = undefined;
+    heldTimeRange.current = undefined;
     directionBurst.clear();
     heldFrame.clear();
     held?.clear();
@@ -255,6 +255,10 @@ function SharedGuideGrid(props: GridProps) {
       if (cursor.current) cursor.current.minute += added;
       if (toolbarMinute.current !== null) toolbarMinute.current += added;
       if (pending.current) pending.current.minute += added;
+      if (heldTimeRange.current) {
+        heldTimeRange.current.from += added;
+        heldTimeRange.current.to += added;
+      }
       const focused = rowFocus.current();
       if (focused.minute >= 0) rowFocus.set({ ...focused, minute: focused.minute + added });
       scrollTo(currentX() / scale + added, false);
@@ -546,7 +550,10 @@ function SharedGuideGrid(props: GridProps) {
             const request = (model.startsAt ?? 0) + missing * 60_000;
             if (heldRangeRequest.current !== request) {
               heldRangeRequest.current = request;
-              if (right) onRange(Math.min(boundary, missing - 150), missing + 540);
+              const ahead = heldTimeRange.current;
+              if (ahead?.key === key && ahead.from <= missing && missing < ahead.to) {
+                onRange(ahead.from, ahead.to);
+              } else if (right) onRange(Math.min(boundary, missing - 150), missing + 540);
               else onRange(Math.min(from, missing) - 240, to + 150);
             }
             return;
@@ -562,18 +569,19 @@ function SharedGuideGrid(props: GridProps) {
   const anchorKey = useCallback((key: string, prevent: () => void, sequence?: number, repeat = false) => {
     if (repeat && !held?.snapshot()) {
       directionBurst.clear();
-      heldTimeDirection.current = undefined;
+      heldTimeRange.current = undefined;
     }
     held?.input(repeat, sequence);
     if (held?.snapshot() || heldKeys.current.length) {
       prevent();
       const focus = cursor.current ?? rowFocus.current();
-      if (!heldKeys.current.length && !pending.current && focus.minute >= 0 && heldTimeDirection.current !== key &&
+      if (!heldKeys.current.length && !pending.current && focus.minute >= 0 && heldTimeRange.current?.key !== key &&
           (key === 'ArrowRight' || key === 'ArrowLeft')) {
-        heldTimeDirection.current = key;
-        const { onRange } = events.current;
-        if (key === 'ArrowRight') onRange(focus.minute - 150, focus.minute + HELD_TIME_LOOKAHEAD);
-        else onRange(focus.minute - HELD_TIME_LOOKAHEAD, focus.minute + 150);
+        const right = key === 'ArrowRight';
+        const from = focus.minute - (right ? 150 : HELD_TIME_LOOKAHEAD);
+        const to = focus.minute + (right ? HELD_TIME_LOOKAHEAD : 150);
+        heldTimeRange.current = { key, from, to };
+        events.current.onRange(from, to);
       }
       heldKeys.current.push(key);
       drainHeldKeys();
