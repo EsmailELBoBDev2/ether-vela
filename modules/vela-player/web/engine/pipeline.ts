@@ -10,6 +10,7 @@ import { livePlaylistReloadDelayMs } from './core/source/reload';
 import { gapJump, liveSeekLanding, playableBufferAhead, timeRanges } from './gap-jump';
 import { fragmentStart, initFacts } from './init-codecs';
 import type { MediaFetch } from './media-auth';
+import { MediaHttpError, transientMediaHttpStatus } from './read-retry';
 
 /** The rendition id of a source's own media playlist, when its plan offers no quality ladder. */
 export const STREAM_RENDITION = 'stream';
@@ -176,15 +177,11 @@ export class SegmentPipeline {
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       credentials: 'same-origin',
     });
-    if (!response.ok)
-      throw new PlaybackFault(
-        `Media HTTP ${response.status}`,
-        'network',
-        response.status === 408 ||
-          response.status === 429 ||
-          response.status >= 500 ||
-          response.status === 404,
-      );
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      if (transientMediaHttpStatus(response.status)) throw MediaHttpError.from(response);
+      throw new PlaybackFault(`Media HTTP ${response.status}`, 'network', response.status === 404);
+    }
     const chunks: Uint8Array[] = [];
     let size = 0;
     if (response.body) {

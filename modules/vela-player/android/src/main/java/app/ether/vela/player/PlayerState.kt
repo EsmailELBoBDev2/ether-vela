@@ -7,6 +7,7 @@ internal class PlayerState {
     PLAYING("playing"),
     PAUSED("paused"),
     BUFFERING("buffering"),
+    RECOVERING("recovering"),
     ENDED("ended"),
     FAILED("failed"),
   }
@@ -53,6 +54,7 @@ internal class PlayerState {
   val phase: Phase
     get() = when {
       failure != null -> Phase.FAILED
+      reconnecting -> Phase.RECOVERING
       finished -> Phase.ENDED
       !loaded -> Phase.LOADING
       pausedForCache || seeking -> Phase.BUFFERING

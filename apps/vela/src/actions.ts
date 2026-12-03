@@ -64,7 +64,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
   }, [store]);
 
   const select = useCallback((place: Place, arg: string) => {
-    const [id = '', kind = '', receipt = '', showId = ''] = arg.split('|');
+    const [id = '', kind = '', receipt = '', showId = '', ...row] = arg.split('|');
     if (receipt) void store.receipts.record(receipt, 'selected');
     if (kind === 'season') {
       actions.setSeason(id);
@@ -75,7 +75,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
     }
     else if (kind === 'channel') router.push({ pathname: '/live', params: { ch: id } });
     else if (id && opensMediaPage(kind)) openMediaTitle(id, kind, place.route === 'library' ? place.entry : place.library);
-    else if (id && COLLECTION_KINDS.includes(kind)) openCollection(id, kind);
+    else if (id && COLLECTION_KINDS.includes(kind)) openCollection(id, kind, place.route === 'home' && kind === 'collection' ? row.join('|') : undefined);
     else if (id && TITLE_KINDS.includes(kind)) {
       noteTitleNavigation(id);
       router.push({ pathname: '/title/[id]', params: { id, library: place.route === 'library' ? place.entry : place.library ?? '' } });
@@ -195,6 +195,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         else void store.auth.startPlexProfileSwitch();
         return;
       case 'playlists':
+        if (!store.getState().ownerFeatures.playlistsAvailable) return;
         actions.resetFlags();
         return router.push('/playlists');
       case 'manageLibraries':
@@ -207,6 +208,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         actions.resetFlags();
         return router.push('/connect');
       case 'addToPlaylist': {
+        if (!store.getState().ownerFeatures.playlistsAvailable) return;
         const [titleId, titleKind] = arg.split('|');
         if (titleId) openAddToPlaylist(titleId, titleKind || undefined);
         return;

@@ -139,7 +139,6 @@ export interface HomeModel {
   aiAvailable: boolean;
   descriptiveAvailable: boolean;
   trailerPreviewAvailable: boolean;
-  playlistsAvailable: boolean;
   /** Plugin screens from bootstrap navigation (Sports), as top-level sections after Live TV. */
   screens: ScreenNav[];
   /** Plugin surfaces this client may show (player overlays, toasts, Home rows, title panels). */
@@ -307,6 +306,12 @@ export interface LibraryExtras {
   collectionCursor: string;
   genres: Choice[];
   failed: boolean;
+}
+
+export interface CollectionRowsModel {
+  name: string;
+  summary: string;
+  gridId: string;
 }
 
 export interface CollectionModel {

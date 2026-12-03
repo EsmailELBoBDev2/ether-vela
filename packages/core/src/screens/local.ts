@@ -439,6 +439,7 @@ export class LocalSources {
       }
       case 'vela.favorites': {
         await this.features();
+        if (!stores.getState().ownerFeatures.favoritesAllowed) return unsupported();
         const role = args.role!;
         const cls = args.class;
         if (!stores.music.likedAvailable) {
@@ -473,7 +474,8 @@ export class LocalSources {
         if (fresh || stores.getState().playlists.list.load !== 'ready') await stores.playlists.load();
         const loaded = await settled(stores, () => stores.getState().playlists.list);
         if (!loaded?.value) return { error: loadableError(loaded) };
-        return cardList(loaded.value.map(playlistCard), false, loaded.value.length);
+        const visible = loaded.value.filter(item => item.name !== 'Favorites' || stores.getState().ownerFeatures.favoritesAllowed);
+        return cardList(visible.map(playlistCard), false, visible.length);
       }
       case 'vela.playlist': {
         await this.features();
@@ -487,6 +489,7 @@ export class LocalSources {
         }
         const model = loaded?.value;
         if (!model) return { error: loadableError(loaded) };
+        if (model.name === 'Favorites' && !stores.getState().ownerFeatures.favoritesAllowed) return unsupported();
         // `audio`: only what plays as audio (the music app lists a playlist's songs, not its videos).
         const audioOnly = boolArg(args.audio) === true;
         const entries = audioOnly ? model.items.filter(item => item.media?.audio) : model.items;
@@ -503,7 +506,9 @@ export class LocalSources {
         const loaded = await settled(stores, () => stores.getState().music.recent);
         if (!loaded?.value) return { error: loadableError(loaded) };
         const records: LocalRecords = {};
-        const items = loaded.value.map(context => {
+        const { favoritesAllowed, playlistsAvailable } = stores.getState().ownerFeatures;
+        const visible = loaded.value.filter(context => context.kind === 'playlist' ? playlistsAvailable !== false : context.kind !== 'favorites' || favoritesAllowed);
+        const items = visible.map(context => {
           if (context.kind === 'favorites') return { kind: 'favorites' as const, role: context.role, playedAt: context.playedAt };
           records[itemKey(context.card.id)] = cardValue(context.card);
           return { kind: context.kind, item: ref(itemKey(context.card.id)), playedAt: context.playedAt };
@@ -520,19 +525,21 @@ export class LocalSources {
           stores.music.recentAvailable ? stores.music.recent(fresh) : undefined,
           stores.playlists.available && (fresh || stores.getState().playlists.list.load !== 'ready') ? stores.playlists.load() : undefined,
         ]);
-        const all = stores.getState().playlists.list.value ?? [];
+        const { favoritesAllowed, playlistsAvailable } = stores.getState().ownerFeatures;
+        const all = playlistsAvailable ? stores.getState().playlists.list.value ?? [] : [];
         const favorites = all.find(item => item.name === 'Favorites');
         let likedTotal = 0;
-        if (stores.music.likedAvailable) {
+        if (favoritesAllowed && stores.music.likedAvailable) {
           await stores.music.liked('track', false, fresh);
           likedTotal = stores.getState().music.liked.track?.value?.total ?? 0;
-        } else if (favorites) {
+        } else if (favoritesAllowed && favorites) {
           await stores.playlists.open(favorites.id, false, fresh);
           likedTotal = (stores.getState().collections[favorites.id]?.value?.items ?? []).filter(card => card.media?.class === 'music' && card.media?.role === 'track').length;
         }
         return musicHomeValue({
-          rows: rows ?? [], recentAvailable: stores.music.recentAvailable, recent: stores.getState().music.recent.value ?? [],
-          playlists: all.filter(item => item !== favorites).map(playlistCard), favoritesPlaylist: !!favorites, likedTotal,
+          rows: (rows ?? []).filter(row => favoritesAllowed || row.purpose !== 'liked'), recentAvailable: stores.music.recentAvailable, recent: (stores.getState().music.recent.value ?? []).filter(item =>
+            item.kind === 'playlist' ? playlistsAvailable !== false : item.kind === 'favorites' ? favoritesAllowed && (stores.music.likedAvailable || playlistsAvailable !== false) : true),
+          playlists: all.filter(item => item !== favorites).map(playlistCard), favoritesPlaylist: favoritesAllowed && !!favorites, likedTotal,
           recapAvailable: stores.music.recapAvailable,
         });
       }
@@ -936,15 +943,15 @@ function storeSlices(from: VelaSourceName, args: Record<string, string>): ((stat
   switch (from) {
     case 'vela.title': case 'vela.readingProgress': return state => [state.titles[id]];
     case 'vela.children': return state => [state.children[childrenKey(id, args.role || undefined)], state.children[childrenKey(id)]];
-    case 'vela.playlist': return state => [state.collections[id]];
-    case 'vela.playlists': return state => [state.playlists.list];
-    case 'vela.favorites': return state => [state.music.liked[args.role ?? ''], state.playlists.list, state.collections];
-    case 'vela.recent': return state => [state.music.recent];
+    case 'vela.playlist': return state => [state.ownerFeatures, state.collections[id]];
+    case 'vela.playlists': return state => [state.ownerFeatures, state.playlists.list];
+    case 'vela.favorites': return state => [state.ownerFeatures, state.music.liked[args.role ?? ''], state.playlists.list, state.collections];
+    case 'vela.recent': return state => [state.ownerFeatures, state.music.recent];
     case 'vela.duplicates': return state => [state.music.duplicates[args.libraryId ?? '']];
     case 'vela.recording': return state => [state.music.recordings[id]];
     case 'vela.rows': return args.placement === 'home' ? state => [state.home.value] : args.placement === 'title' ? state => [state.related[itemId(args.titleId ?? '')]] : undefined;
-    case 'vela.musicHome': return state => [state.music.recent, state.playlists.list, state.music.liked.track];
-    case 'vela.libraryInfo': return state => [state.libraries];
+    case 'vela.musicHome': return state => [state.ownerFeatures, state.music.recent, state.playlists.list, state.music.liked.track];
+    case 'vela.libraryInfo': return state => [state.ownerFeatures, state.libraries];
     default: return undefined;
   }
 }

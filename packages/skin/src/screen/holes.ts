@@ -236,11 +236,12 @@ function pluralPipe(before: Value, key: string, args: Record<string, Arg>, scope
   };
 }
 
-/** The picture's time for `asOf`: the context's `pictureTime`, else now (live). */
+/** The picture's time for `asOf`. Only live playback can fall back to the current time. */
 function pictureTime(c: Ctx): number {
   const t = c.screen?.page.context?.pictureTime;
   const at = typeof t === 'number' ? t : t ? Date.parse(String(t)) : NaN;
-  return Number.isFinite(at) ? at : Date.now();
+  if (Number.isFinite(at)) return at;
+  return c.screen?.page.context?.delayed ? NaN : Date.now();
 }
 
 /** A time value (ISO text or epoch ms) as epoch ms; NaN when neither. */
@@ -263,6 +264,7 @@ function asOfPipe(before: Value, spec: string): Value {
     const list = deref(before(c, e), read);
     if (!Array.isArray(list)) return undefined;
     const limit = pictureTime(c);
+    if (!Number.isFinite(limit)) return undefined;
     let best: unknown, bestAt = -Infinity, timed = false;
     for (const entry of list) {
       const t = timeOf(walk(entry, atPath, read));

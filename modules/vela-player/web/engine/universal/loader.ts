@@ -81,7 +81,7 @@ export interface OriginalRuntimeOptions {
   retry?: DecoderRetry;
   signal: AbortSignal;
   onEvent: (event: { type: string }) => void;
-  onFailure: (reason: string, position: number, transport?: { httpStatus: number | null }) => void;
+  onFailure: (reason: string, position: number, transport?: { httpStatus: number | null; retryAfterMs?: number }) => void;
 }
 /** Production shares an immutable payload across skin engines. Only an absent
  * descriptor uses diagnostic-relative assets; invalid explicit bases fail closed. */

@@ -210,6 +210,7 @@ function Results({ query }: { query: string }) {
   const m = useMediaLook();
   const store = useVela();
   const search = useVelaState(state => state.musicSearch);
+  const playlistsAvailable = useVelaState(state => state.ownerFeatures.playlistsAvailable);
   const list = searchList(search);
   const scoped = !!search.library && search.library === app.libraryId;
   const { playlists } = usePlaylists();
@@ -219,7 +220,7 @@ function Results({ query }: { query: string }) {
     ...(search.sources?.filter(source => source.placement === 'lead').flatMap(source => source.items) ?? []),
     ...list.items,
     ...(search.sources?.filter(source => source.placement !== 'lead').flatMap(source => source.items) ?? []),
-  ] : undefined, [matches, search.sources, list.items]);
+  ].filter(item => playlistsAvailable !== false || item.kind !== 'playlist') : undefined, [matches, search.sources, list.items, playlistsAvailable]);
   const first = useMemo(() => items && listeningResults(items, query, app.listening, scoped, { playlists: own }),
     [items, query, app.listening, scoped, own]);
   // The top artist's own albums join Albums: a name search finds the artist, not each record.

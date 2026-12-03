@@ -3,7 +3,7 @@ import { VelaError } from '../src/adapter/errors';
 import { HOME_SLOW_MS, Home, homePresentation, initialHome, reconcilesHome } from '../src/store/home';
 import { StateBox, idle, type Load } from '../src/store/state';
 import type { VelaState } from '../src/store';
-import type { Session } from '../src/store/session';
+import { Session } from '../src/store/session';
 import type { Bootstrap } from '../src/wire';
 
 const bootstrap = { viewer: { id: 'v', name: 'Viewer' }, heroes: [], rows: [], defaultSkinId: 'cinematic', capabilities: { skins: [], features: {} } } as unknown as Bootstrap;
@@ -21,7 +21,7 @@ test('home shares concurrent reads and stays cached until explicit refresh or a 
   let calls = 0, reset = () => {};
   const data = bootstrap;
   const api = { home: async () => { calls++; return data; } };
-  const session = { epoch: 0, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check: () => {} };
   const home = new Home(box, session as unknown as Session, () => 640);
   const first = home.ensure(); expect(home.load()).toBe(first);
@@ -60,7 +60,7 @@ test.each([
     if (error) throw error;
     return bootstrap;
   } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, check() {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, check() {},
     ready: async () => ({ adapter: api, images: async () => undefined }) };
   const sleeps: number[] = [];
   const home = new Home(box, session as unknown as Session, () => 640, undefined, undefined, undefined, async delay => {
@@ -81,7 +81,7 @@ test('slow state settles with the answer and concurrent viewer retries make one 
     if (calls > 1) return Promise.resolve(bootstrap);
     return new Promise<Bootstrap>((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }));
   } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check: () => {} };
   const home = new Home(box, session as unknown as Session, () => 640, 5);
   const first = home.ensure();
@@ -99,7 +99,7 @@ test('a session reset while Home waits cannot publish the old server answer', as
   let reset = () => {};
   const answers: ((value: Bootstrap) => void)[] = [];
   const api = { home: () => new Promise<Bootstrap>(resolve => answers.push(resolve)) };
-  const session = { epoch: 0, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }),
     check(epoch: number) { if (epoch !== this.epoch) throw new Error('stale session'); } };
   const home = new Home(box, session as unknown as Session, () => 640, 5);
@@ -128,7 +128,7 @@ test('refreshing refused artwork reads only that hero\'s title, fresh, shares co
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const api = { home: async (fresh = false) => { homeCalls.push(fresh); return data; },
     detail: async (id: string, fresh: boolean) => { detailCalls.push([id, fresh]); return { title: title(id, `/${id}-fresh`) }; } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => ({ origin: 'https://ether.test' }) }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => ({ origin: 'https://ether.test' }) }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 1920);
   await home.ensure();
   home.watched({ titleId: 't', positionSeconds: 60, finished: false });
@@ -162,7 +162,7 @@ test('Home with no progress shelf yet reads itself once, asks again only while t
   const answers = [progressBootstrap(), withOrdinary(10), withOrdinary(42)];
   const calls: boolean[] = [];
   const api = { home: async (fresh = false) => { calls.push(fresh); return answers.shift()!; } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
   await home.ensure();
   const ordinary = box.get().home.value!.rows[0];
@@ -178,7 +178,7 @@ test('a stopped title Home does not show (a track, an audiobook part, a stop bel
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const calls: boolean[] = [];
   const api = { home: async (fresh = false) => { calls.push(fresh); return progressBootstrap(); } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
   await home.ensure();
   await home.reconcile({ titleId: 'part-2', positionSeconds: 42, finished: false });
@@ -196,7 +196,7 @@ test('a stopped title already on Home\'s progress shelves re-reads only those sh
     home: async (fresh = false) => { homeCalls.push(fresh); return first; },
     row: async (id: string) => { rowCalls.push(id); return shelfRow('film', 55); },
   };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
   await home.ensure();
   const ordinary = box.get().home.value!.rows[1];
@@ -216,7 +216,7 @@ test('a title not on Home\'s shelves yet (it may need a shelf Home does not show
     home: async (fresh = false) => { homeCalls.push(fresh); return fresh ? progressBootstrap('audiobook', 30) : progressBootstrap('film', 10); },
     row: async (id: string) => { rowCalls.push(id); return shelfRow('film', 10); },
   };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
   await home.ensure();
   await home.reconcile({ titleId: 'audiobook-part-2', positionSeconds: 30, finished: false });
@@ -234,7 +234,7 @@ test('when the shelf showing the title cannot be read, Home itself is read', asy
     home: async (fresh = false) => { homeCalls.push(fresh); return fresh ? { ...first, rows: [shelfRow('film', 55), reading] } as unknown as Bootstrap : first; },
     row: async (id: string) => { if (id === 'continue') throw new Error('row_not_found'); return reading; },
   };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
   await home.ensure();
   await home.reconcile({ titleId: 'film', positionSeconds: 55, finished: false });
@@ -250,7 +250,7 @@ test('a finished title leaves its emptied shelf; a shelf that cannot be read kee
     home: async () => first,
     row: async (id: string) => { if (id === 'next-up') throw new Error('offline'); return { ...shelfRow('film', 0), items: [] }; },
   };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
   await home.ensure();
   const kept = box.get().home.value!.rows[1];
@@ -264,7 +264,7 @@ test('stops in a row share one spaced read: the first runs at once, later ones w
   const rowCalls: number[] = [];
   let position = 10;
   const api = { home: async () => progressBootstrap('film', 10), row: async () => { rowCalls.push(Date.now()); return shelfRow('film', position); } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 60);
   await home.ensure();
   position = 20;
@@ -286,7 +286,7 @@ test('a session reset ends a spaced wait without reading', async () => {
   let reset = () => {};
   let rows = 0;
   const api = { home: async () => progressBootstrap('film', 10), row: async () => { rows++; return shelfRow('film', 20); } };
-  const session = { epoch: 0, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 60_000);
   await home.ensure();
   await home.reconcile({ titleId: 'film', positionSeconds: 20, finished: false });
@@ -317,7 +317,7 @@ test('a newer stop supersedes the in-flight Home reconcile', async () => {
     }
     return Promise.resolve(progressBootstrap('newer', 70));
   } };
-  const session = { epoch: 0, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
   await home.ensure();
   const older = home.reconcile({ titleId: 'older', positionSeconds: 20, finished: false });
@@ -335,7 +335,7 @@ test('a session reset cancels Home progress reconciliation and drops its answer'
   const api = { home: (fresh = false, signal?: AbortSignal) => fresh
     ? new Promise<Bootstrap>((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }))
     : Promise.resolve(progressBootstrap()) };
-  const session = { epoch: 0, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { reset = fn; }, negotiate: async () => {}, ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1);
   await home.ensure();
   const reading = home.reconcile({ titleId: 'watched', positionSeconds: 42, finished: false });
@@ -349,7 +349,7 @@ test('reading progress re-reads the progress shelves once and advances the libra
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const fresh: boolean[] = [];
   const api = { home: async (value = false) => { fresh.push(value); return bootstrap; } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check: () => {} };
   const home = new Home(box, session as unknown as Session, () => 640, 5);
   await home.ensure();
@@ -368,7 +368,7 @@ test('the library list never waits on probing a server for library views (a coll
     libraries: async () => ({ items: [{ id: 'live', name: 'Live', kind: 'live', artwork: [] }, { id: 'movies', name: 'Movies', kind: 'movies', artwork: [] }], continuation: 'exhausted' }),
     probeLibraryViews: (id: string) => { probed.push(id); return probe; },
   };
-  const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter: api, images: async () => ({ origin: 'https://fixture.test' }) }), check: () => {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, ready: async () => ({ adapter: api, images: async () => ({ origin: 'https://fixture.test' }) }), check: () => {} };
   const home = new Home(box, session as unknown as Session, () => 640);
   await home.libraries();
   const listed = box.get().libraries;
@@ -391,7 +391,7 @@ test("libraries listed before the server's features are known choose by class, t
       library('tv', undefined, 'live'), library('odd', 'video', 'movies', 'karaoke')], continuation: 'exhausted' }),
     home: async () => ({ ...bootstrap, capabilities: { ...bootstrap.capabilities, features } }),
   };
-  const session = { epoch: 0, features: undefined as unknown, onReset() {}, negotiate: async () => {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, features: undefined as unknown, onReset() {}, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => ({ origin: 'https://fixture.test' }) }), check: () => {} };
   const home = new Home(box, session as unknown as Session, () => 640);
   const chosen = () => box.get().libraries.value?.map(l => [l.id, l.experience]);
@@ -408,7 +408,7 @@ test('ambient Home reads are throttled per session and confirmed writes bypass t
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const reads: boolean[] = [];
   const api = { home: async (fresh = false) => { reads.push(fresh); return bootstrap; } };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640);
   await home.refresh('ambient');
@@ -441,7 +441,7 @@ test('Ether checks one channel in the background and checks again on refresh', a
     },
     guide: () => {},
   };
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, check() {},
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, check() {},
     ready: async () => ({ record: { kind: 'ether' }, adapter: api, images: async () => undefined }) };
   const home = new Home(box, session as unknown as Session, () => 640);
   await home.ensure();

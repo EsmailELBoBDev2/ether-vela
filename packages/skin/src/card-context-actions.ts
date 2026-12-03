@@ -67,6 +67,7 @@ function addParentActions(actions: CardContextAction[], card: Card): void {
 export interface CardMenuContext {
   continueWatching?: boolean;
   playlists?: boolean;
+  favoritesAllowed?: boolean;
   href?: string;
   multiview?: boolean;
   /** The card is an entry of this playlist (Remove from this playlist). */
@@ -98,7 +99,7 @@ function musicActions(card: Card, primary: CardPress, management: TitleActions |
   } else {
     actions.push(dispatch('open', msg('cardMenu.open'), primary.action, primary.arg, 'info', 'details'));
   }
-  if (management?.favorite || context.liked !== undefined) {
+  if (context.favoritesAllowed !== false && (management?.favorite || context.liked !== undefined)) {
     const on = musicLiked(context.liked, management);
     const label = role === 'artist' ? (on ? 'cardMenu.unfollow' : 'cardMenu.follow')
       : role === 'track' ? (on ? 'cardMenu.unlikeSong' : 'cardMenu.likeSong')
@@ -162,7 +163,7 @@ export function cardContextActions(card: Card, primary: CardPress, management?: 
       command: { kind: 'watch', change: { played: !management.watch.played } },
     });
   }
-  if (management?.favorite) actions.push({
+  if (context.favoritesAllowed !== false && management?.favorite) actions.push({
     id: 'favorite',
     label: msg(management.watch.favorite ? 'cardMenu.removeFavourite' : 'cardMenu.addFavourite'),
     icon: management.watch.favorite ? 'heart-filled' : 'heart',

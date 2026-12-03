@@ -58,6 +58,7 @@ export function usePlaylistImport({ poll = true }: { poll?: boolean } = {}): {
   const store = useVela();
   const state = useVelaState(s => s.music.playlistImport);
   useVelaState(s => s.home.load);
+  useVelaState(s => s.ownerFeatures.playlistsAvailable);
   const available = store.music.playlistImportAvailable;
   const job = state.value;
   useEffect(() => {
@@ -103,7 +104,7 @@ export function PlaylistImportBlock({
 }: PlaylistImportBlockProps) {
   const store = useVela();
   const m = useMediaLook();
-  const { job, load, error, code, sources } = usePlaylistImport();
+  const { job, load, error, code, sources, available } = usePlaylistImport();
   const links = sources?.links ?? [];
   const files = sources?.files ?? [];
   const [chosenMode, setMode] = useState<'url' | 'file'>('url');
@@ -222,6 +223,7 @@ export function PlaylistImportBlock({
   const chosenCount = Object.keys(chosen).filter(k => !excluded.has(Number(k))).length;
   const includedCount = (job?.matched.length ?? 0) - excluded.size + chosenCount;
 
+  if (!available) return null;
   if (!job) {
     if (!sources || (!links.length && !files.length)) return null;
     return (

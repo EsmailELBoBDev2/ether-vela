@@ -49,10 +49,14 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
   const liked = useLiked();
   useVelaState(state => state.home.load);
   const recapAvailable = store.music.recapAvailable;
+  const { favoritesAllowed, playlistsAvailable } = useVelaState(state => state.ownerFeatures);
+  const canShowLiked = favoritesAllowed && (store.music.likedAvailable || playlistsAvailable !== false);
   const importAvailable = store.music.playlistImportAvailable;
   const duplicatesAvailable = store.music.duplicatesAvailable;
   const toolsAvailable = importAvailable || duplicatesAvailable;
-  const [filter, setFilter] = useState<Filter>('all');
+  const [selectedFilter, setFilter] = useState<Filter>('all');
+  const filters = (['playlists', 'albums', 'artists'] as const).filter(item => item === 'playlists' ? playlistsAvailable !== false : canShowLiked);
+  const filter = selectedFilter !== 'all' && filters.includes(selectedFilter) ? selectedFilter : 'all';
   const [toolsOpen, setToolsOpen] = useState(false);
   // Embedded in a page that scrolls (Your Library on a phone): a plain list.
   const List = (embedded ? View : ScrollView) as typeof ScrollView;
@@ -74,9 +78,9 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
       </>}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: rail ? 'center' : 'space-between', paddingHorizontal: rail ? 0 : 16, paddingTop: 14, paddingBottom: 8 }}>
         <LibraryHeading rail={rail} embedded={embedded} onToggle={onToggle} />
-        {!rail ? (
+        {!rail && (playlistsAvailable !== false || toolsAvailable) ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <IconButton symbol="playlist-add" label={msg('music.newPlaylist')} size={34} iconSize={19} onPress={() => app.drawer({ mode: 'create' })} testID="music-new-playlist" />
+            {playlistsAvailable !== false ? <IconButton symbol="playlist-add" label={msg('music.newPlaylist')} size={34} iconSize={19} onPress={() => app.drawer({ mode: 'create' })} testID="music-new-playlist" /> : null}
             {toolsAvailable ? (
               <IconButton
                 symbol="sliders"
@@ -130,14 +134,14 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
           ) : null}
         </View>
       ) : null}
-      {!rail ? (
+      {!rail && filters.length ? (
         <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10 }} accessibilityRole="radiogroup">
-          {(['playlists', 'albums', 'artists'] as const).map(f => <Chip key={f} label={msg(`music.${f}`)} on={filter === f} onPress={() => setFilter(filter === f ? 'all' : f)} />)}
+          {filters.map(f => <Chip key={f} label={msg(`music.${f}`)} on={filter === f} onPress={() => setFilter(filter === f ? 'all' : f)} />)}
         </View>
       ) : null}
       <List style={embedded ? undefined : { flex: 1 }} {...(embedded ? {} : { contentContainerStyle: { paddingHorizontal: 8, paddingBottom: 12 } })}>
         <View style={embedded ? { paddingHorizontal: 8 } : undefined}>
-        {filter === 'all' || filter === 'playlists'
+        {canShowLiked && (filter === 'all' || filter === 'playlists')
           ? <LibraryRow rail={rail} place={{ kind: 'liked' }} title={msg('music.liked')} subtitle={`${msg('music.playlist')} · ${msg(`media.count.tracks.${liked.trackTotal === 1 ? 'one' : 'other'}`, { count: number(liked.trackTotal) })}`} cover={<LikedCover size={48} />} pinned />
           : null}
         {entries.map(({ card, subtitle }) => (
@@ -210,7 +214,8 @@ function SpokenSidebar({ rail, onToggle, embedded = false }: { rail: boolean; on
   for (const card of resume) { const place = placeOf(card); const id = place.kind === 'title' ? place.id : card.id; if (!progress.has(id)) progress.set(id, card); }
   const List = (embedded ? View : ScrollView) as typeof ScrollView;
   const ordered = [...items.filter(card => progress.has(card.id)), ...items.filter(card => !progress.has(card.id))];
-  const shown = ordered.filter(card => filter === 'progress' ? progress.has(card.id) : filter === 'saved' ? app.liked(card.id) : filter === 'finished' ? card.played : true);
+  const favoritesAllowed = useVelaState(state => state.ownerFeatures.favoritesAllowed);
+  const shown = ordered.filter(card => filter === 'progress' ? progress.has(card.id) : filter === 'saved' && favoritesAllowed ? app.liked(card.id) : filter === 'finished' ? card.played : true);
   const subtitle = (card: Card) => {
     const under = progress.get(card.id);
     const left = under && under.durationSeconds ? msg('media.ui.left', { time: durationLabel(Math.max(0, under.durationSeconds - under.progressSeconds)) }) : '';
@@ -231,7 +236,7 @@ function SpokenSidebar({ rail, onToggle, embedded = false }: { rail: boolean; on
       </View>
       {!rail ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 10 }} accessibilityRole="radiogroup">
-          {words.filters.map(f => <Chip key={f.role} label={msg(f.label)} on={filter === f.role} onPress={() => setFilter(filter === f.role ? '' : f.role)} />)}
+          {words.filters.filter(f => f.role !== 'saved' || favoritesAllowed).map(f => <Chip key={f.role} label={msg(f.label)} on={filter === f.role} onPress={() => setFilter(filter === f.role ? '' : f.role)} />)}
         </View>
       ) : null}
       <List style={embedded ? undefined : { flex: 1 }} {...(embedded ? {} : { contentContainerStyle: { paddingHorizontal: 8, paddingBottom: 12 } })}>
@@ -335,13 +340,14 @@ export function RailIcons() {
   useVelaState(state => state.home.load);
   const recapAvailable = store.music.recapAvailable;
   const music = app.listening === 'music';
+  const { favoritesAllowed, playlistsAvailable } = useVelaState(state => state.ownerFeatures);
   return (
     <FocusGroup style={{ width: 96, paddingTop: 24, alignItems: 'center', gap: 10 }}>
       <NavItem symbol="home" label={msg('music.home')} place={{ kind: 'home' }} rail />
       <NavItem symbol="search" label={msg('music.search')} place={{ kind: 'search' }} rail />
       <NavItem symbol="library" label={msg('music.yourLibrary')} place={{ kind: 'library' }} rail />
       {recapAvailable ? <NavItem symbol="sparkles" label={msg('music.rewind')} place={{ kind: 'rewind' }} rail /> : null}
-      {music ? <NavItem symbol="heart-fill" label={msg('music.liked')} place={{ kind: 'liked' }} rail /> : null}
+      {music && favoritesAllowed && (store.music.likedAvailable || playlistsAvailable !== false) ? <NavItem symbol="heart-fill" label={msg('music.liked')} place={{ kind: 'liked' }} rail /> : null}
     </FocusGroup>
   );
 }

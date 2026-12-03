@@ -48,7 +48,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { aboutApp, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
@@ -58,7 +58,7 @@ export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
-import { canManageLibraries, isLiveDestination } from './navigation';
+import { CALENDAR_DESTINATION, canManageLibraries, isLiveDestination } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -78,6 +78,7 @@ import { LaunchGate } from './launch';
 import { launchReady, fontLoadRevision } from './launch-state';
 import { Previews } from './previews';
 import { createHostStateSelector } from './host-state';
+import { canPollOwnerFeatures, OWNER_FEATURE_POLL_MS } from './owner-feature-poll';
 import { useViewState } from './view-state';
 import { actionHref, webHref } from './action-href';
 import { useSearchAddress } from './use-search-address';
@@ -313,6 +314,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const height = windowSize.height;
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
   const liveView = useLiveBindings();
+  const multiviewContext = useMultiview();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
   const view = useViewState(state.home.value?.hero.length ?? 0, state.search.query, heroPreviewing, pathname === '/');
@@ -457,6 +459,28 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const closeAddToPlaylist = useCallback(() => setPlaylistTarget(null), []);
   // The sheet stays drawn while it leaves (presence.tsx).
   const shownPlaylistTarget = useLast(playlistTarget);
+  const canPlaylists = state.ownerFeatures.playlistsAvailable === true;
+  useEffect(() => { if (!canPlaylists) closeAddToPlaylist(); }, [canPlaylists, closeAddToPlaylist]);
+  const multiviewController = multiviewContext?.controller;
+  const calendarVisible = pathname === '/calendar';
+  useEffect(() => {
+    if (state.auth.phase !== 'signed-in' || state.auth.serverKind !== 'ether') return;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const poll = () => {
+      const playingLive = !!live?.view().tile.plan || !!multiviewController?.view().tiles.some(tile => tile.plan || tile.next);
+      if (canPollOwnerFeatures(store.getState(), AppState.currentState, playingLive)) void store.refreshOwnerFeatures();
+    };
+    const start = () => { interval = setInterval(poll, calendarVisible ? 15_000 : OWNER_FEATURE_POLL_MS); };
+    if (AppState.currentState === 'active') start();
+    const foreground = AppState.addEventListener('change', next => {
+      clearInterval(interval);
+      if (next === 'active') {
+        void store.refreshOwnerFeatures();
+        start();
+      }
+    });
+    return () => { foreground.remove(); clearInterval(interval); };
+  }, [store, state.auth.phase, state.auth.serverKind, live, multiviewController, calendarVisible]);
   const backHeld = useBackHeld();
   const homeVisible = pathname === '/' && !pickerOpen && !playlistTarget && !state.auth.plexSwitching && !backHeld;
   useEffect(() => {
@@ -506,7 +530,6 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
-  const multiviewContext = useMultiview();
   const [confirmExit, toggleExitConfirmation] = useExitPreference();
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
   useEffect(() => {
@@ -566,13 +589,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       const [id, kind] = arg.split('|');
       if (id && kind && (opensMediaPage(kind) || ['movie', 'show', 'season', 'episode'].includes(kind))) void store.catalogue.title(id);
     }
-    if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
+    if (action === 'library' && arg && arg !== CALENDAR_DESTINATION && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
   const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>(),
     [readEnvironment]);
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
-    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
+    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
@@ -589,7 +612,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
-    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
+    const playerPointer = hasPlayerPointer();
+    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
     const previous = hosts.get(key);
     if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
@@ -597,6 +621,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       fontRevision: nativeFontRevision,
       env,
       viewport: routeViewport,
+      playerPointer,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
       // React Native dispatches no pointer events on iOS or Android unless the host turns them on.
@@ -655,7 +680,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
           overlayOpen={pickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
         />}
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
-        {shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
+        {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
         {profiles && overlayHost ? <HostContext.Provider value={overlayHost}>
           <PlexProfileDialog provider="Silo" profiles={profiles.items} currentProfileId={state.auth.viewerId} error={profiles.error}
             onChoose={(id, pin) => store.auth.chooseViewerProfile(id, pin)} onRestart={() => store.auth.openViewerProfiles()}

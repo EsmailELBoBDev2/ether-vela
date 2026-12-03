@@ -38,7 +38,10 @@ beforeAll(async () => {
     };
     if (redirects[url.pathname]) return Response.redirect(redirects[url.pathname]!, 302);
     if (url.pathname === '/grant/stall') return new Promise<Response>(() => {});
-    if (url.pathname === '/grant/transient' && transientReads++ === 0) return new Response(null, { status: 503 });
+    const transient = /^\/grant\/transient-(429|503)$/.exec(url.pathname);
+    if (transient && transientReads++ === 0) {
+      return new Response(null, { status: Number(transient[1]), headers: { 'Retry-After': '2' } });
+    }
     if (url.pathname === '/grant/forbidden') return new Response(null, { status: 403 });
     if (url.pathname === '/grant/original-lost') return new Response(null, { status: 409, headers: { 'X-Ether-Playback-Error': 'original_lost' } });
     if (url.pathname === '/grant/window') return new Response(
@@ -66,6 +69,10 @@ async function request(path: string, mode?: string) {
     return { output, status };
   } finally { clearTimeout(limit); }
 }
+
+appleTest('AVPlayer retry classification recognizes numeric and CoreMedia HTTP errors', async () => {
+  expect(await request('/grant/target', 'avplayer-status')).toEqual({ output: 'avplayer_status_ok\n', status: 0 });
+});
 
 appleTest('same-origin redirects within the grant retain the media headers', async () => {
   expect(await request('/grant/inside')).toEqual({ output: 'received=13\n', status: 0 });
@@ -117,11 +124,16 @@ appleTest('native URL attachments stay within their plan and grant generation an
   expect(result.output).not.toContain('api_key');
 });
 
-appleTest('reader retries a temporary HTTP range failure at the same offset', async () => {
-  transientReads = 0;
-  expect((await request('/grant/transient', 'reader')).status).toBe(0);
-  expect(transientReads).toBeGreaterThan(1);
-});
+for (const status of [429, 503]) {
+  appleTest(`reader honors Retry-After on HTTP ${status} and retries the same range`, async () => {
+    transientReads = 0;
+    const began = performance.now();
+    expect((await request(`/grant/transient-${status}`, 'reader')).status).toBe(0);
+    expect(performance.now() - began).toBeGreaterThanOrEqual(2000);
+    expect(seen[0]?.headers.get('range')).toBe(seen[1]?.headers.get('range'));
+    expect(transientReads).toBeGreaterThan(1);
+  });
+}
 appleTest('reader does not retry forbidden ranges', async () => {
   expect((await request('/grant/forbidden', 'reader')).status).not.toBe(0);
   expect(seen.length).toBe(1);

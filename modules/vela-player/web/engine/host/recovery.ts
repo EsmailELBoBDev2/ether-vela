@@ -1,4 +1,4 @@
-import { ReadRetryBudget, transientReadFailure } from '../read-retry';
+import { ReadRetryBudget, mediaHttpError, transientMediaHttpStatus, transientReadFailure } from '../read-retry';
 import { playbackMark } from '../timing';
 import { decoderRetry } from '../universal/retry';
 import type { Failure } from '../model';
@@ -30,10 +30,11 @@ export const readRetries = new WeakMap<HostContext, ReadRetryBudget>();
 export async function recoverPlayback(context: HostContext, error: unknown, token: Generation) {
   if (!context.session.controller.current(token) || context.recovery.active) return;
   context.recovery.active = true;
+  const http = mediaHttpError(error);
   const kind =
     error instanceof PlaybackFault
       ? error.kind
-      : error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')
+      : http || error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')
         ? 'network'
         : 'source';
   const position = readPosition(context);
@@ -62,16 +63,16 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
   context.playback.failure = null;
   publishHostState(context, true);
   const local = context.session.current?.id.startsWith('local-');
-  const readFailure = !local && transientReadFailure(failure.message, kind);
+  const readFailure = !local && (http ? transientMediaHttpStatus(http.httpStatus) : transientReadFailure(failure.message, kind));
   try {
     if (context.media.source && readFailure) {
       let budget = readRetries.get(context);
       const key = `${token.sessionId}:${context.media.source.id}`;
       if (!budget || budget.key !== key) {
-        budget = new ReadRetryBudget(key);
+        budget = new ReadRetryBudget(key, context.session.current?.live);
         readRetries.set(context, budget);
       }
-      const wait = budget.next(performance.now());
+      const wait = budget.next(performance.now(), http?.retryAfterMs);
       if (wait !== null) {
         const source = context.media.source;
         detachMedia(context);
@@ -82,6 +83,12 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
         await activateSource(context, source, position, true, true);
         return;
       }
+      failPlayback(context, {
+        kind: 'network',
+        message: 'The stream is temporarily unavailable. Please try again.',
+        recoverable: false,
+      });
+      return;
     }
     const retry =
       !readFailure && context.media.backend === 'webgpu' &&
@@ -172,7 +179,7 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
         requestSwitch(context, pending, position, true);
         return;
       }
-      failPlayback(context, { ...failure, message: readFailure ? 'The stream is still unavailable after reconnecting. Try again.' : failure.message, recoverable: true });
+      failPlayback(context, { ...failure, recoverable: true });
       return;
     }
     // Release the guard before activation so a failed replacement can advance again.

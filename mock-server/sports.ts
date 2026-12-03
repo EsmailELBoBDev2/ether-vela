@@ -174,7 +174,14 @@ function seedFixtures(): void {
     situation: { Down: '1st & 10', Ball: 'KC 25', Possession: 'BUF' }, broadcasts: [{ name: 'CBS', kind: 'tv', region: 'US' }], channels: [46] });
   makeSim('nfl-dal-wsh', 'nfl', 'DAL', 'WSH', now0 + 3 * H, 'pre', { broadcasts: [{ name: 'FOX', kind: 'tv', region: 'US' }], channels: [6] });
   makeSim('nba-gsw-lal', 'nba', 'GSW', 'LAL', now0 - 1.6 * H, 'in', { period: 3, clock: 341, lines: [[28, 25, 28], [26, 30, 22]], probability: 0.47,
-    broadcasts: [{ name: 'ESPN', kind: 'tv', region: 'US' }], channels: [55] });
+    broadcasts: [{ name: 'ESPN', kind: 'tv', region: 'US' }], channels: [55],
+    ...(sportsFrozen && process.env.VELA_MOCK_DELAYED_SCORE === '1' ? { plays: [
+      { at: new Date(now0 - 60_000).toISOString(), period: 3, clock: '3:02', text: 'Jump shot', emphasis: 'score',
+        score: { 'nba-gsw': '66', 'nba-lal': '88' } },
+      { at: new Date(now0 - 826_000).toISOString(), period: 3, clock: '5:46', text: 'Timeout', emphasis: 'normal' },
+      { at: new Date(now0 - H).toISOString(), period: 1, clock: '12:00', text: 'Opening tip', emphasis: 'normal',
+        score: { 'nba-gsw': '0', 'nba-lal': '0' } },
+    ] } : {}) });
   makeSim('nhl-nyr-bos', 'nhl', 'NYR', 'BOS', dayStart(-1) + 19 * H, 'post', { period: 4, lines: [[1, 2, 0, 0], [0, 1, 2, 1]], broadcasts: [{ name: 'TNT', kind: 'tv', region: 'US' }] });
   makeSim('epl-liv-mci', 'epl', 'LIV', 'MCI', dayStart(3) + 11.5 * H, 'pre', { broadcasts: [{ name: 'Peacock', kind: 'stream', region: 'US' }], addon: 'Peacock' });
   makeSim('nfl-phi-dal', 'nfl', 'PHI', 'DAL', dayStart(4) + 16.4 * H, 'pre', { broadcasts: [{ name: 'FOX', kind: 'tv', region: 'US' }], channels: [6] });

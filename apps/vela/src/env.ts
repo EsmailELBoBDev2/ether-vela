@@ -8,7 +8,7 @@ import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela
 import type { LiveEnv } from '@vela/skin/src/widgets/guide';
 import { waitForResumeSeason, detailSeason, selectedDetailSeason } from './detail-season';
 import { screenDestinationId, withScreens } from './plugin-screens';
-import { canManageLibraries, homeForNavigation, navigationOf } from './navigation';
+import { CALENDAR_DESTINATION, canManageLibraries, homeForNavigation, navigationOf } from './navigation';
 import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
 import { appRenderTier } from './render-tier';
@@ -55,16 +55,18 @@ export function environment({ state, view, live, route, entry, library, width, h
     canVisualize: canVisualize === true,
     viewer: state.auth.viewer,
     viewerAvatar: home.value?.viewerAvatar ?? '',
-    section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'screen' ? screenDestinationId(entry) : 'home',
+    section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'calendar' ? CALENDAR_DESTINATION : route === 'screen' ? screenDestinationId(entry) : 'home',
     query: state.search.query,
     small: width < 640,
     landscapePhone: isLandscapePhone(width, height ?? 0, Platform.isTV || (Platform.OS === 'ios' && Platform.isPad)),
     shortLandscape: !Platform.isTV && width < 1600 && height !== undefined && width > height && height < 500,
     tv: width >= 1600 || Platform.isTV,
+    isTV: Platform.isTV,
     still: view.still,
     lite: appRenderTier() === 'lite',
     canLive,
-    canPlaylists: home.value?.playlistsAvailable ?? false,
+    canPlaylists: state.ownerFeatures.playlistsAvailable === true,
+    favoritesAllowed: state.ownerFeatures.favoritesAllowed,
     canSwitchProfile: state.auth.phase === 'signed-in' && (state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'),
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
@@ -108,7 +110,7 @@ export function createEnvironmentReader() {
     const waitingForResume = !selection && !home && state.home.load !== 'failed' && !title?.value?.nextUp?.length;
     const season = waitingForResume ? '' : selectedDetailSeason(title?.value, selection, resume);
     if (season && !defaults.has(entry)) defaults.set(entry, season);
-    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.home, state.libraries.value, state.search.query,
+    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, state.search.query,
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       view.season, view.flags, view.heroIndex, view.still,

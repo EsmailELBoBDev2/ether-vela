@@ -95,7 +95,8 @@ function useMusicHome() {
   const likedTotal = useLiked().trackTotal;
   const recent = useRecent();
   // The page's own rows of play contexts (Jump back in) and liked music replace Vela's.
-  const { ownRecent, ownLiked, jump, shelves } = musicHomeRows(rows, recent.available);
+  const favoritesAllowed = useVelaState(state => state.ownerFeatures.favoritesAllowed);
+  const { ownRecent, ownLiked, jump, shelves } = musicHomeRows(rows.filter(row => favoritesAllowed || row.purpose !== 'liked'), recent.available);
   useVelaState(s => s.home.load);
   const recapAvailable = store.music.recapAvailable;
   const recentCards = ownRecent ? [] : recent.items.flatMap(item => (item.kind === 'favorites' ? [] : [item.card]));
@@ -462,9 +463,11 @@ export function DiscographyShelf({ card }: { card: Card }) {
 }
 
 export function FollowButton({ on, onPress }: { on: boolean; onPress(): void }) {
+  const favoritesAllowed = useVelaState(s => s.ownerFeatures.favoritesAllowed);
   const m = useMediaLook();
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
+  if (!favoritesAllowed) return null;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} testID="music-follow"
       style={[NO_RING, { height: 34, paddingHorizontal: 16, borderRadius: 17, justifyContent: 'center', borderWidth: 1, borderColor: lit ? m.ui.ink : alpha(m.ui.ink, 0.45), transform: [{ scale: lit ? 1.04 : 1 }] }, transition('transform, border-color', 140)]}>

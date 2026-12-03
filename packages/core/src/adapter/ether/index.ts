@@ -39,6 +39,7 @@ import type {
   UnloadRequest,
   UnloadStop,
   Versions,
+  ViewerCalendar,
   WebCodeSignIn,
 } from '../capabilities';
 import type { OfflineProgressEntry, TitleActions } from '../capabilities';
@@ -68,7 +69,7 @@ const DESCRIBE_REUSE_MS = 5000;
 export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
   AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, EventStream, Appearance, Versions,
-  Multiview, TileReplan, SubtitleSearch, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
+  Multiview, TileReplan, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
   private readonly credentials: Credentials;
@@ -255,9 +256,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   /** Concurrent and back-to-back reads (sign-in, the server list and the catalogue all ask while a
    * page loads) share one request; a read a few seconds later asks the server again. */
   private description?: { at: number; answer: Promise<V.ServerCapabilities> };
-  async describe(): Promise<ServerDescription> {
+  async describe(revalidate = false): Promise<ServerDescription> {
     const now = Date.now();
-    if (!this.description || now - this.description.at > DESCRIBE_REUSE_MS) {
+    // Explicit reads bypass the short reuse window and still revalidate the transport's ETag.
+    if (revalidate || !this.description || now - this.description.at > DESCRIBE_REUSE_MS) {
       const answer = this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, PUBLIC_CACHED);
       const entry = { at: now, answer };
       this.description = entry;
@@ -548,6 +550,15 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.PlaybackPlan>('POST', `/libraries/${segment(id)}/live/play`, request);
   }
 
+  async collectionPage(id: string, rowId: string, signal?: AbortSignal): Promise<V.CollectionPage | null> {
+    try {
+      return await this.http.request<V.CollectionPage>('GET', `/collections/${segment(id)}/page${query({ row: rowId })}`, undefined, { ...CACHED, signal });
+    } catch (error) {
+      if (error instanceof VelaError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
   collection(id: string, cursor?: string, limit?: number) {
     const path = `/collections/${segment(id)}${query({ cursor, limit })}`;
     return this.http.request<V.CollectionContents>('GET', path, undefined, CACHED);
@@ -605,6 +616,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       if (error instanceof VelaError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  calendar(window: V.CalendarQuery, signal?: AbortSignal): Promise<V.CalendarResponse> {
+    return this.http.request('GET', `/calendar${query(window)}`, undefined, { ...CACHED, signal });
   }
 
   playlists(cursor?: string, limit?: number) {

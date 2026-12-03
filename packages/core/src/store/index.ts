@@ -9,6 +9,7 @@ import type { ClientCapabilities } from '../wire';
 import { Appearance } from './appearance';
 import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
+import { Calendar, initialCalendar, type CalendarState } from './calendar';
 import { Catalogue } from './catalogue';
 import { Disc, initialDisc, type DiscStoreState } from './disc';
 import { Downloads, initialDownloads, type DownloadsState } from './downloads';
@@ -30,6 +31,7 @@ import { initialSeriesTracks, SeriesTracks, type SeriesTracksState } from './ser
 import { initialLibraryOrders, LibraryOrders, type LibraryOrdersState } from './library-orders';
 import { PlexRelocator } from './plex-relocate';
 import { Session } from './session';
+import { ownerFeatures, type OwnerFeatures } from './owner-features';
 import { idle, StateBox, type Loadable } from './state';
 
 export interface VelaState {
@@ -37,6 +39,7 @@ export interface VelaState {
   titleFeedback: { hidden: ReadonlySet<string>; revision: number };
   servers: ServersState;
   home: HomeState;
+  ownerFeatures: OwnerFeatures;
   libraries: Loadable<Destination[]>;
   /** Title details by title ID. */
   titles: Record<string, Loadable<DetailModel>>;
@@ -50,6 +53,7 @@ export interface VelaState {
   /** A media title's children (tracks, albums, books, parts) by title ID. */
   children: Record<string, Loadable<ChildrenModel>>;
   playlists: PlaylistsState;
+  calendar: CalendarState;
   music: MusicState;
   search: SearchState;
   /** The audio app's search, kept to its library: apart from the app's search and its query. */
@@ -89,6 +93,7 @@ export interface Vela {
   setLocale(context: LocaleContext): void;
   /** The player's capabilities changed (a new engine, an output change): servers are told again. */
   setMedia(media: MediaCapabilities): void;
+  refreshOwnerFeatures(): Promise<void>;
   /** What this client declares it can play (as negotiated with servers), once the player has said. */
   client(): Promise<ClientCapabilities>;
   /** The width artwork is sized for; reads after this use it. */
@@ -109,6 +114,7 @@ export interface Vela {
   receipts: Receipts;
   previews: Previews;
   playlists: Playlists;
+  calendar: Calendar;
   music: Music;
   media: Media;
   audio: Audio;
@@ -123,6 +129,7 @@ const initialState: VelaState = {
   titleFeedback: { hidden: new Set(), revision: 0 },
   servers: initialServers,
   home: initialHome,
+  ownerFeatures: ownerFeatures(),
   libraries: idle(),
   titles: {},
   related: {},
@@ -131,6 +138,7 @@ const initialState: VelaState = {
   collections: {},
   children: {},
   playlists: initialPlaylists,
+  calendar: initialCalendar,
   music: initialMusic,
   search: initialSearch,
   musicSearch: initialSearch,
@@ -154,7 +162,9 @@ const bucket = (width: number) => Math.min(MAX_ART_WIDTH, Math.max(ART_STEP, Mat
 
 export function createVela(options: VelaOptions): Vela {
   const box = new StateBox<VelaState>(initialState);
-  const session = new Session(options);
+  const session = new Session(options, next => box.update('ownerFeatures', current =>
+    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
+      && next.calendarAvailable === current.calendarAvailable ? current : next));
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
@@ -190,6 +200,9 @@ export function createVela(options: VelaOptions): Vela {
   audio.setContinuation(id => music.continuation(id));
   const screens = new Screens(box, session, options.rendererVersion);
   const vela: Vela = {
+    refreshOwnerFeatures: async () => {
+      if (box.get().auth.phase === 'signed-in') await session.refreshOwnerFeatures();
+    },
     getState: box.get,
     subscribe: box.subscribe,
     async start() {
@@ -214,6 +227,7 @@ export function createVela(options: VelaOptions): Vela {
     home,
     catalogue,
     playlists,
+    calendar: new Calendar(box, session),
     music,
     rows: new Rows(box, session, width, row => home.resolveRow(row)),
     search: new Search(box, session, width),

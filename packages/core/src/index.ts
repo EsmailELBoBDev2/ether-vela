@@ -67,7 +67,7 @@ export { sendCommand } from './adapter/commands';
 
 export type { TitleActions, MediaVersion, RemoteSubtitle, SubtitleSearchResult, SubtitleLanguages } from './adapter/media-actions';
 export { languageLabel, orderSubtitleLanguages, type SubtitleLanguage } from './subtitle-languages';
-export { parseFacetCollectionId, facetCollectionQuery, libraryCardArtwork, libraryCard, libraryCardRatio, classExperience, libraryExperience, libraryHomeTab, libraryTabs, VELA_EXPERIENCES, type VelaExperience } from './library-presentation';
+export { watchStateFacet, parseFacetCollectionId, facetCollectionQuery, libraryCardArtwork, libraryCard, libraryCardRatio, classExperience, libraryExperience, libraryHomeTab, libraryTabs, VELA_EXPERIENCES, type VelaExperience } from './library-presentation';
 
 export { canSeeAll } from './store/rows';
 export { authFlow, initialAuthFlow, selectedAuthFlow, type AuthFlow, type AuthFlowEvent, type AuthStep } from './store/auth-flow';
@@ -97,4 +97,7 @@ export { nextButton, spriteFrame, type DiscDirection } from './disc/scene';
 export type { DiscOpenOptions, DiscStoreState } from './store/disc';
 export type { DiscFormat, DiscInput, DiscKey, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, DiscStream, MenuButton, MenuScene, TitleDisc, Rect, Sprite } from './wire';
 
-export { discReachedEnd, discTitleDuration } from './disc/playback-end';
+export { discReachedEnd, discTerminalReport, discTitleDuration } from './disc/playback-end';
+
+export { CALENDAR_FILTERS, calendarFirstDay, calendarToday, calendarWindow, parseDay, stepCalendar, type CalendarView } from './calendar';
+export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } from './store/calendar';

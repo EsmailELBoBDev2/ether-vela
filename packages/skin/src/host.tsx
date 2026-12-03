@@ -19,6 +19,7 @@ export interface SkinHost {
   fontRevision?: number;
   env: Env;
   viewport: Viewport;
+  playerPointer?: boolean;
   /** Native focus events are delivered to a UI worklet. */
   nativeFocusPaint?: boolean;
   /** The host forwards reserved directional keys from a windowed grid. */

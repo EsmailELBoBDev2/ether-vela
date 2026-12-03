@@ -69,6 +69,8 @@ export interface ServerCapabilities {
   searchLibraries?: boolean;
   /** Trusted advertised HTTPS base origins; no path, query or fragment. */
   secureOrigins?: string[];
+  /** Revision of the server capability statements, when supplied. */
+  revision?: number;
   protocolVersion: 0; compatibleClientBuilds?: { minInclusive: string; maxExclusive: string }; server: { id: ID; name: string; version: string };
   plexAccountSignIn?: boolean;
   /** Ether can turn an approved Plex account into a bounded Plex Home profile selection. */
@@ -82,7 +84,11 @@ export interface ServerCapabilities {
     notInterested?: Feature & { thumbsUp: boolean };
     /** YouTube trailers in YouTube's privacy-enhanced embed on the client (Extra.clientPlayback). */
     trailerEmbed?: TrailerEmbedFeature;
-    playlists?: Feature & { maxEntries: number };
+    playlists?: Feature & { maxEntries?: number };
+    /** Whether the owner allows Favorite actions. Older servers omit this. */
+    favorites?: Feature;
+    /** Missing on servers without the viewer calendar endpoint. */
+    calendar?: Feature;
     /** A client that sets ClientCapabilities.features.adaptiveHLS gets a multi-variant master (the remux as the top
      * rung when it can, transcode rungs started on demand) on an HLS path marked `adaptive` (Ether 0.3.25). */
     adaptiveHLS?: Feature & { serverHandoff?: boolean };
@@ -242,6 +248,26 @@ export interface MediaSummary { video: { codec?: string; width?: number; height?
 export type PendingPart = 'seasons' | 'episodes' | 'extras' | 'trailer';
 /** A partial answer: `pending` names the parts still in flight; ask again after `refreshAfterMs`. */
 export interface PartialAnswer { pending?: PendingPart[]; refreshAfterMs?: number }
+export type CalendarFilter = 'all' | 'mine' | 'picks';
+export interface CalendarQuery { start: string; end: string; timezone: string; filter: CalendarFilter }
+export interface CalendarEvent {
+  id: ID;
+  /** Viewer-local civil date in the requested zone. */
+  date: string;
+  airAt?: Timestamp;
+  kind: 'episode' | 'movie';
+  title: Title;
+  show?: { id: ID; name: string };
+  season?: number;
+  episode?: number;
+  episodeName?: string;
+  reason: 'following' | 'watchlist' | 'watching' | 'favorite' | 'pick';
+  watched: boolean;
+  available: boolean;
+  badges?: string[];
+}
+export interface CalendarResponse { events: CalendarEvent[] }
+
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
   /** Server-selected next episode; null means none. Omitted by older servers. */ nextUp?: Title | null;
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }
@@ -562,6 +588,12 @@ export interface WatchRequest extends Mutation { played?: boolean; favorite?: bo
 export interface Collection { id: ID; kind: 'collection' | 'playlist' | 'directory'; name: string; summary?: string; artwork: ArtworkRef[];
   /** Playlist-only fields. */ smart?: boolean; entryCount?: number; updatedAt?: Timestamp }
 export interface CollectionContents extends Page<RowEntry> { collection: Collection }
+export interface CollectionPage {
+  collection: { id: ID; kind: 'collection'; name: string; summary: string };
+  /** A Home collection layout omits the Home feed's purpose. */
+  rows: (Omit<Row, 'purpose'> & { purpose?: RowPurpose })[];
+  seeAll: { href: string };
+}
 
 /** One page of a viewer's likes of one role, newest first (or the viewer's own order). */
 export interface FavoriteTitlesPage extends Page<{ id: ID; kind: 'title'; title: Title; likedAt: Timestamp; receiptToken: string }> { total: number }

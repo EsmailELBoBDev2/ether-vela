@@ -4,13 +4,14 @@
 // controls with their menus, and the info card sits at the top right. It hides itself while
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
 import { clampSeek, stepLandsLive, msg, second } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
 import { BottomBar, TopBar, bottomFade, type Opened, type Reveal, type TickerToggle } from './bars';
 import { usePlayerChrome, type CommandInput, type PlayerChromeState } from './context';
+import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
@@ -18,6 +19,7 @@ import { playerBackAction } from './back-action';
 import { InfoCard } from './info-card';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
+import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
@@ -65,11 +67,12 @@ export function PlayerChrome() {
 interface ChromeProps {
   onCaptionInsets?(value: CaptionInsets): void;
   onUpNextVisible?(visible: boolean): void;
+  onCursorHidden?(hidden: boolean): void;
 }
 
-export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets, onUpNextVisible }: ChromeProps) {
+export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets, onUpNextVisible, onCursorHidden }: ChromeProps) {
   const state = usePlayerChrome();
-  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} onUpNextVisible={onUpNextVisible} /> : null;
+  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} onUpNextVisible={onUpNextVisible} onCursorHidden={onCursorHidden} /> : null;
 });
 
 /** What stops playback, in the viewer's words: a start the server refused, or the engine's failure. */
@@ -89,7 +92,7 @@ function waitingLabel(view: PlayerView): string {
   return msg('ui.buildingALittleBreathingRoom');
 }
 
-function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { state: PlayerChromeState }) {
+function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: ChromeProps & { state: PlayerChromeState }) {
   const look = usePlayerLook();
   const { viewport, pointerEvents } = useHost();
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
@@ -97,7 +100,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   const latest = state.latestSnapshot?.();
   const snapshot = latest && state.snapshot && latest !== state.snapshot && belongs(latest, state.plan)
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
-  const view = useMemo(() => present(state.plan, snapshot), [state.plan, snapshot]);
+  const fullscreen = usePlayerFullscreen(state.routeFocused !== false);
+  const view = useMemo(() => {
+    const playback = present(state.plan, snapshot);
+    return { ...playback, fullscreen: fullscreen.available || playback.fullscreen, fullscreenActive: fullscreen.active };
+  }, [state.plan, snapshot, fullscreen.available, fullscreen.active]);
+  const toggleFullscreen = () => {
+    if (fullscreen.available) togglePlayerFullscreen();
+    else if (view.fullscreen) state.send({ type: 'fullscreen' });
+  };
   const [opened, setOpened] = useState<Opened>(null);
   const [info, setInfo] = useState(false);
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
@@ -242,6 +253,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   });
   const card = upNext.card;
   const showUpNext = !!card;
+  const cursorHidden = hidesPlayerCursor({
+    playing: view.playing, chromeUp, menuOpen: opened !== null,
+    sheetOpen: info || showUpNext, failed: !!failed || !!state.actionError,
+  });
+  useLayoutEffect(() => {
+    onCursorHidden?.(cursorHidden);
+  }, [onCursorHidden, cursorHidden]);
+  useLayoutEffect(() => () => onCursorHidden?.(false), [onCursorHidden]);
   const goNext = useSteady({ play: upNext.manualAdvance }).play;
   const manualNext = useMemo(() => state.nextEpisode ? { ...state.nextEpisode, play: goNext } : null, [state.nextEpisode, goNext]);
   const controlsState = useMemo(() => ({ ...state, nextEpisode: manualNext }), [state, manualNext]);
@@ -343,6 +362,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     : opened !== null ? 'menu' : 'exit';
 
   useShortcuts({
+    active: state.routeFocused !== false,
     visible: showUpNext || idle.visible,
     wake,
     activity: upNext.activity,
@@ -355,9 +375,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
     toggleInfo,
-    fullscreen: () => {
-      if (view.fullscreen) send({ type: 'fullscreen' });
-    },
+    fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
     closeInfo: () => setInfo(false),
@@ -397,7 +415,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
       });
       lastClick.current = click.memory;
       if (click.now === 'pause') live.leftLive();
-      if (click.now) send({ type: click.now });
+      if (click.now === 'fullscreen') toggleFullscreen();
+      else if (click.now) send({ type: click.now });
       const later = click.later;
       // The view takes one command a render: the undo follows full screen once the host has it.
       if (later) pendingUndo.current = {
@@ -495,6 +514,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   // Fade across the whole picture, including the area under side insets or a book's other pane.
   const bleed = useMemo(() => (look.small ? { left: -frame.left, right: -frame.right } : undefined), [look.small, frame.left, frame.right]);
   const steady = useSteady({
+    toggleFullscreen,
     stepFrom: recentStep, seek, seekBy, toggle, toggleInfo, closeMenu: () => setOpened(null),
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
@@ -511,7 +531,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   }} /> : null;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome" onTouchStart={upNext.activity}>
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
+      nativeID={androidTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
       {!showUpNext && (!Platform.isTV || !idle.visible) && <Pressable
@@ -578,6 +599,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
           onMenuLayout={steady.onMenuLayout}
           bleed={bleed}
           send={send}
+          toggleFullscreen={steady.toggleFullscreen}
           seek={steady.seek}
           seekBy={steady.seekBy}
           toggle={steady.toggle}

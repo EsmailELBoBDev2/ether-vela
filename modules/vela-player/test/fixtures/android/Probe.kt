@@ -14,6 +14,11 @@ private fun plan(selected: String = "original", session: String = "one", fallbac
 ))!!
 
 fun main() {
+  check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
+  check(!usesFfmpegFlac("audio/flac", false) { false })
+  check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
+  check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
+
   audioSinkRecovery()
 
   val subtitle = SubtitleWindowClock(60_500_000)
@@ -366,20 +371,32 @@ private fun localDownloads() {
 
 private fun audioSinkRecovery() {
   val recovery = AudioSinkRecovery()
-  recovery.requestPlay(true)
-  check(!recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 0))
-  recovery.hdmiTransition(nowMs = 10)
-  check(!recovery.onPlaybackStopped(audioBecomingNoisy = false, nowMs = 11))
-  check(recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 12))
-  check(recovery.takeResumeAfterNoisy())
-  check(!recovery.takeResumeAfterNoisy())
+  val window = DisplayModeTransition()
+  check(!window.active(0))
+  window.requested(10)
+  window.hdmiAdded(11) // Initial device enumeration isn't a reconnect.
+  check(window.active(1_500))
+  check(!window.active(2_010))
+  window.requested(3_000)
+  window.hdmiRemoved(3_100)
+  window.hdmiAdded(3_110)
+  check(window.active(3_120)) // Android may deliver becoming-noisy after reconnecting.
+  check(!window.active(3_360))
+  window.requested(4_000)
+  window.clear()
+  check(!window.active(4_001))
 
-  check(recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 13))
-  recovery.requestPlay(false)
-  check(!recovery.takeResumeAfterNoisy())
-  check(!recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 14))
   recovery.requestPlay(true)
-  check(!recovery.onPlaybackStopped(audioBecomingNoisy = true, nowMs = 5_010))
+  check(recovery.onPlaybackStopped(duringDisplaySwitch = true))
+  check(recovery.resumeAfterNoisy && recovery.wantsPlay) // PCM re-prepare should play.
+  recovery.requestPlay(false)
+  check(!recovery.resumeAfterNoisy && !recovery.wantsPlay)
+  check(!recovery.onPlaybackStopped(duringDisplaySwitch = true)) // An explicit pause wins.
+  recovery.requestPlay(true)
+  check(!recovery.onPlaybackStopped(duringDisplaySwitch = false))
+  check(!recovery.wantsPlay) // A real unplug remains paused through PCM re-prepare.
+  recovery.requestPlay(true)
+  check(recovery.wantsPlay && !recovery.resumeAfterNoisy) // Autoplay can recover before READY.
 
   check(!recovery.decodeOnly)
   check(recovery.rejectEncodedOutput())

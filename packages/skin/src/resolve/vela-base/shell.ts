@@ -7,6 +7,7 @@ export const navBase: Style = {
   position: 'relative',
   display: 'flex',
   'flex-direction': 'row',
+  'flex-shrink': '0',
   'align-items': 'center',
   height: '44px',
   padding: '0px 14px',
@@ -48,8 +49,7 @@ export const navItem = (on: Condition[], press: BoxNode['press'], label: string)
     {
       type: 'text',
       text: label,
-      style: { 'font-weight': '550' },
-      states: [{ when: on, style: { 'font-weight': '650' } }],
+      style: { 'font-weight': '650', 'flex-shrink': '0' },
     },
     navUnderline(on),
   ],
@@ -78,7 +78,7 @@ const moreNavButton: Node = {
   hover: { 'background-color': '$ui.control', color: '$ui.ink' },
   focus: navFocus,
   children: [
-    { type: 'text', text: '{t:ui.moreNav}', style: { 'font-weight': '550' }, states: [{ when: [{ test: 'nav.moreOn' }], style: { 'font-weight': '650' } }] },
+    { type: 'text', text: '{t:ui.moreNav}', style: { 'font-weight': '650', 'flex-shrink': '0' } },
     moreChevron('16px'),
     navUnderline([{ test: 'nav.moreOn' }]),
   ],
@@ -299,7 +299,9 @@ export const shell: Node = {
             gap: '10px',
           },
           small: { height: `${phone.bar}px`, ...gutterSmall, 'padding-left': '12px', 'padding-right': '10px', gap: '4px' },
-          states: [{ when: [is('env.section', 'live'), { ...small, not: true }], style: { height: '56px' } }],
+          // The host already supplies title-safe top padding. Put the TV controls against that
+          // edge and let the tallest control set the bar's height.
+          states: [{ when: [{ test: 'env.isTV' }], style: { height: '48px', 'align-items': 'flex-start' } }],
           children: [
             {
               type: 'box',
@@ -310,7 +312,7 @@ export const shell: Node = {
               small: { 'margin-right': '2px', 'padding-left': '6px', 'padding-right': '6px' } as Style,
               children: [wordmark(24, 20)],
             },
-            // The room the destinations fit to (`fit`): the row keeps what fits, More the rest.
+            // The row keeps what fits and More gets the rest. Clip the room while the row is remeasured.
             {
               type: 'box',
               style: {
@@ -319,6 +321,7 @@ export const shell: Node = {
                 'flex-direction': 'row',
                 flex: '1',
                 'min-width': '0px',
+                'overflow-x': 'hidden',
                 'align-items': 'center',
               },
               small: { display: 'none' },
