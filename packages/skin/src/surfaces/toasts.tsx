@@ -134,7 +134,9 @@ function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred 
   if (deferred || !shown.length) return null;
   const box = toastBox(look.size, look.small, host.viewport.width, look.gutter);
   return (
-    <View pointerEvents="box-none" testID="live-alerts" style={{ position: 'absolute', top, right: right ?? look.gutter, width: box.width, gap: look.size(10) }}>
+    <View pointerEvents="box-none" testID="live-alerts"
+      nativeID={Platform.OS === 'android' && Platform.isTV && !inPlayer && keyed && app ? 'vela-alert-transport' : undefined}
+      style={{ position: 'absolute', top, right: right ?? look.gutter, width: box.width, gap: look.size(10) }}>
       {shown.map(alert => (
         <Animated.View key={alert.id}
           entering={look.still ? undefined : FadeInRight.duration(420)}
