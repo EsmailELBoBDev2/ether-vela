@@ -70,6 +70,8 @@ export interface GridProps {
 const MARGIN = 30;
 // Keep paced taps coalesced. Held input presents lightweight intermediate rows.
 const DIRECTION_PAUSE_MS = 180;
+// Start the next listing reads while known programmes are still moving.
+const HELD_TIME_LOOKAHEAD = 42 * 60;
 
 export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still
@@ -153,6 +155,7 @@ function SharedGuideGrid(props: GridProps) {
   const cursor = useRef<GuideDestination | null>(null);
   const heldKeys = useRef<string[]>([]);
   const heldRangeRequest = useRef<number | undefined>(undefined);
+  const heldTimeDirection = useRef<string | undefined>(undefined);
   const timeCovered = (minute: number) => !model.loadedRanges
     || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
   const presentDirection = useRef<(target: GuideDestination) => void>(() => {});
@@ -162,6 +165,7 @@ function SharedGuideGrid(props: GridProps) {
     cursor.current = null;
     heldKeys.current.length = 0;
     heldRangeRequest.current = undefined;
+    heldTimeDirection.current = undefined;
     directionBurst.clear();
     heldFrame.clear();
     held?.clear();
@@ -556,10 +560,21 @@ function SharedGuideGrid(props: GridProps) {
   }, [held, rowFocus]);
   useEffect(() => { if (props.active) drainHeldKeys(); }, [props.active, model, rows, drainHeldKeys]);
   const anchorKey = useCallback((key: string, prevent: () => void, sequence?: number, repeat = false) => {
-    if (repeat && !held?.snapshot()) directionBurst.clear();
+    if (repeat && !held?.snapshot()) {
+      directionBurst.clear();
+      heldTimeDirection.current = undefined;
+    }
     held?.input(repeat, sequence);
     if (held?.snapshot() || heldKeys.current.length) {
       prevent();
+      const focus = cursor.current ?? rowFocus.current();
+      if (!heldKeys.current.length && !pending.current && focus.minute >= 0 && heldTimeDirection.current !== key &&
+          (key === 'ArrowRight' || key === 'ArrowLeft')) {
+        heldTimeDirection.current = key;
+        const { onRange } = events.current;
+        if (key === 'ArrowRight') onRange(focus.minute - 150, focus.minute + HELD_TIME_LOOKAHEAD);
+        else onRange(focus.minute - HELD_TIME_LOOKAHEAD, focus.minute + 150);
+      }
       heldKeys.current.push(key);
       drainHeldKeys();
       return;
