@@ -828,7 +828,7 @@ export class Playback {
               clearTimeout(deadline);
               if (resumed && this.run === run && this.stall && !this.recovering) {
                 this.stall = eventsBack(this.stall);
-                this.armWatchdog(sessionId);
+                if (this.box.get().playback.plan?.live) this.armWatchdog(sessionId);
               }
             });
             // A connection whose snapshot read or stream never answers, the first one included, would otherwise leave a paused viewer waiting for ever.
