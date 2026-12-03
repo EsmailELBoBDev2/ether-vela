@@ -659,8 +659,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** `role` reads one child level (features.pluginLevels.childRoles); the caller sends it only then. */
-  children(id: string, cursor?: string, limit?: number, role?: string, signal?: AbortSignal) {
-    return this.http.request<V.ChildrenPage>('GET', `/titles/${segment(id)}/children${query({ role: role || undefined, cursor, limit: limit === undefined ? undefined : String(limit) })}`, undefined, { ...CACHED, signal });
+  children(id: string, cursor?: string, limit?: number, role?: string, signal?: AbortSignal, fresh = false) {
+    return this.http.request<V.ChildrenPage>('GET', `/titles/${segment(id)}/children${query({ role: role || undefined, cursor, limit: limit === undefined ? undefined : String(limit) })}`, undefined, { ...CACHED, signal, fresh });
   }
 
   openReading(id: string, request: V.ReadingRequest) {
@@ -677,7 +677,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const seen = new Set<string>();
     let cursor: string | undefined;
     do {
-      const page = await this.children(id, cursor, 100, undefined, signal);
+      const page = await this.children(id, cursor, 100, undefined, signal, true);
       if (page.pending?.includes('episodes')) return undefined;
       episodes.push(...page.items.filter(item => item.kind === 'episode'));
       if (page.continuation === 'exhausted') return episodes;
