@@ -15,6 +15,7 @@ internal interface PlayerHost {
   val surface: Surface?
   fun videoSize(width: Int, height: Int)
   fun subtitles(cues: androidx.media3.common.text.CueGroup)
+  fun assTrackSelected(selected: Boolean)
   /** Display mode matching for the window the view is in. */
   fun preferDisplay(facts: VideoFacts?, onModeSwitch: () -> Unit = {})
   fun describeDisplay(): String
@@ -273,7 +274,7 @@ internal class PlayerController(
     loggedOutput = false
     report.pathId = path.id
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
-    val client = Media3Engine(context, ambient, plan.live, tile != null, output)
+    val client = Media3Engine(context, ambient, plan.live, tile != null, output, lowLatency = plan.lowLatencySeconds != null)
     engine = client
     state = client.state
     client.subtitleOffset(report.subtitleLook.offsetSeconds)
@@ -285,6 +286,7 @@ internal class PlayerController(
       if (engine === client && !recovering) {
         if (readRetryStarted != 0L && state.position > readRetryPosition + 10) { readRetryStarted = 0L; readRetryAttempt = 0 }
         applyTracks()
+        host.assTrackSelected(client.assTrackSelected)
         videoChanged()
         host.keepScreenOn(!ambient && state.phase == PlayerState.Phase.PLAYING)
         if (ownsDisplay) host.pictureInPicture(!state.paused && state.failure == null)
@@ -374,6 +376,7 @@ internal class PlayerController(
     // The session leaves the player before it is released.
     MediaSessionHub.release(this)
     engine = null
+    host.assTrackSelected(false)
     client.release()
     host.keepScreenOn(false)
     host.pictureInPicture(null)

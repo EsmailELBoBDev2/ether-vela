@@ -5,6 +5,7 @@ import {
   hasAudioFallback,
   hasDescriptiveSearch,
   hasDeviceGrantSignIn,
+  hasDiscMenus,
   hasHistoryRecap,
   hasLibraryDuplicates,
   hasMediaDownloads,
@@ -21,6 +22,7 @@ import {
   hasTrackChanges,
   hasTrailerPreviews,
   hasUnifiedSearch,
+  hasTypeAheadSearch,
   hasVersions,
   hasViewerPlaylists,
 } from './capabilities';
@@ -46,6 +48,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       descriptiveSearch: operation('descriptiveSearch', hasDescriptiveSearch(adapter)),
       aiSearch: operation('aiSearch', hasAiSearch(adapter)),
       ...(hasUnifiedSearch(adapter) && description.features.unifiedSearch ? { unifiedSearch: description.features.unifiedSearch } : {}),
+      ...(hasTypeAheadSearch(adapter) && description.features.typeAheadSearch?.version === 1
+        ? { typeAheadSearch: description.features.typeAheadSearch } : {}),
       proactiveFallback: operation('proactiveFallback', hasProactiveFallback(adapter)),
       liveTV: operation('liveTV', hasLiveTv(adapter)),
       ...(hasLiveTv(adapter) && description.features.liveCatchUp ? { liveCatchUp: description.features.liveCatchUp } : {}),
@@ -62,9 +66,11 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       themeMusic: stated('themeMusic'),
       initialTrackSelection: stated('initialTrackSelection'),
       versions: operation('versions', hasVersions(adapter)),
+      ...(hasDiscMenus(adapter, description.features.discMenus) ? { discMenus: description.features.discMenus } : {}),
       ...(hasViewerPlaylists(adapter) && description.features.playlists
         ? { playlists: description.features.playlists }
         : {}),
+      ...(description.features.favorites ? { favorites: description.features.favorites } : {}),
       // Media classes (docs/media-kinds.md): stated by the server; reading also needs the adapter.
       ...(description.features.mediaClasses ? { mediaClasses: description.features.mediaClasses } : {}),
       ...(description.features.audioPlayback ? { audioPlayback: description.features.audioPlayback } : {}),

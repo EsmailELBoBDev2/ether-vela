@@ -7,7 +7,7 @@ import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Platform, StyleSheet, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { ownKeyboard, TvKeyboard } from '../common/tv-keyboard';
 import Svg, { Path } from 'react-native-svg';
@@ -23,6 +23,7 @@ import { measure, useHost, type WidgetProps } from '../../host';
 import { SYMBOLS } from '../../icons';
 import { fontSizeOf, textStyle } from '../../translate';
 import { placeholderRows } from './placeholder-text';
+import { openSystemSearch, systemSearch } from './system-search';
 
 function Glyph({ symbol, size, color }: { symbol: 'search' | 'close'; size: number; color: string }) {
   return (
@@ -109,6 +110,7 @@ export function SearchField({ ctx }: WidgetProps) {
   const doneFocus = useSearchDoneFocus(OWN_KEYBOARD ? keyboardButton : frame, query.text, host.env.search);
   const history = useSearchHistory();
   const submit = () => {
+    host.submitSearch?.(query.text);
     if (OWN_KEYBOARD) history?.remember(query.text);
     doneFocus();
   };
@@ -143,11 +145,11 @@ export function SearchField({ ctx }: WidgetProps) {
   }, [searching]);
   // The entry inside the field takes TV focus, but the field draws the ring (below) around its whole
   // box: the shared focus look on the entry itself would show only as a line cut by the field's edge.
-  const framed = Platform.isTV && !OWN_KEYBOARD;
+  const framed = SYSTEM_SEARCH || (Platform.isTV && !OWN_KEYBOARD);
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {
-        onPress: () => input.current?.focus(),
+        onPress: SYSTEM_SEARCH ? () => openSystemSearch(host) : () => input.current?.focus(),
         onFocus: () => {
           setTvFocused(true);
           onTvFocus();
@@ -166,9 +168,9 @@ export function SearchField({ ctx }: WidgetProps) {
     <View style={[styles.field, field, ring]}>
       {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
       {Platform.OS !== 'android' && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
-      <Frame ref={frame as never} style={styles.entry} {...tvProps}>
+      <Frame ref={frame as never} style={styles.entry} {...(SYSTEM_SEARCH ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        <TextField
+        {SYSTEM_SEARCH ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <TextField
           ref={input}
           value={query.text}
           onChangeText={query.change}
@@ -181,15 +183,15 @@ export function SearchField({ ctx }: WidgetProps) {
           testID={`search-${ctx.index}`}
           nativeID="vela-search"
           focusable
-          onSubmitEditing={OWN_KEYBOARD ? submit : undefined}
+          onSubmitEditing={submit}
           {...clearOnEscape}
           onFocus={() => focus(true)}
           onBlur={() => focus(false)}
           style={[query.text === '' ? quiet : text, styles.input] as TextStyle[]}
-        />
+        />}
       </Frame>
       {OWN_KEYBOARD && <VelaKeyboardButton control={keyboardButton} onPress={openKeyboard} />}
-      {query.text !== '' ? (
+      {!SYSTEM_SEARCH && query.text !== '' ? (
         <Pressable
           onPress={() => {
             query.change('');
@@ -240,6 +242,7 @@ export function SearchField({ ctx }: WidgetProps) {
   );
 }
 
+const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);
 const OWN_KEYBOARD = ownKeyboard(Platform.OS, Platform.isTV);
 
 /** How long opening search takes to lay out before the field is checked against the bar. */

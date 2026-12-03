@@ -27,6 +27,8 @@ export const enterPresets = Object.fromEntries(
   ),
 );
 
+const pillInk: Style = { 'background-color': '$ui.ink', color: '$ui.inkInverse' };
+
 // A pill button at compiled Cinematic's height. Its GhostPill drew that height inside a 1px
 // border (content-box); this box is border-box, so a ghost pill is two pixels taller and draws
 // the same.
@@ -41,8 +43,7 @@ export const pill = (primary: boolean, height = 56): Style =>
     'padding-left': primary ? '28px' : '24px',
     'padding-right': primary ? '32px' : '26px',
     border: primary ? 'none' : '1px solid $ui.glassEdge',
-    'background-color': primary ? '$ui.ink' : '$ui.control',
-    color: primary ? '$ui.inkInverse' : '$ui.ink',
+    ...(primary ? pillInk : { 'background-color': '$ui.control', color: '$ui.ink' }),
     'backdrop-filter': primary ? 'none' : 'blur(20px) saturate(1.3)',
     'font-weight': primary ? '650' : '600',
     transition: 'background-color 180ms linear, scale 360ms cubic-bezier(0.16, 1, 0.3, 1)',
@@ -105,9 +106,15 @@ export const wordmark = (size: number, small: number): Node => ({
   small: markSize(small),
 });
 
-// The pill and icon buttons' keyboard ring, and a nav link's.
+// The keyboard ring for pill and icon buttons.
 export const focusRing = '0px 0px 0px 2px $ui.page, 0px 0px 0px 4px $ui.accent';
-export const navFocus: Style = { 'box-shadow': 'inset 0px 0px 0px 2px $ui.accent', color: '$ui.ink' };
+export const filledPillFocus = (still: boolean): Style => ({
+  ...pillInk,
+  'backdrop-filter': 'none',
+  'box-shadow': focusRing,
+  ...(still ? {} : { scale: '1.05' }),
+});
+export const navFocus: Style = { 'background-color': '$ui.focusFill', color: '$ui.ink', outline: 'none' };
 
 export const small: Condition = { test: 'env.small' };
 export const shortLandscape: Condition = { test: 'env.shortLandscape' };

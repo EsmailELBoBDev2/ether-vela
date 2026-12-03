@@ -1,10 +1,72 @@
 import { expect } from 'e2e';
+import type { Locator } from 'playwright-core';
 import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
+// A descendant can override inherited visibility. Check ancestor opacity as well.
+const paints = (locator: Locator) => locator.evaluate(element => {
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.opacity === '0' || style.display === 'none') return false;
+  }
+  return getComputedStyle(element).visibility === 'visible';
+});
+
 describe('Sports deterministic release gate', () => {
+  test('leaving a live preview keeps guide artwork off Sports and its controls clickable', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1891, height: 950 });
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const setArtwork = (guideProgrammeArtwork: boolean) => browser.evaluate(async guideProgrammeArtwork => {
+      const response = await fetch('/__admin/faults', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guideProgrammeArtwork }) });
+      return (await response.json() as { guideProgrammeArtwork: boolean }).guideProgrammeArtwork;
+    }, guideProgrammeArtwork);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    try {
+      expect(await setArtwork(true)).toBe(true);
+      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      const guide = page.getByTestId('section-live:live');
+      // The timeline retains near-viewport cells with a zero-width clipped frame.
+      const programme = guide.getByTestId(/^guide-programme-channel-1\|/).filter({ visible: true }).first();
+      await programme.waitFor({ state: 'visible', timeout: 30_000 });
+      await expect.poll(() => paints(programme)).toBe(true);
+      await app.screenshot('live-guide-before-sports');
+      await programme.focus();
+      const artwork = guide.getByTestId('guide-programme-art').locator('img');
+      await artwork.waitFor({ state: 'visible', timeout: 30_000 });
+      await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+      const picture = guide.getByTestId('live-preview-picture');
+      await picture.waitFor({ state: 'visible', timeout: 30_000 });
+      await picture.locator('canvas, video').first().waitFor({ state: 'attached' });
+      const bounds = await picture.boundingBox();
+      const tile = await guide.getByTestId('guide-tile').boundingBox();
+      expect(bounds).toEqual(tile);
+      expect(bounds?.width).toBeGreaterThan(0);
+      expect(await picture.evaluate(el => getComputedStyle(el).overflow)).toBe('hidden');
+
+      await page.getByRole('link', { name: 'Sports', exact: true }).click();
+      for (const id of ['sports-hero-watch', 'sports-hero-multiview', 'sports-hero-details', 'sports-hide-scores']) {
+        const button = page.getByTestId(id);
+        await button.waitFor({ state: 'visible' });
+        await button.click({ trial: true });
+      }
+      await expect.poll(() => paints(artwork)).toBe(false);
+      await app.screenshot('sports-after-live-preview');
+
+      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await programme.waitFor({ state: 'visible', timeout: 30_000 });
+      await expect.poll(() => paints(programme)).toBe(true);
+      await programme.click({ trial: true });
+      await app.screenshot('live-guide-after-sports');
+    } finally {
+      expect(await setArtwork(false)).toBe(false);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+    }
+  });
+
   test('mouse arrows page overflowing Sports rows', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/screen/sports');
@@ -154,12 +216,16 @@ describe('Sports deterministic release gate', () => {
     await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByTestId('sports-hero')).toBeVisible();
 
+    // The teams picker pins its default into history after the hero renders.
+    await expect.poll(() => browser.evaluate(() => new URLSearchParams(location.search).get('teamsLeague'))).toBe('nfl');
+
     // The mock exercises the strict ref contract: game pages accept record refs,
     // while the index fixture's $key is deliberately a bare entity id.
     await app.open('/vela/screen/sports/game?event=event%3Asports%3Asports%3Anfl-nyg-phi');
     await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByTestId('sports-game-centre')).toBeVisible();
     await expect(screen.getByTestId('sports-watch-row')).toBeVisible();
+    await app.screenshot('sports-game-deep-link');
 
     let starts = 0;
     const playback = '**/vela/v0/playback';

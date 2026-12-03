@@ -15,7 +15,7 @@ export interface ControlProps {
 const CLOCK_VIEW = new Set<keyof PlayerView>(['position', 'progress', 'elapsed', 'remaining', 'buffered', 'stats']);
 /** What of the chrome's state the controls read. */
 const CONTROL_STATE: (keyof PlayerChromeState)[] = ['plan', 'switchVersion', 'pendingVersionId', 'versionMessage', 'pendingQualityId',
-  'streaming', 'episode', 'sleep', 'nextEpisode', 'picture', 'refreshVersions'];
+  'streaming', 'autoplay', 'episode', 'sleep', 'nextEpisode', 'picture', 'refreshVersions'];
 
 /**
  * The controls draw nothing from the clock: a redraw that only moved it (once a second while the chrome

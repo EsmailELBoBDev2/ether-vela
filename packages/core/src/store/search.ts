@@ -5,11 +5,13 @@
 // description that names none), and shows its answer once final. Each query is a new generation:
 // answers for an older one are dropped. The AI discovery lane is not run and stays idle.
 // A server offering unified search (features.unifiedSearch) ranks the one list itself: the fast
-// lane asks it in `auto` mode, asks again while it reports slower lookups pending, and the list is
-// its answer as-is; the descriptive lane is then not run by Vela.
+// lane asks it in `auto` mode and asks again while it reports slower lookups pending. Its first
+// page sets the display order. Later answers refine those cards and add new ones. A type-ahead
+// server separates that local page from supplemental sources, which arrive through one cursor.
 import type * as V from '../wire';
 import { capabilitiesOf } from '../adapter/advertise';
-import { hasDescriptiveSearch, hasUnifiedSearch } from '../adapter/capabilities';
+import { hasDescriptiveSearch, hasTypeAheadSearch, hasUnifiedSearch, type TypeAheadSearch } from '../adapter/capabilities';
+import { VelaError } from '../adapter/errors';
 import type { Connection } from '../adapter/connection';
 import type { ServerAdapter } from '../adapter';
 import { card } from '../discovery/models';
@@ -18,6 +20,9 @@ import { randomId } from '../protocol/id';
 import type { Card } from '../models';
 import { resultKey, resultViewer, searchDeadline, searchServer, searchServers, SearchTimeout, type SearchSection } from './multi-search';
 import { searchList, wantsDescription } from './search-list';
+import { mergeSearchUpdates, typeAheadCard, type SearchSource, type SearchUpdates } from './search-updates';
+import { markSearchTiming, searchProfileEnabled, searchStartedAt } from './search-timing';
+import { narrowResults, reconcileResults, retryDelay, SearchCache } from './search-preview';
 import type { Session } from './session';
 import { message, type Load, type StateBox } from './state';
 import type { VelaState } from './index';
@@ -42,14 +47,21 @@ export interface SearchState extends V.SearchOptions {
   searchLibraries?: boolean;
   query: string;
   sections?: SearchSection[];
+  sources?: SearchSource[];
+  typeAhead?: true;
   generation: number;
   fast: SearchLane & { liveChannels: LiveChannelResult[]; liveProgrammes: LiveProgrammeResult[] };
   /** While the server is still working, it is asked again on its terms; after a failure it
    * allows retrying, `canRetry` turns true once its backoff has passed. */
   descriptive: SearchLane & { canRetry: boolean };
   ai: SearchLane;
-  /** Set only by a unified-search server's answer: its one ranked list (the fast lane) and what it
-   * matched. The descriptive lane then reports the server's description matching, items-less. */
+  /** The first page or a refinement is still outstanding. */
+  refreshing?: boolean;
+  /** This exact query has a settled empty answer in the session cache. */
+  cachedEmpty?: boolean;
+  /** Local-only input timestamp, captured for development diagnostics. */
+  startedAt?: number;
+  /** What the server's ranked page matched. */
   match?: NonNullable<V.SearchResponse['match']>;
 }
 
@@ -69,9 +81,9 @@ export const initialSearch: SearchState = {
 
 /** How long typing must pause before the slower lanes start. */
 const PAUSE_MS = 600;
-/** How long after the last keystroke the title search is sent: one request per pause in typing,
- * not one per key. A superseded request is still cancelled. */
-export const TYPING_MS = 180;
+/** Limit the rate of title requests during rapid input. The first request starts immediately. */
+export const SEARCH_INTERVAL_MS = 160;
+const MAX_SEARCH_ART_WIDTH = 2560;
 /** A unified server that keeps reporting slower lookups pending is asked again at most this often
  * per query; its last answer then stands. */
 const MAX_REASKS = 20;
@@ -79,12 +91,22 @@ const MAX_REASKS = 20;
 export class Search {
   private controller = new AbortController();
   private pause: ReturnType<typeof setTimeout> | undefined;
-  /** The title search waiting for typing to pause. */
-  private typing: ReturnType<typeof setTimeout> | undefined;
+  private sendTimer: ReturnType<typeof setTimeout> | undefined;
+  private queued?: { run: () => Promise<unknown>; immediate: boolean };
+  private inFlight?: AbortSignal;
+  private lastSend = -Infinity;
+  private readonly cache = new SearchCache<{ items: Card[]; match?: SearchState['match'] }>();
+  private readonly sectionCache = new SearchCache<SearchSection[]>();
+  private previewScope = '';
+  private confirmed = false;
   /** Typing has paused on this generation: a description search may start. */
   private paused = 0;
   /** The generation a unified-search server answers (its pages and re-asks stay in `auto` mode). */
   private unifiedFor = 0;
+  private typeAheadFor = 0;
+  private submitRequested = false;
+  private submitted = false;
+  private updates: SearchUpdates = { sources: [], deliveries: new Set() };
   /** Re-asks of a pending unified answer for the current generation. */
   private reasks = 0;
   private timers = new Set<ReturnType<typeof setTimeout>>();
@@ -103,20 +125,27 @@ export class Search {
     private readonly box: StateBox<VelaState>,
     private readonly session: Session,
     private readonly artWidth: () => number,
-    /** The typing pause before a title search is sent (0 sends at once). */
-    private readonly typingMs = TYPING_MS,
+    private readonly requestIntervalMs = SEARCH_INTERVAL_MS,
     /** The state slice it answers in: the app's search, or the audio app's (kept to one library). */
     private readonly slice: SearchSlice = 'search',
   ) {
     session.onReset(() => {
+      this.stopTimers();
       this.controller.abort();
       this.all = false;
       this.openReturn = undefined;
-      this.stopTimers();
+      this.cache.clear();
+      this.sectionCache.clear();
+      this.previewScope = '';
+      this.lastSend = -Infinity;
       this.scope = randomId();
-      this.box.update(this.slice, () => initialSearch);
+      this.write(() => initialSearch);
     });
-    if (slice === 'search') session.onServerSessionChange?.(id => {
+    session.onServerSessionChange?.(id => {
+      this.cache.clear();
+      this.sectionCache.clear();
+      this.previewScope = '';
+      if (slice !== 'search') return;
       this.box.update('search', state => {
         const sections = state.sections?.filter(section => section.id !== id);
         return sections?.length !== state.sections?.length ? { ...state, sections } : state;
@@ -177,8 +206,11 @@ export class Search {
     const epoch = this.session.epoch;
     const patch = (change: Partial<SearchSection>) => {
       if (signal.aborted || this.session.epoch !== epoch || !this.current(generation)) return;
-      this.box.update('search', state => ({ ...state, sections: state.sections?.map(group =>
-        group.id === section.id ? { ...group, ...change } : group) }));
+      this.write(state => {
+        const group = state.sections?.find(entry => entry.id === section.id);
+        if (!group || (Object.keys(change) as (keyof SearchSection)[]).every(key => group[key] === change[key])) return state;
+        return { ...state, sections: state.sections!.map(entry => entry === group ? { ...group, ...change } : entry) };
+      }, 'section');
     };
     patch({ status: 'loading' });
     try {
@@ -186,56 +218,85 @@ export class Search {
       const { page, images, viewer, policy } = await searchDeadline(signal, 5000, request =>
         searchServer(connection, query, generation, this.session.key(), section.nextCursor, request));
       if (this.session.connection(section.id) !== connection) return;
-      if (section.results.some(result => result.viewer !== viewer || result.policy !== policy)) {
+      if (section.nextCursor && section.results.some(result => result.viewer !== viewer || result.policy !== policy)) {
         patch({ status: 'failed', results: [], nextCursor: undefined });
         return;
       }
-      const seen = new Set(section.results.map(result => resultKey(section.id, result)));
-      const results = [...section.results];
+      const old = new Map(section.results.map(result => [resultKey(section.id, result), result]));
+      const found = new Map(section.nextCursor ? old : undefined);
       for (const title of page.items) {
-        const result = { ref: randomId(), card: card(title, '', images, this.artWidth()), viewer, policy };
+        const result = { ref: randomId(), card: card(title, '', images, this.searchArtWidth(), this.searchBackdropWidth()), viewer, policy };
         const key = resultKey(section.id, result);
-        if (!seen.has(key)) results.push(result);
-        seen.add(key);
+        if (found.has(key)) continue;
+        const previous = old.get(key);
+        if (previous?.policy === policy) {
+          result.ref = previous.ref;
+          result.card = reconcileResults([previous.card], [result.card], false)[0]!;
+        }
+        found.set(key, previous?.policy === policy && previous.card === result.card ? previous : result);
       }
-      patch({ status: 'ready', results, nextCursor: page.nextCursor });
+      patch({ status: 'ready', results: [...found.values()], nextCursor: page.nextCursor });
     } catch (error) {
       patch({ status: error instanceof SearchTimeout ? 'timed-out' : 'failed' });
     }
   }
 
   /** A new query: a new generation, with every lane started again. An empty query clears search.
-   * Typed queries wait `typingMs` after the last keystroke; `immediate` (a changed filter) does not. */
+   * A changed filter bypasses the request interval. */
   setQuery(query: string, immediate = false): void {
     const previous = this.box.get()[this.slice];
+    if (!immediate && query !== previous.query && query.trim() === previous.query.trim()) {
+      this.write(state => ({ ...state, query }));
+      return;
+    }
     const generation = previous.generation + 1;
+    const startedAt = searchStartedAt(query);
+    markSearchTiming(startedAt, generation, 'store', { queryLength: query.trim().length });
+    this.stopTimers();
     this.controller.abort();
     this.controller = new AbortController();
     const caps = this.session.searchCapabilities;
     const options = this.options(previous, caps);
-    this.stopTimers();
     const text = query.trim();
+    this.confirmed = false;
+    this.typeAheadFor = 0;
+    this.submitRequested = false;
+    this.submitted = false;
+    this.updates = { sources: [], deliveries: new Set() };
+    this.reasks = 0;
     if (!text) {
-      this.box.update(this.slice, () => ({ ...initialSearch, ...options, library: undefined, ...caps, query, generation }));
+      this.lastSend = -Infinity;
+      this.previewScope = '';
+      this.write(() => ({ ...initialSearch, ...options, library: undefined, ...caps, query, generation }));
       return;
     }
     const current = this.box.get();
     const servers = this.slice === 'search' && this.all && !options.library
       && current.auth.revision === this.session.epoch ? searchServers(current) : [];
     if (servers.length >= 2) {
-      const sections: SearchSection[] = servers.map(({ id, name, origin }) => ({
-        id,
-        name: servers.some(other => other.id !== id && other.name === name) ? `${name} · ${new URL(origin).host}` : name,
-        status: 'loading',
-        results: [],
-      }));
-      this.box.update('search', () => ({ ...initialSearch, ...options, ...caps, query, generation, sections }));
-      const send = () => {
-        this.typing = undefined;
-        for (const section of sections) void this.searchSection(section, text, generation);
-      };
-      if (immediate || this.typingMs <= 0) send();
-      else this.typing = setTimeout(send, this.typingMs);
+      const scope = JSON.stringify([this.cacheScope(options), servers.map(server => server.id)]);
+      const key = this.cacheKey(scope, text);
+      const cached = this.sectionCache.get(key);
+      const sections: SearchSection[] = servers.map(({ id, name, origin }) => {
+        const old = previous.sections?.find(section => section.id === id);
+        const matches = old && this.previewScope === scope ? new Set(narrowResults(previous.query, text, old.results.map(result => result.card))) : undefined;
+        return {
+          id,
+          name: servers.some(other => other.id !== id && other.name === name) ? `${name} · ${new URL(origin).host}` : name,
+          status: 'loading',
+          results: cached?.find(section => section.id === id)?.results ?? old?.results.filter(result => matches?.has(result.card)) ?? [],
+        };
+      });
+      this.previewScope = scope;
+      this.write(() => ({ ...initialSearch, ...options, ...caps, query, generation, startedAt, sections }), 'input');
+      this.enqueue(async () => {
+        const signal = this.controller.signal;
+        await Promise.all(sections.map(section => this.searchSection(section, text, generation)));
+        const live = this.box.get().search.sections;
+        if (!signal.aborted && this.current(generation) && live?.length === sections.length && live.every(section => section.status === 'ready')) {
+          this.sectionCache.set(key, live);
+        }
+      }, immediate);
       return;
     }
     this.all = false;
@@ -243,25 +304,122 @@ export class Search {
     // and for the list to need it.
     const unified = this.offersUnified();
     const descriptive = !unified && this.offersDescriptive();
-    this.box.update(this.slice, () => ({
+    const scope = this.cacheScope(options);
+    const cached = this.cache.get(this.cacheKey(scope, text));
+    const previousList = searchList(previous);
+    const narrowed = this.previewScope !== scope ? [] : previous.query.trim() === text
+      ? previousList.items : narrowResults(previous.query, text, previousList.items);
+    const items = previous.query.trim() === text && narrowed.length ? narrowed : cached?.items ?? narrowed;
+    this.previewScope = scope;
+    this.write(() => ({
       ...options,
       ...caps,
       query,
       generation,
-      fast: { ...initialSearch.fast, status: 'loading', error: '' },
+      refreshing: true,
+      cachedEmpty: cached && !items.length ? true : undefined,
+      startedAt,
+      match: cached?.match,
+      fast: { ...initialSearch.fast, status: 'loading', items },
       descriptive: { ...initialSearch.descriptive, status: descriptive ? 'idle' : 'unavailable' },
       ai: emptyLane,
-    }));
-    if (immediate || this.typingMs <= 0) void this.fast(text, generation);
-    else this.typing = setTimeout(() => { this.typing = undefined; void this.fast(text, generation); }, this.typingMs);
-    this.reasks = 0;
+    }), 'input');
+    this.enqueue(() => this.fast(text, generation), immediate);
     // Armed even when no description search is offered yet: the server's features may only be
     // known once the first page is asked (a search opened before home has loaded).
     this.pause = setTimeout(() => {
       this.pause = undefined;
       this.paused = generation;
+      this.submitRequested = true;
+      this.submitTypeAhead(text, generation);
       this.describeIfWanted(text, generation);
-    }, PAUSE_MS + (immediate ? 0 : this.typingMs));
+    }, PAUSE_MS);
+  }
+
+  /** Keyboard Search or Enter promotes the active generation and asks for supplemental results. */
+  submit(query = this.box.get()[this.slice].query): void {
+    if (!query.trim()) return;
+    if (this.box.get()[this.slice].query.trim() !== query.trim()) this.setQuery(query, true);
+    if (this.sendTimer) {
+      clearTimeout(this.sendTimer);
+      this.sendTimer = undefined;
+    }
+    if (this.queued) {
+      this.queued.immediate = true;
+      this.sendQueued();
+    }
+    this.submitRequested = true;
+    this.submitTypeAhead(query.trim(), this.box.get()[this.slice].generation);
+  }
+
+  private submitTypeAhead(query: string, generation: number): void {
+    if (this.typeAheadFor !== generation || this.submitted || this.box.get()[this.slice].fast.status !== 'ready') return;
+    this.submitted = true;
+    this.enqueue(() => this.fast(query, generation, undefined, 'submit'), true);
+  }
+
+  private enqueue(run: () => Promise<unknown>, immediate: boolean): void {
+    this.queued = { run, immediate };
+    this.sendQueued();
+  }
+
+  private sendQueued(): void {
+    if (this.inFlight || !this.queued) return;
+    const { run, immediate } = this.queued;
+    const delay = this.lastSend + this.requestIntervalMs - Date.now();
+    if (!immediate && delay > 0) {
+      this.sendTimer = setTimeout(() => {
+        this.sendTimer = undefined;
+        this.sendQueued();
+      }, delay);
+      return;
+    }
+    this.queued = undefined;
+    const signal = this.controller.signal;
+    this.inFlight = signal;
+    this.lastSend = Date.now();
+    const finish = () => {
+      signal.removeEventListener('abort', finish);
+      if (this.inFlight !== signal) return;
+      this.inFlight = undefined;
+      this.sendQueued();
+    };
+    // Some preparatory work shares promises with other store callers. It can outlive a
+    // cancelled query, but its completion must not dictate when the latest query can send.
+    signal.addEventListener('abort', finish, { once: true });
+    void run().finally(finish);
+  }
+
+  private tileWidth?: number;
+
+  /** The host's search-grid cell width in physical pixels. */
+  setTileWidth(width: number): void {
+    if (Number.isFinite(width) && width > 0) this.tileWidth = Math.ceil(width);
+  }
+
+  private searchArtWidth(): number {
+    return this.tileWidth === undefined ? Math.min(this.artWidth(), MAX_SEARCH_ART_WIDTH) : Math.min(3600, this.tileWidth * 6);
+  }
+
+  private searchBackdropWidth(): number {
+    return this.tileWidth === undefined ? this.searchArtWidth() : Math.min(600, this.tileWidth);
+  }
+
+  private cacheScope({ library, sort, direction, kind }: V.SearchOptions): string {
+    return JSON.stringify([this.session.epoch, this.scoped, library, sort, direction, kind, this.searchArtWidth()]);
+  }
+
+  private cacheKey(scope: string, query: string): string {
+    return JSON.stringify([scope, query.trim()]);
+  }
+
+  private remember(query: string): void {
+    const state = this.box.get()[this.slice];
+    const list = searchList(state);
+    if (state.refreshing || list.state !== 'ready' || state.fast.liveChannels.length || state.fast.liveProgrammes.length) return;
+    this.cache.set(this.cacheKey(this.cacheScope(state), query), {
+      items: list.items, match: list.byDescription ? 'description' : state.match,
+    });
   }
 
   /** Start the description search once typing has paused, if the list will show it. */
@@ -286,18 +444,19 @@ export class Search {
     const state = this.box.get()[this.slice];
     const options = this.options({ ...state, ...change });
     if (state.sort === options.sort && state.direction === options.direction && state.kind === options.kind && state.library === options.library) return;
-    this.box.update(this.slice, s => ({ ...s, sort: undefined, direction: undefined, kind: undefined, library: undefined, ...options }));
+    this.write(s => ({ ...s, sort: undefined, direction: undefined, kind: undefined, library: undefined, ...options }));
     this.setQuery(state.query, true);
   }
 
   /** The list's next page, from the lane the list shows. Each cursor belongs to its lane and generation. */
   more(): void {
     const state = this.box.get()[this.slice];
+    if (this.queued || (state.refreshing && this.typeAheadFor !== state.generation)) return;
     const lane = searchList(state).more;
     if (!lane) return;
     if (!state[lane].nextCursor || state[lane].loadingMore) return;
     this.patch(lane, { loadingMore: true });
-    if (lane === 'fast') void this.fast(state.query.trim(), state.generation, state.fast.nextCursor);
+    if (lane === 'fast') this.enqueue(() => this.fast(state.query.trim(), state.generation, state.fast.nextCursor), true);
     else void this.descriptive(state.query.trim(), state.generation, state.descriptive.nextCursor);
   }
 
@@ -314,10 +473,13 @@ export class Search {
     // The controls too, when home has not brought them yet (the request itself went without).
     if (fetched && !this.session.searchCapabilities) {
       const { searchSorts, searchKinds, searchLibraries } = fetched;
-      this.box.update(this.slice, search => ({ ...search, searchSorts, searchKinds, searchLibraries }));
+      this.write(search => ({ ...search, searchSorts, searchKinds, searchLibraries }));
     }
-    const unified = !!features?.unifiedSearch?.available && hasUnifiedSearch(api);
-    const describes = !unified && !!features?.descriptiveSearch.available && hasDescriptiveSearch(api);
+    const feature = features?.typeAheadSearch;
+    const typeAhead = feature?.available === true && feature.version === 1 && hasTypeAheadSearch(api);
+    this.typeAheadFor = typeAhead ? generation : 0;
+    const unified = !typeAhead && !!features?.unifiedSearch?.available && hasUnifiedSearch(api);
+    const describes = !typeAhead && !unified && !!features?.descriptiveSearch.available && hasDescriptiveSearch(api);
     this.unifiedFor = unified ? generation : 0;
     const status = this.box.get()[this.slice].descriptive.status;
     if (status === 'idle' || status === 'unavailable') this.patch('descriptive', { status: describes ? 'idle' : 'unavailable' });
@@ -356,7 +518,7 @@ export class Search {
     return this.box.get()[this.slice].generation === generation;
   }
 
-  private async fast(query: string, generation: number, cursor?: string, again = false): Promise<void> {
+  private async fast(query: string, generation: number, cursor?: string, phase: 'initial' | 'reask' | 'submit' = 'initial'): Promise<void> {
     const epoch = this.session.epoch;
     const signal = this.controller.signal;
     let connection: Connection | undefined;
@@ -364,31 +526,132 @@ export class Search {
       connection = await this.session.ready();
       if (!this.current(generation) || signal.aborted) return;
       const api = connection.adapter;
-      const unified = cursor || again ? this.unifiedFor === generation : await this.lanes(api, generation, signal);
+      const unified = cursor || phase !== 'initial' ? this.unifiedFor === generation : await this.lanes(api, generation, signal);
       if (unified === undefined) return;
       // Read once the server's controls are known (lanes asks for them when home has not), so a
       // first query still goes scoped; the state says which library it went to.
       const asked = this.box.get()[this.slice];
       const options = this.options(asked, this.session.searchCapabilities ?? asked);
-      if (this.box.get()[this.slice].library !== options.library) this.box.update(this.slice, search => ({ ...search, library: options.library }));
+      if (this.box.get()[this.slice].library !== options.library) this.write(search => ({ ...search, library: options.library }));
       // A first page is asked once per generation; asking again (a pending answer) is a new request.
-      const idempotencyKey = cursor || again ? this.session.key() : `search-${this.scope}-${generation}`;
+      const idempotencyKey = cursor || phase !== 'initial' ? this.session.key() : `search-${this.scope}-${generation}`;
       const request = { ...options, query, generation, cursor, idempotencyKey };
+      const trace = (event: string, fields?: Record<string, number | string | boolean>) => markSearchTiming(asked.startedAt, generation, event, fields);
+      if (this.typeAheadFor === generation && hasTypeAheadSearch(api)) {
+        const intent = phase === 'submit' || (cursor && this.submitted) ? 'submitted' : 'typing';
+        trace('send', { phase, mode: 'typeahead' });
+        const result = await api.searchTypeAhead({ ...request, intent }, signal);
+        trace('response', { count: result.items.length, pending: !!result.updates });
+        if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
+        const images = await connection.images();
+        if (signal.aborted || !this.current(generation)) return;
+        const date = this.dateDisplay(options.library);
+        const project = (title: V.TypeAheadCard) => typeAheadCard(title, this.searchArtWidth(), images, date, this.searchBackdropWidth());
+        if (phase !== 'submit') {
+          const live = liveSearch(result.live, images, Date.now());
+          this.write(state => {
+            const items = reconcileResults(state.fast.items, result.items.map(project), !!cursor);
+            this.updates = mergeSearchUpdates(this.updates, items, [], project);
+            return {
+              ...state,
+              typeAhead: true,
+              cachedEmpty: items.length || live.liveChannels.length || live.liveProgrammes.length ? undefined : state.cachedEmpty,
+              match: result.match ?? (cursor ? state.match : items.length ? 'title' : 'none'),
+              sources: state.sources && this.updates.sources,
+              fast: { ...state.fast, ...live, status: 'ready', items, nextCursor: result.nextCursor, loadingMore: false, error: '' },
+            };
+          });
+          if (!cursor && this.submitRequested) this.submitTypeAhead(query, generation);
+        } else if (result.updates?.sources.length) {
+          this.updates = { deliveries: new Set(), sources: result.updates.sources.map(source => ({ ...source, state: 'loading', items: [] })) };
+          this.write(state => ({ ...state, cachedEmpty: undefined, sources: this.updates.sources }));
+          void this.pollUpdates(api, result.updates.handle, generation, signal, project);
+        } else this.finishTypeAhead(query);
+        return;
+      }
+      trace('send', { phase, mode: unified ? 'auto' : 'fast' });
       const result = await (unified && hasUnifiedSearch(api) ? api.searchAuto(request, signal) : api.search(request, signal));
+      trace('response', { count: result.items.length, pending: result.state === 'pending', retrySeconds: result.retry?.afterSeconds ?? 0 });
+      if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const images = await connection.images();
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const live = liveSearch(result.live, images, Date.now());
       const dateDisplay = this.dateDisplay(options.library);
-      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.artWidth()));
+      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
+      trace('projected', { count: items.length });
       if (unified && !cursor) return this.ranked(query, generation, result, items, live);
-      this.patch('fast', { status: 'ready', items: cursor ? [...this.box.get()[this.slice].fast.items, ...items] : items, nextCursor: result.nextCursor, loadingMore: false, error: '', ...live });
-      if (!cursor) this.describeIfWanted(query, generation);
+      this.write(state => ({
+        ...state,
+        refreshing: false,
+        cachedEmpty: undefined,
+        fast: { status: 'ready', items: reconcileResults(state.fast.items, items, !!cursor), nextCursor: result.nextCursor, loadingMore: false, error: '', ...live },
+      }));
+      if (!cursor) {
+        this.describeIfWanted(query, generation);
+        this.remember(query);
+      }
     } catch (error) {
       if (signal.aborted || epoch !== this.session.epoch || !this.current(generation)) return;
+      if (cursor && this.typeAheadFor === generation && error instanceof VelaError
+        && error.status === 409 && error.detail.code === 'cursor_expired') {
+        const submitted = this.submitted;
+        this.setQuery(query, true);
+        if (submitted) this.submit(query);
+        return;
+      }
+      if (phase === 'submit') {
+        this.finishTypeAhead(query);
+        return;
+      }
+
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
       if (!signal.aborted && epoch === this.session.epoch && this.current(generation)) {
-        this.patch('fast', { loadingMore: false, status: 'failed', error: message(error) });
+        this.write(state => ({
+          ...state, refreshing: false, cachedEmpty: undefined,
+          fast: { ...state.fast, loadingMore: false, status: state.fast.items.length ? 'ready' : 'failed', error: message(error) },
+        }));
       }
+    }
+  }
+
+  private finishTypeAhead(query: string): void {
+    this.write(state => ({ ...state, refreshing: false, cachedEmpty: undefined }));
+    this.remember(query);
+  }
+
+  private async pollUpdates(
+    api: TypeAheadSearch, handle: string, generation: number, signal: AbortSignal,
+    project: (title: V.TypeAheadCard) => Card, after?: string, failures = 0,
+  ): Promise<void> {
+    while (!signal.aborted && this.current(generation)) {
+      // One request owns the aggregate cursor. A missing or expired handle closes its sections.
+      let answer: V.TypeAheadUpdatesResponse | undefined;
+      try {
+        answer = await searchDeadline(signal, 18_000, request => api.searchUpdates(handle, after, request));
+        failures = 0;
+      } catch (error) {
+        if (signal.aborted || !this.current(generation)) return;
+        const gone = error instanceof VelaError && (error.status === 404 || error.status === 410);
+        if (!gone && failures < 2) {
+          this.later(200 * (failures + 1), generation, () => void this.pollUpdates(api, handle, generation, signal, project, after, failures + 1));
+          return;
+        }
+      }
+      if (signal.aborted || !this.current(generation)) return;
+      const state = this.box.get()[this.slice];
+      const matching = answer?.generation === generation ? answer : undefined;
+      const terminal = !matching || matching.terminal;
+      this.updates = mergeSearchUpdates(this.updates, state.fast.items, matching?.batches ?? [], project, terminal);
+      if (terminal || this.updates.sources !== state.sources) this.write(current => ({
+        ...current,
+        sources: this.updates.sources,
+        ...(terminal ? { refreshing: false, cachedEmpty: undefined } : {}),
+      }), 'updates');
+      if (terminal) {
+        this.remember(state.query);
+        return;
+      }
+      after = matching?.after ?? after;
     }
   }
 
@@ -410,7 +673,7 @@ export class Search {
       const images = await connection.images();
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const dateDisplay = this.dateDisplay(options.library);
-      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.artWidth()));
+      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
       this.patch('descriptive', { nextCursor: result.nextCursor, loadingMore: false });
       this.described(query, generation, result.descriptive, cursor ? [...this.box.get()[this.slice].descriptive.items, ...items] : items, cursor);
     } catch (error) {
@@ -422,50 +685,50 @@ export class Search {
     }
   }
 
-  /**
-   * A unified-search server's first page: the one list as it ranked it. While slower lookups are
-   * pending it is asked again on its terms and the list replaced. Meanwhile the list already shows
-   * when it has titles and no description matching is still running (remote catalogue items only
-   * join its end); otherwise it stays loading, so description matches never replace a list shown.
-   */
+  /** Show the first useful answer and preserve confirmed card positions during refinement. */
   private ranked(query: string, generation: number, result: V.SearchResponse, items: Card[], live: Pick<SearchState['fast'], 'liveChannels' | 'liveProgrammes'>): void {
     const retry = result.retry;
     const pending = result.state === 'pending' && retry?.allowed === true && this.reasks < MAX_REASKS;
     const described = result.descriptive?.state;
     const describing = described === 'pending' || described === 'busy' || described === 'partial';
-    const hold = pending && (items.length === 0 || describing);
-    const shown = this.box.get()[this.slice].fast.status === 'ready';
-    if (!hold || !shown) {
-      this.box.update(this.slice, search => ({
-        ...search,
-        match: hold ? search.match : result.match ?? (items.length ? 'title' : 'none'),
-        fast: hold
-          ? { ...search.fast, status: 'loading', error: '' }
-          : { ...search.fast, status: 'ready', items, nextCursor: result.nextCursor, loadingMore: false, error: '', ...live },
-      }));
+    const descriptionRetry = result.descriptive?.retry;
+    const descriptionStatus = !described ? 'unavailable' : pending && describing ? 'loading'
+      : described === 'failed' || (describing && !descriptionRetry?.allowed) ? 'failed' : 'ready';
+    this.write(search => {
+      const next = pending && items.length === 0 ? search.fast.items : reconcileResults(search.fast.items, items, this.confirmed);
+      const hasResults = next.length > 0 || live.liveChannels.length > 0 || live.liveProgrammes.length > 0;
+      const status = !pending || hasResults ? 'ready' : 'loading';
+      const nextCursor = pending ? undefined : result.nextCursor;
+      const match = result.match ?? (next.length ? 'title' : 'none');
+      const cachedEmpty = pending && !hasResults ? search.cachedEmpty : undefined;
+      const before = search.fast;
+      const sameLive = (before.liveChannels.length || live.liveChannels.length || before.liveProgrammes.length || live.liveProgrammes.length)
+        ? JSON.stringify([before.liveChannels, before.liveProgrammes]) === JSON.stringify([live.liveChannels, live.liveProgrammes]) : true;
+      const sameFast = before.status === status && before.items === next && before.nextCursor === nextCursor
+        && !before.loadingMore && !before.error && sameLive;
+      const sameDescription = search.descriptive.status === descriptionStatus && !search.descriptive.canRetry;
+      if (sameFast && sameDescription && search.refreshing === pending && search.cachedEmpty === cachedEmpty && search.match === match) return search;
+      return {
+        ...search, refreshing: pending, cachedEmpty, match,
+        fast: sameFast ? before : { status, items: next, nextCursor, error: '', ...live },
+        descriptive: sameDescription ? search.descriptive : { ...search.descriptive, status: descriptionStatus, canRetry: false },
+      };
+    }, 'auto');
+    this.confirmed ||= items.length > 0;
+    if (descriptionStatus === 'failed' && descriptionRetry?.allowed) {
+      this.later(retryDelay(descriptionRetry), generation, () => this.patch('descriptive', { canRetry: true }));
     }
-    // The description side, as the list's note and retry read it: no items of its own.
-    if (!described) this.patch('descriptive', { status: 'unavailable', canRetry: false });
-    else if (pending && describing) this.patch('descriptive', { status: 'loading', canRetry: false });
-    else if (described === 'failed' || (describing && !result.descriptive?.retry?.allowed)) {
-      this.patch('descriptive', { status: 'failed', canRetry: false });
-      if (result.descriptive?.retry?.allowed) this.later(this.wait(result.descriptive.retry), generation, () => this.patch('descriptive', { canRetry: true }));
-    } else this.patch('descriptive', { status: 'ready', canRetry: false });
     if (pending) {
       this.reasks++;
-      this.later(this.wait(retry), generation, () => void this.fast(query, generation, undefined, true));
-    }
-  }
-
-  private wait(retry: { afterSeconds?: number } | undefined): number {
-    return Math.max(1, Math.ceil(retry?.afterSeconds ?? 1)) * 1000;
+      this.later(retryDelay(retry), generation, () => this.enqueue(() => this.fast(query, generation, undefined, 'reask'), true));
+    } else this.remember(query);
   }
 
   /** The lane's honest state for an answer, asking again while the server keeps working and allows it. */
   private described(query: string, generation: number, state: V.DescriptiveSearchState | undefined, items: Card[], cursor?: string): void {
     const status = state?.state ?? 'ready';
     const allowed = state?.retry?.allowed === true;
-    const wait = this.wait(state?.retry);
+    const wait = retryDelay(state?.retry);
     const still = status === 'pending' || status === 'busy';
     if (status === 'failed' || (still && !allowed)) {
       this.patch('descriptive', { status: 'failed', items, error: '', canRetry: false });
@@ -478,6 +741,7 @@ export class Search {
     if (more) this.patch('descriptive', { status: 'loading', error: '', canRetry: false });
     else this.patch('descriptive', { status: 'ready', items, error: '', canRetry: false });
     if (more) this.later(wait, generation, () => void this.descriptive(query, generation, cursor));
+    else if (!cursor) this.remember(query);
   }
 
   /** Ask the descriptive lane again, once the server has allowed it (a unified server: the whole list). */
@@ -485,8 +749,12 @@ export class Search {
     const { query, generation, descriptive, match } = this.box.get()[this.slice];
     if (!query.trim() || !descriptive.canRetry) return;
     if (match !== undefined) {
-      this.patch('descriptive', { status: 'loading', canRetry: false });
-      void this.fast(query.trim(), generation, undefined, true);
+      this.write(state => ({
+        ...state,
+        refreshing: true,
+        descriptive: { ...state.descriptive, status: 'loading', canRetry: false },
+      }));
+      this.enqueue(() => this.fast(query.trim(), generation, undefined, 'reask'), true);
     } else void this.descriptive(query.trim(), generation);
   }
 
@@ -504,14 +772,33 @@ export class Search {
 
   private stopTimers(): void {
     if (this.pause) clearTimeout(this.pause);
-    if (this.typing) clearTimeout(this.typing);
-    this.typing = undefined;
+    if (this.sendTimer) clearTimeout(this.sendTimer);
+    this.sendTimer = undefined;
+    this.queued = undefined;
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
     this.pause = undefined;
   }
 
+  private write(change: (state: SearchState) => SearchState, reason = 'lane'): void {
+    if (!searchProfileEnabled) {
+      this.box.update(this.slice, change);
+      return;
+    }
+    const before = this.box.get()[this.slice];
+    const started = performance.now();
+    this.box.update(this.slice, change);
+    const after = this.box.get()[this.slice];
+    markSearchTiming(after.startedAt, after.generation, 'store-write', {
+      reason, changed: after !== before, publishMs: Math.round(performance.now() - started),
+    });
+  }
+
   private patch<K extends 'fast' | 'descriptive'>(lane: K, change: Partial<SearchState[K]>): void {
-    this.box.update(this.slice, search => ({ ...search, [lane]: { ...search[lane], ...change } }));
+    this.write(search => {
+      const current = search[lane];
+      if ((Object.keys(change) as (keyof SearchState[K])[]).every(key => current[key] === change[key])) return search;
+      return { ...search, [lane]: { ...current, ...change } };
+    });
   }
 }

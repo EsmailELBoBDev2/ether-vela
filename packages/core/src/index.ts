@@ -5,6 +5,7 @@ export { artworkURL, type Images } from './discovery/artwork';
 export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, withDateDisplay } from './discovery/models';
 export { adoptRows, drawnAs } from './discovery/progress';
 export { clock, duration, localeContext, minute, msg, number, percent, plural, second, setLocale, time, withLocale } from './i18n';
+export { calendarDay, dateText } from './i18n/date';
 export type { LocaleContext } from './i18n';
 export { VelaError } from './adapter/errors';
 export type { FailureKind } from './store/state';
@@ -21,9 +22,10 @@ export type { MediaCapabilities, VelaPlatform } from './store/platform';
 export type { Load, Loadable } from './store/state';
 export type { AuthPhase, AuthState, QuickCode } from './store/auth';
 export type { PlexChoiceOption, PlexLinkView, ProbeResult, ServerOption, ServerResult, ServersState } from './store/servers';
-export type { HomeRetry, HomeState } from './store/home';
+export type { HomeState } from './store/home';
 export { personSectionLabels, libraryKey, type CollectionPage, type LibraryQuery, type LibraryScope } from './store/catalogue';
 export type { LiveChannelResult, LiveProgrammeResult, SearchLane, SearchState } from './store/search';
+export { currentSearchTrace, markSearchInput, markSearchTiming, searchProfileEnabled, searchTimingEnabled } from './store/search-timing';
 export { namesTitle, normalizeQuery, readsAsDescription, searchList, wantsDescription, type SearchList } from './store/search-list';
 export type { MediaAccessGrant, PlaybackPhase, PlaybackState, PlaybackTarget } from './store/playback';
 export { sendKeepalive, stopSessionsOnPageHide } from './store/unload';
@@ -65,7 +67,7 @@ export { sendCommand } from './adapter/commands';
 
 export type { TitleActions, MediaVersion, RemoteSubtitle, SubtitleSearchResult, SubtitleLanguages } from './adapter/media-actions';
 export { languageLabel, orderSubtitleLanguages, type SubtitleLanguage } from './subtitle-languages';
-export { parseFacetCollectionId, facetCollectionQuery, libraryCardArtwork, libraryCard, libraryCardRatio, classExperience, libraryExperience, libraryHomeTab, libraryTabs, VELA_EXPERIENCES, type VelaExperience } from './library-presentation';
+export { watchStateFacet, parseFacetCollectionId, facetCollectionQuery, libraryCardArtwork, libraryCard, libraryCardRatio, classExperience, libraryExperience, libraryHomeTab, libraryTabs, VELA_EXPERIENCES, type VelaExperience } from './library-presentation';
 
 export { canSeeAll } from './store/rows';
 export { authFlow, initialAuthFlow, selectedAuthFlow, type AuthFlow, type AuthFlowEvent, type AuthStep } from './store/auth-flow';
@@ -90,3 +92,10 @@ export { albumInOrder, DEFAULT_SOUND, EQ_BANDS_HZ, EQ_PRESETS, EQ_RANGE_DB, LEVE
 export { childCountsLine, childCountsOf, childrenKey, childSectionLabel, childSections, childSectionsWait, recommendationTabWaits, settledPluginLevels, videoRoleLabel, pluginLevelsOf, recommendationTab, tabCard, type PluginLevels } from './plugin-levels';
 
 export { resultKey, searchServers, type SearchSection, type SearchResult } from './store/multi-search';
+
+export { hasDiscMenus, type DiscMenus } from './adapter/capabilities';
+export { nextButton, spriteFrame, type DiscDirection } from './disc/scene';
+export type { DiscOpenOptions, DiscStoreState } from './store/disc';
+export type { DiscFormat, DiscInput, DiscKey, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, DiscStream, MenuButton, MenuScene, TitleDisc, Rect, Sprite } from './wire';
+
+export { discReachedEnd, discTitleDuration } from './disc/playback-end';

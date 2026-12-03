@@ -292,7 +292,7 @@ const myMedia: Node = {
   type: 'box',
   when: [
     { test: 'env.searching', not: true },
-    { test: 'env.libraryCount', is: 'gt', value: '0' },
+    { test: 'env.homeMediaCount', is: 'gt', value: '0' },
   ],
   style: col({ gap: '8px', 'padding-bottom': '26px' }),
   small: { gap: '6px', 'padding-bottom': '18px' },
@@ -324,7 +324,7 @@ const myMedia: Node = {
           children: [
             {
               type: 'repeat',
-              over: 'nav.destinations',
+              over: 'home.media',
               item: {
                 type: 'box',
                 style: row({ 'flex-shrink': '0' }),

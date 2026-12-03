@@ -1,7 +1,8 @@
-import { expect, type Locator } from 'e2e';
+import { expect, type App, type Locator, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
+import { signInMockViewer } from './sign-in';
 
 async function seekFraction(scrubber: Locator, fraction: number) {
   const box = await scrubber.boundingBox();
@@ -19,20 +20,53 @@ async function position(scrubber: Locator) {
   return Number(await scrubber.getAttribute('aria-valuenow'));
 }
 
+async function signInForNativeOriginal(app: App, browser: Browser, screen: Screen) {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  // These cases exercise native file reads. An exposed WebGPU API without an
+  // adapter can otherwise start the packet engine and fall back before the seek.
+  await page.addInitScript(() => {
+    if (Reflect.get(navigator, 'gpu')) Object.defineProperty(navigator, 'gpu', { value: undefined });
+  });
+}
+
 async function originalLostRemaining(browser: Browser) {
   return browser.evaluate(async () => ((await (await fetch('/__admin/faults')).json()) as { originalLost409: number }).originalLost409);
 }
 
-describe('Film deterministic release gate', { session: 'mock-film' }, () => {
+const PRESSURE_DROP = 'episode-1-3';
+const A_DISTANT_LIGHT = 'episode-1-4';
+const EPISODES = [PRESSURE_DROP, A_DISTANT_LIGHT];
+
+async function restoreEpisodes(browser: Browser) {
+  const before = await browser.evaluate(async ids => Promise.all(ids.map(async id => {
+    const response = await fetch('/__admin/download-watch/' + id);
+    if (!response.ok) throw new Error('Reading mock watch state failed');
+    return response.json();
+  })), EPISODES);
+
+  return async () => {
+    expect(await browser.evaluate(async ({ before, ids }) => Promise.all(ids.map(async (id, index) =>
+      (await fetch('/__admin/download-watch/' + id, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(before[index]),
+      })).status)), { before, ids: EPISODES })).toEqual([200, 200]);
+  };
+}
+
+describe('Film deterministic release gate', () => {
+  // Every case signs in afresh: an earlier case can rotate the server-side grant.
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
-    await screen.getByRole('button', /^Versions,/).tap();
+    await screen.getByRole('button', 'Versions').tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
     await expect(screen.getByText('Your choice')).toBeVisible();
     await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
     await expect(screen.getByRole('radio', /Director’s Cut/)).toBeDisabled();
     await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+    await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+    await screen.getByTestId('detail-play').tap();
 
     await waitForVideoReady(browser, screen);
     expect(await browser.evaluate(async () => (await fetch('/__admin/failover', { method: 'POST' })).status)).toBe(200);
@@ -42,50 +76,105 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
     await screen.getByRole('button', 'Close player').tap();
   });
 
-  test('intro, credits, and final credits expose the right actions', async ({ app, screen }) => {
-    await app.open('/vela/watch/episode-1-3');
-    await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
-    const scrubber = screen.getByTestId('player-scrub');
-    await expect(scrubber).toBeEnabled({ timeout: 30_000 });
-    await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+  test('intro, credits, and final credits expose the right actions', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await expect(screen.getByTestId('vela-launch')).toBeHidden();
+    const restore = await restoreEpisodes(browser);
+    try {
+      await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=0');
+      await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
+      const scrubber = screen.getByTestId('player-scrub');
+      await waitForVideoPlayback(browser, screen);
+      const waitForSkip = async (seconds: number) => {
+        await expect.poll(async () => {
+          const video = await videoState(browser);
+          return video.hasFrame && !video.seeking && video.position >= seconds - 0.5;
+        }, { timeout: 30_000 }).toBe(true);
+      };
 
-    await seekFraction(scrubber, 10 / 180);
-    await expect(screen.getByTestId('player-skip-intro')).toBeVisible({ timeout: 30_000 });
-    await screen.getByTestId('player-skip-intro').tap();
-    await seekFraction(scrubber, 30 / 180);
-    await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
+      await seekFraction(scrubber, 10 / 180);
+      await expect(screen.getByTestId('player-skip-intro')).toBeVisible({ timeout: 30_000 });
+      await app.screenshot('film-skip-intro');
+      await screen.getByTestId('player-skip-intro').tap();
+      await waitForSkip(25);
+      await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
 
-    await seekFraction(scrubber, 145 / 180);
-    await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 30_000 });
-    await screen.getByTestId('player-skip-credits').tap();
-    await seekFraction(scrubber, 160 / 180);
-    await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
+      await seekFraction(scrubber, 145 / 180);
+      await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 30_000 });
+      await screen.getByTestId('player-skip-credits').tap();
+      await waitForSkip(155);
+      await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
 
-    await seekFraction(scrubber, 170 / 180);
-    await expect(screen.getByTestId('player-skip-next')).toBeVisible({ timeout: 30_000 });
-    await screen.getByTestId('player-skip-next').tap();
-    await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 30_000 });
-    await screen.getByRole('button', 'Close player').tap();
+      await seekFraction(scrubber, 170 / 180);
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
+      await screen.getByRole('button', 'Play now').tap();
+      await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 30_000 });
+    } finally {
+      const close = screen.getByRole('button', 'Close player');
+      try {
+        if (await close.isVisible()) await close.press('Enter');
+      } finally {
+        await app.open('/vela/');
+        await restore();
+      }
+    }
+  });
+
+  test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await expect(screen.getByTestId('vela-launch')).toBeHidden();
+    const restore = await restoreEpisodes(browser);
+    try {
+      await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=162');
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
+      await expect(screen.getByRole('button', 'Play now')).toBeEnabled();
+      await expect(screen.getByRole('button', 'Keep watching')).toBeEnabled();
+      await expect(screen.getByTestId('player-up-next-seconds')).toHaveText(/^Starts in [1-9] s$/);
+      await expect.poll(async () => browser.evaluate(async () => {
+        const response = await fetch('/__e2e/last-playback');
+        return response.ok ? (await response.json()).titleId : '';
+      }), { timeout: 30_000 }).toBe(A_DISTANT_LIGHT);
+      await expect(screen.getByTestId('player-up-next')).toBeHidden();
+      await expect.poll(() => browser.evaluate(async id =>
+        (await (await fetch('/__admin/download-watch/' + id)).json())?.played, PRESSURE_DROP)).toBe(true);
+      await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await waitForVideoPlayback(browser, screen);
+    } finally {
+      const close = screen.getByRole('button', 'Close player');
+      if (await close.isVisible()) await close.tap();
+      await app.open('/vela/');
+      await restore();
+    }
   });
 
   test('a lost original reopens the replacement at the held position and names its release', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
     await app.open('/vela/title/title-1-1');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
       // Leave later parts of the original unbuffered so the seek requests a new byte range.
       expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000 })).toBe(200);
       await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
-      await screen.getByRole('button', /^Versions,/).tap();
+      await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+      await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+      await screen.getByTestId('detail-play').tap();
       await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 30_000 });
-      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+      // Exercise recovery after playback started. The scrubber can be enabled
+      // while the native video is still opening or settling its initial position.
+      await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
       await seekFraction(scrubber, 0.35);
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(55);
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(55);
 
       expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: false })).toBe(200);
+      await browser.mouse.move(720, 700);
       await seekFraction(scrubber, 0.55);
+      await expect.poll(() => originalLostRemaining(browser)).toBe(0);
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-quality-button').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(90);
@@ -98,18 +187,26 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   });
 
   test('a pinned lost original opens the version picker without losing position', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
     await app.open('/vela/title/title-1-2');
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
       expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000 })).toBe(200);
-      await expect(screen.getByRole('button', /^Versions,/)).toBeVisible({ timeout: 30_000 });
-      await screen.getByRole('button', /^Versions,/).tap();
+      await expect(screen.getByRole('button', 'Versions')).toBeVisible({ timeout: 30_000 });
+      await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
-      await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+      await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+      await screen.getByTestId('detail-play').tap();
+      // Exercise recovery after playback started. The scrubber can be enabled
+      // while the native video is still opening or settling its initial position.
+      await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
-      await expect(scrubber).toBeEnabled({ timeout: 30_000 });
       await seekFraction(scrubber, 0.35);
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(55);
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.seeking ? video.position : 0;
+      }, { timeout: 10_000 }).toBeGreaterThan(55);
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
 
@@ -126,6 +223,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
     }
   });
   test('a title Ether is still preparing waits in the server\'s words past five attempts, then plays', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
     // Seven `preparing` answers a second apart: six download-queue positions, then finding a source.
@@ -146,6 +244,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
   });
 
   test('with a coarse pointer, mouse clicks just inside the top and bottom edges of the taller timeline target seek the film', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
     await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
     const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -165,6 +264,7 @@ describe('Film deterministic release gate', { session: 'mock-film' }, () => {
       expect(await browser.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
       await waitForVideoPlayback(browser, screen);
       // Paused, the controls stay up.
+      await browser.mouse.move(720, 700);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
       const scrubber = screen.getByTestId('player-scrub');

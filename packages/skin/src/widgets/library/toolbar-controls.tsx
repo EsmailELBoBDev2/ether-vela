@@ -30,6 +30,7 @@ export interface ButtonProps {
   accessibilityLabel?: string;
   onPress(): void;
   selected?: boolean;
+  disabled?: boolean;
   quiet?: boolean;
   preferred?: boolean;
   role?: 'button' | 'tab' | 'checkbox' | 'radio';
@@ -45,7 +46,7 @@ export interface ButtonProps {
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded,
 }, ref) {
   const look = useLook();
   const compact = useCompactControls();
@@ -60,6 +61,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     'background-color': tab && selected ? '$ui.accent' : focused || selected ? '$ui.controlHover' : '$ui.control',
     'border-color': focused && tab && selected ? '$ui.ink' : focused ? '$ui.accent' : checked && selected ? '$ui.ink' : '$ui.glassEdge' }),
   compact ? { height: 'auto' as const, minHeight: COMPACT_CHIP } : null,
+  disabled ? { opacity: 0.5 } : null,
   iconOnly ? { paddingLeft: 0, paddingRight: 0, aspectRatio: 1, alignItems: 'center' as const } : null];
   const content = <>
     {/* A tab's bold selected label must not resize the strip while its scenes are moving. */}
@@ -83,7 +85,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
       </View>}
   </>;
   return <FocusPressable ref={ref} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
-    accessibilityState={{ selected, checked: checked ? selected : undefined, expanded }}
+    disabled={disabled} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded } : {})}
     hasTVPreferredFocus={claim} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') (event.target as unknown as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).

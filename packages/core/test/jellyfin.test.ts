@@ -24,7 +24,12 @@ describe('JellyfinAdapter addresses', () => {
     const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
     expect(adapter.mediaURL('/jf/Videos/1/stream?api_key=secret&Static=true&X-Emby-Token=t')).toBe('https://media.example/jf/Videos/1/stream?Static=true');
     expect(() => adapter.mediaURL('https://elsewhere.example/jf/Videos/1')).toThrow('Media outside bound server');
-    expect(() => adapter.mediaURL('/other/Videos/1')).toThrow('Media outside bound server');
+    expect(adapter.mediaURL('/Videos/1/stream')).toBe('https://media.example/jf/Videos/1/stream');
+    expect(adapter.mediaURL('Videos/1/stream')).toBe('https://media.example/jf/Videos/1/stream');
+    expect(adapter.mediaURL('https://media.example/jf/Videos/1/stream')).toBe('https://media.example/jf/Videos/1/stream');
+    for (const path of ['https://media.example/Videos/1', '//elsewhere.example/jf/Videos/1', '//media.example/Videos/1', '/jf/../Videos/1', '/../Videos/1']) {
+      expect(() => adapter.mediaURL(path)).toThrow('Media outside bound server');
+    }
   });
 
   test('native playback URLs carry the token only as a query the host strips again', async () => {
@@ -51,14 +56,14 @@ describe('JellyfinAdapter requests', () => {
     expect(rows.map(row => [row.name, row.purpose, row.items[0]?.id])).toEqual([
       ['Recently Added', 'recentlyAdded', 'm1'], ['Crime', 'recommendation', 'm1'],
     ]);
-    expect(seen.every(call => call.url.searchParams.get('ParentId') === 'l1')).toBe(true);
+    expect(seen.filter(call => !call.url.pathname.endsWith('/Users/Me')).map(call => call.url.searchParams.get('ParentId'))).toEqual(['l1', 'l1']);
   });
 
   test('show recommendations use library-scoped next up and latest', async () => {
     const seen = routeFetch({ 'GET /jf/Users/viewer-1/Items': { Items: [episode] }, 'GET /jf/Shows/NextUp': { Items: [episode] } });
     const rows = await new JellyfinAdapter(BASE, new FakeCredentials()).libraryRows('l2', 'shows');
     expect(rows.map(row => row.purpose)).toEqual(['nextUp', 'recentlyAdded']);
-    expect(seen.every(call => call.url.searchParams.get('ParentId') === 'l2')).toBe(true);
+    expect(seen.filter(call => !call.url.pathname.endsWith('/Users/Me')).map(call => call.url.searchParams.get('ParentId'))).toEqual(['l2', 'l2']);
   });
 
   test('collections and genres use the selected library as parent', async () => {
@@ -74,10 +79,10 @@ describe('JellyfinAdapter requests', () => {
   test('signs in by name without a token and maps the user', async () => {
     const seen = routeFetch({ 'POST /jf/Users/AuthenticateByName': { AccessToken: 'tok', User: { Id: 'u1', Name: 'Ana', PrimaryImageTag: 'av' } } });
     const credentials = new FakeCredentials(null);
-    const result = await new JellyfinAdapter(BASE, credentials).signInWithPassword({ username: 'ana', password: 'pw', device: credentials.device, idempotencyKey: 'k' });
+    const result = await new JellyfinAdapter(BASE, credentials).signInWithPassword({ username: 'ana', password: '', device: credentials.device, idempotencyKey: 'k' });
     expect(result).toMatchObject({ accessToken: 'tok', refreshToken: 'tok', expiresAt: '9999-12-31T23:59:59Z', viewer: { id: 'u1', name: 'Ana', policyRevision: 'jellyfin' } });
     expect(result.viewer.avatar?.sizes[0]?.url).toBe('https://media.example/jf/Items/u1/Images/Primary?tag=av');
-    expect(seen[0]!.body).toEqual({ Username: 'ana', Pw: 'pw' });
+    expect(seen[0]!.body).toEqual({ Username: 'ana', Pw: '' });
     const authorization = seen[0]!.headers.get('authorization')!;
     expect(authorization).toContain('Client="Vela"');
     expect(authorization).toContain('DeviceId="device-test"');

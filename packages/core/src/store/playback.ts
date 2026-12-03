@@ -1,5 +1,6 @@
 import type { Downloads } from './downloads';
 import { adaptivePath, playerAdapts } from '../delivery';
+import { discReachedEnd } from '../disc/playback-end';
 // Playback: the plan for a title, extra or channel; following the session while it plays (the
 // server's event stream, or snapshot reads for a server without one); the player's session
 // commands and observations; and stopping. Media credentials never enter state: the trusted host
@@ -9,14 +10,16 @@ import { hasSubtitleSearch, type SubtitleLanguages, type SubtitleSearchResult } 
 import { deviceLanguages, type SubtitleLanguage } from '../subtitle-languages';
 import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
-import { hasEventStream, hasLibraryLive, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
+import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
 import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
 import { finalRefusal, serverRefused, startRefusal, startRetry } from './start-retry';
 import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, QUIET_SECONDS, stallDeadline, stallVerdict, stallWatch, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
+import { card } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
+import type { Card } from '../models';
 import { followSession } from '../protocol/events';
 import { randomId } from '../protocol/id';
 import { commandFailure, staleGeneration, type CommandOrigin } from './command-failure';
@@ -274,6 +277,7 @@ export class Playback {
   /** Series-track context for the active title session: server, viewer, title and series ID. */
   private sessionContext: { sessionId: string; serverId: string; viewerId: string; titleId: string; showId?: string; connection: Connection } | undefined;
   private externalId: string | undefined;
+  private discOwned = false;
   private follow: AbortController | undefined;
   /** Read the followed session's snapshot now (servers without an event stream), not at the next poll. */
   private followNow: ((sessionId: string) => void) | undefined;
@@ -371,13 +375,14 @@ export class Playback {
     await this.request({ run, target, key: `play-${target.kind}-${target.id}-${randomId()}` }, 0, 0);
   }
 
-  /** Follow a live owner's existing plan without taking responsibility for stopping it. */
-  async attach(target: PlaybackTarget, existing: V.PlaybackPlan): Promise<void> {
+  /** Follow an existing plan whose owner is responsible for stopping it. */
+  async attach(target: PlaybackTarget, existing: V.PlaybackPlan, owner?: 'disc'): Promise<void> {
     const recovery = this.pendingTimeshiftRecovery;
     this.end();
     const run = {};
     this.run = run;
     this.externalId = existing.sessionId;
+    this.discOwned = owner === 'disc';
     const connection = await this.session.ready();
     if (this.run !== run) return;
     const plan = connection.plan(existing);
@@ -758,8 +763,8 @@ export class Playback {
         this.armWatchdog(sessionId);
       }
       const ended = plan.state === 'ended' && this.box.get().playback.phase !== 'ended';
-      // A live session the server stopped under the viewer is a failure (Try again), not an end.
-      if (ended && serverEnd(this.box.get().playback.target, this.lastPosition?.sessionId === sessionId && this.lastPosition.ended) === 'stopped') {
+      // Live and disc-owned sessions can be stopped by the server before playback reaches EOF.
+      if (ended && this.serverStopped(sessionId)) {
         console.warn(`Vela playback: session ${sessionId} stopped by the server; giving up`);
         this.giveUp(true);
         return;
@@ -988,6 +993,11 @@ export class Playback {
     // Only an established session is recovered: a start that never reached one (no session id)
     // already ended in its own failed or retrying state.
     if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return;
+    // Only the disc program can issue a new playback plan for this part of the disc.
+    if (this.discOwned) {
+      this.giveUp(true);
+      return;
+    }
     const attempt = this.stall?.attempt ?? this.watch?.restarts ?? 0;
     if (stallVerdict({ attempt }) === 'give-up') {
       console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
@@ -1786,6 +1796,11 @@ export class Playback {
     return plan?.sessionId === sessionId && plan.paths.some(path => path.id === pathId);
   }
 
+  private serverStopped(sessionId: string): boolean {
+    const ended = this.lastPosition?.sessionId === sessionId && this.lastPosition.ended;
+    return !ended && (this.discOwned || serverEnd(this.box.get().playback.target, ended) === 'stopped');
+  }
+
   /** Read the session's authoritative plan again (the player found its grant expired or a reply stale).
    * False when the session is gone (the server ended it, or it cannot be read): the caller starts over. `ended` is
    * called when the read says the session ended or is no longer known. */
@@ -1798,9 +1813,8 @@ export class Playback {
       if (snapshot.plan.state === 'ended') {
         ended?.();
         const current = this.box.get().playback;
-        const playerEnded = this.lastPosition?.sessionId === sessionId && this.lastPosition.ended;
-        if (this.recovering || current.sessionId !== sessionId || current.phase !== 'playing' || serverEnd(current.target, playerEnded) !== 'stopped') return false;
-        // A live session the server stopped: the viewer is told (Try again), as when its events say so.
+        if (this.recovering || current.sessionId !== sessionId || current.phase !== 'playing' || !this.serverStopped(sessionId)) return false;
+        // Handle a server stop the same way whether the snapshot or event stream reports it.
         console.warn(`Vela playback: session ${sessionId} stopped by the server; giving up`);
         this.giveUp(true);
         return true;
@@ -1918,6 +1932,10 @@ export class Playback {
       return { accepted: true };
     }
     const ended = observation.state === 'ended';
+    const { plan } = this.box.get().playback;
+    if (ended && this.discOwned && (plan?.sessionId !== sessionId || !discReachedEnd(plan, observation, observation.positionSeconds))) {
+      return { accepted: true };
+    }
     this.lastPosition = { sessionId, seconds: observation.positionSeconds, ended };
     // Known as in flight at once, so a stop issued right after (an advance, Stop) waits for it.
     const held = this.held.get(sessionId);
@@ -1932,6 +1950,11 @@ export class Playback {
     // A session may go on past the player's end (a multi-part title's next part): show its plan at once.
     if (ended) void sent.then(() => this.followNow?.(sessionId), () => undefined);
     return sent;
+  }
+
+  /** A disc transition can release the media session as soon as the VM receives its input. */
+  async flushObservation(): Promise<void> {
+    await this.reporting;
   }
 
   private clearLiveRecoveryNotice(sessionId: string, notice: string): void {
@@ -2163,7 +2186,7 @@ export class Playback {
   }
 
   /** Stop playing: the server releases the session at the plan's generations. */
-  async stop(): Promise<void> {
+  async stop(options?: { completeEpisode: string }): Promise<void> {
     const { target, phase } = this.box.get().playback;
     const plan = this.box.get().playback.plan ?? this.abandoned;
     const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
@@ -2178,7 +2201,8 @@ export class Playback {
     }
     if (plan?.state === 'ended') this.held.delete(plan.sessionId);
     if (!plan || plan.state === 'ended') return;
-    await this.finish(plan, target, phase, last, this.reporting);
+    const completed = !!options && target?.kind === 'title' && plan.titleId === options.completeEpisode;
+    await this.finish(plan, target, phase, last, this.reporting, false, completed);
   }
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
@@ -2219,14 +2243,14 @@ export class Playback {
     this.recovering = false;
     this.established = false;
     this.abandoned = null;
-    this.patch({ phase: 'failed', plan: null, sessionId: '', error: '', errorCode: 'playback_stalled', errorClass: 'transient',
+    this.patch({ phase: 'failed', plan: null, sessionId: this.discOwned ? current.sessionId : '', error: '', errorCode: 'playback_stalled', errorClass: 'transient',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
     if (plan && (plan.state === 'ended' || serverEnded)) this.held.delete(plan.sessionId);
     else if (plan) void this.finish(plan, current.target, current.phase, last, this.reporting);
   }
 
   /** Release a session that played, then publish the resume state the server kept for it. */
-  private async finish(plan: V.PlaybackPlan, target: PlaybackTarget | null, phase: PlaybackPhase, last: LastPosition | undefined, reported: Promise<V.Ack | undefined>, handedOver = false): Promise<void> {
+  private async finish(plan: V.PlaybackPlan, target: PlaybackTarget | null, phase: PlaybackPhase, last: LastPosition | undefined, reported: Promise<V.Ack | undefined>, handedOver = false, completeEpisode = false): Promise<void> {
     const held = this.held.get(plan.sessionId);
     const epoch = held?.epoch ?? this.session.epoch;
     const release = () => {
@@ -2258,6 +2282,12 @@ export class Playback {
       release();
       const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
       if (epoch === this.session.epoch && titleId && plan.purpose !== 'preview') {
+        // Advancing from the end of the story lets the credits finish at the viewer's choice.
+        // Persist completion after Stop, which itself can write a resume cursor.
+        if (completeEpisode && !last?.ended && hasTitleManagement(adapter) && (!canStop || await canStop())) {
+          await adapter.setTitleWatch(titleId, { played: true, idempotencyKey: this.session.key() });
+          last = { sessionId: plan.sessionId, seconds: 0, ended: true };
+        }
         // Some servers return the raw session cursor even though their resume policy drops
         // it. Read the persisted watch state before publishing any resume UI.
         const detail = await adapter.detail(titleId, true);
@@ -2313,6 +2343,7 @@ export class Playback {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;
     this.externalId = undefined;
+    this.discOwned = false;
     this.run = undefined;
     this.follow?.abort();
     this.follow = undefined;
@@ -2328,9 +2359,10 @@ export class Playback {
    * The episode after `episode` in its series, for the player's Next episode, or null when it is the
    * last (or its series cannot be read). Read from the server's own title details, whatever its kind.
    */
-  async nextEpisode(episode: EpisodeRef): Promise<V.Title | null> {
+  async nextEpisode(episode: EpisodeRef): Promise<Card | null> {
     const connection = await this.session.ready();
-    return episodeAfter(episode, id => connection.adapter.detail(id));
+    const next = await episodeAfter(episode, id => connection.adapter.detail(id));
+    return next ? card(next, '', await connection.images()) : null;
   }
 
   /**

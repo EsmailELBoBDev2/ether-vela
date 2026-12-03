@@ -1,5 +1,5 @@
 import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
-import { belowBar, chromeDisc, display, focusRing, gutter, gutterSmall, is, navFocus, phone, sans, small, veil, wordmark } from './look';
+import { belowBar, chromeDisc, display, gutter, gutterSmall, is, navFocus, phone, sans, small, veil, wordmark } from './look';
 
 // A primary destination: the current one in full ink and weight, with the underline that
 // glides between destinations (a shared element).
@@ -19,6 +19,7 @@ export const navBase: Style = {
 export const navUnderline = (when: Condition[]): Node => ({
   type: 'box',
   when,
+  groupFocus: { opacity: '0' },
   sharedElement: 'nav-underline',
   layoutTransition: '460ms ease-out',
   style: {
@@ -84,14 +85,14 @@ const moreNavButton: Node = {
 };
 
 const moreDestination = (on: Condition[], press: BoxNode['press'], label: string, testId: string): Node => ({
-  type: 'box', press, label, testId, a11y: { current: on },
+  type: 'box', group: true, press, label, testId, a11y: { current: on },
   style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '10px',
     'min-height': '44px', 'flex-shrink': '0', padding: '0px 12px', 'border-radius': '$ui.radiusControl', color: '$ui.ink', 'font-size': '14px' },
   states: [{ when: on, style: { 'background-color': '$ui.control', 'font-weight': '700' } }],
   hover: { 'background-color': '$ui.control' }, focus: navFocus,
   children: [
     { type: 'text', text: label, style: { flex: '1', 'line-clamp': '1' } },
-    { type: 'box', when: on, style: { width: '6px', height: '6px', 'border-radius': '3px', 'background-color': '$ui.accent', 'flex-shrink': '0' } },
+    { type: 'box', when: on, groupFocus: { opacity: '0' }, style: { width: '6px', height: '6px', 'border-radius': '3px', 'background-color': '$ui.accent', 'flex-shrink': '0' } },
   ],
 });
 
@@ -155,7 +156,7 @@ const compactNavigation: Node = {
         'background-color': '$ui.control', color: '$ui.ink', transition: 'background-color 180ms linear',
       },
       groupHover: { 'background-color': '$ui.controlHover' },
-      groupFocus: { 'box-shadow': focusRing },
+      groupFocus: navFocus,
       children: [
         { type: 'icon', symbol: 'menu', style: { width: '16px', height: '16px', 'flex-shrink': '0', color: '$ui.inkSecondary' } },
         // The section's name: Home, Live TV, the library's name, or "Library" while it is unknown.
@@ -377,7 +378,7 @@ export const shell: Node = {
               small: { border: 'none', 'background-color': 'transparent', 'backdrop-filter': 'none' },
               group: true,
               hover: { 'background-color': '$ui.controlHover' },
-              focus: { 'box-shadow': focusRing },
+              focus: navFocus,
               states: [{ when: [small], style: {}, hover: {}, focus: {} }],
               children: [
                 { type: 'icon', when: [{ ...small, not: true }], symbol: 'search', style: { width: '18px', height: '18px' } },
@@ -386,7 +387,7 @@ export const shell: Node = {
                   when: [small],
                   style: chromeDisc(),
                   groupHover: { 'background-color': '$ui.controlHover' },
-                  groupFocus: { 'box-shadow': focusRing },
+                  groupFocus: navFocus,
                   children: [{ type: 'icon', symbol: 'search', style: { width: '16px', height: '16px' } }],
                 },
               ],

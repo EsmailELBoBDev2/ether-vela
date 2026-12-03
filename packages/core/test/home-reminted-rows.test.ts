@@ -7,7 +7,7 @@ import { Home, initialHome } from '../src/store/home';
 import { Rows } from '../src/store/rows';
 import { StateBox, idle } from '../src/store/state';
 import type { VelaState } from '../src/store';
-import type { Session } from '../src/store/session';
+import { Session } from '../src/store/session';
 import type { Bootstrap, Row as WireRow } from '../src/wire';
 
 const title = (id: string, positionSeconds = 0, played = false) => ({
@@ -77,7 +77,7 @@ class Feed {
 
 function harness(feed: Feed, onWait: (ms: number) => void = () => {}) {
   const box = new StateBox({ home: initialHome, libraries: idle(), rows: {} } as unknown as VelaState);
-  const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: feed.adapter, images: async () => undefined }), check() {} };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ adapter: feed.adapter, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, 7_000, 1, 0, async () => {});
   const waits: number[] = [];
   const rows = new Rows(box, session as unknown as Session, () => 640, row => home.resolveRow(row), async ms => { waits.push(ms); onWait(ms); });

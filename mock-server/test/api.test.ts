@@ -272,6 +272,28 @@ describe('mock server: catalogue and live', () => {
     expect(backwards.status).toBe(400);
   });
 
+  test('bootstrap_changed refuses exactly the armed number of reads', async () => {
+    const arm = (reads: number) => fetch(`${mock.url}/__admin/faults`, {
+      method: 'POST', body: JSON.stringify({ bootstrapChangedReads: reads }),
+    });
+    expect((await arm(2)).status).toBe(200);
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await call('/bootstrap', { headers: authed(tokens) });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({
+          error: {
+            class: 'conflict', code: 'bootstrap_changed', message: 'Home changed while loading',
+            retry: { allowed: true, afterSeconds: 1, maxAttempts: 3 },
+          },
+        });
+      }
+      expect((await call('/bootstrap', { headers: authed(tokens) })).status).toBe(200);
+    } finally {
+      await arm(0);
+    }
+  });
+
   test('bootstrap, libraries and a title detail', async () => {
     const home = await get<V.Bootstrap>('/bootstrap');
     expect(home.viewer.id).toBe('viewer-demo');
@@ -554,6 +576,50 @@ describe('mock server: catalogue and live', () => {
       expect(await ask('zzqx nothing at all', 2)).toMatchObject({ match: 'none', items: [] });
     } finally {
       await unified.stop();
+    }
+  });
+
+  test('type-ahead pages are lean and only submission starts replayable updates', async () => {
+    const flags = (typeAheadSearch: boolean) => fetch(`${mock.url}/__admin/faults`, { method: 'POST',
+      body: JSON.stringify({ typeAheadSearch, typeAheadUpdateDelayMs: 0 }),
+    });
+    expect((await flags(true)).status).toBe(200);
+    try {
+      const caps = await call('/capabilities').then(r => r.json()) as V.ServerCapabilities;
+      expect(caps.features.typeAheadSearch).toEqual({ available: true, version: 1, maxCards: 12 });
+      const ask = async (query: string, intent: V.SearchIntent, generation: number, cursor?: string) => {
+        const response = await post('/search', { query, generation, intent, mode: 'typeahead', cursor, idempotencyKey: key() }, authed(tokens));
+        expect(response.status).toBe(200);
+        return response.json() as Promise<V.TypeAheadSearchResponse>;
+      };
+      const typing = await ask('vela typeahead fixture', 'typing', 71);
+      expect(typing.items.map(item => item.id)).toEqual(['title-1-1']);
+      expect(typing.items[0]).not.toHaveProperty('summary');
+      expect(typing.items[0]).not.toHaveProperty('genres');
+      expect(typing.updates).toBeUndefined();
+      const submitted = await ask(typing.query, 'submitted', 71);
+      expect(submitted.items).toEqual(typing.items);
+      expect(submitted.updates?.sources.map(source => source.placement)).toEqual(['lead', 'after']);
+      const poll = async (after?: string) => {
+        const params = new URLSearchParams({ handle: submitted.updates!.handle, ...(after ? { after } : {}) });
+        const response = await call(`/search/updates?${params}`, { headers: authed(tokens) });
+        expect(response.headers.get('Cache-Control')).toBe('no-store');
+        return response.json() as Promise<V.TypeAheadUpdatesResponse>;
+      };
+      const first = await poll();
+      expect(first.terminal).toBe(false);
+      expect(await poll()).toEqual(first);
+      expect(await poll(first.after)).toMatchObject({ generation: 71, terminal: true, batches: [{ sourceId: 'after' }] });
+
+      const page = await ask('e', 'typing', 72);
+      expect(page.items).toHaveLength(12);
+      expect(page.nextCursor).toBeDefined();
+      const second = await ask('e', 'submitted', 72, page.nextCursor);
+      const before = new Set(page.items.map(item => item.id));
+      expect(second.items.every(item => !before.has(item.id))).toBe(true);
+      expect(second.updates).toBeUndefined();
+    } finally {
+      expect((await flags(false)).status).toBe(200);
     }
   });
 

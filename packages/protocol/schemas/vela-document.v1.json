@@ -28,10 +28,12 @@
         "navigate",
         "only",
         "open",
+        "openDiscMenu",
         "openHit",
         "openLink",
         "openPicker",
         "openSearchResult",
+        "openVersions",
         "pageNext",
         "pagePrev",
         "person",
@@ -60,6 +62,7 @@
         "startQuick",
         "switchProfile",
         "toggle",
+        "toggleExitConfirmation",
         "tuneIn",
         "unmute",
         "watch",
@@ -3105,6 +3108,9 @@
             "appearance": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
+            "confirmExit": {
+              "$ref": "#/$defs/ProfileMenuEntryLook"
+            },
             "downloads": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
@@ -3460,7 +3466,7 @@
       "type": "object"
     },
     "Renderer": {
-      "const": 23,
+      "const": 26,
       "description": "The RENDERER_VERSION this schema describes."
     },
     "RepeatNode": {
@@ -6566,7 +6572,37 @@
                 }
               ]
             },
+            "controlFontSize": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "controlHeight": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
             "controlHover": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "focusFill": {
               "anyOf": [
                 {
                   "type": "string"
@@ -6777,6 +6813,96 @@
               ]
             },
             "raised": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingFontSize": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingFontSizeSmall": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingFontSizeTv": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingGap": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingGapSmall": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingGapTv": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingIcon": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingIconSmall": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "ratingIconTv": {
               "anyOf": [
                 {
                   "type": "string"

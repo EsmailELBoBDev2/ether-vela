@@ -9,11 +9,13 @@ import android.util.Log
 import android.view.Surface
 import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
+import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -37,6 +39,7 @@ internal interface PlaybackEngine {
   fun subtitleOffset(seconds: Double) {}
   /** Playback speed, pitch kept. The audio output reports the speed it achieved (PlayerState.speed). */
   fun speed(value: Double) {}
+  val assTrackSelected: Boolean
   /** Draws the selected ASS/SSA track at the playing position: -1 none selected, 0 unchanged, 1 drawn, 2 blank. */
   fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int
   fun release()
@@ -56,6 +59,7 @@ internal class Media3Engine(
   live: Boolean = false,
   private val shared: Boolean = false,
   output: OutputPreferences = OutputPreferences(),
+  lowLatency: Boolean = false,
 ) : PlaybackEngine {
   override val state = PlayerState()
   override var onChange: () -> Unit = {}
@@ -66,7 +70,7 @@ internal class Media3Engine(
   private val grant = MediaAccessStore.current
   /** Media bytes this engine has received (the snapshot's loadProgress). */
   private val received = java.util.concurrent.atomic.AtomicLong()
-  private val buffering = playbackBuffering(preview || shared, live)
+  private val buffering = playbackBuffering(preview || shared, live, lowLatency)
   private val subtitleDelay = SubtitleDelay()
   /** A full-screen player on a TV tunnels its video at 1× (a tunneled AudioTrack cannot change speed). */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
@@ -77,6 +81,7 @@ internal class Media3Engine(
   private val fontLoader = if (ass != null) java.util.concurrent.Executors.newSingleThreadExecutor() else null
   /** Format id of the selected subtitle track when libass draws it. */
   private var assTrack: String? = null
+  override val assTrackSelected get() = assTrack != null
   /** The last video frame sent to the display: its media time and system release time (nanoTime). */
   @Volatile private var framePts = -1L
   @Volatile private var frameRelease = 0L
@@ -127,7 +132,11 @@ internal class Media3Engine(
       .setEnableAudioFloatOutput(!preview && !shared)
       // Speed at the AudioTrack, which time-stretches float PCM (VelaRenderersFactory.buildAudioSink).
       .setEnableAudioOutputPlaybackParameters(!preview && !shared)
-      .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON))
+      .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+      .setMediaCodecSelector { mimeType, secure, tunneling ->
+        if (usesFfmpegFlac(mimeType, secure, FfmpegLibrary::supportsFormat)) emptyList()
+        else MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
+      })
     // Foreground streaming needs consistent Wi-Fi latency as well as an awake display.
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -279,7 +288,7 @@ internal class Media3Engine(
     // Disable Media3's automatic live offset correction; explicit seeks still work.
     if (plan?.live == true) builder.setLiveConfiguration(
       MediaItem.LiveConfiguration.Builder()
-        .setTargetOffsetMs(18_000)
+        .setTargetOffsetMs(plan.lowLatencySeconds?.times(1000)?.toLong()?.coerceAtLeast(250) ?: 18_000)
         .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
 
     if (plan?.selectedPath?.transport == "hls") builder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -487,6 +496,8 @@ internal class Media3Engine(
 
   override fun select(type: String, id: Long?) {
     val trackType = if (type == "audio") C.TRACK_TYPE_AUDIO else C.TRACK_TYPE_TEXT
+    // The controller reconciles tracks on each tick. A disabled track type already satisfies Off.
+    if (id == null && trackType in selector.parameters.disabledTrackTypes) return
     val params = selector.buildUponParameters().clearOverridesOfType(trackType).setTrackTypeDisabled(trackType, id == null)
     if (type == "sub" && windowedTrack != null && id != null) windowedSubtitle(null)
     val choice = choices[id]

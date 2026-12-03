@@ -213,6 +213,7 @@ export function AudioMenu({ look, view, blocked, send }: Props) {
 interface QualityProps extends Props {
   plan: PlaybackPlan | null;
   streaming?: PlayerChromeState['streaming'];
+  autoplay?: PlayerChromeState['autoplay'];
   pendingQualityId?: string;
   pendingVersionId?: string;
   versionMessage: string;
@@ -221,7 +222,7 @@ interface QualityProps extends Props {
   onInfo(): void;
 }
 
-export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, info, onInfo, pendingQualityId, streaming }: QualityProps): ReactNode[] {
+export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, info, onInfo, pendingQualityId, streaming, autoplay }: QualityProps): ReactNode[] {
   const groups = versionMenuGroups(plan?.versions, view.qualities);
   const selectedVersionId = plan?.selectedVersionId;
   const hasVersions = groups.versions.length > 1;
@@ -300,6 +301,8 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       <ChoiceRow key="current" look={look} name={view.quality || view.path} selected enabled={false} onChoose={() => undefined} />
     ) : null,
     ...(streaming ? [<MenuRule key="streaming-divider" look={look} />, <StreamingSettingsRows key="streaming" look={look} streaming={streaming} />] : []),
+    ...(autoplay ? [<MenuRule key="autoplay-divider" look={look} />,
+      <AutoplaySettingsRows key="autoplay" look={look} autoplay={autoplay} />] : []),
     <MenuRule key="info-divider" look={look} />,
     <ChoiceRow
       key="info"
@@ -330,6 +333,22 @@ function StreamingSettingsRows({ look, streaming }: { look: PlayerLook; streamin
       <SegmentRow look={look} name={msg(look.tv ? 'player.streaming.metered' : 'player.streaming.mobile')} enabled
         current={streaming.settings.mobile} options={options} onPick={pick('mobile')} />
       <MenuHeading look={look} text={msg(streaming.metered ? 'player.streaming.onMobile' : 'player.streaming.nextTitle')} />
+    </>
+  );
+}
+
+function AutoplaySettingsRows({ look, autoplay }: { look: PlayerLook; autoplay: NonNullable<PlayerChromeState['autoplay']> }) {
+  return (
+    <>
+      <SegmentRow look={look} name={msg('player.autoplayNext')} enabled current={autoplay.enabled ? 'on' : 'off'}
+        options={[{ value: 'on', label: msg('player.autoplayOn') }, { value: 'off', label: msg('ui.off') }]}
+        onPick={value => autoplay.setEnabled(value === 'on')} />
+      <SegmentRow look={look} name={msg('player.stillWatching')} enabled={autoplay.enabled}
+        current={String(autoplay.promptAfter)} options={[
+          { value: '3', label: msg('player.autoplayAfter', { count: 3 }) },
+          { value: '5', label: msg('player.autoplayAfter', { count: 5 }) },
+          { value: '0', label: msg('ui.off') },
+        ]} onPick={value => autoplay.setPromptAfter(value === '5' ? 5 : value === '3' ? 3 : 0)} />
     </>
   );
 }

@@ -1,6 +1,5 @@
 // Home: the server's heroes and rows, more rows as the viewer scrolls, more items as a row pages,
-// and the libraries the shell lists as destinations. A failed home is retried on the server's
-// terms (its retry policy and Retry-After), at most twice, then left for the viewer to retry.
+// and the libraries the shell lists as destinations.
 import type * as V from '../wire';
 import { libraryExperience } from '../library-presentation';
 import { mediaClass } from '../media';
@@ -17,14 +16,7 @@ import { failed, idle, loading, ready, type Load, type Loadable, type StateBox }
 import type { VelaState } from './index';
 import { withReadRetry, type ReadRetryOptions } from './read-retry';
 
-export interface HomeRetry {
-  allowed: boolean;
-  delaySeconds: number;
-  attempt: number;
-}
-
 export interface HomeState extends Loadable<HomeModel> {
-  retry: HomeRetry | null;
   /** Ether can advertise Live TV with no channels. Unknown after an unsuccessful probe. */
   liveChannels?: 'checking' | 'empty' | 'present';
   /** The first Home answer has taken long enough that the viewer needs choices, not only a skeleton. */
@@ -37,7 +29,7 @@ export interface HomeState extends Loadable<HomeModel> {
   progressRevision: number;
 }
 
-export const initialHome: HomeState = { ...idle<HomeModel>(), retry: null, slow: false, rowsLoading: [], moreRows: 'idle', progressRevision: 0 };
+export const initialHome: HomeState = { ...idle<HomeModel>(), slow: false, rowsLoading: [], moreRows: 'idle', progressRevision: 0 };
 
 const PAGE_ITEMS = 20;
 const LIBRARY_PAGES = 100;
@@ -76,7 +68,6 @@ export function homePresentation(load: Load, hasValue: boolean, elapsedMs: numbe
 }
 
 export class Home {
-  private timer: ReturnType<typeof setTimeout> | undefined;
   private slowTimer: ReturnType<typeof setTimeout> | undefined;
   private reading: Promise<void> | undefined;
   private controller: AbortController | undefined;
@@ -99,11 +90,10 @@ export class Home {
     private readonly slowDelayMs = HOME_SLOW_MS,
     private readonly reconcileDelayMs = RECONCILE_DELAY_MS,
     private readonly reconcileSpacingMs = RECONCILE_SPACING_MS,
-    /** Waits between attempts of a refused fresh read (ReadRetryOptions.sleep); injected by tests. */
+    /** Waits between attempts of a refused bootstrap read (ReadRetryOptions.sleep); injected by tests. */
     private readonly retrySleep?: ReadRetryOptions['sleep'],
   ) {
     session.onReset(() => {
-      if (this.timer) clearTimeout(this.timer);
       if (this.slowTimer) clearTimeout(this.slowTimer);
       this.controller?.abort();
       this.reading = undefined;
@@ -133,14 +123,13 @@ export class Home {
     return this.reading ?? Promise.resolve();
   }
 
-  /** Read home again: the viewer asked, or a retry is due. */
-  load(attempt = 0): Promise<void> {
+  /** Read home again when the viewer asks. */
+  load(): Promise<void> {
     if (this.reading) return this.reading;
-    if (this.timer) clearTimeout(this.timer);
     const controller = new AbortController();
     this.controller = controller;
     this.refreshedAt = Date.now();
-    const reading = this.read(attempt, controller.signal).finally(() => {
+    const reading = this.read(controller.signal).finally(() => {
       if (this.reading !== reading) return;
       this.reading = undefined;
       this.controller = undefined;
@@ -159,10 +148,10 @@ export class Home {
     await this.load();
   }
 
-  private async read(attempt: number, signal: AbortSignal): Promise<void> {
+  private async read(signal: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
     if (this.slowTimer) clearTimeout(this.slowTimer);
-    this.box.update('home', home => ({ ...home, ...loading(home), retry: null, slow: false }));
+    this.box.update('home', home => ({ ...home, ...loading(home), slow: false }));
     const slowTimer = setTimeout(() => {
       if (epoch !== this.session.epoch) return;
       this.box.update('home', home => homePresentation(home.load, home.value !== undefined, HOME_SLOW_MS) === 'slow'
@@ -175,10 +164,11 @@ export class Home {
       connection = await this.session.ready();
       const api = connection.adapter;
       await this.session.negotiate(api);
-      const home = await api.home(false, signal);
-      const bootstrap: V.Bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
+      const home = await this.readBootstrap(connection, false, signal);
+      const bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
+      if (signal.aborted) return;
       this.session.check(epoch, 'home');
-      this.session.features = bootstrap.capabilities.features;
+      this.session.adoptCapabilities(bootstrap.capabilities);
       this.session.searchCapabilities = bootstrap.capabilities;
       this.settleExperiences();
       const images = await connection.images();
@@ -191,11 +181,7 @@ export class Home {
       if (signal.aborted || epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
       if (signal.aborted || epoch !== this.session.epoch) return;
-      const retry = retryPolicy(error, attempt);
-      this.box.update('home', home => ({ ...home, ...failed(error, home), retry, slow: false }));
-      if (retry.allowed && attempt < retry.limit) {
-        this.timer = setTimeout(() => void this.load(attempt + 1), retry.delaySeconds * 1000);
-      }
+      this.box.update('home', home => ({ ...home, ...failed(error, home), slow: false }));
     } finally {
       clearTimeout(slowTimer);
       if (this.slowTimer === slowTimer) this.slowTimer = undefined;
@@ -408,6 +394,17 @@ export class Home {
     return { rows: read.filter((row): row is V.Row => !!row).map(row => feedRow(row, images, this.artWidth())), superseded };
   }
 
+  private readBootstrap(connection: Connection, fresh: boolean, signal: AbortSignal) {
+    return withReadRetry(() => connection.adapter.home(fresh, signal), {
+      signal,
+      sleep: this.retrySleep,
+      maxWaitSeconds: 60,
+      retryTransient: error => error instanceof VelaError
+        ? (error.status >= 500 && error.status < 600) || (error.status === 409 && error.detail.code === 'bootstrap_changed')
+        : error instanceof TypeError,
+    });
+  }
+
   /**
    * Home read afresh as the server has it now: its first page, and further pages until as many
    * rows as Home shows are covered (the viewer scrolled through them), at most HOME_PAGES. A
@@ -416,7 +413,7 @@ export class Home {
   private async readFresh(connection: Connection, signal: AbortSignal, keepDepth = false): Promise<HomeModel> {
     // Ether answers 409 bootstrap_changed (retry allowed) while its feed is being rebuilt, which
     // is exactly when a re-read happens: asked again on the server's terms before giving up.
-    const bootstrap = await withReadRetry(() => connection.adapter.home(true, signal), { signal, sleep: this.retrySleep });
+    const bootstrap = await this.readBootstrap(connection, true, signal);
     const images = await connection.images();
     const capabilities = advertise(connection.adapter, bootstrap.capabilities);
     let fresh = homeModel({ ...bootstrap, capabilities }, images, this.artWidth());
@@ -449,9 +446,7 @@ export class Home {
       }
       return next;
     }));
-    if (!signal.aborted && this.session.features) {
-      this.session.features = { ...this.session.features, liveTV: capabilities.features.liveTV };
-    }
+    if (!signal.aborted) this.session.adoptCapabilities(capabilities);
     return { ...fresh, rows };
   }
 
@@ -668,17 +663,6 @@ export class Home {
   ensureLibraries(): void {
     if (this.box.get().libraries.load === 'idle') void this.libraries();
   }
-}
-
-/** When to read home again: the server's retry policy and Retry-After, backing off, at most a minute. */
-function retryPolicy(error: unknown, attempt: number): HomeRetry & { limit: number } {
-  const retry = error instanceof VelaError ? error.detail.retry : undefined;
-  const header = error instanceof VelaError ? Number(error.retryAfter) : 0;
-  const hint = Number.isFinite(retry?.afterSeconds) ? Math.max(0, retry!.afterSeconds!) : 0;
-  const delaySeconds = Math.max(1, 2 ** Math.min(attempt, 5), hint, Number.isFinite(header) ? header : 0);
-  const maxAttempts = Number.isFinite(retry?.maxAttempts) ? Math.floor(retry!.maxAttempts!) : 3;
-  const limit = Math.max(0, Math.min(2, maxAttempts - 1));
-  return { allowed: retry?.allowed === true && delaySeconds <= 60, delaySeconds, attempt, limit };
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {

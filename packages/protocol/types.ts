@@ -1,4 +1,5 @@
 /** Vela v0. All durations/positions are seconds, rates bits/second, timestamps RFC3339 UTC. */
+import type { DiscMenusFeature, TitleDisc } from './disc';
 import type { LiveEventRef, MultiviewTile, ProviderCapDetails } from './live-events';
 import type { ScreenNavigationEntry, SurfaceContribution, SurfaceRow } from './screen';
 export type * from './live-events';
@@ -68,6 +69,8 @@ export interface ServerCapabilities {
   searchLibraries?: boolean;
   /** Trusted advertised HTTPS base origins; no path, query or fragment. */
   secureOrigins?: string[];
+  /** Revision of the server capability statements, when supplied. */
+  revision?: number;
   protocolVersion: 0; compatibleClientBuilds?: { minInclusive: string; maxExclusive: string }; server: { id: ID; name: string; version: string };
   plexAccountSignIn?: boolean;
   /** Ether can turn an approved Plex account into a bounded Plex Home profile selection. */
@@ -75,11 +78,15 @@ export interface ServerCapabilities {
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
     descriptiveSearch: Feature; aiSearch: Feature;
     /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */
-    unifiedSearch?: Feature; proactiveFallback: Feature; liveTV: Feature; livePreview?: LivePreviewFeature; libraryLive?: Feature; removeFromContinue?: Feature; extras: Feature; trailerPreview?: Feature; themeMusic?: Feature; audioFallback?: Feature; initialTrackSelection?: Feature; sessionTrackChanges?: Feature; extraPlayback?: Feature; versions?: Feature;
+    unifiedSearch?: Feature; typeAheadSearch?: TypeAheadSearchFeature; proactiveFallback: Feature; liveTV: Feature; livePreview?: LivePreviewFeature; libraryLive?: Feature; removeFromContinue?: Feature; extras: Feature; trailerPreview?: Feature; themeMusic?: Feature; audioFallback?: Feature; initialTrackSelection?: Feature; sessionTrackChanges?: Feature; extraPlayback?: Feature; versions?: Feature;
+    /** Disc menus (docs/disc-menus.md): Ether runs DVD/Blu-ray navigation; clients draw scenes or a stream. */
+    discMenus?: DiscMenusFeature;
     notInterested?: Feature & { thumbsUp: boolean };
     /** YouTube trailers in YouTube's privacy-enhanced embed on the client (Extra.clientPlayback). */
     trailerEmbed?: TrailerEmbedFeature;
-    playlists?: Feature & { maxEntries: number };
+    playlists?: Feature & { maxEntries?: number };
+    /** Whether the owner allows Favorite actions. Older servers omit this. */
+    favorites?: Feature;
     /** A client that sets ClientCapabilities.features.adaptiveHLS gets a multi-variant master (the remux as the top
      * rung when it can, transcode rungs started on demand) on an HLS path marked `adaptive` (Ether 0.3.25). */
     adaptiveHLS?: Feature & { serverHandoff?: boolean };
@@ -211,6 +218,7 @@ export interface TitleRating { source: string; kind: 'critic' | 'audience'; valu
 export interface ThemeMusic { url: string; expiresAt: Timestamp; durationSeconds?: number;
   /** Measured integrated loudness in LUFS; omitted when unmeasured. */ loudness?: number }
 export interface Title {
+  /** A disc image whose menus can run (features.discMenus). */ disc?: TitleDisc;
   id: ID; kind: TitleKind; name: string; summary: string; year?: number; /** Original air/release date, YYYY-MM-DD. */ airDate?: string; dateDisplay?: 'date'; genres: string[];
   durationSeconds?: number; rating?: string;
   /** The country `rating` is from (ISO 3166-1 alpha-2), when the server knows it; optional. */ ratingCountry?: string;
@@ -294,6 +302,37 @@ export interface SearchResponse extends Page<Title> { query: string; generation:
   /** `auto` mode: `pending` while slower lookups (remote catalogues, description matching) still run;
    * ask again with the same query and generation, after `retry.afterSeconds`, and replace the list. */
   state?: 'complete' | 'pending'; retry?: { allowed: boolean; afterSeconds?: number } }
+export interface TypeAheadSearchFeature extends Feature { version: 1; maxCards: number }
+export type SearchIntent = 'typing' | 'submitted';
+export interface TypeAheadSearchRequest extends Omit<SearchRequest, 'mode'> { mode: 'typeahead'; intent: SearchIntent }
+export interface TypeAheadCard extends Pick<Title, 'id' | 'kind' | 'name' | 'year' | 'airDate' | 'dateDisplay'
+  | 'durationSeconds' | 'showId' | 'showName' | 'seasonId' | 'seasonNumber' | 'episodeNumber'
+  | 'rating' | 'ratingCountry' | 'watch'> {
+  artwork: [] | [ArtworkRef];
+  media?: Pick<TitleMedia, 'class' | 'role' | 'parents'>;
+}
+export interface TypeAheadSource {
+  id: ID;
+  kind: 'metadata' | 'plugin' | 'description';
+  label: string;
+  placement?: 'lead' | 'after';
+}
+export interface TypeAheadSearchResponse {
+  query: string;
+  generation: number;
+  items: TypeAheadCard[];
+  nextCursor?: Cursor;
+  live?: LiveSearchResults;
+  match?: SearchResponse['match'];
+  updates?: { handle: string; sources: TypeAheadSource[] };
+}
+export interface TypeAheadSourceBatch {
+  sourceId: ID;
+  deliveryId: ID;
+  items: TypeAheadCard[];
+  state: 'complete' | 'failed' | 'cancelled';
+}
+export interface TypeAheadUpdatesResponse { generation: number; batches: TypeAheadSourceBatch[]; after?: Cursor; terminal: boolean }
 export interface AISearchRequest extends Mutation { query: string; generation: number; previousJobId?: ID }
 export interface AISearchJob { id: ID; generation: number; status: 'queued' | 'running' | 'partial' | 'complete' | 'cancelled' | 'failed';
   /** Required for partial: provisional results replaced by the final response. */
@@ -335,6 +374,7 @@ export interface QualityTarget { width: number; height: number;
 export interface Quality extends QualityTarget { id: ID; videoCodec: string; audioCodec?: string; url: string; audioGroupId?: ID }
 export interface VersionItem {
   id: ID; label: string; recommended: boolean; remembered?: true; pinned?: true;
+  disc?: Omit<TitleDisc, 'versionId'>;
   resolution?: '4K' | '1080p' | '720p' | '576p' | '480p' | 'SD';
   dynamicRange?: 'sdr' | 'hdr10' | 'hdr10+' | 'hlg' | 'dv'; videoCodec?: string;
   audio?: { codec: string; channels?: string; atmos?: true };
@@ -602,9 +642,9 @@ export type LibraryCard = 'poster' | 'landscape' | 'square';
 export type LibraryExperience = 'watch' | 'listen' | 'read' | 'gallery' | 'live' | (string & {});
 export interface LibraryTab { /** A library or view tab listing one level (a level key) instead of the root. */ level?: string; search?: boolean; searchPlaceholder?: string; id: string; label: string; kind: 'recommended' | 'library' | 'collections' | 'people' | 'live' | 'view'; layout?: 'grid' | 'list' | 'timeline';
   /** The tab's own card shape for its rows and items, over the library's presentation.card (a recommended tab too, with features.pluginLevels). */ card?: LibraryCard; facet?: string; order?: 'name' | 'count'; sort?: LibrarySort; direction?: SortDirection }
-/** All types return discrete value IDs; numeric/date/duration facets may be server-bucketed. */
-export interface LibraryFacet { id: string; label: string; type: 'enum' | 'strings' | 'people' | 'int' | 'date' | 'duration'; multi: boolean }
-export interface FacetValue { id: string; label: string; count: number }
+/** Discrete value IDs may be server-bucketed. A yearRange takes one inclusive YYYY:YYYY selection. */
+export interface LibraryFacet { id: string; label: string; type: 'enum' | 'strings' | 'people' | 'int' | 'date' | 'duration' | 'yearRange'; multi: boolean }
+export interface FacetValue { id: string; label: string; count?: number }
 export interface LibraryBrowseOptions {
   sorts: { id: LibrarySort; directions: SortDirection[] }[];
   defaultSort: LibrarySort; defaultDirection: SortDirection;

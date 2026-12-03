@@ -48,7 +48,7 @@ const vanish = (duration: number) => ({
 });
 
 // A holding state replaces the node's overlays too: give each state the node's own hover,
-// focus and group looks unless it names its own (the current nav pill keeps its ring).
+// focus and group looks unless it names its own.
 type Overlays = { hover?: Style; focus?: Style; groupHover?: Style; groupFocus?: Style; active?: Style };
 function keepOverlays(n: Node): Node {
   const node = n as Node &
@@ -77,7 +77,7 @@ const each = <T extends Record<string, Node>>(o: T): T =>
 
 export default {
   schema: 1,
-  renderer: 23,
+  renderer: 25,
   id,
   name: 'Mochi',
   version,
@@ -89,7 +89,7 @@ export default {
   ui: {
     page: '#fff0f6', raised: '#ffffff', ink: '#3b1f4a', inkSecondary: '#6b4f7d', inkQuiet: '#8f789f',
     inkInverse: '#ffffff', inkHover: '#6b4f7d', accent: '#ff7eb6', onAccent: '#3b1f4a', control: '#ffffffcc',
-    controlHover: '#ffd9e9', glass: '#fff8fbd9', glassEdge: '#3b1f4a1f', glassEdgeStrong: '#3b1f4a38',
+    controlHover: '#ffd9e9', focusFill: '#c6b2fa', glass: '#fff8fbd9', glassEdge: '#3b1f4a1f', glassEdgeStrong: '#3b1f4a38',
     popover: '#fff8fbf7', scrim: '#2a1546a6', track: '#3b1f4a1f', trackStrong: '#3b1f4a38',
     focusHalo: '#7b5ae033', shadow: '#7b5ae040', skeleton: '#f6d3e4', skeletonLight: '#fff4f9',
     alert: '#ffe1e9', live: '#d94c8f', font: 'Fredoka, ui-rounded, system-ui, sans-serif',

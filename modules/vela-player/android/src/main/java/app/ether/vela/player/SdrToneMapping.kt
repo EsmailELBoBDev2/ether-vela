@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 
@@ -41,11 +42,17 @@ internal class VelaRenderersFactory(
   private val pcmLimit: PcmLimit? = null,
   private val onEncodedSinkError: (() -> Unit)? = null,
 ) : DefaultRenderersFactory(context) {
+  @Suppress("DEPRECATION")
   override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
     val first = out.size
     super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
     val delay = subtitleDelay ?: return
-    for (index in first until out.size) out[index] = DelayedTextRenderer(out[index], delay)
+    for (index in first until out.size) {
+      val renderer = out[index]
+      // SampleTap leaves SubRip in its source format so only the selected stream is decoded.
+      (renderer as? TextRenderer)?.experimentalSetLegacyDecodingEnabled(true)
+      out[index] = DelayedTextRenderer(renderer, delay)
+    }
   }
 
   override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink {

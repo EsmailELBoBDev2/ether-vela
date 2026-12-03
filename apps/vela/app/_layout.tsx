@@ -9,6 +9,7 @@ import { AudioDock } from '../src/media/audio';
 import { SurfaceProvider, SurfaceToasts } from '../src/surfaces';
 import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
+import { navigatorPadsSystemBars } from '../src/screen-insets';
 
 // The render tier is a device constant the renderer reads from its first style on (device-tier.ts).
 appRenderTier();
@@ -29,24 +30,41 @@ export default function Layout() {
   );
 }
 
-function SystemBar() {
+const isIPad = Platform.OS === 'ios' && Platform.isPad;
+
+function usePageStatusBarStyle() {
   const { doc } = useVela();
   const colour = doc ? processColor(resolveUi(doc.document.ui).page) : undefined;
-  const style = Platform.OS === 'android'
-    ? systemBarStyle(typeof colour === 'number' ? colour : undefined) : 'light';
-  return <StatusBar style={style} />;
+  return systemBarStyle(typeof colour === 'number' ? colour : undefined);
+}
+
+function SystemBar() {
+  const style = usePageStatusBarStyle();
+  return isIPad ? null : <StatusBar style={Platform.OS === 'android' ? style : 'light'} />;
 }
 
 const sides0 = { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 };
 
+const playbackPresentation = {
+  presentation: Platform.isTV ? 'containedModal' as const
+    : Platform.OS === 'ios' || Platform.OS === 'android' ? 'fullScreenModal' as const : 'card' as const,
+  ...(!Platform.isTV && (Platform.OS === 'ios' || Platform.OS === 'android') ? { statusBarHidden: true } : {}),
+  ...(Platform.OS === 'android' ? { navigationBarHidden: true } : {}),
+  contentStyle: { ...sides0, backgroundColor: '#000' },
+};
+
 function Screens() {
   // Content screens keep clear of system bars; playback owns a full-display surface.
   const sides = useSideInsets();
+  const barStyle = usePageStatusBarStyle();
   const insets = useSafeAreaInsets();
-  const bars = Platform.OS === 'android' && !Platform.isTV
+  const bars = navigatorPadsSystemBars
     ? { paddingTop: insets.top, paddingBottom: insets.bottom } : {};
+  // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade' }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
+      ...(isIPad ? { statusBarStyle: barStyle } : {}) }}>
+      {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}
       <Stack.Screen name="(auth)/sign-in" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen name="(auth)/connect" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen
@@ -61,7 +79,8 @@ function Screens() {
       />
       {/* Playback must present above title/person modals. A card is pushed beneath their
           native controller on iOS and Android, hiding the playing film and its controls. */}
-      <Stack.Screen name="watch/[id]" options={{ presentation: Platform.isTV ? 'containedModal' : Platform.OS === 'ios' || Platform.OS === 'android' ? 'fullScreenModal' : 'card', ...(!Platform.isTV && (Platform.OS === 'ios' || Platform.OS === 'android') ? { statusBarHidden: true } : {}), ...(Platform.OS === 'android' ? { navigationBarHidden: true } : {}), contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0, backgroundColor: '#000' } }} />
+      <Stack.Screen name="watch/[id]" options={playbackPresentation} />
+      <Stack.Screen name="disc/[id]" options={playbackPresentation} />
       {/* The reader grows out of the book's cover over the page it opened from, so that page stays
           drawn beneath it (blocks/read/reader.tsx). Like playback it presents above the title modal, and
           it keeps clear of the system bars itself, so its paper runs beneath them. */}

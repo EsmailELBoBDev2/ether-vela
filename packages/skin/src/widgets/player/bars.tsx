@@ -24,7 +24,7 @@ import { Volume } from './volume';
 import type { Focusable } from '../../escape';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
-import { PLAYER_CHROME_TRANSITION_MS } from './idle';
+import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
 
 /** TV: focus to a control once the one it replaces has left the tree. */
 function focusLater(target: { current: Focusable | null }): void {
@@ -140,6 +140,7 @@ interface BottomProps {
   onRowLayout(height: number): void;
   bleed?: ViewStyle;
   send(command: CommandInput): void;
+  toggleFullscreen(): void;
   seek(seconds: number): void;
   seekBy(seconds: number): void;
   toggle(menu: Exclude<Opened, null>): void;
@@ -330,7 +331,7 @@ function Controls(props: BottomProps) {
         return qualityMenuRows({
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
-          pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming,
+          pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
         });
       case 'speed':
         return <SpeedMenu look={look} view={view} blocked={blocked} send={send} />;
@@ -456,6 +457,12 @@ function Controls(props: BottomProps) {
             onPress={overlay.toggleTicker}
           />
         ) : null}
+        {state.disc?.topMenu ? <ChromeButton look={look} icon="chapters" compact label={msg('ui.discTopMenu')}
+          testID="player-disc-top-menu" onPress={state.disc.topMenu} /> : null}
+        {state.disc?.popupMenu ? <ChromeButton look={look} icon="more" compact label={msg('ui.discPopupMenu')}
+          testID="player-disc-popup-menu" onPress={state.disc.popupMenu} /> : null}
+        {state.disc ? <ChromeButton look={look} icon="stop" compact label={msg('ui.discStop')}
+          testID="player-disc-stop" onPress={state.disc.stop} /> : null}
         {captions}
         <ChromeButton
           look={look}
@@ -534,8 +541,9 @@ function Controls(props: BottomProps) {
             look={look}
             icon="fullscreen"
             compact
-            label={msg('ui.fullscreen')}
-            onPress={() => send({ type: 'fullscreen' })}
+            label={msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen')}
+            selected={view.fullscreenActive}
+            onPress={props.toggleFullscreen}
           />
         ) : null}
       </View>
@@ -544,7 +552,7 @@ function Controls(props: BottomProps) {
   );
 }
 
-function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind }: BottomProps & {
+function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen }: BottomProps & {
   timeline: boolean;
   rewind: boolean;
 }) {
@@ -579,6 +587,9 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
         () => multiview.open(live.channelId, { replace: true })) : null}
       {!timeline && overlay?.available ? action(overlay.ticker ? 'tickerOn' : 'ticker',
         msg(overlay.ticker ? 'player.hideOverlay' : 'player.showOverlay', { name: overlay.label }), 'player-ticker-button', overlay.toggleTicker) : null}
+      {state.disc?.topMenu ? action('chapters', msg('ui.discTopMenu'), 'player-disc-top-menu', state.disc.topMenu) : null}
+      {state.disc?.popupMenu ? action('more', msg('ui.discPopupMenu'), 'player-disc-popup-menu', state.disc.popupMenu) : null}
+      {state.disc ? action('stop', msg('ui.discStop'), 'player-disc-stop', state.disc.stop) : null}
       {submenu('audio', msg('ui.audio'), 'audio', 'player-audio-button')}
       {submenu('quality', msg('ui.quality'), 'quality', 'player-quality-button')}
       {timeline ? <>
@@ -590,7 +601,7 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
         msg(state.picture.fill ? 'player.picture.fit' : 'player.picture.fill'), 'player-picture-button',
         () => state.picture?.set(!state.picture.fill)) : null}
       {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' })) : null}
-      {view.fullscreen ? action('fullscreen', msg('ui.fullscreen'), 'player-fullscreen-button', () => send({ type: 'fullscreen' })) : null}
+      {view.fullscreen ? action('fullscreen', msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen'), 'player-fullscreen-button', toggleFullscreen) : null}
     </>
   );
 }

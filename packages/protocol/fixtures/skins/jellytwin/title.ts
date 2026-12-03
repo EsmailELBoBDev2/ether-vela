@@ -255,7 +255,7 @@ const titleTop: Node = {
                 },
               ],
             },
-            titleRatings('$ink-strong'),
+            titleRatings('$ink-strong', { small: { 'justify-content': 'center' } }),
             {
               type: 'box',
               style: row({

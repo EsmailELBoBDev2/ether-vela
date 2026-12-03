@@ -5,6 +5,7 @@ struct VelaPlan: Decodable {
     let channelId: String?
     /// Present on every live plan: a Live TV channel, or a library's live stream (no channel).
     let live: VelaPlanLive?
+    let livePolicy: VelaPlanLivePolicy?
     let sessionId: String
     let revision: Int
     let sourceGeneration: Int
@@ -22,6 +23,12 @@ struct VelaPlan: Decodable {
     let chapters: [VelaPlanChapter]?
 
     var isLive: Bool { channelId != nil || live != nil }
+
+    var lowLatencySeconds: Double? {
+        guard live?.mode == "low-delay", livePolicy?.latencyProfile == "low",
+              let seconds = livePolicy?.targetLatencySeconds, seconds.isFinite, seconds > 0 else { return nil }
+        return seconds
+    }
 
     var mediaIdentity: String { "\(sessionId):\(sourceGeneration):\(seekGeneration):\(revision):\(selectedPathId)" }
 
@@ -234,4 +241,9 @@ struct VelaFallback: Decodable {
 
 struct VelaPlanLive: Decodable {
     let mode: String?
+}
+
+struct VelaPlanLivePolicy: Decodable {
+    let latencyProfile: String?
+    let targetLatencySeconds: Double?
 }

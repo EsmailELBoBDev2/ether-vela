@@ -3,9 +3,13 @@
  * viewer browsed the rows below. A `keep-` flag, so menus closing do not clear it. */
 export const HERO_OFFSCREEN = 'keep-hero-offscreen';
 
+/** Keep the vertical layout steady while a TV shelf owns focus. */
+export const HERO_RAIL_FOCUSED = 'keep-hero-rail-focused';
+
 export function shouldRotateHero({ onHome, heroCount, still, query, heroPreviewing, flags }: {
   onHome: boolean; heroCount: number; still: boolean; query: string; heroPreviewing: boolean; flags: string[];
 }): boolean {
   return onHome && heroCount > 1 && !still && query === '' && !heroPreviewing
-    && !flags.includes('hero-paused') && !flags.includes('hero-interacting') && !flags.includes(HERO_OFFSCREEN);
+    && !flags.includes('hero-paused') && !flags.includes('hero-interacting')
+    && !flags.includes(HERO_OFFSCREEN) && !flags.includes(HERO_RAIL_FOCUSED);
 }

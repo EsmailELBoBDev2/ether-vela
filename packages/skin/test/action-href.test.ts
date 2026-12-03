@@ -36,3 +36,9 @@ test('collection links carry the same named view as their press action', () => {
   expect(href.pathname).toBe('/library/movies');
   expect(Object.fromEntries(href.searchParams)).toEqual({ collectionId: 'popular', view: 'collections', facetTitle: 'Popular · 64 titles' });
 });
+
+test('disc menu links preserve the optional version ID', () => {
+  const place = { route: 'title', entry: 'movie-1' };
+  expect(actionHref(place, 'openDiscMenu', 'movie-1')).toBe('/disc/movie-1');
+  expect(actionHref(place, 'openDiscMenu', 'movie-1|dvd-2')).toBe('/disc/movie-1?versionId=dvd-2');
+});

@@ -550,6 +550,7 @@ function Row({ number: n, title, subtitle, time, current, playing, dim, label, o
 /** An episode: its date, name, a line of what it is about, where the viewer is in it (or that it
  * was played), its length, a play button always in reach, the heart and its menu. */
 function EpisodeRow({ episode, current, playing, state, onPlay }: { episode: Card; current: boolean; playing: boolean; state: string; onPlay(): void }) {
+  const favoritesAllowed = useVelaState(s => s.ownerFeatures.favoritesAllowed);
   const app = useMusic();
   const m = useMediaLook();
   const tv = musicTV();
@@ -583,7 +584,7 @@ function EpisodeRow({ episode, current, playing, state, onPlay }: { episode: Car
           </View>
           {tv ? <View pointerEvents="none">{playing ? <Meter /> : null}</View> : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} pointerEvents="box-none">
-              {m.small ? null : <View style={{ opacity: lit || app.liked(episode.id) ? 1 : 0 }} pointerEvents={lit || app.liked(episode.id) ? 'box-none' : 'none'}><Heart card={episode} size={34} iconSize={18} /></View>}
+              {m.small || !favoritesAllowed ? null : <View style={{ opacity: lit || app.liked(episode.id) ? 1 : 0 }} pointerEvents={lit || app.liked(episode.id) ? 'box-none' : 'none'}><Heart card={episode} size={34} iconSize={18} /></View>}
               <View ref={more} style={{ opacity: lit || touch ? 1 : 0 }} pointerEvents={lit || touch ? 'box-none' : 'none'}>
                 <IconButton symbol="more" label={msg('cardMenu.actionsFor', { title: episode.name })} size={34} iconSize={18} testID={`spoken-episode-more-${episode.id}`}
                   onPress={() => more.current?.measureInWindow((x: number, y: number, width: number, height: number) => app.menu({ card: episode, anchor: { kind: 'card', rect: { left: x, top: y, right: x + width, bottom: y + height } }, mode: 'pointer' }))} />

@@ -99,7 +99,7 @@ export const navItem = (
     ],
     a11y: { current: on },
     hover: { 'border-color': '$ink' },
-    focus: { outline: 'auto', 'box-shadow': ring },
+    focus: { outline: 'none', 'background-color': '$ui.focusFill', 'border-color': 'transparent', 'box-shadow': 'none' },
     active: press94,
     children: [
       ...iconName(on),
@@ -330,6 +330,27 @@ export const nav: Node = {
     {
       type: 'box',
       style: {
+        ...inset0,
+        'margin-top': 'max(14px, env(safe-area-inset-top))',
+        'margin-bottom': '8px',
+        'margin-left': gutter['padding-left'],
+        'margin-right': gutter['padding-right'],
+        'pointer-events': 'none',
+        border: '3px solid $ink',
+        'border-radius': '999px',
+        'background-color': '$card',
+        'box-shadow': '0px 5px 0px $ink',
+      },
+      below: { [COMPACT]: {
+        'margin-top': 'max(10px, env(safe-area-inset-top))',
+        'margin-bottom': '4px',
+        'margin-left': gutterSmall['padding-left'],
+        'margin-right': gutterSmall['padding-right'],
+      } },
+    },
+    {
+      type: 'box',
+      style: {
         ...row,
         height: '66px',
         'box-sizing': 'border-box',
@@ -337,10 +358,7 @@ export const nav: Node = {
         'padding-right': '10px',
         'align-items': 'center',
         gap: '10px',
-        border: '3px solid $ink',
-        'border-radius': '999px',
-        'background-color': '$card',
-        'box-shadow': '0px 5px 0px $ink',
+        border: '3px solid transparent',
       },
       below: { [COMPACT]: { height: '56px', 'padding-left': '14px', 'padding-right': '8px', gap: '6px' } },
       children: [

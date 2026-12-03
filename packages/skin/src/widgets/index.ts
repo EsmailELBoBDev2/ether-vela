@@ -3,6 +3,7 @@
 // draws nothing.
 import type { ComponentType } from 'react';
 import type { WidgetProps } from '../host';
+import { DiscSceneWidget } from './disc';
 import { GuideWidget, LiveTileWidget } from './guide';
 import { PlayerChrome } from './player/chrome';
 import { SearchInput } from './search-input';
@@ -37,6 +38,7 @@ export const WIDGETS: Record<string, ComponentType<WidgetProps>> = {
   heroPreview: HeroPreview,
   heroArtwork: HeroArtwork,
   playerChrome: PlayerChrome,
+  discScene: DiscSceneWidget,
   guide: GuideWidget,
   liveTile: LiveTileWidget,
   yearInput: YearInput,
@@ -55,6 +57,7 @@ export const FOCUSABLE_WIDGETS = new Set([
   'serverSwitcher',
   'select',
   'playerChrome',
+  'discScene',
   'guide',
   'yearInput',
   'libraryToolbar',

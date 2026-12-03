@@ -3,7 +3,7 @@
 // filtering set the route's parameters; paging and retrying read through core's store. A tab or
 // sort the viewer picks is also handed to `remember`, so the library opens on it next time.
 import { router } from '../router';
-import { facetCollectionQuery, type LibraryQuery, type LibraryViewChoice } from '@vela/core';
+import { facetCollectionQuery, watchStateFacet, type LibraryQuery, type LibraryViewChoice } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import type { CollectionState } from './collection-page';
 import type { LibraryState } from './library-page';
@@ -19,7 +19,11 @@ function view(query: LibraryQuery): void {
 export type RememberView = (choice?: LibraryViewChoice) => void;
 
 export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, library: LibraryState, remember?: RememberView): SkinHost {
-  const model = library.page.model;
+  const { model: source } = library.page;
+  const model = source && !host.env.favoritesAllowed ? {
+    ...source, canFavorite: false, favoriteFilter: false,
+    facets: source.facets?.filter(facet => watchStateFacet(facet.id) !== 'favorite'),
+  } : source;
   const shown = model?.tabs ? library.page.tabId : library.page.view;
   // A collection's page opened from the library (or a collection link) keeps nothing: its sort and
   // its heading's Back belong to that collection.
@@ -88,7 +92,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
   return {
     ...host,
     // The shell marks this library's destination as the section on show.
-    env: { ...host.env, section: id, load: library.load, library: library.page, rowLoading: library.rowLoading },
+    env: { ...host.env, section: id, load: library.load, library: model === source ? library.page : { ...library.page, model }, rowLoading: library.rowLoading },
     ...(library.page.view === 'live' ? { refresh: library.retry, refreshing: library.page.viewLoad === 'loading' } : {}),
     dispatch,
     href: host.href ? (action, arg) => {

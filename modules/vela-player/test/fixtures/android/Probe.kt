@@ -14,6 +14,11 @@ private fun plan(selected: String = "original", session: String = "one", fallbac
 ))!!
 
 fun main() {
+  check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
+  check(!usesFfmpegFlac("audio/flac", false) { false })
+  check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
+  check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
+
   audioSinkRecovery()
 
   val subtitle = SubtitleWindowClock(60_500_000)

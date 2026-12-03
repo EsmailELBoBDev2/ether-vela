@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
-import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, paceSnapshot, snapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
+import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
 import { present } from '../src/widgets/player/present';
 
 const drawSnapshot = (last: Parameters<typeof paceSnapshot>[0], next: Snapshot, now: number) => paceSnapshot(last, next, now) !== null;
@@ -14,18 +14,18 @@ const snapshot = (fields: Partial<Snapshot>): Snapshot => ({
 describe('player chrome snapshot pacing', () => {
   test('the first snapshot is drawn, and remembered with its time', () => {
     const first = snapshot({});
-    expect(paceSnapshot(null, first, 5)).toEqual({ facts: snapshotFacts(first), at: 5 });
+    expect(paceSnapshot(null, first, 5)).toEqual({ facts: first, at: 5 });
   });
 
   test('a report that only moves the clock waits for the next second', () => {
-    const last = { facts: snapshotFacts(snapshot({ position: 10 })), at: 1000 };
+    const last = { facts: snapshot({ position: 10 }), at: 1000 };
     const moved = snapshot({ position: 10.25, playable: [{ start: 0, end: 31 }], throughputHistory: [5e6] });
     expect(drawSnapshot(last, moved, 1250)).toBe(false);
     expect(drawSnapshot(last, moved, 1000 + CLOCK_REDRAW_MS)).toBe(true);
   });
 
   test('anything the viewer did or must see is drawn at once', () => {
-    const last = { facts: snapshotFacts(snapshot({})), at: 1000 };
+    const last = { facts: snapshot({}), at: 1000 };
     expect(drawSnapshot(last, snapshot({ state: 'paused' }), 1010)).toBe(true);
     expect(drawSnapshot(last, snapshot({ waiting: true }), 1010)).toBe(true);
     expect(drawSnapshot(last, snapshot({ seekTarget: 70, seekGeneration: 2 }), 1010)).toBe(true);
@@ -35,17 +35,17 @@ describe('player chrome snapshot pacing', () => {
 
   test('an AVPlayer variant change redraws immediately when only the indicated bitrate changes', () => {
     const fields = { backend: 'aether-hls' as const, currentBitrateBps: 1_700_000 };
-    const last = { facts: snapshotFacts(snapshot(fields)), at: 1000 };
+    const last = { facts: snapshot(fields), at: 1000 };
     expect(drawSnapshot(last, snapshot({ ...fields, currentBitrateBps: 9_830_000 }), 1250)).toBe(true);
     expect(drawSnapshot(last, snapshot({ ...fields, throughputBps: 63_756_577 }), 1250)).toBe(false);
   });
 
   test('the facts leave out the clock, so equal facts compare equal across ticks', () => {
-    expect(snapshotFacts(snapshot({ position: 1 }))).toBe(snapshotFacts(snapshot({ position: 2, duration: 601 })));
+    expect(sameSnapshotFacts(snapshot({ position: 1 }), snapshot({ position: 2, duration: 601 }))).toBe(true);
     // The native event's own stamp changes with every report.
     const stamped = (stamp: number) => ({ ...snapshot({ totalFrames: stamp }), timeStamp: stamp }) as unknown as Snapshot;
-    expect(snapshotFacts(stamped(1))).toBe(snapshotFacts(stamped(2)));
-    expect(snapshotFacts(snapshot({ volume: 1 }))).not.toBe(snapshotFacts(snapshot({ volume: 0.5 })));
+    expect(sameSnapshotFacts(stamped(1), stamped(2))).toBe(true);
+    expect(sameSnapshotFacts(snapshot({ volume: 1 }), snapshot({ volume: 0.5 }))).toBe(false);
   });
 
   test('a redraw for the clock keeps the drawn facts (same objects) under the new clock', () => {
@@ -53,11 +53,11 @@ describe('player chrome snapshot pacing', () => {
     const drawn = snapshot({ audioTracks: tracks, format: { video: { codec: 'hevc' } } } as unknown as Partial<Snapshot>);
     const next = snapshot({ position: 11, playable: [{ start: 0, end: 32 }], audioTracks: [{ id: 'a1', label: 'English', language: 'en' }],
       format: { video: { codec: 'hevc' } } } as unknown as Partial<Snapshot>);
-    const shown = withClock(drawn, next, snapshotFacts(drawn) === snapshotFacts(next));
+    const shown = withClock(drawn, next, sameSnapshotFacts(drawn, next));
     expect(shown.position).toBe(11);
     expect(shown.playable).toEqual([{ start: 0, end: 32 }]);
     expect(shown.audioTracks).toBe(drawn.audioTracks);
-    expect(snapshotFacts(shown)).toBe(snapshotFacts(next));
+    expect(sameSnapshotFacts(shown, next)).toBe(true);
     // A change of facts draws the new report as it is.
     expect(withClock(drawn, snapshot({ state: 'paused' }), false).state).toBe('paused');
     expect(withClock(null, next, true)).toBe(next);

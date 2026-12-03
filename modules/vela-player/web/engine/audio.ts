@@ -1,6 +1,7 @@
 import type { AudioRendition } from '../../../../packages/protocol/types';
 import { parsePlaylist, type Playlist, type Segment } from './hls';
 import { appendBuffer, mutation, PlaybackFault } from './buffer';
+import { fragmentStart, initFacts } from './init-codecs';
 import { cancelled } from './session';
 
 type ReadBytes = (url: string, signal: AbortSignal) => Promise<ArrayBuffer>;
@@ -26,6 +27,7 @@ export class AudioBuffer {
     private renditions: AudioRendition[],
     private read: ReadBytes,
     private supported: (mime: string) => boolean,
+    private alignToPlaylist = false,
   ) {}
   get trackId() {
     if (this.audible && this.video.currentTime < this.audible.boundary) return this.audible.before;
@@ -90,12 +92,22 @@ export class AudioBuffer {
     });
   }
   private async append(segment: Segment, signal: AbortSignal) {
-    if (this.init !== segment.init) {
-      await appendBuffer(this.buffer!, await this.read(segment.init, signal), this.video, signal);
+    const init = this.init !== segment.init ? await this.read(segment.init, signal) : undefined;
+    const bytes = await this.read(segment.url, signal);
+    if (init) {
+      await appendBuffer(this.buffer!, init, this.video, signal);
+      this.align(segment.start, init, bytes);
       this.init = segment.init;
     }
-    await appendBuffer(this.buffer!, await this.read(segment.url, signal), this.video, signal);
+    await appendBuffer(this.buffer!, bytes, this.video, signal);
     this.nextSequence = segment.sequence + 1;
+  }
+  private align(position: number, init: ArrayBuffer, bytes: ArrayBuffer): void {
+    if (!this.alignToPlaylist) return;
+    const timescales = initFacts(init)?.timescales;
+    const start = timescales && fragmentStart(bytes, timescales);
+    if (start == null) throw new PlaybackFault('Chapter audio has no readable timestamp', 'source');
+    this.buffer!.timestampOffset = position - start;
   }
   async fill(from: number, until: number, anchor: Playlist, signal: AbortSignal) {
     if (!this.current || !this.list) return;
@@ -156,6 +168,7 @@ export class AudioBuffer {
       if (track.mimeType !== this.current.mimeType) this.buffer.changeType(track.mimeType);
       this.buffer.appendWindowStart = boundary.start;
       await appendBuffer(this.buffer, init, this.video, signal);
+      this.align(boundary.start, init, bytes[0]!);
       for (const data of bytes) await appendBuffer(this.buffer, data, this.video, signal);
       this.current = track;
       this.list = list;

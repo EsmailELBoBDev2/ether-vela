@@ -79,7 +79,7 @@ function WatchPlayer() {
   const { host, openTitle, store } = useVela();
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
   const live = useLiveContext();
-  const liveView = useLiveView();
+  const liveView = useLiveView(target.kind === 'channel' || target.kind === 'programme');
   // A channel's session is the live controller's: its plan, its refusal (or a retry on the
   // server's terms) and Try again all come from the tile tuned to this channel.
   const tile = liveView.tile.channelId === id ? liveView.tile : null;
@@ -95,6 +95,9 @@ function WatchPlayer() {
   const { width, height } = useWindowDimensions();
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
   const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest);
+  const useAutomatic = target.kind === 'title' && target.versionId
+    ? () => router.setParams({ versionId: undefined, audioTrackId: undefined, mediaSourceId: undefined })
+    : undefined;
   const skin = host('watch', id);
   const sessionId = session.view.plan?.sessionId ?? '';
   const channels = liveView.guide?.channels;
@@ -122,19 +125,16 @@ function WatchPlayer() {
   const detailTitle = skin?.env.detail?.title[0];
   const next = useNextEpisode(!offline && !local && target.kind === 'title' && detailTitle?.id === id ? detailTitle : undefined);
   const nextEpisode = useMemo<NextEpisode | null>(() => next ? {
+    episode: next,
     label: episodeLabel(next),
-    play: () => router.setParams({ id: next.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined, audioTrackId: undefined, versionId: undefined, showId: next.showId ?? showId }),
-  } : null, [next, showId]);
+    play: completeEpisode => {
+      if (completeEpisode) void store.playback.stop({ completeEpisode: id });
+      router.setParams({ id: next.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined,
+        audioTrackId: undefined, versionId: undefined, showId: next.showId || showId });
+    },
+  } : null, [id, next, showId, store]);
   const plex = useVelaState(state => state.servers.list.some(server => server.selected && server.kind === 'plex'));
-  const handledEnd = useRef('');
   const sleepingEnd = useRef('');
-  // Wait for Plex to confirm completion. An earlier end can still be a transition between parts.
-  const ended = session.view.plan?.state === 'ended' && session.view.plan.titleId === id;
-  useEffect(() => {
-    if (!plex || !focused || !ended || !sessionId || !nextEpisode || handledEnd.current === sessionId || sleepingEnd.current === sessionId) return;
-    handledEnd.current = sessionId;
-    nextEpisode.play();
-  }, [plex, focused, ended, sessionId, nextEpisode]);
   type ObservationEvent = Parameters<NonNullable<typeof session.view.onObservation>>[0];
   const lastReport = useRef<ObservationEvent | null>(null);
   const onObservation = (event: ObservationEvent) => {
@@ -144,9 +144,10 @@ function WatchPlayer() {
   };
   const onSnapshot: typeof session.view.onSnapshot = snapshot => {
     // The session clears its sleep timer on the final snapshot.
+    if (snapshot.state === 'ended' && sessionId && snapshot.sessionId === sessionId &&
+      session.chrome.sleep && session.chrome.sleep.value.mode !== 'off') sleepingEnd.current = sessionId;
     session.view.onSnapshot?.(snapshot);
     if (snapshot.state !== 'ended' || !sessionId || snapshot.sessionId !== sessionId) return;
-    if (session.chrome.sleep && session.chrome.sleep.value.mode !== 'off') sleepingEnd.current = sessionId;
     if (Platform.OS !== 'web' || !plex || target.kind !== 'title' || local || !snapshot.sourceId) return;
     const { sourceGeneration, seekGeneration, position, sourceId } = snapshot;
     // Web emits snapshots before observations. If its progress throttle skipped this final report,
@@ -187,10 +188,10 @@ function WatchPlayer() {
       : heading(skin?.env.detail);
   // Now Playing (the system's controls): the heading the chrome shows, and the title's poster.
   const poster = target.kind === 'title' ? skin?.env.detail?.title[0]?.poster : undefined;
-  const metadata = { title, ...(poster ? { artworkUrl: poster } : {}) };
+  const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan ? (
         <View pointerEvents={Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

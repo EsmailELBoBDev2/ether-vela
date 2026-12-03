@@ -13,7 +13,7 @@ import { useQueryText } from './search/query-text';
 import { useSearchFocus } from './search/use-search-focus';
 import { useSearchDoneFocus } from './search/done-focus';
 import type { Focusable } from '../escape';
-import { systemSearch } from './search/system-search';
+import { openSystemSearch, systemSearch } from './search/system-search';
 import { placeholderRows } from './search/placeholder-text';
 import { fontSizeOf, textStyle } from '../translate';
 import { InheritedContext, measure, useHost, useInheritedText, useWidgetInteraction, type WidgetProps } from '../host';
@@ -33,6 +33,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const doneFocus = useSearchDoneFocus(entry, query.text, host.env.search);
   const history = useSearchHistory();
   const submit = () => {
+    host.submitSearch?.(query.text);
     history?.remember(query.text);
     doneFocus();
   };
@@ -59,7 +60,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         accessibilityRole="search"
         accessibilityLabel={label ?? msg('ui.searchYourLibrary')}
         testID={`search-${ctx.index}`}
-        onPress={() => host.dispatch('search', '')}
+        onPress={() => openSystemSearch(host)}
         onFocus={() => interaction.report('focus', true)}
         onBlur={() => interaction.report('focus', false)}
         style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}
@@ -71,7 +72,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const field = (
     <TextField ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
       placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
-      onSubmitEditing={OWN_KEYBOARD ? submit : undefined} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
+      onSubmitEditing={submit} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
       {...clearOnEscape}
       onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
       onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}

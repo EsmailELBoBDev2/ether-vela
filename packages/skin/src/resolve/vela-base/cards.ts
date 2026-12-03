@@ -520,20 +520,25 @@ export const shelfRow = (paged: boolean, template = 'velaCard'): Node => ({
 export const row = shelfRow(true);
 export const relatedRow = shelfRow(false);
 
+export const TITLE_GRID_MIN = 190;
+export const TITLE_GRID_GAP = 20;
+export const SMALL_TITLE_GRID_MIN = 104;
+export const SMALL_TITLE_GRID_GAP = 12;
+
 // The browse grid (compiled cinematic's TitleGrid); library and collection pages fill it.
 export const titleGrid: Node = {
   type: 'box',
   style: {
     display: 'grid',
-    'grid-template-columns': 'repeat(auto-fill, minmax(190px, 1fr))',
-    'column-gap': '20px',
+    'grid-template-columns': `repeat(auto-fill, minmax(${TITLE_GRID_MIN}px, 1fr))`,
+    'column-gap': `${TITLE_GRID_GAP}px`,
     'row-gap': '34px',
     ...gutter,
   } as Style,
   // Columns about a row card wide (112 px): three across a phone, more as the width allows.
   small: {
-    'grid-template-columns': 'repeat(auto-fill, minmax(104px, 1fr))',
-    'column-gap': '12px',
+    'grid-template-columns': `repeat(auto-fill, minmax(${SMALL_TITLE_GRID_MIN}px, 1fr))`,
+    'column-gap': `${SMALL_TITLE_GRID_GAP}px`,
     'row-gap': '22px',
     ...gutterSmall,
   } as Style,

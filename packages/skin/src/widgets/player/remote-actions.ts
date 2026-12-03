@@ -22,6 +22,7 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
     case 'channelDown': actions.liveKey?.('ChannelDown'); actions.wake(); return;
     case 'playPause': if (!actions.alertKey?.()) actions.togglePlay(); return;
     case 'play': actions.play(); return;
+    case 'stop': (actions.stop ?? actions.pause)(); return;
     case 'pause': actions.pause(); return;
     case 'rewind': actions.seekBy(-10); return;
     case 'fastForward': actions.seekBy(10); return;

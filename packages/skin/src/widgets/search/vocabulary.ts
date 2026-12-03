@@ -3,6 +3,7 @@
 // or by description as a fallback); `search.descriptive` stays empty, so a document drawing the
 // two lanes it once had draws one list. The semantics are those of the Contract
 // renderer's table (tools/renderer.ts at afc4578), key for key.
+import { selectEnv } from '../../host-source';
 import { cardFacts, joinMeta } from '../../meta-line';
 import { msg, resultKey } from '@vela/core';
 import type { Accessor, Ctx, Env } from '../../vocabulary';
@@ -45,9 +46,9 @@ export function searchResultAnnouncement(s: SearchView): string {
     if (!total && s.sections.some(section => section.status === 'loading')) return `Searching for ${s.query}`;
     return `${total} ${total === 1 ? 'result' : 'results'} for ${s.query}`;
   }
-  if (s.titles.state === 'loading') return `Searching for ${s.query}`;
+  if (s.titles.state === 'loading' || (s.refreshing && !titles(s).length)) return `Searching for ${s.query}`;
   if (s.titles.state === 'failed') return `Search failed for ${s.query}`;
-  const count = titles(s).length + descriptive(s).length + discovered(s).length
+  const count = (s.sources?.reduce((total, source) => total + source.items.length, 0) ?? 0) + titles(s).length + descriptive(s).length + discovered(s).length
     + channels(s).length + airing(s).length + upcoming(s).length;
   return `${count} ${count === 1 ? 'result' : 'results'} for ${s.query}`;
 }
@@ -63,7 +64,9 @@ export function searchResultPresses(s: SearchView): string[] {
   ];
   const card = (x: { id: string; kind: string; receipt: string }) => `select:${x.id}|${x.kind}|${x.receipt}`;
   return [
+    ...(s.sources?.filter(source => source.placement === 'lead').flatMap(source => source.items.map(card)) ?? []),
     ...[...titles(s), ...descriptive(s), ...discovered(s)].map(card),
+    ...(s.sources?.filter(source => source.placement !== 'lead').flatMap(source => source.items.map(card)) ?? []),
     ...channels(s).map(x => `openHit:channel|${x.id}`),
     ...airing(s).map(x => `openHit:programme|${x.id}`),
     ...upcoming(s).map(x => `openHit:programme|${x.id}`),
@@ -76,6 +79,11 @@ const programmeLine = (x: LiveProgrammeHit) => (x.episode !== '' ? `${x.episode}
 export const SEARCH_VOCABULARY: Record<string, Accessor> = {
   'search.canSearchAll': over(s => yes(!!s.canSearchAll || !!s.sections)),
   'search.allServers': over(s => yes(!!s.sections)),
+  'search.waitingForSources': over(s => yes(!!s.typeAhead && !!s.refreshing)),
+  'search.sourceCount': over(s => String(s.sources?.reduce((count, source) => count + source.items.length, 0) ?? 0)),
+  'search.sourceName': c => c.searchSource?.label ?? '',
+  'search.sourceLoading': c => yes(c.searchSource?.state === 'loading'),
+  'search.sourceHasCards': c => yes(!!c.searchSource?.items.length),
   'search.serverId': c => c.searchSection?.id ?? '',
   'search.serverName': c => c.searchSection?.name ?? '',
   'search.serverStatus': c => c.searchSection?.status ?? '',
@@ -146,9 +154,15 @@ export const SEARCH_VOCABULARY: Record<string, Accessor> = {
 /** The items a `repeat` over a search collection draws, or undefined for any other collection. */
 export function searchCollection(over: string, c: Ctx, e: Env, limit: number): Ctx[] | undefined {
   if (!over.startsWith('search.')) return undefined;
+  const cards = (list: Ctx['card'][], searchTitle?: boolean) => list.slice(0, limit).map((card, index) => (
+    { ...c, card, index, searchTitle, key: card && JSON.stringify([card.kind, card.id]) }
+  ));
+  if (over === 'search.titles') {
+    const cardsForGrid = selectEnv(e, 'search', 'title-grid-items', s => s?.titles.state === 'ready' ? s.titles.items : undefined);
+    return cardsForGrid ? cards(cardsForGrid, true) : [];
+  }
   const s = e.search;
   if (!s) return [];
-  const cards = (list: Ctx['card'][]) => list.slice(0, limit).map((card, index) => ({ ...c, card, index }));
   const hits = (list: Hit[]) => list.slice(0, limit).map((h, index) => ({ ...c, hit: h, index }));
   const programme = (p: LiveProgrammeHit): Hit => ({ kind: 'programme', programme: p });
   switch (over) {
@@ -156,11 +170,17 @@ export function searchCollection(over: string, c: Ctx, e: Env, limit: number): C
     case 'search.kinds': return [{ id: '', label: 'All' }, ...(s.controls?.searchKinds ?? []).map(searchOption)].map((opt, index) => ({ ...c, index, opt: { ...opt, of: 'kind' as const } }));
     case 'search.sorts': return (s.controls?.searchSorts ?? []).map(searchOption).map((opt, index) => ({ ...c, index, opt: { ...opt, of: 'sort' as const } }));
     case 'search.directions': return (s.controls?.searchSorts?.find(x => x.id === s.controls?.sort)?.directions ?? []).map((id, index) => ({ ...c, index, opt: { of: 'sort' as const, id, label: id === 'asc' ? 'Ascending' : 'Descending' } }));
+    case 'search.leadSources':
+    case 'search.afterSources':
+      return (s.sources ?? []).filter(source => over === 'search.leadSources'
+        ? source.placement === 'lead' && (source.state === 'loading' || source.items.length)
+        : source.placement !== 'lead' && source.items.length)
+        .slice(0, limit).map((searchSource, index) => ({ ...c, searchSource, index, key: searchSource.id }));
+    case 'search.sourceCards': return cards(c.searchSource?.items ?? []);
     case 'search.sections': return (s.sections ?? []).slice(0, limit).map((searchSection, index) =>
       ({ ...c, searchSection, index, key: searchSection.id }));
     case 'search.sectionResults': return (c.searchSection?.results ?? []).slice(0, limit).map((searchResult, index) =>
       ({ ...c, searchResult, card: searchResult.card, index, key: resultKey(c.searchSection!.id, searchResult) }));
-    case 'search.titles': return cards(titles(s));
     case 'search.descriptive': return cards(descriptive(s));
     case 'search.ai': return cards(discovered(s));
     case 'search.onNow': return hits([

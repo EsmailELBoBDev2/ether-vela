@@ -5,7 +5,7 @@
 <h2 align="center">The 4K remux your browser was never supposed to play.<br />Playing. Original file, no transcode, in a tab.</h2>
 
 <p align="center">
-  Vela is the home-media client for <b>Ether</b>, <b>Jellyfin</b>, <b>Emby</b> and <b>Plex</b>. It demuxes MKV, decodes HEVC, TrueHD and DTS, tone-maps HDR on the GPU and renders ASS and PGS subtitles <b>inside the browser</b>. It runs a Live TV guide that stays smooth at <b>12,000 channels</b>, and it lets you <b>reskin the entire app</b>, from a printed catalogue to an old CRT in a dark room.
+  Vela is the home-media client for <b>Ether</b>, <b>Jellyfin</b>, <b>Emby</b> and <b>Plex</b>. It demuxes MKV, decodes HEVC, TrueHD and DTS, tone-maps HDR on the GPU and renders ASS and PGS subtitles <b>inside the browser</b>. It plays DVD and Blu-ray discs with their <b>original menus</b>, runs a Live TV guide that stays smooth at <b>12,000 channels</b>, and it lets you <b>reskin the entire app</b>, from a printed catalogue to an old CRT in a dark room.
 </p>
 
 <p align="center">
@@ -17,13 +17,14 @@
 </p>
 
 <p align="center">
-  <b><a href="https://testflight.apple.com/join/3stC2TNe">iPhone, iPad and Apple TV (TestFlight)</a> · <a href="https://github.com/braedonsaunders/vela/releases/latest">Windows, macOS, Linux and Android</a></b>
+  <b><a href="https://testflight.apple.com/join/3stC2TNe">iPhone, iPad and Apple TV (TestFlight)</a> · <a href="https://groups.google.com/g/vela-play-test">Android and Android TV (Google Play beta)</a> · <a href="https://github.com/braedonsaunders/vela/releases/latest">Windows, macOS, Linux and Android</a></b>
 </p>
 
 <p align="center">
   <a href="#getting-started">Get Vela</a> ·
   <a href="#why-vela-exists">Why Vela</a> ·
   <a href="#a-player-that-shouldnt-work-in-a-browser">The player</a> ·
+  <a href="#disc-menus-the-way-the-disc-made-them">Disc menus</a> ·
   <a href="#live-tv-at-12000-channels">Live TV</a> ·
   <a href="#nine-apps-in-one-skins">Skins</a> ·
   <a href="#the-ether-protocol">Ether protocol</a> ·
@@ -92,6 +93,27 @@ On TVs, phones and every desktop, Vela plays through each platform's own engine 
 * **Windows:** libmpv renders into the window *behind* a transparent WebView2, so the skin's player chrome lies over the native picture. F11 for fullscreen anywhere, the player's own fullscreen button, a dark title bar, and a window that remembers where you left it.
 * **macOS (Apple silicon):** **AetherEngine**, the same engine as Apple TV, drawn natively under the Vela player with real EDR HDR on HDR-capable displays.
 * **Linux:** **libmpv** (LGPL build) through mpv's render API, with VA-API, VDPAU and NVDEC hardware decode. Runs on glibc 2.35 or newer (Ubuntu 22.04 and later).
+
+---
+
+## Disc menus, the way the disc made them
+
+Open a DVD or Blu-ray backup in Vela and choose **Disc menu**: you get the disc's own menus, not a list of files. The intro plays, the menu video loops, the authored button highlights and animations move under your remote, and **Scene Selection**, **Special Features** and **Setup** do exactly what they did on the disc. **Play** still starts the film straight away, in your best version.
+
+* **The disc decides.** Ether runs the disc's own navigation program on the server: the DVD virtual machine, Blu-ray's HDMV menu commands and, for Java-based (BD-J) Blu-ray menus, a sandboxed Java runtime that Ether supervises. Vela never guesses where a button goes.
+* **Native on every screen.** DVD and HDMV menus reach Vela as scenes: pixel-exact button art, highlight states, animations, button sounds and the looping background. Vela draws them on each platform's own surface, so focus moves the moment you press a direction, with no round trip. Java menus are rendered on the server and streamed at low latency.
+* **Popup menus mid-film.** A Blu-ray's popup menu draws over the playing feature, which keeps playing underneath. Top Menu takes you back to the disc's main menu at any time.
+* **Touch and mouse too.** On phones, tablets, desktops and the web, tap or click a button on the menu itself.
+* **Your library, not a file browser.** Disc images and folders (`ISO`, `VIDEO_TS`, `BDMV`) are ordinary titles with artwork, ratings and versions. When a title has both a remux and a disc, Play uses the remux and Disc menu opens the disc.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href=".github/assets/disc-menu-dvd.jpg"><img src=".github/assets/disc-menu-dvd.jpg" alt="A DVD main menu on Android TV" width="100%" /></a><p align="center"><sub><b>A DVD main menu</b> on Android TV</sub></p></td>
+    <td width="50%" valign="top"><a href=".github/assets/disc-menu-popup.jpg"><img src=".github/assets/disc-menu-popup.jpg" alt="A Blu-ray popup menu over the playing film" width="100%" /></a><p align="center"><sub><b>A Blu-ray popup menu</b> over the playing film</sub></p></td>
+  </tr>
+</table>
+
+Disc menus need Ether. The screenshots show Vela's own test discs; see the [disc menus contract](docs/disc-menus.md) for how it works.
 
 ---
 
@@ -239,7 +261,9 @@ Releases are signed inventories. Ether installs them atomically, can roll back, 
 
 **On iPhone, iPad and Apple TV.** Join the public beta on TestFlight: **[testflight.apple.com/join/3stC2TNe](https://testflight.apple.com/join/3stC2TNe)**. Open the link on your iPhone or iPad (or install TestFlight on the Apple TV and accept the same invite with your Apple ID), install Vela, and type your server's address. TestFlight delivers each new build automatically.
 
-**On the desktop and Android.** Download Vela from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), open it, and type your server's address. Vela works on its own with **Ether, Jellyfin, Emby or Plex**; no Ether required. The desktop apps update themselves from Vela's releases.
+**On Android phones, tablets and Android TV.** Join the Google Play beta: first join **[groups.google.com/g/vela-play-test](https://groups.google.com/g/vela-play-test)** with your Google account, then open **[play.google.com/apps/testing/app.ether.vela](https://play.google.com/apps/testing/app.ether.vela)**, tap **Become a tester**, and install Vela from Google Play. Play delivers each new build automatically, and it updates a sideloaded Vela in place.
+
+**On the desktop, or Android without Google Play.** Download Vela from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), open it, and type your server's address. Vela works on its own with **Ether, Jellyfin, Emby or Plex**; no Ether required. The desktop apps update themselves from Vela's releases.
 
 | Platform | Get it | Playback |
 | :--- | :--- | :--- |
@@ -248,7 +272,7 @@ Releases are signed inventories. Ether installs them atomically, can roll back, 
 | **Windows 10/11** (x64) | `Vela-Setup-<version>-x64.exe` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), a signed per-user installer | Native **libmpv** under the Vela player |
 | **macOS** (Apple silicon) | `Vela-<version>-mac-arm64.dmg` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), signed and notarized | Native **AetherEngine** with EDR HDR |
 | **Linux** (x64) | `.AppImage` or `.deb` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) (glibc 2.35+, Ubuntu 22.04 and later) | Native **libmpv** with VA-API, VDPAU and NVDEC |
-| **Android, Android TV** | `Vela-<version>-android.apk` / `-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), to sideload | **Media3 ExoPlayer** |
+| **Android, Android TV** | [Google Play beta](https://groups.google.com/g/vela-play-test) (join the group, then [become a tester](https://play.google.com/apps/testing/app.ether.vela)), or `Vela-<version>-android.apk` / `-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) to sideload | **Media3 ExoPlayer** |
 
 **In the browser, with Ether.**
 
@@ -266,7 +290,7 @@ Vela includes no media and no provider accounts. Your servers supply the catalog
 | **Windows** | Standalone app with native mpv playback, an Authenticode-signed installer and self-updates. A new certificate builds SmartScreen reputation over its first downloads. |
 | **macOS, Linux** | Standalone apps with native playback (AetherEngine on Mac, libmpv on Linux) and self-updates. macOS builds are Developer ID signed and notarized. |
 | **Apple TV, iPhone, iPad** | Feature-complete on AetherEngine and in daily use on a real Apple TV and iPhone. Public beta on [TestFlight](https://testflight.apple.com/join/3stC2TNe); the App Store is next. |
-| **Android, Android TV** | Feature-complete on Media3 ExoPlayer; signed APKs to sideload. Real-device testing on Android TV and Google Play are next. |
+| **Android, Android TV** | Feature-complete on Media3 ExoPlayer and tested on real Android TV, Fire TV and phone hardware. Beta on [Google Play](https://groups.google.com/g/vela-play-test) and signed APKs to sideload; the public Play listing is next. |
 
 ## Questions you're about to ask
 
@@ -275,6 +299,8 @@ Vela includes no media and no provider accounts. Your servers supply the catalog
 **Which browsers?** Current Chromium browsers (Chrome, Edge) get original playback. Browsers without WebGPU still play everything, through the server's other paths.
 
 **Is 12,000 channels a real number?** Yes. It's a 12,000-channel test lineup, scrolled and jumped end to end at 60 fps. The listings load in windows, so the size of the lineup doesn't change how much the guide fetches at once.
+
+**Which discs have working menus?** DVDs and Blu-rays with HDMV menus (most early and many catalogue Blu-rays) run natively today, as disc images or folders. Java-based (BD-J) Blu-ray menus, used by most newer releases, run on the server and stream to Vela; this is the newest part, so expect rough edges on unusual discs. Any disc whose menu won't start still plays its main film with **Play**.
 
 **Can a skin do something nasty?** No. Skins are data. They can't run code, make network requests or read credentials.
 

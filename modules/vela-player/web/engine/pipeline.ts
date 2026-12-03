@@ -312,6 +312,7 @@ export class SegmentPipeline {
     cancelled(signal);
     let rendition = candidates.find((r) => r.id === this.initialRenditionId) ?? candidates[0];
     this.abr.expensive = this.expensiveSwitches;
+    const shifted = !live && this.timelineOriginSeconds > 0;
     let startupBuffered = false;
     let list: Playlist;
     if (rendition === this.stream) {
@@ -329,7 +330,7 @@ export class SegmentPipeline {
     } else {
       list = await this.playlist(rendition, signal);
     }
-    if (!live && this.timelineOriginSeconds)
+    if (shifted)
       list.segments.forEach((s) => {
         s.start += this.timelineOriginSeconds;
       });
@@ -360,6 +361,7 @@ export class SegmentPipeline {
         this.audioRenditions,
         (url, signal) => this.bytes(url, signal),
         (mime) => MS.isTypeSupported(mime),
+        shifted,
       );
       await this.audio.start(rendition.audioGroupId, this.initialAudioTrackId, list, signal);
     }
@@ -485,7 +487,8 @@ export class SegmentPipeline {
         this.upstreamGap = true;
         throw new PlaybackFault('Publisher marked segment unavailable (EXT-X-GAP)', 'source');
       }
-      if (next.init !== init) {
+      const newInit = next.init !== init;
+      if (newInit) {
         const bytes = preparedInit?.url === next.init ? preparedInit.bytes : await this.bytes(next.init, signal);
         if (this.stream && init) {
           // A stream's encoder can change under it (a new EXT-X-MAP): its codecs are read again.
@@ -500,7 +503,7 @@ export class SegmentPipeline {
             this.onRendition(rendition);
           }
         }
-        if (!this.stream) this.timescales = initFacts(bytes)?.timescales ?? new Map();
+        if (!this.stream || shifted) this.timescales = initFacts(bytes)?.timescales ?? new Map();
         await this.append(bytes, signal);
         init = next.init;
         preparedInit = undefined;
@@ -569,6 +572,11 @@ export class SegmentPipeline {
         const start = fragmentStart(bytes, this.timescales);
         if (start === null) throw new PlaybackFault('Discontinuous segment has no readable start', 'source');
         this.buffer.timestampOffset = this.buffer.buffered.end(this.buffer.buffered.length - 1) - start;
+      } else if (shifted && newInit) {
+        // The playlist is on the title clock, while a transcoder may start its fragments at zero.
+        const start = fragmentStart(bytes, this.timescales);
+        if (start === null) throw new PlaybackFault('Chapter segment has no readable timestamp', 'source');
+        this.buffer.timestampOffset = next.start - start;
       }
       await this.append(bytes, signal);
       await this.audio?.fill(next.start, next.start + next.duration, list, signal);

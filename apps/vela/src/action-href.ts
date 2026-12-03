@@ -25,6 +25,10 @@ export function actionHref(place: Place, action: Action, arg: string, library: R
     case 'downloads': return '/downloads';
     case 'person': return place.entry && arg
       ? path('/person', { title: place.entry, name: arg, library: place.library }) : undefined;
+    case 'openDiscMenu': {
+      const [id, versionId] = arg.split('|');
+      return id ? path(`/disc/${encodeURIComponent(id)}`, { versionId }) : undefined;
+    }
     case 'play': {
       const [id = '', second = ''] = arg.split('|');
       if (!id) return undefined;

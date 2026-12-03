@@ -12,9 +12,9 @@ import { TextField } from './text-field';
 import { ownKeyboard, RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { display, eyebrow, focusRing, pill } from '../../resolve/vela-base/look';
+import { display, eyebrow, filledPillFocus, focusRing, pill } from '../../resolve/vela-base/look';
 import { field as fieldRows } from '../../resolve/vela-base/auth';
-import { SYMBOLS } from '../../icons';
+import { SYMBOLS, viewBoxAspect } from '../../icons';
 import type { Css } from '../../translate';
 import { useLook } from './look';
 import { useFocusClaim } from './focus-claim';
@@ -86,23 +86,39 @@ export function Words({
 export function Glyph({ symbol, size, color }: { symbol: string; size: number; color: string }) {
   const glyph = SYMBOLS[symbol];
   if (!glyph) return null;
+  const viewBox = glyph.viewBox ?? '0 0 24 24';
+  const width = Math.round(size * viewBoxAspect(viewBox) * 100) / 100;
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" pointerEvents="none">
-      {glyph.paths.map((d, i) =>
-        glyph.stroke ? (
+    <Svg width={width} height={size} viewBox={viewBox} pointerEvents="none">
+      {glyph.layers
+        ? glyph.layers.map((layer, i) => (
           <Path
             key={i}
-            d={d}
-            fill="none"
-            stroke={color}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d={layer.d}
+            fill={layer.fill ?? (layer.stroke ? 'none' : color)}
+            stroke={layer.stroke}
+            strokeWidth={layer.stroke ? (layer.strokeWidth ?? 1.5) : undefined}
+            strokeLinecap={layer.stroke ? 'round' : undefined}
+            strokeLinejoin={layer.stroke ? 'round' : undefined}
+            fillRule={layer.fillRule ?? 'nonzero'}
+            opacity={layer.opacity}
           />
-        ) : (
-          <Path key={i} d={d} fill={color} />
-        ),
-      )}
+        ))
+        : glyph.paths.map((d, i) =>
+          glyph.stroke ? (
+            <Path
+              key={i}
+              d={d}
+              fill="none"
+              stroke={color}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : (
+            <Path key={i} d={d} fill={color} />
+          ),
+        )}
     </Svg>
   );
 }
@@ -217,6 +233,8 @@ interface PillProps {
   children?: ReactNode;
   /** On a TV, take focus when this turns on (once; see focus-claim.ts). */
   preferFocus?: boolean;
+  /** Use the primary pill's filled face while focused. */
+  fillOnFocus?: boolean;
 }
 
 /** The base's pill button: primary in ink, or ghost glass. */
@@ -231,6 +249,7 @@ export function Pill({
   align = 'stretch',
   children,
   preferFocus,
+  fillOnFocus = false,
 }: PillProps) {
   const look = useLook();
   const { state, handlers } = useInteraction();
@@ -247,7 +266,7 @@ export function Pill({
       hover: primary
         ? { 'background-color': '#ffffff' }
         : { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
-      focus: { 'box-shadow': focusRing },
+      focus: fillOnFocus ? filledPillFocus(look.still) : { 'box-shadow': focusRing },
       disabled: primary ? { 'background-color': '$ui.controlHover', color: '$ui.inkQuiet' } : { opacity: '0.42' },
     },
     disabled,

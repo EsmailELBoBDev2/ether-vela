@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { refreshIdempotencyKey } from '../src/adapter/ether/transport';
 import { EtherAdapter } from '../src/adapter/ether';
+import type { PlayerObservation } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
 import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
 
@@ -11,6 +12,25 @@ const ether = (credentials = new FakeCredentials(), onRejected?: () => void) => 
 const searchAnswer = { query: 'heat', generation: 1, items: [], continuation: 'exhausted' };
 
 describe('EtherAdapter', () => {
+  test('reports progress every sample while mpv has no valid throughput measurement', async () => {
+    const seen = routeFetch({ 'POST /vela/v0/sessions/watch/observations': { accepted: true } });
+    const adapter = ether();
+    const rates = [8_000_000, 0, 0, undefined, -1, NaN, Infinity, 10_000_000_001, 10_000_000_000];
+    for (const [index, throughputBps] of rates.entries()) {
+      const sequence = index + 1;
+      const report: PlayerObservation = {
+        sequence, idempotencyKey: `watch:${sequence}`, sourceGeneration: 1, seekGeneration: 1,
+        observedAt: new Date(index * 1000).toISOString(), state: 'playing', positionSeconds: 20 + index,
+        selectedPathId: 'original', playableRanges: [], throughputBps,
+      };
+      expect(await adapter.reportObservation('watch', report)).toEqual({ accepted: true });
+      const body = seen[index]!.body as PlayerObservation;
+      const { throughputBps: _, ...progress } = report;
+      expect(body).toEqual(index === 0 || index === rates.length - 1 ? report : progress);
+    }
+    expect(seen).toHaveLength(rates.length);
+  });
+
   test('versions routes preserve opaque handles and command generations', async () => {
     const answer = { titleId: 'movie/1', selectedVersionId: 'opaque-v2', versions: [{ id: 'opaque-v2', label: '4K Remux', recommended: true, availability: 'instant' }] };
     const plan = { sessionId: 'session/1', sourceGeneration: 2, seekGeneration: 3, selectedVersionId: 'opaque-v2' };

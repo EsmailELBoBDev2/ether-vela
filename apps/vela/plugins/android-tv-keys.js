@@ -10,19 +10,38 @@ module.exports = function withAndroidTVKeys(config) {
     if (mod.modResults.language !== 'kt') throw new Error('Android TV keys require a Kotlin MainActivity');
     const marker = '  // Vela Android TV hardware events';
     if (mod.modResults.contents.includes(marker)) return mod;
+    const traceNavigation = process.env.VELA_PERF_NAVIGATION === '1';
+    const navigationTrace = traceNavigation ? `
+  // Measurement builds collect the OS events before dispatch. Dump after the input and settle window.
+  private val velaNavSamples = mutableListOf<String>()
+  private val velaNavFlush = Runnable {
+    velaNavSamples.forEach { android.util.Log.i("VelaNavigation", it) }
+    velaNavSamples.clear()
+  }
+
+  private fun velaRecordNavigation(event: android.view.KeyEvent, type: String) {
+    val root = window.decorView
+    root.removeCallbacks(velaNavFlush)
+    velaNavSamples.add("key=" + type + " action=" + event.action + " repeat=" + event.repeatCount +
+      " event=" + event.eventTime + " down=" + event.downTime)
+    root.postDelayed(velaNavFlush, 1000)
+  }
+` : '';
     const code = `${marker}
+${navigationTrace}
   private fun isVelaHeroButton(view: android.view.View?): Boolean {
     val id = view?.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
     return id?.startsWith("vela-hero-action:") == true
   }
 
   // A grid's track carries "vela-grid", or "vela-grid-open" while rows are left to draw
-  // (packages/skin/src/grid-focus.ts): the track around the view, an open one only if asked.
-  private fun velaGrid(view: android.view.View?, open: Boolean): android.view.View? {
+  // (packages/skin/src/grid-focus.ts): the track around the view.
+  private fun velaGrid(view: android.view.View?): android.view.View? {
     var parent = view?.parent
     while (parent is android.view.View) {
-      val id = parent.getTag(com.facebook.react.R.id.view_tag_native_id)
-      if (id == "vela-grid-open" || (!open && id == "vela-grid")) return parent
+      val id = parent.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
+      if (id == "vela-grid-open" || id == "vela-grid" || id?.startsWith("vela-grid-intent:") == true ||
+        id?.startsWith("vela-rail-position:") == true) return parent
       parent = parent.parent
     }
     return null
@@ -33,7 +52,7 @@ module.exports = function withAndroidTVKeys(config) {
   // the next press makes the scroll take focus itself. Before the next frame is drawn with the card laid
   // out, the card is brought on screen.
   private fun velaRevealGridCard(card: android.view.View?) {
-    if (card == null || velaGrid(card, false) == null) return
+    if (card == null || velaGrid(card) == null) return
     var frames = 0
     val observer = card.viewTreeObserver
     observer.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -177,14 +196,54 @@ module.exports = function withAndroidTVKeys(config) {
   // Down from a card of such a grid whose next card down is not drawn yet: Android would take focus out
   // of the grid (to what lies past it, or to the scroll itself), so the press stays on the card and the
   // grid moves focus once the row is drawn.
-  private fun isVelaGridHeld(focused: android.view.View?): Boolean {
-    val grid = velaGrid(focused, true) ?: return false
+  private fun isVelaGridHeld(focused: android.view.View?, grid: android.view.View): Boolean {
+    if (grid.getTag(com.facebook.react.R.id.view_tag_native_id) != "vela-grid-open") return false
     var next: Any? = focused?.focusSearch(android.view.View.FOCUS_DOWN)
     while (next is android.view.View) {
       if (next === grid) return false
       next = next.parent
     }
     return true
+  }
+
+  // The shared grid encodes its bounds in the mounted views. Reserve directionals within
+  // those bounds, along with reversals while the anchor still waits for its requested focus.
+  private var velaIntentAnchor: java.lang.ref.WeakReference<android.view.View>? = null
+
+  private fun isVelaIntentKey(focused: android.view.View, grid: android.view.View, type: String): Boolean {
+    val bounds = (grid.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.split(":") ?: return false
+    if (bounds.size == 3 && bounds[0] == "vela-rail-position") {
+      val index = bounds[1].toIntOrNull() ?: return false
+      val count = bounds[2].toIntOrNull() ?: return false
+      val within = when (type) {
+        "left" -> index > 0
+        "right" -> index + 1 < count
+        else -> return false
+      }
+      return within || velaIntentAnchor?.get() === focused
+    }
+    if (bounds.size != 4 || bounds[0] != "vela-grid-intent") return false
+    val columns = bounds[1].toIntOrNull() ?: return false
+    val total = bounds[2].toIntOrNull() ?: return false
+    val more = bounds[3] == "1"
+    if (columns <= 0 || total <= 0) return false
+    var ancestor = focused.parent
+    while (ancestor is android.view.View && ancestor !== grid) {
+      val id = ancestor.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
+      if (id?.startsWith("vela-grid-position:") == true) {
+        val index = id.substringAfter(":").toIntOrNull() ?: return false
+        val within = when (type) {
+          "up" -> index >= columns
+          "down" -> more || index / columns < (total - 1) / columns
+          "left" -> index % columns > 0
+          "right" -> index + 1 < total && (index + 1) % columns != 0
+          else -> return false
+        }
+        return within || velaIntentAnchor?.get() === focused
+      }
+      ancestor = ancestor.parent
+    }
+    return false
   }
 
   private fun isVelaTelevision(): Boolean =
@@ -201,14 +260,26 @@ module.exports = function withAndroidTVKeys(config) {
         android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> "select"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK -> "playPause"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
-        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_STOP -> "pause"
+        android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
+        android.view.KeyEvent.KEYCODE_MEDIA_STOP -> "stop"
+        android.view.KeyEvent.KEYCODE_MENU -> "discMenu"
+        android.view.KeyEvent.KEYCODE_MEDIA_TOP_MENU -> "topMenu"
+        android.view.KeyEvent.KEYCODE_PROG_RED -> "red"
+        android.view.KeyEvent.KEYCODE_PROG_GREEN -> "green"
+        android.view.KeyEvent.KEYCODE_PROG_YELLOW -> "yellow"
+        android.view.KeyEvent.KEYCODE_PROG_BLUE -> "blue"
+        in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 ->
+          (event.keyCode - android.view.KeyEvent.KEYCODE_0).toString()
+        in android.view.KeyEvent.KEYCODE_NUMPAD_0..android.view.KeyEvent.KEYCODE_NUMPAD_9 ->
+          (event.keyCode - android.view.KeyEvent.KEYCODE_NUMPAD_0).toString()
         android.view.KeyEvent.KEYCODE_MEDIA_REWIND, android.view.KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> "rewind"
         android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> "fastForward"
         android.view.KeyEvent.KEYCODE_CHANNEL_UP -> "channelUp"
         android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> "channelDown"
         else -> null
       }
-      if (type != null) {
+      if (type != null) {${traceNavigation ? `
+        if (type == "up" || type == "down" || type == "left" || type == "right") velaRecordNavigation(event, type)` : ''}
         val focused = currentFocus
         // The D-pad can focus the editor without opening the IME. Select starts
         // editing explicitly; a hardware Enter still reaches the editor to submit.
@@ -241,7 +312,11 @@ module.exports = function withAndroidTVKeys(config) {
           focused?.focusSearch(heroDirection!!)
         } else null
         val withinHero = next !== focused && isVelaHeroButton(next)
-        val gridHeld = type == "down" && event.action == android.view.KeyEvent.ACTION_DOWN && isVelaGridHeld(focused)
+        val keyDown = event.action == android.view.KeyEvent.ACTION_DOWN
+        val grid = if (keyDown) velaGrid(focused) else null
+        val gridIntent = grid != null && focused != null && isVelaIntentKey(focused, grid, type)
+        if (keyDown) velaIntentAnchor = if (gridIntent && focused != null) java.lang.ref.WeakReference(focused) else null
+        val gridHeld = type == "down" && grid != null && isVelaGridHeld(focused, grid)
         val data = com.facebook.react.bridge.Arguments.createMap().apply {
           putString("eventType", type)
           putInt("eventKeyAction", event.action)
@@ -251,10 +326,11 @@ module.exports = function withAndroidTVKeys(config) {
           putInt("repeatCount", event.repeatCount)
           if (hero && focused != null) putInt("heroTag", focused.id)
           putBoolean("withinHero", withinHero)
-          if (gridHeld && focused != null) {
-            putBoolean("gridHeld", true)
-            putInt("focusTag", focused.id)
-          }
+          // A Down can move natively as a batch mounts while the grid still owes earlier presses.
+          // Report its source so the shared queue can advance the eventual destination as well.
+          if (grid != null && focused != null) putInt("focusTag", focused.id)
+          if (gridHeld) putBoolean("gridHeld", true)
+          if (gridIntent) putBoolean("gridIntent", true)
           putString("focus", if (focused == null) "none" else (focused.getTag(com.facebook.react.R.id.react_test_id) as? String) ?: "")
         }
         reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVKey", data)
@@ -262,7 +338,7 @@ module.exports = function withAndroidTVKeys(config) {
           if (withinHero) next?.requestFocus(heroDirection!!)
           return true
         }
-        if (gridHeld) return true
+        if (gridHeld || gridIntent) return true
         if (lazyDirection != null && event.action == android.view.KeyEvent.ACTION_DOWN) {
           if (velaHeldPresses > 0 && focused === velaHeldOn?.get()) {
             velaHeldPresses = minOf(velaHeldPresses + 1, 3)
@@ -291,6 +367,7 @@ module.exports = function withAndroidTVKeys(config) {
     const openingFocus = `    if (isVelaTelevision()) {
       window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, focused ->
         velaNoteFocus(focused)
+        if (focused !== velaIntentAnchor?.get()) velaIntentAnchor = null
         velaRevealGridCard(focused)
       }
       window.decorView.viewTreeObserver.addOnGlobalLayoutListener { velaReplayHeld() }

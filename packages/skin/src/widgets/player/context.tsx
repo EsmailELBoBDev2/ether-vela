@@ -39,10 +39,11 @@ export interface ChromeTarget {
 
 /** The episode after the one playing, which the chrome offers to start. */
 export interface NextEpisode {
+  episode: import('@vela/core').Card;
   /** Its name in the viewer's words ("S1 · E3 · Name"). */
   label: string;
   /** Leave this episode and start that one. */
-  play(): void;
+  play(completeEpisode?: boolean): void;
 }
 
 export interface PlayerChromeState {
@@ -79,7 +80,9 @@ export interface PlayerChromeState {
   /** The quality menu opened: re-read the session's versions (the plan prop shows the result). */
   refreshVersions?(): void;
   close(): void;
+  disc?: { topMenu?: () => void; popupMenu?: () => void; stop(): void };
   retry(): void;
+  useAutomatic?(): void;
   /** Counts a live channel's returns to the foreground that should play at the edge again (0 until one). */
   returnedLive?: number;
   /** The scrub thumbnail (trickplay) for a position, once a session offers them and its sheet is here. */
@@ -95,6 +98,13 @@ export interface PlayerChromeState {
   picture?: { fill: boolean; set(fill: boolean): void };
   /** An episode's next one, once known (null: none, or not an episode). */
   nextEpisode?: NextEpisode | null;
+  autoplaySleepEnded?: boolean;
+  autoplay?: {
+    enabled: boolean;
+    promptAfter: number;
+    setEnabled(enabled: boolean): void;
+    setPromptAfter(count: 0 | 3 | 5): void;
+  };
 }
 
 export const PlayerChromeContext = createContext<PlayerChromeState | null>(null);

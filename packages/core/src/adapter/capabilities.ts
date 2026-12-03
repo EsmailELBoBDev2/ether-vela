@@ -34,6 +34,7 @@ export function hasTitleManagement(api: ServerAdapter): api is ServerAdapter & T
  */
 
 export interface PasswordSignIn {
+  readonly allowsEmptyPassword?: boolean;
   signInWithPassword(request: V.SignInRequest): Promise<V.Tokens>;
 }
 
@@ -41,6 +42,16 @@ export interface PasswordSignIn {
 export interface WebCodeSignIn {
   issueWebCode(request: V.WebCodeIssueRequest): Promise<V.WebCodeIssueResponse>;
   redeemWebCode(request: V.WebCodeRedeemRequest): Promise<V.Tokens>;
+}
+
+export interface ViewerProfile { id: string; name: string; protected: boolean; restricted?: boolean }
+export interface ViewerProfileSwitch {
+  viewerProfiles(): Promise<ViewerProfile[]>;
+  selectViewerProfile(id: string, pin?: string): Promise<V.Tokens>;
+}
+export function hasViewerProfileSwitch(adapter: ServerAdapter): adapter is ServerAdapter & ViewerProfileSwitch {
+  return 'viewerProfiles' in adapter && typeof adapter.viewerProfiles === 'function'
+    && 'selectViewerProfile' in adapter && typeof adapter.selectViewerProfile === 'function';
 }
 
 /** A code shown here and approved at a verification address. */
@@ -63,6 +74,11 @@ export interface ClientDeclaration {
 /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */
 export interface UnifiedSearch {
   searchAuto(request: Omit<V.SearchRequest, 'mode'>, signal?: AbortSignal): Promise<V.SearchResponse>;
+}
+
+export interface TypeAheadSearch {
+  searchTypeAhead(request: Omit<V.TypeAheadSearchRequest, 'mode'>, signal?: AbortSignal): Promise<V.TypeAheadSearchResponse>;
+  searchUpdates(handle: string, after: string | undefined, signal?: AbortSignal): Promise<V.TypeAheadUpdatesResponse>;
 }
 
 export interface DescriptiveSearch {
@@ -367,6 +383,10 @@ export function hasDescriptiveSearch(adapter: ServerAdapter): adapter is ServerA
   return 'searchByDescription' in adapter;
 }
 
+export function hasTypeAheadSearch(adapter: ServerAdapter): adapter is ServerAdapter & TypeAheadSearch {
+  return 'searchTypeAhead' in adapter && 'searchUpdates' in adapter;
+}
+
 export function hasUnifiedSearch(adapter: ServerAdapter): adapter is ServerAdapter & UnifiedSearch {
   return 'searchAuto' in adapter;
 }
@@ -413,7 +433,7 @@ export function hasAppearance(adapter: ServerAdapter): adapter is ServerAdapter 
 
 /** Searchable discrete values; adapters without this operation advertise no facets. */
 export interface LibraryFacets {
-  libraryFacets(id: string, field: string, query?: string, cursor?: string): Promise<V.Page<V.FacetValue>>;
+  libraryFacets(id: string, field: string, query?: string, cursor?: string, tab?: string): Promise<V.Page<V.FacetValue>>;
 }
 export function hasLibraryFacets(adapter: ServerAdapter): adapter is ServerAdapter & LibraryFacets {
   return 'libraryFacets' in adapter && typeof adapter.libraryFacets === 'function';
@@ -548,4 +568,19 @@ export interface OfflineProgress {
 }
 export function hasOfflineProgress(adapter: ServerAdapter): adapter is ServerAdapter & OfflineProgress {
   return 'replayWatchProgress' in adapter && typeof (adapter as unknown as OfflineProgress).replayWatchProgress === 'function';
+}
+
+/** Ether runs the disc program. Only the advertised v1 capability enables these operations. */
+export interface DiscMenus {
+  openDiscSession(request: V.DiscSessionRequest, signal?: AbortSignal): Promise<V.DiscSession>;
+  discSessionState(id: string, after: number, signal?: AbortSignal): Promise<V.DiscSession>;
+  discSessionInput(id: string, input: V.DiscInput, signal?: AbortSignal): Promise<V.DiscSession>;
+  closeDiscSession(id: string, idempotencyKey: string, signal?: AbortSignal): Promise<void>;
+}
+
+export function hasDiscMenus(adapter: ServerAdapter, feature?: V.DiscMenusFeature): adapter is ServerAdapter & DiscMenus {
+  if (feature?.available !== true || feature.version !== 1) return false;
+  const methods = adapter as Partial<DiscMenus>;
+  return typeof methods.openDiscSession === 'function' && typeof methods.discSessionState === 'function'
+    && typeof methods.discSessionInput === 'function' && typeof methods.closeDiscSession === 'function';
 }

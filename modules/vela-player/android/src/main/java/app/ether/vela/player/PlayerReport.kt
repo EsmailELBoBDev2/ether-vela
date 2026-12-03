@@ -1,5 +1,5 @@
-// The contract's events in modules/vela-player/web/engine/model.ts shapes: snapshots (at most four a second, and on
-// every state change), observations (at most one a second), errors, session commands and session
+// The contract's events in modules/vela-player/web/engine/model.ts shapes: snapshots, observations (at most one
+// a second), errors, session commands and session
 // refreshes. The same shapes as the Apple implementation (ios/PlayerReport.swift).
 package app.ether.vela.player
 
@@ -113,7 +113,10 @@ internal class PlayerReport(
     }
     val phase = phase(state, seekTarget)
     val now = SystemClock.elapsedRealtime()
-    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || now - lastSnapshot >= 250) {
+    // During settled playback the clock displays whole seconds. Send phase changes, seeks and
+    // explicit command results promptly without serializing the full track list four times a second.
+    val snapshotInterval = if (phase == "playing" && state.hasFrame && seekTarget == null) 1_000L else 250L
+    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || now - lastSnapshot >= snapshotInterval) {
       lastSnapshot = now
       lastPhase = phase
       val payload = snapshot(plan, state, phase, seekTarget)

@@ -133,6 +133,9 @@ export interface User {
     };
     Configuration?: {
         SubtitleLanguagePreference?: string;
+        LatestItemsExcludes?: string[] | null;
+        MyMediaExcludes?: string[] | null;
+        OrderedViews?: string[] | null;
     };
 }
 export interface Auth {

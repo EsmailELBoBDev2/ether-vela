@@ -1,0 +1,632 @@
+{
+  "home": {
+    "sections": [
+      {
+        "id": "154339043990054636",
+        "section_type": "continue_watching",
+        "title": "Continue Watching",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "position_seconds": 15,
+            "duration_seconds": 70,
+            "progress_updated_at": "2026-11-30T17:50:04.000Z",
+            "item_source": "in_progress",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.continueWatching"
+      },
+      {
+        "id": "154339043990185708",
+        "section_type": "recently_added",
+        "title": "Recently Added Movies",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.recentlyAddedMovies"
+      }
+    ]
+  },
+  "hiddenHome": {
+    "sections": [
+      {
+        "id": "154339043990054636",
+        "section_type": "continue_watching",
+        "title": "Continue Watching",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "position_seconds": 15,
+            "duration_seconds": 70,
+            "progress_updated_at": "2026-11-30T17:50:04.000Z",
+            "item_source": "in_progress",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.continueWatching"
+      }
+    ]
+  },
+  "movies": {
+    "sections": [
+      {
+        "id": "154339136700950252",
+        "section_type": "continue_watching",
+        "title": "Continue Watching",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "position_seconds": 15,
+            "duration_seconds": 70,
+            "progress_updated_at": "2026-11-30T17:50:04.000Z",
+            "item_source": "in_progress",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.continueWatching"
+      },
+      {
+        "id": "154339136701015788",
+        "section_type": "recently_added",
+        "title": "Recently Added Movies",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.recentlyAddedMovies"
+      },
+      {
+        "id": "154339136701081324",
+        "section_type": "recently_released",
+        "title": "Recently Released Movies",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.recentlyReleasedMovies"
+      },
+      {
+        "id": "154339136701146860",
+        "section_type": "custom_filter",
+        "title": "Top Rated Movies",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.topRatedMovies"
+      },
+      {
+        "id": "154339136701277932",
+        "section_type": "random",
+        "title": "Random Picks",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.randomPicks"
+      }
+    ]
+  },
+  "hiddenMovies": {
+    "sections": [
+      {
+        "id": "154339136700950252",
+        "section_type": "continue_watching",
+        "title": "Continue Watching",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "position_seconds": 15,
+            "duration_seconds": 70,
+            "progress_updated_at": "2026-11-30T17:50:04.000Z",
+            "item_source": "in_progress",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.continueWatching"
+      },
+      {
+        "id": "154339136701081324",
+        "section_type": "recently_released",
+        "title": "Recently Released Movies",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.recentlyReleasedMovies"
+      },
+      {
+        "id": "154339136701146860",
+        "section_type": "custom_filter",
+        "title": "Top Rated Movies",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.topRatedMovies"
+      },
+      {
+        "id": "154339136701277932",
+        "section_type": "random",
+        "title": "Random Picks",
+        "featured": false,
+        "item_limit": 100,
+        "total_count": 1,
+        "is_custom": false,
+        "customized": false,
+        "items": [
+          {
+            "content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "play_content_id": "local-daa6bf599a43c1762390b32d1b2b",
+            "type": "movie",
+            "title": "Vela Fixture",
+            "year": 2026,
+            "genres": [],
+            "keywords": [],
+            "status": "unmatched",
+            "user_state": {
+              "played": false,
+              "is_favorite": false,
+              "in_watchlist": false,
+              "not_interested": false
+            }
+          }
+        ],
+        "title_key": "home.section.randomPicks"
+      }
+    ]
+  },
+  "identity": {
+    "server_id": "2901fbea-be94-4b23-b615-a721d4ad9d37"
+  },
+  "info": {
+    "server_version": "bc17dc05",
+    "api_major": 2,
+    "contract_digest": "27f157db7a126c117c4cdf3e5f6cb7f856cd1bc2a2234e821ec3353dbb352154",
+    "links": {
+      "openapi": "/api/v2/openapi.json",
+      "capabilities": "/api/v2/capabilities",
+      "identity": "/api/v2/system/identity"
+    }
+  },
+  "compat": {
+    "LocalAddress": "http://127.0.0.1:8096",
+    "ServerName": "Silo",
+    "Version": "12.1.0",
+    "ProductName": "Jellyfin Server",
+    "Id": "b2d9e6c9-1237-5add-a687-5dae547ece33",
+    "StartupWizardCompleted": true
+  },
+  "branding": {
+    "server_name": "Silo",
+    "login_subtitle": "Sign in with an existing account.",
+    "storage_available": true
+  },
+  "versions": {
+    "items": [
+      {
+        "file_id": "1",
+        "file_name": "Vela Fixture (2026).mp4",
+        "resolution": "480p",
+        "codec_video": "h264",
+        "codec_audio": "aac",
+        "hdr": false,
+        "container": "mp4",
+        "file_size": 15328687,
+        "duration": 70,
+        "bitrate": 1751,
+        "effective_audio_track_index": 0,
+        "effective_audio_language": "en",
+        "audio_tracks": [
+          {
+            "title": "AAC (Advanced Audio Coding)",
+            "language": "en",
+            "codec": "aac",
+            "profile": "LC",
+            "layout": "stereo",
+            "channels": 2,
+            "bitrate": 2,
+            "sample_rate": 44100,
+            "default": true
+          },
+          {
+            "title": "AAC (Advanced Audio Coding)",
+            "language": "fr",
+            "codec": "aac",
+            "profile": "LC",
+            "layout": "stereo",
+            "channels": 2,
+            "bitrate": 2,
+            "sample_rate": 44100,
+            "default": false
+          }
+        ]
+      }
+    ]
+  },
+  "playback": {
+    "direct": {
+      "session_id": "37933f1f-aae7-45d2-9e24-9d4f9341848d",
+      "playback_plan": {
+        "plan_id": "plan:44d4306f8a0064db616a13974a706cb3",
+        "plan_attempt_key": "v3:2b007a529d0ab723",
+        "delivery": "original_http",
+        "effective_media_file_id": "2",
+        "stream": {
+          "url": "/api/v2/stream/37933f1f-aae7-45d2-9e24-9d4f9341848d",
+          "protocol": "http_progressive",
+          "container": "mp4",
+          "mime_type": "video/mp4",
+          "headers": {},
+          "header_refresh": "none"
+        },
+        "timeline": {
+          "source_start_seconds": 16,
+          "stream_origin_seconds": 0,
+          "player_start_seconds": 16,
+          "timeline_offset_seconds": 0,
+          "can_seek_anywhere": true,
+          "seek_restoration": "player_position"
+        },
+        "source": {
+          "media_file_id": "2",
+          "duration_seconds": 70,
+          "container": "mp4",
+          "video_codec": "h264",
+          "video_profile": "constrained baseline",
+          "video_level": 12,
+          "bit_depth": 8,
+          "color_range": "unknown",
+          "width": 320,
+          "height": 180,
+          "frame_rate": 24,
+          "bitrate_kbps": 560,
+          "dynamic_range": "sdr",
+          "hdr10_plus": false,
+          "dv_enhancement_layer": "none",
+          "audio_codec": "aac",
+          "audio_channels": 2,
+          "audio_layout": "stereo"
+        },
+        "selected_tracks": {
+          "audio": {
+            "id": "file:2:audio:0",
+            "index": 0
+          }
+        },
+        "subtitle": {
+          "mode": "off",
+          "inventory": []
+        }
+      }
+    },
+    "hls": {
+      "session_id": "adada120-235f-40ce-824e-6626b2cfa396",
+      "playback_plan": {
+        "plan_id": "plan:fd304c3bede1bfca89d6c01d7eb616ea",
+        "plan_attempt_key": "v3:36480489f85f3525",
+        "delivery": "server_remux_hls",
+        "effective_media_file_id": "1",
+        "stream": {
+          "url": "/api/v2/playback/transcode/adada120-235f-40ce-824e-6626b2cfa396/master.m3u8",
+          "protocol": "hls",
+          "container": "hls",
+          "mime_type": "application/vnd.apple.mpegurl",
+          "headers": {},
+          "header_refresh": "none"
+        },
+        "timeline": {
+          "source_start_seconds": 0,
+          "stream_origin_seconds": 0,
+          "player_start_seconds": 0,
+          "timeline_offset_seconds": 0,
+          "seek_window_start_seconds": 0,
+          "can_seek_anywhere": false,
+          "seek_restoration": "source_position"
+        },
+        "source": {
+          "media_file_id": "1",
+          "duration_seconds": 70,
+          "container": "mp4",
+          "video_codec": "h264",
+          "video_profile": "constrained baseline",
+          "video_level": 30,
+          "bit_depth": 8,
+          "color_range": "unknown",
+          "width": 640,
+          "height": 360,
+          "frame_rate": 24,
+          "bitrate_kbps": 1740,
+          "dynamic_range": "sdr",
+          "hdr10_plus": false,
+          "dv_enhancement_layer": "none",
+          "audio_codec": "aac",
+          "audio_channels": 2,
+          "audio_layout": "stereo"
+        },
+        "selected_tracks": {
+          "audio": {
+            "id": "file:1:audio:0",
+            "index": 0
+          }
+        },
+        "subtitle": {
+          "mode": "off",
+          "inventory": []
+        }
+      }
+    },
+    "versions": {
+      "items": [
+        {
+          "file_id": "1",
+          "file_name": "Vela Fixture (2026).mp4",
+          "resolution": "480p",
+          "codec_video": "h264",
+          "codec_audio": "aac",
+          "hdr": false,
+          "container": "mp4",
+          "file_size": 15328687,
+          "duration": 70,
+          "bitrate": 1751,
+          "effective_audio_track_index": 0,
+          "effective_audio_language": "en",
+          "audio_tracks": [
+            {
+              "title": "AAC (Advanced Audio Coding)",
+              "language": "en",
+              "codec": "aac",
+              "profile": "LC",
+              "layout": "stereo",
+              "channels": 2,
+              "bitrate": 2,
+              "sample_rate": 44100,
+              "default": true
+            },
+            {
+              "title": "AAC (Advanced Audio Coding)",
+              "language": "fr",
+              "codec": "aac",
+              "profile": "LC",
+              "layout": "stereo",
+              "channels": 2,
+              "bitrate": 2,
+              "sample_rate": 44100,
+              "default": false
+            }
+          ]
+        },
+        {
+          "file_id": "2",
+          "file_name": "Vela Fixture Alternate (2026).mp4",
+          "resolution": "480p",
+          "codec_video": "h264",
+          "codec_audio": "aac",
+          "hdr": false,
+          "container": "mp4",
+          "file_size": 4961307,
+          "duration": 70,
+          "bitrate": 567,
+          "effective_audio_track_index": 0,
+          "effective_audio_language": "en",
+          "audio_tracks": [
+            {
+              "title": "AAC (Advanced Audio Coding)",
+              "language": "en",
+              "codec": "aac",
+              "profile": "LC",
+              "layout": "stereo",
+              "channels": 2,
+              "bitrate": 2,
+              "sample_rate": 44100,
+              "default": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

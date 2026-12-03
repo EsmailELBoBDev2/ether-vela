@@ -1,3 +1,5 @@
+import { facetPage, facetValue } from '../library-facets';
+import { jellyfinFacetQuery, jellyfinFacets, type JellyfinFilters } from './facets';
 import type { RemoteSubtitle, SubtitleLanguages, SubtitleSearchResult, TitleActions } from '../media-actions';
 import { deviceLanguages, iso6392, KNOWN_SUBTITLE_LANGUAGES, pickSubtitleLanguage, type SubtitleLanguage } from '../../subtitle-languages';
 import { homeHeroes } from '../home-heroes';
@@ -17,6 +19,10 @@ const isTextSubtitle = (s: Stream) => s.IsTextSubtitleStream || ['srt', 'subrip'
 const videoMime = (container?: string) => container === 'mp4' || container === 'm4v' ? 'video/mp4' : container === 'webm' ? 'video/webm'
     : container === 'ts' || container === 'mpegts' || container === 'm2ts' ? 'video/mp2t' : 'video/x-matroska';
 const e = encodeURIComponent;
+const defaultHomeSections = ['resume', 'nextup', 'latestmedia'];
+const homeMediaSections = new Set(['smalllibrarytiles', 'librarytiles', 'librarybuttons']);
+const homeRowIds = new Map([['resume', 'resume'], ['nextup', 'nextup'], ['latestmedia', 'latest']]);
+
 const offered: V.Feature = { available: true };
 const fields = 'Overview,Genres,MediaSources,Chapters,People,PrimaryImageAspectRatio,UserData,Path,ChildCount,DateCreated,ParentId,ProductionYear,PremiereDate';
 const kinds: Record<string, V.TitleKind> = {
@@ -66,6 +72,8 @@ export class JellyfinAdapter
             throw new Error('Invalid server address');
         this.base.pathname = this.base.pathname.replace(/\/*$/, '/');
     }
+    readonly allowsEmptyPassword = true;
+
     private url(path: string): URL {
         const url = new URL(path.replace(/^\//, ''), this.base);
         if (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname) || url.username || url.password)
@@ -74,7 +82,13 @@ export class JellyfinAdapter
     }
     /** Validate server-issued media paths; strip persistent URL credentials. */
     mediaURL(path: string): string {
-        const url = new URL(path, this.base);
+        const reference = path.trim();
+        // Jellyfin can emit either web-root paths or paths relative to its API mount.
+        // Only remount single-slash references. Absolute/authority URLs must pass as issued.
+        const mounted = /^\/(?![\/\\])/.test(reference) && !reference.startsWith(this.base.pathname)
+            ? '.' + reference
+            : reference;
+        const url = new URL(mounted, this.base);
         if (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname) || url.username || url.password)
             throw new Error('Media outside bound server');
         for (const key of [...url.searchParams.keys()])
@@ -323,15 +337,51 @@ export class JellyfinAdapter
             StartIndex: start, Limit: limit
         };
     }
+    private async userConfiguration(): Promise<User['Configuration']> {
+        return (await this.request<User>('GET', 'Users/Me').catch(() => undefined))?.Configuration;
+    }
+    private async homeSections(userId: string): Promise<string[] | undefined> {
+        const prefs = await this.request<{ CustomPrefs?: Record<string, string> }>('GET',
+            `DisplayPreferences/usersettings${query({ userId, client: 'emby' })}`).catch(() => undefined);
+        const sections = Object.entries(prefs?.CustomPrefs ?? {}).flatMap(([key, value]) => {
+            const index = /^homesection(\d+)$/i.exec(key);
+            return index && typeof value === 'string' && value.trim() ? [{ order: Number(index[1]), value: value.trim().toLowerCase() }] : [];
+        }).sort((a, b) => a.order - b.order);
+        return sections.length ? [...new Set(sections.map(section => section.value))] : undefined;
+    }
+    private async views(configuration?: User['Configuration']): Promise<Item[]> {
+        const result = await this.request<Result>('GET', `${await this.userPath()}/Views`);
+        const order = configuration?.OrderedViews;
+        if (!order?.length) return result.Items;
+        const positions = new Map(order.map((id, index) => [id, index]));
+        const position = (id: string) => positions.get(id) ?? order.length;
+        return [...result.Items].sort((a, b) => position(a.Id) - position(b.Id));
+    }
+    private async homeRows(configuration: User['Configuration'], sections: string[] | undefined, cursor?: string, limit = 20): Promise<V.Row[]> {
+        const ids = (sections ?? defaultHomeSections).flatMap(section => homeRowIds.get(section) ?? []);
+        const excluded = configuration?.LatestItemsExcludes;
+        if (excluded?.length && ids.includes('latest')) {
+            // A global Items query cannot identify the library for nested episodes.
+            const views = await this.views(configuration);
+            const latest = views.filter(view => !excluded.includes(view.Id) &&
+                ['movies', 'shows', 'mixed'].includes(shelfOf(view.CollectionType)))
+                .map(view => `library:${view.Id}:latest`);
+            return Promise.all(ids.flatMap(id => id === 'latest' ? latest : [id]).map(id => this.row(id, cursor, limit)));
+        }
+        return Promise.all(ids.map(id => this.row(id, cursor, limit)));
+    }
     async home(): Promise<Home> {
         const token = await this.credentials.get();
         if (!token)
             throw this.error('auth', 'sign_in_required', 'Sign in required', 401);
-        const [capabilities, rows] = await Promise.all([this.describe(), this.rows({})]);
-        const featured = homeHeroes(rows.items, 'jellyfin', (path, width, height) => {
+        const [capabilities, configuration, sections] = await Promise.all([this.describe(), this.userConfiguration(), this.homeSections(token.viewer.id)]);
+        const rows = await this.homeRows(configuration, sections);
+        const featured = homeHeroes(rows, 'jellyfin', (path, width, height) => {
             const url = new URL(path); url.searchParams.set('maxWidth', String(width)); url.searchParams.set('maxHeight', String(height)); url.searchParams.set('quality', '90'); return url.href;
         });
-        return { viewer: token.viewer, capabilities, defaultSkinId: 'cinematic', ...featured };
+        return { viewer: token.viewer, capabilities, defaultSkinId: 'cinematic', ...featured,
+            homeMediaExcludes: configuration?.MyMediaExcludes ?? undefined,
+            showHomeMedia: sections?.some(section => homeMediaSections.has(section)) };
     }
     async rows(q: V.RowsQuery): Promise<V.Page<V.Row>> {
         if (q.placement === 'detail' && q.titleId) {
@@ -344,9 +394,9 @@ export class JellyfinAdapter
                     }], continuation: 'exhausted'
             };
         }
-        return {
-            items: await Promise.all(['resume', 'nextup', 'latest'].map(id => this.row(id, q.cursor, q.limit ?? 20))), continuation: 'exhausted'
-        };
+        const [configuration, sections] = await Promise.all([this.userConfiguration(),
+            this.homeSections((await this.credentials.get())?.viewer.id ?? '')]);
+        return { items: await this.homeRows(configuration, sections, q.cursor, q.limit), continuation: 'exhausted' };
     }
     async row(id: string, cursor?: string, limit = 20): Promise<V.Row> {
         const user = await this.userPath();
@@ -371,7 +421,7 @@ export class JellyfinAdapter
         };
     }
     /** A media library's shelves: what was added, what is under way, what was played last. */
-    private async mediaRows(id: string, shelf: Shelf): Promise<V.Row[]> {
+    private async mediaRows(id: string, shelf: Shelf, showLatest: boolean): Promise<V.Row[]> {
         const user = await this.userPath();
         const base = { ParentId: id, Recursive: true, Fields: fields, Limit: 20, EnableTotalRecordCount: false };
         const row = async (key: string, name: string, purpose: V.Row['purpose'], params: Record<string, unknown>, audiobook = false): Promise<V.Row> => {
@@ -388,29 +438,30 @@ export class JellyfinAdapter
             .catch(() => ({ id: `library:${id}:resume`, name: '', purpose: 'continue' as const, receiptToken: '', items: [], continuation: 'exhausted' as const }));
         switch (shelf) {
             case 'music': return Promise.all([
-                row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'MusicAlbum' }),
+                ...(showLatest ? [row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'MusicAlbum' })] : []),
                 row('played', 'Recently Played', 'recommendation', { ...played, IncludeItemTypes: 'Audio' }),
                 row('favorites', 'Favourites', 'recommendation', { SortBy: 'SortName', Filters: 'IsFavorite', IncludeItemTypes: 'MusicAlbum,Audio,MusicArtist' }),
             ]);
             case 'books': case 'audiobooks': {
                 const counts = shelf === 'books' ? await this.bookCountsOf(id) : { books: 0, audiobooks: 1 };
                 return Promise.all([
-                    ...(counts.books ? [resume('Book'), row('latest-books', 'Recently Added Books', 'recentlyAdded', { ...added, IncludeItemTypes: 'Book' })] : []),
-                    ...(counts.audiobooks ? [resume(audio), row('latest-audiobooks', 'Recently Added Audiobooks', 'recentlyAdded', { ...added, IncludeItemTypes: audio, Limit: 60 }, true)] : []),
+                    ...(counts.books ? [resume('Book'), ...(showLatest ? [row('latest-books', 'Recently Added Books', 'recentlyAdded', { ...added, IncludeItemTypes: 'Book' })] : [])] : []),
+                    ...(counts.audiobooks ? [resume(audio), ...(showLatest ? [row('latest-audiobooks', 'Recently Added Audiobooks', 'recentlyAdded', { ...added, IncludeItemTypes: audio, Limit: 60 }, true)] : [])] : []),
                 ]);
             }
-            case 'photos': return Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'Photo,Video' })]);
-            default: return Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: shelf === 'musicvideos' ? 'MusicVideo' : 'Movie,Series,Video,MusicVideo' })]);
+            case 'photos': return showLatest ? Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: 'Photo,Video' })]) : [];
+            default: return showLatest ? Promise.all([row('latest', 'Recently Added', 'recentlyAdded', { ...added, IncludeItemTypes: shelf === 'musicvideos' ? 'MusicVideo' : 'Movie,Series,Video,MusicVideo' })]) : [];
         }
     }
     async libraryRows(id: string, kind: V.Library['kind']): Promise<V.Row[]> {
         // Movies and shows libraries are what they say; any other kind may be a media library.
         const shelf = kind === 'movies' || kind === 'shows' ? kind : await this.shelf(id);
+        const showLatest = !(await this.userConfiguration())?.LatestItemsExcludes?.includes(id);
         if (!['movies', 'shows', 'mixed', 'live'].includes(shelf))
-            return (await this.mediaRows(id, shelf)).filter(row => row.items.length > 0);
+            return (await this.mediaRows(id, shelf, showLatest)).filter(row => row.items.length > 0);
         const user = await this.userPath();
         const userId = (await this.credentials.get())?.viewer.id;
-        const rows: V.Row[] = [await this.row(`library:${id}:latest`)];
+        const rows: V.Row[] = showLatest ? [await this.row(`library:${id}:latest`)] : [];
         if (kind === 'movies') {
             const suggestions = await this.request<{ BaselineItemName?: string; CategoryId?: string; RecommendationType?: string; Items: Item[] }[]>('GET', `Movies/Recommendations${query({ ParentId: id, UserId: userId, Fields: fields, CategoryLimit: 5, ItemLimit: 20 })}`);
             rows.push(...suggestions.map((group, index): V.Row => ({ id: `library:${id}:suggestion:${group.CategoryId ?? index}`, name: group.BaselineItemName || 'Suggested for you', purpose: 'recommendation', receiptToken: '', items: (group.Items ?? []).filter(i => this.isTitle(i)).map(i => this.entry(i)), continuation: 'exhausted' })));
@@ -428,10 +479,50 @@ export class JellyfinAdapter
         const result = await this.request<Result>('GET', `Genres${query({ ParentId: id, UserId: (await this.credentials.get())?.viewer.id, Recursive: true })}`);
         return result.Items.filter(i => i.Name).map(i => ({ id: i.Name, label: i.Name }));
     }
+    private readonly facetMetadata = new Map<string, { expires: number; data: Promise<JellyfinFilters> }>();
+
+    private async facetScope(id: string, shelf: Shelf, tab?: string, kind?: V.TitleKind) {
+        const IncludeItemTypes = this.libraryItemParams(shelf, tab, kind).IncludeItemTypes;
+        return { UserId: (await this.credentials.get())?.viewer.id, ParentId: id, IncludeItemTypes };
+    }
+
+    private async libraryFilterData(id: string, shelf: Shelf, tab?: string, kind?: V.TitleKind): Promise<JellyfinFilters> {
+        const scope = await this.facetScope(id, shelf, tab, kind);
+        const key = JSON.stringify(scope);
+        const cached = this.facetMetadata.get(key);
+        if (cached && cached.expires > Date.now()) return cached.data;
+        const read = (endpoint: string, extra = {}) => this.request<JellyfinFilters>('GET', `Items/${endpoint}${query({ ...scope, ...extra })}`)
+            .catch(error => {
+                if (error instanceof VelaError && [400, 404, 405, 501].includes(error.status ?? 0)) return undefined;
+                throw error;
+            });
+        // Jellyfin's modern endpoint includes genre IDs and tags, but still requires Filters for years and ratings.
+        const data = Promise.all([read('Filters'), read('Filters2', { Recursive: true })]).then(([legacy, modern]) => ({ ...legacy, ...modern }));
+        this.facetMetadata.set(key, { expires: Date.now() + 60_000, data });
+        void data.catch(() => { if (this.facetMetadata.get(key)?.data === data) this.facetMetadata.delete(key); });
+        return data;
+    }
+
+    async libraryFacets(id: string, field: string, search = '', cursor?: string, tab?: string) {
+        const shelf = await this.shelf(id);
+        if (field === 'studio' || field === 'person') {
+            const p = this.paging(cursor, 50);
+            const scope = await this.facetScope(id, shelf, tab);
+            const result = await this.request<Result>('GET', `${field === 'studio' ? 'Studios' : 'Persons'}${query({
+                ...(field === 'studio' ? scope : { UserId: scope.UserId, ParentId: id }), ...p,
+                SearchTerm: search.trim() || undefined, EnableImages: false, EnableUserData: false,
+            })}`);
+            const values = result.Items.map(item => facetValue(item.Id, item.Name));
+            return this.page(values, result, p.StartIndex);
+        }
+        const data = await this.libraryFilterData(id, shelf, tab);
+        return facetPage(jellyfinFacets(data, true, await this.isEmby()).find(({ facet }) => facet.id === field)?.values ?? [], search, cursor);
+    }
+
     private libraryModel(i: Item, counts?: { books: number; audiobooks: number }): V.Library {
         const shelf = shelfOf(i.CollectionType);
         const sorts = Object.keys(sortKeys).map(id => ({ id: id as V.LibrarySort, directions: ['asc', 'desc'] as V.SortDirection[] }));
-        const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts, defaultSort: 'title', defaultDirection: 'asc', filters });
+        const browse = (filters: V.LibraryBrowseOptions['filters']): V.LibraryBrowseOptions => ({ sorts, defaultSort: 'title', defaultDirection: 'asc', filters: { facets: [], ...filters } });
         const base = { id: i.Id, name: i.Name, artwork: this.artwork(i) };
         const media = { genre: true, year: true, played: true, favorite: true };
         const recommended = tab('recommended', 'Recommended', 'recommended');
@@ -489,13 +580,13 @@ export class JellyfinAdapter
         return this.emby;
     }
     async libraries(q: V.LibrariesQuery): Promise<V.Page<V.Library>> {
-        const result = await this.request<Result>('GET', `${await this.userPath()}/Views`);
+        const views = await this.views(await this.userConfiguration());
         const p = this.paging(q.cursor, q.limit);
-        const items = result.Items.slice(p.StartIndex, p.StartIndex + p.Limit);
-        for (const i of result.Items) this.shelves.set(i.Id, shelfOf(i.CollectionType));
+        const items = views.slice(p.StartIndex, p.StartIndex + p.Limit);
+        for (const i of views) this.shelves.set(i.Id, shelfOf(i.CollectionType));
         const counts = await Promise.all(items.map(i => shelfOf(i.CollectionType) === 'books' ? this.bookCountsOf(i.Id).catch(() => undefined) : undefined));
         return this.page(items.map((i, n) => this.libraryModel(i, counts[n])), {
-            Items: items, TotalRecordCount: result.Items.length
+            Items: items, TotalRecordCount: views.length
         }, p.StartIndex);
     }
     async library(id: string, q: V.LibraryBrowseQuery): Promise<V.LibraryContents> {
@@ -510,33 +601,42 @@ export class JellyfinAdapter
         const counts = shelf === 'books' ? await this.bookCountsOf(id) : undefined;
         const library = this.libraryModel(item, counts);
         const order = { SortBy: sortKeys[sort], SortOrder: q.direction === 'desc' ? 'Descending' : 'Ascending' };
-        const filters = { Genres: q.genre, Years: q.year, IsPlayed: q.played, IsFavorite: q.favorite };
+        const [data, emby]: [JellyfinFilters, boolean] = await Promise.all([
+            shelf === 'live' ? {} : this.libraryFilterData(id, shelf, q.tab), this.isEmby(),
+        ]);
+        const video = ['movies', 'shows', 'mixed', 'musicvideos'].includes(shelf);
+        const legacy = library.browse.filters;
+        const facets = jellyfinFacets(data, video, emby).map(({ facet }) => facet);
+        library.browse.filters = { ...legacy, facets };
+        const { params: filters, empty } = jellyfinFacetQuery(q, data.Years, emby);
         const contents = (page: V.Page<V.RowEntry>, total?: number): V.LibraryContents => ({ library, sort, direction: q.direction ?? 'asc', ...page, ...(total !== undefined ? { total } : {}) });
+        if (empty) return contents({ items: [], continuation: 'exhausted' }, 0);
         const audiobooks = shelf === 'audiobooks' || (shelf === 'books' && (q.tab === 'audiobooks' || (!!counts && !counts.books && counts.audiobooks > 0)));
         if (audiobooks) {
             const page = await this.audiobookPage(id, p, order, filters, sort === 'title');
             return contents(page.page, page.total);
         }
-        const params: Record<string, unknown> = (() => {
-            switch (shelf) {
-                case 'music': return q.tab === 'artists' ? {} : { Recursive: true, IncludeItemTypes: q.tab === 'tracks' ? 'Audio' : 'MusicAlbum' };
-                case 'books': return { Recursive: true, IncludeItemTypes: 'Book' };
-                // Albums of photos open as directories; the root lists them with any loose photos and clips.
-                case 'photos':
-                    if (q.tab === 'photo-timeline') return { Recursive: true, IncludeItemTypes: 'Photo', SortBy: 'DateCreated,SortName' };
-                    if (q.tab === 'photo-albums') return { Recursive: true, IncludeItemTypes: 'PhotoAlbum' };
-                    return { SortBy: q.sort ? order.SortBy : 'IsFolder,SortName' };
-                case 'musicvideos': return { Recursive: true, IncludeItemTypes: 'MusicVideo' };
-                case 'playlists': return { Recursive: true, IncludeItemTypes: 'Playlist' };
-                case 'boxsets': return { Recursive: true, IncludeItemTypes: 'BoxSet' };
-                default: return { Recursive: true, IncludeItemTypes: q.kind ? Object.keys(kinds).find(k => kinds[k] === q.kind) : 'Movie,Series' };
-            }
-        })();
+        const params = this.libraryItemParams(shelf, q.tab, q.kind, q.sort);
         // Artists are read from the artists index, scoped to the library like every other listing.
         const artists = shelf === 'music' && q.tab === 'artists';
         const result = await this.request<Result>('GET', `${artists ? 'Artists/AlbumArtists' : `${user}/Items`}${query({ ...p, ParentId: id, Fields: fields, ...order, ...filters,
             EnableTotalRecordCount: true, ...(artists ? { UserId: (await this.credentials.get())?.viewer.id } : {}), ...params })}`);
         return contents(this.page(result.Items.map(i => this.entry(i, { photoAlbum: shelf === 'photos' && q.tab === 'photo-albums' })), result, p.StartIndex), result.TotalRecordCount);
+    }
+    private libraryItemParams(shelf: Shelf, tab?: string, kind?: V.TitleKind, sort?: V.LibrarySort): Record<string, unknown> {
+        switch (shelf) {
+            case 'music': return tab === 'artists' ? {} : { Recursive: true, IncludeItemTypes: tab === 'tracks' ? 'Audio' : 'MusicAlbum' };
+            case 'books': return { Recursive: true, IncludeItemTypes: 'Book' };
+            // Albums of photos open as directories; the root lists them with any loose photos and clips.
+            case 'photos':
+                if (tab === 'photo-timeline') return { Recursive: true, IncludeItemTypes: 'Photo', SortBy: 'DateCreated,SortName' };
+                if (tab === 'photo-albums') return { Recursive: true, IncludeItemTypes: 'PhotoAlbum' };
+                return { SortBy: sort ? sortKeys[sort] : 'IsFolder,SortName' };
+            case 'musicvideos': return { Recursive: true, IncludeItemTypes: 'MusicVideo' };
+            case 'playlists': return { Recursive: true, IncludeItemTypes: 'Playlist' };
+            case 'boxsets': return { Recursive: true, IncludeItemTypes: 'BoxSet' };
+            default: return { Recursive: true, IncludeItemTypes: kind ? Object.keys(kinds).find(k => kinds[k] === kind) : 'Movie,Series' };
+        }
     }
     /** A page of audiobooks with each multi-file book folded into one title. The whole library is
      * indexed first (ids and groups only), so a book's parts are never split across pages. */

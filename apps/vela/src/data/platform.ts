@@ -15,6 +15,9 @@ if (!globalThis.crypto?.getRandomValues) {
   Object.defineProperty(globalThis, 'crypto', { value: crypto, configurable: true });
 }
 
+/** Native hosts that leave the app when the root Back press falls through. */
+export const rootBackLeavesApp = Platform.OS === 'android';
+
 function device(): VelaPlatform['device'] {
   if (Platform.OS === 'ios') {
     if (Platform.isTV) return { name: 'Apple TV', platform: 'tvos' };
@@ -61,4 +64,9 @@ export function platform(): VelaPlatform {
 /** Native applications do not consume web console handoffs. */
 export function listenWebHandoff(_receive: (value: { code?: string; consoleUrl?: string }) => void): () => void {
   return () => {};
+}
+
+/** Input capabilities of the native disc host. */
+export function discInputCapabilities() {
+  return { pointer: !Platform.isTV, touch: !Platform.isTV };
 }

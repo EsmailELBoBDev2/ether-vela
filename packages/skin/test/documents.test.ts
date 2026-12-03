@@ -10,7 +10,9 @@ import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
+import { hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
+import type { Env } from '../src/vocabulary';
 
 const fixtures = join(import.meta.dir, '../../protocol/fixtures/skins');
 const folders = readdirSync(fixtures, { withFileTypes: true })
@@ -566,4 +568,99 @@ test('Home artwork frames use the declared row aspect at TV width', async () => 
       }
     }
   }
+});
+
+test.each([
+  ['phone', 390], ['tablet', 1024], ['desktop', 1440], ['TV', 1920],
+] as const)('the %s shell recognizes top bars and skips rails, drawers and docks', (_device, width) => {
+  const overlays = new Set(['cinematic', 'kids', 'latenight', 'lounge']);
+  for (const [name, doc] of documents) {
+    const resolved = resolveDocument(doc, width);
+    const headers = shellHeader(resolved.shell!, { index: 0 }, { small: width < 600, flags: [] } as unknown as Env);
+    if (name === 'index' && width > 390) {
+      expect(headers, name).toHaveLength(0);
+      continue;
+    }
+    expect(headers, name).toHaveLength(1);
+    const [header] = headers;
+    expect(header?.base.style.position === 'absolute').toBe(overlays.has(name));
+    if (overlays.has(name) || name === 'mochi') expect(header?.children.some(headerFill)).toBe(true);
+  }
+});
+
+test('Home header paint follows hero visibility and row focus', () => {
+  const broadcast = documents.find(([id]) => id === 'broadcast')![1];
+  expect(hasHomeHero(resolveDocument(broadcast, 1440).routes.home)).toBe(false);
+  expect(hasHomeHero(resolveDocument(cinematicDoc, 1440).routes.home)).toBe(true);
+  expect(heroHeaderMode(false, true, false)).toBe('skin');
+  expect(heroHeaderMode(true, true, false)).toBe('scrim');
+  expect(heroHeaderMode(true, false, false)).toBe('solid');
+  expect(heroHeaderMode(true, true, true)).toBe('solid');
+});
+
+test('the header switches to solid when the hero bottom clears it and restores on return', () => {
+  expect(heroBehindHeader(700, 25, 98)).toBe(true);
+  expect(heroBehindHeader(700, 601, 98)).toBe(true);
+  expect(heroBehindHeader(700, 602, 98)).toBe(false);
+  expect(heroBehindHeader(700, 0, 98)).toBe(true);
+  expect(heroBehindHeader(0, 0, 98)).toBe(true);
+});
+
+test('iPad header clearance accounts for the authored position and padding', () => {
+  expect(headerTopClearance(24, 0, 10)).toBe(14);
+  expect(headerTopClearance(36, 12, 8)).toBe(16);
+  expect(headerTopClearance(24, 0, 30)).toBe(0);
+  expect(headerTopClearance(24, undefined, undefined)).toBe(24);
+});
+
+test('built-in title action rows expose one capability-gated Disc menu beside Play', async () => {
+  const { holds } = await import('../src/resolve');
+  const find = (node: RNode): RNode[] => {
+    if (node.kind !== 'box' && node.kind !== 'sections') return [];
+    const actions = node.children.filter(child => child.kind === 'box' && child.press?.action === 'openDiscMenu');
+    if (actions.length) {
+      expect(actions).toHaveLength(1);
+      const index = node.children.indexOf(actions[0]!);
+      const previous = node.children[index - 1];
+      expect(previous?.kind === 'box' && previous.press?.action === 'play').toBe(true);
+    }
+    return [...actions, ...node.children.flatMap(find)];
+  };
+  for (const [name, doc] of documents) for (const width of WIDTHS) {
+    const actions = find(resolveDocument(doc, width).routes.title!);
+    expect(actions.length, `${name} at ${width}px`).toBeGreaterThan(0);
+    for (const action of actions) {
+      expect(holds(action.when, { index: 0 }, { detail: {} } as Env)).toBe(false);
+      expect(holds(action.when, { index: 0 }, { detail: { canOpenDiscMenu: true } } as Env)).toBe(true);
+    }
+  }
+});
+
+test('Vela base lays out Play, Disc menu, Versions and trailer before the round actions', () => {
+  const find = (node: RNode): RNode[] | undefined => {
+    if (node.kind !== 'box' && node.kind !== 'sections') return;
+    if (node.children.some(child => child.kind === 'box' && child.testId === 'detail-trailer')) return node.children;
+    return node.children.map(find).find(Boolean);
+  };
+  for (const width of WIDTHS) {
+    const row = find(resolveDocument(cinematicDoc, width).routes.title!)!;
+    expect(row.slice(0, 5).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
+      'detail-play', 'detail-disc-menu', 'detail-versions', 'detail-trailer', 'titleActions',
+    ]);
+  }
+});
+
+test('older title documents get Versions after their Disc menu or alongside their Play', () => {
+  const play: Node = { type: 'box', press: { action: 'play', arg: '{detail.id}' } };
+  const disc: Node = { type: 'box', press: { action: 'openDiscMenu', arg: '{detail.id}' } };
+  const versions: Node = { type: 'box', press: { action: 'openVersions' } };
+  const anchor: Node = { type: 'box', press: { action: 'playExtra', arg: '{detail.trailerId}' } };
+  const actions = (children: Node[]) => {
+    const doc: SkinDocument = { ...cinematicDoc, id: 'older-skin', routes: { title: { type: 'box', children } } };
+    const tree = resolveDocument(doc, 390).routes.title!;
+    return tree.kind === 'box' ? tree.children.map(child => child.kind === 'box' ? child.press?.action : '') : [];
+  };
+  expect(actions([play, anchor])).toEqual(['play', 'openDiscMenu', 'openVersions', 'playExtra']);
+  expect(actions([play, anchor, disc])).toEqual(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
+  expect(actions([versions, play, disc])).toEqual(['openVersions', 'play', 'openDiscMenu']);
 });

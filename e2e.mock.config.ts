@@ -38,6 +38,7 @@ function mockTarget(browser: 'chromium' | 'webkit', port: number) {
         args: ['tests/e2e/mock-proxy.ts', '{port}'],
         env: {
           VELA_E2E_SERVER: server ?? '',
+          VELA_MOCK_DISC_MENUS: '1',
           VELA_E2E_STATIC_ROOT: staticRoot ?? '',
           VELA_E2E_BUN: process.env.VELA_E2E_BUN ?? 'bun',
           // Linux WebKit's GStreamer can deadlock while flushing the muxed live ladder.

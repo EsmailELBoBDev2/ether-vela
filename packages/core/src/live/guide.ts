@@ -1,3 +1,4 @@
+import { calendarDay } from '../i18n/date';
 import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
@@ -244,7 +245,8 @@ const zonedDates = new Map<string, Intl.DateTimeFormat>();
 /** Local midnight in the viewer's zone, `days` after the day containing `ms`. */
 function midnight(ms: number, days: number): number {
   const zone = localeContext().timeZone;
-  const key = `${zone}|${ms}|${days}`;
+  const wall = calendarDay(ms, zone) + days * DAY;
+  const key = `${zone}|${wall}`;
   const cached = midnightCache.get(key);
   if (cached !== undefined) return cached;
   let formatter = zonedDates.get(zone);
@@ -253,8 +255,6 @@ function midnight(ms: number, days: number): number {
     zonedDates.set(zone, formatter);
     if (zonedDates.size > 8) zonedDates.delete(zonedDates.keys().next().value!);
   }
-  const parts = Object.fromEntries(formatter.formatToParts(ms).map(p => [p.type, Number(p.value)]));
-  const wall = Date.UTC(parts.year!, parts.month! - 1, parts.day! + days);
   // The zone's offset at that wall-clock midnight, measured rather than assumed constant across DST.
   const offset = (at: number) => {
     const p = Object.fromEntries(formatter.formatToParts(at).map(q => [q.type, Number(q.value)]));

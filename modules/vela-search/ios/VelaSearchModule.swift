@@ -213,7 +213,7 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
         let next = searchController.searchBar.text ?? ""
         guard next != text else { return }
         text = next
-        onChangeText(["text": next])
+        onChangeText(["text": next, "emittedAt": Date().timeIntervalSince1970 * 1000])
     }
 
     /// Return on the iPhone remote keyboard: tvOS ends editing and moves focus down into the

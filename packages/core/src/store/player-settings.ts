@@ -15,17 +15,25 @@ export interface PlayerSettingsState {
   /** On a metered network (mobile data, a personal hotspot, Low Data Mode), as the device says. */
   metered: boolean;
   picture: PictureFit;
+  autoplayNext: boolean;
+  stillWatchingAfter: number;
 }
 
-export const initialPlayerSettings: PlayerSettingsState = { streaming: DEFAULT_STREAMING, metered: false, picture: 'fit' };
+export const initialPlayerSettings: PlayerSettingsState = { streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, stillWatchingAfter: 3 };
 
 /** What is kept on the device: the choices, never the network. */
-export type StoredPlayerSettings = Pick<PlayerSettingsState, 'streaming' | 'picture'>;
+export type StoredPlayerSettings = Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'stillWatchingAfter'>;
 
 /** Stored settings, read defensively: anything unknown is the default. */
 export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
   const stored = value && typeof value === 'object' ? value as Record<string, unknown> : {};
-  return { streaming: streamingSettings(stored.streaming), picture: stored.picture === 'fill' ? 'fill' : 'fit' };
+  return {
+    streaming: streamingSettings(stored.streaming),
+    picture: stored.picture === 'fill' ? 'fill' : 'fit',
+    autoplayNext: stored.autoplayNext !== false,
+    stillWatchingAfter: stored.stillWatchingAfter === 0 || stored.stillWatchingAfter === 5
+      ? stored.stillWatchingAfter : 3,
+  };
 }
 
 export class PlayerSettings {
@@ -49,6 +57,14 @@ export class PlayerSettings {
 
   setPicture(picture: PictureFit): void {
     if (picture !== this.state.picture) this.patch({ picture });
+  }
+
+  setAutoplayNext(autoplayNext: boolean): void {
+    this.patch({ autoplayNext });
+  }
+
+  setStillWatchingAfter(stillWatchingAfter: 0 | 3 | 5): void {
+    this.patch({ stillWatchingAfter });
   }
 
   private patch(change: Partial<PlayerSettingsState>): void {

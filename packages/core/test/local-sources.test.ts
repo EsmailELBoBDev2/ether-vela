@@ -10,7 +10,7 @@ import { createQueue } from '../src/audio/queue';
 import type { Card } from '../src/models';
 
 function harness() {
-  let state = { audio: initialAudio, music: initialMusic, playlists: { list: { load: 'idle', error: '' } }, titles: {}, children: {}, collections: {}, related: {}, library: {} };
+  let state = { ownerFeatures: { favoritesAllowed: true, playlistsAvailable: true }, audio: initialAudio, music: initialMusic, playlists: { list: { load: 'idle', error: '' } }, titles: {}, children: {}, collections: {}, related: {}, library: {} };
   const listeners = new Set<() => void>();
   const stores = {
     getState: () => state,

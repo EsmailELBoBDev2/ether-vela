@@ -1,3 +1,4 @@
+import { dateText } from './date';
 import { catalogs } from './catalogs';
 
 export interface LocaleContext { locale: string; formatLocale: string; resolvedLocale: string; timeZone: string; utcOffset: number }
@@ -47,8 +48,6 @@ function formatter<T>(cache: Map<string, T>, key: string, create: () => T): T {
   return value;
 }
 const numbers = new Map<string, Intl.NumberFormat>();
-const clocks = new Map<string, Intl.DateTimeFormat>();
-const clockLabels = new Map<string, string>();
 const plurals = new Map<string, Intl.PluralRules>();
 export function number(value: number, options?: Intl.NumberFormatOptions): string {
   const plain = plainInteger(value, options);
@@ -98,13 +97,7 @@ export function percent(fraction: number): string {
   return msg('unit.percent', { value: number(Math.round(fraction * 100)) });
 }
 export function time(value: number): string {
-  const key = `${current.formatLocale}|${current.timeZone}|${value}`;
-  const hit = clockLabels.get(key);
-  if (hit !== undefined) return hit;
-  const text = formatter(clocks, `${current.formatLocale}|${current.timeZone}`, () => new Intl.DateTimeFormat(current.formatLocale, { timeZone: current.timeZone, hour: 'numeric', minute: '2-digit' })).format(value);
-  clockLabels.set(key, text);
-  if (clockLabels.size > 512) clockLabels.delete(clockLabels.keys().next().value!);
-  return text;
+  return dateText(current.formatLocale, { timeZone: current.timeZone, hour: 'numeric', minute: '2-digit' }, value, 'minute');
 }
 export function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));

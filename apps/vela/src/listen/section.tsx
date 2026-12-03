@@ -10,6 +10,7 @@ import { useVelaState } from '@vela/core/react';
 import type { SkinHost } from '@vela/skin';
 import { TrackedHost } from '@vela/skin/src/host';
 import { CardContextMenu } from '@vela/skin/src/widgets/card-context-menu';
+import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
 import { MusicContext, placeOf, type MusicApp, type MusicMenuRequest } from '@vela/skin/src/blocks/listen/app';
 import { parsePlace, placeParam, type MusicPlace } from '@vela/skin/src/blocks/listen/place';
 import { PlaylistDrawer, type PlaylistDrawerRequest } from '@vela/skin/src/blocks/listen/playlist-drawer';
@@ -22,6 +23,7 @@ import { ExperienceView } from '@vela/skin/src/screen/experience';
 import { addressOfPlace, placeOfAddress, type ExperiencePlace } from '@vela/skin/src/screen/experience-route';
 import type { ScreenStateHandle } from '@vela/skin/src/screen/host';
 import { useAppScreenActions } from '../screen-actions';
+import { useSectionFocus } from '../section-focus';
 
 /** Titles the audio app opens in place: its roles (and the card kinds media titles carry). */
 const OPENS_IN_PLACE = ['artist', 'album', 'track', 'season', 'show', 'audiobook', 'part', 'series', 'episode', 'podcast', 'podcastEpisode'];
@@ -33,8 +35,11 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   // The place is read from the address on every draw; the same address must give the same place,
   // or every tile of the page draws again whenever the app's shell does.
   const place = useMemo(() => parsePlace(at), [at]);
+  const focused = useSectionFocus() ?? true;
+  useRefreshOwnerFeaturesOnOpen(focused && place.kind === 'title' ? place.id : undefined);
   const listening = listeningOf(useVelaState(state => state.libraries.value?.find(library => library.id === libraryId)?.media));
   const [menu, setMenu] = useState<MusicMenuRequest | null>(null);
+  const { playlistsAvailable, favoritesAllowed } = useVelaState(state => state.ownerFeatures);
   const [drawer, setDrawer] = useState<PlaylistDrawerRequest | null>(null);
   const [likes, setLikes] = useState<Record<string, boolean>>({});
   // Recent searches are this library's on this server for this viewer, kept on this device.
@@ -131,15 +136,20 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   const setParams = useCallback((next: Record<string, string>) => router.setParams(next), []);
   const screenActions = useAppScreenActions({ host, back, setParams });
   const closeDrawer = useCallback(() => setDrawer(null), []);
+  useEffect(() => {
+    if (playlistsAvailable === false) setDrawer(null);
+  }, [playlistsAvailable]);
   if (!host) return null;
+  const allowedPlace = (place.kind !== 'playlist' && place.kind !== 'import' || playlistsAvailable !== false)
+    && (place.kind !== 'liked' || favoritesAllowed && (store.music.likedAvailable || playlistsAvailable !== false));
   // A tracked host: the music app's parts draw again only for the host and env keys they read,
   // not whenever any of Vela's view state changes (a flag elsewhere, the home hero).
   return (
     <TrackedHost host={host}>
       <MusicContext.Provider value={app}>
         <View pointerEvents="box-none" style={{ flex: 1 }}>
-          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(at)} go={goPlace} host={host} active actions={screenActions} shell={shell} />
-          <PlaylistDrawer request={drawer} close={closeDrawer} />
+          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active actions={screenActions} shell={shell} />
+          {playlistsAvailable !== false ? <PlaylistDrawer request={drawer} close={closeDrawer} /> : null}
           <ListenKeys store={store} app={keysApp} />
           {menu ? (
             <CardContextMenu card={menu.card} primary={{ action: 'select', arg: `${menu.card.id}|${menu.card.media?.role ?? menu.card.kind}|` }}

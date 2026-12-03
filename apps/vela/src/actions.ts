@@ -6,7 +6,7 @@ import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
 import { Platform } from 'react-native';
 import { opensMediaPage, type Vela as Store } from '@vela/core';
-import { focusElement, page, type SkinHost } from '@vela/skin';
+import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '../../../packages/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra, switchSection } from './browse/open';
@@ -41,6 +41,7 @@ interface Context {
   live: LiveController | null;
   /** Open the appearance picker. */
   openPicker(): void;
+  toggleExitConfirmation(): void;
   openAddToPlaylist(titleId: string, titleKind?: string): void;
   setQuery(query: string): void;
   /** Add a channel to multiview and show it; null where the server has no live TV. */
@@ -53,7 +54,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
+export function useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
   const { setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -140,14 +141,10 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
           if (place.route !== 'search') router.push('/search');
           return;
         }
-        // The search field belongs to home; a library or guide has no field to focus.
-        if (place.route !== 'home') {
-          actions.setFlag('focus-search-on-home', true);
-          return router.dismissTo('/');
-        }
-        // The field's own focus sets search-focused; on a TV it opens the keyboard.
-        if (focusElement('vela-search')) return;
-        return actions.setFlag('search-focused', true);
+        // Home reveals its search field before handing focus to the keyboard.
+        actions.setFlag('focus-search-on-home', true);
+        if (place.route !== 'home') return router.dismissTo('/');
+        return;
       case 'searchScope': return store.search.setAll(arg === 'all');
       case 'searchServerPage': return store.search.serverPage(arg);
       case 'openSearchResult':
@@ -179,18 +176,27 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
         actions.resetFlags();
         if (place.route === 'live' && isLiveDestination(store.getState().libraries.value, arg) && requestGuideTop()) return;
         return openLibrary(store, arg, place.route);
+      case 'openDiscMenu': {
+        const [id, versionId] = arg.split('|');
+        if (id) router.push({ pathname: '/disc/[id]', params: { id, versionId } });
+        return;
+      }
       case 'playExtra':
         return playExtra(arg);
       case 'openHit':
         return openHit(store, arg);
+      case 'toggleExitConfirmation':
+        return toggleExitConfirmation();
       case 'openPicker':
         if (Platform.OS === 'android' && Platform.isTV) actions.setFlag('menu', false);
         return openPicker();
       case 'switchProfile':
         actions.resetFlags();
-        void store.auth.startPlexProfileSwitch();
+        if (store.getState().auth.serverKind === 'silo') void store.auth.openViewerProfiles();
+        else void store.auth.startPlexProfileSwitch();
         return;
       case 'playlists':
+        if (!store.getState().ownerFeatures.playlistsAvailable) return;
         actions.resetFlags();
         return router.push('/playlists');
       case 'manageLibraries':
@@ -203,6 +209,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
         actions.resetFlags();
         return router.push('/connect');
       case 'addToPlaylist': {
+        if (!store.getState().ownerFeatures.playlistsAvailable) return;
         const [titleId, titleKind] = arg.split('|');
         if (titleId) openAddToPlaylist(titleId, titleKind || undefined);
         return;
@@ -222,7 +229,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
       default:
         notYet(action, arg);
     }
-  }, [store, actions, live, select, retry, loadMore, openPicker, openAddToPlaylist, setQuery, multiview]);
+  }, [store, actions, live, select, retry, loadMore, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
 
   return { dispatch, loadMore };
 }

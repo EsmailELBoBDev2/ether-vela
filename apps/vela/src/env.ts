@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { isLandscapePhone } from '@vela/skin/src/widgets/guide/geometry';
 import { detailDateDisplay, manageableLibraries, viewerLibraryOrder, type VelaState } from '@vela/core';
 import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela/skin';
-import type { LiveView } from '@vela/skin/src/widgets/guide';
+import type { LiveEnv } from '@vela/skin/src/widgets/guide';
 import { waitForResumeSeason, detailSeason, selectedDetailSeason } from './detail-season';
 import { screenDestinationId, withScreens } from './plugin-screens';
 import { canManageLibraries, homeForNavigation, navigationOf } from './navigation';
@@ -13,10 +13,12 @@ import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
 import { appRenderTier } from './render-tier';
 
+export const ROUTE_CACHE_LIMIT = 32;
+
 export interface EnvInput {
   state: VelaState;
   view: ViewState;
-  live: LiveView | undefined;
+  live: LiveEnv['live'];
   route: RouteName;
   entry: string;
   library?: string;
@@ -28,6 +30,7 @@ export interface EnvInput {
   app: Pick<About, 'version' | 'build' | 'platform'>;
   /** This device can run the music visualizer now (apps/vela/src/visualizer/availability). */
   canVisualize?: boolean;
+  confirmExit?: boolean;
 }
 
 function load(value: { load: string; value?: unknown } | undefined): Env['load'] {
@@ -36,7 +39,7 @@ function load(value: { load: string; value?: unknown } | undefined): Env['load']
   return 'loading';
 }
 
-export function environment({ state, view, live, route, entry, library, width, height, skinCount, skinName, app, canVisualize }: EnvInput): Env {
+export function environment({ state, view, live, route, entry, library, width, height, skinCount, skinName, app, canVisualize, confirmExit }: EnvInput): Env {
   const home = state.home;
   const navigation = navigationOf(state);
   const canLive = navigation.some(item => item.kind === 'live');
@@ -48,6 +51,7 @@ export function environment({ state, view, live, route, entry, library, width, h
   const dateDisplay = state.libraries.value?.find(item => item.id === library)?.dateDisplay;
   const selectedDetail = selectedDetailRaw ? detailDateDisplay(selectedDetailRaw, dateDisplay) : undefined;
   return {
+    confirmExit,
     canVisualize: canVisualize === true,
     viewer: state.auth.viewer,
     viewerAvatar: home.value?.viewerAvatar ?? '',
@@ -60,8 +64,9 @@ export function environment({ state, view, live, route, entry, library, width, h
     still: view.still,
     lite: appRenderTier() === 'lite',
     canLive,
-    canPlaylists: home.value?.playlistsAvailable ?? false,
-    canSwitchProfile: state.auth.phase === 'signed-in' && state.auth.plexHomeAvailable,
+    canPlaylists: state.ownerFeatures.playlistsAvailable === true,
+    favoritesAllowed: state.ownerFeatures.favoritesAllowed,
+    canSwitchProfile: state.auth.phase === 'signed-in' && (state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'),
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
     width,
@@ -104,11 +109,11 @@ export function createEnvironmentReader() {
     const waitingForResume = !selection && !home && state.home.load !== 'failed' && !title?.value?.nextUp?.length;
     const season = waitingForResume ? '' : selectedDetailSeason(title?.value, selection, resume);
     if (season && !defaults.has(entry)) defaults.set(entry, season);
-    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.home, state.libraries.value, state.search.query,
-      state.auth.crossServerSearch, state.auth.phase, state.servers,
+    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, state.search.query,
+      state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       view.season, view.flags, view.heroIndex, view.still,
-      input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, route === 'home' ? state.previews.heroId : '', input.canVisualize,
+      input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit,
       state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];
     const key = `${route}:${entry}:${library ?? ''}`, previous = routes.get(key);
     if (previous && inputs.every((v, i) => v === previous.inputs[i])) return previous.env;
@@ -124,6 +129,7 @@ export function createEnvironmentReader() {
     if (previous && sameDestinations(previous.env.navigation, env.navigation)) env.navigation = previous.env.navigation;
     if (previous && sameFields(previous.env.about, env.about)) env.about = previous.env.about;
     routes.set(key, { inputs, env, title, seasonTitle: state.titles[season], search: state.search });
+    if (routes.size > ROUTE_CACHE_LIMIT) routes.delete(routes.keys().next().value!);
     return env;
   };
 }

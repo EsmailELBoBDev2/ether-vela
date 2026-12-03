@@ -131,13 +131,14 @@ export interface HomeModel {
   heroPreviewIds: string[];
   previews: PreviewGrant[];
   rows: Row[];
+  homeMediaExcludes?: readonly string[];
+  showHomeMedia?: boolean;
   nextCursor: string;
   liveAvailable: boolean;
   libraryLiveAvailable: boolean;
   aiAvailable: boolean;
   descriptiveAvailable: boolean;
   trailerPreviewAvailable: boolean;
-  playlistsAvailable: boolean;
   /** Plugin screens from bootstrap navigation (Sports), as top-level sections after Live TV. */
   screens: ScreenNav[];
   /** Plugin surfaces this client may show (player overlays, toasts, Home rows, title panels). */
@@ -179,6 +180,9 @@ export interface Extra {
 }
 
 export interface DetailModel {
+  canOpenDiscMenu?: boolean;
+  disc?: V.TitleDisc;
+  posterColor?: string;
   /** The title's own card (one item, so documents can repeat over it). */
   title: Card[];
   ratings: Rating[];

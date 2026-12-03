@@ -60,7 +60,7 @@ export interface Condition {
 
 export type Action =
   | 'select' | 'person' | 'play' | 'pickHero' | 'home' | 'search' | 'live' | 'library'
-  | 'toggle' | 'open' | 'close' | 'reset' | 'openPicker' | 'switchProfile' | 'playlists' | 'addToPlaylist' | 'signOut' | 'moreRow' | 'playExtra' | 'back'
+  | 'toggle' | 'open' | 'close' | 'reset' | 'openPicker' | 'toggleExitConfirmation' | 'switchProfile' | 'playlists' | 'addToPlaylist' | 'signOut' | 'moreRow' | 'playExtra' | 'openDiscMenu' | 'openVersions' | 'back'
   /** Open Manage libraries, the viewer's order and hidden libraries for the navigation (`env.canManageLibraries`). */
   | 'manageLibraries'
   /** Renderer 22: open this device's downloads (`env.canDownloads`); open Connect to add a server. */
@@ -236,7 +236,7 @@ export type BlockNode = SectionsNode | ShelfNode | GridNode | TabsNode | TableNo
 export type Node = BoxNode | TextNode | ImageNode | IconNode | RepeatNode | UseNode | SlotNode | WidgetNode | BlockNode | ProfileMenuNode;
 
 /** Renderer 22: the profile menu's entries, which the app supplies (docs/skin-schema.md: Profile menu). */
-export type ProfileMenuEntryId = 'viewer' | 'switchProfile' | 'playlists' | 'downloads' | 'manageLibraries' | 'appearance'
+export type ProfileMenuEntryId = 'viewer' | 'switchProfile' | 'playlists' | 'downloads' | 'manageLibraries' | 'appearance' | 'confirmExit'
   | 'servers' | 'addServer' | 'signOut' | 'about';
 
 /** Renderer 22: the profile menu. The node is the menu's box (its style, variants, motion, role, `escape` and
@@ -297,8 +297,12 @@ export interface SkinFont { family: string; /** weight: a number, or a range "30
 
 /** The keys of a document's `ui` block (packages/skin/src/resolve/ui-defaults.ts holds Cinematic's values). */
 export type UiName = 'page' | 'raised' | 'ink' | 'inkSecondary' | 'inkQuiet' | 'inkInverse' | 'inkHover' | 'accent' | 'onAccent'
-  | 'control' | 'controlHover' | 'glass' | 'glassEdge' | 'glassEdgeStrong' | 'popover' | 'scrim' | 'track' | 'trackStrong'
+  | 'control' | 'controlHover' | 'focusFill' | 'glass' | 'glassEdge' | 'glassEdgeStrong' | 'popover' | 'scrim' | 'track' | 'trackStrong'
   | 'focusHalo' | 'shadow' | 'skeleton' | 'skeletonLight' | 'alert' | 'live' | 'highlight' | 'positive' | 'font' | 'fontDisplay'
+  | 'controlHeight' | 'controlFontSize'
+  | 'ratingIcon' | 'ratingIconSmall' | 'ratingIconTv'
+  | 'ratingFontSize' | 'ratingFontSizeSmall' | 'ratingFontSizeTv'
+  | 'ratingGap' | 'ratingGapSmall' | 'ratingGapTv'
   | 'radiusControl' | 'radiusCard' | 'radiusPanel';
 
 export interface SkinDocument {

@@ -9,6 +9,8 @@ import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
 import { webDownloads } from './downloads-web';
 
+export const rootBackLeavesApp = false;
+
 let handoff: { code?: string; consoleUrl?: string } | undefined;
 function webHandoff(desktop: boolean): NonNullable<typeof handoff> {
   if (handoff) return handoff;
@@ -101,5 +103,15 @@ export function platform(): VelaPlatform {
     trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: Platform.isTV }) && canEmbed(),
     mock: config.mock,
     artWidth: screenArtWidth(),
+  };
+}
+
+/** Input capabilities of the browser disc host. */
+export function discInputCapabilities() {
+  const mediaQueries = typeof matchMedia === 'function';
+  return {
+    pointer: !mediaQueries || !matchMedia('(any-pointer: none)').matches,
+    touch: (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+      || (mediaQueries && matchMedia('(any-pointer: coarse)').matches),
   };
 }

@@ -8,7 +8,7 @@ import { Home, initialHome } from '../src/store/home';
 import { Rows } from '../src/store/rows';
 import { StateBox, idle } from '../src/store/state';
 import type { VelaState } from '../src/store';
-import type { Session } from '../src/store/session';
+import { Session } from '../src/store/session';
 
 const CHANNELS = 40;
 let mock: RunningMock;
@@ -30,6 +30,31 @@ describe('EtherAdapter against the mock server', () => {
     const home = await adapter.home();
     expect(home.viewer.id).toBe('viewer-demo');
     expect(home.rows.length).toBeGreaterThan(0);
+  });
+
+  test('an explicit capabilities read sends the ETag and reuses a 304 answer', async () => {
+    const read = globalThis.fetch;
+    const responses: { sent: string | null; received: string | null; status: number }[] = [];
+    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await read(input, init);
+      if (new URL(String(input)).pathname === '/vela/v0/capabilities') {
+        responses.push({ sent: new Headers(init?.headers).get('If-None-Match'), received: response.headers.get('ETag'), status: response.status });
+      }
+      return response;
+    }, { preconnect: read.preconnect });
+    try {
+      const client = new EtherAdapter(mock.url, new FakeCredentials(null), 'test-client');
+      const cached = await client.describe();
+      expect(await client.describe(true)).toEqual(cached);
+      const etag = responses[0]?.received;
+      expect(etag).toBeTruthy();
+      expect(responses).toEqual([
+        { sent: null, received: etag, status: 200 },
+        { sent: etag, received: etag, status: 304 },
+      ]);
+    } finally {
+      globalThis.fetch = read;
+    }
   });
 
   test('Ether title feedback round-trips and the two reactions clear each other', async () => {
@@ -93,7 +118,7 @@ describe('EtherAdapter against the mock server', () => {
 
   test('a watch change re-mints Home\'s rows: Home takes the new ids, and See all on an old id re-resolves', async () => {
     const box = new StateBox({ home: initialHome, libraries: idle(), rows: {} } as unknown as VelaState);
-    const session = { epoch: 0, onReset() {}, negotiate: async () => {}, ready: async () => ({ record: { kind: 'ether' }, adapter, images: async () => undefined }), check() {} } as unknown as Session;
+    const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, ready: async () => ({ record: { kind: 'ether' }, adapter, images: async () => undefined }), check() {} } as unknown as Session;
     const home = new Home(box, session, () => 640, 7_000, 1, 0);
     const rows = new Rows(box, session, () => 640, row => home.resolveRow(row));
     await home.ensure();

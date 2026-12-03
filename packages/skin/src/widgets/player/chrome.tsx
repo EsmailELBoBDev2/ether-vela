@@ -17,6 +17,7 @@ import { playerBackAction } from './back-action';
 import { InfoCard } from './info-card';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
+import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
@@ -27,6 +28,9 @@ import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { SkipButton, skipHere } from './skip';
+import { UpNextCard } from './up-next-card';
+import { useUpNext } from './up-next';
+import { upNextStart } from './up-next-model';
 import { useVelaState } from '@vela/core/react';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
@@ -57,9 +61,14 @@ export function PlayerChrome() {
   return <WatchPlayerChrome />;
 }
 
-export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets }: { onCaptionInsets?: (value: CaptionInsets) => void }) {
+interface ChromeProps {
+  onCaptionInsets?(value: CaptionInsets): void;
+  onUpNextVisible?(visible: boolean): void;
+}
+
+export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets, onUpNextVisible }: ChromeProps) {
   const state = usePlayerChrome();
-  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} /> : null;
+  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} onUpNextVisible={onUpNextVisible} /> : null;
 });
 
 /** What stops playback, in the viewer's words: a start the server refused, or the engine's failure. */
@@ -79,7 +88,7 @@ function waitingLabel(view: PlayerView): string {
   return msg('ui.buildingALittleBreathingRoom');
 }
 
-function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptionInsets?: (value: CaptionInsets) => void }) {
+function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { state: PlayerChromeState }) {
   const look = usePlayerLook();
   const { viewport } = useHost();
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
@@ -87,11 +96,22 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
   const latest = state.latestSnapshot?.();
   const snapshot = latest && state.snapshot && latest !== state.snapshot && belongs(latest, state.plan)
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
-  const view = useMemo(() => present(state.plan, snapshot), [state.plan, snapshot]);
+  const fullscreen = usePlayerFullscreen(state.routeFocused !== false);
+  const view = useMemo(() => {
+    const playback = present(state.plan, snapshot);
+    return { ...playback, fullscreen: fullscreen.available || playback.fullscreen, fullscreenActive: fullscreen.active };
+  }, [state.plan, snapshot, fullscreen.available, fullscreen.active]);
+  const toggleFullscreen = () => {
+    if (fullscreen.available) togglePlayerFullscreen();
+    else if (view.fullscreen) state.send({ type: 'fullscreen' });
+  };
   const [opened, setOpened] = useState<Opened>(null);
   const [info, setInfo] = useState(false);
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [active, setActive] = useState(false);
+  const [settlingSeek, setSettlingSeek] = useState(false);
+  const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(seekTimer.current), []);
   /** The bottom bar's height (its fade included): the skip button stands just over its controls. */
   const [barHeight, setBarHeight] = useState(0);
   const [rowHeight, setRowHeight] = useState(0);
@@ -181,6 +201,34 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
   // No screensaver or display sleep over a playing film (web and desktop; native players hold it themselves).
   useScreenAwake(view.playing);
   const { send } = state;
+  // A multipart source can end before the plan's full episode timeline does.
+  const duration = state.plan?.durationSeconds || view.duration;
+  const start = upNextStart(state.plan?.markers, duration);
+  const ended = state.plan?.state === 'ended' || (view.ended && (!duration || view.position >= duration - 2));
+  const upNext = useUpNext({
+    titleId: state.target?.id ?? '',
+    next: state.nextEpisode ?? null,
+    eligible: !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
+      && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
+      && !live.live && !live.archive,
+    busy: active || settlingSeek || opened !== null || info || snapshot?.seekTarget != null,
+    inCredits: start !== null && view.position >= start,
+    playing: view.playing && !view.waiting,
+    ended,
+    promptAfter: state.autoplay?.promptAfter ?? 3,
+    pause: () => send({ type: 'pause' }),
+    resume: () => send({ type: 'play' }),
+  });
+  const card = upNext.card;
+  const showUpNext = !!card;
+  const goNext = useSteady({ play: upNext.manualAdvance }).play;
+  const manualNext = useMemo(() => state.nextEpisode ? { ...state.nextEpisode, play: goNext } : null, [state.nextEpisode, goNext]);
+  const controlsState = useMemo(() => ({ ...state, nextEpisode: manualNext }), [state, manualNext]);
+  useEffect(() => { onUpNextVisible?.(showUpNext); }, [onUpNextVisible, showUpNext]);
+  const dismissUpNext = () => {
+    card?.dismiss();
+    idle.wake();
+  };
 
   // A channel's rewind window bounds every seek; one that reaches the live edge goes back to live.
   const rewind = live.live && live.window?.seekable ? live.window : null;
@@ -194,6 +242,12 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
       seconds = clampSeek(rewind, seconds);
       live.leftLive();
       if (state.plan) setLiveSeek({ sessionId: state.plan.sessionId, generation: state.plan.seekGeneration, seconds });
+    }
+    upNext.activity();
+    if (state.nextEpisode) {
+      clearTimeout(seekTimer.current);
+      setSettlingSeek(true);
+      seekTimer.current = setTimeout(() => setSettlingSeek(false), STEP_MEMORY_MS);
     }
     lastStep.current = { seconds, at: Date.now() };
     send({ type: 'seek', seconds });
@@ -226,12 +280,14 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
   // click: a toggle starts from there, and an explicit play or pause is sent even when the view
   // already reads that way, since the undo it replaces would have changed it.
   const togglePlay = () => {
+    if (card?.prompt) { card.play(); return; }
     const undo = takeUndo();
     const playing = undo ? undo === 'play' : view.playing;
     if (playing) live.leftLive();
     if (!view.ended && state.plan) send({ type: playing ? 'pause' : 'play' });
   };
   const play = () => {
+    if (card?.prompt) { card.play(); return; }
     const undone = takeUndo() !== null;
     if (!view.ended && state.plan && (undone || !view.playing)) send({ type: 'play' });
   };
@@ -251,25 +307,25 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
   }, [idle.visible]);
 
   const androidTV = Platform.isTV && Platform.OS === 'android';
-  const backAction = androidTV
+  const backAction = showUpNext && state.routeFocused !== false ? 'menu' : state.disc ? 'exit' : androidTV
     ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, idle.visible && !failed)
     : opened !== null ? 'menu' : 'exit';
 
   useShortcuts({
-    visible: idle.visible,
+    visible: showUpNext || idle.visible,
     wake,
-    menuOpen: opened !== null,
+    activity: upNext.activity,
+    menuOpen: showUpNext || opened !== null,
     togglePlay,
     play,
     pause,
+    stop: state.disc?.stop,
     seekBy,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
     toggleInfo,
-    fullscreen: () => {
-      if (view.fullscreen) send({ type: 'fullscreen' });
-    },
-    closeMenu: () => setOpened(null),
+    fullscreen: toggleFullscreen,
+    closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
     closeInfo: () => setInfo(false),
     hideControls: idle.hide,
@@ -280,12 +336,13 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
 
   const tv = look.tv && Platform.isTV;
   // Skip intro, Skip credits or Next episode, while the position is inside a range the plan names.
-  const skip = failed || live.live || live.archive ? null : skipHere(state.plan?.markers, view.position, view.ended, state.nextEpisode);
+  const skip = showUpNext || failed || live.live || live.archive ? null : skipHere(state.plan?.markers, view.position, view.ended, state.nextEpisode);
   const fade = bottomFade(look);
   const skipBottom = surfaces.lift + (chromeUp && barHeight > fade ? barHeight - fade + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first).
   const tapStage = () => {
+    upNext.activity();
     if (opened) setOpened(null);
     // A mouse click on the picture plays or pauses (and shows the chrome), as in every desktop
     // web player; a double click changes full screen only (picture-click.ts).
@@ -299,7 +356,8 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
       });
       lastClick.current = click.memory;
       if (click.now === 'pause') live.leftLive();
-      if (click.now) send({ type: click.now });
+      if (click.now === 'fullscreen') toggleFullscreen();
+      else if (click.now) send({ type: click.now });
       const later = click.later;
       // The view takes one command a render: the undo follows full screen once the host has it.
       if (later) pendingUndo.current = {
@@ -380,6 +438,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
   // Fade across the whole picture, including the area under side insets or a book's other pane.
   const bleed = useMemo(() => (look.small ? { left: -frame.left, right: -frame.right } : undefined), [look.small, frame.left, frame.right]);
   const steady = useSteady({
+    toggleFullscreen,
     stepFrom: recentStep, seek, seekBy, toggle, toggleInfo, closeMenu: () => setOpened(null),
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
@@ -396,10 +455,10 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
   }} /> : null;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome">
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome" onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
-      {(!Platform.isTV || !idle.visible) && <Pressable
+      {!showUpNext && (!Platform.isTV || !idle.visible) && <Pressable
         accessible={false}
         testID={PICTURE_TEST_ID}
         // Android TV's remote presses on the picture are the shortcuts' (remotePress): select plays
@@ -413,6 +472,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
       <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={top}
         video={belongs(state.snapshot, state.plan) ? state.snapshot.video : null} fill={state.picture?.fill ?? false} />
       <View style={[StyleSheet.absoluteFill, frame]} pointerEvents="box-none">
+      {!card ? <>
       {/* Each bar holds its own edge: on a short screen they overlap at the middle rather than
           push the controls off the bottom. On TV, moving focus along a bar keeps the chrome up:
           the focus engine takes those presses, so they never reach the remote's event stream,
@@ -427,7 +487,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
         <BottomBar
           look={look}
-          state={state}
+          state={controlsState}
           view={view}
           visible={idle.visible && !failed}
           reveal={reveal}
@@ -441,6 +501,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
           onMenuLayout={steady.onMenuLayout}
           bleed={bleed}
           send={send}
+          toggleFullscreen={steady.toggleFullscreen}
           seek={steady.seek}
           seekBy={steady.seekBy}
           toggle={steady.toggle}
@@ -453,7 +514,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
         />
       </View>
       {/* Over the bottom bar's fade (which would dim it and take its presses); gone while a menu is open. */}
-      {skip && !opened ? <SkipButton look={look} action={skip} next={state.nextEpisode} bottom={skipBottom} chromeUp={idle.visible} seek={seek} /> : null}
+      {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom} chromeUp={idle.visible} seek={seek} /> : null}
       <View
         style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}
         pointerEvents="box-none"
@@ -465,6 +526,7 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
           waitingLabel={waitingLabel(view)}
           retrying={failed ? null : state.retrying ?? null}
           onRetry={state.retry}
+          useAutomatic={failed && !failed.capacity && !failed.unreleased ? state.useAutomatic : undefined}
           useOriginal={state.startFailure?.streamingCap && state.streaming ? () => {
             const streaming = state.streaming!;
             streaming.set({ [streaming.metered ? 'mobile' : 'wifi']: 'original' });
@@ -485,6 +547,10 @@ function Chrome({ state, onCaptionInsets }: { state: PlayerChromeState; onCaptio
         </View>
       ) : null}
       {!tv ? infoCard : null}
+      </> : (
+        <UpNextCard episode={card.episode} look={look} width={width - frame.left - frame.right} height={height - frame.top - frame.bottom}
+          deadline={card.deadline} remainingMs={card.remainingMs} prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
+      )}
       </View>
       {tv && infoCard ? (
         <Modal transparent animationType="none" onRequestClose={closeInfo}>

@@ -11,7 +11,7 @@ mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
 const { boxStyle } = await import('../src/translate');
 const { scrollGuide } = await import('../src/scroll-styles');
 const { conditionsHold, fill, holds, resolveDocument } = await import('../src/resolve');
-const { collection } = await import('../src/vocabulary');
+const { accessor, collection } = await import('../src/vocabulary');
 const { arrangement, expandProfileMenu } = await import('../src/profile-menu/expand');
 const { PROFILE_MENU_ENTRIES } = await import('../src/profile-menu/entries');
 const { velaProfileMenu } = await import('../src/resolve/vela-base/profile-menu');
@@ -33,8 +33,8 @@ const libraries = [{ id: 'movies', name: 'Movies', kind: 'movies', backdrop: '' 
 const about = { version: '0.2.80', build: '', platform: 'Web', server: 'Ether', serverName: 'Demo', serverVersion: '0.4.0' };
 /** A signed-in viewer offered everything: profiles, playlists, downloads and the library manager. */
 const everything = (width: number, flags: string[], extra: Partial<Env> = {}) => ({
-  width, small: width < 640, tv: width >= 1600, section: 'home', viewer: 'Demo', canLive: true, canSwitchProfile: true, canPlaylists: true,
-  canDownloads: true, canManageLibraries: true, still: true, flags, skinCount: 9, skinName: 'Skin', about, libraries, navigation: libraries, ...extra,
+  width, small: width < 640, tv: width >= 1600, section: 'home', viewer: 'Demo', canLive: true, canSwitchProfile: true, canPlaylists: true, favoritesAllowed: true,
+  canDownloads: true, canManageLibraries: true, confirmExit: true, still: true, flags, skinCount: 9, skinName: 'Skin', about, libraries, navigation: libraries, ...extra,
 }) as unknown as Env;
 const ctx: Ctx = { index: 0 };
 
@@ -82,6 +82,15 @@ describe('the entries', () => {
     expect(shows('downloads', { canDownloads: undefined })).toBe(false);
   });
 
+  test('exit confirmation can be turned back on and only appears on hosts that offer it', () => {
+    expect(shows('confirmExit', { confirmExit: true })).toBe(true);
+    expect(shows('confirmExit', { confirmExit: false })).toBe(true);
+    expect(shows('confirmExit', { confirmExit: undefined })).toBe(false);
+    const value = accessor('env.exitConfirmation')!;
+    expect(value(ctx, everything(1440, ['menu'], { confirmExit: true }))).toBe('On');
+    expect(value(ctx, everything(1440, ['menu'], { confirmExit: false }))).toBe('Off');
+  });
+
   test('Appearance, the servers, Add a server and Sign out always show; the About line while there is one', () => {
     for (const id of ['viewer', 'appearance', 'servers', 'addServer', 'signOut']) expect(shows(id, { canPlaylists: false, canDownloads: false }), id).toBe(true);
     expect(shows('about', {})).toBe(true);
@@ -95,7 +104,7 @@ describe('the arrangement', () => {
   test('by default: who you are, what you do, your servers, signing out and which Vela this is', () => {
     expect(ids({})).toEqual([
       'viewer: viewer',
-      'you: switchProfile playlists downloads manageLibraries appearance',
+      'you: switchProfile playlists downloads manageLibraries appearance confirmExit',
       'servers: servers addServer',
       'session: signOut',
       'about: about',
@@ -106,7 +115,7 @@ describe('the arrangement', () => {
     const look: ProfileMenuLook = { sections: [{ id: 'you', entries: ['appearance'] }, { id: 'about', entries: ['about'] }] };
     expect(ids(look)).toEqual([
       'viewer: viewer',
-      'you: appearance switchProfile playlists downloads manageLibraries',
+      'you: appearance switchProfile playlists downloads manageLibraries confirmExit',
       'servers: servers addServer',
       'session: signOut',
       'about: about',

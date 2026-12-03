@@ -23,6 +23,11 @@ export function mutePageMedia() {
     get() { return true; },
     set() { muted?.set?.call(this, true); },
   });
+  const play = media.play;
+  media.play = function () {
+    this.muted = true;
+    return play.call(this);
+  };
   Object.defineProperty(media, 'volume', {
     configurable: true,
     get() { return 0; },

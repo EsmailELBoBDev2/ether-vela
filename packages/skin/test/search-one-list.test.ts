@@ -19,7 +19,7 @@ const env = (query: string, fast: Partial<SearchState['fast']>, descriptive: Par
 test('titles found: one list of them, and the description lane draws nothing', () => {
   const e = env('James Bond', { status: 'ready', items: [card('dn', 'Dr. No')] }, { status: 'ready', items: [card('x')] });
   expect(read(e, 'env.search')).toBe('ready');
-  expect(searchCollection('search.titles', c, e, 50)!.map(x => x.card?.id)).toEqual(['dn']);
+  expect(searchCollection('search.titles', c, e, 50)!.map(x => [x.card?.id, x.searchTitle])).toEqual([['dn', true]]);
   expect(read(e, 'search.descriptiveCount')).toBe('0');
   expect(read(e, 'search.descriptiveState')).toBe('off');
   expect(read(e, 'search.describing')).toBe('false');

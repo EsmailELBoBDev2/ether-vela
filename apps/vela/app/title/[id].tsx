@@ -9,6 +9,7 @@ import { DocumentScreen } from '../../src/screen';
 import { useVela } from '../../src/vela';
 import { clearTitleNavigation, isTitleNavigation } from '../../src/title-origin';
 import { useVelaState } from '@vela/core/react';
+import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
 import { opensMediaPage } from '@vela/core';
 import { MediaTitleScreen } from '../../src/media/screen';
 import { ReadTitleScreen } from '../../src/experiences/read-title';
@@ -37,6 +38,7 @@ export default function Title() {
     else router.replace('/');
   }), [store, library, openedInApp]);
   const focused = useIsFocused();
+  useRefreshOwnerFeaturesOnOpen(focused ? id : undefined);
   const reportChrome = useTitleToastChrome(focused);
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'web') {

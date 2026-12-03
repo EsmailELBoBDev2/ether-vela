@@ -10,7 +10,9 @@ export interface LiveCtx {
   index: number;
 }
 export interface LiveEnv {
-  live?: LiveView;
+  live?: Pick<LiveView, 'load' | 'guide' | 'tunedId' | 'zapping' | 'clock'> & {
+    tile: Pick<LiveView['tile'], 'state' | 'muted'>;
+  };
 }
 
 type LiveAccessor = (c: LiveCtx, e: LiveEnv) => string;

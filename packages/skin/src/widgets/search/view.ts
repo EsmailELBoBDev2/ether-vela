@@ -21,7 +21,8 @@ export function searchView(state: SearchState, canSearchAll = false): SearchView
   const list = searchList(state);
   const live = list.state === 'ready' && state.fast.status === 'ready';
   const titles: TitleLane = {
-    state: list.state,
+    state: state.typeAhead && state.refreshing && !state.cachedEmpty && !state.sources?.length && !list.items.length
+      && !state.fast.liveChannels.length && !state.fast.liveProgrammes.length ? 'loading' : list.state,
     items: list.items,
     channels: live ? state.fast.liveChannels : [],
     programmes: live ? state.fast.liveProgrammes : [],
@@ -30,6 +31,15 @@ export function searchView(state: SearchState, canSearchAll = false): SearchView
   const descriptive: DescriptiveLane = { state: list.description, items: [], canRetry: list.canRetry };
   return {
     query: state.query,
+    sources: state.sources,
+    typeAhead: state.typeAhead,
+    refreshing: state.refreshing,
+    timing: state.startedAt === undefined ? undefined : {
+      generation: state.generation,
+      startedAt: state.startedAt,
+      settled: state.sections ? state.sections.every(section => section.status !== 'loading')
+        : !state.refreshing && list.state !== 'loading',
+    },
     canSearchAll,
     sections: state.sections,
     controls: state,

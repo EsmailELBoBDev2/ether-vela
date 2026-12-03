@@ -65,7 +65,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     id: title.id,
     kind: mediaCardKind(media, title.kind),
     name: title.name,
-    summary: title.summary,
+    summary: title.summary ?? '',
     airDate: title.airDate ?? '',
     year: title.year ?? 0,
     rating,
@@ -93,7 +93,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     seasonId: title.seasonId ?? '',
     seasonNumber: title.seasonNumber ?? 0,
     episodeNumber: title.episodeNumber ?? 0,
-    genres: title.genres,
+    genres: title.genres ?? [],
     durationLabel,
     yearLabel,
     progressLabel: duration ? percent(Math.min(1, Math.max(0, position / duration))) : '',
@@ -332,13 +332,15 @@ export function viewerAvatar(avatar: ArtworkRef | undefined, images?: Images): s
   } catch { return ''; }
 }
 
-export function homeModel(data: Bootstrap, images?: Images, artWidth = 2560): HomeModel {
+export function homeModel(data: Bootstrap & Pick<HomeModel, 'homeMediaExcludes' | 'showHomeMedia'>, images?: Images, artWidth = 2560): HomeModel {
   const heroes = (data.heroes ?? []).slice(0, 6);
   const previews: PreviewGrant[] = [];
   const features = data.capabilities.features;
   const surfaces = surfaceContributions(data.surfaces);
   return {
     viewer: data.viewer.name,
+    ...(data.homeMediaExcludes && { homeMediaExcludes: data.homeMediaExcludes }),
+    ...(data.showHomeMedia !== undefined && { showHomeMedia: data.showHomeMedia }),
     viewerAvatar: viewerAvatar(data.viewer.avatar, images),
     defaultSkinId: data.defaultSkinId,
     skins: data.capabilities.skins.map(s => s.id),
@@ -356,7 +358,6 @@ export function homeModel(data: Bootstrap, images?: Images, artWidth = 2560): Ho
     aiAvailable: features.aiSearch.available,
     descriptiveAvailable: features.descriptiveSearch.available,
     trailerPreviewAvailable: features.trailerPreview?.available ?? false,
-    playlistsAvailable: features.playlists?.available ?? false,
     screens: screenNavigation(data.navigation),
     surfaces,
     pluginLevels: pluginLevelsOf(features),
@@ -456,24 +457,47 @@ const RATING_LABELS: Record<string, string> = {
   metacritic: 'ratings.metacritic',
   tmdb: 'ratings.tmdb',
   letterboxd: 'ratings.letterboxd',
+  trakt: 'ratings.trakt',
 };
+
+const RATING_ORDER: Record<string, number> = {
+  'rt-critics': 0,
+  tomatoes: 0,
+  'rt-audience': 1,
+  popcorn: 1,
+  imdb: 2,
+  metacritic: 3,
+  letterboxd: 4,
+  tmdb: 5,
+  trakt: 6,
+};
+
+/** The scale each source is read on, whatever scale the server sent it in (MDBList sends TMDB out of 100). */
+const DISPLAY_SCALE: Record<string, number> = { imdb: 10, tmdb: 10, letterboxd: 5 };
 
 function ratings(title: Title): Rating[] {
   const valid = (title.ratings ?? []).filter(r =>
     Number.isFinite(r.value) && Number.isFinite(r.scale) && r.scale > 0 && r.value >= 0 && r.value <= r.scale);
-  return valid.map(r => {
-    const tomatoes = r.source === 'tomatoes' || r.source === 'popcorn';
-    const tenths = r.source === 'imdb' || r.source === 'tmdb' || r.source === 'letterboxd';
+  const mapped = valid.map((r, index) => {
+    const percentage = r.source === 'tomatoes' || r.source === 'popcorn' || r.source === 'rt-critics' || r.source === 'rt-audience' || r.source === 'trakt';
+    const displayScale = DISPLAY_SCALE[r.source];
     let source: string = r.source;
     if (r.source === 'tomatoes' && r.kind === 'critic') source = 'rt-critics';
     if (r.source === 'popcorn' && r.kind === 'audience') source = 'rt-audience';
     let value: string;
-    if (tomatoes) value = percent(r.value / r.scale);
-    else if (tenths) value = number(r.value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    if (percentage) value = percent(r.value / r.scale);
+    else if (displayScale) value = number(r.value / r.scale * displayScale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     else value = number(r.value, { maximumFractionDigits: r.source === 'metacritic' ? 0 : 20 });
-    const label = RATING_LABELS[r.source] ? msg(RATING_LABELS[r.source]!) : r.source;
-    return { source, label, value, score: r.value / r.scale * 100, state: r.state ?? '' };
+    const labelKey = RATING_LABELS[r.source]
+      ?? (source === 'rt-critics' ? 'ratings.tomatoes' : source === 'rt-audience' ? 'ratings.popcorn' : undefined);
+    const label = labelKey ? msg(labelKey) : r.source;
+    return { item: { source, label, value, score: r.value / r.scale * 100, state: r.state ?? '' }, index };
   });
+  const nonTmdb = mapped.filter(entry => entry.item.source !== 'tmdb').length;
+  const visible = nonTmdb >= 2 ? mapped.filter(entry => entry.item.source !== 'tmdb') : mapped;
+  return visible
+    .sort((a, b) => (RATING_ORDER[a.item.source] ?? 7) - (RATING_ORDER[b.item.source] ?? 7) || a.index - b.index)
+    .map(entry => entry.item);
 }
 
 /** Ether's theme music grant, only for series titles on Ether's own origin. */
@@ -539,8 +563,11 @@ export function detailModel(
   const titleCard = card(data.title, '', images, artWidth);
   // Title pages use the background; shelves and episode rows keep their landscape still.
   const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images) || titleCard.backdrop;
+  const posterColor = data.title.artwork.find(item => item.kind === 'poster' && item.color)?.color;
   return {
     title: [{ ...titleCard, backdrop }],
+    ...(data.title.disc ? { disc: data.title.disc } : {}),
+    ...(posterColor ? { posterColor } : {}),
     ratings: ratings(data.title),
     trailerId: trailer?.extra.id ?? '',
     trailerReady: !!trailer && (trailer.playback.kind === 'embed' || (extraPlaybackFeature && trailer.extra.availability !== 'unavailable')),

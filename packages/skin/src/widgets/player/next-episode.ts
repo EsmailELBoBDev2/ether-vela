@@ -3,12 +3,11 @@
 import { useEffect, useState } from 'react';
 import { msg, type Card } from '@vela/core';
 import { useVela } from '@vela/core/react';
-import type { Title } from '../../../../protocol/types';
 
 /** The next episode of `title` when it is a video episode with one; null until known, or when none. */
-export function useNextEpisode(title: Card | undefined): Title | null {
+export function useNextEpisode(title: Card | undefined): Card | null {
   const vela = useVela();
-  const [found, setFound] = useState<{ of: string; next: Title | null } | null>(null);
+  const [found, setFound] = useState<{ of: string; next: Card | null } | null>(null);
   const episode = title && title.kind === 'episode' && !title.media && title.showId ? title : undefined;
   const id = episode?.id ?? '', showId = episode?.showId ?? '', seasonId = episode?.seasonId ?? '', seasonNumber = episode?.seasonNumber;
   useEffect(() => {
@@ -22,7 +21,7 @@ export function useNextEpisode(title: Card | undefined): Title | null {
 }
 
 /** An episode's name as the player offers it: "S1 · E3 · Name", or the name. */
-export function episodeLabel(episode: Title): string {
+export function episodeLabel(episode: Card): string {
   return episode.seasonNumber && episode.episodeNumber
     ? msg('ui.sSeasonEEpisodeTitle', { season: episode.seasonNumber, episode: episode.episodeNumber, title: episode.name })
     : episode.name;

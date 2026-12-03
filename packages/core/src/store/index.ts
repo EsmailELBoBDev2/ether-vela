@@ -10,6 +10,7 @@ import { Appearance } from './appearance';
 import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
 import { Catalogue } from './catalogue';
+import { Disc, initialDisc, type DiscStoreState } from './disc';
 import { Downloads, initialDownloads, type DownloadsState } from './downloads';
 import { Home, initialHome, reconcilesHome, type HomeState } from './home';
 import { initialLive, Live, type LiveState } from './live';
@@ -20,7 +21,7 @@ import { initialPreviews, Previews, type PreviewState } from './previews';
 import { initialPlaylists, Playlists, type PlaylistsState } from './playlists';
 import { initialMusic, Music, type MusicState } from './music';
 import { Receipts } from './receipts';
-import { initialSearch, Search, TYPING_MS, type SearchState } from './search';
+import { initialSearch, Search, SEARCH_INTERVAL_MS, type SearchState } from './search';
 import { Media, type ChildrenModel } from './media';
 import { Audio, initialAudio, type AudioState } from './audio';
 import { initialServers, Servers, type ServersState } from './servers';
@@ -30,6 +31,7 @@ import { initialLibraryOrders, LibraryOrders, type LibraryOrdersState } from './
 import { initialLibraryViews, LibraryViews, type LibraryViewsState } from './library-views';
 import { PlexRelocator } from './plex-relocate';
 import { Session } from './session';
+import { ownerFeatures, type OwnerFeatures } from './owner-features';
 import { idle, StateBox, type Loadable } from './state';
 
 export interface VelaState {
@@ -37,6 +39,7 @@ export interface VelaState {
   titleFeedback: { hidden: ReadonlySet<string>; revision: number };
   servers: ServersState;
   home: HomeState;
+  ownerFeatures: OwnerFeatures;
   libraries: Loadable<Destination[]>;
   /** Title details by title ID. */
   titles: Record<string, Loadable<DetailModel>>;
@@ -55,6 +58,7 @@ export interface VelaState {
   /** The audio app's search, kept to its library: apart from the app's search and its query. */
   musicSearch: SearchState;
   playback: PlaybackState;
+  disc: DiscStoreState;
   /** The audio queue and its engine's state (music, audiobooks). */
   audio: AudioState;
   live: LiveState;
@@ -90,6 +94,7 @@ export interface Vela {
   setLocale(context: LocaleContext): void;
   /** The player's capabilities changed (a new engine, an output change): servers are told again. */
   setMedia(media: MediaCapabilities): void;
+  refreshOwnerFeatures(): Promise<void>;
   /** What this client declares it can play (as negotiated with servers), once the player has said. */
   client(): Promise<ClientCapabilities>;
   /** The width artwork is sized for; reads after this use it. */
@@ -103,6 +108,7 @@ export interface Vela {
   /** The audio app's search (scopeTo its library), answering in `musicSearch`. */
   musicSearch: Search;
   playback: Playback;
+  disc: Disc;
   live: Live;
   screens: Screens;
   appearance: Appearance;
@@ -124,6 +130,7 @@ const initialState: VelaState = {
   titleFeedback: { hidden: new Set(), revision: 0 },
   servers: initialServers,
   home: initialHome,
+  ownerFeatures: ownerFeatures(),
   libraries: idle(),
   titles: {},
   related: {},
@@ -136,6 +143,7 @@ const initialState: VelaState = {
   search: initialSearch,
   musicSearch: initialSearch,
   playback: initialPlayback,
+  disc: initialDisc,
   audio: initialAudio,
   live: initialLive,
   screens: initialScreens,
@@ -155,10 +163,12 @@ const bucket = (width: number) => Math.min(MAX_ART_WIDTH, Math.max(ART_STEP, Mat
 
 export function createVela(options: VelaOptions): Vela {
   const box = new StateBox<VelaState>(initialState);
-  const session = new Session(options);
+  const session = new Session(options, next => box.update('ownerFeatures', current =>
+    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable ? current : next));
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
+  const disc = new Disc(box, session);
   const downloads = new Downloads(box, session, options);
   const auth = new Auth(box, session, options, downloads);
   const servers = new Servers(box, session, options, downloads);
@@ -190,6 +200,9 @@ export function createVela(options: VelaOptions): Vela {
   audio.setContinuation(id => music.continuation(id));
   const screens = new Screens(box, session, options.rendererVersion);
   const vela: Vela = {
+    refreshOwnerFeatures: async () => {
+      if (box.get().auth.phase === 'signed-in') await session.refreshOwnerFeatures();
+    },
     getState: box.get,
     subscribe: box.subscribe,
     async start() {
@@ -217,8 +230,9 @@ export function createVela(options: VelaOptions): Vela {
     music,
     rows: new Rows(box, session, width, row => home.resolveRow(row)),
     search: new Search(box, session, width),
-    musicSearch: new Search(box, session, width, TYPING_MS, 'musicSearch'),
+    musicSearch: new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch'),
     playback,
+    disc,
     live: new Live(box, session, playback),
     screens,
     appearance,

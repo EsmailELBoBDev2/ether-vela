@@ -19,6 +19,10 @@ export interface SkinHost {
   fontRevision?: number;
   env: Env;
   viewport: Viewport;
+  /** Native focus events are delivered to a UI worklet. */
+  nativeFocusPaint?: boolean;
+  /** The host forwards reserved directional keys from a windowed grid. */
+  nativeGridIntent?: boolean;
   dispatch(action: Action, arg: string): void;
   stepHero?(direction: -1 | 1): void;
   /** Screens (renderer 19): a press inside a screen or surface document, its arguments filled.
@@ -34,6 +38,7 @@ export interface SkinHost {
   rowHref?(row: import('@vela/core').Row): string;
   refreshHeroArtwork?(id: string): Promise<{ backdrop: string; poster: string } | undefined>;
   setQuery(query: string): void;
+  submitSearch?(query: string): void;
   setFlag(flag: string, on: boolean): void;
   /** Ask for the next page of a row, home, a library or a collection (the `sentinel` widget). */
   loadMore(on: 'row' | 'home' | 'library' | 'collection', id: string): void;
@@ -64,7 +69,14 @@ export interface ScreenPress {
 }
 
 export interface InheritedText { rows: Css; fontSize: number }
-export interface GroupState { hover: boolean; focus: boolean; report(kind: 'hover' | 'focus', on: boolean): void }
+export interface GroupState {
+  hover: boolean;
+  focus: boolean;
+  /** A nested control may still report group focus through React. */
+  childFocused?: boolean;
+  /** A menu in another window can obscure the card without sending a native blur. */
+  hideFocus?: boolean;
+}
 
 /** A route tree's host as its nodes read it (TrackedHost); any other provider gives a plain host. */
 export const HostContext = createContext<SkinHost | HostSource | null>(null);

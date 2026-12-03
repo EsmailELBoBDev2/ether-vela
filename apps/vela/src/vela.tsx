@@ -1,5 +1,5 @@
 import { SearchHistoryProvider } from './search-history';
-import { allowsOfflineRoute, isPlayableDownload } from '@vela/core';
+import { allowsOfflineRoute, isPlayableDownload, opensMediaPage } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
 import type { SkinDocument } from '../../../packages/protocol/skin';
 // The app's state for its routes: the core store (sessions, servers, catalogue, search, playback,
@@ -8,9 +8,8 @@ import type { SkinDocument } from '../../../packages/protocol/skin';
 // server sends the viewer to /sign-in.
 import { usePathname } from 'expo-router';
 import { router } from './router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
 import { VelaPlayerView } from '@vela/player';
@@ -24,13 +23,15 @@ import {
   type SkinHost,
   type Viewport,
 } from '@vela/skin';
+import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
-import { LiveProvider, useLiveView } from '@vela/skin/src/widgets/guide';
+import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
+import { navigatorPadsSystemBars, NO_INSETS, useScreenInsets, useViewportInsets } from './screen-insets';
 import { config } from './data/config';
 import { parityAudioSpec, startParityAudio } from './parity';
 import { setQuietPlayback } from '@vela/skin/src/quiet-playback';
@@ -47,8 +48,9 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, listenWebHandoff, platform, screenArtWidth } from './data/platform';
+import { aboutApp, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
+import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
 
 /** Device-wide download preferences (Wi-Fi only, storage cap). */
@@ -64,7 +66,7 @@ import { useLast } from '@vela/skin/src/presence';
 
 const SKIN_PREFERENCE = 'skin';
 import { authArt } from './auth-art';
-import { createEnvironmentReader } from './env';
+import { createEnvironmentReader, ROUTE_CACHE_LIMIT } from './env';
 import { appRenderTier } from './render-tier';
 import { WatchFeedbackProvider } from '@vela/skin/src/widgets/watch-feedback';
 import { wireLocalSources } from './local-sources';
@@ -77,6 +79,7 @@ import { LaunchGate } from './launch';
 import { launchReady, fontLoadRevision } from './launch-state';
 import { Previews } from './previews';
 import { createHostStateSelector } from './host-state';
+import { canPollOwnerFeatures, OWNER_FEATURE_POLL_MS } from './owner-feature-poll';
 import { useViewState } from './view-state';
 import { actionHref, webHref } from './action-href';
 import { useSearchAddress } from './use-search-address';
@@ -108,14 +111,6 @@ export function useVela(): Vela {
   return vela;
 }
 
-/** The safe area a screen keeps clear of. A TV's (tvOS reports its overscan margins) is no hardware
- * in the way: there, as on every other TV, pictures run to the edges, the header stands at the top
- * and documents keep their own TV gutters, so it is zero. */
-const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
-function useScreenInsets(): { top: number; right: number; bottom: number; left: number } {
-  const safeArea = useSafeAreaInsets();
-  return Platform.isTV ? NO_INSETS : safeArea;
-}
 
 /** A screen's padding for the safe area at its sides, filled with the active document's page.
  * Documents lay out between the side insets (AppHost gives them that width), so the padding is
@@ -314,14 +309,15 @@ interface AppHostProps {
 /** The active document and the hosts routes draw with. Inside LiveProvider, so env.live reads it. */
 function AppHost({ store, state, live, children }: AppHostProps) {
   const windowSize = useWindowDimensions();
-  const safeArea = useScreenInsets();
+  const { safeArea, headerTop } = useViewportInsets(windowSize);
   // Screens are padded by the side insets (useSideInsets): a document lays out in the width between
   // them, and its env(safe-area-inset-left/right) is then zero. A phone's notch in landscape, or the
   // Dynamic Island on the right edge of an unfolded iPhone, never covers a control.
   const width = windowSize.width - safeArea.left - safeArea.right;
   const height = windowSize.height;
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
-  const liveView = useLiveView();
+  const liveView = useLiveBindings();
+  const multiviewContext = useMultiview();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
   const view = useViewState(state.home.value?.hero.length ?? 0, state.search.query, heroPreviewing, pathname === '/');
@@ -466,6 +462,27 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const closeAddToPlaylist = useCallback(() => setPlaylistTarget(null), []);
   // The sheet stays drawn while it leaves (presence.tsx).
   const shownPlaylistTarget = useLast(playlistTarget);
+  const canPlaylists = state.ownerFeatures.playlistsAvailable === true;
+  useEffect(() => { if (!canPlaylists) closeAddToPlaylist(); }, [canPlaylists, closeAddToPlaylist]);
+  const multiviewController = multiviewContext?.controller;
+  useEffect(() => {
+    if (state.auth.phase !== 'signed-in' || state.auth.serverKind !== 'ether') return;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const poll = () => {
+      const playingLive = !!live?.view().tile.plan || !!multiviewController?.view().tiles.some(tile => tile.plan || tile.next);
+      if (canPollOwnerFeatures(store.getState(), AppState.currentState, playingLive)) void store.refreshOwnerFeatures();
+    };
+    const start = () => { interval = setInterval(poll, OWNER_FEATURE_POLL_MS); };
+    if (AppState.currentState === 'active') start();
+    const foreground = AppState.addEventListener('change', next => {
+      clearInterval(interval);
+      if (next === 'active') {
+        void store.refreshOwnerFeatures();
+        start();
+      }
+    });
+    return () => { foreground.remove(); clearInterval(interval); };
+  }, [store, state.auth.phase, state.auth.serverKind, live, multiviewController]);
   const backHeld = useBackHeld();
   const homeVisible = pathname === '/' && !pickerOpen && !playlistTarget && !state.auth.plexSwitching && !backHeld;
   useEffect(() => {
@@ -513,9 +530,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // Typing stays on the screen it began on: the address follows the query in place (#21), as a
   // route change per keystroke remounted home and dropped the field's focus.
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
+  const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
-  const multiviewContext = useMultiview();
-  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
+  const [confirmExit, toggleExitConfirmation] = useExitPreference();
+  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
   useEffect(() => {
     if (Platform.OS !== 'web' || state.auth.phase !== 'signed-in') return;
     const find = () => {
@@ -528,27 +546,35 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // divides. Flat, the viewport is as on any phone or tablet.
   const fold = useFold();
   const viewport: Viewport = useMemo(
-    () => ({ width, height, insets, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
-    [width, height, insets, safeArea.left, safeArea.right, fold],
+    () => ({ width, height, insets, headerTop, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
+    [width, height, insets, headerTop, safeArea.left, safeArea.right, fold],
   );
-  // Android's content navigator already consumes the system bars. Only watch is
-  // full-display; passing the bars to other documents reserves that space twice.
-  const contentViewport: Viewport = useMemo(() => Platform.OS === 'android' && !Platform.isTV
+  // Ordinary content screens can have their system bars consumed by the navigator.
+  const contentViewport: Viewport = useMemo(() => navigatorPadsSystemBars
     ? { ...viewport, height: height - insets.top - insets.bottom, insets: NO_INSETS, windowInsets: insets }
     : viewport, [viewport, height, insets]);
+  // The shell owns the section's top inset so art can extend behind the header.
+  const sectionViewport = useMemo<Viewport>(() => ({
+    ...viewport,
+    ...navigatorPadsSystemBars && { height: height - insets.bottom, windowInsets: insets },
+    insets: { ...insets, top: headerTop, bottom: navigatorPadsSystemBars ? 0 : insets.bottom },
+  }), [viewport, height, insets, headerTop]);
+  useLayoutEffect(() => {
+    store.search.setTileWidth(searchPosterWidth(sectionViewport, Dimensions.get('window').scale));
+  }, [store, sectionViewport]);
   const image = useCallback<SkinHost['image']>(path => {
     const source = assetData[path] ?? assetSource(path, origin);
     if (source === undefined) return undefined;
     // A URL; or a bundled asset, which is a module id natively and an asset object on the web.
     return typeof source === 'string' ? { uri: source } : source;
   }, [origin, assetData]);
-  // On TV, Back (Menu) with a search open clears the search, as it closes a menu, rather than
+  // On hosts that can exit with Back (and on tvOS), Back with a search open clears it rather than
   // leaving the app. Only while home (where the results are) is the screen showing: held over a
   // title page or the player, it kept Menu from closing them (the player blocked its own removal
   // while tvOS hid it, and Play then went nowhere).
   const searching = state.search.query !== '' && pathname === '/';
   useEffect(() => {
-    if (!Platform.isTV || !searching) return;
+    if (!(Platform.isTV || rootBackLeavesApp) || !searching) return;
     return holdBack(() => {
       store.search.setQuery('');
       return true;
@@ -559,32 +585,38 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // env.canVisualize: the shipped visualizer's own check for this device (it turns false if the
   // renderer fails here), which the visualizer block reads.
   const visualizes = useCanVisualize(true);
-  // A pointer over (or focus on) a section's destination reads its first page ahead.
+  // Read ahead for navigation destinations and focused search results.
   const prefetch = useCallback<NonNullable<SkinHost['prefetch']>>((action, arg) => {
+    if (action === 'select') {
+      const [id, kind] = arg.split('|');
+      if (id && kind && (opensMediaPage(kind) || ['movie', 'show', 'season', 'episode'].includes(kind))) void store.catalogue.title(id);
+    }
     if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
-  const hosts = useRef(new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>());
+  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>(),
+    [readEnvironment]);
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
+    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
-      live: live ? liveView : undefined,
+      live: liveView,
       route,
       entry,
       library,
       width,
-      height: contentViewport.height,
+      height: routeViewport.height,
       skinCount: documents.length,
       skinName: resolved.doc.name,
       app: ABOUT_APP,
       canVisualize: visualizes,
+      confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
-    const routeViewport = route === 'watch' ? viewport : contentViewport;
     const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
     const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
-    const previous = hosts.current.get(key);
+    const previous = hosts.get(key);
     const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
     if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
@@ -592,6 +624,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       fontRevision: nativeFontRevision,
       env,
       viewport: routeViewport,
+      nativeFocusPaint: Platform.isTV,
+      nativeGridIntent: Platform.isTV && Platform.OS === 'android',
       stepHero: view.stepHero,
       dispatch: previous && inputs.slice(3).every((v, i) => v === previous.inputs[i + 3])
         ? previous.host.dispatch : (action, arg) => dispatch({ route, entry, library }, action, arg),
@@ -613,13 +647,15 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : `/row/${encodeURIComponent(row.id)}`) : undefined,
       refreshHeroArtwork: previous?.host.refreshHeroArtwork ?? (id => store.home.refreshArtwork(id)),
       setQuery,
+      submitSearch,
       setFlag: view.setFlag,
       loadMore,
       prefetch,
     };
-    hosts.current.set(key, { inputs, host: result, links });
+    hosts.set(key, { inputs, host: result, links });
+    if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
-  }, [readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, live, liveView, width, viewport, contentViewport, dispatch, image, setQuery, loadMore, prefetch, visualizes]);
+  }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);
 
   const openTitle = useCallback((id: string) => store.catalogue.view(id), [store]);
   const art = useMemo(
@@ -630,7 +666,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, authArt: art }),
     [store, host, resolved, openTitle, art],
   );
-  const overlayHost = state.auth.plexSwitching ? host('home', '') : null;
+  const profiles = state.auth.localProfiles;
+  const overlayHost = state.auth.plexSwitching || profiles ? host('home', '') : null;
   return (
     <VelaContext.Provider value={value}>
       {Platform.OS === 'web' && <DocumentTitle pathname={pathname} />}
@@ -640,8 +677,17 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
+        {pathname === '/' && state.auth.phase === 'signed-in' && <ExitConfirmation
+          host={host('home', '')} enabled={confirmExit}
+          overlayOpen={pickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
+        />}
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
-        {shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
+        {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
+        {profiles && overlayHost ? <HostContext.Provider value={overlayHost}>
+          <PlexProfileDialog provider="Silo" profiles={profiles.items} currentProfileId={state.auth.viewerId} error={profiles.error}
+            onChoose={(id, pin) => store.auth.chooseViewerProfile(id, pin)} onRestart={() => store.auth.openViewerProfiles()}
+            onClose={() => store.auth.closeViewerProfiles()} />
+        </HostContext.Provider> : null}
         {state.auth.plexSwitching && overlayHost ? <HostContext.Provider value={overlayHost}>
           <PlexProfileDialog profiles={state.auth.plex?.profiles ?? []} currentProfileId={state.auth.viewerId} error={state.auth.error}
             onChoose={(id, pin) => store.auth.choosePlexProfile(id, pin)} onRestart={() => store.auth.startPlexProfileSwitch()} onClose={() => store.auth.cancelPlex()}

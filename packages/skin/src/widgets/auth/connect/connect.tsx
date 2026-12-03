@@ -46,7 +46,8 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
   const [added, setAdded] = useState<{id: string; name: string; kind: string} | null>(null);
   const step = flow.step;
   const target = 'serverId' in step ? step.serverId : '';
-  const record = servers.list.find(s => s.id === target) ?? (added?.id === target ? added : undefined);
+  const savedRecord = servers.list.find(s => s.id === target);
+  const record = savedRecord ?? (added?.id === target ? added : undefined);
   const kind = record?.kind ?? auth?.serverKind;
   const branded = !!brandingName && (target === servers.selectedId || target === auth?.serverId);
   const name = branded ? brandingName! : record?.name || 'server';
@@ -98,7 +99,7 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
     if (!selected.error) send({ type: 'server', serverId: result.id });
     return selected;
   });
-  const quick = target === auth?.serverId ? auth.quick : servers.jellyfinQuick?.serverId === target ? servers.jellyfinQuick : null;
+  const quick = servers.jellyfinQuick?.serverId === target ? servers.jellyfinQuick : target === auth?.serverId ? auth.quick : null;
   useEffect(() => {
     if (auth?.quick && step.page === 'signin' && target === auth.serverId) send({type: 'code'});
   }, [auth?.quick, step.page, target]);
@@ -125,7 +126,7 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
     </Stage>;
   }
 
-  return <Stage branding={branding}><ConnectForm>
+  return <Stage branding={branding} fitCard={step.page === 'choose'}><ConnectForm>
     {layout => {
       const serverPlex = step.page === 'signin' && target === auth?.serverId && auth.plexAvailable ? <Pill primary label="Sign in with Plex" testID="server-plex" height={layout?.tight ? 44 : 52} disabled={busy} onPress={() => { send({type: 'server-plex'}); void run(() => authActions!.startPlex()); }}><PlexMark /></Pill> : null;
       return <View style={{ gap: layout?.gap ?? 20, minHeight: 0, flexShrink: 1 }}>
@@ -145,11 +146,14 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
         : step.page === 'plex' || kind === 'plex' ? <PlexStep link={servers.plex} busy={busy} starting={busy && !servers.plex} error="" onStart={() => void run(() => actions.plexStart())} onChoose={id => void run(async () => { const result = await actions.plexChoose(id); if (!result.error && result.id) { setNote(result.note ?? ''); setAdded({id: result.id, name: 'server', kind: result.note ? 'ether' : 'plex'}); send({type: 'server', serverId: result.id}); } return result; })} onChooseProfile={(id, pin) => void run(() => actions.plexChooseProfile(id, pin))} onCancel={back} />
         : step.page === 'code' ? <View style={{ gap: layout?.gap ?? 18, alignItems: 'center' }}>
           {quick?.code ? <CodeTiles code={quick.code} testID="connect-code" /> : <Waiting>Requesting a code…</Waiting>}
-          {quick?.status === 'expired' || quick?.status === 'denied' ? <Alert>{quick.status === 'expired' ? 'Code expired. Go back to request another.' : 'Code rejected. Try again.'}</Alert> : <Waiting>On a signed-in device, open your Ether server console, then Quick Connect.</Waiting>}
+          {quick?.status === 'expired' || quick?.status === 'denied' ? <Alert>{quick.status === 'expired' ? 'Code expired. Go back to request another.' : 'Code rejected. Try again.'}</Alert> : quick?.verificationUrl ? <>
+            <Waiting>Open the verification page in Silo and enter this code.</Waiting>
+            <Pill label="Open verification page" height={44} onPress={() => void Linking.openURL(quick.verificationUrl!)} />
+          </> : <Waiting>On a signed-in device, open Quick Connect and enter this code.</Waiting>}
           {quick?.expiresLabel ? <Words rows={{ 'font-size': '12px', color: '$ui.inkQuiet' }}>{`Code expires at ${quick.expiresLabel}.`}</Words> : null}
         </View> : auth?.phase === 'starting' || auth?.phase === 'redeeming' ? <Waiting>{auth.phase === 'redeeming' ? `Signing in to ${name}…` : `Connecting to ${name}…`}</Waiting>
         : target === auth?.serverId && auth.plexAvailable && !auth.passwordAvailable && !auth.quickAvailable ? serverPlex
-        : <Credentials secondary={serverPlex} busy={busy} canPassword={target === auth?.serverId ? auth.passwordAvailable : true} canQuick={target === auth?.serverId ? auth.quickAvailable : true} compact={layout?.landscape || layout?.minimal}
+        : <Credentials allowsEmptyPassword={savedRecord?.allowsEmptyPassword} secondary={serverPlex} busy={busy} canPassword={target === auth?.serverId ? auth.passwordAvailable : true} canQuick={target === auth?.serverId ? auth.quickAvailable : true} compact={layout?.landscape || layout?.minimal}
           onSignIn={(username, password) => void run(() => kind === 'ether' && authActions ? authActions.signIn(username, password) : actions.jellyfinSignIn(target, username, password))}
           onQuick={() => void run(async () => { if (kind === 'ether' && authActions) await authActions.startQuick(); else await actions.jellyfinQuickStart(target); send({type: 'code'}); })} />}
 

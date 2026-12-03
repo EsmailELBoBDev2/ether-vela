@@ -37,6 +37,12 @@ function missing(error: unknown): boolean {
   return error.status === 404 || error.detail.code === 'feature_unavailable' || error.detail.code === 'unsupported';
 }
 
+/** Retry a failed GET once if the transport failed or a gateway could not reach the server. */
+function retryAppearance(error: unknown): boolean {
+  return error instanceof TypeError || (error instanceof Error && error.name === 'AbortError') ||
+    (error instanceof VelaError && [502, 503, 504].includes(error.status) && error.detail.retry.allowed !== false);
+}
+
 export class Appearance {
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -75,7 +81,9 @@ export class Appearance {
     const key = `${this.session.epoch}|${this.origin}`;
     const now = Date.now();
     const last = this.reading;
-    if (last && last.key === key && (!last.done || now - last.at < APPEARANCE_REUSE_MS)) return last.promise;
+    if (last && last.key === key && (!last.done || (
+      this.box.get().appearance.load === 'ready' && now - last.at < APPEARANCE_REUSE_MS
+    ))) return last.promise;
     this.cancelLoad();
     const entry = { key, at: now, done: false, controller: new AbortController(), promise: Promise.resolve() };
     entry.promise = this.read(entry.controller.signal).finally(() => { entry.done = true; entry.at = Date.now(); });
@@ -90,10 +98,14 @@ export class Appearance {
       const adapter = this.session.hasServer() ? this.session.selected().adapter : undefined;
       let appearance = LOCAL;
       if (adapter && hasAppearance(adapter)) {
-        try {
-          appearance = await adapter.appearance(signal);
-        } catch (error) {
-          if (!missing(error)) throw error;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            appearance = await adapter.appearance(signal);
+            break;
+          } catch (error) {
+            if (missing(error)) break;
+            if (attempt > 0 || signal.aborted || epoch !== this.session.epoch || !retryAppearance(error)) throw error;
+          }
         }
       }
       if (signal.aborted || epoch !== this.session.epoch) return;

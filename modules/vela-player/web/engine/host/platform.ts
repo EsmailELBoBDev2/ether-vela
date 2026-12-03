@@ -1,3 +1,4 @@
+import { fullscreenHost } from '@vela/player-api';
 import type { HostContext, NativeAudioTrack } from './state';
 export function saveVolume(context: HostContext) {
   if (context.surface.ambient || context.surface.shared) return;
@@ -45,11 +46,7 @@ export function pipAvailable(context: HostContext) {
   );
 }
 export function fullscreenAvailable(context: HostContext) {
-  if (context.media.backend === 'webgpu')
-    return !!document.fullscreenEnabled && !!context.surface.fullscreenContainer.requestFullscreen;
-  return (
-    (!!document.fullscreenEnabled && !!context.surface.fullscreenContainer.requestFullscreen) ||
-    (!!context.surface.video.webkitEnterFullscreen &&
-      context.surface.video.webkitSupportsFullscreen !== false)
-  );
+  return !!fullscreenHost(context.surface.fullscreenContainer) ||
+    (context.media.backend !== 'webgpu' && !!context.surface.video.webkitEnterFullscreen &&
+      context.surface.video.webkitSupportsFullscreen !== false);
 }

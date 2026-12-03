@@ -7,7 +7,24 @@ const banner = 'vela_tv_banner';
 const background = 'splashscreen_background';
 
 module.exports = function withAndroidTVShell(config) {
-  if (process.env.EXPO_TV !== '1') return config;
+  const tv = process.env.EXPO_TV === '1';
+  if (process.env.VELA_PLAY_BUNDLE === '1') {
+    config = withAndroidManifest(config, mod => {
+      const manifest = mod.modResults.manifest;
+      const features = {
+        'android.software.leanback': tv,
+        'android.hardware.touchscreen': !tv,
+      };
+      manifest['uses-feature'] = [
+        ...(manifest['uses-feature'] ?? []).filter(feature => !Object.hasOwn(features, feature.$['android:name'])),
+        ...Object.entries(features).map(([name, required]) => ({
+          $: { 'android:name': name, 'android:required': String(required) },
+        })),
+      ];
+      return mod;
+    });
+  }
+  if (!tv) return config;
   const color = config.android?.backgroundColor ?? config.backgroundColor ?? '#090b0e';
 
   config = withDangerousMod(config, ['android', async mod => {

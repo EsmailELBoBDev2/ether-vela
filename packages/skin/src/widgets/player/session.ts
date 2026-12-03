@@ -5,7 +5,7 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AWAKE, commandOrigin, deliveryWatch, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '../../../../protocol/types';
 import type { Command, Failure, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -27,6 +27,7 @@ export interface PlaybackSession {
 
 /** A live channel whose session another owner (the live controller's tile) starts and holds. */
 export interface LiveSessionOwner {
+  kind?: 'disc';
   plan: PlaybackPlan | null;
   /** Why the owner could not start the channel, once it gave up. */
   failure: StartRefusal | null;
@@ -119,9 +120,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   useEffect(() => {
     if (!external || !ownedPlan) return;
-    void vela.playback.attach(target, ownedPlan).catch(error => console.warn('Live session attach failed', error));
+    void vela.playback.attach(target, ownedPlan, owner?.kind).catch(error => console.warn('Playback attach failed', error));
     return () => vela.playback.detach(ownedPlan.sessionId);
-  }, [vela, external, ownedId, kind, id]);
+  }, [vela, external, ownedId, kind, id, owner?.kind]);
 
   useEffect(() => {
     if (external && playback.plan && playback.target?.id === id) ownerRef.current?.updatePlan(playback.plan);
@@ -148,7 +149,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const version = kind === 'title' && versionId ? { versionId } : {};
       void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget);
     },
-    [vela, kind, id, target.kind === 'title' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined],
+    [vela, kind, id, target.kind === 'title' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
 
   // A position belongs to the item it was reported for: another item (Next Episode) starts without it.
@@ -193,7 +194,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const viewerPaused = useRef(false);
   const [returnedLive, setReturnedLive] = useState(0);
   useEffect(() => {
-    if (!id || !external || Platform.OS === 'web') return;
+    if (!id || !external || owner?.kind === 'disc' || Platform.OS === 'web') return;
     let left = false;
     let pausedThen = false;
     const subscription = AppState.addEventListener('change', state => {
@@ -206,7 +207,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
     });
     return () => subscription.remove();
-  }, [vela, id, external]);
+  }, [vela, id, external, owner?.kind]);
 
   // The server ended the session under the player (it heard nothing from it for two minutes, or it restarted):
   // a new session starts where this one was, once per session, and stays paused if it was paused.
@@ -437,6 +438,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     command: viewCommand(sent.command, sent.on, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {
+      if (ownerRef.current?.kind === 'disc') {
+        if (!belongs(next, plan) || !plan) return;
+        const duration = discTitleDuration(plan, next.duration);
+        const state = next.state === 'ended' && !discReachedEnd(plan, next, next.position) ? 'buffering' : next.state;
+        if (duration !== next.duration || state !== next.state) next = { ...next, duration, state };
+      }
       latest.current = next;
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp, position: next.position,
         duration: next.duration, markers: plan?.markers });
@@ -530,6 +537,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const setStreaming = useCallback((next: Partial<StreamingSettings>) => vela.playerSettings.setStreaming(next), [vela]);
   const streaming = useMemo(() => ({ settings: settings.streaming, metered: settings.metered, set: setStreaming }),
     [settings.streaming, settings.metered, setStreaming]);
+  const autoplay = useMemo(() => ({
+    enabled: settings.autoplayNext,
+    promptAfter: settings.stillWatchingAfter,
+    setEnabled: (enabled: boolean) => vela.playerSettings.setAutoplayNext(enabled),
+    setPromptAfter: (count: 0 | 3 | 5) => vela.playerSettings.setStillWatchingAfter(count),
+  }), [settings.autoplayNext, settings.stillWatchingAfter, vela]);
   const sleepTimer = useMemo(() => ({ value: sleep, set: setSleep }), [sleep, setSleep]);
   const setPicture = useCallback((fill: boolean) => vela.playerSettings.setPicture(fill ? 'fill' : 'fit'), [vela]);
   const picture = useMemo(() => (pictureChoice ? { fill: settings.picture === 'fill', set: setPicture } : undefined), [pictureChoice, settings.picture, setPicture]);
@@ -565,6 +578,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       thumbnail,
       streaming,
       sleep: sleepTimer,
+      autoplay,
       picture,
     },
     view,

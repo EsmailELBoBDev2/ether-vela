@@ -1,7 +1,7 @@
 import type { SecretStore } from './index';
 import { randomId } from '../protocol/id';
 
-export type ServerKind = 'ether' | 'jellyfin' | 'emby' | 'plex';
+export type ServerKind = 'ether' | 'jellyfin' | 'emby' | 'plex' | 'silo';
 export interface ServerRecord { id: string; name: string; kind: ServerKind; origin: string; basePath: string; machineIdentifier?: string }
 interface Registry { selectedId: string; servers: ServerRecord[]; hiddenEtherOrigin?: string; etherIds?: Record<string, string> }
 const registryKey = 'vela.servers';
@@ -39,7 +39,7 @@ export class ServerRegistry {
   }
 
   private addable(kind: string): boolean {
-    return ['jellyfin', 'emby', 'plex'].includes(kind) || (kind === 'ether' && this.standalone);
+    return ['jellyfin', 'emby', 'plex', 'silo'].includes(kind) || (kind === 'ether' && this.standalone);
   }
   read(): Registry {
     this.dormantEther = [];
@@ -92,6 +92,16 @@ export class ServerRegistry {
     const record: ServerRecord = { id: hosted ? 'ether' : randomId(), name: name.trim(), kind, ...address, ...(machine ? { machineIdentifier: machine } : {}) };
     this.write({ ...current, hiddenEtherOrigin: hosted ? undefined : current.hiddenEtherOrigin, servers: [...current.servers, record] });
     return record;
+  }
+  upgradeSilo(previous: ServerRecord, name: string, url: string): boolean {
+    const current = this.read();
+    const address = serverAddress(url, 'silo');
+    if (!current.servers.some(record => JSON.stringify(record) === JSON.stringify(previous))
+      || (previous.kind !== 'jellyfin' && previous.kind !== 'emby')
+      || current.servers.some(record => record.kind === 'silo' && record.origin === address.origin && record.basePath === address.basePath)) return false;
+    const next: ServerRecord = { id: previous.id, name, kind: 'silo', ...address };
+    this.write({ ...current, servers: current.servers.map(record => record.id === next.id ? next : record) });
+    return true;
   }
   select(id: string): void {
     const current = this.read();

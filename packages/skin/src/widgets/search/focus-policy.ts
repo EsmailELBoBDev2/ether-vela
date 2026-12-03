@@ -21,5 +21,5 @@ export function searchDoneFocus(query: string, search: SearchView | undefined): 
     : search.titles.state === 'loading';
   if (loading) return { to: 'wait' };
   const does = searchResultPresses(search);
-  return does.length ? { to: 'result', does } : { to: 'field' };
+  return does.length ? { to: 'result', does } : search.typeAhead && search.refreshing ? { to: 'wait' } : { to: 'field' };
 }

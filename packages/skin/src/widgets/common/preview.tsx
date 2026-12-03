@@ -9,7 +9,7 @@
 // its overlay through a state on `card.previewing` (opacity, scale), not a `when` on it.
 // A `heroPreview` reports whether its hero is on screen: a hero trailer is asked for only while
 // one is, so a hero scrolled away (or a document that draws no `heroPreview`) plays nothing.
-import { createContext, useCallback, useContext, useEffect, useRef, type ComponentType, type ReactNode } from 'react';
+import { createContext, use, useCallback, useContext, useEffect, useRef, type ComponentType, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type HostInstance } from 'react-native';
 import { GroupContext, useHost, type WidgetProps } from '../../host';
 import { heroVisibility, type HeroVisibility } from './hero-visibility';
@@ -50,10 +50,10 @@ function Playing({ Surface, url, onEnded }: { Surface: PreviewSource['Surface'];
 export function CardPreview({ ctx }: WidgetProps) {
   const { env } = useHost();
   const source = useContext(PreviewContext);
-  const group = useContext(GroupContext);
   const cardId = ctx.card?.id ?? '';
   const rowId = ctx.row?.id ?? '';
   const previewable = !!source && cardId !== '' && ctx.row?.previewOnFocus === true;
+  const group = previewable ? use(GroupContext) : null;
   const active = previewable && !!group && (group.hover || group.focus);
   const intent = source?.intent;
   useEffect(() => {

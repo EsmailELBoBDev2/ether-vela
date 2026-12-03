@@ -17,7 +17,7 @@ function stateWithCards(): VelaState {
   const target = card('target');
   const keep = card('keep');
   return {
-    home: { load: 'ready', error: '', retry: null, slow: false, rowsLoading: [], moreRows: 'idle', value: {
+    home: { load: 'ready', error: '', slow: false, rowsLoading: [], moreRows: 'idle', value: {
       viewer: '', defaultSkinId: '', skins: [], hero: [target], heroActions: [], heroPreviewIds: [], previews: [], nextCursor: '',
       liveAvailable: false, libraryLiveAvailable: false, aiAvailable: false, descriptiveAvailable: false, trailerPreviewAvailable: false,
       rows: [{ id: 'continue', name: 'Continue Watching', purpose: 'continue', receipt: '', items: [target, keep], nextCursor: '', continuation: 'exhausted', previewOnFocus: false, presentation: '' }],
