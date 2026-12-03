@@ -13,6 +13,7 @@ import {
   type NativeSyntheticEvent,
   type ViewStyle,
 } from 'react-native';
+import { useRefreshOwnerFeaturesOnOpen } from '../owner-features';
 import { cardContextActions, supportsTitleActions, type CardContextAction, type CardPress } from '../card-context-actions';
 import { placeAtPoint, placeAtRect, type Point, type Rect, type Size } from '../card-context-placement';
 import { isMenuPress, macPlatform, passRightClickThrough } from '../context-menu-reopen';
@@ -82,6 +83,7 @@ async function copyLink(href: string): Promise<void> {
 }
 
 export function CardContextMenu({ card, primary, href, anchor, mode, opener, continueWatching, playlistEntry, favorite, close }: Props) {
+  useRefreshOwnerFeaturesOnOpen(`${card.kind}:${card.id}`);
   const host = useHost();
   const vela = useVela();
   const look = useLook();
@@ -120,7 +122,8 @@ export function CardContextMenu({ card, primary, href, anchor, mode, opener, con
   const link = web && href ? new URL(href, window.location.href).href : undefined;
   const multiview = useMultiview() !== null;
   const liked = favorite?.on;
-  const actions = useMemo(() => cardContextActions(card, primary, management, { continueWatching, playlists: host.env.canPlaylists, href: link, multiview, playlistEntry, liked }), [card, primary, management, continueWatching, host.env.canPlaylists, link, multiview, playlistEntry, liked]);
+  const { canPlaylists, favoritesAllowed } = host.env;
+  const actions = useMemo(() => cardContextActions(card, primary, management, { continueWatching, playlists: canPlaylists, favoritesAllowed, href: link, multiview, playlistEntry: canPlaylists ? playlistEntry : undefined, liked }), [card, primary, management, continueWatching, canPlaylists, favoritesAllowed, link, multiview, playlistEntry, liked]);
   const focusFirst = mode === 'keyboard' || mode === 'tv';
   useEffect(() => {
     if (!focusFirst || menuSize.height <= 1) return;

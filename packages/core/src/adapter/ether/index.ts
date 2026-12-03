@@ -255,9 +255,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   /** Concurrent and back-to-back reads (sign-in, the server list and the catalogue all ask while a
    * page loads) share one request; a read a few seconds later asks the server again. */
   private description?: { at: number; answer: Promise<V.ServerCapabilities> };
-  async describe(): Promise<ServerDescription> {
+  async describe(revalidate = false): Promise<ServerDescription> {
     const now = Date.now();
-    if (!this.description || now - this.description.at > DESCRIBE_REUSE_MS) {
+    // Explicit reads bypass the short reuse window and still revalidate the transport's ETag.
+    if (revalidate || !this.description || now - this.description.at > DESCRIBE_REUSE_MS) {
       const answer = this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, PUBLIC_CACHED);
       const entry = { at: now, answer };
       this.description = entry;

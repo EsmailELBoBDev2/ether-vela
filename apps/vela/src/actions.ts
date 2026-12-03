@@ -195,6 +195,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         else void store.auth.startPlexProfileSwitch();
         return;
       case 'playlists':
+        if (!store.getState().ownerFeatures.playlistsAvailable) return;
         actions.resetFlags();
         return router.push('/playlists');
       case 'manageLibraries':
@@ -207,6 +208,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         actions.resetFlags();
         return router.push('/connect');
       case 'addToPlaylist': {
+        if (!store.getState().ownerFeatures.playlistsAvailable) return;
         const [titleId, titleKind] = arg.split('|');
         if (titleId) openAddToPlaylist(titleId, titleKind || undefined);
         return;

@@ -163,6 +163,7 @@ function TrackRow({ track, index, tracks, options, wide, disc, drag }: { track: 
   const recordingId = track.media?.recordingId;
   const numberLabel = options.position || !track.media?.index ? number(index + 1) : number(track.media.index);
   const liked = app.liked(track.id);
+  const favoritesAllowed = useVelaState(s => s.ownerFeatures.favoritesAllowed);
   // A touch layout plays on a tap and keeps ⋯ in reach; a pointer plays on a double click. On a TV
   // the row is one focus target: select plays, a long select opens its menu, nothing inside it
   // takes focus.
@@ -218,7 +219,7 @@ function TrackRow({ track, index, tracks, options, wide, disc, drag }: { track: 
               </Pressable>
             </View>
           ) : null}
-          {(m.small || tv) && !liked ? null : tv ? <View style={{ width: 32, alignItems: 'center' }} pointerEvents="none"><Glyph symbol="heart-fill" size={20} color={m.ui.accent} /></View> : <View style={{ width: 32, alignItems: 'center', opacity: lit || liked ? 1 : 0 }} pointerEvents={lit || liked ? 'box-none' : 'none'}><Heart card={track} size={32} iconSize={17} /></View>}
+          {!favoritesAllowed || (m.small || tv) && !liked ? null : tv ? <View style={{ width: 32, alignItems: 'center' }} pointerEvents="none"><Glyph symbol="heart-fill" size={20} color={m.ui.accent} /></View> : <View style={{ width: 32, alignItems: 'center', opacity: lit || liked ? 1 : 0 }} pointerEvents={lit || liked ? 'box-none' : 'none'}><Heart card={track} size={32} iconSize={17} /></View>}
           <View pointerEvents="none" style={{ width: m.small ? 40 : 52, alignItems: 'flex-end' }}>
             <Text style={[m.text({ 'font-size': '14px', color: '$ui.inkQuiet', 'font-variant-numeric': 'tabular-nums' }), durationPart]}>{track.media?.clockLabel || (track.durationSeconds ? clock(track.durationSeconds) : '')}</Text>
           </View>

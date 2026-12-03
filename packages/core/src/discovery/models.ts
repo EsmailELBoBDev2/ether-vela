@@ -358,7 +358,6 @@ export function homeModel(data: Bootstrap & Pick<HomeModel, 'homeMediaExcludes' 
     aiAvailable: features.aiSearch.available,
     descriptiveAvailable: features.descriptiveSearch.available,
     trailerPreviewAvailable: features.trailerPreview?.available ?? false,
-    playlistsAvailable: features.playlists?.available ?? false,
     screens: screenNavigation(data.navigation),
     surfaces,
     pluginLevels: pluginLevelsOf(features),

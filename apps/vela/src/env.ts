@@ -64,7 +64,8 @@ export function environment({ state, view, live, route, entry, library, width, h
     still: view.still,
     lite: appRenderTier() === 'lite',
     canLive,
-    canPlaylists: home.value?.playlistsAvailable ?? false,
+    canPlaylists: state.ownerFeatures.playlistsAvailable === true,
+    favoritesAllowed: state.ownerFeatures.favoritesAllowed,
     canSwitchProfile: state.auth.phase === 'signed-in' && (state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'),
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
@@ -108,7 +109,7 @@ export function createEnvironmentReader() {
     const waitingForResume = !selection && !home && state.home.load !== 'failed' && !title?.value?.nextUp?.length;
     const season = waitingForResume ? '' : selectedDetailSeason(title?.value, selection, resume);
     if (season && !defaults.has(entry)) defaults.set(entry, season);
-    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.home, state.libraries.value, state.search.query,
+    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, state.search.query,
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       view.season, view.flags, view.heroIndex, view.still,

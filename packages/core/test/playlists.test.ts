@@ -39,7 +39,7 @@ test('Ether maps every viewer playlist route and preserves entry identities', as
 function storeHarness(adapter: Record<string, unknown>) {
   let keys = 0;
   const session = { features: { playlists: { available: true, maxEntries: 5000 } }, selected: () => ({ adapter }), ready: async () => ({ adapter }), key: () => `key-${++keys}`, onReset: () => {}, epoch: 1 };
-  const box = new StateBox({ playlists: initialPlaylists, collections: {} } as VelaState);
+  const box = new StateBox({ playlists: initialPlaylists, collections: {}, ownerFeatures: { playlistsAvailable: true, favoritesAllowed: true } } as VelaState);
   return { box, playlists: new Playlists(box, session as never, () => 320) };
 }
 

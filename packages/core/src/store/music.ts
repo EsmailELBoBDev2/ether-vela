@@ -263,7 +263,7 @@ export class Music {
     const periods = this.session.features?.historyRecap?.periods;
     return periods?.length ? periods : ['week', 'month', 'year', 'all'];
   }
-  get playlistImportAvailable(): boolean { return this.session.features?.playlistImport?.available === true; }
+  get playlistImportAvailable(): boolean { return this.box.get().ownerFeatures.playlistsAvailable !== false && this.session.features?.playlistImport?.available === true; }
   get playlistImportFeature(): V.ServerCapabilities['features']['playlistImport'] {
     return this.session.features?.playlistImport;
   }
