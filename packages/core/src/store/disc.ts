@@ -272,9 +272,9 @@ export class Disc {
     await this.send({ action: 'pointer', x, y, kind });
   }
 
-  async playback(event: 'ended' | 'stopped', positionSeconds: number): Promise<void> {
-    if (!Number.isFinite(positionSeconds) || positionSeconds < 0) return;
-    await this.send({ action: 'playback', event, positionSeconds });
+  async playback(event: 'ended' | 'stopped', positionSeconds: number): Promise<boolean> {
+    if (!Number.isFinite(positionSeconds) || positionSeconds < 0) return false;
+    return this.send({ action: 'playback', event, positionSeconds });
   }
 
   private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state): Promise<boolean> {

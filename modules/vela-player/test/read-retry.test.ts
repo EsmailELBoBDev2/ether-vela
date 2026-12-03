@@ -43,3 +43,20 @@ test('HLS init and segment failures carry a numeric or HTTP-date Retry-After', (
   const refusal = MediaHttpError.from(new Response(null, { status: 429, headers: { 'Retry-After': '4' } }));
   expect(mediaHttpError(new Error('Could not open init', { cause: refusal }))).toMatchObject({ httpStatus: 429, retryAfterMs: 4000 });
 });
+
+test('live retries probe every two seconds throughout the bounded window', () => {
+  const budget = new ReadRetryBudget('live', true);
+  expect(budget.next(0)).toBe(1000);
+  for (let now = 1000; now <= 57000; now += 2000) expect(budget.next(now)).toBe(2000);
+  expect(budget.next(59000)).toBeNull();
+});
+
+test('live 429 and 503 responses can lengthen backoff within the budget', () => {
+  for (const status of [429, 503]) {
+    const budget = new ReadRetryBudget('live', true);
+    const refusal = MediaHttpError.from(new Response(null, { status, headers: { 'Retry-After': '5' } }));
+    expect(budget.next(0, refusal.retryAfterMs)).toBe(5000);
+    expect(budget.next(5000)).toBe(2000);
+    expect(budget.next(56000, refusal.retryAfterMs)).toBeNull();
+  }
+});

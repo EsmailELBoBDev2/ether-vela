@@ -97,7 +97,7 @@ export { nextButton, spriteFrame, type DiscDirection } from './disc/scene';
 export type { DiscOpenOptions, DiscStoreState } from './store/disc';
 export type { DiscFormat, DiscInput, DiscKey, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, DiscStream, MenuButton, MenuScene, TitleDisc, Rect, Sprite } from './wire';
 
-export { discReachedEnd, discTitleDuration } from './disc/playback-end';
+export { discReachedEnd, discTerminalReport, discTitleDuration } from './disc/playback-end';
 
 export { CALENDAR_FILTERS, calendarFirstDay, calendarToday, calendarWindow, parseDay, stepCalendar, type CalendarView } from './calendar';
 export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } from './store/calendar';

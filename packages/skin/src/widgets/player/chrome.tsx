@@ -322,6 +322,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     : opened !== null ? 'menu' : 'exit';
 
   useShortcuts({
+    active: state.routeFocused !== false,
     visible: showUpNext || idle.visible,
     wake,
     activity: upNext.activity,
@@ -465,7 +466,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }} /> : null;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome" onTouchStart={upNext.activity}>
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
+      nativeID={androidTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
       {!showUpNext && (!Platform.isTV || !idle.visible) && <Pressable

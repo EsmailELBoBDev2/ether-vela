@@ -13,6 +13,7 @@ import type { PlayerBackAction } from './back-action';
 import { keyboardControl } from './key-target';
 
 export interface Shortcuts {
+  active?: boolean;
   /** The chrome stands (a hidden chrome's first press only wakes it). */
   visible: boolean;
   activity?(): void;
@@ -145,7 +146,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
   }, [holdsBack]);
 
   useRemote(event => {
-    if (!pressed(event)) return;
+    if (latest.current.active === false || !pressed(event)) return;
     if (fromViewer(event)) latest.current.activity?.();
     remotePress(event.eventType, latest.current, event.focus);
   });
