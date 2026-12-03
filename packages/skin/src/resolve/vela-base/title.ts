@@ -669,6 +669,7 @@ const seasons: Node = {
         'padding-top': '20px', 'padding-bottom': '16px',
       },
       small: { ...sideSmall, gap: '14px' },
+      states: [{ when: [shortLandscape], style: { 'padding-top': '14px', 'padding-bottom': '8px' } }],
       children: [{ type: 'repeat', over: 'detail.seasons', item: seasonPoster }],
     },
   ],
@@ -682,6 +683,7 @@ const seasonHeader: Node = {
     gap: 'clamp(16px, 3vw, 48px)', 'padding-top': '84px',
   },
   small: { ...sideSmall, 'padding-top': 'calc(76px + env(safe-area-inset-top))' },
+  states: [{ when: [shortLandscape, { ...small, not: true }], style: { 'padding-top': '28px' } }],
   children: [
     {
       type: 'image', when: [{ test: 'detail.poster' }], src: '{detail.poster}', alt: '',
@@ -689,6 +691,7 @@ const seasonHeader: Node = {
         width: 'clamp(112px, min(23vw, 29vh), 260px)', 'aspect-ratio': '2 / 3', 'object-fit': 'cover',
         'flex-shrink': '0', 'border-radius': cardRadius(2),
       },
+      states: [{ when: [shortLandscape], style: { width: 'clamp(86px, 29vh, 128px)' } }],
     },
     {
       type: 'box',
@@ -1157,6 +1160,7 @@ margin: '4vh 4vw',
     'padding-bottom': '72px',
   },
   small: { gap: '36px', position: 'relative' },
+  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '24px' } }],
   children: [
     titleLoading,
     failure('{env.loadMessage}'),

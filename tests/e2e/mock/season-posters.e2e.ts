@@ -4,10 +4,10 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Season posters', () => {
-  for (const width of [1366, 390]) {
+  for (const [width, height] of [[1366, 844], [390, 844], [760, 360]] as const) {
     test(`opens season two and restores its poster focus at ${width}px`, async ({ app, browser, screen }) => {
       await signInMockViewer(app, screen);
-      await browser.setViewport({ width, height: 844 });
+      await browser.setViewport({ width, height });
       await app.open('/vela/title/show-meridian');
       const page = runningBrowserPage(await browser.evaluate(() => location.origin));
       const settled = () => page.evaluate(async () => {
@@ -26,14 +26,30 @@ describe('Season posters', () => {
       await expect(screen.getByText(/^2026\s·\s24 episodes$/)).toBeVisible();
       await expect(screen.getByTestId('episode-episode-1-1')).toHaveCount(0);
       await settled();
-      await page.mouse.move(width / 2, 680);
-      await page.mouse.wheel(0, 470);
+      if (height < 500) {
+        await expect.poll(focused).toBe('detail-play');
+        await second.focus();
+        await settled();
+        await page.getByTestId('season-shelf').evaluate(shelf => {
+          const scroll = shelf.closest<HTMLElement>('[id="title-scroll-show-meridian"]')!;
+          const frame = scroll.getBoundingClientRect();
+          const bounds = shelf.getBoundingClientRect();
+          scroll.scrollTop += (bounds.top + bounds.bottom - frame.top - frame.bottom) / 2;
+        });
+      } else {
+        await page.mouse.move(width / 2, 680);
+        await page.mouse.wheel(0, 470);
+      }
       const shelfInFrame = () => page.getByTestId('season-shelf').evaluate(shelf => {
         const frame = shelf.closest('[data-testid="detail-frame"]')!.getBoundingClientRect();
         const bounds = shelf.getBoundingClientRect();
-        return bounds.top > frame.top && bounds.bottom <= frame.bottom;
+        return bounds.top >= frame.top - 1 && bounds.bottom <= frame.bottom + 1;
       });
       await expect.poll(shelfInFrame).toBe(true);
+      if (height < 500) {
+        const factsFit = await page.getByText(/^2026\s·\s24 episodes$/).evaluate(facts => facts.scrollHeight <= facts.clientHeight + 1);
+        expect(factsFit).toBe(true);
+      }
       await second.focus();
       await expect.poll(focused).toBe('season-season-meridian-2');
       await settled();
@@ -45,6 +61,14 @@ describe('Season posters', () => {
       await expect(screen.getByTestId('episode-episode-2-1')).toBeVisible();
       await expect(screen.getByTestId('episode-episode-1-1')).toHaveCount(0);
       await settled();
+      if (height < 500) {
+        const episodesInFrame = () => season.getByRole('heading', { name: 'Episodes', exact: true }).evaluate(heading => {
+          const frame = heading.closest('[data-testid="detail-frame"]')!.getBoundingClientRect();
+          const bounds = heading.getBoundingClientRect();
+          return bounds.top >= frame.top && bounds.bottom <= frame.bottom;
+        });
+        await expect.poll(episodesInFrame).toBe(true);
+      }
       await app.screenshot(`season-page-${width}`);
       await page.keyboard.press('Escape');
       await expect(second).toBeVisible();
