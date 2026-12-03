@@ -286,9 +286,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async viewerLiveFeatures(): Promise<V.ServerCapabilities['features']> {
+    return (await this.viewerCapabilities()).features;
+  }
+
+  async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
     this.guideWindowLimits = answer.liveGuideWindow;
-    return answer.features;
+    return answer;
   }
 
   async declareClient(request: V.NegotiateRequest): Promise<void> {

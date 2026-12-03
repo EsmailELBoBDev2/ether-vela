@@ -734,10 +734,11 @@ function AppHost({ store, state, live, children }: AppHostProps) {
             canBrowse={state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'}
             prompted={viewerPrompted} settings={viewerPromptSettings} onSettings={setViewerPromptSettings}
             onClose={closeViewerPicker}
-            onBrowse={() => {
-              closeViewerPicker();
-              if (state.auth.serverKind === 'silo') void store.auth.openViewerProfiles();
-              else void store.auth.startPlexProfileSwitch();
+            onBrowse={async () => {
+              if (state.auth.serverKind === 'silo') {
+                closeViewerPicker();
+                await store.auth.openViewerProfiles();
+              } else if (await store.auth.startPlexProfileSwitch()) closeViewerPicker();
             }}
             onAdd={async id => {
               const plex = state.servers.list.find(server => server.id === id)?.kind === 'plex';
@@ -755,7 +756,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         </HostContext.Provider> : null}
         {state.auth.plexSwitching && overlayHost ? <HostContext.Provider value={overlayHost}>
           <PlexProfileDialog profiles={state.auth.plex?.profiles ?? []} currentProfileId={state.auth.viewerId} error={state.auth.error}
-            onChoose={(id, pin) => store.auth.choosePlexProfile(id, pin)} onRestart={() => store.auth.startPlexProfileSwitch()} onClose={() => store.auth.cancelPlex()}
+            onChoose={(id, pin) => store.auth.choosePlexProfile(id, pin)} onRestart={async () => {
+              if (!await store.auth.startPlexProfileSwitch()) openViewerPicker();
+            }} onClose={() => store.auth.cancelPlex()}
             onRelink={state.auth.plexRelink ? () => { store.auth.cancelPlex(); router.push({ pathname: '/connect', params: { plex: '1' } }); } : undefined} />
         </HostContext.Provider> : null}
       </LaunchGate>
