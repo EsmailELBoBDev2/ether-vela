@@ -17,6 +17,8 @@ import { useVela } from '../../../src/vela';
 const protocol = 'ether.clientLaunch';
 const emptyFrame = { x: 0, y: 0, width: 0, height: 0 };
 const exitDeadlineMs = 1_500;
+// The runtime may spend 90 seconds preparing scoped content after it starts loading.
+const initDeadlineMs = 120_000;
 type Command = 'init' | 'pause' | 'resume' | 'invoke' | 'renew' | 'quit' | 'suspend' | 'reserveController' | 'revokeController';
 type LeaveReason = 'back' | 'quit';
 type Launch = ClientLaunch & { intent: 'play' | 'prefetch' };
@@ -123,7 +125,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       if (type === 'init') setFailed(true);
       setMessage('The app did not respond.');
       setMenu(true);
-    }, type === 'init' ? 90_000 : close ? exitDeadlineMs : 15_000);
+    }, type === 'init' ? initDeadlineMs : close ? exitDeadlineMs : 15_000);
     return true;
   }, [clear, nonce]);
 
