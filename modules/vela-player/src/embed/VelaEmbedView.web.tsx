@@ -155,12 +155,12 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
     target?.addEventListener('blur', reset);
     raf = requestAnimationFrame(poll);
     window.addEventListener('blur', reset);
-    window.addEventListener('keydown', key);
+    window.addEventListener('keydown', key, true);
     window.addEventListener('keyup', key);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('blur', reset);
-      window.removeEventListener('keydown', key);
+      window.removeEventListener('keydown', key, true);
       window.removeEventListener('keyup', key);
       target?.removeEventListener('blur', reset);
       reset();
@@ -207,7 +207,8 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
         ref: frame,
         src: playerUrl,
         title: accessibilityLabel,
-        allow: interactive ? "gamepad 'none'; fullscreen *; autoplay *" : 'autoplay; encrypted-media; picture-in-picture; fullscreen',
+        // The host menu must remain above the player, including when the browser is fullscreen.
+        allow: interactive ? "gamepad 'none'; fullscreen 'none'; autoplay *" : 'autoplay; encrypted-media; picture-in-picture; fullscreen',
         allowFullScreen: interactive ? undefined : true,
         referrerPolicy: interactive ? 'no-referrer' : 'strict-origin-when-cross-origin',
         sandbox: interactive ? 'allow-scripts' : 'allow-scripts allow-same-origin allow-presentation',

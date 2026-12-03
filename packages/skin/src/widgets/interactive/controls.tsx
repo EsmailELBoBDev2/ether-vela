@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type ComponentRef } from 'react';
-import { ScrollView, StyleSheet, Text, TVFocusGuideView, View, type LayoutRectangle } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type LayoutRectangle, type Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusPressable } from '../../focus';
 import { HostContext, useHost, type SkinHost } from '../../host';
@@ -47,6 +47,7 @@ function Controls({ trigger, retry, open, status, actions, companions, keyboard,
   const insets = useSafeAreaInsets();
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
   const toolbarRef = useRef<ComponentRef<typeof View>>(null);
+  const exitRef = useRef<ComponentRef<typeof Pressable>>(null);
   const reportToolbar = useCallback(() => {
     const overlay = overlayRef.current;
     if (!overlay || !onToolbarLayout) return;
@@ -56,6 +57,9 @@ function Controls({ trigger, retry, open, status, actions, companions, keyboard,
   useLayoutEffect(() => {
     reportToolbar();
   }, [reportToolbar, host.viewport.width, host.viewport.height, insets.top, insets.right]);
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && open) exitRef.current?.focus();
+  }, [open]);
   const pairing = companions.find(item => item.url);
   const widePairing = !!pairing && host.viewport.width >= 720;
   const nav = <ScrollView style={styles.scroll} contentContainerStyle={styles.rows}>
@@ -69,12 +73,14 @@ function Controls({ trigger, retry, open, status, actions, companions, keyboard,
       <Button {...action} />
       {url && !widePairing && <CompanionPairingCode url={url} />}
     </View>)}
-    {quit && <Button {...quit} />}
-    {open && <Button label="Close menu" onPress={trigger.onPress} />}
   </ScrollView>;
+  const menu = <>{nav}{open && <View style={styles.footer}>
+    {quit && <Button {...quit} buttonRef={exitRef} />}
+    <Button label="Close menu" onPress={trigger.onPress} />
+  </View>}</>;
   const surface = { backgroundColor: cardMenuBackground(ui), borderColor: ui.glassEdgeStrong, borderRadius: ui.radiusPanel };
 
-  return <View ref={overlayRef} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill}
+  return <View ref={overlayRef} collapsable={false} pointerEvents="box-none" style={[StyleSheet.absoluteFill, styles.overlay]}
     onLayout={onToolbarLayout ? reportToolbar : undefined}>
     <View ref={toolbarRef} collapsable={false} style={[styles.toolbar, { top: insets.top + 12, right: insets.right + 12 }]}
       onLayout={onToolbarLayout ? reportToolbar : undefined}>
@@ -87,20 +93,22 @@ function Controls({ trigger, retry, open, status, actions, companions, keyboard,
     }]}>
       <View style={[styles.panel, surface]} testID={open ? 'interactive-menu' : undefined}>
         {open && host.env.tv
-          ? <TVFocusGuideView style={styles.scroll} autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>{nav}</TVFocusGuideView>
-          : nav}
+          ? <TVFocusGuideView style={styles.scroll} autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>{menu}</TVFocusGuideView>
+          : menu}
       </View>
       {widePairing && pairing?.url && <View style={[styles.pairing, surface]}><CompanionPairingCode url={pairing.url} /></View>}
     </View> : null}
   </View>;
 }
 
-function Button({ label, disabled, onPress, preferred, canFocus = true }: Action & { preferred?: boolean; canFocus?: boolean }) {
+function Button({ label, disabled, onPress, preferred, canFocus = true, buttonRef }: Action & {
+  preferred?: boolean; canFocus?: boolean; buttonRef?: React.Ref<ComponentRef<typeof Pressable>>;
+}) {
   const { env } = useHost();
   const { ui, text } = useLook();
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferred);
-  return <FocusPressable {...handlers} onPress={disabled ? undefined : onPress} accessibilityRole="button"
+  return <FocusPressable ref={buttonRef} {...handlers} onPress={disabled ? undefined : onPress} accessibilityRole="button"
     accessibilityState={{ disabled }} focusable={canFocus} disabled={disabled && !env.tv} hasTVPreferredFocus={claim}
     style={[styles.button, {
       minHeight: ui.controlHeight,
@@ -114,12 +122,14 @@ function Button({ label, disabled, onPress, preferred, canFocus = true }: Action
 }
 
 const styles = StyleSheet.create({
+  overlay: { zIndex: 1 },
   toolbar: { position: 'absolute', flexDirection: 'row', gap: 8, zIndex: 1 },
   center: { flex: 1, flexDirection: 'row', gap: 16, alignItems: 'center', justifyContent: 'center' },
   panel: { width: 340, maxWidth: '100%', maxHeight: '100%', borderWidth: 1, overflow: 'hidden' },
   pairing: { width: 320, maxHeight: '100%', borderWidth: 1, padding: 16 },
   scroll: { flexShrink: 1, minHeight: 0 },
   rows: { padding: 16, gap: 8 },
+  footer: { paddingHorizontal: 16, paddingBottom: 16, gap: 8 },
   companion: { paddingVertical: 8, gap: 8, borderTopWidth: 1 },
   button: { justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 6, borderWidth: 2 },
 });

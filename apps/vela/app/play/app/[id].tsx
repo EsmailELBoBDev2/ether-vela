@@ -16,6 +16,7 @@ import { useVela } from '../../../src/vela';
 
 const protocol = 'ether.clientLaunch';
 const emptyFrame = { x: 0, y: 0, width: 0, height: 0 };
+const exitDeadlineMs = 1_500;
 type Command = 'init' | 'pause' | 'resume' | 'invoke' | 'renew' | 'quit' | 'reserveController' | 'revokeController';
 type Pending = {
   id: string;
@@ -52,6 +53,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
   const [ready, setReady] = useState(false);
   const [paused, setPaused] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [exitBlocked, setExitBlocked] = useState(false);
   const [suspended, setSuspended] = useState(AppState.currentState === 'background' || AppState.currentState === 'inactive');
   const visibilityState = useRef(suspended);
   const [busy, setBusy] = useState(false);
@@ -97,8 +99,8 @@ function InteractiveAppSurface({ id }: { id: string }) {
   }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const send = useCallback((type: Command, payload?: unknown, after?: () => void) => {
-    if (pending.current) return false;
+  const send = useCallback((type: Command, payload?: unknown, after?: () => void, onTimeout?: () => void) => {
+    if (pending.current && type !== 'quit') return false;
     const id = String(++sequence.current);
     pending.current = { id, type, payload: payload as Pending['payload'], after };
     setBusy(type !== 'init');
@@ -106,10 +108,11 @@ function InteractiveAppSurface({ id }: { id: string }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       clear();
+      if (onTimeout) { onTimeout(); return; }
       if (type === 'init') setFailed(true);
       setMessage('The app did not respond.');
       setMenu(true);
-    }, type === 'init' ? 90_000 : 15_000);
+    }, type === 'init' ? 90_000 : type === 'quit' ? exitDeadlineMs : 15_000);
     return true;
   }, [clear, nonce]);
 
@@ -214,6 +217,11 @@ function InteractiveAppSurface({ id }: { id: string }) {
       setMenu(open => !open);
       return;
     }
+    if (reply.type === 'quit' && ready) {
+      setExitBlocked(true);
+      setMenu(true);
+      return;
+    }
     if (current.current && companionMessage(reply.type, reply.payload, current.current)) return;
     if (reply.type === 'startRequired' && pending.current?.type === 'init') {
       clearTimeout(timer.current);
@@ -231,6 +239,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
     if (reply.type === 'error' && (request?.id === reply.id || reply.id === undefined)) {
       if (request?.id === reply.id) clear();
       if (request?.type === 'init') setFailed(true);
+      if (request?.type === 'quit') setExitBlocked(true);
       const option = reply.payload?.confirmation;
       if (request && request.id === reply.id && typeof option?.label === 'string' && option.label.length <= 160 &&
           typeof option.token === 'string' && option.token.length > 0 && option.token.length <= 512) {
@@ -256,23 +265,27 @@ function InteractiveAppSurface({ id }: { id: string }) {
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/title/[id]', params: { id } });
   }, [id]);
-  const finish = useCallback((navigate: () => void) => {
+  const finish = useCallback((navigate: () => void, history = false) => {
     if (!launch) { navigate(); return; }
     const close = () => {
+      clear();
       exit.current = navigate;
       setReady(false);
       setLaunch(undefined);
     };
-    if (!ready) { close(); return; }
-    if (confirmation) {
-      setMenu(true);
-      return;
-    }
-    if (!send('quit', undefined, close)) setMenu(true);
-  }, [confirmation, launch, ready, send]);
+    if (!ready || exitBlocked) { close(); return; }
+    if (pending.current?.type === 'quit' && !history) return;
+    setMenu(true);
+    send('quit', undefined, close, () => {
+      if (history) { close(); return; }
+      setMessage('The app did not confirm its save. You can leave now.');
+      setExitBlocked(true);
+    });
+  }, [clear, exitBlocked, launch, ready, send]);
   usePreventRemove(!!launch, ({ data }) => {
-    if (ready) { setMenu(open => !open); return; }
-    finish(() => navigation.dispatch(data.action));
+    const browser = typeof document !== 'undefined';
+    if (!browser && ready && !menu) { setMenu(true); return; }
+    finish(() => navigation.dispatch(data.action), browser);
   });
   useEffect(() => {
     if (launch || !exit.current) return;
@@ -312,6 +325,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
     setKeyboard(undefined);
     setShowKeyboard(false);
     setFailed(false);
+    setExitBlocked(false);
     setMessage('');
     current.current = undefined;
     setLaunch(undefined);
@@ -370,7 +384,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
           handshake="" command={command} layout={layout} companionBundle={companionBundle} onMessage={receive}
           onLayout={event => setFrame(event.nativeEvent.layout)}
           inputActive={ready && !paused && !menu && !suspended} keyboardCodes={keyboardCodes} suspended={suspended}
-          onMenuRequest={ready ? toggleMenu : undefined}
+          onMenuRequest={ready ? toggleMenu : () => finish(back)}
           onFailure={() => { clear(); setReady(false); setAwaitingStart(false); setFailed(true); setMessage('The app player closed.'); }}
           accessibilityLabel="Interactive app" style={StyleSheet.absoluteFill} testID="interactive-display" />
       )}
@@ -382,7 +396,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
           : !ready && !awaitingStart ? message || startupLabel : undefined}
         actions={menuActions} companions={companions}
         keyboard={ready && menu && showKeyboard ? keyboard : undefined}
-        quit={ready && menu ? { label: 'Quit app', disabled: busy, onPress: () => finish(back) } : undefined} />}
+        quit={ready && menu ? { label: exitBlocked ? 'Leave app' : 'Quit app', onPress: () => finish(back) } : undefined} />}
     </View>
   );
 }

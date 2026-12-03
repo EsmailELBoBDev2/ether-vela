@@ -4,6 +4,50 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  test('Escape keeps the host exit reachable when a running player stops responding', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      await app.open('/vela/title/mock-interactive-counter');
+      const play = screen.getByTestId('detail-play');
+      await play.tap();
+      await expect(screen.getByRole('button', 'App menu')).toBeVisible();
+      const display = page.getByTestId('interactive-display-frame');
+      const player = display.contentFrame().locator('#total');
+      await page.keyboard.press('Space');
+      await expect.poll(() => player.textContent()).toBe('1');
+      expect(await display.getAttribute('allow')).toContain("fullscreen 'none'");
+      await player.evaluate(element => {
+        // Simulate a player that can still paint but stops processing bridge commands.
+        element.ownerDocument.documentElement.style.background = 'black';
+        element.ownerDocument.body.hidden = true;
+        window.addEventListener('message', event => event.stopImmediatePropagation(), true);
+      });
+      await page.keyboard.press('Escape');
+      const quit = page.getByRole('button', { name: 'Quit app', exact: true });
+      await quit.waitFor();
+      expect(await quit.evaluate(element => element === document.activeElement)).toBe(true);
+      await quit.click();
+      await page.getByRole('button', { name: 'Leave app', exact: true }).click();
+      await expect(play).toBeVisible();
+
+      await play.tap();
+      await expect(screen.getByRole('button', 'App menu')).toBeVisible();
+      await display.contentFrame().locator('#total').evaluate(() => {
+        window.addEventListener('message', event => event.stopImmediatePropagation(), true);
+      });
+      await page.goBack();
+      await expect(play).toBeVisible();
+      await expect(screen.getByTestId('interactive-display')).toHaveCount(0);
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   test('an app receives the reserved toolbar and updated frame measurements', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;

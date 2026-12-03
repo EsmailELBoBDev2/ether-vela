@@ -44,7 +44,8 @@ describe('Games', () => {
       }));
       expect(actual.width).toBeGreaterThan(0);
       expect(actual.height).toBeGreaterThan(0);
-      await menu.tap();
+      await page.keyboard.press('Escape');
+      await expect(screen.getByTestId('interactive-menu')).toBeVisible();
       await screen.getByRole('button', 'Save state').tap();
       await expect(screen.getByTestId('interactive-status')).toHaveText('State saved.');
       const firstPlayer = new URL((await frame.getAttribute('src'))!);
