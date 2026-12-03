@@ -360,8 +360,8 @@ export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): voi
         {model.sorts.map(sort => <Button key={sort.id} role="radio" label={sort.label} selected={model.sort === sort.id} onPress={() => host.dispatch('librarySort', sort.id)} />)}
       </Section>
       {current?.directions.length === 2 && <Section title={msg('library.order')}>
-        <Button role="radio" label={msg('library.ascending')} selected={model.direction === 'asc'} onPress={() => { if (model.direction !== 'asc') host.dispatch('librarySortFlip', ''); }} />
-        <Button role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => { if (model.direction !== 'desc') host.dispatch('librarySortFlip', ''); }} />
+        <Button role="radio" label={msg('library.ascending')} selected={model.direction === 'asc'} onPress={() => host.dispatch('librarySortFlip', 'asc')} />
+        <Button role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => host.dispatch('librarySortFlip', 'desc')} />
       </Section>}
     </ScrollView>
   </Panel>;
