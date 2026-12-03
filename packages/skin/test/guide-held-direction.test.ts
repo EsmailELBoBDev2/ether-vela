@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { heldGuideDirection } from '../src/widgets/guide/held-direction';
 import { latestFocusFrame } from '../src/focus-frame';
-import { guideAccessibilityLabel, guideDetailsProgramme, guideFocusSelection, guideProgrammeOutlined, guideTimeStep } from '../src/widgets/guide/focus-selection';
+import { guideAccessibilityLabel, guideDetailsProgramme, guideFocusSelection, guideProgrammeOutlined, guideTimeStep, missingGuideCoverage } from '../src/widgets/guide/focus-selection';
 import type { GuideChannel, GuideProgramme } from '@vela/core';
 
 test('ordinary taps do not change rendering, while repeated input extends reduced rendering', async () => {
@@ -54,12 +54,14 @@ test('held Right waits for the final loaded cell before restoring matching detai
   const first = programme('first', 'First programme', 0, '7:00 PM');
   const next = programme('next', 'Next programme', 30, '7:30 PM');
   const last = programme('last', 'Last programme', 60, '8:00 PM');
+  const tomorrow = programme('tomorrow', 'Tomorrow programme', 1440, '7:00 PM');
   const channel: GuideChannel = {
     id: 'channel', number: '5', name: 'Five', favorite: false, logo: '', group: '',
     listed: true, listingsLoaded: true, guideIds: [], now: '', next: '', nowId: first.id,
     nowProgress: 0, nowRemaining: '', nextLabel: '', nowArt: '', nowEpisode: '', nowGenre: '',
-    programmes: [first, next], archiveDays: 0, nowStartOver: false,
+    programmes: [first, next, tomorrow], archiveDays: 0, nowStartOver: false,
   };
+  let ranges = [{ from: 0, to: 60 }, { from: 1440, to: 1470 }];
   const held = heldGuideDirection(0);
   const frames: Array<() => void> = [];
   let outline = '';
@@ -69,7 +71,7 @@ test('held Right waits for the final loaded cell before restoring matching detai
   const right = latestFocusFrame<number>(run => frames.push(run), minute => {
     // The last repeat lands outside the initial listings. A completed load hands
     // the same intent back to presentation before the decorations can return.
-    if (minute >= 60 && channel.programmes.length === 2) return;
+    if (missingGuideCoverage(logical.focus.minute, minute, ranges) !== undefined) return;
     const selected = guideFocusSelection(channel, minute);
     logical = selected;
     outline = channel.programmes.find(p => guideProgrammeOutlined(selected.focus, channel.id, p))?.name ?? '';
@@ -88,7 +90,8 @@ test('held Right waits for the final loaded cell before restoring matching detai
   expect(outline).toBe(next.name);
   held.input(true, 3);
   held.waitForPresentation();
-  const boundary = guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 120)!;
+  const boundary = guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 1470)!;
+  expect(boundary.programme?.name).toBe(tomorrow.name);
   right.request(boundary.minute);
   frames.shift()?.();
   held.quiet(3);
@@ -96,8 +99,9 @@ test('held Right waits for the final loaded cell before restoring matching detai
   expect(held.snapshot()).toBe(true);
   expect(details).toBe('');
 
-  channel.programmes = [first, next, last];
-  right.request(boundary.minute);
+  channel.programmes = [first, next, last, tomorrow];
+  ranges = [{ from: 0, to: 90 }, { from: 1440, to: 1470 }];
+  right.request(guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 1470)!.minute);
   frames.shift()?.();
   expect(held.snapshot()).toBe(false);
   expect(outline).toBe(last.name);

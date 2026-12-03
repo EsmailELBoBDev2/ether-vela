@@ -2,6 +2,20 @@ import type { GuideChannel, GuideProgramme } from '@vela/core';
 import { programmeOverlapping } from './geometry';
 import { gapStep, programmeMinute } from './navigation';
 
+type ListingRange = { from: number; to: number };
+
+/** The timeline's range list is ordered by time. A known later listing cannot fill a hole. */
+export function missingGuideCoverage(from: number, to: number, ranges: readonly ListingRange[] | undefined) {
+  if (!ranges) return undefined;
+  let minute = from;
+  for (const range of ranges) {
+    if (range.from > minute) break;
+    minute = Math.max(minute, range.to);
+    if (minute > to) return undefined;
+  }
+  return minute;
+}
+
 export interface GuideSelection {
   channel: string;
   programme: string;

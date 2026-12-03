@@ -26,7 +26,7 @@ import type { LiveController } from './controller';
 import { guideRender, startGuideFrames } from './diagnostics';
 import { latestFocusAfterPause, latestFocusFrame } from '../../focus-frame';
 import { guideRowFocus, type GuideRowFocus } from './row-focus';
-import { guideAccessibilityLabel, guideFocusSelection, guideTimeStep, type GuideSelection } from './focus-selection';
+import { guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, type GuideSelection } from './focus-selection';
 
 interface PendingFocus { index: number; minute: number; after?: string; key?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
 interface GuideDestination { channel: string; programme?: string; minute: number; after?: string; key: string }
@@ -152,6 +152,7 @@ function SharedGuideGrid(props: GridProps) {
   const pending = useRef<PendingFocus | null>(null);
   const cursor = useRef<GuideDestination | null>(null);
   const heldKeys = useRef<string[]>([]);
+  const heldRangeRequest = useRef<number | undefined>(undefined);
   const timeCovered = (minute: number) => !model.loadedRanges
     || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
   const presentDirection = useRef<(target: GuideDestination) => void>(() => {});
@@ -160,6 +161,7 @@ function SharedGuideGrid(props: GridProps) {
   const clearDirection = () => {
     cursor.current = null;
     heldKeys.current.length = 0;
+    heldRangeRequest.current = undefined;
     directionBurst.clear();
     heldFrame.clear();
     held?.clear();
@@ -415,6 +417,9 @@ function SharedGuideGrid(props: GridProps) {
     }
     if (nativeReady) programme = guideFocusSelection(targetChannel, minute, programme?.id).programme;
     else if (targetChannel.listingsUnavailable) programme = null;
+    if (cursor.current?.channel === targetChannel.id && cursor.current.minute === minute) {
+      cursor.current.programme = programme?.id;
+    }
     pending.current = null;
     const opening = !initialFocus.current;
     initialFocus.current = true;
@@ -504,25 +509,51 @@ function SharedGuideGrid(props: GridProps) {
     reveal(index, programmeOverlapping(channel, landing.minute) ?? null, channel);
   }, [model.loadedRanges, rows, body.width, canvasWidth, props.active]);
 
-  const events = useRef({ onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, timeCovered });
-  events.current = { onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, timeCovered };
+  const events = useRef({ onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model, onRange: props.onRange });
+  events.current = { onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model, onRange: props.onRange };
   const drainHeldKeys = useCallback(() => {
-    const { rows, onKey, timeCovered } = events.current;
+    const { rows, onKey, model, onRange } = events.current;
     const keys = heldKeys.current;
     while (keys.length) {
       const key = keys[0]!;
       const selected = cursor.current ?? rowFocus.current();
       const channel = rows.find(c => c.id === selected.channel);
       if (!channel) { keys.length = 0; return; }
-      // The previous step can have reached an unloaded boundary. Keep subsequent time
-      // presses in order until that boundary is known, including presses received at quiet.
-      if ((cursor.current || pending.current) && (key === 'ArrowLeft' || key === 'ArrowRight')
-          && !channel.listingsUnavailable && (!channel.listingsLoaded || !timeCovered(selected.minute))) return;
+      const programme = guideFocusSelection(channel, selected.minute, selected.programme).programme;
+      if ((key === 'ArrowLeft' || key === 'ArrowRight') && !channel.listingsUnavailable) {
+        // Do not jump to a later loaded programme across an unknown part of the
+        // timeline. Keep this key queued and retry it when that coverage arrives.
+        const right = key === 'ArrowRight';
+        const step = guideTimeStep(channel, programme, selected.minute, right ? 1 : -1, model.minutes);
+        if (!channel.listingsLoaded) return;
+        if (step) {
+          const boundary = programme ? (right ? programme.at + programme.span : programme.at - 0.01) : selected.minute;
+          const from = Math.max(0, Math.min(boundary, step.minute));
+          const to = Math.max(boundary, step.minute);
+          let missing = missingGuideCoverage(from, to, model.loadedRanges);
+          if (step.extend) {
+            const loadedDays = Object.keys(model.dayStarts ?? { [model.day]: 0 }).map(Number);
+            const edge = right ? Math.max(...loadedDays) : Math.min(...loadedDays);
+            const extendable = model.days.some(day => right ? day.offset > edge : day.offset < edge);
+            missing = extendable ? step.minute : undefined;
+          }
+          if (missing !== undefined) {
+            held?.waitForPresentation();
+            const request = (model.startsAt ?? 0) + missing * 60_000;
+            if (heldRangeRequest.current !== request) {
+              heldRangeRequest.current = request;
+              if (right) onRange(Math.min(boundary, missing - 150), missing + 540);
+              else onRange(Math.min(from, missing) - 240, to + 150);
+            }
+            return;
+          }
+        }
+      }
+      heldRangeRequest.current = undefined;
       keys.shift();
-      const programme = channel.programmes.find(p => p.id === selected.programme) ?? null;
       onKey(channel, programme, key, () => {}, undefined, true);
     }
-  }, [rowFocus]);
+  }, [held, rowFocus]);
   useEffect(() => { if (props.active) drainHeldKeys(); }, [props.active, model, rows, drainHeldKeys]);
   const anchorKey = useCallback((key: string, prevent: () => void, sequence?: number, repeat = false) => {
     if (repeat && !held?.snapshot()) directionBurst.clear();
@@ -567,7 +598,7 @@ function SharedGuideGrid(props: GridProps) {
   const anchorPress = useCallback(() => {
     const chosen = cursor.current ?? rowFocus.current();
     const channel = events.current.rows.find(c => c.id === chosen.channel);
-    const programme = channel?.programmes.find(p => p.id === chosen.programme);
+    const programme = channel && guideFocusSelection(channel, chosen.minute, chosen.programme).programme;
     if (channel && programme) events.current.press(channel, programme);
     else if (channel) events.current.watch(channel.id);
   }, [rowFocus]);
