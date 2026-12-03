@@ -6,6 +6,21 @@ import { desktopMediaAuthorization, isDesktopNativeHost, listen, send } from './
 import { snapshotMatchesPlan, windowsSnapshot } from './snapshot';
 
 let sequence = 0;
+/** The native mount drawing beneath the page: the latest one, until its fallback or disposal. */
+let beneath: string | null = null;
+const beneathListeners = new Set<(on: boolean) => void>();
+const setBeneath = (id: string | null) => {
+  const changed = (beneath === null) !== (id === null);
+  beneath = id;
+  if (changed) for (const listener of beneathListeners) listener(id !== null);
+};
+
+/** Whether a native video is composited beneath the page. */
+export function onVideoBeneathPage(listener: (on: boolean) => void): () => void {
+  beneathListeners.add(listener);
+  listener(beneath !== null);
+  return () => beneathListeners.delete(listener);
+}
 
 /** Reveal native video behind the page and restore the page on dispose or browser fallback. */
 function seeThrough(node: HTMLElement): () => void {
@@ -46,7 +61,12 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
   let props = initial;
   let subtitles = readSubtitlePreferences();
   let styleId = 0;
-  const restore = seeThrough(node);
+  const restorePage = seeThrough(node);
+  setBeneath(id);
+  const restore = () => {
+    restorePage();
+    if (beneath === id) setBeneath(null);
+  };
   let browser: WebPlayerHost | undefined;
   let revision = 0;
   const publishCaptionInsets = () => {
