@@ -373,7 +373,7 @@ function DiscPicture(props: VelaPlayerProps) {
 
 const mute: Command = { id: 1, type: 'mute', muted: true };
 const styles = StyleSheet.create({
-  stage: { flex: 1 },
+  stage: { flex: 1, backgroundColor: '#000' },
   layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   frame: { position: 'absolute' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
