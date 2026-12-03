@@ -311,3 +311,87 @@ test('a library the server moved a title to replaces the one an earlier read nam
     expect(withoutHiddenLibraries(store.getState().home.value!.rows[0]!.items, homeHiddenLibraries(store.getState()))).toEqual([]);
   } finally { held.resolve(); }
 });
+
+describe('a title placed by a read of its own, never by a stale or contradicted answer', () => {
+  const shownOnHome = (store: Awaited<ReturnType<typeof signedIn>>) => {
+    const hidden = homeHiddenLibraries(store.getState());
+    return store.getState().home.value!.rows.flatMap(row => withoutHiddenLibraries(row.items, hidden).map(card => card.id));
+  };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+
+  test('a title a library\'s own row lists stays in that library, whatever a late lookup of another copy answers', async () => {
+    const held = Promise.withResolvers<void>();
+    signedInRoutes({
+      'GET /jf/Users/Me': { Id: 'A', Name: 'A', Configuration: { LatestItemsExcludes: ['excluded'] } },
+      'GET /jf/DisplayPreferences/usersettings': { CustomPrefs: { homesection0: 'resume', homesection1: 'latestmedia' } },
+      'GET /jf/Users/A/Views': { Items: [view('films'), view('other')] },
+      // Films' own Latest row lists the film; Continue Watching lists it too, with no library.
+      'GET /jf/Users/A/Items': ({ url }: Seen) => url.searchParams.get('ParentId') === 'films' ? { Items: [film], TotalRecordCount: 1 } : { Items: [], TotalRecordCount: 0 },
+      'GET /jf/Items/m1/Ancestors': async () => { await held.promise; return [view('other')]; },
+    });
+    const store = await signedIn();
+    try {
+      await store.home.load();
+      hide(store, 'films');
+      expect(shownOnHome(store)).toEqual([]);
+      held.resolve();
+      await settle();
+      await settle();
+      expect(shownOnHome(store)).toEqual([]);
+      expect(store.getState().home.value!.rows.flatMap(row => row.items.map(card => `${card.id}@${card.libraryId}`))).toEqual(['m1@films', 'm1@films']);
+    } finally { held.resolve(); }
+  });
+
+  test('a read\'s own ParentId for a title wins over the library the last read named for it', async () => {
+    let parent = 'library-A';
+    const seen = signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B')] },
+      'GET /jf/Items/m1/Ancestors': [],
+    });
+    const store = await signedIn();
+    const library = () => store.getState().home.value!.rows[0]!.items[0]!.libraryId;
+    await store.home.load();
+    await until(() => library() === 'library-A');
+    // The server moves the film to B; the views stay the same.
+    parent = 'library-B';
+    const views = () => seen.filter(({ url }) => url.pathname === '/jf/Users/A/Views').length;
+    const before = views();
+    await store.home.load();
+    await until(() => views() > before);
+    await settle();
+    expect(library()).toBe('library-B');
+    hide(store, 'library-B');
+    expect(shownOnHome(store)).toEqual([]);
+  });
+
+  test('a See all read that stops waiting before its views answer names nothing from the last views', async () => {
+    let views = ['library-A'];
+    let parent = 'library-A';
+    let held: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': async () => { await held?.promise; return { Items: views.map(view) }; },
+      'GET /jf/Items/m1/Ancestors': [],
+    });
+    const store = await signedIn();
+    await store.home.load();
+    await until(() => store.getState().home.value!.rows[0]!.items[0]!.libraryId === 'library-A');
+    // The server replaces A with B; its views answer only after the See all read gave up waiting.
+    views = ['library-B'];
+    parent = 'library-B';
+    held = Promise.withResolvers<void>();
+    try {
+      await store.home.load();
+      hide(store, 'library-B');
+      await store.rows.load('resume');
+      const hidden = homeHiddenLibraries(store.getState());
+      expect(withoutHiddenLibraries(store.getState().rows.resume!.value!.items, hidden)).toEqual([]);
+      expect(shownOnHome(store)).toEqual([]);
+      held.resolve();
+      await until(() => store.getState().rows.resume!.value!.items[0]!.libraryId === 'library-B');
+      expect(withoutHiddenLibraries(store.getState().rows.resume!.value!.items, homeHiddenLibraries(store.getState()))).toEqual([]);
+      expect(shownOnHome(store)).toEqual([]);
+    } finally { held.resolve(); }
+  }, 5_000);
+});
