@@ -182,6 +182,9 @@ export function createVela(options: VelaOptions): Vela {
   const catalogue = new Catalogue(box, session, width, {}, () => void home.refresh('mutation'), options.trailerEmbed === true);
   const playlists = new Playlists(box, session, width);
   const music = new Music(box, session, width);
+  // Library views hear of a forgotten server first: one that cannot be reset stops the removal
+  // before any other store has dropped what it holds.
+  const libraryViews = new LibraryViews(box, session);
   const seriesTracks = new SeriesTracks(box, session);
   // What the viewer watched changes their resume positions, Continue Watching and the hero:
   // applied locally only from the server-confirmed stop position. Detail and Home's progress
@@ -249,7 +252,7 @@ export function createVela(options: VelaOptions): Vela {
     playerSettings: new PlayerSettings(box, session),
     seriesTracks,
     libraryOrders: new LibraryOrders(box, session),
-    libraryViews: new LibraryViews(box, session),
+    libraryViews,
     downloads,
   };
   // Vela's own pages read `vela.*` sources through these same stores and the active server.

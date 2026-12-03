@@ -476,16 +476,59 @@ test('a clean-up that fails leaves nothing that counts, after a restart too, and
   }
 });
 
-test('a forget whose new generation cannot be written still ends, and what was found is emptied', () => {
-  for (const options of stores) {
-    const page = browser(untagged({ [secondViewer]: choice, [movies]: { view: 'library' } }), options);
-    const tab = page.tab();
-    page.failWrites(key => key.startsWith(`${V3}-gen.`));
-    expect(() => tab.forget('srv-1')).not.toThrow();
-    page.failWrites(false);
-    expect(tab.all()).toEqual({});
-    expect(generation(page)).toBeUndefined();
-    expect(page.stored()[movies]).toBeUndefined();
+test('a forget whose new generation cannot be written, twice, stops with the error and changes nothing: every choice counts, the window keeps saving, and a retry clears them', () => {
+  // A viewer this window never loaded, with an entry only in the older map.
+  const unloaded = libraryViewKey('srv-1', 'viewer-c', 'shows');
+  const twoMovies = libraryViewKey('srv-2', 'viewer-a', 'movies');
+  for (const [options, older] of stores.flatMap(options => [[options, V2], [options, V1]] as const)) {
+    const page = browser({ ...untagged({ [movies]: { view: 'library' }, [secondViewer]: choice }), [older]: JSON.stringify({ [unloaded]: { view: 'collections' } }) }, options);
+    // srv-1 was never forgotten (entries without a generation, and the older map's); srv-2 was, and
+    // saved under its generation.
+    page.tab().forget('srv-2');
+    const saving = page.tab();
+    saving.signIn('srv-2', 'viewer-a');
+    saving.pressTab('movies', 'collections');
+    const expected: Record<string, [string, string, LibraryViewChoice][]> = {
+      'srv-1': [['viewer-a', 'movies', { view: 'library' }], ['viewer-b', 'movies', choice], ['viewer-c', 'shows', { view: 'collections' }]],
+      'srv-2': [['viewer-a', 'movies', { view: 'collections' }]],
+    };
+    const counts = (serverId: string) => {
+      for (const [viewerId, id, value] of expected[serverId]!) {
+        const next = page.tab();
+        next.signIn(serverId, viewerId);
+        expect(next.viewer(id)).toEqual(value);
+      }
+    };
+    for (const serverId of ['srv-1', 'srv-2']) {
+      const tab = page.tab();
+      tab.signIn(serverId, 'viewer-a');
+      const before = generation(page, serverId);
+      const held = tab.saved(serverId === 'srv-1' ? movies : twoMovies);
+      page.failWrites(key => key.startsWith(`${V3}-gen.`));
+      expect(() => tab.forget(serverId)).toThrow('Library views could not be reset for this server');
+      page.failWrites(false);
+      expect(generation(page, serverId)).toBe(before);
+      expect(tab.saved(serverId === 'srv-1' ? movies : twoMovies)).toEqual(held);
+      counts(serverId);
+      // The window was not left stale: its saves still land.
+      tab.pressTab('documentaries', 'library');
+      const after = page.tab();
+      after.signIn(serverId, 'viewer-a');
+      expect(after.viewer('documentaries')).toEqual({ view: 'library' });
+      tab.pressTab('documentaries', 'recommended');
+    }
+    expect(page.values.get(older)).toBe(JSON.stringify({ [unloaded]: { view: 'collections' } }));
+    // A retry with a working store removes it; added again with the same id, nothing old counts.
+    for (const serverId of ['srv-1', 'srv-2']) {
+      const tab = page.tab();
+      tab.signIn(serverId, 'viewer-a');
+      tab.forget(serverId);
+      for (const viewerId of ['viewer-a', 'viewer-b', 'viewer-c']) {
+        const next = page.tab();
+        next.signIn(serverId, viewerId);
+        expect(next.all()).toEqual({});
+      }
+    }
   }
 });
 
@@ -758,14 +801,15 @@ test('a window that loads after the registry write, before the forget, goes stal
   }
 });
 
-test('a new generation whose first write fails is written again at once; one whose second write fails too leaves the old one', () => {
+test('a new generation whose first write fails is written again at once; one whose second write fails too stops the forget before anything is emptied', () => {
   for (const options of stores) {
     for (const failures of [1, 2]) {
       const page = browser(untagged({ [movies]: { view: 'library' }, [secondViewer]: choice }), options);
       const tab = page.tab();
       let left = failures;
       page.failWrites(key => key.startsWith(`${V3}-gen.`) && left-- > 0);
-      expect(() => tab.forget('srv-1')).not.toThrow();
+      if (failures === 1) expect(() => tab.forget('srv-1')).not.toThrow();
+      else expect(() => tab.forget('srv-1')).toThrow('Library views could not be reset for this server');
       page.failWrites(false);
       const next = page.tab();
       next.signIn('srv-1', 'viewer-b');
@@ -773,9 +817,10 @@ test('a new generation whose first write fails is written again at once; one who
         expect(generation(page)).toBeDefined();
         expect(next.all()).toEqual({});
       } else {
-        // The stated limit: the old generation stays, and what could not be found still counts.
+        // The old generation stays, and nothing was emptied, in storage or in this window.
         expect(generation(page)).toBeUndefined();
-        expect(next.viewer('movies')).toEqual(options.lists ? undefined : choice);
+        expect(next.viewer('movies')).toEqual(choice);
+        expect(tab.viewer('movies')).toEqual({ view: 'library' });
       }
     }
   }
@@ -792,12 +837,12 @@ test('forgetting a server empties its entries this window still holds from a vie
   }
 });
 
-test('a forget whose storage throws on every read and write does not throw', () => {
+test('a forget whose storage throws on every read and write stops only with the error that it could not be reset', () => {
   for (const options of stores) {
     const page = browser(untagged({ [movies]: { view: 'library' } }), options);
     const tab = page.tab('now', () => { throw new Error('storage unavailable'); });
     page.failWrites(true);
-    expect(() => tab.forget('srv-1')).not.toThrow();
+    expect(() => tab.forget('srv-1')).toThrow('Library views could not be reset for this server');
   }
 });
 

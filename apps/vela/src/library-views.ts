@@ -8,7 +8,7 @@
 // localStorage on the web). Forgetting a server gives it a new generation once its registry row is
 // gone, which is part of every entry key written after it, so no entry stored before counts again,
 // for any viewer, without having to find them all (a native store cannot list its keys); a removal
-// that fails changes nothing.
+// that fails changes nothing, and a generation that cannot be stored stops the removal.
 import { useEffect } from 'react';
 import { libraryViewKey, type SecretStore, type Vela, type VelaState } from '@vela/core';
 import { preferences } from './data/preferences';
@@ -136,13 +136,17 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
     try { store.libraryViews.refresh(next); } finally { refreshing = false; }
   };
   const refreshViewer = () => refresh(viewerKeys(store.getState()));
-  // Once a server's registry row is gone (at once, in the same turn): as far as can be found, its
-  // stored entries are emptied: on the page's storage those without a generation and those of the
-  // generation it had (never another: the server added again in another tab may already have saved
-  // under a newer one); on a native store those this run knows. Then its new generation is stored,
-  // which no entry stored before has.
+  // Once a server's registry row is gone (at once, in the same turn): its new generation is stored,
+  // which no entry stored before has; a write that fails is tried once more, and failing again throws
+  // before anything else changes, so the removal stops and can be tried again. Then, as far as can be
+  // found, its stored entries are emptied: on the page's storage those without a generation and
+  // those of the generation it had (never another: the server added again in another tab may already
+  // have saved under a newer one); on a native store those this run knows.
   const serverRemoved = (serverId: string) => {
     const old = generationOf(serverId);
+    if (!write(generationKey(serverId), newGeneration()) && !write(generationKey(serverId), newGeneration())) {
+      throw new Error('Library views could not be reset for this server');
+    }
     if (pin?.serverId === serverId) pin.stale = true;
     const known = [...new Set([...texts.keys(), ...Object.keys(store.getState().libraryViews)])].filter(key => serverOf(key) === serverId);
     const names = known.flatMap(key => old ? [entryKey(key, old), entryKey(key, null)] : [entryKey(key, null)]);
@@ -155,8 +159,6 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
     } catch { /* Not listed: the entries this run knows are emptied. */ }
     for (const name of new Set(names)) if (read(name)) write(name, '');
     for (const key of known) texts.delete(key);
-    // A write that fails is tried once more; failing again, the old generation stays.
-    if (!write(generationKey(serverId), newGeneration())) write(generationKey(serverId), newGeneration());
   };
   const unsubscribe = store.subscribe(() => {
     const state = store.getState();

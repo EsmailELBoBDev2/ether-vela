@@ -184,7 +184,7 @@ export class Servers {
       // Only clear local state. The surviving row may use the very same Plex credential.
       const current = this.session.servers.read();
       if (current.selectedId !== entry.record.id && current.servers.some(record => record.id === entry.record.id)) {
-        await this.forgetServer(entry.record.id);
+        await this.forgetServer(entry.record.id, true);
       }
     }
   }
@@ -223,7 +223,7 @@ export class Servers {
         else this.session.selected();
         // The surviving credentials may share the same server session. Only clear local aliases.
         for (const alias of aliases) {
-          this.session.forget(alias.record.id);
+          this.session.forget(alias.record.id, true);
           await alias.credentials.set(null);
         }
       }
@@ -370,14 +370,21 @@ export class Servers {
     }
   }
 
-  private async forgetServer(id: string): Promise<void> {
+  /** A forget listener that throws (library views that could not be reset) puts the registry back
+   * and stops the removal, so it can be tried again; `bestEffort` ends the removal anyway. */
+  private async forgetServer(id: string, bestEffort = false): Promise<void> {
     const pending = this.forgetting.get(id);
     if (pending) return pending;
     const work = (async () => {
       await this.session.connection(id).credentials.set(null);
       await this.downloads?.removeServer(id);
-      this.session.servers.remove(id);
-      this.session.forget(id);
+      const restore = this.session.servers.remove(id);
+      try {
+        this.session.forget(id, bestEffort);
+      } catch (error) {
+        try { restore(); } catch { /* The row stays removed. */ }
+        throw error;
+      }
     })();
     this.forgetting.set(id, work);
     try { await work; } finally { this.forgetting.delete(id); }

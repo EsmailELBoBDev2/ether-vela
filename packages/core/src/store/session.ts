@@ -279,11 +279,14 @@ export class Session {
     return this.selected();
   }
 
-  /** Forget a removed server's connection. */
-  forget(id: string): void {
+  /** Forget a removed server's connection. Its listeners run first, in order: one that throws stops
+   * the forget there, unless `bestEffort`, which runs the rest and forgets the connection anyway. */
+  forget(id: string, bestEffort = false): void {
+    for (const listener of [...this.forgetListeners]) {
+      try { listener(id); } catch (error) { if (!bestEffort) throw error; }
+    }
     this.connections.delete(id);
     this.serverSessionChanged(id);
-    for (const listener of [...this.forgetListeners]) listener(id);
   }
 
   tokens(connection: Connection): Promise<V.Tokens | null> {

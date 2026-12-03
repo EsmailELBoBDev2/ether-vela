@@ -129,7 +129,8 @@ export class LibraryViews {
     });
   }
 
-  /** Run with a removed server's id, before its held entries are dropped. */
+  /** Run with a removed server's id, before its held entries are dropped; one that throws keeps them,
+   * and the removal stops. */
   serverRemoved?: (serverId: string) => void;
 
   removeServer(serverId: string): void {

@@ -206,6 +206,90 @@ describe('forgetting a server', () => {
     }
   });
 
+  /** Records, in order, each forget listener that heard of a removed server; library views throw
+   * the reset error while `resetFails` holds. */
+  const listeners = (vela: ReturnType<typeof removal>['vela'], events: string[], resetFails: () => boolean) => {
+    vela.libraryViews.serverRemoved = id => {
+      if (resetFails()) throw new Error('Library views could not be reset for this server');
+      events.push(`views ${id}`);
+    };
+    vela.seriesTracks.removeServer = id => { events.push(`series ${id}`); };
+    vela.libraryOrders.removeServer = id => { events.push(`orders ${id}`); };
+  };
+
+  test('library views hear of a removal first, then every other forget listener in turn', async () => {
+    routeFetch({});
+    try {
+      const { vela } = removal();
+      const events: string[] = [];
+      listeners(vela, events, () => false);
+      expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
+      expect(events).toEqual([`views ${TWO}`, `series ${TWO}`, `orders ${TWO}`]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a removal whose library views cannot be reset stops with that error before any other forget listener, with the server listed as it was, and a retry removes it', async () => {
+    routeFetch({});
+    try {
+      const { secrets, vela, listed } = removal({ 'vela.server-sessions': JSON.stringify({ [TWO]: tokens() }) });
+      await vela.servers.refresh();
+      const registry = secrets.get('vela.servers');
+      const events: string[] = [];
+      let fails = true;
+      listeners(vela, events, () => fails);
+      expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: 'Library views could not be reset for this server' });
+      expect(secrets.get('vela.servers')).toBe(registry);
+      expect(listed()).toEqual([ONE, TWO]);
+      expect(events).toEqual([]);
+      // Listed for a retry, signed out, as after a failed registry write.
+      expect(vela.getState().servers.list.map(row => row.id)).toEqual([ONE, TWO]);
+      await vela.servers.refresh();
+      expect(vela.getState().servers.list.map(row => row.id)).toEqual([ONE, TWO]);
+      expect(JSON.parse(secrets.get('vela.server-sessions') ?? '{}')[TWO]).toBeUndefined();
+      fails = false;
+      expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
+      expect(listed()).toEqual([ONE]);
+      expect(events).toEqual([`views ${TWO}`, `series ${TWO}`, `orders ${TWO}`]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a removal whose library views cannot be reset and whose registry cannot be put back still returns the error, with the row gone', async () => {
+    routeFetch({});
+    try {
+      const { vela, listed, failing } = removal();
+      const events: string[] = [];
+      listeners(vela, events, () => { failing.add('vela.servers'); return true; });
+      expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: 'Library views could not be reset for this server' });
+      // The stated limit: the row is gone and the old generation stays.
+      expect(listed()).toEqual([ONE]);
+      expect(events).toEqual([]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a dropped Plex duplicate ends as removed even when its library views cannot be reset', async () => {
+    routeFetch({});
+    try {
+      const { secrets, vela, listed } = removal();
+      secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
+        { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/', machineIdentifier: 'machine-1' },
+        { id: TWO, kind: 'plex', name: 'One', origin: 'http://two.test', basePath: '/', machineIdentifier: 'machine-1' },
+      ] }));
+      const events: string[] = [];
+      listeners(vela, events, () => true);
+      await vela.servers.refresh();
+      expect(listed()).toEqual([ONE]);
+      expect(events).toEqual([`series ${TWO}`, `orders ${TWO}`]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
   test('a dropped Plex duplicate ends as removed', async () => {
     routeFetch({});
     try {

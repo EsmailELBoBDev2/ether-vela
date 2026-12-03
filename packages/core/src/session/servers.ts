@@ -147,7 +147,9 @@ export class ServerRegistry {
     return true;
   }
 
-  remove(id: string): void {
+  /** Returns a way to put the registry back as it was stored before this removal. */
+  remove(id: string): () => void {
+    const before = this.store.get(registryKey);
     const current = this.read();
     if (id === 'ether' && current.selectedId === id) throw new Error('Cannot remove the selected host server');
     if (!current.servers.some(s => s.id === id)) throw new Error('Server not found');
@@ -156,6 +158,7 @@ export class ServerRegistry {
     delete etherIds[id];
     this.write({ etherIds, selectedId: current.selectedId === id ? servers[0]?.id ?? '' : current.selectedId, servers,
       hiddenEtherOrigin: id === 'ether' ? this.etherOrigin : current.hiddenEtherOrigin });
+    return () => { if (before !== null) this.store.set(registryKey, before); };
   }
 }
 

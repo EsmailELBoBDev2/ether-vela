@@ -62,6 +62,26 @@ test('adding a working alias keeps the selected sign-in and returns the survivin
   expect(seen.filter(call => call.url.pathname === '/vela/v0/capabilities').every(call => !call.headers.has('Authorization'))).toBe(true);
 });
 
+
+test('a merged alias ends as removed even when its library views cannot be reset', async () => {
+  const { secrets, registry, old, recent, other } = fixture();
+  registry.select(old.id);
+  routeFetch({
+    'GET /vela/v0/capabilities': ({ url }: Seen) => ({
+      protocolVersion: 0,
+      server: { id: url.host === 'other.example' ? 'unrelated' : 'shared', name: 'Same name' },
+      features: {},
+    }),
+  });
+  const vela = storeFor(secrets);
+  const heard: string[] = [];
+  vela.libraryViews.serverRemoved = () => { throw new Error('Library views could not be reset for this server'); };
+  vela.seriesTracks.removeServer = id => { heard.push(`series ${id}`); };
+  vela.libraryOrders.removeServer = id => { heard.push(`orders ${id}`); };
+  expect(await vela.servers.add('ether', recent.name, recent.origin)).toEqual({ id: old.id, error: '' });
+  expect(registry.read()).toMatchObject({ selectedId: old.id, servers: [{ ...old, origin: recent.origin }, other] });
+  expect(heard).toEqual([`series ${recent.id}`, `orders ${recent.id}`]);
+});
 test('legacy duplicates move selection to the signed-in record and leave unproved addresses alone', async () => {
   const { secrets, registry, old, recent, other, credentials } = fixture();
   registry.select(recent.id);
