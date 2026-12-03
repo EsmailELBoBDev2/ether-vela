@@ -31,7 +31,7 @@ import { Status, type Failed } from './status';
 import { SkipButton, skipHere } from './skip';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
-import { upNextStart } from './up-next-model';
+import { END_WATCH_INITIAL, upNextEnded, upNextStart, watchEnd } from './up-next-model';
 import { useVelaState } from '@vela/core/react';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
@@ -206,7 +206,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // A multipart source can end before the plan's full episode timeline does.
   const duration = state.plan?.durationSeconds || view.duration;
   const start = upNextStart(state.plan?.markers, duration);
-  const ended = state.plan?.state === 'ended' || (view.ended && (!duration || view.position >= duration - 2));
+  // Stepped on every report, Up Next deferred or not, so the end reads the same whichever end arrives first.
+  const server = state.plan?.state === 'ended';
+  const endWatch = useRef(END_WATCH_INITIAL);
+  const watch = watchEnd(endWatch.current, { sessionId: state.plan?.sessionId ?? '', server, state: view.state,
+    position: view.position, duration });
+  useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
+  const ended = upNextEnded(watch, server);
   const upNext = useUpNext({
     titleId: state.target?.id ?? '',
     next: state.nextEpisode ?? null,
@@ -215,7 +221,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       && !live.live && !live.archive,
     busy: active || settlingSeek || opened !== null || info || snapshot?.seekTarget != null,
     inCredits: start !== null && view.position >= start,
-    playing: view.playing && !view.waiting,
+    // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
+    playing: view.playing && !view.waiting && !server,
     ended,
     promptAfter: state.autoplay?.promptAfter ?? 3,
     pause: () => send({ type: 'pause' }),

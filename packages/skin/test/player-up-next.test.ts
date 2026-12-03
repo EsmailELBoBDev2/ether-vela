@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
-import type { PlaybackPlan } from '@vela/player-api';
-import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextStart } from '../src/widgets/player/up-next-model';
+import { describe, expect, test } from 'bun:test';
+import type { PlaybackPlan, Snapshot } from '@vela/player-api';
+import { dismissUpNext, END_WATCH_INITIAL, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
 
 const frame = { now: 100, available: true, inCredits: true, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
@@ -58,4 +58,137 @@ test('three consecutive autoplays require confirmation unless the viewer interve
   expect(tickUpNext(confirm, { ...frame, streak, ended: true })).toBe(confirm);
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, streak, ended: true }).phase).toBe('advance');
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, streak: 12, ended: true, promptAfter: 0 }).phase).toBe('advance');
+});
+
+describe('a paused session the server ends is no end to advance from; the engine\'s end of file is', () => {
+  type Step = { server?: boolean; state: Snapshot['state']; position: number; duration?: number; sessionId?: string };
+  /** Steps the end watch as the chrome does on each report, and says whether Up Next advances after each step. */
+  const run = (steps: Step[]) => {
+    let watch = END_WATCH_INITIAL;
+    return steps.map(({ server = false, state, position, duration = 180, sessionId = 'a' }) => {
+      watch = watchEnd(watch, { sessionId, server, state, position, duration });
+      return upNextEnded(watch, server);
+    });
+  };
+
+  test('paused near the end, then the server end and the engine\'s ended echo', () => {
+    expect(run([
+      { state: 'playing', position: 178 },
+      { state: 'paused', position: 178.75 },
+      { server: true, state: 'paused', position: 178.75 },
+      { server: true, state: 'ended', position: 178.75 },
+    ])).toEqual([false, false, false, false]);
+  });
+
+  test('a pause from outside the player\'s controls (headset, system, picture in picture) counts the same', () => {
+    // Only the engine's state is read: no command is involved.
+    expect(run([
+      { state: 'playing', position: 100 },
+      { state: 'paused', position: 100 },
+      { state: 'buffering', position: 100 },
+      { server: true, state: 'paused', position: 100 },
+    ]).at(-1)).toBe(false);
+  });
+
+  test('a genuine end while playing advances whichever end comes first', () => {
+    expect(run([
+      { state: 'playing', position: 179.5 },
+      { state: 'ended', position: 180 },
+      { server: true, state: 'ended', position: 180 },
+    ])).toEqual([false, true, true]);
+    expect(run([
+      { state: 'playing', position: 179.5 },
+      { server: true, state: 'playing', position: 179.5 },
+      { server: true, state: 'ended', position: 180 },
+    ])).toEqual([false, true, true]);
+  });
+
+  test('an engine that pauses itself at its end of file advances, ended first or paused first, with Info open meanwhile', () => {
+    const endedFirst = run([
+      { state: 'playing', position: 179.5 },
+      { state: 'ended', position: 180 },
+      { state: 'paused', position: 180 },
+      { server: true, state: 'paused', position: 180 },
+    ]);
+    const pausedFirst = run([
+      { state: 'playing', position: 179.5 },
+      { state: 'paused', position: 179.99 },
+      { state: 'ended', position: 180 },
+      { server: true, state: 'ended', position: 180 },
+    ]);
+    expect(endedFirst.slice(1)).toEqual([true, true, true]);
+    expect(pausedFirst.slice(2)).toEqual([true, true]);
+    // Info open defers Up Next while the end arrives; closing it then advances.
+    let state = tickUpNext(UP_NEXT_INITIAL, frame);
+    state = tickUpNext(state, { ...frame, now: 200, available: false, playing: false, ended: pausedFirst[2]! });
+    state = tickUpNext(state, { ...frame, now: 300, available: false, playing: false, ended: pausedFirst[3]! });
+    expect(state.phase).toBe('counting');
+    expect(tickUpNext(state, { ...frame, now: 400, playing: false, ended: pausedFirst[3]! }).phase).toBe('advance');
+  });
+
+  test('a pause in one session does not carry into the next', () => {
+    expect(run([
+      { state: 'paused', position: 60 },
+      { sessionId: 'b', state: 'playing', position: 0 },
+      { sessionId: 'b', state: 'ended', position: 180 },
+      { sessionId: 'b', server: true, state: 'ended', position: 180 },
+    ]).slice(2)).toEqual([true, true]);
+    // A new session starts clean even before its first playing report.
+    expect(run([{ state: 'paused', position: 60 }, { sessionId: 'b', server: true, state: 'loading', position: 0 }]).at(-1)).toBe(true);
+  });
+
+  test('paused mid-episode, then the server end', () => {
+    expect(run([
+      { state: 'playing', position: 60 },
+      { state: 'paused', position: 60 },
+      { server: true, state: 'paused', position: 60 },
+    ]).at(-1)).toBe(false);
+    // Without a pause a server end still advances; a multipart source ending early does not.
+    expect(run([{ state: 'playing', position: 60 }, { server: true, state: 'playing', position: 60 }]).at(-1)).toBe(true);
+    expect(run([{ state: 'playing', position: 89 }, { state: 'ended', position: 90 }]).at(-1)).toBe(false);
+  });
+
+  test('paused, played again, then a genuine end', () => {
+    expect(run([
+      { state: 'paused', position: 100 },
+      { state: 'playing', position: 100 },
+      { state: 'ended', position: 180 },
+      { server: true, state: 'ended', position: 180 },
+    ]).slice(2)).toEqual([true, true]);
+  });
+
+  test('with the duration unknown the engine\'s end is the end, and a pause still holds a server end', () => {
+    expect(run([{ state: 'playing', position: 30, duration: 0 }, { state: 'ended', position: 31, duration: 0 }]).at(-1)).toBe(true);
+    expect(run([
+      { state: 'paused', position: 30, duration: 0 },
+      { server: true, state: 'paused', position: 30, duration: 0 },
+      { server: true, state: 'ended', position: 30, duration: 0 },
+    ]).at(-1)).toBe(false);
+  });
+
+  test('Play on a paused session the server has ended does not advance', () => {
+    const pausedThenEnded: Step[] = [
+      { state: 'playing', position: 178 },
+      { state: 'paused', position: 178.75 },
+      { server: true, state: 'paused', position: 178.75 },
+    ];
+    // The viewer presses Play, or a host resumes as the ended plan is applied: the end stays as the server left it.
+    expect(run([...pausedThenEnded, { server: true, state: 'playing', position: 178.75 }]).at(-1)).toBe(false);
+    expect(run([...pausedThenEnded, { server: true, state: 'playing', position: 179 }, { server: true, state: 'ended', position: 180 }]).at(-1)).toBe(false);
+    expect(run([
+      { state: 'paused', position: 60 },
+      { server: true, state: 'paused', position: 60 },
+      { server: true, state: 'playing', position: 60 },
+    ]).at(-1)).toBe(false);
+  });
+
+  test('a seek back after the engine\'s end and before the server\'s clears the end; the next end counts', () => {
+    const ended: Step[] = [{ state: 'playing', position: 179.5 }, { state: 'ended', position: 180 }];
+    // Info open through the end, then a seek back that plays: closing Info finds no end.
+    expect(run([...ended, { state: 'buffering', position: 60 }, { state: 'playing', position: 60 }]).at(-1)).toBe(false);
+    expect(run([...ended, { state: 'playing', position: 60 }, { state: 'playing', position: 179.5 }, { state: 'ended', position: 180 }]).at(-1)).toBe(true);
+    // The same seek back while paused, with no playing report.
+    expect(run([...ended, { state: 'paused', position: 60 }]).at(-1)).toBe(false);
+    expect(run([...ended, { state: 'paused', position: 60 }, { server: true, state: 'paused', position: 60 }]).at(-1)).toBe(false);
+  });
 });
