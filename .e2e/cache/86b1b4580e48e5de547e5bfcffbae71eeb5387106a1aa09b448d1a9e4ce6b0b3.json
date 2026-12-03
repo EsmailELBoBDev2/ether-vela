@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-03T00:09:21.436Z",
+  "createdAt": "2026-12-03T00:25:53.347Z",
   "payload": {
     "actions": [
       {
@@ -17,15 +17,15 @@
       "version": "1"
     },
     "recordedFor": {
-      "testId": "tests/e2e/mock/collection-pages.e2e.ts::Shared%20collection%20pages::opens%20shelves%20in%20server%20order%20and%20See%20all%20opens%20the%20full%20collection",
+      "testId": "tests/e2e/mock/collection-pages.e2e.ts::Home%20collection%20pages::opens%20shelves%20in%20server%20order%20and%20See%20all%20opens%20the%20full%20collection",
       "targetId": "mock-webkit",
       "instructionDigest": "fdbe6fbb9bba8b6ee904a283a75ddcff9f362defa0f33da3b799e2e80de4f4b6",
       "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Activated “See all.” The app navigated to /vela/collection/row-2?grid=1 and displayed the full “An evening elsewhere” collection grid.",
-    "startPath": "/vela/collection/row-2",
+    "summary": "Activated the See all link. The collection changed to the full collection grid at /vela/collection/row-2?grid=1, showing the complete set of titles.",
+    "startPath": "/vela/collection/row-2?row=square-collections%7E1",
     "endPath": "/vela/collection/row-2?grid=1",
     "endAnchors": [
       {
@@ -101,7 +101,7 @@
         "testId": "collection-shelves"
       }
     ],
-    "endWaitMs": 15111,
+    "endWaitMs": 13734,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

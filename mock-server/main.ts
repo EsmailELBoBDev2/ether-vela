@@ -1094,7 +1094,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   const collectionPageMatch = /^\/collections\/([^/]+)\/page$/.exec(path);
   if (method === 'GET' && collectionPageMatch) {
     const row = rows.find(candidate => candidate.id === decodeURIComponent(collectionPageMatch[1]!));
-    if (process.env.VELA_MOCK_COLLECTION_PAGES !== '1' || row?.id !== 'row-2') {
+    const origin = url.searchParams.get('row');
+    if (process.env.VELA_MOCK_COLLECTION_PAGES !== '1' || row?.id !== 'row-2'
+      || origin !== minted(squareCollections).id) {
       fail('not-found', 'collection_page_not_found', 'Collection page not found');
     }
     const items = boundRow(g, row).items.filter(item => item.kind === 'title').map(item => ({ ...item, receiptToken: '' }));
@@ -1108,7 +1110,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       collection: { id: row.id, kind: 'collection', name: row.name, summary: 'Explore this collection in curated shelves.' },
       rows: sharedRows.filter(shelf => shelf.items.length),
       seeAll: { href: `/vela/v0/collections/${row.id}` },
-    } satisfies V.CollectionPage, g.id);
+    } satisfies V.CollectionPage, `${g.id}:${origin}`);
   }
   const collectionMatch = /^\/collections\/([^/]+)$/.exec(path);
   if (method === 'GET' && collectionMatch) {

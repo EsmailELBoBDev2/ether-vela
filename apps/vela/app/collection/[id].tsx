@@ -1,4 +1,4 @@
-// Shared collection shelves use the active Home row renderer. The collection route draws the grid.
+// Home collection shelves use the active Home row renderer. The collection route draws the grid.
 import { useLocalSearchParams } from 'expo-router';
 import type { SkinHost } from '@vela/skin';
 import { useCollectionPage } from '../../src/browse/collection-page';
@@ -9,8 +9,8 @@ import { PlaylistManager } from '../../src/playlists/playlist-manager';
 import { View } from 'react-native';
 
 export default function Collection() {
-  const { id = '', playlist, grid } = useLocalSearchParams<{ id: string; playlist?: string; grid?: string }>();
-  const collection = useCollectionPage(id, playlist === '1', grid === '1');
+  const { id = '', playlist, grid, row } = useLocalSearchParams<{ id: string; playlist?: string; grid?: string; row?: string }>();
+  const collection = useCollectionPage(id, playlist === '1', grid === '1' ? undefined : row);
   const { doc } = useVela();
   const page = (host: SkinHost) => collectionHost(host, collection);
   return <View style={{ flex: 1 }}><DocumentScreen route="collection" entry={id} page={page} node={collection.page.rowsPage ? doc?.collectionRows : undefined} />

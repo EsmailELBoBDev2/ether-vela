@@ -613,12 +613,15 @@ export class Catalogue {
     return reading;
   }
 
-  /** Open a shared collection layout, or read the ordinary grid when the server has none. */
-  async openCollection(id: string, signal?: AbortSignal): Promise<CollectionRowsModel | null> {
+  /** Open a collection from a Home row, or read the ordinary grid when the server has none. */
+  async openCollection(id: string, rowId?: string, signal?: AbortSignal): Promise<CollectionRowsModel | null> {
     const epoch = this.session.epoch;
     const connection = await this.session.ready();
     signal?.throwIfAborted();
-    const page = await this.retrying(() => connection.adapter.collectionPage?.(id, signal) ?? Promise.resolve(null), signal);
+    const adapter = connection.adapter;
+    const page = rowId
+      ? await this.retrying(() => adapter.collectionPage?.(id, rowId, signal) ?? Promise.resolve(null), signal)
+      : null;
     signal?.throwIfAborted();
     this.session.check?.(epoch, 'collection page');
     if (!page) {

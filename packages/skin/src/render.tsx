@@ -1130,7 +1130,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     ?? (ctx.ch ? channelCard(ctx.ch) : undefined)
     ?? (ctx.person ? contextCard(ctx.person.id || ctx.person.name, 'person', ctx.person.name, ctx.person.portrait) : undefined)
     ?? (ctx.extra ? contextCard(ctx.extra.id, 'extra', ctx.extra.name) : undefined);
-  const cardArg = node.press ? fill(node.press.arg, ctx, env) : '';
+  let cardArg = node.press ? fill(node.press.arg, ctx, env) : '';
+  if (node.press?.action === 'select' && env.route === 'home' && !env.query && ctx.row && ctx.card?.kind === 'collection') {
+    const [id, kind, receipt = '', showId = ''] = cardArg.split('|', 4);
+    if (id === ctx.card.id && kind === 'collection') cardArg = [id, kind, receipt, showId, ctx.row.id].join('|');
+  }
   const heroAction = !!ctx.hero && !!node.press && !isHeroControl(node.press.action, cardArg);
   const cardHref = node.press ? host.href?.(node.press.action, cardArg) : undefined;
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
@@ -1490,7 +1494,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       if (heroRank >= 0) buttonCarry?.add(target, heroRank);
       const unbindAndroidHero = heroRank >= 0 && androidTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
-      const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
+      const untrack = press ? trackButton(target, `${press.action}:${cardArg}`) : undefined;
       const contextTarget = web && cardPrimary ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
       if (contextTarget && contextHandler) contextTarget.addEventListener('contextmenu', contextHandler);
@@ -1524,7 +1528,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       releaseButton.current = release;
       return release;
     };
-    const pressArg = press ? fill(press.arg, ctx, env) : '';
+    const pressArg = cardArg;
     // The hero pager: a segment per featured title (one tab stop on the web), and its controls,
     // which hold the rotation while keyboard focus is on them.
     const heroSegment = web && isHeroSegment(press?.action, pressArg, ctx.index, !!ctx.hero);

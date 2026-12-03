@@ -22,8 +22,8 @@ export interface ServerAdapter {
   libraries(query: V.LibrariesQuery): Promise<V.Page<V.Library>>;
   library(id: string, query: V.LibraryBrowseQuery, options?: { fresh?: boolean; snapshot?: boolean }): Promise<V.LibraryContents>;
   collection(id: string, cursor?: string, limit?: number): Promise<V.CollectionContents>;
-  /** Ether's optional shared collection layout. A missing page returns null. */
-  collectionPage?(id: string, signal?: AbortSignal): Promise<V.CollectionPage | null>;
+  /** Ether's optional Home row collection layout. A missing page returns null. */
+  collectionPage?(id: string, rowId: string, signal?: AbortSignal): Promise<V.CollectionPage | null>;
   detail(id: string, fresh?: boolean): Promise<V.TitleDetail>;
   /** Catalogue search by name. Search by description is the DescriptiveSearch capability. */
   search(request: CatalogueSearch, signal?: AbortSignal): Promise<V.SearchResponse>;

@@ -2,7 +2,7 @@ import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 
-describe('Shared collection pages', () => {
+describe('Home collection pages', () => {
   test('opens shelves in server order and See all opens the full collection', async ({ agent, app, browser, screen }) => {
     await signInMockViewer(app, screen);
     try {
@@ -13,6 +13,10 @@ describe('Shared collection pages', () => {
         await browser.mouse.wheel(0, 1_200);
         return false;
       }, { timeout: 30_000 }).toBe(true);
+      const href = await collection.getAttribute('href');
+      const target = new URL(href ?? '', 'http://mock.invalid');
+      expect(target.pathname).toBe('/vela/collection/row-2');
+      expect(target.searchParams.get('row')).toMatch(/^square-collections~[0-9]+$/);
       await collection.tap();
 
       const heading = screen.getByRole('heading', 'An evening elsewhere');

@@ -11,40 +11,40 @@ export interface CollectionState {
   retry(): void;
 }
 
-export function useCollectionPage(id: string, playlist = false, grid = false): CollectionState {
+export function useCollectionPage(id: string, playlist = false, rowId?: string): CollectionState {
   const store = useVela();
   const current = useVelaState(state => state.collections[id]);
-  const shared = !playlist && !grid;
+  const hasOrigin = !playlist && !!rowId;
   const [attempt, setAttempt] = useState(0);
-  const [answer, setAnswer] = useState<{ id: string; attempt: number; rows?: CollectionRowsModel; failed?: true }>();
-  const result = shared && answer?.id === id && answer.attempt === attempt ? answer : undefined;
+  const [answer, setAnswer] = useState<{ id: string; rowId: string; attempt: number; rows?: CollectionRowsModel; failed?: true }>();
+  const result = hasOrigin && answer?.id === id && answer.rowId === rowId && answer.attempt === attempt ? answer : undefined;
   const missing = current === undefined;
 
   useEffect(() => {
-    if (!shared || !id) return;
+    if (playlist || !rowId || !id) return;
     const request = new AbortController();
-    void store.catalogue.openCollection(id, request.signal).then(
-      rows => { if (!request.signal.aborted) setAnswer({ id, attempt, rows: rows ?? undefined }); },
-      () => { if (!request.signal.aborted) setAnswer({ id, attempt, failed: true }); },
+    void store.catalogue.openCollection(id, rowId, request.signal).then(
+      rows => { if (!request.signal.aborted) setAnswer({ id, rowId, attempt, rows: rows ?? undefined }); },
+      () => { if (!request.signal.aborted) setAnswer({ id, rowId, attempt, failed: true }); },
     );
     return () => request.abort();
-  }, [store, id, shared, attempt]);
+  }, [store, id, rowId, playlist, attempt]);
 
   useEffect(() => {
-    if (!shared && missing && id) void (playlist ? store.playlists.open(id) : store.catalogue.collection(id));
-  }, [store, id, missing, playlist, shared]);
+    if (!hasOrigin && missing && id) void (playlist ? store.playlists.open(id) : store.catalogue.collection(id));
+  }, [store, id, missing, playlist, hasOrigin]);
 
   const page = useMemo<CollectionPage>(
     () => ({ kind: 'collection', rowsPage: result?.rows, model: current?.value, moreLoading: !!current?.value && current.load === 'loading' }),
     [current, result],
   );
   const load: Env['load'] = result?.failed ? 'failed' : result?.rows ? 'ready'
-    : shared && !result ? 'loading' : current?.load === 'failed' ? 'failed' : current?.value ? 'ready' : 'loading';
+    : hasOrigin && !result ? 'loading' : current?.load === 'failed' ? 'failed' : current?.value ? 'ready' : 'loading';
   const more = useCallback(() => void (playlist ? store.playlists.open(id, true) : store.catalogue.collection(id, true)), [store, id, playlist]);
   const retry = useCallback(() => {
-    if (shared) setAttempt(value => value + 1);
+    if (hasOrigin) setAttempt(value => value + 1);
     else void (playlist ? store.playlists.open(id) : store.catalogue.collection(id));
-  }, [store, id, playlist, shared]);
+  }, [store, id, playlist, hasOrigin]);
 
   return { page, load, more, retry };
 }

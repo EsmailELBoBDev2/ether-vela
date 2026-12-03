@@ -564,7 +564,7 @@ export interface Collection { id: ID; kind: 'collection' | 'playlist' | 'directo
 export interface CollectionContents extends Page<RowEntry> { collection: Collection }
 export interface CollectionPage {
   collection: { id: ID; kind: 'collection'; name: string; summary: string };
-  /** Ether's shared layout omits the Home feed's purpose. */
+  /** A Home collection layout omits the Home feed's purpose. */
   rows: (Omit<Row, 'purpose'> & { purpose?: RowPurpose })[];
   seeAll: { href: string };
 }
