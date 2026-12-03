@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveDocument, type RNode } from '../src/resolve';
-import { inlineMediaTitleCloseTargets, mediaTitleTree, TITLE_SCROLL_ID, withInlineMediaTitleActions } from '../src/resolve/media-title';
+import { inlineMediaTitleCloseTargets, mediaTitleTree, pluginPageTree, TITLE_SCROLL_ID, withInlineMediaTitleActions } from '../src/resolve/media-title';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
 
@@ -107,4 +107,15 @@ test('plugin pages inherit the active detail geometry and close controls and own
     expect(outlets[0].base.style.flex, name).toBe('1');
     expect(find(plugin, node => node.kind === 'widget' && node.widget === 'titleActions'), name).toEqual([]);
   }
+});
+
+test('a title frame without a close control gives the plugin page the same bare frame', () => {
+  const title: Node = { type: 'box', testId: 'detail-route', children: [
+    { type: 'box', testId: 'detail-frame', children: [{ type: 'text', text: 'Title contents' }] },
+  ] };
+  const page = pluginPageTree(title);
+  expect(page?.type === 'box' && page.children?.[0]).toMatchObject({
+    testId: 'detail-frame', children: [{ type: 'slot', slot: 'children' }],
+  });
+  expect(JSON.stringify(page)).not.toContain('detail-close');
 });

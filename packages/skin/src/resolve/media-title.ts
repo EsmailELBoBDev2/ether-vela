@@ -41,9 +41,24 @@ export function mediaTitleTree(title: Node | undefined): Node | undefined {
 
 /** A plugin page supplies its own scrolling root; the title frame only hosts it. */
 export function pluginPageTree(title: Node | undefined): Node | undefined {
-  return replaceTitleContent(title, {
+  const outlet: Node = {
     type: 'slot', slot: 'children', style: { flex: '1', 'min-height': '0px' }, inner: { flex: '1', 'min-height': '0px' },
-  }, true);
+  };
+  const slotted = replaceTitleContent(title, outlet, true);
+  if (slotted || title?.type !== 'box') return slotted;
+  // A skin can use a bare frame without a separate scrolling region.
+  const fillFrame = (root: Extract<Node, { type: 'box' }>, explicit: boolean): Node | undefined => {
+    if (!explicit || root.testId === 'detail-frame') {
+      return { ...root, children: [outlet, ...(root.children ?? []).filter(closes)] };
+    }
+    for (const child of root.children ?? []) {
+      if (child.type !== 'box') continue;
+      const frame = fillFrame(child, true);
+      if (frame) return { ...root, children: (root.children ?? []).map(node => node === child ? frame : node) };
+    }
+    return undefined;
+  };
+  return fillFrame(title, true) ?? fillFrame(title, false);
 }
 
 /** Reuse the resolved title frame and host a built-in page in its media slot. */
