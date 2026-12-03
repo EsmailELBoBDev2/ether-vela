@@ -175,8 +175,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return undefined;
   }
 
-  /** `rendererVersion`: the skin renderer this client draws (RENDERER_VERSION), sent as
-   * X-Vela-Screen-Renderer on bootstrap and every screen call. Without it Ether lists no screens. */
+  /** `rendererVersion`: the renderer advertised on bootstrap, library pages and screen calls. */
   constructor(private readonly origin: string, credentials: Credentials, capabilityContext: string, onSessionRejected?: () => void, private readonly rendererVersion?: number,
     /** The Studio live preview token while previewing (sent as X-Vela-Screen-Preview: drafts instead of published documents). */
     private readonly screenPreview: () => string | undefined = () => undefined) {
@@ -190,7 +189,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     if (!this.rendererVersion) return {};
     const language = localeContext().locale;
     const preview = this.screenPreview();
-    return { 'X-Vela-Screen-Renderer': String(this.rendererVersion), ...(language ? { 'X-Vela-Language': language } : {}), ...(preview ? { 'X-Vela-Screen-Preview': preview } : {}) };
+    return { ...this.rendererHeader, ...(language ? { 'X-Vela-Language': language } : {}), ...(preview ? { 'X-Vela-Screen-Preview': preview } : {}) };
+  }
+
+  private get rendererHeader(): Record<string, string> {
+    return this.rendererVersion ? { 'X-Vela-Screen-Renderer': String(this.rendererVersion) } : {};
   }
 
   setCapabilityContext(context: string): void {
@@ -430,7 +433,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async libraries(librariesQuery: V.LibrariesQuery) {
-    const page = await this.http.request<V.Page<V.Library>>('GET', `/libraries${query(librariesQuery)}`, undefined, CACHED);
+    const page = await this.http.request<V.Page<V.Library>>('GET', `/libraries${query(librariesQuery)}`, undefined,
+      { ...CACHED, headers: this.rendererHeader });
     for (const library of page.items) {
       this.declaredLibraries.set(library.id, library);
       if (library.tabs?.some(tab => tab.kind === 'people')) { this.personSupport = 'yes'; this.supportsPersonFilmography = true; }
