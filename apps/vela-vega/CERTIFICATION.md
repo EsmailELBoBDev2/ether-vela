@@ -3,7 +3,26 @@
 Target device: **Fire TV Stick 4K Select** (`armv7`, Vega OS 2.1 / OE 4.0.0, React Native for Vega 0.83)
 Package ID: `org.vela.vega`
 
-The device and package results below describe the pre-integration Vega build.
+## Integrated release candidate
+
+The production VPKG built from main's Vega integration plus the audio and removal-guard fixes passed third-party and ABI validation with Vega SDK 2.0.15159. It is 8,607,777 bytes and has SHA-256 `82c5df76050c7ca32a2785e907f4cc2b86f03ec4238b61d23e819e237d818cea`. The lab ran the same code with a separate package ID so the existing install could stay in place.
+
+| Flow | Result on `firetv-vega` |
+| --- | --- |
+| Account and navigation | Ether Quick Connect, signed-in relaunch, Home, title, guide and CHROMA 80 tuning worked. Pressing Home during live playback and relaunching reached signed-in Home. Foreground playback resumption and decoder release still need a lifecycle test with media-session telemetry. |
+| Audio | Fullscreen output was enabled. An eight-second HDMI capture peaked at −12.7 dBFS during Shrek 2 playback. The lab sink was capture-only and audio was analyzed without monitoring or speaker output. |
+| Blu-ray menus and chapters | Shrek 2 displayed its animated top menu. D-pad and Select opened Scenes and started a chapter. Back from chapter playback reached the title with Disc menu focused after the removal-guard fix. Return to the interactive menu failed. Test a known BD-J fixture end to end, including the popup and return from feature playback. |
+| Season poster focus | TV Shows → JoJo’s Bizarre Adventure → Stardust Crusaders opened Season 2. Hardware Back returned to the Fire TV launcher. Season poster focus restoration fails on this path. |
+| Card trailers | Turned Trailer previews on and held focus on The Fast and the Furious card. The poster stayed visible. The 975 MiB host profile selects the shared lite tier, which disables card previews. Treat card trailers as unavailable on this target until the preview source and concurrent decoder behavior are verified. |
+| DVR | CHROMA 80 tuned and paused and resumed. Rewind while playing or paused did not establish a measurable behind-live state or expose Go Live in this run. Recheck on a channel with a confirmed timeshift window and verify the position before seeking, after seeking and after Go Live. |
+| Source loss and remux | Source-loss recovery requires an isolated fault-injection source reachable from the device. The stick could not connect to the synthetic fixture endpoint from the lab Wi-Fi. Verify session replacement during playback and verify an Ether HLS plan explicitly marked remux on hardware. |
+| HDR and passthrough | The lab's stereo capture path could verify PCM audio. Verify HDR output on an HDR display with signal diagnostics and bitstream passthrough on a compatible receiver. Continue advertising the current H.264/AAC SDR playback profile. |
+
+Before submission, resolve season Back and disc-menu return, and verify the support intended for the first store version. Rerun caption selection, accessibility and remote navigation, background and foreground media ownership, and audio routing for HDMI and Bluetooth on the candidate. Prepare rights-cleared listing screenshots and assets, the privacy disclosure, and the content rating. Submit only after review of the final signed package and store materials. [Amazon pre-submission testing](https://developer.amazon.com/docs/vega/2.0/test-before-submission) · [Media player requirements](https://developer.amazon.com/docs/vega/2.0/media-player-requirements)
+
+## Pre-integration evidence
+
+The checklist below records the earlier device and package results unless a line identifies the integrated candidate.
 
 ## 1. Package Manifest & Compatibility Contract
 
@@ -65,4 +84,5 @@ The device and package results below describe the pre-integration Vega build.
 - [x] `assets/store/tv-banner-1280x720.png` (1280×720 PNG)
 - [x] `assets/store/tv-background-1920x1080.png` (1920×1080 PNG)
 - [ ] Amazon Developer Console: create app listing, attach screenshots (1920×1080 HDMI captures), upload signed `vela-vega_armv7.vpkg`, complete content rating & privacy questionnaire, and submit for Appstore review.
-- [ ] Note before public store submission: enable user-controlled audio output in `modules/vela-player/src/vega/view.tsx` (currently muted for lab testing) once unmuted HDMI audio verification is signed off on dedicated hardware.
+- [x] Integrated candidate enables fullscreen audio and applies user mute and volume commands in `modules/vela-player/src/vega/view.tsx`. HDMI capture verified real audio output.
+- [ ] Verify the integrated candidate's mute and volume controls, HDMI and Bluetooth output changes, and media release on backgrounding on supported hardware.
