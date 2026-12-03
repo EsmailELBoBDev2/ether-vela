@@ -25,7 +25,9 @@ import Foundation
                           mediaHTTPStatus(code: -16845, comment: "CoreMediaErrorDomain error -16845 - HTTP 429: (unhandled)") == 429,
                           mediaHTTPStatus(code: nil, comment: "HTTP/1.1 429 Too Many Requests") == 429,
                           mediaHTTPStatus(code: -16849, comment: "Connection closed") == nil,
-                          mediaHTTPStatus(code: 200, comment: "Media 429") == nil
+                          mediaHTTPStatus(code: 200, comment: "Media 429") == nil,
+                          mediaRetryWait(attempt: 0, elapsed: 59, retryAfter: nil) == 1,
+                          mediaRetryWait(attempt: 0, elapsed: 60, retryAfter: nil) == nil
                     else { exit(2) }
                     print("avplayer_status_ok")
                     return

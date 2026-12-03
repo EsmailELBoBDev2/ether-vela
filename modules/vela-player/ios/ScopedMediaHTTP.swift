@@ -18,11 +18,13 @@ func mediaHTTPStatus(code: Int?, comment: String?) -> Int? {
     return Int(comment[status].suffix(3))
 }
 
+let mediaReadRetryBudget: TimeInterval = 60
+
 func mediaRetryWait(attempt: Int, elapsed: TimeInterval, retryAfter: TimeInterval?) -> TimeInterval? {
     let delays: [TimeInterval] = [1, 2, 4, 8, 15, 15, 15]
     guard delays.indices.contains(attempt) else { return nil }
     let wait = max(delays[attempt], retryAfter ?? 0)
-    return wait <= 60 - elapsed ? wait : nil
+    return wait <= mediaReadRetryBudget - elapsed ? wait : nil
 }
 
 func mediaRetryAfter(_ value: String?, now: Date = Date()) -> TimeInterval? {

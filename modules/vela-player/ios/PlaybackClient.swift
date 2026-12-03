@@ -40,6 +40,9 @@ final class PlaybackClient {
     private var reconnecting = false
     private var readRetryStarted: TimeInterval?
     private var lastRemoteHLSItem: AVPlayerItem?
+    private var remoteHLSReadErrors: AnyCancellable?
+    private var remoteHLSRetryDeadline: Task<Void, Never>?
+    private var remoteHLSRetryPosition: Double?
     private var readRetryAttempt = 0
     private var engine: AetherEngine?
     /// Bytes delivered (through the scoped reader, and Aether's own pull from the source), and the
@@ -246,6 +249,7 @@ final class PlaybackClient {
             guard let self, !self.dead else { return }
             self.liveRateObservation = nil
             self.liveItemObservation = nil
+            self.remoteHLSReadErrors = nil
             self.lastRemoteHLSItem = nil
             self.subscriptions.removeAll()
             self.rendering.removeSurface()
@@ -285,7 +289,7 @@ final class PlaybackClient {
                 // engine. Only subsequent transitions can fail this client's source.
                 if self.remoteHLS {
                     engine.$currentAVPlayerItem.dropFirst().compactMap { $0 }.sink { [weak self] item in
-                        self?.lastRemoteHLSItem = item
+                        self?.observeRemoteHLSItem(item)
                     }.store(in: &self.subscriptions)
                 }
                 engine.$state.dropFirst().sink { [weak self] state in
@@ -309,7 +313,10 @@ final class PlaybackClient {
                     }
                 }.store(in: &self.subscriptions)
                 engine.clock.$currentTime.sink { [weak self] time in
-                    if let self, self.readRetryStarted != nil, time > self.start + 10 { self.readRetryStarted = nil; self.readRetryAttempt = 0 }
+                    if let self, self.remoteHLSRetryPosition == nil, self.readRetryStarted != nil, time > self.start + 10 {
+                        self.readRetryStarted = nil
+                        self.readRetryAttempt = 0
+                    }
                     self?.prepareFrameOutput()
                     self?.reportPresentation()
                     if self?.engine?.hasFirstFrameReadyForDisplay == true {
@@ -450,7 +457,9 @@ final class PlaybackClient {
                 // A new source starts at 1× in Aether; the viewer's speed carries over (not on live).
                 if !self.isLive, self.rate != 1 { engine.setRate(self.rate) }
                 self.pictureInPicture?.rebuild()
-                if self.properties["reconnecting"] as? Bool == true { self.emit("reconnecting", false) }
+                if self.remoteHLSRetryPosition == nil, self.properties["reconnecting"] as? Bool == true {
+                    self.emit("reconnecting", false)
+                }
                 self.readLiveWindow()
                 self.emit("track-list", engine.audioTracks.map { self.track($0, type: "audio") } + engine.subtitleTracks.map { self.track($0, type: "sub") })
                 self.publishVideoParams(engine, format: engine.videoFormat)
@@ -607,11 +616,49 @@ final class PlaybackClient {
         #endif
         rendering.drawCaptions(engine: engine, offset: subtitleOffset)
     }
-    private func failPath() {
-        guard !dead, !failed, !reconnecting else { return }
+    private func observeRemoteHLSItem(_ item: AVPlayerItem) {
+        lastRemoteHLSItem = item
+        remoteHLSReadErrors = NotificationCenter.default.publisher(for: AVPlayerItem.newErrorLogEntryNotification, object: item)
+            .sink { [weak self, weak item] _ in
+                Task { @MainActor in
+                    guard let self, let item, item === self.lastRemoteHLSItem else { return }
+                    self.noteRemoteHLSReadError(item)
+                }
+            }
+        noteRemoteHLSReadError(item)
+    }
+
+    private func noteRemoteHLSReadError(_ item: AVPlayerItem) {
+        guard !dead, !failed, remoteHLSRetryPosition == nil,
+              let event = item.errorLog()?.events.last,
+              let status = mediaHTTPStatus(code: event.errorStatusCode, comment: event.errorComment),
+              transientMediaHTTPStatus(status) else { return }
+        // AVPlayer may keep fetching internally without failing the item. Count that
+        // time in the same window as a host-initiated reopen.
+        let now = ProcessInfo.processInfo.systemUptime
+        let began = readRetryStarted ?? now
+        readRetryStarted = began
+        remoteHLSRetryPosition = presentation.position ?? start
+        let remaining = max(0, mediaReadRetryBudget - (now - began))
+        remoteHLSRetryDeadline = Task { @MainActor [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) } catch { return }
+            self?.failPath(readBudgetExpired: true)
+        }
+        reportPresentation()
+    }
+
+    private func clearRemoteHLSRetry() {
+        remoteHLSRetryDeadline?.cancel()
+        remoteHLSRetryDeadline = nil
+        remoteHLSRetryPosition = nil
+    }
+
+    private func failPath(readBudgetExpired: Bool = false) {
+        guard !dead, !failed, !reconnecting || readBudgetExpired else { return }
         if received.originalLost {
             start = (properties["time-pos"] as? Double) ?? start
             failed = true
+            clearRemoteHLSRetry()
             engine?.stop()
             onEvent?(.originalLost(position: start))
             return
@@ -641,9 +688,9 @@ final class PlaybackClient {
             mediaHTTPStatus(code: underlyingError?.code, comment: underlyingError?.localizedDescription) ??
             mediaHTTPStatus(code: typedHTTPCode, comment: remoteHLS ? failure?.message : nil)
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
-        let retryRead = httpStatus.map(transientMediaHTTPStatus) ??
-            (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0)))
-        if retryRead, let url {
+        let retryRead = readBudgetExpired || (httpStatus.map(transientMediaHTTPStatus) ??
+            (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0))))
+        if retryRead, !readBudgetExpired, let url {
             let now = ProcessInfo.processInfo.systemUptime
             let began = readRetryStarted ?? now
             readRetryStarted = began
@@ -668,6 +715,7 @@ final class PlaybackClient {
             }
         }
         failed = true
+        clearRemoteHLSRetry()
         loadTask?.cancel()
         if engine?.hasFirstFrameReadyForDisplay == true {
             start = (properties["time-pos"] as? Double) ?? start
@@ -681,6 +729,7 @@ final class PlaybackClient {
         if retainPausedPicture { freezePicture() }
         liveRateObservation = nil
         liveItemObservation = nil
+        remoteHLSReadErrors = nil
         lastRemoteHLSItem = nil
         subscriptions.removeAll()
         pictureInPicture?.detach()
@@ -722,6 +771,16 @@ final class PlaybackClient {
         }
         if properties["paused-for-cache"] as? Bool != starved { emit("paused-for-cache", starved) }
         if properties["time-pos"] as? Double != position { emit("time-pos", position) }
+        if let retryPosition = remoteHLSRetryPosition, !reconnecting {
+            if !starved, abs(position - retryPosition) > 0.25 {
+                clearRemoteHLSRetry()
+                readRetryStarted = nil
+                readRetryAttempt = 0
+                if properties["reconnecting"] as? Bool == true { emit("reconnecting", false) }
+            } else if starved, properties["reconnecting"] as? Bool != true {
+                emit("reconnecting", true)
+            }
+        }
         if starved != reportedStarved, !preview, tile == nil {
             // Without URLs: whether the picture moves, for a slow or dead start in the device log.
             print("[vela-player] presentation \(starved ? "starved" : "moving") at \(String(format: "%.2f", position))"
@@ -802,7 +861,9 @@ final class PlaybackClient {
         loadTask = nil
         liveRateObservation = nil
         liveItemObservation = nil
+        remoteHLSReadErrors = nil
         lastRemoteHLSItem = nil
+        clearRemoteHLSRetry()
         subscriptions.removeAll()
         pictureInPicture?.detach()
 
