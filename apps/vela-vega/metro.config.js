@@ -43,7 +43,6 @@ const systemPackages = new Map(Object.entries({
 const sharedFiles = new Map([
   [local('../vela/src/launch'), './src/launch'],
   [local('../vela/src/document-viewport'), './src/document-viewport'],
-  [local('../../packages/skin/src/motion'), './src/motion'],
   [local('../../packages/skin/src/background-paint'), './src/gradient'],
   [local('../vela/src/data/platform'), './src/platform'],
   [local('../vela/src/data/preferences'), './src/storage'],

@@ -9,6 +9,7 @@ import {
   systemTvFocus,
   tvFocus,
   usesOwnTvKeyboard,
+  usesStaticDocumentMotion,
 } from '../src/tv-focus';
 
 const SKIN_SRC = join(import.meta.dir, '..', 'src');
@@ -50,6 +51,12 @@ describe('host-supplied TV focus and keyboard facts', () => {
     expect(capturesTvRemote()).toBe(false);
     setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, capturedRemote: true });
     expect(capturesTvRemote()).toBe(true);
+  });
+
+  test('opts into static document motion by host capability', () => {
+    expect(usesStaticDocumentMotion()).toBe(false);
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, staticDocumentMotion: true });
+    expect(usesStaticDocumentMotion()).toBe(true);
   });
 
   test('reports system TV mode (tvOS)', () => {

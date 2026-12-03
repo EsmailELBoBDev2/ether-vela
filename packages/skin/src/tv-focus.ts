@@ -17,6 +17,8 @@ export interface TvHostFacts {
   tvKeyboard: boolean;
   /** Whether the host reports each raw direction key-down, repeat, and release. */
   capturedRemote?: boolean;
+  /** The host only renders the settled frame of a finite document motion preset. */
+  staticDocumentMotion?: boolean;
 }
 
 let facts: TvHostFacts = { tvFocus: 'none', tvKeyboard: false };
@@ -54,4 +56,8 @@ export function usesOwnTvKeyboard(): boolean {
 /** Whether the host supplies captured remote events and direction quiet signals. */
 export function capturesTvRemote(): boolean {
   return facts.capturedRemote === true;
+}
+
+export function usesStaticDocumentMotion(): boolean {
+  return facts.staticDocumentMotion === true;
 }
