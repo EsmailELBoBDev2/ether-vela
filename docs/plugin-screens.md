@@ -391,6 +391,12 @@ which today means a quarter larger on TV and Android TV's pixel scale. This is t
   and the screens-only live routes in the same release that ships plugin screens. Vela deletes the
   hard-coded Sports, the score bug, the ticker and the alerts code in the same release. Builds
   that predate plugin screens show no Sports screen.
+- Renderer 27 gives the root `sections` of a standalone plugin `section` or `page` the same
+  horizontal gutter as the built-in pages. A root `padding`, `padding-left` or `padding-right`
+  declaration may override either side. The route already supplies the safe-area inset.
+  Documents declaring renderer 26 or earlier keep their existing layout, including Sports’
+  child insets. Nested blocks use the root gutter and keep explicit child padding. Remove
+  matching child gutters when opting into renderer 27.
 - A schema change is additive within a renderer version. Anything else bumps the version.
   Ether's `plugin-screen.v1.json` is generated from `packages/protocol/screen.ts` by a tool in
   this repository (`tools/screen-schema.ts`, phase 0), and its digest is recorded beside

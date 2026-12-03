@@ -21,8 +21,9 @@ import { inheritText } from '../text-inheritance';
 import type { Ctx, Env } from '../vocabulary';
 import { FocusBand, hasFocusableChild } from './focus';
 import { FIRST_SECTIONS, initialStreamedCount, nextStreamedCount, parsePoints } from './layout-math';
-import { sectionsContentPadding } from './sections-padding';
-import { useBlockLook, type BlockLook } from './look';
+import { sectionsContentPadding, sectionsPagePadding } from './sections-padding';
+import { boxStyle } from '../translate';
+import { PageContentWidth, useBlockLook, type BlockLook } from './look';
 import { ScopedRecordNode } from './record-scope';
 import { useScreenBlockRuntime, type BlockRNodeCommon, type SectionsBlockNode } from './types';
 
@@ -142,6 +143,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const look = useBlockLook();
   const runtime = useScreenBlockRuntime();
   const parentText = useContext(InheritedContext);
+  const inheritedContentWidth = useContext(PageContentWidth);
   const { px } = look;
 
   const isPage = runtime?.presentation === 'page';
@@ -160,7 +162,19 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   // Place that edge below the shell bar so focus stays visible on the way back up.
   const viewportTop = guidedTV && !embedded && !isPage ? look.barTop : 0;
   const bottomPad = embedded ? content.bottom ?? 0 : px(isPage ? 48 : 64) + (isPage ? 0 : gap);
-  const sidePads = embedded ? { paddingLeft: content.left ?? 0, paddingRight: content.right ?? 0 } : {};
+  // The surrounding route or PageFrame has already applied the horizontal safe area.
+  // Pre-27 plugin pages keep their own insets on child sections (including Sports).
+  const measure = { viewport: host.viewport, fontSize: parentText.fontSize, axis: 'x' as const };
+  const rootPadding = !embedded && node.pageGutter
+    ? boxStyle(sectionsPagePadding(node, ctx, host.env), measure).style
+    : undefined;
+  const left = rootPadding?.paddingLeft ?? look.gutter;
+  const right = rootPadding?.paddingRight ?? look.gutter;
+  const sidePads = embedded ? { paddingLeft: content.left ?? 0, paddingRight: content.right ?? 0 }
+    : rootPadding ? { paddingLeft: left, paddingRight: right } : {};
+  const sideWidth = (side: typeof left) => typeof side === 'number' ? side
+    : typeof side === 'string' && side.endsWith('%') ? look.width * parseFloat(side) / 100 : 0;
+  const contentWidth = rootPadding ? Math.max(0, look.width - sideWidth(left) - sideWidth(right)) : inheritedContentWidth;
 
   const inheritedRows: Record<string, string> = {};
   for (const [k, v] of Object.entries(node.base.style ?? {})) {
@@ -217,6 +231,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
 
   return (
     <InheritedContext.Provider value={text}>
+      <PageContentWidth.Provider value={contentWidth}>
       <ScrollView
         testID={testID}
         style={{ flex: 1, marginTop: viewportTop }}
@@ -253,6 +268,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
         })}
         {mountedCount < visibleChildren.length ? <SectionsPlaceholder look={look} /> : null}
       </ScrollView>
+      </PageContentWidth.Provider>
     </InheritedContext.Provider>
   );
 }

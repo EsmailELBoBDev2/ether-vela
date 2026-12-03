@@ -117,7 +117,7 @@ export type RNode = Common & (
   | { kind: 'widget'; widget: string; params: Record<string, string> }
   // Renderer 19 blocks (docs/plugin-screens.md), drawn by ./blocks. Per-class values are already
   // picked for the viewport; `Value`s read raw data (record references followed).
-  | { kind: 'sections'; children: RNode[]; gap?: string }
+  | { kind: 'sections'; children: RNode[]; gap?: string; pageGutter?: true }
   | { kind: 'shelf'; items: Items; item: RNode; itemWidth?: string; gap?: string; stableOrder: boolean; empty?: RNode }
   | { kind: 'grid'; items: Items; item: RNode; columns: number; gap?: string }
   | { kind: 'marquee'; items: Items; item: RNode; gap?: string; speed?: number }
