@@ -9,7 +9,8 @@ import { StateBox, idle } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { Session } from '../src/store/session';
 import type { Bootstrap, Row as WireRow } from '../src/wire';
-import { libraryOrderKey } from '../src/library-order';
+import { libraryOrderKey, shownHeroCards, withoutHiddenLibraries } from '../src/library-order';
+import { viewerLibraryOrder } from '../src/store/library-orders';
 
 const title = (id: string, positionSeconds = 0, played = false) => ({
   id, kind: 'movie', name: id, summary: '', genres: [], durationSeconds: 100, artwork: [],
@@ -541,4 +542,70 @@ test('a late library named while Home is read again stays on the Home that read 
   open();
   await refresh;
   expect(libraries(box.get().home.value!.rows[0]!.items)).toEqual(['noir@', 'p1@shows', 'heat@']);
+});
+
+/** Every title a viewer who hid `hidden` would see on Home (heroes and shelves), at each change of Home. */
+function watchShown(box: StateBox<VelaState>, hidden: string[]) {
+  const seen: string[][] = [];
+  const record = () => {
+    const value = box.get().home.value;
+    if (!value) return;
+    seen.push([...shownHeroCards(value.hero, hidden).map(card => `hero:${card.id}`), ...value.rows.flatMap(row => withoutHiddenLibraries(row.items, hidden).map(card => card.id))]);
+  };
+  const stop = box.subscribe(record);
+  return { seen, stop, now: () => seen.at(-1) ?? [] };
+}
+
+test('while a library is hidden, a title still being placed stays off Home: it never shows and then goes, and shows once placed in a shown library', async () => {
+  const { feed, late } = lateFeed();
+  const pilot = episodeOf('pilot', 's1');
+  const heroes = [pilot, title('heat')].map(value => ({ title: value, receiptToken: '', reason: 'featured', action: { kind: 'play', titleId: value.id } }));
+  const bootstrap = feed.bootstrap.bind(feed);
+  feed.bootstrap = snapshot => ({ ...bootstrap(snapshot), heroes }) as unknown as Bootstrap;
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: [pilot, title('heat'), { ...title('ronin'), libraryId: 'films' }] as never }];
+  const { box, home } = harness(feed);
+  box.update('auth', () => ({ serverId: 'srv', viewerId: 'viewer' }) as never);
+  box.update('libraryOrders', () => ({ [libraryOrderKey('srv', 'viewer')]: { order: [], hidden: ['kids'] } }));
+  const watch = watchShown(box, ['kids']);
+  try {
+    await home.ensure();
+    // Pending: only the title already placed shows.
+    expect(watch.now()).toEqual(['ronin']);
+    // The lookups answer: the episode's series is in Kids (hidden), Heat in Films (shown).
+    late.publish(new Map([['s1', 'kids'], ['heat', 'films']]));
+    expect(watch.now()).toEqual(['hero:heat', 'heat', 'ronin']);
+    // At no point did the hidden library's title reach Home, and Heat never showed before it was placed.
+    expect(watch.seen.some(ids => ids.some(id => id.endsWith('pilot')))).toBe(false);
+    const placed = watch.seen.findIndex(ids => ids.includes('heat'));
+    expect(watch.seen.slice(placed).every(ids => ids.includes('heat'))).toBe(true);
+  } finally { watch.stop(); }
+});
+
+test('with nothing hidden, a title no library names shows on Home as before and Home reads nothing more for it', async () => {
+  const feed = new Feed();
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: films('film', 60) }];
+  const { box, home } = harness(feed);
+  box.update('auth', () => ({ serverId: 'srv', viewerId: 'viewer' }) as never);
+  await home.ensure();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(feed.calls).toEqual(['bootstrap']);
+  expect(withoutHiddenLibraries(box.get().home.value!.rows[0]!.items, viewerLibraryOrder(box.get())?.hidden)).toHaveLength(20);
+});
+
+test('while a library is hidden, a shelf whose titles cannot be placed reads on to fill, a few pages per Home read and no further', async () => {
+  const feed = new Feed();
+  // 200 titles no library names, then one in a shown library past where the read-on stops.
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: [...films('unplaced', 200), { ...title('heat'), libraryId: 'films' }] as never }];
+  const { box, home } = harness(feed);
+  box.update('auth', () => ({ serverId: 'srv', viewerId: 'viewer' }) as never);
+  box.update('libraryOrders', () => ({ [libraryOrderKey('srv', 'viewer')]: { order: [], hidden: ['kids'] } }));
+  await home.ensure();
+  const deadline = performance.now() + 1000;
+  while (feed.calls.length < 6 || box.get().home.rowsLoading.length) {
+    if (performance.now() > deadline) throw new Error(JSON.stringify(feed.calls));
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(feed.calls).toEqual(['bootstrap', 'row new@1 new@1|20', 'row new@1 new@1|40', 'row new@1 new@1|60', 'row new@1 new@1|80', 'row new@1 new@1|100']);
+  expect(withoutHiddenLibraries(box.get().home.value!.rows[0]!.items, ['kids'])).toEqual([]);
 });

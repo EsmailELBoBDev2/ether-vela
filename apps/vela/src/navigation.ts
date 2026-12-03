@@ -1,7 +1,7 @@
 // The shell's navigation (env.navigation): the server's libraries in the viewer's order without
 // the ones they hid, with plugin screens after Live TV. Guide-only servers get a Live TV
 // destination in the same ordered list. Home leaves out the titles of the libraries they hid.
-import { arrangeLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, msg, shownHeroCards, viewerLibraryOrder, withoutHiddenLibraries, type Card, type Destination, type Row, type VelaState } from '@vela/core';
+import { arrangeLibraries, homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, msg, shownHeroCards, viewerLibraryOrder, withoutHiddenLibraries, type Card, type Destination, type Row, type VelaState } from '@vela/core';
 import { calendarOffered } from '@vela/core';
 import { withScreens } from './plugin-screens';
 
@@ -50,7 +50,7 @@ export function homeForNavigation(home: VelaState['home']['value'], showLive: bo
 
 /** The heroes Home draws (env.home's): the hero rotation and the trailer previews count these. */
 export function shownHeroes(state: Pick<VelaState, 'auth' | 'home' | 'libraryOrders'>): Card[] {
-  return shownHeroCards(state.home.value?.hero ?? [], viewerLibraryOrder(state)?.hidden);
+  return shownHeroCards(state.home.value?.hero ?? [], homeHiddenLibraries(state));
 }
 
 /** The row a See all page starts from. Opened from Home, Home's row as read, titles of hidden

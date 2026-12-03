@@ -81,7 +81,7 @@ export { storedPlayerSettings, type PictureFit, type PlayerSettingsState, type S
 export { matchSeriesTracks, matchTrack, MAX_SERIES_TRACKS, parseSeriesTrackKey, pruneSeriesTracks, removeServerSeriesTracks, seriesTrackKey, storedSeriesTracks, trackChoiceOf, trackCodecFamily, type SeriesTrackChoice, type SeriesTrackMap, type SeriesTrackMatch, type SeriesTrackPreference } from './series-tracks';
 export type { SeriesTracksState } from './store/series-tracks';
 export { arrangeLibraries, libraryQualifiers, orderLibraries, shownHeroCards, withoutHiddenLibraries, type LibraryOrder, type LibraryQualifier, type OrderedLibrary } from './library-order';
-export { LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, type LibraryOrdersState } from './store/library-orders';
+export { homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, type LibraryOrdersState } from './store/library-orders';
 export { autoplayNext, current as currentInQueue, queuedNext, sourceNext, upNext, type AudioQueue, type RepeatMode } from './audio/queue';
 export { albumOrder, audioCardsOf, listenFrom, playStart, resumePoint } from './audio/cards';
 export { audioKey, isLiked, likedTitleIds, nextRate, playingItem, runAudioKey, setTitleLiked, type AudioKeyCommand, type AudioKeyInput } from './audio/keys';

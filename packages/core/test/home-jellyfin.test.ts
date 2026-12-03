@@ -126,3 +126,38 @@ test('a library named after Home stopped waiting for it still reaches the Home o
     expect(ancestors).toBe(0);
   } finally { views.resolve(); }
 });
+
+test('while a library is hidden, a title whose lookup failed stays off Home and is looked up again at the next Home read', async () => {
+  let ancestors = 0;
+  const seen = routes({
+    'GET /jf/Users/A/Views': { Items: [view('movies'), view('shows')] },
+    'GET /jf/Items/m1/Ancestors': () => ++ancestors === 1 ? new Response('down', { status: 500 }) : [view('shows')],
+  });
+  const store = vela();
+  // The viewer hid Movies.
+  const shown = () => withoutHiddenLibraries(store.getState().home.value!.rows[0]!.items, ['movies']).map(card => card.id);
+  await store.home.load();
+  expect(ancestors).toBe(1);
+  expect(store.getState().home.value!.rows[0]!.items[0]!.libraryId).toBeUndefined();
+  expect(shown()).toEqual([]);
+  // The failure was not kept as an answer: the next read asks again and places it in a shown library.
+  await store.home.load();
+  await until(() => store.getState().home.value!.rows[0]!.items[0]!.libraryId === 'shows');
+  expect(ancestors).toBe(2);
+  expect(shown()).toEqual(['m1']);
+  expect(seen.filter(({ url }) => url.pathname.endsWith('/Items/Resume'))).toHaveLength(2);
+});
+
+test('with nothing hidden, a title whose lookup failed shows on Home, and Home reads nothing more for it', async () => {
+  const seen = routes({
+    'GET /jf/Users/A/Views': { Items: [view('movies')] },
+    'GET /jf/Items/m1/Ancestors': new Response('down', { status: 500 }),
+  });
+  const store = vela();
+  await store.home.load();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const card = store.getState().home.value!.rows[0]!.items[0]!;
+  expect(card.libraryId).toBeUndefined();
+  expect(withoutHiddenLibraries([card], [])).toEqual([card]);
+  expect(seen.filter(({ url }) => /Ancestors|Items\/Resume|\/Views/.test(url.pathname)).map(({ url }) => url.pathname.replace(/^\/jf/, ''))).toEqual(['/Users/A/Items/Resume', '/Users/A/Views', '/Items/m1/Ancestors']);
+});

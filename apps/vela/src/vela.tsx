@@ -10,7 +10,7 @@ import { usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
-import { createVela, stopSessionsOnPageHide, viewerLibraryOrder, type Vela as Store, type VelaState } from '@vela/core';
+import { createVela, homeHiddenLibraries, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
 import { VelaPlayerView } from '@vela/player';
 import { useFold } from '@vela/fold';
@@ -213,9 +213,9 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
-  useTopShelf(auth, state.home, viewerLibraryOrder(state)?.hidden);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
-  const hidden = viewerLibraryOrder(state)?.hidden;
+  const hidden = homeHiddenLibraries(state);
+  useTopShelf(auth, state.home, hidden);
   useEffect(() => store.home.readOnHidden(), [hidden, store]);
 
   useEffect(() => {

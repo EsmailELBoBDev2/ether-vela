@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { useVela, useVelaState } from '@vela/core/react';
-import { libraryCardArtwork, viewerLibraryOrder } from '@vela/core';
+import { homeHiddenLibraries, libraryCardArtwork } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import { readOnPastHidden, rowForNavigation } from '../../src/navigation';
 import { DocumentScreen } from '../../src/screen';
@@ -14,7 +14,7 @@ export default function RowPage() {
   useEffect(() => {
     if (id && (!current || (current.load === 'ready' && current.value?.continuation === 'more' && !current.value.nextCursor))) void store.rows.load(id);
   }, [id, current, store]);
-  const hidden = useVelaState(state => viewerLibraryOrder(state)?.hidden);
+  const hidden = useVelaState(homeHiddenLibraries);
   const row = rowForNavigation(current?.value, from === 'home', hidden);
   // Cards shown when the viewer asked for more, and pages read on since: a page whose titles are all
   // in hidden libraries adds no card, so the next is read straight away (a few times at most).

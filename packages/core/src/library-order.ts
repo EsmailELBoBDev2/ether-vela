@@ -33,11 +33,18 @@ export function arrangeLibraries<T extends { id: string }>(libraries: T[], prefe
   return orderLibraries(libraries, preference).filter(item => !item.hidden).map(item => item.library);
 }
 
-/** The titles that are not in a library the viewer hid (Home's rows and heroes). A title that
- * names no library stays. The same list when none is left out. */
-export function withoutHiddenLibraries<T extends { libraryId?: string }>(titles: T[], hidden: readonly string[] | undefined): T[] {
+/** Row entries that are not titles (a card's kind for them; a title's media role may share a name). */
+const ENTRY_KINDS = ['collection', 'playlist', 'directory', 'person', 'channel'];
+
+/** The titles that are not in a library the viewer hid (Home's rows and heroes). While any library
+ * is hidden, a title that names no library (none could be found, or not yet) is left out too, so a
+ * hidden library's title never shows; entries that are not titles stay. The same list when none is
+ * left out, and always when nothing is hidden. */
+export function withoutHiddenLibraries<T extends { libraryId?: string; kind?: string; media?: unknown }>(titles: T[], hidden: readonly string[] | undefined): T[] {
   if (!hidden?.length) return titles;
-  const kept = titles.filter(title => title.libraryId === undefined || !hidden.includes(title.libraryId));
+  const kept = titles.filter(title => title.libraryId === undefined
+    ? !title.media && title.kind !== undefined && ENTRY_KINDS.includes(title.kind)
+    : !hidden.includes(title.libraryId));
   return kept.length === titles.length ? titles : kept;
 }
 
@@ -59,7 +66,7 @@ export const HERO_SLOTS = 6;
 
 /** The heroes Home shows: the first HERO_SLOTS candidates, in rank order, that are not in a library
  * the viewer hid. The same list when none is left out. */
-export function shownHeroCards<T extends { libraryId?: string }>(heroes: T[], hidden: readonly string[] | undefined): T[] {
+export function shownHeroCards<T extends { libraryId?: string; kind?: string; media?: unknown }>(heroes: T[], hidden: readonly string[] | undefined): T[] {
   const kept = withoutHiddenLibraries(heroes, hidden);
   return kept?.length > HERO_SLOTS ? kept.slice(0, HERO_SLOTS) : kept;
 }

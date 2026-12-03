@@ -17,7 +17,7 @@ import { failed, idle, loading, ready, type Load, type Loadable, type StateBox }
 import type { VelaState } from './index';
 import { withReadRetry, type ReadRetryOptions } from './read-retry';
 import { shownHeroCards, withNamedLibraries, withoutHiddenLibraries } from '../library-order';
-import { viewerLibraryOrder } from './library-orders';
+import { homeHiddenLibraries } from './library-orders';
 
 export interface HomeState extends Loadable<HomeModel> {
   /** Ether can advertise Live TV with no channels. Unknown after an unsuccessful probe. */
@@ -522,7 +522,7 @@ export class Home {
   /** The titles of the heroes Home shows (the first six the viewer sees), which its rows' later
    * pages leave out; a candidate ranked after them keeps its card. */
   private shownHeroIds(model: HomeModel): Set<string> {
-    return new Set(shownHeroCards(model.hero, viewerLibraryOrder(this.box.get())?.hidden).map(card => card.id));
+    return new Set(shownHeroCards(model.hero, homeHiddenLibraries(this.box.get())).map(card => card.id));
   }
 
   /** A further page of Home's rows: without the heroes' titles and without rows already listed. */
@@ -658,7 +658,7 @@ export class Home {
           // Cards a library was named for while the page was read take it.
           const named = withNamedLibraries(items, this.namedLibraries());
           // A page of titles only from libraries the viewer hid adds nothing they see: read on.
-          added = withoutHiddenLibraries(named, viewerLibraryOrder(this.box.get())?.hidden).length;
+          added = withoutHiddenLibraries(named, homeHiddenLibraries(this.box.get())).length;
           const next: Row = {
             ...current,
             items: [...current.items, ...named],
@@ -686,13 +686,13 @@ export class Home {
 
   /** What a read-on is granted for: the full Home reads so far and the libraries the viewer hid. */
   private readOnGeneration(): string | undefined {
-    const hidden = viewerLibraryOrder(this.box.get())?.hidden;
+    const hidden = homeHiddenLibraries(this.box.get());
     return hidden?.length ? [this.fullReads, ...hidden].join('\n') : undefined;
   }
 
   /**
-   * Reads on each Home shelf whose titles read so far are all in libraries the viewer hid but that
-   * has more (Home draws it empty, with its See all): a title they see may be on its next pages. A
+   * Reads on each Home shelf whose titles read so far are all left out (in libraries the viewer hid,
+   * or in none named) but that has more (Home draws it empty, with its See all): a title they see may be on its next pages. A
    * shelf, by its id, reads on once per full Home read and choice of hidden libraries, as rowItems
    * pages (a few pages at most); a read-on that fails waits for the next Home read, the same as the
    * last or not. A library named later, a row's own paging or a shelf found under a new id grants
@@ -703,7 +703,7 @@ export class Home {
   readOnHidden(): void {
     const home = this.box.get().home;
     const generation = this.readOnGeneration();
-    const hidden = viewerLibraryOrder(this.box.get())?.hidden;
+    const hidden = homeHiddenLibraries(this.box.get());
     if (!home.value || generation === undefined || !hidden) return;
     const ids = new Set(home.value.rows.map(row => row.id));
     for (const [id, granted] of this.readOns) if (!granted.running && !ids.has(id)) this.readOns.delete(id);
