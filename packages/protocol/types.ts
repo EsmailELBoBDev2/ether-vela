@@ -168,7 +168,7 @@ export interface QuickConnect { secret: string; code: string; expiresAt: Timesta
 export interface QuickPollRequest extends Mutation { secret: string; device: Device }
 export interface QuickApproveRequest extends Mutation { code: string }
 export interface ArtworkRef {
-  id: ID; kind: 'poster' | 'backdrop' | 'thumb' | 'logo' | 'still' | 'person' | 'channel'; tag: string;
+  id: ID; kind: 'poster' | 'backdrop' | 'thumb' | 'logo' | 'still' | 'person' | 'channel' | 'resume'; tag: string;
   /** Positive dimensions describe delivered pixels; 0/0 means an unmeasured source. */
   sizes: { width: number; height: number; url: string }[]; blurHash?: string; thumbHash?: string; color?: string;
 }
@@ -226,6 +226,12 @@ export interface TitlePresentation {
   viewerActions?: TitleViewerAction[];
   detailFacts?: { field: string; label: string; value: string }[];
 }
+/** Metadata for the last committed viewer checkpoint. The state itself travels only through the ticket. */
+export interface ClientLaunchResume {
+  savedAt: Timestamp;
+  deviceName?: string;
+  thumbnail?: ArtworkRef;
+}
 export interface Title {
   /** A disc image whose menus can run (features.discMenus). */ disc?: TitleDisc;
   id: ID; kind: TitleKind; name: string; summary: string; year?: number; /** Original air/release date, YYYY-MM-DD. */ airDate?: string; dateDisplay?: 'date'; genres: string[];
@@ -239,7 +245,7 @@ export interface Title {
   libraryId?: ID;
   level?: string;
   presentation?: TitlePresentation;
-  clientLaunch?: { version: 1 };
+  clientLaunch?: { version: 1; resume?: ClientLaunchResume };
 }
 /** Where an extra comes from, when the server knows: `youtube` (a TMDB trailer). Omitted otherwise. */
 export type ExtraSource = 'youtube';
@@ -297,6 +303,7 @@ export interface ClientLaunch {
   titleId: ID;
   expiresAt: Timestamp;
   playerUrl: string;
+  supportsSuspend?: true;
   companion?: { firstSlot: number; lastSlot: number; pageUrl: string; assets: string[]; configuration?: unknown };
   menuActions?: ClientLaunchAction[];
   payload: unknown;

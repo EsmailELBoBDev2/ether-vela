@@ -56,7 +56,7 @@ function frameOf(playerUrl: string): string {
 
 // Injected by the app into its dedicated top-level WebView. The player itself uses only postMessage.
 const bridgeScript = `(() => {
-  const outgoing = new Set(['hello', 'ready', 'startRequired', 'ack', 'error', 'quit',
+  const outgoing = new Set(['hello', 'ready', 'startRequired', 'startupProgress', 'notice', 'ack', 'error', 'quit',
     'controllerReserved', 'controllerJoined', 'controllerLeft']);
   window.addEventListener('message', event => {
     if (event.source !== window || typeof event.data !== 'string') return;

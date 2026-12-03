@@ -665,8 +665,8 @@ test('Vela base lays out Play, Disc menu, Versions and trailer before the round 
   };
   for (const width of WIDTHS) {
     const row = find(resolveDocument(cinematicDoc, width).routes.title!)!;
-    expect(row.slice(0, 5).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
-      'detail-play', 'detail-disc-menu', 'detail-versions', 'detail-trailer', 'titleActions',
+    expect(row.slice(0, 6).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
+      'detail-play', 'detail-client-restart', 'detail-disc-menu', 'detail-versions', 'detail-trailer', 'titleActions',
     ]);
   }
 });

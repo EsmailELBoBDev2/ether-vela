@@ -4,7 +4,7 @@
 import { router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
-import { opensMediaPage, type Vela as Store } from '@vela/core';
+import { msg, opensMediaPage, type Vela as Store } from '@vela/core';
 import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '../../../packages/protocol/skin';
@@ -112,10 +112,17 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
           const params = playParams(arg);
           const title = store.getState().titles[params.id]?.value;
           if (title?.playTarget === `${params.id}|app`) {
-            if (place.route === 'title' && place.entry === params.id) {
-              store.catalogue.claimClientAppPreparation(params.id, clientLaunchParentOrigin());
-            }
-            router.navigate({ pathname: '/play/app/[id]', params: { id: params.id } });
+            const restart = !!title.clientResume && arg === `${title.playTarget}|restart`;
+            const open = () => {
+              if (place.route === 'title' && place.entry === params.id) {
+                store.catalogue.claimClientAppPreparation(params.id, clientLaunchParentOrigin());
+              }
+              router.navigate({ pathname: '/play/app/[id]', params: { id: params.id, ...(restart ? { restart: '1' } : {}) } });
+            };
+            if (restart) {
+              void confirmAction(msg('ui.startOver'), msg('detail.clientResumeStartOver'), msg('ui.startOver'))
+                .then(confirmed => { if (confirmed) open(); });
+            } else open();
           } else {
             router.navigate({ pathname: '/watch/[id]', params });
           }

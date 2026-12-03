@@ -196,7 +196,7 @@ internal class VelaEmbedView(context: Context, appContext: AppContext) : ExpoVie
     val nonce = message.optString("nonce")
     if (!Regex("[a-f0-9]{32}").matches(nonce)) return false
     launchNonce = nonce
-    if (type == "quit" || (type == "pause" && payload?.optBoolean("background") == true)) closeCompanions()
+    if (type == "quit" || type == "suspend" || (type == "pause" && payload?.optBoolean("background") == true)) closeCompanions()
     if (type != "reserveController" && type != "revokeController") return false
     val slot = payload?.optInt("slot", -1) ?: return false
     if (companionServer == null && type == "reserveController") {

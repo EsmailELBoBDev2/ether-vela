@@ -549,9 +549,12 @@ export const VOCABULARY: Record<string, Accessor> = {
     return card ? d.playTarget ?? card.id : '';
   }),
   'detail.canPlay': detail(d => yes(!!detailPlaybackCard(d)), 'false'),
+  'detail.clientResumeLabel': detail(d => d.canPlay ? d.clientResume?.label ?? '' : ''),
+  'detail.clientResumeThumbnail': detail(d => d.canPlay ? d.clientResume?.thumbnail ?? '' : ''),
   'detail.playLabel': detail(d => {
     const card = detailPlaybackCard(d);
     if (!card) return t('ui.play');
+    if (d.canPlay && d.clientResume) return t('hero.action.resume');
     if (card.kind === 'episode' && card.seasonNumber > 0 && card.episodeNumber > 0) {
       return t(`hero.action.${hasProgress(card) ? 'resumeEpisode' : 'playEpisode'}`, {
         season: card.seasonNumberLabel,

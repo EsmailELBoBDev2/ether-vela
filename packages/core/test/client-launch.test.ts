@@ -23,6 +23,13 @@ test('only the declared launch version and the host capability enable Play', () 
   expect(clientLaunchEligible(undefined, true)).toBe(false);
 });
 
+test('a launch opts into suspend explicitly', () => {
+  const launch = fixture();
+  expect(parseClientLaunch(launch, origin, launch.titleId, now).supportsSuspend).toBeUndefined();
+  expect(parseClientLaunch({ ...launch, supportsSuspend: true }, origin, launch.titleId, now).supportsSuspend).toBe(true);
+  expect(() => parseClientLaunch({ ...launch, supportsSuspend: 'true' }, origin, launch.titleId, now)).toThrow('Invalid client launch');
+});
+
 test('only the registered desktop scheme and exact HTTP(S) origins may embed', () => {
   expect(clientLaunchOrigin('vela-app://app')).toBe('vela-app://app');
   expect(clientLaunchOrigin('http://vela.localhost')).toBe('http://vela.localhost');

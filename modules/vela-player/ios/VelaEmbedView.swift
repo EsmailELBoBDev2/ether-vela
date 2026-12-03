@@ -215,7 +215,7 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
               nonce.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { return false }
         launchNonce = nonce
         let payload = message["payload"] as? [String: Any]
-        if type == "quit" || (type == "pause" && payload?["background"] as? Bool == true) { closeCompanions() }
+        if type == "quit" || type == "suspend" || (type == "pause" && payload?["background"] as? Bool == true) { closeCompanions() }
         guard type == "reserveController" || type == "revokeController", let slot = payload?["slot"] as? Int,
               let id = message["id"] as? String else { return false }
         let send: (String, [String: Any]) -> Void = { [weak self] type, fields in

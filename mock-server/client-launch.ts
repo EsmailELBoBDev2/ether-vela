@@ -6,18 +6,25 @@ export const counterTitle: Title = {
   artwork: [], genres: [], clientLaunch: { version: 1 },
 };
 
-type Ticket = { parent: string; pending: number; companion: string; available: boolean };
+type Ticket = { parent: string; viewer: string; resume: boolean; pending: number; companion: string; available: boolean };
 const tickets = new Map<string, Ticket>();
+const checkpoints = new Map<string, { count: number; resume: NonNullable<Title['clientLaunch']>['resume'] }>();
 
-export function resetCounter(): void { tickets.clear(); }
+export function resetCounter(): void { tickets.clear(); checkpoints.clear(); }
 
-export function launchCounter(origin: string, parent: string): ClientLaunch {
+export function counterTitleFor(viewer: string): Title {
+  const resume = checkpoints.get(viewer)?.resume;
+  return resume ? { ...counterTitle, clientLaunch: { version: 1, resume } } : counterTitle;
+}
+
+export function launchCounter(origin: string, parent: string, viewer: string, resume: boolean): ClientLaunch {
   const key = crypto.randomUUID();
   const root = origin + '/vela/v0/launch/' + key;
-  tickets.set(key, { parent, pending: 0, companion: crypto.randomUUID(), available: false });
+  tickets.set(key, { parent, viewer, resume, pending: 0, companion: crypto.randomUUID(), available: false });
   return {
     version: 1, titleId: counterTitle.id, expiresAt: new Date(Date.now() + 300_000).toISOString(),
     playerUrl: root + '/player/',
+    ...(resume ? { supportsSuspend: true as const } : {}),
     menuActions: [{ id: 'reset', label: 'Reset counter', successLabel: 'Counter reset.' }],
     companion: { firstSlot: 2, lastSlot: 2, pageUrl: root + '/companion/index.html', assets: ['counter.js'] },
     payload: { counter: true },
@@ -25,10 +32,11 @@ export function launchCounter(origin: string, parent: string): ClientLaunch {
 }
 
 const playerScript = `
-const {parentOrigin, companionUrl, countUrl} = window.COUNTER;
+const {parentOrigin, companionUrl, countUrl, resumeUrl} = window.COUNTER;
 let nonce;
 let count = 0;
 let paused = false;
+let deviceName;
 const number = document.getElementById('total');
 const state = document.getElementById('mode');
 const layout = document.getElementById('layout');
@@ -56,6 +64,10 @@ window.addEventListener('message', async event => {
     nonce = message.nonce;
     clearInterval(hello);
     initialLayout.textContent = JSON.stringify(payload.reserved);
+    if (resumeUrl) {
+      deviceName = payload.deviceName;
+      if (payload.resumeMode === 'resume') count = await fetch(resumeUrl, {credentials:'omit'}).then(res => res.json());
+    }
     send('startupProgress', undefined, {phase:'starting'});
     send('controls', undefined, {keyboard:[{code:'Space',key:'Space',label:'Increment'}]});
     draw();
@@ -71,6 +83,16 @@ window.addEventListener('message', async event => {
       if (!paused && payload.slot === 1 && payload.down &&
           (payload.type === 'key' && payload.code === 'Space' || payload.type === 'standardButton')) count++;
       draw();
+      return;
+    }
+    if (type === 'suspend' && resumeUrl && typeof id === 'string') {
+      state.dataset.suspendReason = payload.reason;
+      if (payload.reason !== 'pagehide') {
+        await fetch(resumeUrl, {method:'POST', credentials:'omit', body:JSON.stringify({count, deviceName})});
+        paused = true;
+        draw();
+      }
+      send('ack', id);
       return;
     }
     if (typeof id !== 'string' || !['pause','resume','quit','invoke','reserveController','revokeController'].includes(type)) return;
@@ -97,7 +119,7 @@ document.getElementById('increment').onclick = async () => {
 `;
 const companionPage = '<!doctype html><button id="increment">Increment</button><output id="status"></output><script src="counter.js" defer></script>';
 
-export function mockCounterResource(req: Request, origin: string): Response | undefined {
+export function mockCounterResource(req: Request, origin: string): Response | Promise<Response> | undefined {
   const path = new URL(req.url).pathname;
   const launch = /^\/vela\/v0\/launch\/([^/]+)\/(.*)$/.exec(path);
   const relay = /^\/vela\/v0\/companion\/([^/]+)\/?(.*)$/.exec(path);
@@ -127,7 +149,9 @@ export function mockCounterResource(req: Request, origin: string): Response | un
   if (launch?.[2] === 'player/') {
     const nonce = crypto.randomUUID();
     const scope = origin + '/vela/v0/';
-    const config = JSON.stringify({ parentOrigin: ticket.parent, countUrl: scope + 'launch/' + launch[1] + '/count',
+    const resource = scope + 'launch/' + launch[1];
+    const config = JSON.stringify({ parentOrigin: ticket.parent, countUrl: resource + '/count',
+      ...(ticket.resume ? { resumeUrl: resource + '/counter-checkpoint' } : {}),
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
     return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div>
       <output id="initial-layout" hidden></output><output id="layout" hidden></output></main>
@@ -136,6 +160,13 @@ export function mockCounterResource(req: Request, origin: string): Response | un
     });
   }
   if (launch?.[2] === 'player/counter.js') return respond(playerScript, 'text/javascript');
+  if (launch?.[2] === 'counter-checkpoint' && ticket.resume) {
+    if (req.method === 'GET') return respond(JSON.stringify(checkpoints.get(ticket.viewer)?.count ?? 0), 'application/json');
+    if (req.method === 'POST') return req.json().then(({ count, deviceName }) => {
+      checkpoints.set(ticket.viewer, { count, resume: { savedAt: new Date().toISOString(), deviceName } });
+      return new Response(null, { status: 204, headers });
+    });
+  }
   if (launch?.[2] === 'companion/index.html') return respond(companionPage, 'text/html');
   if (launch?.[2] === 'companion/counter.js') return respond(companionScript, 'text/javascript');
   if (launch?.[2] === 'count') {

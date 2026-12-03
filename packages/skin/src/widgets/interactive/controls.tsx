@@ -29,6 +29,7 @@ interface Props {
   retry?: Action;
   open: boolean;
   status?: string;
+  notice?: string;
   actions: readonly Row[];
   companions: readonly Companion[];
   keyboard?: readonly { key: string; label: string }[];
@@ -41,7 +42,7 @@ export function InteractiveAppControls({ host, ...props }: Props) {
   return <HostContext.Provider value={host}><Controls {...props} /></HostContext.Provider>;
 }
 
-function Controls({ trigger, retry, open, status, actions, companions, keyboard, quit, onToolbarLayout }: Omit<Props, 'host'>) {
+function Controls({ trigger, retry, open, status, notice, actions, companions, keyboard, quit, onToolbarLayout }: Omit<Props, 'host'>) {
   const host = useHost();
   const { ui, text } = useLook();
   const insets = useSafeAreaInsets();
@@ -87,6 +88,9 @@ function Controls({ trigger, retry, open, status, actions, companions, keyboard,
       <Button {...trigger} preferred={!open} canFocus={!open} />
       {retry && <Button {...retry} />}
     </View>
+    {notice ? <View pointerEvents="none" style={[styles.notice, surface, { bottom: insets.bottom + 12 }]}>
+      <Text accessibilityLiveRegion="polite" style={text({ 'font-size': '14px' })} testID="interactive-notice">{notice}</Text>
+    </View> : null}
     {(open || status) ? <View pointerEvents="box-none" style={[styles.center, {
       paddingTop: insets.top + ui.controlHeight + 24, paddingBottom: insets.bottom + 12,
       paddingLeft: insets.left + 12, paddingRight: insets.right + 12,
@@ -124,6 +128,7 @@ function Button({ label, disabled, onPress, preferred, canFocus = true, buttonRe
 const styles = StyleSheet.create({
   overlay: { zIndex: 1 },
   toolbar: { position: 'absolute', flexDirection: 'row', gap: 8, zIndex: 1 },
+  notice: { position: 'absolute', alignSelf: 'center', maxWidth: '90%', padding: 12, borderWidth: 1, zIndex: 1 },
   center: { flex: 1, flexDirection: 'row', gap: 16, alignItems: 'center', justifyContent: 'center' },
   panel: { width: 340, maxWidth: '100%', maxHeight: '100%', borderWidth: 1, overflow: 'hidden' },
   pairing: { width: 320, maxHeight: '100%', borderWidth: 1, padding: 16 },

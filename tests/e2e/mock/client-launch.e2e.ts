@@ -4,6 +4,67 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  test('suspends a plugin app and restores its checkpoint with a confirmed restart option', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter?resume=1', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      await app.open('/vela/title/mock-interactive-counter');
+      const play = screen.getByTestId('detail-play');
+      const menu = screen.getByRole('button', 'App menu');
+      const player = page.getByTestId('interactive-display-frame').contentFrame();
+      const count = player.locator('#total');
+      const mode = player.locator('#mode');
+      await play.tap();
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('Space');
+      await expect.poll(() => count.textContent()).toBe('1');
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await expect.poll(() => mode.getAttribute('data-suspend-reason')).toBe('hidden');
+      await expect.poll(() => mode.textContent()).toBe('Paused');
+      await page.evaluate(() => {
+        Reflect.deleteProperty(document, 'hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      });
+      await expect.poll(() => mode.getAttribute('data-suspend-reason')).toBe('pagehide');
+      await screen.getByRole('button', 'Quit app').tap();
+      const resume = page.getByRole('link', { name: 'Resume', exact: true });
+      await resume.waitFor();
+      await expect(screen.getByText(/Saved .* on Web/)).toBeVisible();
+      await play.tap();
+      await expect(menu).toBeVisible();
+      expect(await count.textContent()).toBe('1');
+      await page.goBack();
+      await resume.waitFor();
+
+      const restart = page.getByTestId('detail-client-restart');
+      const question = await page.evaluateHandle(() => {
+        const decision = { confirmed: false, asked: 0 };
+        window.confirm = () => { decision.asked++; return decision.confirmed; };
+        return decision;
+      });
+      await restart.click();
+      await expect(play).toBeVisible();
+      expect(await question.evaluate(decision => decision.asked)).toBe(1);
+      await question.evaluate(decision => { decision.confirmed = true; });
+      await restart.click();
+      await expect(menu).toBeVisible();
+      expect(await count.textContent()).toBe('0');
+      await menu.tap();
+      await screen.getByRole('button', 'Quit app').tap();
+      await resume.waitFor();
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   test('Escape keeps the host exit reachable when a running player stops responding', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;

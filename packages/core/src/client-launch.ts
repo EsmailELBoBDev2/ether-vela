@@ -76,6 +76,7 @@ export function parseClientLaunch(value: unknown, server: string, titleId: strin
   const launch = record(value);
   if (launch.version !== 1 || launch.titleId !== titleId || !Object.hasOwn(launch, 'payload') ||
       typeof launch.expiresAt !== 'string' || !(Date.parse(launch.expiresAt) > now)) throw invalid();
+  if (launch.supportsSuspend !== undefined && launch.supportsSuspend !== true) throw invalid();
 
   const base = new URL(server);
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) throw invalid();

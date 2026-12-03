@@ -7,6 +7,7 @@ import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Ra
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
+import { dateText } from '../i18n/date';
 import { pluginLevelsOf } from '../plugin-levels';
 import { extraPlayback, hiddenExtra } from '../trailer-embed';
 import { cardMedia, mediaCardKind, mediaFacts as mediaCardFacts, videoParents, videoRole } from '../media';
@@ -579,6 +580,22 @@ export function detailModel(
   // Title pages use the background; shelves and episode rows keep their landscape still.
   const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images) || titleCard.backdrop;
   const posterColor = data.title.artwork.find(item => item.kind === 'poster' && item.color)?.color;
+  const resume = data.title.clientLaunch?.resume;
+  const savedAt = typeof resume?.savedAt === 'string' ? Date.parse(resume.savedAt) : NaN;
+  let clientResume: DetailModel['clientResume'];
+  if (resume && Number.isFinite(savedAt)) {
+    const { formatLocale, timeZone } = localeContext();
+    const date = dateText(formatLocale, { dateStyle: 'medium', timeStyle: 'short', timeZone }, savedAt, 'minute');
+    const device = typeof resume.deviceName === 'string' ? Array.from(resume.deviceName).slice(0, 80).join('').trim() : '';
+    let thumbnail = '';
+    try {
+      if (resume.thumbnail?.kind === 'resume') thumbnail = artworkURL(resume.thumbnail, 256, 144, images) ?? '';
+    } catch { /* A malformed optional thumbnail cannot hide the checkpoint. */ }
+    clientResume = {
+      label: device ? msg('detail.clientResumeDevice', { date, device }) : msg('detail.clientResumeSaved', { date }),
+      thumbnail,
+    };
+  }
   return {
     title: [{ ...titleCard, backdrop }],
     ...(data.title.disc ? { disc: data.title.disc } : {}),
@@ -594,6 +611,7 @@ export function detailModel(
     crew: (data.crew ?? []).map(credit),
     crewPeople: (data.crew ?? []).map(person),
     canPlay: data.canPlay ?? false,
+    ...(clientResume ? { clientResume } : {}),
     resumeSeconds: position,
     seasons: seasons.map(t => {
       const season = card(t, '', images, artWidth, rowBackdropWidth);

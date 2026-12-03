@@ -30,7 +30,7 @@ const keyboardButtons: Record<string, number> = {
   ArrowUp: 12, ArrowDown: 13, ArrowLeft: 14, ArrowRight: 15, Enter: 9, Space: 0,
 };
 
-export function VelaEmbedView({ playerUrl, handshake, interactive, command, layout, companionBundle, inputActive, keyboardCodes, suspended, onMenuRequest,
+export function VelaEmbedView({ playerUrl, handshake, interactive, command, layout, pageHideMessage, companionBundle, inputActive, keyboardCodes, suspended, onMenuRequest,
   onMessage, onFailure, onLayout, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const inputTarget = useRef<HTMLDivElement | null>(null);
@@ -172,7 +172,7 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
     const message = JSON.parse(command) as { type: string; nonce: string; id: string; payload?: { slot?: number; background?: boolean } };
     nonce.current = message.nonce;
     if (!companionHost?.canListen) { pass(); return; }
-    if (message.type === 'quit' || (message.type === 'pause' && message.payload?.background)) {
+    if (message.type === 'quit' || message.type === 'suspend' || (message.type === 'pause' && message.payload?.background)) {
       void companionHost.call('close').catch(() => undefined);
       localCompanions.current = false;
     }
@@ -197,6 +197,12 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
   useEffect(() => {
     if (interactive && layoutMessage) frame.current?.contentWindow?.postMessage(layoutMessage, '*');
   }, [interactive, layoutKey, layoutMessage, playerUrl]);
+  useEffect(() => {
+    if (!interactive || !pageHideMessage) return;
+    const hide = () => frame.current?.contentWindow?.postMessage(pageHideMessage, '*');
+    window.addEventListener('pagehide', hide);
+    return () => window.removeEventListener('pagehide', hide);
+  }, [interactive, pageHideMessage]);
   return (
     <View style={style} testID={testID} onLayout={onLayout}>
       {createElement('div', {

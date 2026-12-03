@@ -26,7 +26,7 @@ import { archivePlan, archiveRange, catchUpFeature, checkTimeshiftCommand, event
 import { admitTile, createGroup, endGroup, initSports, liveEventOnChannel, placeTile, capTileHeight, replanTile, setWatchProgramme, sportsAdmin, sportsEnabled, sportsLogo } from './sports';
 import { screensAdmin, screensApi, screensBootstrap } from './screens';
 import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedFeature } from './trailer-embed';
-import { counterTitle, launchCounter, mockCounterResource, resetCounter } from './client-launch';
+import { counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter } from './client-launch';
 import { gameLibrary, gameSystem, gameTitle, mockGameLaunch, mockGameResource, resetMockGames } from './games';
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
@@ -175,6 +175,7 @@ const libraries: V.Library[] = [...videoLibraries.map(library => experiencesEnab
     : { ...library, tabs: library.tabs?.filter(tab => !(tab.kind === 'recommended' && tab.card)) }) : [])];
 let gamesEnabled = false;
 let counterEnabled = false;
+let counterResume = false;
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
 const libraryEntries = (id: string, level?: string): V.RowEntry[] => id === gameLibrary.id
@@ -749,10 +750,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   }
   const g = authenticate(req);
   if (counterEnabled && path === `/titles/${counterTitle.id}` && method === 'GET') {
-    return cached(req, { title: counterTitle, canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
+    return cached(req, { title: counterTitleFor(g.viewer.id), canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
   }
   if (counterEnabled && path === `/titles/${counterTitle.id}/launch` && method === 'POST') {
-    return json(launchCounter(origin, body?.parentOrigin ?? ''));
+    return json(launchCounter(origin, body?.parentOrigin ?? '', g.viewer.id, counterResume));
   }
   if (gamesEnabled && path === `/titles/${gameTitle.id}/launch` && method === 'POST') {
     const parentOrigin = body?.parentOrigin ?? '';
@@ -1581,6 +1582,7 @@ async function dispatch(req: Request): Promise<Response> {
   if (counter) return counter;
   if (url.pathname === '/__admin/counter' && ['POST', 'DELETE'].includes(req.method)) {
     counterEnabled = req.method === 'POST';
+    counterResume = counterEnabled && url.searchParams.get('resume') === '1';
     if (!counterEnabled) resetCounter();
     return new Response(null, { status: 204 });
   }

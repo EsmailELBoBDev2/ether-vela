@@ -12,6 +12,8 @@ export interface VelaEmbedViewProps {
   command?: string;
   /** Latest layout event, with a host-only key for deduplicating delivery. */
   layout?: { key: string; message: string };
+  /** Optional best-effort final notification from a browser host during pagehide. */
+  pageHideMessage?: string;
   /** Public controller hints a LAN listener sends to paired phones. */
   companionBundle?: string;
   /** The host forwards physical controller actions only during active use. */

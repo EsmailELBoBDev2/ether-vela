@@ -340,6 +340,22 @@ host sends a nonce-bound `layout` message with `payload: { reserved }`. The new 
 the previous list in full. An empty list clears the old reservation. The message has no
 request ID and needs no acknowledgement. The field and message are optional for v1 players.
 
+### Automatic resume for client launches
+
+Ether's Client launch contract defines the optional `Title.clientLaunch.resume` checkpoint and
+`supportsSuspend: true` launch capability. Vela shows Resume with the saved time, device and
+any authenticated resume thumbnail in the existing title presentation. Confirming Start over
+sends `resumeMode: "restart"` in `init`. Ordinary launches use `resumeMode: "resume"`. Init
+can also supply a device name.
+
+An opted-in player receives a nonce-bound `suspend` with `{ reason, close }`. Quit and Back set
+`close: true`. Vela leaves after acknowledgement or 1.5 seconds. Native backgrounding and browser
+tab hiding set `close: false`. Browser pagehide sends a best-effort notification to the embedded
+player, which can also observe its own pagehide. Pagehide may commit a pending generation. Full
+checkpoint uploads take place while mounted. Ether and the plugin manage compatibility, storage
+and atomic publication. Nonce-bound `notice` events surface incompatible resume and failed
+checkpoints without interrupting input.
+
 ## TV focus
 
 Focus follows the skin renderer's existing rules. Boxes with `press` are focusable. On TV a
