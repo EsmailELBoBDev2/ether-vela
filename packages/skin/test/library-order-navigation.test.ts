@@ -13,12 +13,12 @@ import * as navigation from '../../../apps/vela/src/navigation';
 import { homeHeroes } from '../../core/src/adapter/home-heroes';
 import { homeModel } from '../../core/src/discovery/models';
 import { adoptHome } from '../../core/src/discovery/progress';
-import { Home, initialHome } from '../../core/src/store/home';
+import { Home, HOME_REFRESH_SPACING_MS, initialHome } from '../../core/src/store/home';
 import type { Bootstrap, Row as WireRow } from '../../core/src/wire';
 import { withScreens } from '../../../apps/vela/src/plugin-screens';
 import { accessor, collection, type Ctx, type Env } from '../src/vocabulary';
 
-const { rowLink, readOnHiddenShelves } = navigation;
+const { rowLink } = navigation;
 const library = (id: string, kind = 'movies'): Destination => ({ id, name: id, kind, dateDisplay: 'year', backdrop: '' });
 const server = [library('movies'), library('shows', 'shows'), library('live', 'live'), library('music', 'music')];
 const sports = [{ id: 'sports', title: 'Sports' }] as ScreenNav[];
@@ -286,9 +286,9 @@ describe('Home without the libraries the viewer hid', () => {
     test('a link saved from Home keeps Home\'s filter, whether or not Home has loaded or still draws the shelf', () => {
       expect(rowLink('library:l1:latest', true)).toBe('/row/library%3Al1%3Alatest?from=home');
       expect(rowLink('library:l1:latest', false)).toBe('/row/library%3Al1%3Alatest');
-      // Every card the page read is hidden, so Home draws no shelf for it (or Home has not loaded yet).
+      // Every card Home read is hidden and the shelf has no more, so Home draws no shelf for it (or Home has not loaded yet).
       const read = page('continue', [card('pilot', 'shows'), card('finale', 'shows'), card('noir')]);
-      expect(homeForNavigation({ ...home, rows: [{ ...read, items: read.items.slice(0, 2) }] } as HomeModel, true, ['shows'])!.rows).toEqual([]);
+      expect(homeForNavigation({ ...home, rows: [{ ...read, items: read.items.slice(0, 2), continuation: 'exhausted', nextCursor: '' }] } as HomeModel, true, ['shows'])!.rows).toEqual([]);
       expect(itemIds(rowForNavigation(read, true, ['shows']))).toEqual(['noir']);
       expect(rowForNavigation(read, false, ['shows'])).toBe(read);
     });
@@ -323,50 +323,176 @@ describe('Home without the libraries the viewer hid', () => {
     expect(ids(shownHeroes(withHidden([])))).toEqual(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']);
   });
 
-  test('a shelf whose first page is all hidden is read on once per Home load, and a visible card on page two brings it back', async () => {
+  /** Home over an adapter whose Home holds `shelves`, each with one hidden title on its first page and
+   * more after it (and `later` the same on Home's second page of rows); `page` answers their next
+   * pages. Home reads a hidden shelf on by itself. */
+  const readOnHome = (page: (id: string, cursor: string) => Promise<unknown> | unknown, shelves = ['kids'], minted = (id: string) => id, later: string[] = []) => {
     const wire = (id: string, libraryId?: string) => ({ id, kind: 'title', receiptToken: '',
       title: { id, kind: 'movie', name: id, summary: '', genres: [], artwork: [], ...(libraryId ? { libraryId } : {}) } });
-    const shelf = { id: 'mixed', name: 'Mixed', purpose: 'recentlyAdded', items: [card('pilot', 'shows'), card('finale', 'shows')], continuation: 'more', nextCursor: '2' };
-    const kids = { ...shelf, id: 'kids', name: 'Kids' };
-    const homeRead = () => ({ ...home, hero: [], heroActions: [], heroPreviewIds: [], rows: [{ ...shelf }, { ...kids }] }) as unknown as HomeModel;
-    const box = new StateBox({ ...state({ order: [], hidden: ['shows'] }), home: { ...initialHome, ...ready(homeRead()) } } as unknown as VelaState);
-    const cursors: string[] = [];
+    const box = new StateBox({ ...state({ order: [], hidden: ['shows'] }), rows: {}, home: initialHome } as unknown as VelaState);
+    const calls: string[] = [];
+    const shelf = (id: string) => ({ id: minted(id), key: id, name: id, purpose: 'recentlyAdded', receiptToken: '', items: [wire(`${id}-0`, 'shows')], continuation: 'more', nextCursor: '1' });
+    const adapter = {
+      home: async (fresh?: boolean) => {
+        calls.push(fresh ? 'refresh' : 'load');
+        return { viewer: { id: 'viewer-a', name: 'A' }, heroes: [], defaultSkinId: 'cinematic', capabilities: { skins: [], features: {} },
+          rows: shelves.map(shelf), ...(later.length ? { nextCursor: 'rows-2' } : {}) };
+      },
+      rows: async ({ cursor }: { cursor?: string }) => {
+        calls.push(`rows@${cursor}`);
+        return { items: later.map(shelf), continuation: 'exhausted' };
+      },
+      row: async (id: string, cursor = '0') => {
+        calls.push(`${id}@${cursor}`);
+        return page(id, cursor);
+      },
+    };
+    const session = { epoch: 0, onReset() {}, check() {}, adoptCapabilities() {}, async negotiate() {}, ready: async () => ({ adapter, images: async () => undefined }) };
+    const store = new Home(box, session as unknown as Session, () => 640);
+    const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+    const shown = () => rowIds(homeForNavigation(box.get().home.value, true, ['shows']));
+    const hiddenPage = (id: string, cursor: string) => ({ id, name: id, purpose: 'recentlyAdded', receiptToken: '', items: [wire(`${id}-${cursor}`, 'shows')], continuation: 'more', nextCursor: String(Number(cursor) + 1) });
+    return { box, store, calls, settle, shown, wire, hiddenPage, session };
+  };
+
+  test('a shelf whose first page is all hidden is read on once per Home read, and a visible card on page two brings it back', async () => {
     let failing = true;
     // Mixed has a visible card on page two; Kids has only hidden titles, page after page.
-    const adapter = { row: async (id: string, cursor = '0') => {
-      cursors.push(`${id}@${cursor}`);
+    const h = readOnHome((id, cursor) => {
       if (failing) throw new Error('offline');
-      if (id === 'mixed') return { id, name: 'Mixed', purpose: 'recentlyAdded', receiptToken: '', items: [wire('noir'), wire('pilot-2', 'shows')], continuation: 'exhausted' };
-      return { id, name: 'Kids', purpose: 'recentlyAdded', receiptToken: '', items: [wire(`kid-${cursor}`, 'shows')], continuation: 'more', nextCursor: String(Number(cursor) + 1) };
-    } };
-    const session = { epoch: 0, onReset() {}, check() {}, ready: async () => ({ adapter, images: async () => undefined }) };
-    const store = new Home(box, session as unknown as Session, () => 640);
-    const hidden = viewerLibraryOrder(box.get())?.hidden;
-    expect(homeForNavigation(box.get().home.value, true, hidden)!.rows).toEqual([]);
-    const readOn = readOnHiddenShelves();
-    const reads: Promise<unknown>[] = [];
-    const read = (id: string) => { const done = store.rowItems(id).then(() => box.get().home.value?.rows.find(row => row.id === id)); reads.push(done); return done; };
-    const settle = async () => { await Promise.all(reads); };
-    // The first read fails: nothing is read again until Home is read again.
-    readOn(box.get().home.value, hidden, read);
-    await settle();
-    expect(cursors).toEqual(['mixed@2', 'kids@2']);
-    readOn(box.get().home.value, hidden, read);
-    await settle();
-    expect(reads).toHaveLength(2);
-    // Home reloads: each shelf is read on again, and Mixed's visible card on page two appears.
+      return id === 'mixed' ? { id, name: id, purpose: 'recentlyAdded', receiptToken: '', items: [h.wire('noir'), h.wire('pilot-2', 'shows')], continuation: 'exhausted' } : h.hiddenPage(id, cursor);
+    }, ['mixed', 'kids']);
+    await h.store.load();
+    await h.settle();
+    // The first read fails: nothing is read again until Home is read again. Both shelves stay, empty, with their See all.
+    expect(h.calls).toEqual(['load', 'mixed@1', 'kids@1']);
+    expect(h.shown()).toEqual(['mixed: ', 'kids: ']);
+    h.store.readOnHidden();
+    await h.settle();
+    expect(h.calls).toHaveLength(3);
+    // Home reloads (its second read): each shelf is read on again, and Mixed's visible card on page two appears.
     failing = false;
-    box.update('home', value => ({ ...value, ...ready(homeRead()) }));
-    readOn(box.get().home.value, hidden, read);
-    await settle();
-    expect(cursors.filter(cursor => cursor.startsWith('mixed'))).toEqual(['mixed@2', 'mixed@2']);
-    expect(rowIds(homeForNavigation(box.get().home.value, true, hidden))).toEqual(['mixed: noir']);
-    // A shelf that stays hidden after its read is not read again in the same Home load.
-    const kidsReads = cursors.filter(cursor => cursor.startsWith('kids')).length;
-    readOn(box.get().home.value, hidden, read);
-    await settle();
-    expect(reads).toHaveLength(4);
-    expect(cursors.filter(cursor => cursor.startsWith('kids'))).toHaveLength(kidsReads);
+    await h.store.load();
+    await h.settle();
+    expect(h.calls.filter(call => call.startsWith('mixed'))).toEqual(['mixed@1', 'mixed@1']);
+    expect(h.shown()).toEqual(['mixed: noir', 'kids: ']);
+    // A shelf that stays hidden after its read is not read again in the same Home read.
+    const calls = h.calls.length;
+    h.store.readOnHidden();
+    await h.settle();
+    expect(h.calls).toHaveLength(calls);
+  });
+
+  test('a shelf hidden for its first six pages keeps its See all, which pages on to a title the viewer sees on page seven', async () => {
+    const h = readOnHome((id, cursor) => cursor === '6' ? { ...h.hiddenPage(id, cursor), items: [h.wire('noir')] } : h.hiddenPage(id, cursor));
+    const rows = new Rows(h.box, h.session as unknown as Session, () => 640);
+    await h.store.load();
+    await h.settle();
+    // Home read on by itself as far as it goes (pages two to six), and found nothing the viewer sees.
+    expect(h.calls).toEqual(['load', 'kids@1', 'kids@2', 'kids@3', 'kids@4', 'kids@5']);
+    const drawn = homeForNavigation(h.box.get().home.value, true, ['shows'])!.rows;
+    // The shelf stays, empty, with its See all.
+    expect(h.shown()).toEqual(['kids: ']);
+    expect(drawn[0]!.continuation).toBe('more');
+    // See all starts where Home stopped and reaches page seven.
+    rows.seed(rowAsRead(h.box.get().home.value, drawn[0]!, true));
+    await rows.load('kids', true);
+    expect(h.calls.at(-1)).toBe('kids@6');
+    expect(rowForNavigation(h.box.get().rows['kids']!.value, true, ['shows'])?.items.map(item => item.id)).toEqual(['noir']);
+  });
+
+  test('relabelling a shelf already read on does not start its read-on again; the next Home read does, identical or not', async () => {
+    const h = readOnHome((id, cursor) => h.hiddenPage(id, cursor));
+    await h.store.load();
+    await h.settle();
+    expect(h.calls).toHaveLength(6);
+    // A late library replaces the shelf (same id, same place): no second read-on in this Home read.
+    h.box.update('home', value => ({ ...value, value: { ...value.value!, rows: value.value!.rows.map(row => ({ ...row, items: [...row.items] })) } }));
+    h.store.readOnHidden();
+    await h.settle();
+    expect(h.calls).toHaveLength(6);
+    // Home read again (its refresh reads again the pages the shelf holds): one more read-on, from where the last stopped.
+    await h.store.refresh('mutation');
+    await h.settle();
+    expect(h.calls.slice(6)).toEqual(['refresh', 'kids@1', 'kids@2', 'kids@3', 'kids@4', 'kids@5', 'kids@6', 'kids@7', 'kids@8', 'kids@9', 'kids@10']);
+    h.store.readOnHidden();
+    await h.settle();
+    expect(h.calls).toHaveLength(17);
+  });
+
+  test('a shelf the server re-minted keeps the read-on its old id had', async () => {
+    let mint = 0;
+    const h = readOnHome((id, cursor) => h.hiddenPage(id, cursor), ['kids'], id => `${id}-${mint}`);
+    await h.store.load();
+    await h.settle();
+    expect(h.calls).toEqual(['load', 'kids-0@1', 'kids-0@2', 'kids-0@3', 'kids-0@4', 'kids-0@5']);
+    // A See all finds its row under a new id (Home read afresh for it): that read grants no read-on.
+    mint = 1;
+    const row = h.box.get().home.value!.rows[0]!;
+    expect((await h.store.resolveRow(row))?.id).toBe('kids-1');
+    await h.settle();
+    expect(h.box.get().home.value!.rows.map(value => value.id)).toEqual(['kids-1']);
+    h.store.readOnHidden();
+    await h.settle();
+    expect(h.calls.slice(6)).toEqual(['refresh']);
+    expect(h.shown()).toEqual(['kids-1: ']);
+  });
+
+  test('a hidden shelf that comes with Home\'s next page of rows reads on too, once, and that page is no Home read', async () => {
+    // Films stays hidden as far as its read-on goes; Kids, on Home's second page of rows, has a title the viewer sees next.
+    const h = readOnHome((id, cursor) => id === 'kids' ? { ...h.hiddenPage(id, cursor), items: [h.wire('kids-seen')], continuation: 'exhausted', nextCursor: undefined } : h.hiddenPage(id, cursor),
+      ['films'], id => id, ['kids']);
+    await h.store.load();
+    await h.settle();
+    expect(h.calls).toEqual(['load', 'films@1', 'films@2', 'films@3', 'films@4', 'films@5']);
+    await h.store.moreRows();
+    await h.settle();
+    expect(h.calls.slice(6)).toEqual(['rows@rows-2', 'kids@1']);
+    expect(h.shown()).toEqual(['films: ', 'kids: kids-seen']);
+    h.store.readOnHidden();
+    await h.settle();
+    expect(h.calls).toHaveLength(8);
+  });
+
+  test('a Home reload while a shelf reads on gets its own read-on once that read ends', async () => {
+    const first = Promise.withResolvers<void>();
+    let reads = 0;
+    const h = readOnHome(async (id, cursor) => {
+      if (++reads === 1) { await first.promise; throw new Error('page two failed'); }
+      return { ...h.hiddenPage(id, cursor), items: [h.wire('second')], continuation: 'exhausted', nextCursor: undefined };
+    });
+    await h.store.load();
+    await h.settle();
+    expect(h.calls).toEqual(['load', 'kids@1']);
+    await h.store.load();
+    await h.settle();
+    expect(h.calls).toEqual(['load', 'kids@1', 'load']);
+    first.resolve();
+    await h.settle();
+    expect(h.calls).toEqual(['load', 'kids@1', 'load', 'kids@1']);
+    expect(h.shown()).toEqual(['kids: second']);
+  });
+
+  test('a Home read the same as the last after a failed read-on tries the shelf again, exactly once', async () => {
+    let failing = true;
+    const h = readOnHome((id, cursor) => {
+      if (failing) throw new Error('page two failed');
+      return { ...h.hiddenPage(id, cursor), items: [h.wire('second')], continuation: 'exhausted', nextCursor: undefined };
+    });
+    await h.store.load();
+    await h.settle();
+    expect(h.calls).toEqual(['load', 'kids@1']);
+    failing = false;
+    // The ambient refresh brings the same Home.
+    const before = h.box.get().home;
+    await h.store.refresh('ambient', Date.now() + HOME_REFRESH_SPACING_MS + 1);
+    expect(h.box.get().home.value).toBe(before.value);
+    await h.settle();
+    expect(h.calls).toEqual(['load', 'kids@1', 'refresh', 'kids@1']);
+    expect(h.shown()).toEqual(['kids: second']);
+    h.store.readOnHidden();
+    await h.settle();
+    expect(h.calls).toHaveLength(4);
   });
 
   test('a later Home read that names a hero\'s library takes it to the hero already shown, and a hidden one leaves', () => {

@@ -442,6 +442,36 @@ test('a library a server names after Home answered reaches the heroes, the shelv
 
 /** Gives the Feed's adapter the libraries a server names after it answered, as Jellyfin's lookups
  * do: each one named is kept (namedLibraries) and published to whoever listens. */
+test('a shelf the server re-mints while it reads on spends what is left of its read-on, not a new one', async () => {
+  const feed = new Feed();
+  feed.stale = 404;
+  feed.keys = true;
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: films('kids', 200).map(film => ({ ...film, libraryId: 'kids' })) }];
+  const { box, home } = harness(feed);
+  box.update('auth', () => ({ serverId: 'srv', viewerId: 'viewer' }) as never);
+  box.update('libraryOrders', () => ({ [libraryOrderKey('srv', 'viewer')]: { order: [], hidden: ['kids'] } }));
+  const request = feed.adapter.row;
+  let count = 0;
+  // The fifth page is asked for after the feed recomputed: the old id answers 404.
+  feed.adapter.row = (...args) => {
+    if (++count === 5) feed.played();
+    return request(...args);
+  };
+  await home.ensure();
+  const deadline = performance.now() + 1000;
+  while (feed.calls.filter(call => call === 'bootstrap').length < 2 || box.get().home.rowsLoading.length) {
+    if (performance.now() > deadline) throw new Error(JSON.stringify(feed.calls));
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(feed.calls).toEqual([
+    'bootstrap',
+    'row new@1 new@1|20', 'row new@1 new@1|40', 'row new@1 new@1|60', 'row new@1 new@1|80', 'row new@1 new@1|100',
+    'bootstrap',
+  ]);
+  expect(box.get().home.value!.rows[0]!.id).toBe('new@2');
+});
+
 function namesLate(feed: Feed): (named: ReadonlyMap<string, string>) => void {
   const kept = new Map<string, string>();
   const listeners = new Set<(named: ReadonlyMap<string, string>) => void>();

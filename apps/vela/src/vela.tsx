@@ -58,7 +58,7 @@ export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
-import { canManageLibraries, isLiveDestination, readOnHiddenShelves, rowAsRead, rowLink, shownHeroes } from './navigation';
+import { canManageLibraries, isLiveDestination, rowAsRead, rowLink, shownHeroes } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -214,11 +214,9 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
   useTopShelf(auth, state.home, viewerLibraryOrder(state)?.hidden);
-  // A Home shelf whose first titles are all hidden is not drawn, so nothing pages it: read it on.
-  const readOnHidden = useMemo(readOnHiddenShelves, []);
+  // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
   const hidden = viewerLibraryOrder(state)?.hidden;
-  useEffect(() => readOnHidden(state.home.value, hidden,
-    id => store.home.rowItems(id).then(() => store.getState().home.value?.rows.find(row => row.id === id))), [readOnHidden, state.home.value, hidden, store]);
+  useEffect(() => store.home.readOnHidden(), [hidden, store]);
 
   useEffect(() => {
     if (!signedIn) return;

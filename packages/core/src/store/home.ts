@@ -87,6 +87,12 @@ export class Home {
   private reconcileSpacing: AbortController | undefined;
   /** The adapter whose library answers Home follows (followLibraries), and what stops it. */
   private naming: { adapter: ServerAdapter & LateLibraries; stop: () => void } | undefined;
+  /** Full Home reads committed (a load, a refresh, a progress read of Home itself), the same as the
+   * last or not: each grants a hidden shelf one more read-on (readOnHidden). */
+  private fullReads = 0;
+  /** Each hidden shelf's read-on (readOnHidden), by its id: the Home read and hidden libraries it
+   * was granted for, and whether it still reads. */
+  private readonly readOns = new Map<string, { generation: string; running: boolean }>();
 
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -119,6 +125,7 @@ export class Home {
       this.reconciledAt = Number.NEGATIVE_INFINITY;
       this.naming?.stop();
       this.naming = undefined;
+      this.readOns.clear();
       this.box.update('home', () => initialHome);
       this.box.update('libraries', () => idle());
     });
@@ -183,8 +190,10 @@ export class Home {
       const model = homeModel(bootstrap, images, this.artWidth());
       if (signal.aborted || epoch !== this.session.epoch) return;
       if (model.liveAvailable) this.checkLiveChannels(connection, true);
+      this.fullReads++;
       this.box.update('home', home => this.withLate({ ...home, ...ready(model), slow: false, rowsLoading: [], moreRows: 'idle' }));
       if (!model.liveAvailable) this.checkLiveChannels(connection, false);
+      this.readOnHidden();
     } catch (error) {
       if (signal.aborted || epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
@@ -215,6 +224,7 @@ export class Home {
         }));
         return changed ? next : rows;
       });
+      this.readOnHidden();
     });
     this.naming = { adapter, stop };
   }
@@ -290,7 +300,10 @@ export class Home {
         const value = adoptHome(current, fresh);
         return value === home.value ? home : this.withLate({ ...home, value, ...this.paged(home, value) });
       });
+      // A Home read the same as the last still counts: a read-on that failed is tried again.
+      this.fullReads++;
       if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
+      this.readOnHidden();
     } catch {
       // A background correction leaves the current Home usable if the server is unavailable.
     } finally {
@@ -420,10 +433,14 @@ export class Home {
           continue;
         }
         if (behind || revision !== this.refreshRevision || this.refreshController) return;
+        // Home read itself (not only its progress shelves): a full Home read.
+        if (!shelves.length) this.fullReads++;
         this.box.update('home', home => {
           const value = home.value ? merge(home.value) : home.value;
           return this.withLate({ ...home, value, progressRevision: home.progressRevision + 1, ...(value !== home.value ? this.paged(home, value) : {}) });
         });
+        // Shelves read again may now be all hidden: a read-on, without a new Home read for it.
+        this.readOnHidden();
         return;
       } catch {
         if (signal.aborted || epoch !== this.session.epoch) return;
@@ -551,6 +568,12 @@ export class Home {
     const connection = await this.session.ready();
     const fresh = await this.readFresh(connection, new AbortController().signal);
     this.session.check(epoch, 'home rows');
+    // Not a Home read that grants a read-on: a shelf found under a new id keeps the one it had.
+    const shown = this.box.get().home.value;
+    if (shown) for (const [next, row] of matchRows(shown.rows, fresh.rows)) {
+      const granted = this.readOns.get(row.id);
+      if (granted && !this.readOns.has(next.id)) this.readOns.set(next.id, granted);
+    }
     this.box.update('home', home => {
       if (!home.value) return home;
       const value = adoptHome(home.value, fresh);
@@ -583,6 +606,8 @@ export class Home {
         const value = { ...home.value, rows: [...home.value.rows, ...rows], nextCursor: data.nextCursor ?? '' };
         return this.withLate({ ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' });
       });
+      // A shelf on this page may be all hidden: it reads on within the Home read it came with.
+      this.readOnHidden();
     } catch (error) {
       if (epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error)) return;
@@ -594,9 +619,10 @@ export class Home {
    * The next items of one row, appended in the server's order. A page holding only items already
    * shown (a row read afresh keeps items the viewer paged to) reads on, a few pages at most. A row
    * whose id the server no longer knows (404, 409: re-minted) is found again in Home read afresh
-   * (resolveRow), once, and pages on from there.
+   * (resolveRow), once, and pages on from there with the page requests it has left (`pages`). A
+   * read-on (`owned`) stops, without adding what it read, once it no longer owns the shelf.
    */
-  async rowItems(rowId: string, resolved = false): Promise<void> {
+  async rowItems(rowId: string, resolved = false, owned?: () => boolean, pages = ROW_SKIP_PAGES): Promise<void> {
     const state = this.box.get().home;
     const row = state.value?.rows.find(r => r.id === rowId);
     if (!state.value || !row || !row.nextCursor || row.continuation !== 'more' || state.rowsLoading.includes(rowId)) return;
@@ -604,10 +630,13 @@ export class Home {
     const featured = this.shownHeroIds(state.value);
     this.setRowLoading(rowId, true);
     let again: Row | undefined;
+    let asked = 0;
     let connection: Connection | undefined;
     try {
       connection = await this.session.ready();
-      for (let page = 0, cursor = row.nextCursor; page < ROW_SKIP_PAGES && cursor; page++) {
+      for (let cursor = row.nextCursor; asked < pages && cursor;) {
+        if (owned && !owned()) break;
+        asked++;
         const data = await connection.adapter.row(rowId, cursor, PAGE_ITEMS);
         if (data.id !== rowId) throw new Error('Wrong row returned');
         if (data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) {
@@ -615,6 +644,7 @@ export class Home {
         }
         const images = await connection.images();
         this.session.check(epoch, 'home row');
+        if (owned && !owned()) break;
         let added = 0;
         const read = cursor;
         this.box.update('home', home => {
@@ -649,7 +679,45 @@ export class Home {
     } finally {
       if (epoch === this.session.epoch) this.setRowLoading(rowId, false);
     }
-    if (again && again.id !== rowId) await this.rowItems(again.id, true);
+    if (again && again.id !== rowId && asked < pages) await this.rowItems(again.id, true, owned, pages - asked);
+    // The viewer's own paging ended: a read-on that waited for the shelf may start.
+    else if (!owned) this.readOnHidden();
+  }
+
+  /** What a read-on is granted for: the full Home reads so far and the libraries the viewer hid. */
+  private readOnGeneration(): string | undefined {
+    const hidden = viewerLibraryOrder(this.box.get())?.hidden;
+    return hidden?.length ? [this.fullReads, ...hidden].join('\n') : undefined;
+  }
+
+  /**
+   * Reads on each Home shelf whose titles read so far are all in libraries the viewer hid but that
+   * has more (Home draws it empty, with its See all): a title they see may be on its next pages. A
+   * shelf, by its id, reads on once per full Home read and choice of hidden libraries, as rowItems
+   * pages (a few pages at most); a read-on that fails waits for the next Home read, the same as the
+   * last or not. A library named later, a row's own paging or a shelf found under a new id grants
+   * none. A Home read while a shelf reads on grants it one more, which starts once that read ends.
+   * Home runs this after each Home read, further page of rows, progress read, library named and
+   * read-on; the app when the viewer's hidden libraries change.
+   */
+  readOnHidden(): void {
+    const home = this.box.get().home;
+    const generation = this.readOnGeneration();
+    const hidden = viewerLibraryOrder(this.box.get())?.hidden;
+    if (!home.value || generation === undefined || !hidden) return;
+    const ids = new Set(home.value.rows.map(row => row.id));
+    for (const [id, granted] of this.readOns) if (!granted.running && !ids.has(id)) this.readOns.delete(id);
+    for (const row of home.value.rows) {
+      const granted = this.readOns.get(row.id);
+      if (granted?.running || granted?.generation === generation || home.rowsLoading.includes(row.id)) continue;
+      if (!row.items.length || row.continuation !== 'more' || !row.nextCursor || withoutHiddenLibraries(row.items, hidden).length) continue;
+      const next = { generation, running: true };
+      this.readOns.set(row.id, next);
+      void this.rowItems(row.id, false, () => this.readOnGeneration() === generation).catch(() => {}).finally(() => {
+        next.running = false;
+        this.readOnHidden();
+      });
+    }
   }
 
   private setRowLoading(rowId: string, on: boolean): void {

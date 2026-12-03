@@ -51,7 +51,7 @@ test.each([
     class: 'conflict', code: 'bootstrap_changed', message: 'Home changed while loading', retry: { allowed: false, afterSeconds: 3 },
   }, 409)], delays: [3000], final: 'ready' },
 ])('first Home load: $name', async ({ failures, delays, final }) => {
-  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   const loads: Load[] = [];
   box.subscribe(() => loads.push(box.get().home.load));
   let calls = 0;
@@ -74,7 +74,7 @@ test.each([
 });
 
 test('slow state settles with the answer and concurrent viewer retries make one replacement read', async () => {
-  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let calls = 0;
   const api = { home: (_fresh = false, signal?: AbortSignal) => {
     calls++;

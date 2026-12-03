@@ -21,13 +21,15 @@ export function isLiveDestination(libraries: Destination[] | undefined, id: stri
 
 /** Home as the viewer sees it: without Live rows when Live TV is not shown, and without the titles
  * of the libraries they hid (`hidden`), in rows and heroes alike. A row left with none of its titles
- * goes. The store keeps every title, so showing a library again brings its titles straight back. */
+ * goes, unless it has more: it stays, empty, with its See all, which reads on from where Home
+ * stopped (Home reads it on a few pages by itself, no further). The store keeps every title, so
+ * showing a library again brings its titles straight back. */
 export function homeForNavigation(home: VelaState['home']['value'], showLive: boolean, hidden?: readonly string[]): VelaState['home']['value'] {
   if (!home) return home;
   const rows = home.rows.flatMap(row => {
     if (!showLive && (row.purpose === 'live' || row.items.some(item => item.kind === 'channel'))) return [];
     const items = withoutHiddenLibraries(row.items, hidden);
-    return items === row.items ? [row] : items.length ? [{ ...row, items }] : [];
+    return items === row.items ? [row] : items.length || row.continuation === 'more' ? [{ ...row, items }] : [];
   });
   const hero = shownHeroCards(home.hero, hidden);
   if (hero === home.hero && rows.length === home.rows.length && rows.every((row, index) => row === home.rows[index])) return home;
@@ -39,30 +41,6 @@ export function homeForNavigation(home: VelaState['home']['value'], showLive: bo
 /** The heroes Home draws (env.home's): the hero rotation and the trailer previews count these. */
 export function shownHeroes(state: Pick<VelaState, 'auth' | 'home' | 'libraryOrders'>): Card[] {
   return shownHeroCards(state.home.value?.hero ?? [], viewerLibraryOrder(state)?.hidden);
-}
-
-/** Reads on each Home shelf whose titles read so far are all in libraries the viewer hid but that
- * has more: homeForNavigation leaves it out, so nothing on screen pages it, and a title they see may
- * be on its next page. `read` is Home's own paging (which reads on past hidden pages a few times) and
- * gives back the shelf as it is after. A shelf is read once as Home read it: a read that fails leaves
- * it as it was and it waits for Home to be read again; one that adds only hidden titles is not read
- * on again in that Home load (nor while its read runs). Showing or hiding a library starts over. */
-export function readOnHiddenShelves(): (home: VelaState['home']['value'], hidden: readonly string[] | undefined, read: (rowId: string) => Promise<Row | undefined>) => void {
-  let key = '';
-  let tried = new WeakSet<Row>();
-  const reading = new Set<string>();
-  return (home, hidden, read) => {
-    const now = (hidden ?? []).join('\n');
-    if (now !== key) { key = now; tried = new WeakSet(); }
-    if (!home || !hidden?.length) return;
-    const shelves = tried;
-    for (const row of home.rows) {
-      if (shelves.has(row) || reading.has(row.id) || !row.items.length || row.continuation !== 'more' || !row.nextCursor || withoutHiddenLibraries(row.items, hidden).length) continue;
-      shelves.add(row);
-      reading.add(row.id);
-      void read(row.id).then(after => { if (after) shelves.add(after); }, () => {}).finally(() => reading.delete(row.id));
-    }
-  };
 }
 
 /** The row a See all page starts from. Opened from Home, Home's row as read, titles of hidden
