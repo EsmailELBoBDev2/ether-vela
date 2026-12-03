@@ -251,7 +251,7 @@ export function heardServer(watch: StallWatch, plan: StallPlan, now: number): St
 }
 
 /** When the current attempt is stalled (ms), or null while nothing is due (paused, ended). */
-export function stallDeadline(watch: StallWatch): number | null {
+export function stallDeadline(watch: StallWatch, live = false): number | null {
   if (watch.idle) return null;
   const quiet = QUIET_SECONDS[Math.min(watch.attempt, QUIET_SECONDS.length - 1)]! * 1000;
   const patience = watch.moved + PATIENCE_SECONDS * 1000;
@@ -261,7 +261,11 @@ export function stallDeadline(watch: StallWatch): number | null {
   const reconnectDeadline = watch.reconnectingSince === undefined ? -Infinity : watch.reconnectingSince + 60_000 + quiet;
   const deadline = watch.serverPreparing ? patience : Math.min(Math.max(watch.heard + quiet, reconnectDeadline), patience);
   // Since the events dropped, only playing counts: the media that went down with them is not waited for.
-  return watch.eventsLost === null ? deadline : Math.min(deadline, Math.max(watch.played + quiet, reconnectDeadline));
+  if (watch.eventsLost === null) return deadline;
+  // A live session whose events are reachable again may still serve frozen media.
+  // Give the session watchdog its usual deadline to replace that session.
+  const eventDeadline = live && !watch.eventsDown ? watch.played + quiet : Math.max(watch.played + quiet, reconnectDeadline);
+  return Math.min(deadline, eventDeadline);
 }
 
 /** At the deadline (or after a failure the engine could not ride out): restart, or tell the viewer. */
