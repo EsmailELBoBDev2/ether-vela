@@ -60,11 +60,6 @@ function Screens() {
   const insets = useVela().safeArea;
   const bars = navigatorPadsSystemBars
     ? { paddingTop: insets.top, paddingBottom: insets.bottom } : {};
-  // Keep TV details in the root view so the native focus engine can reach their controls.
-  const detailPresentation = {
-    presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
-    contentStyle: { backgroundColor: 'transparent' },
-  } as const;
   // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
@@ -72,7 +67,16 @@ function Screens() {
       {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}
       <Stack.Screen name="(auth)/sign-in" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen name="(auth)/connect" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
-      <Stack.Screen name="title/[id]" options={detailPresentation} />
+      <Stack.Screen
+        name="title/[id]"
+        // On a TV the title page is presented within the app's root view: react-native-tvos finds
+        // the root view to move focus (a route's first focus, a preferred control), and a page
+        // presented in a view controller of its own is outside it, so no focus request lands.
+        options={{
+          presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
       {/* Playback must present above title/person modals. A card is pushed beneath their
           native controller on iOS and Android, hiding the playing film and its controls. */}
       <Stack.Screen name="watch/[id]" options={playbackPresentation} />
@@ -95,8 +99,15 @@ function Screens() {
           contentStyle: { ...bars, backgroundColor: 'transparent' },
         }}
       />
-      <Stack.Screen name="screen/[id]/[page]" options={detailPresentation} />
-      <Stack.Screen name="person" options={detailPresentation} />
+      {/* A plugin screen's page (presentation: page) opens over its section like a title page. */}
+      <Stack.Screen
+        name="screen/[id]/[page]"
+        options={{
+          presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
+      />
+      <Stack.Screen name="person" options={{ presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
     </Stack>
   );
 }
