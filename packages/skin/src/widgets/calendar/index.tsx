@@ -51,7 +51,8 @@ export function CalendarWidget(props: Props) {
   const compactToolbar = pageWidth < length('570px');
   const gap = pageWidth < 410 ? 2 : Math.max(2, Math.round(5 * scale));
   const dayWidth = (pageWidth - 6 * gap) / 7;
-  const top = usePageTop(host);
+  // Leave room below the shell's navigation underline and the toolbar's focus outlines.
+  const top = usePageTop(host) + length('12px');
   const controlHeight = compactToolbar ? 32 : length(navBase.height!);
   const toolbarGap = compactToolbar ? 4 : length('10px');
   const byDay = useMemo(() => {

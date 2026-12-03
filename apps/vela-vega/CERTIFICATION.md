@@ -7,9 +7,10 @@ Package ID: `org.vela.vega`
 
 - The lightweight box renderer now calls the same background painter as the full renderer. The Vega host uses its native Expo linear gradient for the header. HDMI captures of the same Cinematic Dune: Part Two hero show readable navigation labels, metadata and synopsis after the fix. The published Google TV build supplied a visual reference with a different hero.
 - Pressing Down from Calendar used to abort Vega with a JavaScript exception in the system implementation of `setNativeProps`. Vega now declares that it cannot use imperative view updates. The shared Calendar control paints the same focus outline through React on that host. Hardware Down reached the Month control and left the week grid usable.
-- The hardware startup probe measured 1.58 s from the return of the launch command to JavaScript entry. Relative to entry, storage settled at 0.20 s, the navigator was ready at 1.04 s, session refresh began at 1.05 s and Home bootstrap began at 2.66 s. Bootstrap headers arrived at 3.46 s and the Home state committed at 4.07 s. The three-second target requires another hardware measurement after the session and Home preload change.
+- The hardware startup probe measured 1.58 s from the return of the launch command to JavaScript entry. Relative to entry, storage settled at 0.20 s, the navigator was ready at 1.04 s, session refresh began at 1.05 s and Home bootstrap began at 2.66 s. Bootstrap headers arrived at 3.46 s and the Home state committed at 4.07 s. Two cold launches with session and Home preloading still missed three seconds. One showed the hero and its focused action about six seconds after the command returned. The other still showed loading at the end of the sampling window.
+- With the TV opener focus retries, Back from Family Guy Season 2 returned to the series with the Season 2 poster focused on `firetv-vega`.
 
-## Integrated release candidate
+## Original integrated release candidate
 
 The production VPKG built from main's Vega integration plus the audio and removal-guard fixes passed third-party and ABI validation with Vega SDK 2.0.15159. It is 8,607,777 bytes and has SHA-256 `82c5df76050c7ca32a2785e907f4cc2b86f03ec4238b61d23e819e237d818cea`. The lab ran the same code with a separate package ID so the existing install could stay in place.
 

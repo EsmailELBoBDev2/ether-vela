@@ -5,7 +5,7 @@ import { signInMockViewer } from './sign-in';
 
 describe('Viewer Calendar', () => {
   test('starts in Week, uses an inline Month grid and day sheet, and opens title detail', async ({ app, browser, screen }) => {
-    await browser.setViewport({ width: 1440, height: 900 });
+    await browser.setViewport({ width: 1920, height: 1080 });
     await signInMockViewer(app, screen);
     await screen.getByRole('link', 'Calendar').tap();
     await expect(screen.getByTestId('calendar')).toBeVisible();
@@ -20,7 +20,7 @@ describe('Viewer Calendar', () => {
     const expectClearOfTopBar = async () => {
       const toolbarBounds = (await toolbar.boundingBox())!;
       const profileBounds = (await page.getByTestId('profile-menu').boundingBox())!;
-      expect(toolbarBounds.y).toBeGreaterThanOrEqual(profileBounds.y + profileBounds.height);
+      expect(toolbarBounds.y).toBeGreaterThanOrEqual(profileBounds.y + profileBounds.height + 4);
     };
     const capture = async (name: string) => {
       const directory = process.env.VELA_CALENDAR_SCREENSHOTS;
@@ -64,6 +64,7 @@ describe('Viewer Calendar', () => {
       await expect(week).not.toBeVisible();
       await expect(event).not.toBeVisible();
       await expect(screen.getByTestId('calendar-chip-release:episode-1-3')).toBeVisible();
+      await expectClearOfTopBar();
       await capture('month');
       await set({ calendarEmptyPicks: false });
       await screen.getByRole('button', 'All').tap();
