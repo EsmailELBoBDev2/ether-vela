@@ -7,6 +7,7 @@ import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode
 import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
+import { segmentColors } from './segment-colors';
 import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
@@ -377,9 +378,8 @@ function Segment({
 }) {
   const [focus, setFocus] = useState(false);
   // Filled means current only. Lighting focus the same way made a row of current segments
-  // indistinguishable from the focused one on TV, so there focus gets the ring and a raised fill.
-  const filled = on;
-  const raised = look.tv && focus && !on;
+  // indistinguishable from the focused one on TV, so there the ring alone carries focus.
+  const colors = segmentColors(look, on);
   return (
     <Pressable
       accessibilityRole="radio"
@@ -396,14 +396,14 @@ function Segment({
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: look.size(8),
-        backgroundColor: filled ? look.ink : raised ? look.controlHover : 'transparent',
+        backgroundColor: colors.background,
         outlineColor: look.accent,
         outlineStyle: 'solid',
         outlineWidth: focus && !look.tv ? 2 : 0,
         ...tvFocusRing(look, focus),
       }}
     >
-      <Text numberOfLines={1} style={look.text(12, 600, filled ? look.inkInverse : look.ink)}>
+      <Text numberOfLines={1} style={look.text(12, 600, colors.label)}>
         {label}
       </Text>
     </Pressable>
