@@ -1,7 +1,8 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Dimensions, Platform } from 'react-native';
-import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { frameCoalescer } from './viewport-frame';
+import { useRootFrame } from './root-frame';
 import { televisionTopClearance, windowTopClearance } from './window-clearance';
 
 export const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -18,7 +19,7 @@ export function useScreenInsets() {
 
 export function useViewportFrame() {
   // The safe-area provider measures both values from the same view in one native event.
-  const { width, height } = useSafeAreaFrame();
+  const { width, height } = useRootFrame();
   const native = useSafeAreaInsets();
   const windowControls = Platform.OS === 'ios' && Platform.isPad && !Platform.isTV;
   const corners = useSafeAreaInsets(windowControls ? { cornerAdaptation: 'vertical' } : undefined);
