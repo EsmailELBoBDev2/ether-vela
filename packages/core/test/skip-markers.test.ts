@@ -33,7 +33,10 @@ describe('skip markers', () => {
   });
 
   test('tail credits are final when they end at the end of the title; a range past the end is cut there', () => {
-    expect(skipMarkers([{ kind: 'credits', startSeconds: 1700, endSeconds: 1799 }], 1800)).toEqual([{ kind: 'credits', startSeconds: 1700, endSeconds: 1799, final: true }]);
+    expect(skipMarkers([{ kind: 'credits', startSeconds: 1700, endSeconds: 1800 }], 1800)).toEqual([{ kind: 'credits', startSeconds: 1700, endSeconds: 1800, final: true }]);
+    // Ending a second short of the end is a scene after the credits, unless the server flags them.
+    expect(skipMarkers([{ kind: 'credits', startSeconds: 1700, endSeconds: 1799 }], 1800)).toEqual([{ kind: 'credits', startSeconds: 1700, endSeconds: 1799 }]);
+    expect(skipMarkers([{ kind: 'credits', startSeconds: 1700, endSeconds: 1799, final: true }], 1800)).toEqual([{ kind: 'credits', startSeconds: 1700, endSeconds: 1799, final: true }]);
     expect(skipMarkers([{ kind: 'credits', startSeconds: 1700, endSeconds: 1900 }], 1800)).toEqual([{ kind: 'credits', startSeconds: 1700, endSeconds: 1800, final: true }]);
     expect(skipMarkers([{ kind: 'credits', startSeconds: 1500, endSeconds: 1600 }], 1800)).toEqual([{ kind: 'credits', startSeconds: 1500, endSeconds: 1600 }]);
     expect(skipMarkers([{ kind: 'intro', startSeconds: 1900, endSeconds: 1950 }], 1800)).toBeUndefined();
@@ -84,6 +87,20 @@ describe('server markers', () => {
       { Type: 'Outro', StartTicks: t(2940), EndTicks: t(3000) },
     ], 3000)).toEqual(etherMarkers);
     expect(jellyfinMarkers(undefined, 3000)).toBeUndefined();
+  });
+
+  test('credits ending before the end are final only when the server says so', () => {
+    const plex = (end: number, final?: string) => plexMarkers({ duration: 180_000, Marker: [
+      { type: 'credits', startTimeOffset: end === 180 ? 150_000 : 120_000, endTimeOffset: end * 1000, ...(final ? { final } : {}) }] });
+    expect(plex(179)).toEqual([{ kind: 'credits', startSeconds: 120, endSeconds: 179 }]);
+    expect(plex(180)).toEqual([{ kind: 'credits', startSeconds: 150, endSeconds: 180, final: true }]);
+    expect(plex(179, '1')).toEqual([{ kind: 'credits', startSeconds: 120, endSeconds: 179, final: true }]);
+    const t = (s: number) => s * 10_000_000;
+    expect(jellyfinMarkers([{ Type: 'Outro', StartTicks: t(120), EndTicks: t(179) }], 180)).toEqual([{ kind: 'credits', startSeconds: 120, endSeconds: 179 }]);
+    expect(jellyfinMarkers([{ Type: 'Outro', StartTicks: t(150), EndTicks: t(180) }], 180)).toEqual([{ kind: 'credits', startSeconds: 150, endSeconds: 180, final: true }]);
+    // The skip button then skips those credits instead of starting the next episode.
+    expect(skipAction(plex(179), 130, true)).toEqual({ kind: 'credits', toSeconds: 179 });
+    expect(skipAction(plex(179, '1'), 130, true)).toEqual({ kind: 'next' });
   });
 });
 

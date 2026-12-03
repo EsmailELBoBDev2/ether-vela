@@ -11,7 +11,7 @@ test('tail credits win over the first credits break and fallback starts 25 secon
     { kind: 'credits', startSeconds: 160, endSeconds: 180, final: true },
   ];
   expect(upNextStart(markers, 180)).toBe(160);
-  expect(upNextStart(markers.slice(0, 2), 180)).toBe(120);
+  expect(upNextStart(markers.slice(0, 2), 180)).toBeNull();
   expect(upNextStart(markers.slice(0, 1), 180)).toBe(155);
   expect(upNextStart(undefined, 20)).toBe(10);
   expect(upNextStart(undefined, 0)).toBeNull();
@@ -191,4 +191,17 @@ describe('a paused session the server ends is no end to advance from; the engine
     expect(run([...ended, { state: 'paused', position: 60 }]).at(-1)).toBe(false);
     expect(run([...ended, { state: 'paused', position: 60 }, { server: true, state: 'paused', position: 60 }]).at(-1)).toBe(false);
   });
+test('credits with a scene after them leave Up Next to the end of the episode', () => {
+  const credits: PlaybackPlan['markers'] = [{ kind: 'credits', startSeconds: 120, endSeconds: 140 }];
+  expect(upNextStart(credits, 180)).toBeNull();
+  expect(upNextStart([{ kind: 'intro', startSeconds: 4, endSeconds: 12 }, ...credits], 180)).toBeNull();
+  // Unflagged credits are the tail credits only when they reach the known end.
+  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 180 }], 180)).toBe(150);
+  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179 }], 180)).toBeNull();
+  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179, final: true }], 180)).toBe(120);
+  // With the duration unknown only flagged tail credits count.
+  for (const unknown of [0, Number.NaN]) {
+    expect(upNextStart(credits, unknown)).toBeNull();
+    expect(upNextStart([{ ...credits[0]!, final: true }], unknown)).toBe(120);
+  }
 });
