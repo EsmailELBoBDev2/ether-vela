@@ -67,6 +67,8 @@ export function listenWebHandoff(_receive: (value: { code?: string; consoleUrl?:
 }
 
 /** Input capabilities of the native disc host. */
+export function hasPlayerPointer() { return false; }
+
 export function discInputCapabilities() {
   return { pointer: !Platform.isTV, touch: !Platform.isTV };
 }
