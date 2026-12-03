@@ -161,15 +161,19 @@ export class ServerRegistry {
     this.write({ etherIds, selectedId, servers,
       hiddenEtherOrigin: id === 'ether' ? this.etherOrigin : current.hiddenEtherOrigin });
     return () => {
-      const now = this.read();
-      if (now.servers.some(s => s.id === id)) return;
+      const read = this.read(), record = current.servers[index]!;
+      if (read.servers.some(s => s.id === id || (s.kind === record.kind && s.origin === record.origin && s.basePath === record.basePath))) return;
+      // The last row removed while the host's own server was hidden: reading the empty list shows it
+      // again, so it is hidden again as it was.
+      const rehide = !servers.length && !!this.etherOrigin && current.hiddenEtherOrigin === this.etherOrigin && read.servers.every(s => s.id === 'ether');
+      const now = rehide ? { ...read, servers: [], selectedId, hiddenEtherOrigin: current.hiddenEtherOrigin } : read;
       const identity = current.etherIds?.[id];
       const at = Math.min(index, now.servers.length);
       this.write({ ...now,
         etherIds: identity ? { ...now.etherIds, [id]: identity } : now.etherIds,
         selectedId: selectedId !== current.selectedId && now.selectedId === selectedId ? current.selectedId : now.selectedId,
         // The host's own row is listed again by no longer hiding it.
-        servers: id === 'ether' ? now.servers : [...now.servers.slice(0, at), current.servers[index]!, ...now.servers.slice(at)],
+        servers: id === 'ether' ? now.servers : [...now.servers.slice(0, at), record, ...now.servers.slice(at)],
         hiddenEtherOrigin: id === 'ether' ? current.hiddenEtherOrigin : now.hiddenEtherOrigin });
     };
   }

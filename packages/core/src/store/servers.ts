@@ -376,9 +376,12 @@ export class Servers {
   private async forgetServer(id: string, bestEffort = false): Promise<void> {
     const pending = this.forgetting.get(id);
     if (pending) {
-      await pending.work;
+      try { await pending.work; } catch (error) { if (!bestEffort) throw error; return; }
       if (!bestEffort && pending.failed) {
-        try { pending.failed.restore(); } catch { /* The row stays removed. */ }
+        // Put back once, whoever joined first; every caller that is not best effort gets the error.
+        const restore = pending.failed.restore;
+        pending.failed.restore = () => {};
+        try { restore(); } catch { /* The row stays removed. */ }
         throw pending.failed.error;
       }
       return;

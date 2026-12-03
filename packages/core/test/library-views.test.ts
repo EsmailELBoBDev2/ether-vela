@@ -368,6 +368,109 @@ describe('forgetting a server', () => {
     }
   });
 
+  /** The two Plex rows of one server, ONE selected, so TWO is dropped as a duplicate; TWO's download
+   * removal waits until `release()`. */
+  const duplicates = (setup: ReturnType<typeof removal>) => {
+    setup.secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
+      { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/', machineIdentifier: 'machine-1' },
+      { id: TWO, kind: 'plex', name: 'One', origin: 'http://two.test', basePath: '/', machineIdentifier: 'machine-1' },
+    ] }));
+    let release = () => {};
+    let paused = () => {};
+    const reached = new Promise<void>(resolve => { paused = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const removeDownloads = setup.vela.downloads.removeServer.bind(setup.vela.downloads);
+    let once = true;
+    setup.vela.downloads.removeServer = async (id: string) => {
+      if (id === TWO && once) { once = false; paused(); await gate; }
+      return removeDownloads(id);
+    };
+    return { reached, release: () => release() };
+  };
+  const RESET = 'Library views could not be reset for this server';
+
+  test('a Plex duplicate drop joining a Forget whose library views cannot be reset ends without an error, and Forget returns it', async () => {
+    routeFetch({});
+    try {
+      const setup = removal();
+      const { reached, release } = duplicates(setup);
+      setup.vela.libraryViews.serverRemoved = () => { throw new Error(RESET); };
+      const forgetting = setup.vela.servers.remove(TWO);
+      await reached;
+      const refreshing = setup.vela.servers.refresh();
+      release();
+      expect(await forgetting).toEqual({ id: '', error: RESET });
+      await expect(refreshing).resolves.toBeUndefined();
+      expect(setup.listed()).toContain(TWO);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('two Forgets joining one failed duplicate drop both return the error, and the row is put back once', async () => {
+    routeFetch({});
+    try {
+      const setup = removal();
+      const { secrets, vela, listed } = setup;
+      const { reached, release } = duplicates(setup);
+      vela.libraryViews.serverRemoved = () => { throw new Error(RESET); };
+      const refreshing = vela.servers.refresh();
+      await reached;
+      const first = vela.servers.remove(TWO);
+      const second = vela.servers.remove(TWO);
+      // Once the row is put back, another window removes it on purpose.
+      let removedAgain = false;
+      const set = secrets.set.bind(secrets);
+      secrets.set = (key: string, value: string) => {
+        set(key, value);
+        if (key === 'vela.servers' && value.includes(TWO) && !removedAgain && listed().includes(TWO)) {
+          removedAgain = true;
+          new ServerRegistry(secrets).remove(TWO);
+        }
+      };
+      release();
+      expect(await first).toEqual({ id: '', error: RESET });
+      expect(await second).toEqual({ id: '', error: RESET });
+      await refreshing;
+      expect(removedAgain).toBe(true);
+      expect(listed()).toEqual([ONE]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a registry put back after a failed removal adds no second row for an address added again meanwhile', async () => {
+    routeFetch({});
+    try {
+      const { secrets, vela, listed } = removal();
+      let again = '';
+      vela.libraryViews.serverRemoved = () => {
+        again = new ServerRegistry(secrets).add('plex', 'Two', 'http://two.test').id;
+        throw new Error(RESET);
+      };
+      expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: RESET });
+      expect(listed()).toEqual([ONE, again]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a registry put back where the host\'s own server is hidden keeps it hidden, with the removed row selected again', () => {
+    const host = 'https://host.example';
+    for (const hidden of [true, false]) {
+      const secrets = new MemoryStore();
+      const registry = new ServerRegistry(secrets, host);
+      const added = registry.add('jellyfin', 'Added', 'https://added.example');
+      registry.select(added.id);
+      if (hidden) registry.remove('ether');
+      const before = registry.read();
+      const restore = registry.remove(added.id);
+      restore();
+      expect(registry.read()).toEqual(before);
+      expect(registry.read().servers.map(record => record.id)).toEqual(hidden ? [added.id] : ['ether', added.id]);
+    }
+  });
+
   test('a dropped Plex duplicate ends as removed even when its library views cannot be reset', async () => {
     routeFetch({});
     try {
