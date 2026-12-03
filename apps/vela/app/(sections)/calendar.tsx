@@ -7,7 +7,6 @@ import { useReturnFocus, type SkinHost } from '@vela/skin';
 import { CalendarWidget } from '@vela/skin/src/widgets/calendar';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
-import { discInputCapabilities } from '../../src/data/platform';
 import { preferences } from '../../src/data/preferences';
 import { router } from '../../src/router';
 import { switchSection } from '../../src/browse/open';
@@ -35,7 +34,6 @@ function CalendarScreen({ host, viewer, remote, active, store }: {
   store: ReturnType<typeof useVela>['store'];
 }) {
   useReturnFocus(active);
-  const { touch, pointer } = discInputCapabilities();
   const { timeZone: timezone, formatLocale } = localeContext();
   const firstDay = calendarFirstDay(formatLocale);
   const [now, setNow] = useState(Date.now);
@@ -43,10 +41,9 @@ function CalendarScreen({ host, viewer, remote, active, store }: {
   const preference = `calendar.view:${viewer}`;
   const [view, setView] = useState<CalendarView>(() => {
     const saved = preferences.get(preference);
-    return saved === 'week' || saved === 'month' ? saved : remote ? 'week' : 'month';
+    return saved === 'month' ? 'month' : 'week';
   });
   const [anchor, setAnchor] = useState(today);
-  const [selected, setSelected] = useState(today);
   const [filter, setFilter] = useState<CalendarFilter>('all');
   const [attempt, setAttempt] = useState(0);
   const window = useMemo(() => calendarWindow(anchor, view, firstDay), [anchor, view, firstDay]);
@@ -65,19 +62,14 @@ function CalendarScreen({ host, viewer, remote, active, store }: {
   useEffect(() => active ? store.calendar.read(query) : undefined, [store, active, query, attempt]);
 
   const changeView = useCallback((next: CalendarView) => {
-    setAnchor(selected);
     setView(next);
     void preferences.set(preference, next);
-  }, [preference, selected]);
-  const changePeriod = useCallback((date: string) => {
-    setAnchor(date);
-    setSelected(date);
-  }, []);
+  }, [preference]);
   const open = useCallback((target: string) => host.dispatch('select', target), [host.dispatch]);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
 
-  return <CalendarWidget host={host} remote={remote} touch={touch} pointer={pointer} active={active} mode={view} window={window}
-    anchor={anchor} selected={selected} today={today} filter={filter} answer={answer}
-    locale={formatLocale} timezone={timezone} changeView={changeView} changePeriod={changePeriod}
-    selectDay={setSelected} changeFilter={setFilter} open={open} retry={retry} />;
+  return <CalendarWidget host={host} remote={remote} active={active} mode={view} window={window}
+    anchor={anchor} today={today} filter={filter} answer={answer}
+    locale={formatLocale} timezone={timezone} changeView={changeView} changePeriod={setAnchor}
+    changeFilter={setFilter} open={open} retry={retry} />;
 }

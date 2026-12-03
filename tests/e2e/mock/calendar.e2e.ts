@@ -4,13 +4,16 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Viewer Calendar', () => {
-  test('shows Month and Week, filters picks, and opens the episode’s series', async ({ app, browser, screen }) => {
+  test('starts in Week, uses an inline Month grid and day sheet, and opens title detail', async ({ app, browser, screen }) => {
     await browser.setViewport({ width: 1440, height: 900 });
     await signInMockViewer(app, screen);
     await screen.getByRole('link', 'Calendar').tap();
-    const article = screen.getByTestId('calendar');
-    await expect(article).toBeVisible();
-    const event = screen.getByTestId('calendar-event-release:episode-1-3');
+    await expect(screen.getByTestId('calendar')).toBeVisible();
+    const eventId = 'calendar-event-release:episode-1-3';
+    const event = screen.getByTestId(eventId);
+    const week = screen.getByTestId('calendar-week');
+    const month = screen.getByTestId('calendar-month');
+    const period = screen.getByTestId('calendar-period');
     const origin = await browser.evaluate(() => location.origin);
     const page = runningBrowserPage(origin);
     const capture = async (name: string) => {
@@ -25,42 +28,68 @@ describe('Viewer Calendar', () => {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(change),
     });
     try {
+      await expect(week).toBeVisible();
+      await expect(month).not.toBeVisible();
       await expect(event).toBeVisible();
-      await capture('month');
-      await screen.getByRole('button', 'Week').tap();
-      await expect(event).toBeVisible();
+      await expect(screen.getByTestId('calendar-day-sheet')).not.toBeVisible();
+      const periodText = await page.getByTestId('calendar-period').textContent();
+      expect(periodText).toContain(' – ');
+      expect(await page.getByTestId('calendar-week').locator('[data-testid^="calendar-day-"]').count()).toBe(7);
+      const dayId = await page.getByTestId(eventId).evaluate(element => element.closest('[data-testid^="calendar-day-"]')!.getAttribute('data-testid'));
       await capture('week');
-      const weekPeriod = await browser.evaluate(() => document.querySelector('[data-testid="calendar-period"]')?.textContent);
-      expect(weekPeriod).toContain(' – ');
+
       await screen.getByRole('button', 'Next period').tap();
       await expect(event).not.toBeVisible();
       await screen.getByRole('button', 'Today').tap();
+      await expect(period).toHaveText(periodText!);
       await expect(event).toBeVisible();
-
       await set({ calendarEmptyPicks: true });
       await screen.getByRole('button', 'Picks').tap();
       await expect(screen.getByText('No picks for these dates yet. Check All for releases from your list.')).toBeVisible();
       await screen.getByRole('button', 'My shows').tap();
       await expect(event).toBeVisible();
+
+      await screen.getByRole('button', 'Month').tap();
+      await expect(month).toBeVisible();
+      await expect(week).not.toBeVisible();
+      await expect(event).not.toBeVisible();
+      await expect(screen.getByTestId('calendar-chip-release:episode-1-3')).toBeVisible();
+      await capture('month');
+      await set({ calendarEmptyPicks: false });
+      await screen.getByRole('button', 'All').tap();
+      await expect(screen.getByTestId('calendar-chip-release:title-1-4')).toBeVisible();
+      const grid = page.getByTestId('calendar-month');
+      const gridTop = (await grid.boundingBox())!.y;
+      const weekCount = await grid.locator(':scope > div').count();
+      await browser.setViewport({ width: 1440, height: Math.round(gridTop + weekCount * 96 + 8) });
+      await screen.getByTestId(dayId!.replace('calendar-day-', 'calendar-more-')).tap();
+      await expect(screen.getByTestId('calendar-day-sheet')).toBeVisible();
+      await expect(screen.getByTestId('calendar-event-release:title-1-4')).toBeVisible();
+      await screen.getByRole('button', 'Close day').tap();
+      await expect(screen.getByTestId('calendar-day-sheet')).not.toBeVisible();
+      await browser.setViewport({ width: 1440, height: 900 });
+      await screen.getByTestId(dayId!).tap();
+      await expect(screen.getByTestId('calendar-day-sheet')).toBeVisible();
+      await expect(event).toBeVisible();
+      await capture('day-sheet');
       await event.tap();
       await expect.poll(() => browser.evaluate(() => new URL(location.href).pathname)).toBe('/vela/title/show-meridian');
+      await expect(screen.getByTestId('calendar-day-sheet')).not.toBeVisible();
       await expect(screen.getByTestId('detail-frame')).toBeVisible();
       await expect.poll(() => browser.evaluate(() => document.title)).toBe('Meridian Station – Demo Server');
       await capture('title');
 
       await browser.setViewport({ width: 390, height: 844 });
       await app.open('/vela/calendar');
-      await expect(event).toBeVisible();
-      await capture('phone-week');
-      await screen.getByRole('button', 'Month').tap();
-      await expect(event).toBeVisible();
+      await expect(month).toBeVisible();
       await capture('phone-month');
       await screen.getByRole('button', 'Week').tap();
+      await expect(week).toBeVisible();
+      await expect(event).toBeVisible();
+      await capture('phone-week');
       await browser.setViewport({ width: 1440, height: 900 });
-
       await app.open('/vela/calendar');
-      await expect(screen.getByRole('button', 'Week')).toBeVisible();
-      await expect(screen.getByTestId('calendar-period')).toHaveText(weekPeriod!);
+      await expect(period).toHaveText(periodText!);
 
       await set({ calendarDisabled: true });
       await expect.poll(() => browser.evaluate(() => location.pathname), { timeout: 35_000 }).toBe('/vela/');

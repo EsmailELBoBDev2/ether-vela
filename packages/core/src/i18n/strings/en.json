@@ -17,6 +17,8 @@
   "calendar.emptyPicks": "No picks for these dates yet. Check All for releases from your list.",
   "calendar.emptyDay": "Nothing coming up on this day.",
   "calendar.more": "+{count} more",
+  "calendar.moreCount": "+{count}",
+  "calendar.closeDay": "Close day",
   "calendar.season": "Season {season}",
   "calendar.episode": "S{season} · E{episode}",
   "calendar.available": "Available now",

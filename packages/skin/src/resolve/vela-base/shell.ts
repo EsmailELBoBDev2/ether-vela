@@ -7,6 +7,7 @@ export const navBase: Style = {
   position: 'relative',
   display: 'flex',
   'flex-direction': 'row',
+  'flex-shrink': '0',
   'align-items': 'center',
   height: '44px',
   padding: '0px 14px',
@@ -48,8 +49,7 @@ export const navItem = (on: Condition[], press: BoxNode['press'], label: string)
     {
       type: 'text',
       text: label,
-      style: { 'font-weight': '550' },
-      states: [{ when: on, style: { 'font-weight': '650' } }],
+      style: { 'font-weight': '650', 'flex-shrink': '0' },
     },
     navUnderline(on),
   ],
@@ -78,7 +78,7 @@ const moreNavButton: Node = {
   hover: { 'background-color': '$ui.control', color: '$ui.ink' },
   focus: navFocus,
   children: [
-    { type: 'text', text: '{t:ui.moreNav}', style: { 'font-weight': '550' }, states: [{ when: [{ test: 'nav.moreOn' }], style: { 'font-weight': '650' } }] },
+    { type: 'text', text: '{t:ui.moreNav}', style: { 'font-weight': '650', 'flex-shrink': '0' } },
     moreChevron('16px'),
     navUnderline([{ test: 'nav.moreOn' }]),
   ],

@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { fitKey, measureCopy, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
+import { navItem } from '../src/resolve/vela-base/shell';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import broadcast from '../../protocol/fixtures/skins/broadcast/document';
 import jellytwin from '../../protocol/fixtures/skins/jellytwin/document';
@@ -38,6 +39,13 @@ describe('navOverflow', () => {
 
   test('sub-pixel layout does not push out a tab that fits', () => {
     expect(navOverflow(497.4, bar.row, bar.items)).toEqual(['world', 'live', 'books']);
+  });
+
+  test('keeps Calendar at its measured width and moves trailing destinations into More', () => {
+    const calendarBar = laidOut([['home', 60], ['movies', 68], ['shows', 82], ['@vela/calendar', 80],
+      ['world', 120], ['live', 80], ['more', 70]]);
+    expect(navOverflow(388, calendarBar.row, calendarBar.items)).toEqual(['world', 'live']);
+    expect(navOverflow(376, calendarBar.row, calendarBar.items)).toEqual(['@vela/calendar', 'world', 'live']);
   });
 
   test('Home always stays, however little room there is', () => {
@@ -86,6 +94,14 @@ describe('the measuring copy', () => {
     // A library's slot is keyed by its library, even where it presses Live TV.
     expect(fitKey(row, { action: 'live', arg: '' }, 'tv-library')).toBe('tv-library');
     expect(fitKey(row, { action: 'search', arg: '' })).toBeNull();
+  });
+
+  test('primary labels and their controls keep their natural width', () => {
+    const destination = navItem([{ test: 'dest.on' }], { action: 'library', arg: '{dest.id}' }, '{dest.name}');
+    if (destination.type !== 'box') throw new Error('Expected a navigation control');
+    const label = destination.children?.find(node => node.type === 'text');
+    expect(destination.style?.['flex-shrink']).toBe('0');
+    expect(label?.style?.['flex-shrink']).toBe('0');
   });
 });
 
