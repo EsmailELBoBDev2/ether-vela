@@ -10,6 +10,7 @@ import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError
 import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
+import { playerAudio, type AudioIntent } from './audio';
 
 type Path = PlaybackPlan['paths'][number];
 const titleTrack = (track: PlaybackPlan['audioTracks'][number]) => ({
@@ -26,6 +27,11 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const [surface, setSurface] = useState<VideoPlayer | null>(null);
   const engine = useRef<{ command(command: Command): void } | null>(null);
   const commandId = useRef(-1);
+  const audioIntent = useRef<AudioIntent>({
+    volume: 1,
+    muted: props.ambient === true || props.tile !== undefined || props.preview !== undefined
+      || (props.command?.type === 'mute' && props.command.muted === true),
+  });
   const sequence = useRef(0);
   const pauseIntent = useRef<{ session: string; paused: boolean } | null>(null);
   const disposal = useRef(Promise.resolve());
@@ -61,6 +67,17 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let initialized = false;
     let disposed = false;
     let ready = false;
+    // URL mode can start decoding at zero before the resume seek is presented.
+    let primingFile = selectedPath.transport === 'file';
+    const applyAudio = () => {
+      video.volume = audioIntent.current.volume;
+      video.muted = primingFile || audioIntent.current.muted;
+    };
+    const finishFilePriming = () => {
+      if (!primingFile) return;
+      primingFile = false;
+      applyAudio();
+    };
     let wasBehindLive = false;
     let initialization: Promise<void> | undefined;
     let attachment: Promise<void> | undefined;
@@ -128,7 +145,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         bufferAheadSeconds: bufferedEnd === undefined ? null : bufferedEnd - at,
         throughputHistory: [], speed: 1, speeds: [1], pendingSubtitleTrackId: null, chapters: plan.chapters,
         subtitleError: subtitleError.current, subtitleStyle: defaultSubtitlePreferences, subtitleStyleAvailable: false, live,
-        seekTarget, waiting: state === 'buffering' || state === 'loading', volume: 0, muted: true,
+        seekTarget, waiting: state === 'buffering' || state === 'loading', volume: audioIntent.current.volume, muted: primingFile || audioIntent.current.muted,
         preparation: state === 'loading' ? 'media-metadata' : null, position: at,
         duration: plan.live ? null : (plan.durationSeconds ?? (Number.isFinite(video.duration) ? titleTime(video.duration, origin) : null)),
         playable, throughputBps: bandwidth !== undefined && bandwidth > 0 ? bandwidth : null, droppedFrames: null, totalFrames: null,
@@ -192,6 +209,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (selectedPath.transport === 'file' && seekTarget !== null &&
           Math.abs(video.currentTime - seekTarget) > 1) return;
       seekTarget = null;
+      finishFilePriming();
       emit(pause.paused ? 'paused' : video.paused || video.seeking ? 'buffering' : 'playing');
     }
 
@@ -311,7 +329,12 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 break;
               }
               case 'retry': retry(); break;
-              case 'mute': if (command.muted !== false) break;
+              case 'mute':
+              case 'volume':
+                audioIntent.current = playerAudio(audioIntent.current, command);
+                applyAudio();
+                emit();
+                break;
               default: throw new Error('This control is unavailable on Vega');
             }
             if (!disposed) latest.current.onCommand?.({ id: command.id, ok: true });
@@ -345,8 +368,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       initialization = video.initialize().then(() => { initialized = true; });
       await initialization;
       if (disposed) return;
-      video.muted = true;
-      video.volume = 0;
+      applyAudio();
       for (const [event, listener] of Object.entries(listeners)) video.addEventListener(event, listener);
       setSurface(video);
       emit();
@@ -374,7 +396,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           fileFailed = error => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; reject(error); };
           video.src = source;
           // URL mode can defer the native read until play() is requested.
-          // Request it muted, then apply the resume position at metadata.
+          // Prime metadata before making a resumed file audible at its requested position.
           progressivePlay = video.play();
           void progressivePlay.catch(error => fileFailed?.(error));
         });
@@ -388,8 +410,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (queuedSeek) seek(queuedSeek.seconds, queuedSeek.id);
       if (pause.paused) {
         video.pause();
+        if (seekTarget === null) finishFilePriming();
         emit('paused');
       } else {
+        if (seekTarget === null) finishFilePriming();
         emit('buffering');
         await (progressivePlay ?? video.play());
         if (state === 'buffering' && seekTarget === null && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
