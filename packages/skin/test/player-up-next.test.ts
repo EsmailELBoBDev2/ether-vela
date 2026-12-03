@@ -191,6 +191,8 @@ describe('a paused session the server ends is no end to advance from; the engine
     expect(run([...ended, { state: 'paused', position: 60 }]).at(-1)).toBe(false);
     expect(run([...ended, { state: 'paused', position: 60 }, { server: true, state: 'paused', position: 60 }]).at(-1)).toBe(false);
   });
+});
+
 test('credits with a scene after them leave Up Next to the end of the episode', () => {
   const credits: PlaybackPlan['markers'] = [{ kind: 'credits', startSeconds: 120, endSeconds: 140 }];
   expect(upNextStart(credits, 180)).toBeNull();
