@@ -5,7 +5,7 @@ import type { VelaState } from '../src/store';
 import type { VelaPlatform } from '../src/store/platform';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
-import { FakeCredentials, device, restoreFetch, routeFetch, tokens } from './helpers';
+import { FakeCredentials, device, restoreFetch, routeFetch, tokens, type Seen } from './helpers';
 
 afterEach(restoreFetch);
 
@@ -66,7 +66,7 @@ test('a Plex Home with only one profile returns to the generic picker', async ()
 
 test('public Plex Home support never offers switching to a Quick Connect viewer omitted from the authenticated capability', async () => {
   const h = harness({
-    'GET /vela/v0/capabilities': request => ({
+    'GET /vela/v0/capabilities': (request: Seen) => ({
       server: { id: 'ether', name: 'Ether', version: '0.3.30' }, features: {},
       plexAccountSignIn: true,
       ...(request.headers.has('authorization') ? {} : { plexHomeProfiles: true, plexHomeProfileEnroll: true }),

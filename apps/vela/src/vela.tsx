@@ -735,10 +735,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
             prompted={viewerPrompted} settings={viewerPromptSettings} onSettings={setViewerPromptSettings}
             onClose={closeViewerPicker}
             onBrowse={async () => {
-              if (state.auth.serverKind === 'silo') {
-                closeViewerPicker();
-                await store.auth.openViewerProfiles();
-              } else if (await store.auth.startPlexProfileSwitch()) closeViewerPicker();
+              closeViewerPicker();
+              if (state.auth.serverKind === 'silo') await store.auth.openViewerProfiles();
+              else if (!await store.auth.startPlexProfileSwitch()) openViewerPicker();
             }}
             onAdd={async id => {
               const plex = state.servers.list.find(server => server.id === id)?.kind === 'plex';
