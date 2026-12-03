@@ -41,6 +41,19 @@ export function withoutHiddenLibraries<T extends { libraryId?: string }>(titles:
   return kept.length === titles.length ? titles : kept;
 }
 
+/** Titles with the library a server named after it answered (a movie or series id: an episode by
+ * its showId). A title that names a library keeps it. The same list when none changes. */
+export function withNamedLibraries<T extends { id: string; showId?: string; libraryId?: string }>(titles: T[], named: ReadonlyMap<string, string>): T[] {
+  let changed = false;
+  const next = titles.map(title => {
+    const libraryId = title.libraryId === undefined ? named.get(title.showId || title.id) : undefined;
+    if (!libraryId) return title;
+    changed = true;
+    return { ...title, libraryId };
+  });
+  return changed ? next : titles;
+}
+
 /** How many heroes Home shows. */
 export const HERO_SLOTS = 6;
 

@@ -488,6 +488,36 @@ test('a title no library matched is asked about again after a short while, not k
   expect(asked).toEqual(['ancestors', 'item', 'ancestors', 'item']);
 });
 
+test('every library a lookup first names is published to whoever listens, in time or after Home stopped waiting, and once', async () => {
+  let release = () => {};
+  const stalled = new Promise<void>(resolve => { release = resolve; });
+  const art = { ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'] };
+  routeFetch({
+    'GET /jf/System/Info/Public': { Id: 'jellyfin', ServerName: 'Jellyfin', Version: '1' }, 'GET /jf/QuickConnect/Enabled': false, 'GET /jf/LiveTv/Info': {},
+    'GET /jf/Users/viewer-1/Views': { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }, { Id: 'shows', Name: 'Shows', CollectionType: 'tvshows' }] },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [{ ...episode, ...art }, { ...movie, ...art }], TotalRecordCount: 2 },
+    'GET /jf/Shows/NextUp': { Items: [], TotalRecordCount: 0 },
+    'GET /jf/Users/viewer-1/Items': { Items: [], TotalRecordCount: 0 },
+    'GET /jf/Items/s1/Ancestors': ancestors('shows', true),
+    'GET /jf/Items/m1/Ancestors': async () => { await stalled; return ancestors('movies'); },
+  });
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 50;
+  const published: string[] = [];
+  const stop = adapter.onLibrariesNamed(named => { for (const [key, library] of named) published.push(`${key}@${library}`); });
+  const home = await adapter.home();
+  expect(home.heroes!.map(hero => `${hero.title.id}@${hero.title.libraryId}`)).toEqual(['m1@undefined', 'e1@shows']);
+  expect(published).toEqual(['s1@shows']);
+  release();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(published).toEqual(['s1@shows', 'm1@movies']);
+  expect([...adapter.namedLibraries()]).toEqual([['s1', 'shows'], ['m1', 'movies']]);
+  // A read that finds them known publishes nothing again.
+  await adapter.home();
+  expect(published).toHaveLength(2);
+  stop();
+});
+
 test('library lookups that hang give up at their own deadline, and what waits for a slot stays bounded', async () => {
   const hung = ['h0', 'h1', 'h2', 'h3'];
   const ids = [...hung, ...Array.from({ length: 60 }, (_, n) => `m${n}`)];
@@ -630,6 +660,24 @@ describe('library lookups across a change of viewer', () => {
     await credentials.set(tokens('token-B', 'B'));
   };
 
+  test('what A\'s lookups named is not given to B, even when B\'s libraries do not answer', async () => {
+    routeFetch({
+      'GET /jf/Users/A/Views': { Items: [view('lib-A')] },
+      'GET /jf/Users/B/Views': new Response('busy', { status: 503 }),
+      'GET /jf/Users/A/Items/Resume': { Items: [film()], TotalRecordCount: 1 },
+      'GET /jf/Users/B/Items/Resume': { Items: [film()], TotalRecordCount: 1 },
+      'GET /jf/Items/m1/Ancestors': [view('lib-A')],
+      'POST /jf/Sessions/Logout': new Response(null, { status: 204 }),
+    });
+    const credentials = new FakeCredentials(tokens('token-A', 'A'));
+    const adapter = new JellyfinAdapter(BASE, credentials);
+    expect(await libraryOf(adapter)).toBe('lib-A');
+    await switchViewer(adapter, credentials);
+    expect([...adapter.namedLibraries()]).toEqual([]);
+    expect(await libraryOf(adapter)).toBeUndefined();
+    expect([...adapter.namedLibraries()]).toEqual([]);
+  });
+
   test('A\'s libraries answering after B\'s read neither replace B\'s lookups nor name anything for B', async () => {
     const stalled = Promise.withResolvers<void>();
     let bAncestors = 0;
@@ -648,12 +696,16 @@ describe('library lookups across a change of viewer', () => {
     const credentials = new FakeCredentials(tokens('token-A', 'A'));
     const adapter = new JellyfinAdapter(BASE, credentials);
     (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 30;
+    const published: string[] = [];
+    adapter.onLibrariesNamed(named => { for (const [key, library] of named) published.push(`${key}@${library}`); });
     // A's read gives up waiting for its libraries.
     expect(await libraryOf(adapter)).toBeUndefined();
     await switchViewer(adapter, credentials);
     expect(await libraryOf(adapter)).toBe('lib-B');
     stalled.resolve();
     await new Promise(resolve => setTimeout(resolve, 20));
+    expect(published).toEqual(['m1@lib-B']);
+    expect([...adapter.namedLibraries()]).toEqual([['m1', 'lib-B']]);
     // B's lookups are still B's: the next read asks nothing again.
     expect(await libraryOf(adapter)).toBe('lib-B');
     expect(bAncestors).toBe(1);
@@ -676,6 +728,7 @@ describe('library lookups across a change of viewer', () => {
     await switchViewer(adapter, credentials);
     stalled.resolve();
     await late;
+    expect([...adapter.namedLibraries()]).toEqual([]);
     expect(await libraryOf(adapter)).toBe('view-B');
   });
 

@@ -5,7 +5,7 @@ import { deviceLanguages, iso6392, KNOWN_SUBTITLE_LANGUAGES, pickSubtitleLanguag
 import { homeHeroes } from '../home-heroes';
 import type * as V from '../../wire';
 import type { CatalogueSearch, Credentials, Home, ServerAdapter, ServerDescription, TransportCommand } from '../index';
-import type { ClientDeclaration, DownloadResolution, LibraryRecommendations, LiveTv, MediaDownloads, OfflineProgress, OfflineProgressEntry, PasswordSignIn, QuickConnectSignIn, Reading, ResolveDownloadOptions, TitleChildren, TrackChanges, TrackCommand, TrickplaySheet, TrickplaySheets } from '../capabilities';
+import type { ClientDeclaration, DownloadResolution, LateLibraries, LibraryRecommendations, LiveTv, MediaDownloads, OfflineProgress, OfflineProgressEntry, PasswordSignIn, QuickConnectSignIn, Reading, ResolveDownloadOptions, TitleChildren, TrackChanges, TrackCommand, TrickplaySheet, TrickplaySheets } from '../capabilities';
 import { VelaError } from '../errors';
 import { seriesOrder } from '../series';
 import type { Item, Result, User, Auth, Info, MediaSource, Stream } from './types';
@@ -86,7 +86,7 @@ const plainId = (value?: string) => (value ?? '').toLowerCase().replace(/-/g, ''
  * Jellyfin has no refresh tokens: the token is validated, never fictitiously rotated.
  */
 export class JellyfinAdapter
-    implements ServerAdapter, PasswordSignIn, QuickConnectSignIn, ClientDeclaration, LiveTv, TrackChanges, TitleChildren, Reading, LibraryRecommendations, TrickplaySheets, MediaDownloads, OfflineProgress {
+    implements ServerAdapter, PasswordSignIn, QuickConnectSignIn, ClientDeclaration, LiveTv, TrackChanges, TitleChildren, Reading, LibraryRecommendations, TrickplaySheets, MediaDownloads, OfflineProgress, LateLibraries {
     readonly downloadCredentials = 'headers' as const;
     private downloadPolicy?: { viewerId: string; accessToken: string; allowed: Promise<boolean> };
     private base: URL;
@@ -414,6 +414,14 @@ export class JellyfinAdapter
     private lookupDeadlineMs = 1_500;
     /** How long one lookup request (Views, Ancestors, the title's own read) may take. */
     private lookupRequestMs = 10_000;
+    private readonly libraryListeners = new Set<(libraries: ReadonlyMap<string, string>) => void>();
+    onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>) => void): () => void {
+        this.libraryListeners.add(named);
+        return () => { this.libraryListeners.delete(named); };
+    }
+    namedLibraries(): ReadonlyMap<string, string> {
+        return this.lookups?.context?.libraryOf ?? new Map();
+    }
     /** Drops the current sign-in's lookups: their requests stop, their waiters give up, and what
      * they knew is not used again. */
     private dropLookups(): void {
@@ -444,14 +452,14 @@ export class JellyfinAdapter
      * First by the title's own ParentId on the row (`parents`), when it is one of the viewer's views
      * (a server may list a movie or series under the view itself): no request. Else by its ancestors
      * (lookUpLibrary): at most 40 new lookups a read; Home waits for them, and for the views, at most
-     * lookupDeadlineMs. A title still unknown then names none (it stays shown) and is named by a
-     * later read. */
+     * lookupDeadlineMs. A title still unknown then names none (it stays shown). Each library first
+     * named goes to onLibrariesNamed, however late. */
     private async named(rows: V.Row[], parents: ReadonlyMap<string, string>, scope: LookupScope | undefined): Promise<V.Row[]> {
         const keyOf = (title: V.Title) => title.showId || title.id;
         const titles = [...new Set(rows.flatMap(row => row.items.flatMap(item => item.kind === 'title' && !item.title.libraryId ? [keyOf(item.title)] : [])))];
         // Rows read for a viewer or session that has since changed name nothing.
         if (!titles.length || !scope || this.lookups !== scope) return rows;
-        // Naming goes on past the wait (a library found later is kept); the read
+        // Naming goes on past the wait (a library found later is kept and published); the read
         // waits for it at most lookupDeadlineMs, the Views read included.
         const classify = async (): Promise<LibraryLookups | undefined> => {
             const context = await this.libraryLookups(scope).catch(() => undefined);
@@ -501,13 +509,18 @@ export class JellyfinAdapter
             scope.context = { key, views: new Map(views.map(view => [plainId(view.Id), view.Id])), libraryOf: new Map(), missed: new Map(), lookups: new Map() };
         return scope.context;
     }
-    /** Keeps the libraries found, while their lookups are still the current ones. */
+    /** Keeps the libraries found, while their lookups are still the current ones, and tells the
+     * listeners those named for the first time. */
     private found(scope: LookupScope, context: LibraryLookups, found: ReadonlyMap<string, string>): void {
         if (this.lookups !== scope || scope.context !== context) return;
+        const named = new Map<string, string>();
         for (const [key, library] of found) {
+            if (context.libraryOf.has(key)) continue;
             context.libraryOf.set(key, library);
             context.missed.delete(key);
+            named.set(key, library);
         }
+        if (named.size) for (const listener of this.libraryListeners) listener(named);
     }
     /** Looks up the library of one movie or series when a slot is free, as the viewer whose read
      * started it. A library found is kept; none found is kept libraryMissMs; a lookup that fails is

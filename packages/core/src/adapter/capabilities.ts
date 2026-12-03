@@ -122,6 +122,20 @@ export function hasTitleChildren(adapter: ServerAdapter): adapter is ServerAdapt
   return 'children' in adapter && typeof adapter.children === 'function';
 }
 
+/** Libraries a server names apart from the reads that list titles (Jellyfin and Emby look up the
+ * library of a server-wide row's titles, and a read waits for that only so long). */
+export interface LateLibraries {
+  /** `named` gets each library named for the first time, by a movie or series id (an episode's
+   * showId), whichever read asked and however late. Gives back what stops it. */
+  onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>) => void): () => void;
+  /** Every library named so far for the current viewer and their libraries, by the same ids. */
+  namedLibraries(): ReadonlyMap<string, string>;
+}
+export function hasLateLibraries(adapter: ServerAdapter): adapter is ServerAdapter & LateLibraries {
+  return 'onLibrariesNamed' in adapter && typeof adapter.onLibrariesNamed === 'function'
+    && 'namedLibraries' in adapter && typeof adapter.namedLibraries === 'function';
+}
+
 /** Readable documents (docs/media-kinds.md): a short-lived document URL and shared reading progress. */
 export interface Reading {
   openReading(id: string, request: V.ReadingRequest): Promise<V.ReadingGrant>;

@@ -5,6 +5,8 @@ import type { VelaState } from './index';
 import type { Session } from './session';
 import { failed, loading, ready, type StateBox } from './state';
 import { supersededRow } from '../adapter/errors';
+import { hasLateLibraries } from '../adapter/capabilities';
+import { withNamedLibraries } from '../library-order';
 
 /** A bounded shelf may also hold a complete, locally available list. */
 export function canSeeAll(row: Pick<Row, 'items' | 'nextCursor' | 'continuation'>, visible = row.items.length): boolean {
@@ -107,7 +109,12 @@ export class Rows {
       if (epoch !== this.session.epoch) return;
       const seen = renewed ? new Set<string>() : this.cursors.get(id) ?? new Set<string>();
       if (mapped.continuation === 'more' && (!mapped.nextCursor || (more && seen.has(mapped.nextCursor)))) throw new Error('Invalid row continuation');
-      const result = more ? mergeRow(renewed ? { ...value!, id: mapped.id, ...(mapped.key ? { key: mapped.key } : {}) } : value!, mapped) : { ...mapped, name: value?.name || mapped.name };
+      // Merged with the page as it is now: a library named while the read ran stays.
+      const held = this.box.get().rows[id]?.value ?? value;
+      const merged = more ? mergeRow(renewed ? { ...held!, id: mapped.id, ...(mapped.key ? { key: mapped.key } : {}) } : held!, mapped) : { ...mapped, name: held?.name || mapped.name };
+      // Cards a library was named for while the page was read take it.
+      const adapter = connection.adapter;
+      const result = hasLateLibraries(adapter) ? { ...merged, items: withNamedLibraries(merged.items, adapter.namedLibraries()) } : merged;
       if (!more) seen.clear();
       if (mapped.nextCursor) seen.add(mapped.nextCursor);
       this.cursors.set(id, seen);
@@ -115,7 +122,7 @@ export class Rows {
     } catch (error) {
       if (epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
-      if (epoch === this.session.epoch) this.box.update('rows', rows => ({ ...rows, [id]: failed(error, previous) }));
+      if (epoch === this.session.epoch) this.box.update('rows', rows => ({ ...rows, [id]: failed(error, rows[id] ?? previous) }));
     }
   }
 

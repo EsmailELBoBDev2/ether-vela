@@ -414,3 +414,101 @@ test('a later page leaves out only the six heroes Home shows, not a candidate ra
   expect(ids).not.toContain('hero-0');
   expect(ids).toContain('hero-6');
 });
+
+test('a library a server names after Home answered reaches the heroes, the shelves and a See all page already held', async () => {
+  const feed = new Feed();
+  const publish = namesLate(feed);
+  const pilot = { ...title('pilot'), kind: 'episode', showId: 's1' };
+  const named = { ...title('ronin'), libraryId: 'films' };
+  const heroes = [pilot, title('heat')].map(value => ({ title: value, receiptToken: '', reason: 'featured', action: { kind: 'play', titleId: value.id } }));
+  const bootstrap = feed.bootstrap.bind(feed);
+  feed.bootstrap = snapshot => ({ ...bootstrap(snapshot), heroes }) as unknown as Bootstrap;
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: [pilot, title('heat'), named, title('noir')] as never }];
+  const { box, home, rows } = harness(feed);
+  await home.ensure();
+  rows.seed(box.get().home.value!.rows[0]!);
+  const libraries = (cards: { id: string; libraryId?: string }[] | undefined) => cards?.map(card => `${card.id}@${card.libraryId ?? ''}`);
+  expect(libraries(box.get().home.value!.hero)).toEqual(['pilot@', 'heat@']);
+  // The lookups that missed Home's read answer: the episode by its series, the movie by itself.
+  publish(new Map([['s1', 'shows'], ['heat', 'movies'], ['ronin', 'other']]));
+  expect(libraries(box.get().home.value!.hero)).toEqual(['pilot@shows', 'heat@movies']);
+  expect(libraries(box.get().home.value!.rows[0]!.items)).toEqual(['pilot@shows', 'heat@movies', 'ronin@films', 'noir@']);
+  expect(libraries(box.get().rows['new@1']!.value!.items)).toEqual(['pilot@shows', 'heat@movies', 'ronin@films', 'noir@']);
+  // Nothing new to take: the same Home.
+  const value = box.get().home.value;
+  publish(new Map([['heat', 'movies']]));
+  expect(box.get().home.value).toBe(value);
+});
+
+/** Gives the Feed's adapter the libraries a server names after it answered, as Jellyfin's lookups
+ * do: each one named is kept (namedLibraries) and published to whoever listens. */
+function namesLate(feed: Feed): (named: ReadonlyMap<string, string>) => void {
+  const kept = new Map<string, string>();
+  const listeners = new Set<(named: ReadonlyMap<string, string>) => void>();
+  Object.assign(feed.adapter, {
+    namedLibraries: () => kept,
+    onLibrariesNamed: (listener: (named: ReadonlyMap<string, string>) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  });
+  return named => {
+    for (const [key, library] of named) kept.set(key, library);
+    for (const listener of listeners) listener(named);
+  };
+}
+
+/** A Feed whose adapter publishes late libraries (as Jellyfin's does), and whose next reads wait. */
+function lateFeed() {
+  const feed = new Feed();
+  const late = { publish: namesLate(feed) };
+  let open = () => {};
+  const hold = () => new Promise<void>(resolve => { open = resolve; });
+  return { feed, late, hold, open: () => open() };
+}
+const episodeOf = (id: string, showId: string) => ({ ...title(id), kind: 'episode', showId });
+const libraries = (cards: { id: string; libraryId?: string }[] | undefined) => cards?.map(card => `${card.id}@${card.libraryId ?? ''}`);
+
+test('a late library reaches a See all page while it reads on, the cards it adds, and stays when the read fails', async () => {
+  const { feed, late, hold, open } = lateFeed();
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: [episodeOf('p1', 's1'), ...films('film', 19), episodeOf('p2', 's1'), title('heat')] as never }];
+  const { box, home, rows } = harness(feed);
+  await home.ensure();
+  rows.seed(box.get().home.value!.rows[0]!);
+  const read = feed.adapter.row;
+  let gate = hold();
+  feed.adapter.row = async (...args: Parameters<typeof read>) => { await gate; return read(...args); };
+  const paging = rows.load('new@1', true);
+  await new Promise(resolve => setTimeout(resolve, 1));
+  late.publish(new Map([['s1', 'shows']]));
+  open();
+  await paging;
+  const page = () => libraries(box.get().rows['new@1']!.value!.items)!;
+  expect(page().filter(card => card.startsWith('p'))).toEqual(['p1@shows', 'p2@shows']);
+  // A read that fails keeps a library named while it ran.
+  feed.adapter.row = async () => { await gate; throw new Error('offline'); };
+  box.update('rows', value => ({ ...value, 'new@1': { ...value['new@1']!, value: { ...value['new@1']!.value!, continuation: 'more', nextCursor: 'new@1|22' } } }));
+  gate = hold();
+  const failing = rows.load('new@1', true);
+  await new Promise(resolve => setTimeout(resolve, 1));
+  late.publish(new Map([['film-0', 'films']]));
+  open();
+  await failing;
+  expect(box.get().rows['new@1']!.load).toBe('failed');
+  expect(page()).toContain('film-0@films');
+});
+
+test('a late library named while Home is read again stays on the Home that read brings', async () => {
+  const { feed, late, hold, open } = lateFeed();
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: [episodeOf('p1', 's1'), title('heat')] as never }];
+  const { box, home } = harness(feed);
+  await home.ensure();
+  // The server's Home changes (a new title), and its read waits.
+  feed.shelves[0]!.titles = [title('noir'), episodeOf('p1', 's1'), title('heat')] as never;
+  const read = feed.adapter.home;
+  const gate = hold();
+  feed.adapter.home = async () => { await gate; return read(); };
+  const refresh = home.refresh('mutation');
+  await new Promise(resolve => setTimeout(resolve, 1));
+  late.publish(new Map([['s1', 'shows']]));
+  open();
+  await refresh;
+  expect(libraries(box.get().home.value!.rows[0]!.items)).toEqual(['noir@', 'p1@shows', 'heat@']);
+});

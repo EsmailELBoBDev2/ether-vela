@@ -3,7 +3,7 @@
 import type * as V from '../wire';
 import { libraryExperience } from '../library-presentation';
 import { mediaClass } from '../media';
-import { hasLiveTv } from '../adapter/capabilities';
+import { hasLateLibraries, hasLiveTv, type LateLibraries } from '../adapter/capabilities';
 import { advertise } from '../adapter/advertise';
 import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
@@ -11,11 +11,12 @@ import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/mode
 import { adoptHome, homeCard, homeWatched, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
 import type { Card, Destination, HomeModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
+import type { ServerAdapter } from '../adapter';
 import type { Session } from './session';
 import { failed, idle, loading, ready, type Load, type Loadable, type StateBox } from './state';
 import type { VelaState } from './index';
 import { withReadRetry, type ReadRetryOptions } from './read-retry';
-import { shownHeroCards, withoutHiddenLibraries } from '../library-order';
+import { shownHeroCards, withNamedLibraries, withoutHiddenLibraries } from '../library-order';
 import { viewerLibraryOrder } from './library-orders';
 
 export interface HomeState extends Loadable<HomeModel> {
@@ -84,6 +85,8 @@ export class Home {
   /** When the last progress read started, and the wait before the next one (RECONCILE_SPACING_MS). */
   private reconciledAt = Number.NEGATIVE_INFINITY;
   private reconcileSpacing: AbortController | undefined;
+  /** The adapter whose library answers Home follows (followLibraries), and what stops it. */
+  private naming: { adapter: ServerAdapter & LateLibraries; stop: () => void } | undefined;
 
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -114,6 +117,8 @@ export class Home {
       this.reconcileSpacing?.abort();
       this.reconcileSpacing = undefined;
       this.reconciledAt = Number.NEGATIVE_INFINITY;
+      this.naming?.stop();
+      this.naming = undefined;
       this.box.update('home', () => initialHome);
       this.box.update('libraries', () => idle());
     });
@@ -165,6 +170,7 @@ export class Home {
     try {
       connection = await this.session.ready();
       const api = connection.adapter;
+      this.followLibraries(api);
       await this.session.negotiate(api);
       const home = await this.readBootstrap(connection, false, signal);
       const bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
@@ -177,7 +183,7 @@ export class Home {
       const model = homeModel(bootstrap, images, this.artWidth());
       if (signal.aborted || epoch !== this.session.epoch) return;
       if (model.liveAvailable) this.checkLiveChannels(connection, true);
-      this.box.update('home', home => ({ ...home, ...ready(model), slow: false, rowsLoading: [], moreRows: 'idle' }));
+      this.box.update('home', home => this.withLate({ ...home, ...ready(model), slow: false, rowsLoading: [], moreRows: 'idle' }));
       if (!model.liveAvailable) this.checkLiveChannels(connection, false);
     } catch (error) {
       if (signal.aborted || epoch !== this.session.epoch) return;
@@ -188,6 +194,50 @@ export class Home {
       clearTimeout(slowTimer);
       if (this.slowTimer === slowTimer) this.slowTimer = undefined;
     }
+  }
+
+  /** Takes each library a server names (Jellyfin's lookups, whichever read asked them and however
+   * late) to Home on show, heroes and shelves, and to the See all pages held. */
+  private followLibraries(adapter: ServerAdapter): void {
+    if (this.naming?.adapter === adapter || !hasLateLibraries(adapter)) return;
+    this.naming?.stop();
+    const epoch = this.session.epoch;
+    const stop = adapter.onLibrariesNamed(named => {
+      if (epoch !== this.session.epoch) return;
+      this.box.update('home', home => this.withLate(home));
+      this.box.update('rows', rows => {
+        let changed = false;
+        const next = Object.fromEntries(Object.entries(rows).map(([id, page]) => {
+          const items = page.value && withNamedLibraries(page.value.items, named);
+          if (!page.value || items === page.value.items) return [id, page];
+          changed = true;
+          return [id, { ...page, value: { ...page.value, items } }];
+        }));
+        return changed ? next : rows;
+      });
+    });
+    this.naming = { adapter, stop };
+  }
+
+  /** The libraries the server has named for the viewer so far (LateLibraries.namedLibraries). */
+  private namedLibraries(): ReadonlyMap<string, string> {
+    return this.naming?.adapter.namedLibraries() ?? new Map();
+  }
+
+  /** Home with the libraries the server has named on its heroes and shelves (a read commits the
+   * cards it brought against them, so one named while it ran stays); the same Home when none changes. */
+  private withLate(home: HomeState): HomeState {
+    const named = this.namedLibraries();
+    if (!home.value || !named.size) return home;
+    const hero = withNamedLibraries(home.value.hero, named);
+    let changed = hero !== home.value.hero;
+    const rows = home.value.rows.map(row => {
+      const items = withNamedLibraries(row.items, named);
+      if (items === row.items) return row;
+      changed = true;
+      return { ...row, items };
+    });
+    return changed ? { ...home, value: { ...home.value, hero, rows } } : home;
   }
 
   private checkLiveChannels({ record, adapter }: Connection, offered: boolean): void {
@@ -238,7 +288,7 @@ export class Home {
         if (!home.value) return home;
         const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
         const value = adoptHome(current, fresh);
-        return value === home.value ? home : { ...home, value, ...this.paged(home, value) };
+        return value === home.value ? home : this.withLate({ ...home, value, ...this.paged(home, value) });
       });
       if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
     } catch {
@@ -372,7 +422,7 @@ export class Home {
         if (behind || revision !== this.refreshRevision || this.refreshController) return;
         this.box.update('home', home => {
           const value = home.value ? merge(home.value) : home.value;
-          return { ...home, value, progressRevision: home.progressRevision + 1, ...(value !== home.value ? this.paged(home, value) : {}) };
+          return this.withLate({ ...home, value, progressRevision: home.progressRevision + 1, ...(value !== home.value ? this.paged(home, value) : {}) });
         });
         return;
       } catch {
@@ -504,7 +554,7 @@ export class Home {
     this.box.update('home', home => {
       if (!home.value) return home;
       const value = adoptHome(home.value, fresh);
-      return value === home.value ? home : { ...home, value, ...this.paged(home, value) };
+      return value === home.value ? home : this.withLate({ ...home, value, ...this.paged(home, value) });
     });
     return fresh.rows;
   }
@@ -531,7 +581,7 @@ export class Home {
         if (!home.value || home.value.nextCursor !== cursor) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
         const rows = this.pageRows(home.value, data.items, images);
         const value = { ...home.value, rows: [...home.value.rows, ...rows], nextCursor: data.nextCursor ?? '' };
-        return { ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' };
+        return this.withLate({ ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' });
       });
     } catch (error) {
       if (epoch !== this.session.epoch) return;
@@ -575,11 +625,13 @@ export class Home {
             .filter(item => current.purpose === 'watchlist' || item.kind !== 'title' || !featured.has(item.title.id))
             .map(item => entry(item, images, this.artWidth()))
             .filter(item => !seen.has(item.id) && !!seen.add(item.id));
+          // Cards a library was named for while the page was read take it.
+          const named = withNamedLibraries(items, this.namedLibraries());
           // A page of titles only from libraries the viewer hid adds nothing they see: read on.
-          added = withoutHiddenLibraries(items, viewerLibraryOrder(this.box.get())?.hidden).length;
+          added = withoutHiddenLibraries(named, viewerLibraryOrder(this.box.get())?.hidden).length;
           const next: Row = {
             ...current,
-            items: [...current.items, ...items],
+            items: [...current.items, ...named],
             nextCursor: data.nextCursor ?? '',
             continuation: data.continuation,
           };
