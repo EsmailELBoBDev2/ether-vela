@@ -27,7 +27,7 @@ import { admitTile, createGroup, endGroup, initSports, liveEventOnChannel, place
 import { screensAdmin, screensApi, screensBootstrap } from './screens';
 import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedFeature } from './trailer-embed';
 import { counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter } from './client-launch';
-import { gameLibrary, gameSystem, gameTitle, mockGameLaunch, mockGameResource, resetMockGames } from './games';
+import { gameLibrary, gameSystem, gameTitle, gbaTitle, mockGameLaunch, mockGameResource, resetMockGames } from './games';
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
 const channels = scaleFixture?.channels ?? defaultChannels;
@@ -756,15 +756,16 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (counterEnabled && path === `/titles/${counterTitle.id}/launch` && method === 'POST') {
     return json(launchCounter(origin, body ?? {}, g.viewer.id, counterResume, counterSource));
   }
-  if (gamesEnabled && path === `/titles/${gameTitle.id}/launch` && method === 'POST') {
+  const game = gamesEnabled ? [gameTitle, gbaTitle].find(title => path === `/titles/${title.id}` || path === `/titles/${title.id}/launch`) : undefined;
+  if (game && path.endsWith('/launch') && method === 'POST') {
     const parentOrigin = body?.parentOrigin ?? '';
     if (parentOrigin && (parentOrigin !== origin || parentOrigin !== req.headers.get('Origin'))) {
       fail('request', 'invalid_parent', 'Invalid game parent origin');
     }
-    return mockGameLaunch(origin, g.viewer.id, parentOrigin);
+    return mockGameLaunch(origin, g.viewer.id, parentOrigin, game.id);
   }
-  if (gamesEnabled && path === `/titles/${gameTitle.id}` && method === 'GET') {
-    return cached(req, { title: gameTitle, canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
+  if (game && path === `/titles/${game.id}` && method === 'GET') {
+    return cached(req, { title: game, canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
   }
   if (gamesEnabled && path === `/titles/${gameSystem.id}` && method === 'GET') {
     return cached(req, { title: gameSystem, seasons: [gameTitle], canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
@@ -1827,7 +1828,7 @@ async function dispatch(req: Request): Promise<Response> {
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PATCH' && req.method !== 'PUT') return api(req, url, undefined);
   let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); if (!raw && req.method === 'DELETE' && /^\/vela\/v0\/disc-sessions\/[^/]+$/.test(url.pathname)) return api(req, url, undefined);
     body = JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
-  if ([gameTitle.id, counterTitle.id].some(id => url.pathname === `/vela/v0/titles/${id}/launch`) && req.method === 'POST') return api(req, url, body);
+  if ([gameTitle.id, gbaTitle.id, counterTitle.id].some(id => url.pathname === `/vela/v0/titles/${id}/launch`) && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);

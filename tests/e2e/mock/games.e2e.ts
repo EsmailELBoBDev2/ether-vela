@@ -4,6 +4,55 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Games', () => {
+  test('Escape after GBA gameplay keeps the menu and the paused frame visible', async ({ app, browser, screen }) => {
+    test.skip(!process.env.VELA_MOCK_GAMES_PLUGIN, 'Requires the verified Ether Games plugin package');
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const admin = new URL('/__admin/games', origin);
+    await fetch(admin, { method: 'DELETE' });
+    expect((await fetch(admin, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      await app.open('/vela/title/mock-gba-signal');
+      const play = screen.getByTestId('detail-play');
+      await play.tap();
+      const frame = page.getByTestId('interactive-display-frame').contentFrame();
+      const start = frame.getByRole('button', { name: 'Start Game', exact: true });
+      await start.waitFor({ timeout: 90_000 });
+      await page.getByTestId('interactive-status').waitFor({ state: 'hidden' });
+      await start.click();
+      await expect(screen.getByRole('button', 'App menu')).toBeVisible({ timeout: 30_000 });
+      const canvas = frame.locator('.ejs_canvas');
+      const colour = async () => {
+        const png = (await canvas.screenshot()).toString('base64');
+        return page.evaluate(async base64 => {
+          const bytes = Uint8Array.from(atob(base64), byte => byte.charCodeAt(0));
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+          const sample = document.createElement('canvas');
+          sample.width = sample.height = 1;
+          const ctx = sample.getContext('2d')!;
+          ctx.drawImage(bitmap, Math.round(bitmap.width / 4), Math.round(bitmap.height / 4), 1, 1, 0, 0, 1, 1);
+          bitmap.close();
+          const [red, green] = ctx.getImageData(0, 0, 1, 1).data;
+          return red! > green! + 60 ? 'pink' : green! > red! + 60 ? 'teal' : 'other';
+        }, png);
+      };
+      await expect.poll(colour).toBe('pink');
+      await page.keyboard.press('Enter', { delay: 300 });
+      await expect.poll(colour).toBe('teal');
+      await page.keyboard.press('Escape');
+      await expect(screen.getByTestId('interactive-menu')).toBeVisible();
+      await screen.getByRole('button', 'Pause').tap();
+      await expect(screen.getByRole('button', 'Resume')).toBeVisible();
+      expect(await colour()).toBe('teal');
+      await screen.getByRole('button', 'Quit app').tap();
+      await expect(play).toBeVisible();
+    } finally {
+      await fetch(admin, { method: 'DELETE' });
+    }
+  });
+
   test('launches a homebrew cartridge and restores the viewer’s saved state', async ({ app, browser, screen }) => {
     test.skip(!process.env.VELA_MOCK_GAMES_PLUGIN, 'Requires the verified Ether Games plugin package');
     await app.open('/vela/');

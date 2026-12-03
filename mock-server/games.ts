@@ -10,6 +10,11 @@ export const gameTitle: Title = {
   libraryId: 'mock-games', level: 'game', clientLaunch: { version: 1 },
   presentation: { cardShape: 'landscape', viewerActions: ['favorite'], detailFacts: [{ field: 'players', label: 'Players', value: '2' }] },
 };
+export const gbaTitle: Title = {
+  id: 'mock-gba-signal', kind: 'movie', name: 'Signal Screen',
+  summary: 'An original silent cartridge that changes the display colour when Start is pressed.',
+  genres: ['Homebrew'], artwork: [], clientLaunch: { version: 1 },
+};
 export const gameSystem: Title = {
   id: 'mock-nes', kind: 'show', name: 'Nintendo Entertainment System',
   summary: '', genres: [], artwork: [], media: { class: 'video', role: 'system', childCounts: { game: 1 } },
@@ -24,9 +29,14 @@ export const gameLibrary: Library = {
   browse: { defaultSort: 'title', defaultDirection: 'asc', sorts: [{ id: 'title', directions: ['asc'] }], filters: {} },
 };
 
-const files = ['fceumm_libretro.js', 'fceumm_libretro.wasm', 'build.json', 'core.json', 'license.txt'];
-const variants = ['fceumm', 'fceumm-legacy'];
-const sharedAssets = ['loader.js', 'emulator.min.js', 'emulator.min.css', 'version.json', 'cores/reports/fceumm.json'];
+const cores = ['fceumm', 'mgba'];
+const variants = cores.flatMap(core => [core, core + '-legacy']);
+const files = (variant: string) => {
+  const core = variant.replace(/-legacy$/, '');
+  return [core + '_libretro.js', core + '_libretro.wasm', 'build.json', 'core.json', 'license.txt'];
+};
+const sharedAssets = ['loader.js', 'emulator.min.js', 'emulator.min.css', 'version.json',
+  ...cores.map(core => 'cores/reports/' + core + '.json')];
 const archiveUrl = 'https://github.com/EmulatorJS/EmulatorJS/releases/download/v4.2.3/4.2.3.7z';
 const digest = '07d451bc06fa3ad04ab30d9b94eb63ac34ad0babee52d60357b002bde8f3850b';
 const type = 'application/octet-stream';
@@ -61,6 +71,26 @@ function homebrew(): Uint8Array<ArrayBuffer> {
   return rom;
 }
 
+/** Original ARM cartridge. Mode 3 fills VRAM pink, waits for KEYINPUT Start, then fills it teal. */
+function gbaSignal(): Uint8Array<ArrayBuffer> {
+  const rom = new Uint8Array(256 * 1024);
+  rom.set([0x2e, 0, 0, 0xea]); // B to the program after the header.
+  rom.set(new TextEncoder().encode('SIGNAL      VLAS00'), 0xa0);
+  rom[0xb2] = 0x96;
+  rom[0xbd] = -(0x19 + rom.slice(0xa0, 0xbd).reduce((sum, byte) => sum + byte, 0)) & 0xff;
+  const program = [
+    '40009fe5 40109fe5 b010c0e1 48309fe5', // Set mode 3 and select pink.
+    '060000eb 34009fe5 b010d0e1 080011e3', // Paint, then read KEYINPUT and test Start.
+    'fbffff1a 34309fe5 000000eb feffffea', // Wait for Start, paint teal, then idle.
+    '1c009fe5 1c209fe5 b230c0e0 012052e2', // Write each framebuffer pixel.
+    'fcffff1a 1eff2fe1 00000004 03040000',
+    '30010004 00000006 00960000 1f400000',
+    'e05f0000',
+  ];
+  rom.set(Buffer.from(program.join(' ').replaceAll(' ', ''), 'hex'), 0xc0);
+  return rom;
+}
+
 async function extract(archive: string, destination: string, ...entries: string[]) {
   const tool = Bun.which('7zz') ?? Bun.which('7z');
   if (!tool) throw new Error('The Games mock needs 7-Zip or VELA_MOCK_GAMES_RUNTIME');
@@ -82,7 +112,7 @@ async function prepareAssets() {
     if (hash.digest('hex') !== digest) throw new Error('Wrong EmulatorJS archive hash');
     await extract(archive, root, ...sharedAssets.map(name => 'data/' + name), ...variants.map(name => 'data/cores/' + name + '-wasm.data'));
     for (const variant of variants) {
-      await extract(join(root, 'data/cores', variant + '-wasm.data'), join(root, 'data/cores/extracted', variant), ...files);
+      await extract(join(root, 'data/cores', variant + '-wasm.data'), join(root, 'data/cores/extracted', variant), ...files(variant));
       await rm(join(root, 'data/cores', variant + '-wasm.data'));
     }
     await rm(archive);
@@ -93,20 +123,24 @@ async function prepareAssets() {
   }
 }
 
-function fixturePayload(base: string) {
+function fixturePayload(base: string, titleId: string) {
+  const gba = titleId === gbaTitle.id;
+  const core = gba ? 'mgba' : 'fceumm';
   return {
-    version: 1 as const, titleId: gameTitle.id, system: 'nes', core: 'fceumm', romUrl: base + '/rom/blue-screen.nes',
+    version: 1 as const, titleId, system: gba ? 'gba' : 'nes', core,
+    romUrl: base + (gba ? '/rom/signal.gba' : '/rom/blue-screen.nes'),
     bios: [], controller: { players: 2, buttons: ['Up', 'Down', 'Left', 'Right', 'A', 'B', 'Start', 'Select'], analog: false, touchscreen: false },
     coreOptions: {}, expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
     saves: { sramUrl: base + '/sram', statesUrl: base + '/states', stateUrlTemplate: base + '/states/{slot}',
-      firstSlot: 1, lastSlot: 10, maxSramBytes: 2_097_152, maxStateBytes: 33_554_432, compatibilityKey: '4.2.3:fceumm:blue-screen' },
+      firstSlot: 1, lastSlot: 10, maxSramBytes: 2_097_152, maxStateBytes: 33_554_432,
+      compatibilityKey: gba ? '4.2.3:mgba:signal' : '4.2.3:fceumm:blue-screen' },
     runtime: { version: '4.2.3', threads: false, playerUrl: base + '/player/', dataUrl: base + '/data/', loaderUrl: base + '/data/loader.js' },
   };
 }
 
-export function mockGameLaunch(origin: string, viewer: string, parentOrigin: string): Response {
+export function mockGameLaunch(origin: string, viewer: string, parentOrigin: string, titleId: string): Response {
   const ticket = crypto.randomUUID();
-  const launch = fixturePayload(origin + '/vela/v0/launch/' + ticket);
+  const launch = fixturePayload(origin + '/vela/v0/launch/' + ticket, titleId);
   tickets.set(ticket, { launch, viewer, parentOrigin });
   const parameter = { label: 'Save slot', min: 1, max: 10, default: 1 };
   return Response.json({
@@ -151,19 +185,19 @@ export async function mockGameResource(req: Request, origin: string): Promise<Re
     const script = resource === 'player/runtime.mjs' ? 'player.mjs' : 'controller.mjs';
     return new Response(await playerScript(script), { headers: { ...hdr, 'Content-Type': 'text/javascript' } });
   }
-  if (resource === 'rom/blue-screen.nes') {
-    const bytes = homebrew();
+  if (ticket.launch.romUrl.endsWith('/' + resource) && resource.startsWith('rom/')) {
+    const bytes = ticket.launch.system === 'gba' ? gbaSignal() : homebrew();
     return new Response(req.method === 'HEAD' ? null : bytes, { headers: { ...hdr, 'Content-Type': type, 'Content-Length': String(bytes.byteLength) } });
   }
   if (resource === 'states' && req.method === 'GET') {
     const states = Array.from({ length: 10 }, (_, index) => index + 1).flatMap(slot => {
-      const state = saves.get(ticket.viewer + '/states/' + slot);
+      const state = saves.get(ticket.viewer + '/' + ticket.launch.titleId + '/states/' + slot);
       return state ? [{ slot, byteLength: state.bytes.byteLength, etag: state.etag, compatibilityKey: ticket.launch.saves.compatibilityKey }] : [];
     });
     return Response.json({ states }, { headers: hdr });
   }
   if (/^(sram|states\/(?:[1-9]|10))$/.test(resource)) {
-    const key = ticket.viewer + '/' + resource;
+    const key = ticket.viewer + '/' + ticket.launch.titleId + '/' + resource;
     if (req.method === 'GET' || req.method === 'HEAD') {
       const previous = saves.get(key);
       if (!previous) return empty(404);
@@ -183,9 +217,10 @@ export async function mockGameResource(req: Request, origin: string): Promise<Re
     }
     return empty(405);
   }
-  if (variants.some(variant => resource === 'data/cores/' + variant + '-wasm.data')) return Response.json({ files }, { headers: hdr });
+  const manifest = variants.find(variant => resource === 'data/cores/' + variant + '-wasm.data');
+  if (manifest) return Response.json({ files: files(manifest) }, { headers: hdr });
   const assetAllowed = sharedAssets.some(asset => resource === 'data/' + asset) ||
-    variants.some(variant => files.some(name => resource === 'data/cores/extracted/' + variant + '/' + name));
+    variants.some(variant => files(variant).some(name => resource === 'data/cores/extracted/' + variant + '/' + name));
   if (assetAllowed) {
     assetRoot ??= prepareAssets();
     const file = Bun.file(join(await assetRoot, resource));
