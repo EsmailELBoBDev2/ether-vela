@@ -954,6 +954,13 @@ const GridCell = createContext<GridCellValue | null>(null);
  * the web's hover looks stay with Box. */
 const plainBoxes = Platform.OS === 'android';
 
+/** The artwork fits the card's width while its height stays tied to the original poster. */
+function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
+  const layout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
+    ? use(CardPreviewLayout) : null;
+  return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
+}
+
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
@@ -976,7 +983,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const text = inheritFrom(parentText, inherited, viewport);
   const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   if (translated.fx.hidden) return null;
-  const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  const style = usePreviewArtworkStyle(node, shrinkFor(translated.style, own, parentDirection) as typeof translated.style);
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
   const paint = focusPaint ? paintedGroup(node, ctx, env, viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
   const Frame = (paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
@@ -1252,11 +1259,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
     }
   }
-  const artLayout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
-    ? use(CardPreviewLayout) : null;
-  if (artLayout?.artwork === node) {
-    style = { ...style, height: artLayout.artworkHeight, aspectRatio: undefined };
-  }
+  style = usePreviewArtworkStyle(node, style);
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, expand: cardExpansion.expand } : null;
   if (previewLayout && cardExpansion && typeof style.width === 'number') {
