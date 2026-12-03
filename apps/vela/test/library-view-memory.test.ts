@@ -129,7 +129,7 @@ const model = (extra: object = {}) => ({
 function page(tabId: string, query: LibraryQuery = {}, extra: { model?: object; facetTitle?: string; view?: string; library?: Destination; saved?: LibraryViewChoice } = {}) {
   const destinationShown = extra.library ?? destination();
   const box = new StateBox({ auth: { serverId: 'srv-1', viewerId: 'viewer-a' }, libraries: { value: [destinationShown] }, libraryViews: {} } as unknown as VelaState);
-  const views = new LibraryViews(box, { onForget: () => {}, onRetire: () => {} } as never);
+  const views = new LibraryViews(box, { onForget: () => {} } as never);
   const store = { getState: box.get, catalogue: { libraryRecommendationsAvailable: true }, libraryViews: views } as unknown as Vela;
   views.remember('movies', extra.saved ?? { view: 'library', sort: 'year', direction: 'desc' }, libraryOpening(store, destinationShown).defaults);
   const library = { page: { model: model(extra.model), tabId, view: extra.view ?? (tabId === 'recent' ? 'view' : tabId), facetTitle: extra.facetTitle } } as never;

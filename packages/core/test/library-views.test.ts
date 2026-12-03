@@ -9,7 +9,8 @@ import {
 } from '../src/store/library-views';
 import { StateBox } from '../src/store/state';
 import { createVela, type VelaState } from '../src';
-import { MemoryStore, restoreFetch, routeFetch } from './helpers';
+import { ServerRegistry } from '../src/session/servers';
+import { MemoryStore, restoreFetch, routeFetch, tokens } from './helpers';
 
 const defaults = { view: 'recommended', sort: 'server', direction: 'asc' } as const;
 
@@ -54,7 +55,7 @@ describe('library views store', () => {
   const setup = (serverId: string, viewerId: string, libraryViews = {}) => {
     const box = new StateBox({ auth: { serverId, viewerId }, libraryViews } as unknown as VelaState);
     let forget: (id: string) => void = () => {};
-    const store = new LibraryViews(box, { onForget: (listener: (id: string) => void) => { forget = listener; }, onRetire: () => {} } as never);
+    const store = new LibraryViews(box, { onForget: (listener: (id: string) => void) => { forget = listener; } } as never);
     return { box, store, forget: (id: string) => forget(id) };
   };
 
@@ -135,28 +136,87 @@ describe('library views store', () => {
 describe('forgetting a server', () => {
   const ONE = '00000000-0000-4000-8000-000000000001';
   const TWO = '00000000-0000-4000-8000-000000000002';
-  test('retires its library views while it is still listed, and a retire that throws stops the removal, which can be tried again', async () => {
+  /** A store with two listed servers whose writes to `failing` keys throw; `events` has each
+   * removed server with the servers listed when its library views heard of it. */
+  const removal = (extra: Record<string, string> = {}) => {
+    const failing = new Set<string>();
+    const secrets = new class extends MemoryStore {
+      override set(key: string, value: string) {
+        if (failing.has(key)) throw new Error('storage full');
+        super.set(key, value);
+      }
+    }();
+    secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
+      { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/' },
+      { id: TWO, kind: 'plex', name: 'Two', origin: 'http://two.test', basePath: '/' },
+    ] }));
+    for (const [key, value] of Object.entries(extra)) secrets.set(key, value);
+    const vela = createVela({ secrets, device: { name: 'Web', platform: 'web' }, appVersion: '0.1.0', artWidth: 640, rendererVersion: 1, media: {} as never });
+    const listed = () => (JSON.parse(secrets.get('vela.servers') ?? '{"servers":[]}') as { servers: { id: string }[] }).servers.map(record => record.id);
+    const events: string[] = [];
+    vela.libraryViews.serverRemoved = id => { events.push(`removed ${id} ${listed().join(',')}`); };
+    return { secrets, vela, listed, events, failing };
+  };
+
+  test('its library views hear of it only once its registry row is gone', async () => {
     routeFetch({});
     try {
-      const secrets = new MemoryStore();
-      secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
-        { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/' },
-        { id: TWO, kind: 'plex', name: 'Two', origin: 'http://two.test', basePath: '/' },
-      ] }));
-      const vela = createVela({ secrets, device: { name: 'Web', platform: 'web' }, appVersion: '0.1.0', artWidth: 640, rendererVersion: 1, media: {} as never });
-      const listed = () => (JSON.parse(secrets.get('vela.servers') ?? '{"servers":[]}') as { servers: { id: string }[] }).servers.map(record => record.id);
-      vela.libraryViews.retire = () => { throw new Error('storage full'); };
-      const failed = await vela.servers.remove(TWO);
-      expect(failed).toEqual({ id: '', error: 'storage full' });
-      expect(listed()).toEqual([ONE, TWO]);
-      const retired: { id: string; listed: string[] }[] = [];
-      vela.libraryViews.retire = id => { retired.push({ id, listed: listed() }); };
+      const { vela, listed, events } = removal();
       expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
-      expect(retired).toEqual([{ id: TWO, listed: [ONE, TWO] }]);
       expect(listed()).toEqual([ONE]);
-      // A server no longer listed is not retired again.
-      expect((await vela.servers.remove(TWO)).error).not.toBe('');
-      expect(retired).toHaveLength(1);
+      expect(events).toEqual([`removed ${TWO} ${ONE}`]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  for (const [what, key] of [['registry write', 'vela.servers'], ['credentials clear', 'vela.server-sessions']] as const) {
+    test(`a removal whose ${what} fails leaves the server listed and its library views untouched, and a retry removes it`, async () => {
+      routeFetch({});
+      try {
+        const { vela, listed, events, failing } = removal({ 'vela.server-sessions': JSON.stringify({ [TWO]: tokens() }) });
+        failing.add(key);
+        expect((await vela.servers.remove(TWO)).error).toBe('storage full');
+        expect(listed()).toEqual([ONE, TWO]);
+        expect(events).toEqual([]);
+        failing.clear();
+        expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
+        expect(events).toEqual([`removed ${TWO} ${ONE}`]);
+      } finally {
+        restoreFetch();
+      }
+    });
+  }
+
+  test('a removal whose registry write finds the row already gone tells its library views nothing', async () => {
+    routeFetch({});
+    try {
+      const { secrets, vela, listed, events } = removal({ 'vela.server-sessions': JSON.stringify({ [TWO]: tokens() }) });
+      // Another window removes the row while this one clears the credentials.
+      const set = secrets.set.bind(secrets);
+      secrets.set = (key: string, value: string) => {
+        set(key, value);
+        if (key === 'vela.server-sessions') new ServerRegistry(secrets).remove(TWO);
+      };
+      expect((await vela.servers.remove(TWO)).error).toBe('Server not found');
+      expect(listed()).toEqual([ONE]);
+      expect(events).toEqual([]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a dropped Plex duplicate ends as removed', async () => {
+    routeFetch({});
+    try {
+      const { secrets, vela, listed, events } = removal();
+      secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
+        { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/', machineIdentifier: 'machine-1' },
+        { id: TWO, kind: 'plex', name: 'One', origin: 'http://two.test', basePath: '/', machineIdentifier: 'machine-1' },
+      ] }));
+      await vela.servers.refresh();
+      expect(listed()).toEqual([ONE]);
+      expect(events).toEqual([`removed ${TWO} ${ONE}`]);
     } finally {
       restoreFetch();
     }

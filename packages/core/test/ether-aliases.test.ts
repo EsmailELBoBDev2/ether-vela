@@ -48,7 +48,11 @@ test('adding a working alias keeps the selected sign-in and returns the survivin
     }),
   });
   const vela = storeFor(secrets);
+  const removed: string[] = [];
+  vela.libraryViews.serverRemoved = id => { removed.push(id); };
   expect(await vela.servers.add('ether', recent.name, recent.origin)).toEqual({ id: old.id, error: '' });
+  // The merged alias ends as removed.
+  expect(removed).toEqual([recent.id]);
   expect(registry.read()).toMatchObject({
     selectedId: old.id,
     servers: [{ ...old, origin: recent.origin }, other],
