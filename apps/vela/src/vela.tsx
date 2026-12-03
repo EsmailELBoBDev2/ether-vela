@@ -58,7 +58,7 @@ export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
-import { canManageLibraries, isLiveDestination, rowAsRead, shownHeroes } from './navigation';
+import { canManageLibraries, isLiveDestination, readOnHiddenShelves, rowAsRead, rowLink, shownHeroes } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -214,6 +214,11 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
   useTopShelf(auth, state.home, viewerLibraryOrder(state)?.hidden);
+  // A Home shelf whose first titles are all hidden is not drawn, so nothing pages it: read it on.
+  const readOnHidden = useMemo(readOnHiddenShelves, []);
+  const hidden = viewerLibraryOrder(state)?.hidden;
+  useEffect(() => readOnHidden(state.home.value, hidden,
+    id => store.home.rowItems(id).then(() => store.getState().home.value?.rows.find(row => row.id === id))), [readOnHidden, state.home.value, hidden, store]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -635,9 +640,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       openRow: previous?.host.openRow ?? (row => {
         if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
         store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'));
-        router.push({ pathname: '/row/[id]', params: { id: row.id } });
+        router.push(rowLink(row.id, route === 'home'));
       }),
-      rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : `/row/${encodeURIComponent(row.id)}`) : undefined,
+      rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : rowLink(row.id, route === 'home')) : undefined,
       refreshHeroArtwork: previous?.host.refreshHeroArtwork ?? (id => store.home.refreshArtwork(id)),
       setQuery,
       submitSearch,

@@ -54,8 +54,16 @@ export class Rows {
       box.update('rows', () => ({}));
     });
   }
+  /** Starts a page from a row already read. A page already held keeps its cards, taking only the
+   * library a card is in when the row names one it did not (Jellyfin looks it up after a first read). */
   seed(row: Row): void {
-    if (!this.box.get().rows[row.id]) this.box.update('rows', rows => ({ ...rows, [row.id]: ready(row) }));
+    const held = this.box.get().rows[row.id];
+    if (!held) { this.box.update('rows', rows => ({ ...rows, [row.id]: ready(row) })); return; }
+    const named = new Map(row.items.flatMap(card => card.libraryId ? [[card.id, card.libraryId]] : []));
+    const value = held.value;
+    if (!value || !value.items.some(card => !card.libraryId && named.has(card.id))) return;
+    const items = value.items.map(card => !card.libraryId && named.has(card.id) ? { ...card, libraryId: named.get(card.id) } : card);
+    this.box.update('rows', rows => ({ ...rows, [row.id]: { ...held, value: { ...value, items } } }));
   }
   async load(id: string, more = false): Promise<void> {
     const previous = this.box.get().rows[id];

@@ -3,6 +3,7 @@ import { JellyfinAdapter } from '../src/adapter/jellyfin';
 import { VelaError } from '../src/adapter/errors';
 import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
 import type * as V from '../src/wire';
+import { withoutHiddenLibraries } from '../src/library-order';
 
 afterEach(restoreFetch);
 
@@ -276,13 +277,15 @@ test('latest and resume rows use pageable queries and forward scoped cursors', a
   const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
   expect(await adapter.row('library:l1:latest', '20', 30)).toMatchObject({ continuation: 'more', nextCursor: '21' });
   expect(await adapter.row('resume', '40', 30)).toMatchObject({ continuation: 'more', nextCursor: '41' });
-  expect(seen[0]!.url.searchParams.get('ParentId')).toBe('l1');
-  expect(seen[0]!.url.searchParams.get('SortBy')).toBe('DateCreated');
-  expect(seen.map(call => call.url.searchParams.get('StartIndex'))).toEqual(['20', '40']);
-  expect(seen.every(call => call.url.searchParams.get('Limit') === '30')).toBe(true);
+  // The resume row also asks for the libraries of its titles (not answered here).
+  const reads = seen.filter(call => !call.url.pathname.endsWith('/Views'));
+  expect(reads[0]!.url.searchParams.get('ParentId')).toBe('l1');
+  expect(reads[0]!.url.searchParams.get('SortBy')).toBe('DateCreated');
+  expect(reads.map(call => call.url.searchParams.get('StartIndex'))).toEqual(['20', '40']);
+  expect(reads.every(call => call.url.searchParams.get('Limit') === '30')).toBe(true);
 });
 
-test('a library\'s own row names that library on its titles; the server-wide rows cannot', async () => {
+test('a library\'s own row names that library on its titles; a server-wide row names none when the libraries cannot be read', async () => {
   routeFetch({
     'GET /jf/Users/viewer-1/Items': { Items: [movie], TotalRecordCount: 1 },
     'GET /jf/Users/viewer-1/Items/Resume': { Items: [episode], TotalRecordCount: 1 },
@@ -292,4 +295,124 @@ test('a library\'s own row names that library on its titles; the server-wide row
   expect(libraryOf(await adapter.row('library:l1:latest'))).toEqual(['l1']);
   expect(libraryOf(await adapter.row('latest'))).toEqual([undefined]);
   expect(libraryOf(await adapter.row('resume'))).toEqual([undefined]);
+});
+
+/** Items/{id}/Ancestors with a user, as Jellyfin answers it: an episode's season, series, library
+ * (CollectionFolder, the view's id) and user root; a movie's folder, library and user root. */
+const ancestors = (library: string, episode = false) => [
+  ...(episode ? [{ Id: 'se1', Name: 'Season 1', Type: 'Season' }, { Id: 's1', Name: 'Severance', Type: 'Series' }] : [{ Id: 'folder', Name: 'Heat (1995)', Type: 'Folder' }]),
+  { Id: library, Name: library, Type: 'CollectionFolder', CollectionType: library === 'shows' ? 'tvshows' : 'movies' },
+  { Id: 'root', Name: 'Media Folders', Type: 'UserRootFolder' },
+];
+
+test('a mixed-library Home names the library of each server-wide title from its ancestors, once per movie or series', async () => {
+  const art = { ImageTags: { Primary: 'p' }, BackdropImageTags: ['b'] };
+  const hiddenEpisode = { ...episode, ...art, UserData: { PlaybackPositionTicks: 600_000_000 } };
+  const visibleMovie = { ...movie, ...art };
+  const seen = routeFetch({
+    'GET /jf/System/Info/Public': { Id: 'jellyfin', ServerName: 'Jellyfin', Version: '1' }, 'GET /jf/QuickConnect/Enabled': false, 'GET /jf/LiveTv/Info': {},
+    'GET /jf/Users/viewer-1/Views': { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }, { Id: 'shows', Name: 'Shows', CollectionType: 'tvshows' }, { Id: 'music', Name: 'Music', CollectionType: 'music' }] },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: [hiddenEpisode, visibleMovie], TotalRecordCount: 2 },
+    'GET /jf/Shows/NextUp': { Items: [], TotalRecordCount: 0 },
+    // As on Jellyfin 10.9+: a read by Ids answers every id, whatever ParentId says.
+    'GET /jf/Users/viewer-1/Items': (r: { url: URL }) => {
+      const ids = r.url.searchParams.get('Ids');
+      if (!ids) return { Items: [visibleMovie], TotalRecordCount: 1 };
+      return { Items: ids.split(',').map(Id => ({ Id, Name: Id })) };
+    },
+    'GET /jf/Items/s1/Ancestors': ancestors('shows'),
+    'GET /jf/Items/m1/Ancestors': ancestors('movies'),
+  });
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  const home = await adapter.home();
+  const titles = (row: V.Row) => row.items.flatMap(item => item.kind === 'title' ? [`${item.title.id}@${item.title.libraryId}`] : []);
+  expect(home.heroes!.map(hero => `${hero.title.id}@${hero.title.libraryId}`)).toEqual(['e1@shows', 'm1@movies']);
+  expect((home.rows as V.Row[]).map(titles)).toEqual([['m1@movies'], [], ['m1@movies']]);
+  // With Shows hidden, the resume episode leaves the heroes and the visible title stays.
+  expect(withoutHiddenLibraries(home.heroes!.map(hero => hero.title), ['shows']).map(title => title.id)).toEqual(['m1']);
+  // The episode is looked up through its series; one read of the libraries, one per movie or series; none the next time.
+  const lookups = () => seen.filter(call => call.url.pathname.endsWith('/Views') || call.url.pathname.endsWith('/Ancestors'));
+  expect(lookups().map(call => call.url.pathname.replace('/jf/', ''))).toEqual(['Users/viewer-1/Views', 'Items/s1/Ancestors', 'Items/m1/Ancestors']);
+  expect(lookups()[1]!.url.searchParams.get('UserId')).toBe('viewer-1');
+  await adapter.home();
+  expect(lookups()).toHaveLength(3);
+});
+
+test('overlapping reads share the four lookups in flight and join a lookup already running', async () => {
+  let open = 0, most = 0, release = () => {};
+  const stalled = new Promise<void>(resolve => { release = resolve; });
+  const asked: string[] = [];
+  const routes: Record<string, unknown> = {
+    'GET /jf/Users/viewer-1/Views': { Items: [{ Id: 'movies', Name: 'Movies', CollectionType: 'movies' }] },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: ['a0', 'a1', 'a2', 'a3', 'a4', 'a5'].map(Id => ({ ...movie, Id })), TotalRecordCount: 6 },
+    'GET /jf/Shows/NextUp': { Items: ['a0', 'b1', 'b2', 'b3', 'b4', 'b5'].map(Id => ({ ...movie, Id })), TotalRecordCount: 6 },
+  };
+  for (const id of ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'b1', 'b2', 'b3', 'b4', 'b5']) routes[`GET /jf/Items/${id}/Ancestors`] = async () => {
+    asked.push(id);
+    open++; most = Math.max(most, open);
+    try { await stalled; return ancestors('movies'); } finally { open--; }
+  };
+  routeFetch(routes as never);
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 50;
+  // Home's read gives up waiting after the deadline; a See all read starts while its lookups still run.
+  await adapter.row('resume', undefined, 6);
+  const second = adapter.row('nextup', undefined, 6);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(most).toBeLessThanOrEqual(4);
+  release();
+  const named = await second;
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(most).toBeLessThanOrEqual(4);
+  // a0 was looked up once, for both reads.
+  expect(asked.filter(id => id === 'a0')).toHaveLength(1);
+  expect(asked).toHaveLength(11);
+  expect(named.items.map(item => item.kind === 'title' ? item.title.libraryId : '')[0]).toBe('movies');
+});
+
+test('the library lookup is bounded and keeps every answer it has when one fails or stalls', async () => {
+  const views = ['v1', 'v2', 'v3', 'v4', 'v5'];
+  // 'grouped' answers with no library the views list names (a merged view), so it stays unnamed for good.
+  const ids = ['grouped', ...Array.from({ length: 60 }, (_, n) => `m${n}`)];
+  const libraryOfId = (id: string) => id === 'grouped' ? undefined : `v${(Number(id.slice(1)) % 5) + 1}`;
+  let open = 0, most = 0, release = () => {};
+  const stalled = new Promise<void>(resolve => { release = resolve; });
+  const asked: string[] = [];
+  const routes: Record<string, unknown> = {
+    'GET /jf/Users/viewer-1/Views': { Items: views.map(Id => ({ Id, Name: Id, CollectionType: 'movies' })) },
+    'GET /jf/Users/viewer-1/Items/Resume': { Items: ids.map(Id => ({ ...movie, Id })), TotalRecordCount: ids.length },
+  };
+  for (const id of ids) routes[`GET /jf/Items/${id}/Ancestors`] = async () => {
+    asked.push(id);
+    open++; most = Math.max(most, open);
+    try {
+      if (id === 'm8') await stalled;
+      await new Promise(resolve => setTimeout(resolve, 1));
+      if (id === 'm7') return new Response('forbidden', { status: 403 });
+      return id === 'grouped' ? ancestors('merged-view') : ancestors(libraryOfId(id)!);
+    } finally { open--; }
+  };
+  routeFetch(routes as never);
+  const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+  (adapter as unknown as { lookupDeadlineMs: number }).lookupDeadlineMs = 200;
+  const started = Date.now();
+  const row = await adapter.row('resume', undefined, ids.length);
+  // Home does not wait past the deadline for the lookup that stalls, and starts at most 40 new lookups, 4 at a time.
+  expect(Date.now() - started).toBeLessThan(1_000);
+  expect(asked).toEqual(ids.slice(0, 40));
+  expect(most).toBeLessThanOrEqual(4);
+  const named = (value: V.Row) => Object.fromEntries(value.items.flatMap(item => item.kind === 'title' ? [[item.title.id, item.title.libraryId]] : []));
+  const first = named(row);
+  // The answers that came are kept although one lookup failed and one stalled; the rest stay unnamed (shown).
+  for (const id of ids.slice(1, 40)) expect(first[id]).toBe(id === 'm7' || id === 'm8' ? undefined : libraryOfId(id));
+  for (const id of ['grouped', ...ids.slice(40)]) expect(first[id]).toBeUndefined();
+  // The next read asks only about what is still unknown: the failed one, the stalled one if it has not answered, and those not yet asked.
+  release();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  asked.length = 0;
+  const next = named(await adapter.row('resume', undefined, ids.length));
+  expect(asked).toEqual(['m7', ...ids.slice(40)]);
+  expect(next.m8).toBe(libraryOfId('m8'));
+  expect(next.m45).toBe(libraryOfId('m45'));
+  expect(next.grouped).toBeUndefined();
 });

@@ -398,3 +398,19 @@ test('a Home row reads on past a page whose titles are all in libraries the view
   expect(feed.calls).toEqual(['row new@1 new@1|20', 'row new@1 new@1|40']);
   expect(box.get().home.value!.rows[0]!.items).toHaveLength(60);
 });
+
+test('a later page leaves out only the six heroes Home shows, not a candidate ranked after them', async () => {
+  const feed = new Feed();
+  const ranked = films('hero', 7);
+  const heroes = ranked.map(value => ({ title: value, receiptToken: '', reason: 'featured', action: { kind: 'play', titleId: value.id } }));
+  const bootstrap = feed.bootstrap.bind(feed);
+  feed.bootstrap = snapshot => ({ ...bootstrap(snapshot), heroes }) as unknown as Bootstrap;
+  feed.shelves = [{ key: 'new', name: 'New', purpose: 'recommendation', titles: [...films('film', 20), ranked[0]!, ranked[6]!, ...films('more', 5)] }];
+  const { box, home } = harness(feed);
+  await home.ensure();
+  await home.rowItems('new@1');
+  const ids = box.get().home.value!.rows[0]!.items.map(item => item.id);
+  // The first hero is on screen as a hero; the seventh is not, so its card stays.
+  expect(ids).not.toContain('hero-0');
+  expect(ids).toContain('hero-6');
+});

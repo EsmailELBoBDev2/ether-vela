@@ -41,6 +41,16 @@ export function withoutHiddenLibraries<T extends { libraryId?: string }>(titles:
   return kept.length === titles.length ? titles : kept;
 }
 
+/** How many heroes Home shows. */
+export const HERO_SLOTS = 6;
+
+/** The heroes Home shows: the first HERO_SLOTS candidates, in rank order, that are not in a library
+ * the viewer hid. The same list when none is left out. */
+export function shownHeroCards<T extends { libraryId?: string }>(heroes: T[], hidden: readonly string[] | undefined): T[] {
+  const kept = withoutHiddenLibraries(heroes, hidden);
+  return kept?.length > HERO_SLOTS ? kept.slice(0, HERO_SLOTS) : kept;
+}
+
 /** What tells a library apart from others with its name: its kind when the name is shared across
  * kinds, and also its one-based place among those with the same name and kind in the server's
  * order (so it stays when the viewer moves rows). */

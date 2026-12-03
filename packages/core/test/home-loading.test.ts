@@ -426,7 +426,7 @@ test('ambient Home reads are throttled per session and confirmed writes bypass t
 });
 
 test('Ether checks one channel in the background and checks again on refresh', async () => {
-  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let offered = true;
   const answers: ((items: object[]) => void)[] = [];
   const api = {

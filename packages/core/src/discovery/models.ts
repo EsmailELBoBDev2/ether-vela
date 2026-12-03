@@ -334,7 +334,8 @@ export function viewerAvatar(avatar: ArtworkRef | undefined, images?: Images): s
 }
 
 export function homeModel(data: Bootstrap & Pick<HomeModel, 'homeMediaExcludes' | 'showHomeMedia'>, images?: Images, artWidth = 2560): HomeModel {
-  const heroes = (data.heroes ?? []).slice(0, 6);
+  // Every candidate, in rank order: Home shows the first six the viewer does not leave out.
+  const heroes = data.heroes ?? [];
   const previews: PreviewGrant[] = [];
   const features = data.capabilities.features;
   const surfaces = surfaceContributions(data.surfaces);

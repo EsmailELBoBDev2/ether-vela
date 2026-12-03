@@ -366,9 +366,68 @@ export class JellyfinAdapter
             const latest = views.filter(view => !excluded.includes(view.Id) &&
                 ['movies', 'shows', 'mixed'].includes(shelfOf(view.CollectionType)))
                 .map(view => `library:${view.Id}:latest`);
-            return Promise.all(ids.flatMap(id => id === 'latest' ? latest : [id]).map(id => this.row(id, cursor, limit)));
+            return this.named(await Promise.all(ids.flatMap(id => id === 'latest' ? latest : [id]).map(id => this.feedRow(id, cursor, limit))));
         }
-        return Promise.all(ids.map(id => this.row(id, cursor, limit)));
+        return this.named(await Promise.all(ids.map(id => this.feedRow(id, cursor, limit))));
+    }
+    /** Library of each movie or series read server-wide, by its id ('' when its ancestors name
+     * none of the viewer's libraries: grouped folders, playlists), as looked up. */
+    private readonly libraryOf = new Map<string, string>();
+    /** Library lookups under way, by movie or series id: a read that needs one joins it. */
+    private readonly lookups = new Map<string, Promise<void>>();
+    /** Library lookups that may start now (4 at a time for the whole adapter), and those waiting. */
+    private lookupSlots = 4;
+    private readonly lookupQueue: (() => void)[] = [];
+    /** How long Home waits for the library lookup before it shows what is known. */
+    private lookupDeadlineMs = 1_500;
+    /** Names the library of the titles of server-wide rows (Continue Watching, Next Up, Recently
+     * Added), whose items do not say: an episode or season by its series, others by themselves. At
+     * most 40 new lookups a read; Home waits for them at most lookupDeadlineMs. A title still unknown
+     * then names none (it stays shown) and is named by a later read. */
+    private async named(rows: V.Row[]): Promise<V.Row[]> {
+        const keyOf = (title: V.Title) => title.showId || title.id;
+        const titles = rows.flatMap(row => row.items.flatMap(item => item.kind === 'title' && !item.title.libraryId ? [keyOf(item.title)] : []));
+        const unknown = [...new Set(titles)].filter(key => !this.libraryOf.has(key));
+        const fresh = unknown.filter(key => !this.lookups.has(key)).slice(0, 40);
+        if (fresh.length) {
+            const views = this.views().then(items => new Set(items.map(view => view.Id)));
+            views.catch(() => undefined);
+            for (const key of fresh) this.lookUpLibrary(key, views);
+        }
+        const waits = unknown.flatMap(key => this.lookups.get(key) ?? []);
+        if (waits.length) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const deadline = new Promise<void>(resolve => { timer = setTimeout(resolve, this.lookupDeadlineMs); });
+            await Promise.race([Promise.all(waits), deadline]);
+            clearTimeout(timer);
+        }
+        const name = (entry: V.RowEntry): V.RowEntry => {
+            const libraryId = entry.kind === 'title' && !entry.title.libraryId ? this.libraryOf.get(keyOf(entry.title)) : undefined;
+            return libraryId && entry.kind === 'title' ? { ...entry, title: { ...entry.title, libraryId } } : entry;
+        };
+        return rows.map(row => ({ ...row, items: row.items.map(name) }));
+    }
+    /** Looks up the library of one movie or series when a slot is free. The answer is kept; a lookup
+     * that fails is tried again by the next read that needs it. */
+    private lookUpLibrary(key: string, views: Promise<Set<string>>): void {
+        const lookup = (async () => {
+            if (this.lookupSlots > 0) this.lookupSlots--;
+            else await new Promise<void>(resolve => this.lookupQueue.push(resolve));
+            try {
+                this.libraryOf.set(key, await this.libraryAncestor(key, await views));
+            } finally {
+                const next = this.lookupQueue.shift();
+                if (next) next(); else this.lookupSlots++;
+            }
+        })().catch(() => undefined).finally(() => this.lookups.delete(key));
+        this.lookups.set(key, lookup);
+    }
+    /** The viewer's library `id` is in: the ancestor (as the viewer sees them, the library being its
+     * CollectionFolder) that is one of their views; '' for none. On Jellyfin 10.9+ an Items read by
+     * Ids ignores ParentId, so it cannot tell. */
+    private async libraryAncestor(id: string, views: Set<string>): Promise<string> {
+        const ancestors = await this.request<Item[]>('GET', `Items/${e(id)}/Ancestors${query({ UserId: (await this.credentials.get())?.viewer.id })}`);
+        return ancestors.find(ancestor => views.has(ancestor.Id))?.Id ?? '';
     }
     async home(): Promise<Home> {
         const token = await this.credentials.get();
@@ -399,6 +458,10 @@ export class JellyfinAdapter
         return { items: await this.homeRows(configuration, sections, q.cursor, q.limit), continuation: 'exhausted' };
     }
     async row(id: string, cursor?: string, limit = 20): Promise<V.Row> {
+        const [row] = await this.named([await this.feedRow(id, cursor, limit)]);
+        return row!;
+    }
+    private async feedRow(id: string, cursor?: string, limit = 20): Promise<V.Row> {
         const user = await this.userPath();
         const p = this.paging(cursor, limit);
         let result: Result;
@@ -416,7 +479,7 @@ export class JellyfinAdapter
             })}`);
         else
             throw this.error('not-found', 'row_not_found', 'Unknown row', 404);
-        // A library's own row names the library its titles are in; an item read server-wide does not say.
+        // A library's own row names the library its titles are in; an item read server-wide does not say (named).
         const entries = result.Items.filter(i => this.isTitle(i)).map(i => this.entry(i))
             .map(entry => parent && entry.kind === 'title' ? { ...entry, title: { ...entry.title, libraryId: parent } } : entry);
         return {

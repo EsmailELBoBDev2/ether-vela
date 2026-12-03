@@ -9,9 +9,16 @@ import { mergeRow, Rows } from '../../core/src/store/rows';
 import { StateBox } from '../../core/src/store/state';
 import type { Session } from '../../core/src/store/session';
 import { HIDDEN_PAGES_READ_ON, homeForNavigation, memoHomeForNavigation, navigationOf, readOnPastHidden, rowAsRead, rowForNavigation, shownHeroes } from '../../../apps/vela/src/navigation';
+import * as navigation from '../../../apps/vela/src/navigation';
+import { homeHeroes } from '../../core/src/adapter/home-heroes';
+import { homeModel } from '../../core/src/discovery/models';
+import { adoptHome } from '../../core/src/discovery/progress';
+import { Home, initialHome } from '../../core/src/store/home';
+import type { Bootstrap, Row as WireRow } from '../../core/src/wire';
 import { withScreens } from '../../../apps/vela/src/plugin-screens';
 import { accessor, collection, type Ctx, type Env } from '../src/vocabulary';
 
+const { rowLink, readOnHiddenShelves } = navigation;
 const library = (id: string, kind = 'movies'): Destination => ({ id, name: id, kind, dateDisplay: 'year', backdrop: '' });
 const server = [library('movies'), library('shows', 'shows'), library('live', 'live'), library('music', 'music')];
 const sports = [{ id: 'sports', title: 'Sports' }] as ScreenNav[];
@@ -201,22 +208,22 @@ describe('Home without the libraries the viewer hid', () => {
     test('reading further brings no title of a hidden library back', () => {
       const first = page('continue', [card('heat', 'movies'), card('pilot', 'shows')]);
       const more = mergeRow(first, page('continue', [card('finale', 'shows'), card('noir'), card('ronin', 'movies')], { continuation: 'exhausted', nextCursor: '' }));
-      expect(itemIds(rowForNavigation(first, 'continue', home, ['shows']))).toEqual(['heat']);
-      expect(itemIds(rowForNavigation(more, 'continue', home, ['shows']))).toEqual(['heat', 'noir', 'ronin']);
+      expect(itemIds(rowForNavigation(first, true, ['shows']))).toEqual(['heat']);
+      expect(itemIds(rowForNavigation(more, true, ['shows']))).toEqual(['heat', 'noir', 'ronin']);
       expect(itemIds(more)).toEqual(['heat', 'pilot', 'finale', 'noir', 'ronin']);
     });
 
     test('a page opened by its link, without Home handing it over, is filtered the same way', () => {
       const read = page('picks', [card('pilot', 'shows'), card('noir'), { id: 'box', kind: 'collection' }]);
-      expect(itemIds(rowForNavigation(read, 'picks', home, ['shows']))).toEqual(['noir', 'box']);
+      expect(itemIds(rowForNavigation(read, true, ['shows']))).toEqual(['noir', 'box']);
     });
 
     test('hiding a library, then showing it again, applies to a page already read', () => {
       const read = page('continue', [card('heat', 'movies'), card('pilot', 'shows')]);
       const hidden = setLibraryHidden(server, undefined, 'shows', true);
-      expect(itemIds(rowForNavigation(read, 'continue', home, hidden.hidden))).toEqual(['heat']);
-      expect(rowForNavigation(read, 'continue', home, setLibraryHidden(server, hidden, 'shows', false).hidden)).toBe(read);
-      expect(rowForNavigation(read, 'continue', home, undefined)).toBe(read);
+      expect(itemIds(rowForNavigation(read, true, hidden.hidden))).toEqual(['heat']);
+      expect(rowForNavigation(read, true, setLibraryHidden(server, hidden, 'shows', false).hidden)).toBe(read);
+      expect(rowForNavigation(read, true, undefined)).toBe(read);
     });
 
     test('opened from a filtered shelf, the page starts from the row as read: showing the library again, and reading further, lose nothing', async () => {
@@ -236,14 +243,14 @@ describe('Home without the libraries the viewer hid', () => {
       expect(itemIds(drawn)).toEqual(['heat']);
       rows.seed(rowAsRead(read, drawn, true));
       const cached = () => box.get().rows['mixed']!.value;
-      expect(itemIds(rowForNavigation(cached(), 'mixed', read, ['shows']))).toEqual(['heat']);
+      expect(itemIds(rowForNavigation(cached(), true, ['shows']))).toEqual(['heat']);
       // Showing Shows again, the page (reopened or not) has every title Home read.
-      expect(itemIds(rowForNavigation(cached(), 'mixed', read, []))).toEqual(['heat', 'pilot']);
+      expect(itemIds(rowForNavigation(cached(), true, []))).toEqual(['heat', 'pilot']);
       // Reading further goes on from Home's cursor, so nothing between is skipped.
       await rows.load('mixed', true);
       await rows.load('mixed', true);
       expect(itemIds(cached())).toEqual(['heat', 'pilot', 'finale', 'noir', 'ronin']);
-      expect(itemIds(rowForNavigation(cached(), 'mixed', read, ['shows']))).toEqual(['heat', 'noir', 'ronin']);
+      expect(itemIds(rowForNavigation(cached(), true, ['shows']))).toEqual(['heat', 'noir', 'ronin']);
     });
 
     test('only a See all opened from Home starts from Home\'s row; a library\'s own row with the same id starts from itself', () => {
@@ -273,7 +280,17 @@ describe('Home without the libraries the viewer hid', () => {
 
     test('a row Home does not show, such as a library\'s own row, stays whole', () => {
       const own = page('/hubs/sections/2/recentlyAdded', [card('pilot', 'shows'), card('finale', 'shows')]);
-      expect(rowForNavigation(own, own.id, home, ['shows'])).toBe(own);
+      expect(rowForNavigation(own, false, ['shows'])).toBe(own);
+    });
+
+    test('a link saved from Home keeps Home\'s filter, whether or not Home has loaded or still draws the shelf', () => {
+      expect(rowLink('library:l1:latest', true)).toBe('/row/library%3Al1%3Alatest?from=home');
+      expect(rowLink('library:l1:latest', false)).toBe('/row/library%3Al1%3Alatest');
+      // Every card the page read is hidden, so Home draws no shelf for it (or Home has not loaded yet).
+      const read = page('continue', [card('pilot', 'shows'), card('finale', 'shows'), card('noir')]);
+      expect(homeForNavigation({ ...home, rows: [{ ...read, items: read.items.slice(0, 2) }] } as HomeModel, true, ['shows'])!.rows).toEqual([]);
+      expect(itemIds(rowForNavigation(read, true, ['shows']))).toEqual(['noir']);
+      expect(rowForNavigation(read, false, ['shows'])).toBe(read);
     });
   });
 
@@ -285,6 +302,94 @@ describe('Home without the libraries the viewer hid', () => {
     expect(shown(home, false, ['shows'])).not.toBe(first);
     expect(shown(home, true, ['shows', 'movies'])).not.toBe(first);
     expect(shown(home, true, [])).toBe(home);
+  });
+
+  test('heroes hidden from the first six slots give way to the next ranked ones, and come back when shown again', () => {
+    const art = [{ kind: 'backdrop', sizes: [{ width: 1920, height: 1080, url: 'https://media.example/b.jpg' }] }];
+    const ranked = [...['k1', 'k2', 'k3', 'k4', 'k5', 'k6'].map(id => [id, 'kids']), ['heat', 'movies'], ['ronin', 'movies']].map(([id, libraryId]) =>
+      ({ kind: 'title', receiptToken: '', title: { id, kind: 'movie', name: id, summary: '', genres: [], artwork: art, libraryId } }));
+    const { heroes } = homeHeroes([{ id: 'recent', name: 'Recent', purpose: 'recentlyAdded', receiptToken: '', items: ranked, continuation: 'exhausted' }] as unknown as WireRow[], 'plex', url => url);
+    const off = { available: false };
+    const model = homeModel({ viewer: { id: 'v', name: 'Viewer' }, defaultSkinId: 'cinematic', heroes, rows: [],
+      capabilities: { skins: [], features: { liveTV: off, aiSearch: off, descriptiveSearch: off } } } as unknown as Bootstrap);
+    const read = { ...home, hero: model.hero, heroActions: model.heroActions, heroPreviewIds: model.heroPreviewIds } as HomeModel;
+    const withHidden = (hidden: string[]) => ({ ...state({ order: [], hidden }), home: ready(read) }) as unknown as VelaState;
+    const ids = (cards: { id: string }[] | undefined) => cards?.map(item => item.id);
+    expect(ids(homeForNavigation(read, true, ['kids'])?.hero)).toEqual(['heat', 'ronin']);
+    expect(ids(homeForNavigation(read, true, ['kids'])?.heroActions.map(action => ({ id: action.heroId })))).toEqual(['heat', 'ronin']);
+    expect(ids(shownHeroes(withHidden(['kids'])))).toEqual(['heat', 'ronin']);
+    // Shown again: the first six, as before they were hidden.
+    expect(ids(homeForNavigation(read, true, [])?.hero)).toEqual(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']);
+    expect(ids(shownHeroes(withHidden([])))).toEqual(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']);
+  });
+
+  test('a shelf whose first page is all hidden is read on once per Home load, and a visible card on page two brings it back', async () => {
+    const wire = (id: string, libraryId?: string) => ({ id, kind: 'title', receiptToken: '',
+      title: { id, kind: 'movie', name: id, summary: '', genres: [], artwork: [], ...(libraryId ? { libraryId } : {}) } });
+    const shelf = { id: 'mixed', name: 'Mixed', purpose: 'recentlyAdded', items: [card('pilot', 'shows'), card('finale', 'shows')], continuation: 'more', nextCursor: '2' };
+    const kids = { ...shelf, id: 'kids', name: 'Kids' };
+    const homeRead = () => ({ ...home, hero: [], heroActions: [], heroPreviewIds: [], rows: [{ ...shelf }, { ...kids }] }) as unknown as HomeModel;
+    const box = new StateBox({ ...state({ order: [], hidden: ['shows'] }), home: { ...initialHome, ...ready(homeRead()) } } as unknown as VelaState);
+    const cursors: string[] = [];
+    let failing = true;
+    // Mixed has a visible card on page two; Kids has only hidden titles, page after page.
+    const adapter = { row: async (id: string, cursor = '0') => {
+      cursors.push(`${id}@${cursor}`);
+      if (failing) throw new Error('offline');
+      if (id === 'mixed') return { id, name: 'Mixed', purpose: 'recentlyAdded', receiptToken: '', items: [wire('noir'), wire('pilot-2', 'shows')], continuation: 'exhausted' };
+      return { id, name: 'Kids', purpose: 'recentlyAdded', receiptToken: '', items: [wire(`kid-${cursor}`, 'shows')], continuation: 'more', nextCursor: String(Number(cursor) + 1) };
+    } };
+    const session = { epoch: 0, onReset() {}, check() {}, ready: async () => ({ adapter, images: async () => undefined }) };
+    const store = new Home(box, session as unknown as Session, () => 640);
+    const hidden = viewerLibraryOrder(box.get())?.hidden;
+    expect(homeForNavigation(box.get().home.value, true, hidden)!.rows).toEqual([]);
+    const readOn = readOnHiddenShelves();
+    const reads: Promise<unknown>[] = [];
+    const read = (id: string) => { const done = store.rowItems(id).then(() => box.get().home.value?.rows.find(row => row.id === id)); reads.push(done); return done; };
+    const settle = async () => { await Promise.all(reads); };
+    // The first read fails: nothing is read again until Home is read again.
+    readOn(box.get().home.value, hidden, read);
+    await settle();
+    expect(cursors).toEqual(['mixed@2', 'kids@2']);
+    readOn(box.get().home.value, hidden, read);
+    await settle();
+    expect(reads).toHaveLength(2);
+    // Home reloads: each shelf is read on again, and Mixed's visible card on page two appears.
+    failing = false;
+    box.update('home', value => ({ ...value, ...ready(homeRead()) }));
+    readOn(box.get().home.value, hidden, read);
+    await settle();
+    expect(cursors.filter(cursor => cursor.startsWith('mixed'))).toEqual(['mixed@2', 'mixed@2']);
+    expect(rowIds(homeForNavigation(box.get().home.value, true, hidden))).toEqual(['mixed: noir']);
+    // A shelf that stays hidden after its read is not read again in the same Home load.
+    const kidsReads = cursors.filter(cursor => cursor.startsWith('kids')).length;
+    readOn(box.get().home.value, hidden, read);
+    await settle();
+    expect(reads).toHaveLength(4);
+    expect(cursors.filter(cursor => cursor.startsWith('kids'))).toHaveLength(kidsReads);
+  });
+
+  test('a later Home read that names a hero\'s library takes it to the hero already shown, and a hidden one leaves', () => {
+    const unknown = { ...home, hero: [card('pilot'), card('heat', 'movies')], heroActions: [{ heroId: 'pilot' }, { heroId: 'heat' }], heroPreviewIds: [] } as unknown as HomeModel;
+    const named = { ...unknown, hero: [card('pilot', 'shows'), card('heat', 'movies')] } as unknown as HomeModel;
+    expect(homeForNavigation(unknown, true, ['shows'])?.hero.map(item => item.id)).toEqual(['pilot', 'heat']);
+    const adopted = adoptHome(unknown, named);
+    expect(homeForNavigation(adopted, true, ['shows'])?.hero.map(item => item.id)).toEqual(['heat']);
+    // Nothing new to take, or a read that has not named it yet: the same Home.
+    expect(adoptHome(adopted, named)).toBe(adopted);
+    expect(adoptHome(adopted, unknown)).toBe(adopted);
+  });
+
+  test('a See all page reopened from Home after the library became known filters the card it already held', () => {
+    const box = new StateBox({ home: ready(home), rows: {} } as unknown as VelaState);
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter: {}, images: async () => undefined }) };
+    const rows = new Rows(box, session as unknown as Session, () => 640);
+    const row = (items: unknown[]) => ({ id: 'continue', name: 'Continue', purpose: 'continue', items, continuation: 'exhausted' }) as unknown as Row;
+    rows.seed(row([card('pilot'), card('heat', 'movies')]));
+    const cached = () => box.get().rows['continue']!.value;
+    expect(rowForNavigation(cached(), true, ['shows'])?.items.map(item => item.id)).toEqual(['pilot', 'heat']);
+    rows.seed(row([card('pilot', 'shows'), card('heat', 'movies')]));
+    expect(rowForNavigation(cached(), true, ['shows'])?.items.map(item => item.id)).toEqual(['heat']);
   });
 
   test('a hidden Live TV and a hidden library both leave Home', () => {

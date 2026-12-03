@@ -15,7 +15,7 @@ import type { Session } from './session';
 import { failed, idle, loading, ready, type Load, type Loadable, type StateBox } from './state';
 import type { VelaState } from './index';
 import { withReadRetry, type ReadRetryOptions } from './read-retry';
-import { withoutHiddenLibraries } from '../library-order';
+import { shownHeroCards, withoutHiddenLibraries } from '../library-order';
 import { viewerLibraryOrder } from './library-orders';
 
 export interface HomeState extends Loadable<HomeModel> {
@@ -430,7 +430,7 @@ export class Home {
     }
     if (!keepDepth || signal.aborted) return fresh;
     const matched = matchRows(shown, fresh.rows);
-    const featured = new Set(fresh.hero.map(card => card.id));
+    const featured = this.shownHeroIds(fresh);
     const rows = await Promise.all(fresh.rows.map(async row => {
       const count = matched.get(row)?.items.length ?? 0;
       let next = row;
@@ -452,9 +452,15 @@ export class Home {
     return { ...fresh, rows };
   }
 
+  /** The titles of the heroes Home shows (the first six the viewer sees), which its rows' later
+   * pages leave out; a candidate ranked after them keeps its card. */
+  private shownHeroIds(model: HomeModel): Set<string> {
+    return new Set(shownHeroCards(model.hero, viewerLibraryOrder(this.box.get())?.hidden).map(card => card.id));
+  }
+
   /** A further page of Home's rows: without the heroes' titles and without rows already listed. */
   private pageRows(model: HomeModel, rows: (V.Row | V.SurfaceRow)[], images: Awaited<ReturnType<Connection['images']>>): Row[] {
-    const featured = new Set(model.hero.map(card => card.id));
+    const featured = this.shownHeroIds(model);
     const known = new Set(model.rows.map(row => row.id));
     return rows
       .filter(row => !known.has(row.id) && !!known.add(row.id))
@@ -545,7 +551,7 @@ export class Home {
     const row = state.value?.rows.find(r => r.id === rowId);
     if (!state.value || !row || !row.nextCursor || row.continuation !== 'more' || state.rowsLoading.includes(rowId)) return;
     const epoch = this.session.epoch;
-    const featured = new Set(state.value.hero.map(card => card.id));
+    const featured = this.shownHeroIds(state.value);
     this.setRowLoading(rowId, true);
     let again: Row | undefined;
     let connection: Connection | undefined;

@@ -8,15 +8,14 @@ import { DocumentScreen } from '../../src/screen';
 
 /** Reuse the active skin's collection grid, including its scroll continuation and Back. */
 export default function RowPage() {
-  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const { id = '', from } = useLocalSearchParams<{ id: string; from?: string }>();
   const store = useVela();
   const current = useVelaState(state => state.rows[id]);
   useEffect(() => {
     if (id && (!current || (current.load === 'ready' && current.value?.continuation === 'more' && !current.value.nextCursor))) void store.rows.load(id);
   }, [id, current, store]);
-  const home = useVelaState(state => state.home.value);
   const hidden = useVelaState(state => viewerLibraryOrder(state)?.hidden);
-  const row = rowForNavigation(current?.value, id, home, hidden);
+  const row = rowForNavigation(current?.value, from === 'home', hidden);
   // Cards shown when the viewer asked for more, and pages read on since: a page whose titles are all
   // in hidden libraries adds no card, so the next is read straight away (a few times at most).
   const more = useRef<{ shown: number; pages: number } | undefined>(undefined);
