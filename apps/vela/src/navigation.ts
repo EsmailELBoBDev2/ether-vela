@@ -50,23 +50,21 @@ export function homeForNavigation(home: VelaState['home']['value'], showLive: bo
 }
 
 /** The actions of the heroes shown (`hero`). While libraries are hidden, an action that plays
- * another title (a series' next episode) stays only when that title, as Home's rows have it, is one
- * Home shows; otherwise the hero offers its own details. The same list when none changes. */
+ * another title (a series' next episode) stays only when Home's rows show that title somewhere;
+ * otherwise the hero offers its own details. The same list when none changes. */
 function shownHeroActions(home: HomeModel, hero: Card[], hidden: readonly string[] | undefined): HomeModel['heroActions'] {
-  if (!hidden?.length) return home.heroActions;
-  const shown = new Set(hero.map(item => item.id));
+  const shown = hero === home.hero ? undefined : new Set(hero.map(item => item.id));
+  const kept = shown ? home.heroActions.filter(action => shown.has(action.heroId)) : home.heroActions;
+  if (!hidden?.length) return kept;
+  const visible = new Set(home.rows.flatMap(row => withoutHiddenLibraries(row.items, hidden).map(card => card.id)));
   let changed = false;
-  const cards = new Map(home.rows.flatMap(row => row.items.map(card => [card.id, card] as const)));
-  const actions = home.heroActions.flatMap(action => {
-    if (!shown.has(action.heroId)) { changed = true; return []; }
-    if (action.targetId === action.heroId || action.action === 'details') return [action];
-    const target = cards.get(action.targetId);
-    if (target && withoutHiddenLibraries([target], hidden).length) return [action];
+  const actions = kept.map(action => {
+    if (action.targetId === action.heroId || action.action === 'details' || visible.has(action.targetId)) return action;
     changed = true;
-    return [{ ...action, action: 'details' as const, targetId: action.heroId, targetKind: hero.find(item => item.id === action.heroId)?.kind ?? '',
-      actionLabel: msg('hero.action.details'), actionDetail: '', progress: 0 }];
+    return { ...action, action: 'details' as const, targetId: action.heroId, targetKind: hero.find(item => item.id === action.heroId)?.kind ?? '',
+      actionLabel: msg('hero.action.details'), actionDetail: '', progress: 0 };
   });
-  return changed ? actions : home.heroActions;
+  return changed ? actions : kept;
 }
 
 /** The heroes Home draws (env.home's): the hero rotation and the trailer previews count these. */

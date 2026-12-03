@@ -578,6 +578,24 @@ describe('Home without the libraries the viewer hid', () => {
       const read = model();
       expect(homeForNavigation(read, true, [])).toBe(read);
     });
+
+    test('an episode Home shows in one shelf keeps the action though another shelf repeats it with no library', () => {
+      // Continue Watching has episode 11 in library 1; Next Up repeats it with none.
+      const read = model('1');
+      const unplaced = { ...read.rows[1]!.items[0]!, libraryId: undefined };
+      const repeated = { ...read, rows: [read.rows[0]!, read.rows[1]!, { ...read.rows[1]!, id: 'next-again', items: [unplaced] }] } as HomeModel;
+      const shown = homeForNavigation(repeated, true, ['2']);
+      expect(rowIds(shown)).toEqual(['recent: 10', 'next: 11']);
+      expect(action(shown)).toEqual(['10 resume 11 episode']);
+    });
+  });
+
+  test('with nothing hidden and seven heroes, Home shows six heroes and their six actions', () => {
+    const ids = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7'];
+    const seven = { ...home, hero: ids.map(id => card(id)), heroActions: ids.map(heroId => ({ heroId, targetId: heroId, action: 'play' })), heroPreviewIds: [] } as unknown as HomeModel;
+    const shown = homeForNavigation(seven, true);
+    expect(shown?.hero.map(item => item.id)).toEqual(ids.slice(0, 6));
+    expect(shown?.heroActions.map(item => item.heroId)).toEqual(ids.slice(0, 6));
   });
 
   test('a See all page reopened from Home after the library became known filters the card it already held', () => {
