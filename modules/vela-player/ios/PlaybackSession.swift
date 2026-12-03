@@ -522,6 +522,10 @@ final class PlaybackSession {
                 state.failure = "AetherEngine could not play any server path"
                 state.failureKind = "decoder"
             }
+        case .readRetriesExhausted:
+            state.reconnecting = false
+            state.failure = "The stream is temporarily unavailable. Please try again."
+            state.failureKind = "network"
         case .refused(let status):
             askForFreshPlan("media request refused (\(status))")
         case .originalLost(let position):

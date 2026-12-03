@@ -117,6 +117,23 @@ test('Silo uses scope metadata and conjunctive groups with alternatives within a
   expect((await adapter.libraryFacets('1', 'country')).items).toEqual([{ id: 'CA', label: 'CA' }]);
 });
 
+for (const [name, filters] of [
+  ['an empty technical object', { genres: ['Drama'], studios: ['Studio'], technical: {} }],
+  ['a technical object and a metadata field missing', { genres: ['Drama'], technical: {} }],
+] as const) test(`Silo browses a library whose filters carry ${name}`, async () => {
+  routeFetch({
+    'GET /api/v2/user/libraries': { items: [{ id: '1', type: 'movies', name: 'Movies' }] },
+    'GET /api/v2/catalog/filters': filters,
+    'GET /api/v2/catalog': { items: [], total: 0 },
+  });
+  const adapter = new SiloAdapter(base, new FakeCredentials({ ...tokens(), viewer: { id: 'u1', name: 'Viewer', policyRevision: 'silo-profile' } }), () => {});
+  const ids = (await adapter.library('1', {})).library.browse.filters.facets?.map(facet => facet.id);
+  expect(ids).toContain('genre');
+  expect(ids).not.toContain('resolution');
+  expect(ids?.includes('studio')).toBe('studios' in filters);
+  expect((await adapter.libraryFacets('1', 'resolution')).items).toEqual([]);
+});
+
 test('Ether can translate the shared range to native year buckets and keep other facet predicates', async () => {
   const library = { id: '1', kind: 'movies', name: 'Movies', artwork: [], browse: {
     ...browse, filters: { year: true, collectionId: true, genre: true, genres: ['Drama'] },

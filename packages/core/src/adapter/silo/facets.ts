@@ -6,7 +6,7 @@ export interface SiloFilters {
   content_ratings?: string[];
   studios?: string[];
   countries?: string[];
-  technical?: { resolutions: string[] };
+  technical?: { resolutions?: string[] };
 }
 
 const metadata = [
@@ -24,7 +24,7 @@ export function siloFacets(data: SiloFilters): LibraryFacet[] {
     { id: 'year', label: 'Year', type: 'int', multi: true },
     { id: 'decade', label: 'Decade', type: 'int', multi: true },
     yearRangeFacet,
-    ...(data.technical?.resolutions.length ? [{ id: 'resolution', label: 'Resolution', type: 'enum' as const, multi: true }] : []),
+    ...(data.technical?.resolutions?.length ? [{ id: 'resolution', label: 'Resolution', type: 'enum' as const, multi: true }] : []),
     { id: 'actor', label: 'Actor', type: 'people', multi: true },
     { id: 'director', label: 'Director', type: 'people', multi: true },
     { id: 'dynamicRange', label: 'Dynamic range', type: 'enum', multi: false },

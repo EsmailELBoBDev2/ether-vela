@@ -8,12 +8,15 @@ import type { CaptionInsets } from '@vela/player-api';
 import { watchFrames, watchWidth } from './fold-layout';
 import { usePlayerLook } from './look';
 import { UpNextBackdrop } from './up-next-card';
+import { upNextStrips } from './up-next-strips';
 
 interface Props {
   host: SkinHost;
   state: PlayerChromeState;
   /** A disc popup temporarily takes over input above the same playing picture. */
   overlay?: ReactNode;
+  /** The player composites its video beneath the page (onVideoBeneathPage): nothing may cover the picture. */
+  videoBeneathPage?: boolean;
   children: ReactNode | ((insets: CaptionInsets | undefined) => ReactNode);
 }
 
@@ -27,8 +30,9 @@ export function WatchSurface(props: Props) {
   );
 }
 
-function WatchStage({ host, state, children, overlay }: Props) {
+function WatchStage({ host, state, children, overlay, videoBeneathPage }: Props) {
   const [insets, setInsets] = useState<CaptionInsets>();
+  const [cursorHidden, setCursorHidden] = useState(false);
   const [upNext, setUpNext] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
   const look = usePlayerLook();
@@ -61,8 +65,10 @@ function WatchStage({ host, state, children, overlay }: Props) {
   }, [active, look.still, progress]);
 
   return (
-    <View style={styles.stage} testID="watch-stage">
-      {episode ? <UpNextBackdrop episode={episode} look={look} progress={progress} portrait={portrait} /> : null}
+    <View style={styles.stage} testID="watch-stage"
+      nativeID={host.playerPointer && !overlay && cursorHidden ? 'watch-stage-cursor-hidden' : undefined}>
+      {episode ? <UpNextBackdrop episode={episode} look={look} progress={progress} portrait={portrait}
+        around={videoBeneathPage ? { strips: upNextStrips(picture, preview, width, height), width, height } : undefined} /> : null}
       <Animated.View pointerEvents="box-none" testID="watch-picture"
         style={[StyleSheet.absoluteFill, {
           left: at(picture.left, preview.left), right: at(picture.right, preview.right),
@@ -78,7 +84,7 @@ function WatchStage({ host, state, children, overlay }: Props) {
         </Animated.View>
       </Animated.View>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
-        {overlay ?? <WatchPlayerChrome onCaptionInsets={setInsets} onUpNextVisible={setUpNext} />}
+        {overlay ?? <WatchPlayerChrome onCaptionInsets={setInsets} onUpNextVisible={setUpNext} onCursorHidden={host.playerPointer ? setCursorHidden : undefined} />}
       </View>
     </View>
   );

@@ -114,8 +114,10 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   const newSession = session.id !== context.session.current?.id;
   const initialLiveSeek = newSession && session.timeshift && (session.seekGeneration ?? 0) > 0;
   const at = handoff ? Math.max(pending.position, readPosition(context)) : (session.position ?? 0);
-  // A recovered Go live plan can name the published edge itself. Join with enough media to play.
-  const position = initialLiveSeek && session.liveEdge !== undefined && at >= session.liveEdge
+  // Go live can name the published edge even when it opens a new source on the same session.
+  // Start with the live latency target buffered instead of waiting at the unplayable boundary.
+  const joinAtEdge = initialLiveSeek || (intentionalLiveSeek && !session.startOver);
+  const position = joinAtEdge && session.liveEdge !== undefined && at >= session.liveEdge
     ? Math.max(session.liveWindowStart ?? 0, session.liveEdge - context.live.targetSeconds)
     : at;
   const recovery = !!handoff && pending.recovery;

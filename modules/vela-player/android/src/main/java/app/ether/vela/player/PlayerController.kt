@@ -69,12 +69,14 @@ internal class PlayerController(
   private var pendingLiveStart: Double? = null
   private var wantsPlay = true
   private var displayFacts: VideoFacts? = null
+  private var awaitingDisplayFacts = false
+  private val displaySwitch = DisplaySwitchAudioMonitor(context, main)
   private var loggedOutput = false
   private var refreshAsked = ""
   /** A muted preview: no display matching, no screen-on, no observations. */
   var ambient = false
     set(value) {
-      if (value && !field && engine != null) host.preferDisplay(null)
+      if (value && !field) clearPlaybackDisplay()
       if (value) MediaSessionHub.release(this)
       field = value
       report.ambient = value
@@ -85,7 +87,10 @@ internal class PlayerController(
   /** One tile of a multiview grid: muted until a mute command, never the display's mode. */
   var tile: Int? = null
     set(value) {
-      if (value != null && field == null && !muteCommanded) report.muted = true
+      if (value != null && field == null) {
+        if (!muteCommanded) report.muted = true
+        clearPlaybackDisplay()
+      }
       if (value != null) MediaSessionHub.release(this)
       field = value
     }
@@ -130,7 +135,13 @@ internal class PlayerController(
   // Props
 
   fun setPlan(value: Map<String, Any?>?) {
-    val next = value?.let(PlaybackPlan::from) ?: return
+    if (value == null) {
+      // The TV watch view can stay mounted between episode plans.
+      stop()
+      activeSource = ""
+      return
+    }
+    val next = PlaybackPlan.from(value) ?: return
     val previous = plan
     if (previous != null && previous.sessionId == next.sessionId) {
       val stale = next.revision <= previous.revision ||
@@ -141,7 +152,10 @@ internal class PlayerController(
       }
     }
     plan = next
-    if (previous?.sessionId != next.sessionId) recovering = false
+    if (previous?.sessionId != next.sessionId) {
+      recovering = false
+      if (previous != null) wantsPlay = true
+    }
     report.adopt(next, newSession = previous?.sessionId != next.sessionId)
     if (recovering && recovery.awaitsFallback(next)) {
       val command = recovery.next(next, state.position)
@@ -250,6 +264,7 @@ internal class PlayerController(
 
   fun release() {
     stop()
+    clearPlaybackDisplay()
     report.publish(state, null, force = true)
   }
 
@@ -274,7 +289,9 @@ internal class PlayerController(
     loggedOutput = false
     report.pathId = path.id
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
-    val client = Media3Engine(context, ambient, plan.live, tile != null, output, lowLatency = plan.lowLatencySeconds != null)
+    val client = Media3Engine(context, ambient, plan.live, tile != null, output,
+      lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active)
+    client.onNoisyPause = { if (engine === client) wantsPlay = false }
     engine = client
     state = client.state
     client.subtitleOffset(report.subtitleLook.offsetSeconds)
@@ -302,7 +319,7 @@ internal class PlayerController(
         report.publish(state, pendingSeek)
       }
     }
-    client.onFailure = { code, unauthorized, originalLost ->
+    client.onFailure = { code, unauthorized, originalLost, retryAfterMs ->
       // A rejected track and the decoder may both fail before the switch plan arrives.
       // The abandoned engine must not spend another path or race that in-flight command.
       if (engine === client && !recovering && readRetry == null) {
@@ -311,8 +328,8 @@ internal class PlayerController(
         else if (transientMediaFailure(code)) {
           val now = android.os.SystemClock.elapsedRealtime()
           if (readRetryStarted == 0L) readRetryStarted = now
-          val wait = listOf(1000L, 2000L, 4000L, 8000L, 15000L, 15000L, 15000L).getOrNull(readRetryAttempt++)
-          if (wait != null && now - readRetryStarted + wait <= 60000L) {
+          val wait = mediaRetryWait(readRetryAttempt++, now - readRetryStarted, retryAfterMs, plan.live)
+          if (wait != null) {
             val position = state.position
             readRetryPosition = position
             state.failure = null
@@ -326,17 +343,24 @@ internal class PlayerController(
                 client.play(wantsPlay)
               }
             }.also { main.postDelayed(it, wait) }
-          } else recover(code)
+          } else {
+            state.reconnecting = false
+            state.failure = mediaFailureMessage(code)
+            state.failureKind = "network"
+            report.publish(state, pendingSeek, force = true)
+          }
         } else recover(code)
       }
     }
+    val declaredFacts = if (path.isOriginalFile) DisplayMatching.facts(path.originalFrameRate) else null
+    awaitingDisplayFacts = declaredFacts == null
+    if (declaredFacts != null) displayFacts = declaredFacts
     host.surface?.let { client.attach(it) }
-    displayFacts = if (path.isOriginalFile) DisplayMatching.facts(path.originalFrameRate) else null
     if (path.isOriginalFile) client.state.format.declaredFrameRate = path.originalFrameRate
     if (ownsDisplay) preferPlaybackDisplay()
     client.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
-    client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
     client.play(wantsPlay)
+    client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
     if (ownsDisplay) MediaSessionHub.claim(context, this)
     report.publish(state, null, force = true)
   }
@@ -381,23 +405,29 @@ internal class PlayerController(
     host.keepScreenOn(false)
     host.pictureInPicture(null)
     host.subtitles(androidx.media3.common.text.CueGroup.EMPTY_TIME_ZERO)
-    if (ownsDisplay) {
-      host.preferDisplay(null)
-    }
+  }
+
+  private fun clearPlaybackDisplay() {
+    if (ownsDisplay && displayFacts != null) host.preferDisplay(null)
+    displayFacts = null
+    displaySwitch.clear()
   }
 
   private fun preferPlaybackDisplay() {
-    host.preferDisplay(displayFacts) { (engine as? Media3Engine)?.displayModeSwitch() }
+    host.preferDisplay(displayFacts, displaySwitch::requested)
   }
 
   private fun videoChanged() {
     val width = (state.videoParams["w"] as? Long)?.toInt() ?: 0
     val height = (state.videoParams["h"] as? Long)?.toInt() ?: 0
     if (width > 0 && height > 0) host.videoSize(width, height)
-    if (displayFacts == null && ownsDisplay) {
-      // A path without verified facts (the server's HLS) matches once the video is decoded.
-      displayFacts = DisplayMatching.facts(state.frameRate)
-      preferPlaybackDisplay()
+    if (awaitingDisplayFacts && ownsDisplay) {
+      // Keep the last request until a path without verified facts reports its decoded rate.
+      DisplayMatching.facts(state.frameRate)?.let { facts ->
+        displayFacts = facts
+        awaitingDisplayFacts = false
+        preferPlaybackDisplay()
+      }
     }
     if (state.videoParams.isNotEmpty() && !loggedOutput) {
       loggedOutput = true

@@ -6,12 +6,12 @@ import type { VelaPlatform } from '../src/store/platform';
 import { MemoryStore } from './helpers';
 
 test('owner switches preserve each feature’s legacy default', () => {
-  expect(ownerFeatures()).toEqual({ favoritesAllowed: true, playlistsAvailable: undefined });
+  expect(ownerFeatures()).toEqual({ favoritesAllowed: true, playlistsAvailable: undefined, calendarAvailable: false });
   expect(ownerFeatures({ favoritesList: { available: false } }).favoritesAllowed).toBe(true);
-  expect(ownerFeatures({ favorites: { available: true }, playlists: { available: true } }))
-    .toEqual({ favoritesAllowed: true, playlistsAvailable: true });
+  expect(ownerFeatures({ favorites: { available: true }, playlists: { available: true }, calendar: { available: true } }))
+    .toEqual({ favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true });
   expect(ownerFeatures({ favorites: { available: false }, playlists: { available: false } }))
-    .toEqual({ favoritesAllowed: false, playlistsAvailable: false });
+    .toEqual({ favoritesAllowed: false, playlistsAvailable: false, calendarAvailable: false });
 });
 
 test('the same session applies new capability revisions and ignores stale answers', () => {
@@ -21,15 +21,15 @@ test('the same session applies new capability revisions and ignores stale answer
     media: Promise.resolve({}), artWidth: 640,
   } as unknown as VelaPlatform, next => updates.push(next));
   const capabilities = (revision: number, available: boolean) => ({
-    revision, features: { favorites: { available }, playlists: { available } },
+    revision, features: { favorites: { available }, playlists: { available }, calendar: { available } },
   } as ServerCapabilities);
   session.adoptCapabilities(capabilities(1, true));
   session.adoptCapabilities(capabilities(2, false), true);
   session.adoptCapabilities(capabilities(1, true));
   session.adoptCapabilities(capabilities(3, true), true);
   expect(updates).toEqual([
-    { favoritesAllowed: true, playlistsAvailable: true },
-    { favoritesAllowed: false, playlistsAvailable: false },
-    { favoritesAllowed: true, playlistsAvailable: true },
+    { favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true },
+    { favoritesAllowed: false, playlistsAvailable: false, calendarAvailable: false },
+    { favoritesAllowed: true, playlistsAvailable: true, calendarAvailable: true },
   ]);
 });

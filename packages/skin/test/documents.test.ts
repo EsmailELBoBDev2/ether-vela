@@ -183,11 +183,10 @@ test('inherited library reserves header space only for overlay navigation', asyn
     return [route.children[3].style?.['padding-top'], route.children[3].small?.['padding-top']];
   };
   expect(topPadding(broadcast)).toEqual(['0px', '0px']);
-  // Late Night's bar sits in its bezel (level with the route's top padding) and has no height of its
-  // own: its 78px bar row, and on a phone the 58px bar plus the 36px channel strip under it.
-  expect(topPadding(lateNight)).toEqual(['78px', '94px']);
+  // Overlay routes use the measured bar bottom. Declared sizes are the first-layout fallback.
+  expect(topPadding(lateNight)).toEqual(['env(vela-page-header-bottom)', 'env(vela-page-header-bottom)']);
   expect(overlayHeaderOffset(kids.slots?.shell)).toEqual({ wide: '100px', small: '68px' });
-  expect(topPadding(kids)).toEqual(['100px', '68px']);
+  expect(topPadding(kids)).toEqual(['env(vela-page-header-bottom)', 'env(vela-page-header-bottom)']);
 });
 
 test('app-drawn section pages read where the shell navigation ends from the document', async () => {

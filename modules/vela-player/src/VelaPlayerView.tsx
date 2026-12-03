@@ -114,6 +114,12 @@ export function onNetwork(listener: (metered: boolean) => void): () => void {
   return () => subscription?.remove();
 }
 
+/** A native view draws its video in the picture itself, never beneath the page. */
+export function onVideoBeneathPage(listener: (on: boolean) => void): () => void {
+  listener(false);
+  return () => {};
+}
+
 let accessGeneration = 0;
 let preparationSequence = 0;
 let authorization: { access: MediaAccess; generation: number; requiresHeaders: boolean; ready: Promise<void> } | null = null;

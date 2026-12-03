@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps 
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type PlaybackTarget } from '@vela/core';
-import { pictureInPicture, VelaPlayerView } from '@vela/player';
+import { onVideoBeneathPage, pictureInPicture, VelaPlayerView } from '@vela/player';
 import type { DetailModel } from '@vela/skin';
 import { useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
@@ -95,6 +95,9 @@ function WatchPlayer() {
   const { width, height } = useWindowDimensions();
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
   const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest);
+  // The desktop shells draw their native video beneath the page while it plays.
+  const [videoBeneathPage, setVideoBeneathPage] = useState(false);
+  useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);
   const useAutomatic = target.kind === 'title' && target.versionId
     ? () => router.setParams({ versionId: undefined, audioTrackId: undefined, mediaSourceId: undefined })
     : undefined;
@@ -124,10 +127,18 @@ function WatchPlayer() {
   // credits). Starting it keeps this route, so the session in hand stops before the next begins.
   const detailTitle = skin?.env.detail?.title[0];
   const next = useNextEpisode(!offline && !local && target.kind === 'title' && detailTitle?.id === id ? detailTitle : undefined);
+  const [episodeHandoff, setEpisodeHandoff] = useState<string | null>(null);
+  const terminalPlaybackFailure = useVelaState(state => state.playback.target?.id === id &&
+    state.playback.phase === 'failed' && state.playback.retryAfterSeconds === 0);
+  useEffect(() => {
+    if (episodeHandoff === id && (sessionId || terminalPlaybackFailure)) setEpisodeHandoff(null);
+  }, [episodeHandoff, id, terminalPlaybackFailure, sessionId]);
   const nextEpisode = useMemo<NextEpisode | null>(() => next ? {
     episode: next,
     label: episodeLabel(next),
     play: completeEpisode => {
+      // Keep the native window's mode request alive while the next plan is fetched.
+      if (Platform.OS === 'android' && Platform.isTV) setEpisodeHandoff(next.id);
       if (completeEpisode) void store.playback.stop({ completeEpisode: id });
       router.setParams({ id: next.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined,
         audioTrackId: undefined, versionId: undefined, showId: next.showId || showId });
@@ -191,8 +202,8 @@ function WatchPlayer() {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
-      {captionInsets => session.view.plan ? (
+    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, title, close, nextEpisode, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+      {captionInsets => session.view.plan || episodeHandoff !== null ? (
         <View pointerEvents={Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
         </View>

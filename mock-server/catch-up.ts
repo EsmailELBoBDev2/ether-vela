@@ -115,6 +115,9 @@ export function goLive(plan: V.PlaybackPlan, base: string): void {
     plan.paths = plan.paths.map(path => ({ ...path, sourceId: 'synthetic-live', timelineId: 'synthetic-live', url: `${base}/live/master.m3u8`,
       qualities: path.qualities.map(q => ({ ...q, url: `${base}/live/v${q.height}/index.m3u8` })) }) as V.PlaybackPath);
     plan.live = { ...liveWindow(), mode: 'adaptive' };
+    // Tuning the live channel publishes a fresh source, as Ether does. The archive's
+    // paused state belongs to the old source and must not be replayed on the new one.
+    plan.state = 'ready';
     plan.sourceGeneration++;
   }
   refreshLive(plan);

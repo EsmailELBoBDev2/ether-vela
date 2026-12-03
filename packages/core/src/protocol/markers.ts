@@ -3,12 +3,10 @@
 // markers, Jellyfin media segments) shape them here, so every plan carries them the same way.
 import type { SkipMarker } from '../wire';
 
-/** Credits ending this close to the end of the title run to its end (the tail credits). */
-const TAIL_SECONDS = 2;
-
 /**
  * Ranges as a plan carries them: intro and credits only, well formed, sorted by start, `final` on
- * the last credits alone (when flagged, or when they end at the end of the title). Undefined when
+ * the last credits alone (when flagged, or when they end at the end of the title: a range that runs
+ * past it is cut there, and one that ends short of it may have a scene after it). Undefined when
  * none are left: the field is omitted rather than empty.
  */
 export function skipMarkers(ranges: readonly SkipMarker[], durationSeconds?: number): SkipMarker[] | undefined {
@@ -22,7 +20,7 @@ export function skipMarkers(ranges: readonly SkipMarker[], durationSeconds?: num
   let last = -1;
   kept.forEach((r, i) => { if (r.kind === 'credits') last = i; });
   return kept.map(({ final, ...r }, i) => {
-    const tail = i === last && (final || (Number.isFinite(end) && r.endSeconds >= end - TAIL_SECONDS));
+    const tail = i === last && (final || (Number.isFinite(end) && r.endSeconds >= end));
     return tail ? { ...r, final: true } : r;
   });
 }

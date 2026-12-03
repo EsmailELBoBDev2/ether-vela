@@ -19,10 +19,13 @@ export interface SkinHost {
   fontRevision?: number;
   env: Env;
   viewport: Viewport;
+  playerPointer?: boolean;
   /** Native focus events are delivered to a UI worklet. */
   nativeFocusPaint?: boolean;
   /** The host forwards reserved directional keys from a windowed grid. */
   nativeGridIntent?: boolean;
+  /** Views receive pointer events (onPointerDown, onPointerCancel with a pointer type). */
+  pointerEvents?: boolean;
   dispatch(action: Action, arg: string): void;
   stepHero?(direction: -1 | 1): void;
   /** Screens (renderer 19): a press inside a screen or surface document, its arguments filled.
