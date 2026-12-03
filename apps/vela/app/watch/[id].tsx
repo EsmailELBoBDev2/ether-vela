@@ -124,10 +124,17 @@ function WatchPlayer() {
   // credits). Starting it keeps this route, so the session in hand stops before the next begins.
   const detailTitle = skin?.env.detail?.title[0];
   const next = useNextEpisode(!offline && !local && target.kind === 'title' && detailTitle?.id === id ? detailTitle : undefined);
+  const [episodeHandoff, setEpisodeHandoff] = useState<string | null>(null);
+  const playbackFailed = useVelaState(state => state.playback.target?.id === id && state.playback.phase === 'failed');
+  useEffect(() => {
+    if (episodeHandoff === id && (sessionId || playbackFailed)) setEpisodeHandoff(null);
+  }, [episodeHandoff, id, playbackFailed, sessionId]);
   const nextEpisode = useMemo<NextEpisode | null>(() => next ? {
     episode: next,
     label: episodeLabel(next),
     play: completeEpisode => {
+      // Keep the native window's mode request alive while the next plan is fetched.
+      if (Platform.OS === 'android' && Platform.isTV) setEpisodeHandoff(next.id);
       if (completeEpisode) void store.playback.stop({ completeEpisode: id });
       router.setParams({ id: next.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined,
         audioTrackId: undefined, versionId: undefined, showId: next.showId || showId });
@@ -192,7 +199,7 @@ function WatchPlayer() {
   if (!skin) return <View style={styles.stage} />;
   return (
     <RouteSurface host={skin} state={{ ...session.chrome, title, close, nextEpisode, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
-      {captionInsets => session.view.plan ? (
+      {captionInsets => session.view.plan || episodeHandoff !== null ? (
         <View pointerEvents={Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
         </View>

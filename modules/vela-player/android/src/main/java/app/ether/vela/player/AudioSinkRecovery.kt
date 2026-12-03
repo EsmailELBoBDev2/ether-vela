@@ -1,12 +1,13 @@
 package app.ether.vela.player
 
-/** One local PCM fallback per engine, with a short window for HDMI re-handshake notifications. */
+/** One local PCM fallback per engine. Play intent survives renderer errors and mode switches. */
 internal class AudioSinkRecovery {
   @Volatile var decodeOnly = false
     private set
-  private var hdmiTransitionUntilMs = Long.MIN_VALUE
-  private var resumeAfterNoisy = false
-  private var wantsPlay = false
+  var wantsPlay = false
+    private set
+  var resumeAfterNoisy = false
+    private set
 
   // Audio sink callbacks run on the playback thread, before Media3 retries the renderer.
   fun rejectEncodedOutput(): Boolean {
@@ -15,23 +16,50 @@ internal class AudioSinkRecovery {
     return true
   }
 
-  fun hdmiTransition(nowMs: Long) {
-    hdmiTransitionUntilMs = nowMs + 5_000
-  }
-
   fun requestPlay(playing: Boolean) {
     wantsPlay = playing
     resumeAfterNoisy = false
   }
 
-  fun onPlaybackStopped(audioBecomingNoisy: Boolean, nowMs: Long): Boolean {
-    resumeAfterNoisy = audioBecomingNoisy && wantsPlay && nowMs < hdmiTransitionUntilMs
-    return resumeAfterNoisy
+  fun onPlaybackStopped(duringDisplaySwitch: Boolean): Boolean {
+    if (duringDisplaySwitch && wantsPlay) {
+      resumeAfterNoisy = true
+      return true
+    }
+    requestPlay(false)
+    return false
+  }
+}
+
+/** HDMI devices can briefly disappear after a window's display-mode request. */
+internal class DisplayModeTransition {
+  private var untilMs = Long.MIN_VALUE
+  private var disconnected = false
+
+  fun requested(nowMs: Long) {
+    untilMs = nowMs + TIMEOUT_MS
+    disconnected = false
   }
 
-  fun takeResumeAfterNoisy(): Boolean {
-    val resume = resumeAfterNoisy
-    resumeAfterNoisy = false
-    return resume
+  fun active(nowMs: Long) = nowMs < untilMs
+
+  fun hdmiRemoved(nowMs: Long) {
+    if (active(nowMs)) disconnected = true
+  }
+
+  fun hdmiAdded(nowMs: Long) {
+    if (!active(nowMs) || !disconnected) return
+    // The noisy broadcast can be queued behind the reconnect notification.
+    untilMs = minOf(untilMs, nowMs + 250)
+    disconnected = false
+  }
+
+  fun clear() {
+    untilMs = Long.MIN_VALUE
+    disconnected = false
+  }
+
+  companion object {
+    const val TIMEOUT_MS = 2_000L
   }
 }

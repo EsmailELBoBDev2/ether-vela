@@ -62,11 +62,13 @@ internal class Media3Engine(
   private val shared: Boolean = false,
   output: OutputPreferences = OutputPreferences(),
   lowLatency: Boolean = false,
+  private val displaySwitchActive: () -> Boolean = { false },
 ) : PlaybackEngine {
   override val state = PlayerState()
   override var onChange: () -> Unit = {}
   override var onFailure: (Int, Boolean, Boolean, Long?) -> Unit = { _, _, _, _ -> }
   override var onSubtitleCues: (CueGroup) -> Unit = {}
+  var onNoisyPause: () -> Unit = {}
   private val main = Handler(Looper.getMainLooper())
   private val selector = DefaultTrackSelector(context)
   private val grant = MediaAccessStore.current
@@ -230,15 +232,19 @@ internal class Media3Engine(
     player.addListener(object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) { update() }
       override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-        if (playWhenReady) return
+        if (playWhenReady) {
+          audioRecovery.requestPlay(true)
+          return
+        }
         val noisy = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
-        if (audioRecovery.onPlaybackStopped(noisy, android.os.SystemClock.elapsedRealtime())) {
+        if (audioRecovery.onPlaybackStopped(noisy && displaySwitchActive())) {
+          Log.i("vela-media3", "keeping play intent after noisy event during display switch")
           main.post {
-            if (!released && player.playerError == null && audioRecovery.takeResumeAfterNoisy()) {
-              Log.i("vela-media3", "resuming after HDMI audio route changed")
-              player.play()
-            }
+            if (!released && player.playerError == null && audioRecovery.resumeAfterNoisy) player.play()
           }
+        } else if (noisy) {
+          Log.i("vela-media3", "pausing for noisy audio route")
+          onNoisyPause()
         }
       }
       override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -380,7 +386,7 @@ internal class Media3Engine(
       }
     }
     state.loaded = player.playbackState in listOf(Player.STATE_READY, Player.STATE_ENDED) || state.loaded
-    state.paused = !player.playWhenReady
+    state.paused = !player.playWhenReady && !audioRecovery.resumeAfterNoisy
     state.pausedForCache = player.playbackState == Player.STATE_BUFFERING
     state.finished = player.playbackState == Player.STATE_ENDED
     val windowStart = timeshiftStart(window)
@@ -453,29 +459,21 @@ internal class Media3Engine(
     player.prepare()
   }
 
-  fun displayModeSwitch() {
-    if (state.format.route?.route == "hdmi" || AudioRoute.isHdmi(context)) {
-      audioRecovery.hdmiTransition(android.os.SystemClock.elapsedRealtime())
-    }
-  }
-
   private fun onEncodedSinkError() {
     if (!audioRecovery.rejectEncodedOutput()) return
     main.post {
       if (released) return@post
       audioFallbackPending = true
-      if (state.format.route?.route == "hdmi") audioRecovery.hdmiTransition(android.os.SystemClock.elapsedRealtime())
       // Let the in-flight renderer error reach the application before preparing the same item.
       main.post recover@{
         if (released) return@recover
         audioFallbackPending = false
         val position = player.currentPosition
-        val playing = audioRecovery.takeResumeAfterNoisy() || player.playWhenReady
-        Log.w("vela-media3", "encoded audio sink failed; preparing PCM from ${position} ms")
+        Log.w("vela-media3", "encoded audio sink failed; preparing PCM from ${position} ms (playWhenReady=${audioRecovery.wantsPlay})")
         player.stop()
         player.seekTo(position)
         player.prepare()
-        player.playWhenReady = playing
+        player.playWhenReady = audioRecovery.wantsPlay
       }
     }
   }
