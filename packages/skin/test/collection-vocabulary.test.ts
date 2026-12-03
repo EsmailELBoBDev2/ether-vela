@@ -17,7 +17,7 @@ test('My Media omits excluded libraries while navigation still lists them', () =
     viewer: '', viewerAvatar: '', defaultSkinId: 'jellytwin', skins: [], hero: [], heroActions: [],
     heroPreviewIds: [], previews: [], rows: [], nextCursor: '', liveAvailable: false,
     libraryLiveAvailable: false, aiAvailable: false, descriptiveAvailable: false,
-    trailerPreviewAvailable: false, playlistsAvailable: false, screens: [], surfaces: [],
+    trailerPreviewAvailable: false, screens: [], surfaces: [],
     showHomeMedia: true, homeMediaExcludes: ['shows'],
   };
   const state = { navigation, home } as Env;

@@ -378,6 +378,12 @@ instant the fixtures' relative dates count from; `VELA_MOCK_LIKED=<title id>,…
 (`playlist-evening-drive`). `VELA_MOCK_MUSIC_ROOT` can point at a silenced copy of the music files
 (`bun tools/parity/silent-music.ts --to <dir>`).
 
+Set `VELA_MOCK_FAVORITES=0` or `VELA_MOCK_PLAYLISTS=0` to start with that owner
+switch off. GET `/__admin/owner-switches` reads the switches and capability
+revision. POST boolean `favorites` or `playlists` fields to change either
+switch in the active session. Each change advances the revision and invalidates
+the capabilities and bootstrap ETags.
+
 Set `VELA_MOCK_PLEX_HOME=large` to serve 22 Plex Home profiles, including a restricted
 profile and a protected profile (PIN `1234`). A Vela build with `EXPO_PUBLIC_VELA_MOCK=1`
 can use Sign in with Plex against this fixture without contacting plex.tv.

@@ -4,7 +4,8 @@
 // the epoch moves on and every slice drops what it read under the old one.
 import type * as V from '../wire';
 import type { ServerAdapter } from '../adapter';
-import { capabilitiesOf } from '../adapter/advertise';
+import { advertise, capabilitiesOf } from '../adapter/advertise';
+import { ownerFeatures, type OwnerFeatures } from './owner-features';
 import { hasClientDeclaration, hasPasswordSignIn } from '../adapter/capabilities';
 import { etherConnection, nativeConnection, type Connection } from '../adapter/connection';
 import { EtherAdapter } from '../adapter/ether';
@@ -39,7 +40,9 @@ export class Session {
   searchCapabilities: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'> | undefined;
   features: V.ServerCapabilities['features'] | undefined;
   /** A features read for a start that came before Home (knowFeatures), shared by starts in the same server session. */
-  private featuresRead: { epoch: number; pending: Promise<V.ServerCapabilities['features'] | undefined> } | undefined;
+  private featuresRead: { epoch: number; pending: Promise<V.ServerCapabilities | undefined> } | undefined;
+  private ownerRevision: number | undefined;
+  private ownerRead: Promise<void> | undefined;
   /** Server names as they describe themselves, by record ID. */
   readonly names = new Map<string, string>();
 
@@ -67,7 +70,7 @@ export class Session {
   /** The Studio live preview token while this tab previews (screens.setPreview). */
   screenPreview: string | undefined;
 
-  constructor(platform: VelaPlatform & { rendererVersion?: number }) {
+  constructor(platform: VelaPlatform & { rendererVersion?: number }, private readonly publishOwnerFeatures?: (next: OwnerFeatures) => void) {
     this.platform = platform;
     this.rendererVersion = platform.rendererVersion;
     this.registry = new ServerRegistry(platform.secrets, platform.etherOrigin ? validOrigin(platform.etherOrigin) : undefined);
@@ -210,6 +213,9 @@ export class Session {
     this.validation = undefined;
     this.negotiation = undefined;
     this.features = undefined;
+    this.ownerRevision = undefined;
+    this.ownerRead = undefined;
+    this.publishOwnerFeatures?.(ownerFeatures());
     this.searchCapabilities = undefined;
     for (const listener of [...this.resetListeners]) listener('server', refused);
   }
@@ -292,9 +298,38 @@ export class Session {
     if (this.features) return;
     const epoch = this.epoch;
     const reading = this.featuresRead?.epoch === epoch ? this.featuresRead.pending
-      : (this.featuresRead = { epoch, pending: capabilitiesOf(api).then(c => c.features, () => undefined) }).pending;
-    const features = await reading;
-    if (epoch === this.epoch && !this.features && features) this.features = features;
+      : (this.featuresRead = { epoch, pending: capabilitiesOf(api).catch(() => undefined) }).pending;
+    const capabilities = await reading;
+    if (epoch === this.epoch && !this.features && capabilities) this.adoptCapabilities(capabilities);
+  }
+
+  adoptCapabilities(capabilities: V.ServerCapabilities, ownerOnly = false): void {
+    const { revision, features } = capabilities;
+    if (this.ownerRevision !== undefined && (revision ?? -1) < this.ownerRevision) return;
+    this.ownerRevision = revision;
+    const next = ownerOnly && this.features
+      ? { ...this.features, favorites: features.favorites, playlists: features.playlists }
+      : features;
+    this.features = next;
+    this.publishOwnerFeatures?.(ownerFeatures(next));
+  }
+
+  /** A lightweight revalidation works while a detail, menu or player is open. */
+  refreshOwnerFeatures(): Promise<void> {
+    if (this.ownerRead) return this.ownerRead;
+    const epoch = this.epoch;
+    const read = (async () => {
+      try {
+        const { adapter } = this.selected();
+        if (!(adapter instanceof EtherAdapter)) return;
+        const capabilities = advertise(adapter, await adapter.describe(true));
+        if (epoch === this.epoch) this.adoptCapabilities(capabilities, true);
+      } catch {
+        // A transient failure leaves the last known switches in effect.
+      }
+    })().finally(() => { if (this.ownerRead === read) this.ownerRead = undefined; });
+    this.ownerRead = read;
+    return read;
   }
 
   /** The player declares new media capabilities: servers that tailor plans to them are told again. */

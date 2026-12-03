@@ -12,7 +12,8 @@ import { playlistsLayout } from './layout';
 export function PlaylistsScreen() {
   const { store } = useVela();
   const list = useVelaState(state => state.playlists.list);
-  const available = useVelaState(state => state.home.value?.playlistsAvailable === true);
+  const available = useVelaState(state => state.ownerFeatures.playlistsAvailable);
+  const favoritesAllowed = useVelaState(state => state.ownerFeatures.favoritesAllowed);
   const notice = useVelaState(state => state.playlists.notice);
   const still = useReducedMotion();
   const [name, setName] = useState('');
@@ -32,7 +33,7 @@ export function PlaylistsScreen() {
     {notice ? <Arrive key={notice} still={still}><Text accessibilityRole="alert" style={styles.error}>{notice}</Text></Arrive> : null}
     {list.load === 'loading' && !list.value ? <ActivityIndicator color="#d5a676" size="large" /> : null}
     {list.load === 'failed' && !list.value ? <Pressable onPress={() => void store.playlists.load()} style={styles.button}><Text style={styles.buttonText}>Try again</Text></Pressable> : null}
-    <FlatList key={columns} data={list.value ?? []} keyExtractor={item => item.id} numColumns={columns} contentContainerStyle={styles.grid} columnWrapperStyle={styles.columns}
+    <FlatList key={columns} data={(list.value ?? []).filter(item => item.name !== 'Favorites' || favoritesAllowed)} keyExtractor={item => item.id} numColumns={columns} contentContainerStyle={styles.grid} columnWrapperStyle={styles.columns}
       ListEmptyComponent={list.load === 'ready' ? <Text style={styles.empty}>Create a playlist to collect films and episodes.</Text> : undefined}
       renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`Open ${item.name}`} onPress={() => openCollection(item.id, 'playlist')} style={[styles.card, card !== null && { minWidth: 0, maxWidth: card }]}>
         <View style={styles.art}>{item.poster ? <Image source={{ uri: item.poster }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Text style={styles.placeholder}>♫</Text>}

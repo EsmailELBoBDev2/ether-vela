@@ -169,6 +169,8 @@ export function Heart({ card, size = 32, iconSize = 18, quiet = false }: { card:
   const on = app.liked(card.id);
   const role = card.media?.role;
   const label = role === 'artist' || role === 'show' ? msg(on ? 'cardMenu.unfollow' : 'cardMenu.follow') : role === 'track' ? msg(on ? 'cardMenu.unlikeSong' : 'cardMenu.likeSong') : msg(on ? 'cardMenu.removeFromLibrary' : 'cardMenu.saveToLibrary');
+  const { favoritesAllowed } = useHost().env;
+  if (!favoritesAllowed) return null;
   if (quiet && !on) return <View style={{ width: size, height: size }} />;
   return <IconButton symbol={on ? 'heart-fill' : 'heart'} label={label} onPress={() => app.like(card, !on)} size={size} iconSize={iconSize} color={on ? m.ui.accent : undefined} testID={`like-${card.id}`} />;
 }

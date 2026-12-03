@@ -39,16 +39,14 @@ export class Playlists {
   }
 
   get available(): boolean {
-    try {
-      return this.session.features?.playlists?.available === true && hasViewerPlaylists(this.session.selected().adapter);
-    } catch { return false; }
+    return this.box.get().ownerFeatures.playlistsAvailable === true;
   }
 
   clearNotice(): void { this.box.update('playlists', state => ({ ...state, notice: '' })); }
 
   private async api() {
     const adapter = (await this.session.ready()).adapter;
-    if (this.session.features?.playlists?.available !== true || !hasViewerPlaylists(adapter)) throw new Error('Playlists are unavailable');
+    if (!this.available || !hasViewerPlaylists(adapter)) throw new Error('Playlists are unavailable');
     return adapter;
   }
 
