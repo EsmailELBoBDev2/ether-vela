@@ -2,13 +2,13 @@ name: Experimental Windows installers
 
 on:
   push:
-    branches: [feat/windows-arm64]
+    branches: [feat/windows-arm64, integrate/windows-arm64]
   workflow_dispatch:
     inputs:
       version:
         description: Published Vela web bundle version (x.y.z)
         required: true
-        default: '0.2.87'
+        default: '0.2.90'
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
-      VELA_VERSION: ${{ inputs.version || '0.2.87' }}
+      VELA_VERSION: ${{ inputs.version || '0.2.90' }}
       VELA_ARCHITECTURE: ${{ matrix.architecture }}
     steps:
       - uses: actions/checkout@v4
@@ -67,9 +67,9 @@ jobs:
         run: ./apps/vela-windows/test/installer-smoke.ps1
 
       - uses: actions/upload-artifact@v4
-        if: always() && steps.build.outcome == 'success' && matrix.architecture == 'arm64'
+        if: always() && steps.build.outcome == 'success'
         with:
-          name: Vela-Setup-${{ env.VELA_VERSION }}-arm64
+          name: Vela-Setup-${{ env.VELA_VERSION }}-${{ matrix.architecture }}
           path: ${{ runner.temp }}/installer/*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
