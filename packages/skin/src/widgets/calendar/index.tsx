@@ -1,7 +1,6 @@
-import { memo, useCallback, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { CALENDAR_FILTERS, dateText, msg, number, parseDay, stepCalendar, type CalendarItem, type CalendarView, type calendarWindow, type Loadable } from '@vela/core';
 import type { CalendarFilter } from '../../../../protocol/types';
 import { barOffset } from '../../blocks/bar';
@@ -173,10 +172,12 @@ function Control({ look, active, remote, label, selected, onPress, style, testID
   label: string; selected?: boolean; onPress(): void; style: ViewStyle; testID?: string; children: ReactNode;
 }) {
   const [focused, setFocused] = useState(false);
-  const remoteFocus = useSharedValue(0);
-  const outline = useAnimatedStyle(() => ({ opacity: active ? remoteFocus.value : 0 }), [active]);
+  const outline = useRef<ComponentRef<typeof View>>(null);
+  useLayoutEffect(() => {
+    if (!active) outline.current?.setNativeProps({ style: { opacity: 0 } });
+  }, [active]);
   const focus = (on: boolean) => {
-    if (remote) remoteFocus.value = on ? 1 : 0;
+    if (remote) outline.current?.setNativeProps({ style: { opacity: on && active ? 1 : 0 } });
     else setFocused(on);
   };
   const button = useRef<ComponentRef<typeof Pressable> | null>(null);
@@ -193,13 +194,15 @@ function Control({ look, active, remote, label, selected, onPress, style, testID
     accessibilityState={selected === undefined ? undefined : { selected }}
     focusable={active} tabIndex={active ? 0 : -1} onPress={press}
     onFocus={() => focus(true)} onBlur={() => focus(false)}
-    style={({ pressed }) => [style, focused && active && {
+    // A static remote style keeps Pressable from updating its own focus state. Only the outline
+    // changes, without scheduling animation work or synchronizing animated props back to React.
+    style={remote ? style : ({ pressed }) => [style, focused && active && {
       borderColor: selected ? look.onAccent : look.accent,
     }, pressed && styles.pressed]}>
     {children}
-    {remote ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {
-      borderWidth: 2, borderColor: selected ? look.ink : look.accent, borderRadius: style.borderRadius,
-    }, outline]} /> : null}
+    {remote ? <View ref={outline} collapsable={false} pointerEvents="none" style={[StyleSheet.absoluteFill, {
+      opacity: 0, borderWidth: 2, borderColor: selected ? look.ink : look.accent, borderRadius: style.borderRadius,
+    }]} /> : null}
   </Pressable>;
 }
 
