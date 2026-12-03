@@ -133,6 +133,9 @@ export interface LateLibraries {
   /** Whether a read waits (a while) for the libraries of its titles: Home says so only while the
    * viewer hides a library. Reads wait until told otherwise; `undefined` goes back to that. */
   waitForLibraries?(wait: (() => boolean) | undefined): void;
+  /** Stops the current viewer's lookups and forgets what they named: none of them publishes again,
+   * and the next read starts afresh. */
+  forgetLibraries?(): void;
 }
 export function hasLateLibraries(adapter: ServerAdapter): adapter is ServerAdapter & LateLibraries {
   return 'onLibrariesNamed' in adapter && typeof adapter.onLibrariesNamed === 'function'

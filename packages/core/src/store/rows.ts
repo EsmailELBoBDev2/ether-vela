@@ -49,7 +49,10 @@ export class Rows {
   private resets = new AbortController();
   constructor(private box: StateBox<VelaState>, private session: Session, private width: () => number,
     private resolve: (row: Row) => Promise<Row | undefined> = async () => undefined,
-    private sleep: (ms: number, signal: AbortSignal) => Promise<void> = wait) {
+    private sleep: (ms: number, signal: AbortSignal) => Promise<void> = wait,
+    /** Which libraries named so far Home trusts (Home.libraryTrust): a page read before that
+     * changed is read again rather than shown. */
+    private trust: () => number = () => 0) {
     session.onReset(() => {
       this.cursors.clear(); this.resolved.clear(); this.expired.clear(); this.shown.clear();
       this.resets.abort(); this.resets = new AbortController();
@@ -73,6 +76,7 @@ export class Rows {
     const value = previous?.value;
     if (more && (!value || !value.nextCursor || value.continuation === 'exhausted')) return;
     const epoch = this.session.epoch;
+    const trust = this.trust();
     const signal = this.resets.signal;
     this.box.update('rows', rows => ({ ...rows, [id]: loading(previous) }));
     let connection: Connection | undefined;
@@ -115,6 +119,14 @@ export class Rows {
       // Cards a library was named for while the page was read take it.
       const adapter = connection.adapter;
       const result = hasLateLibraries(adapter) ? { ...merged, items: withNamedLibraries(merged.items, adapter.namedLibraries()) } : merged;
+      // Read with libraries Home no longer trusts: read again.
+      if (trust !== this.trust()) {
+        this.box.update('rows', rows => {
+          const { [id]: page, ...rest } = rows;
+          return page?.value ? { ...rows, [id]: ready(page.value) } : rest;
+        });
+        return this.load(id, more);
+      }
       if (!more) seen.clear();
       if (mapped.nextCursor) seen.add(mapped.nextCursor);
       this.cursors.set(id, seen);

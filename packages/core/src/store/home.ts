@@ -93,6 +93,11 @@ export class Home {
   /** Each hidden shelf's read-on (readOnHidden), by its id: the Home read and hidden libraries it
    * was granted for, and whether it still reads. */
   private readonly readOns = new Map<string, { generation: string; running: boolean }>();
+  /** Which libraries named so far Home trusts: one more each time the viewer hides a first library
+   * after Home was read with none hidden (distrustLibraries). A read started before commits nothing. */
+  private trusted = 0;
+  /** Whether the viewer hid a library at the last change of the store (distrustLibraries). */
+  private hiding = false;
 
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -126,9 +131,50 @@ export class Home {
       this.naming?.stop();
       this.naming = undefined;
       this.readOns.clear();
+      this.trusted++;
       this.box.update('home', () => initialHome);
       this.box.update('libraries', () => idle());
     });
+    // A first library hidden, as the viewer hides it or as their stored choice arrives.
+    box.subscribe(() => this.distrustLibraries());
+  }
+
+  /** Which libraries named so far Home trusts (trusted): See all pages read before it changed are read again. */
+  libraryTrust(): number {
+    return this.trusted;
+  }
+
+  /**
+   * Home does not wait for Jellyfin's library lookups while nothing is hidden, so what they named
+   * then is not trusted once the viewer hides a first library: Home stops them and forgets what
+   * they named, drops the libraries they put on its cards (a library's own row keeps its own), and
+   * reads Home once more, waiting for them. Reads started before commit nothing. A library hidden
+   * before Home is read (stored, or another one hidden after) needs none of this.
+   */
+  private distrustLibraries(): void {
+    const state = this.box.get();
+    // A store without sign-in state (some tests build one) hides nothing.
+    if (!state.auth) return;
+    const hiding = !!homeHiddenLibraries(state)?.length;
+    const first = hiding && !this.hiding;
+    this.hiding = hiding;
+    const naming = this.naming;
+    if (!first || !naming?.adapter.forgetLibraries) return;
+    this.trusted++;
+    naming.adapter.forgetLibraries();
+    this.refreshController?.abort();
+    this.refreshController = undefined;
+    this.reconcileGeneration++;
+    this.reconcileController?.abort();
+    this.reconcileController = undefined;
+    this.box.update('home', home => {
+      if (!home.value) return home;
+      const rows = home.value.rows.map(row => ({ ...row, items: withoutNamedLibraries(row.items, ownLibrary(row.id)) }));
+      return { ...home, value: { ...home.value, hero: withoutNamedLibraries(home.value.hero), rows } };
+    });
+    this.box.update('rows', rows => Object.fromEntries(Object.entries(rows).map(([id, page]) =>
+      [id, page.value ? { ...page, value: { ...page.value, items: withoutNamedLibraries(page.value.items, ownLibrary(id)) } } : page])));
+    void this.retry();
   }
 
   /** Read home unless it is already read or being read. */
@@ -164,6 +210,7 @@ export class Home {
 
   private async read(signal: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
+    const trusted = this.trusted;
     if (this.slowTimer) clearTimeout(this.slowTimer);
     this.box.update('home', home => ({ ...home, ...loading(home), slow: false }));
     const slowTimer = setTimeout(() => {
@@ -188,7 +235,7 @@ export class Home {
       this.settleExperiences();
       const images = await connection.images();
       const model = homeModel(bootstrap, images, this.artWidth());
-      if (signal.aborted || epoch !== this.session.epoch) return;
+      if (signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted) return;
       if (model.liveAvailable) this.checkLiveChannels(connection, true);
       this.fullReads++;
       this.box.update('home', home => this.withLate({ ...home, ...ready(model), slow: false, rowsLoading: [], moreRows: 'idle' }));
@@ -292,10 +339,11 @@ export class Home {
     this.refreshController = controller;
     this.refreshedAt = now;
     this.refreshRevision++;
+    const trusted = this.trusted;
     try {
       const connection = await this.session.ready();
       const fresh = await this.readFresh(connection, controller.signal, true);
-      if (controller.signal.aborted || epoch !== this.session.epoch) return;
+      if (controller.signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted) return;
       if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
       this.box.update('home', home => {
         if (!home.value) return home;
@@ -569,8 +617,10 @@ export class Home {
   private async readResolved(): Promise<Row[] | undefined> {
     const epoch = this.session.epoch;
     const connection = await this.session.ready();
+    const trusted = this.trusted;
     const fresh = await this.readFresh(connection, new AbortController().signal);
     this.session.check(epoch, 'home rows');
+    if (trusted !== this.trusted) return undefined;
     // Not a Home read that grants a read-on: a shelf found under a new id keeps the one it had.
     const shown = this.box.get().home.value;
     if (shown) for (const [next, row] of matchRows(shown.rows, fresh.rows)) {
@@ -592,6 +642,7 @@ export class Home {
     if (!model || !model.nextCursor || state.moreRows === 'loading' || state.moreRows === 'end') return;
     const epoch = this.session.epoch;
     const cursor = model.nextCursor;
+    const trusted = this.trusted;
     this.box.update('home', home => ({ ...home, moreRows: 'loading' }));
     let connection: Connection | undefined;
     try {
@@ -604,7 +655,7 @@ export class Home {
       this.session.check(epoch, 'home rows');
       this.box.update('home', home => {
         // Home was read afresh meanwhile: its own cursor pages on (paged).
-        if (!home.value || home.value.nextCursor !== cursor) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
+        if (!home.value || home.value.nextCursor !== cursor || trusted !== this.trusted) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
         const rows = this.pageRows(home.value, data.items, images);
         const value = { ...home.value, rows: [...home.value.rows, ...rows], nextCursor: data.nextCursor ?? '' };
         return this.withLate({ ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' });
@@ -631,6 +682,7 @@ export class Home {
     if (!state.value || !row || !row.nextCursor || row.continuation !== 'more' || state.rowsLoading.includes(rowId)) return;
     const epoch = this.session.epoch;
     const featured = this.shownHeroIds(state.value);
+    const trusted = this.trusted;
     this.setRowLoading(rowId, true);
     let again: Row | undefined;
     let asked = 0;
@@ -652,7 +704,7 @@ export class Home {
         const read = cursor;
         this.box.update('home', home => {
           const current = home.value?.rows.find(r => r.id === rowId);
-          if (!home.value || !current || current.nextCursor !== read) return home;
+          if (!home.value || !current || current.nextCursor !== read || trusted !== this.trusted) return home;
           const seen = new Set(current.items.map(item => item.id));
           const items = data.items
             .filter(item => current.purpose === 'watchlist' || item.kind !== 'title' || !featured.has(item.title.id))
@@ -795,6 +847,22 @@ export class Home {
   ensureLibraries(): void {
     if (this.box.get().libraries.load === 'idle') void this.libraries();
   }
+}
+
+/** The library a Jellyfin library's own row (`library:<id>:latest`, `:nextup`) lists titles from. */
+function ownLibrary(rowId: string): string | undefined {
+  return /^library:(.+):(latest|nextup)$/.exec(rowId)?.[1];
+}
+
+/** Cards without the libraries named for them, but the one their row lists them from (`own`). The
+ * same list when none changes. */
+function withoutNamedLibraries<T extends { libraryId?: string }>(cards: T[], own?: string): T[] {
+  if (!cards.some(card => card.libraryId !== undefined && card.libraryId !== own)) return cards;
+  return cards.map(card => {
+    if (card.libraryId === undefined || card.libraryId === own) return card;
+    const { libraryId: _named, ...rest } = card;
+    return rest as T;
+  });
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {

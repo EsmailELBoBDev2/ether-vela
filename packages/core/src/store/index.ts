@@ -234,7 +234,7 @@ export function createVela(options: VelaOptions): Vela {
     playlists,
     calendar: new Calendar(box, session),
     music,
-    rows: new Rows(box, session, width, row => home.resolveRow(row)),
+    rows: new Rows(box, session, width, row => home.resolveRow(row), undefined, () => home.libraryTrust()),
     search: new Search(box, session, width),
     musicSearch: new Search(box, session, width, SEARCH_INTERVAL_MS, 'musicSearch'),
     playback,

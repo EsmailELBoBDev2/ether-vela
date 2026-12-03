@@ -433,7 +433,6 @@ test('a library a server names after Home answered reaches the heroes, the shelv
   // The lookups that missed Home's read answer: the episode by its series, the movie by itself.
   publish(new Map([['s1', 'shows'], ['heat', 'movies'], ['ronin', 'other']]));
   expect(libraries(box.get().home.value!.hero)).toEqual(['pilot@shows', 'heat@movies']);
-  // A library the server gave a card itself (its library's own row) is not replaced by one named later.
   expect(libraries(box.get().home.value!.rows[0]!.items)).toEqual(['pilot@shows', 'heat@movies', 'ronin@films', 'noir@']);
   expect(libraries(box.get().rows['new@1']!.value!.items)).toEqual(['pilot@shows', 'heat@movies', 'ronin@films', 'noir@']);
   // Nothing new to take: the same Home.
