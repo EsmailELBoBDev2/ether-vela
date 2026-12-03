@@ -165,9 +165,8 @@ describe('Disc menus deterministic release gate', () => {
         await menu.press('Enter');
         await expect(screen.getByText("This disc's menu can't be opened right now", { exact: true })).toBeVisible();
         await expect(screen.getByRole('button', 'Play the film')).toBeVisible();
-        await screen.getByRole('button', 'Back').tap();
-        await expect(menu).toBeVisible();
-        await menu.press('Enter');
+        await expect(screen.getByRole('button', 'Back')).toBeVisible();
+        await screen.getByRole('button', 'Try again').tap();
         await expect(screen.getByRole('button', 'Scene Selection')).toBeVisible();
         const deleted = discResponse(page, 'DELETE');
         await screen.getByTestId('disc-stage').press('Escape');

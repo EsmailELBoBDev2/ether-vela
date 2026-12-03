@@ -420,7 +420,7 @@ test('a stream error remounts only after one fresh probe and the second error cl
     f.disc.streamFailed(first);
     expect(f.state().status).toBe('active');
     f.disc.streamFailed(second);
-    expect(f.state().status).toBe('error');
+    expect(f.state()).toMatchObject({ status: 'error', error: 'The player could not play the disc menu stream.' });
     expect(requests).toBe(2);
     await eventually(() => f.closed.length === 1);
   } finally {
@@ -430,7 +430,7 @@ test('a stream error remounts only after one fresh probe and the second error cl
   }
 });
 
-test('a newer BD-J state poll hands the chapter plan to playback while the input reply is pending', async () => {
+test('Back restores a streamed menu even when a BD-J poll published the chapter before its input reply', async () => {
   const media = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
@@ -451,27 +451,36 @@ test('a newer BD-J state poll hands the chapter plan to playback while the input
       plan: { ...chapterPlan, sessionId: 'rendered-menu', positionSeconds: 0, live: { mode: 'low-delay' } } } },
   };
   const inputReply = gate<DiscSession>();
-  let received: DiscInput | undefined;
+  const received: DiscInput[] = [];
   const f = fixture({
     openDiscSession: async () => menu,
-    discSessionInput: async (_id, input) => { received = input; return inputReply.promise; },
+    discSessionInput: async (_id, input) => {
+      received.push(input);
+      return input.action === 'key' && input.key === 'ok' ? inputReply.promise : { ...menu, revision: input.revision + 1 };
+    },
   }, { ...feature, formats: ['bdj'] }, undefined, media.url.origin);
   try {
     await open(f.disc);
     await eventually(() => f.state().status === 'active');
+    await f.disc.key('right');
     const input = f.disc.key('ok');
-    await eventually(() => received !== undefined);
-    expect(received).toMatchObject({ action: 'key', key: 'ok', revision: 1 });
-    f.poll[0]!.reply.resolve({ ...menu, revision: 3, state: {
+    await eventually(() => received.length === 2);
+    expect(received[1]).toMatchObject({ action: 'key', key: 'ok', revision: 2 });
+    f.poll[0]!.reply.resolve({ ...menu, revision: 4, state: {
       mode: 'play', plan: chapterPlan, menus: { top: true, popup: false },
     } });
-    await eventually(() => f.state().session?.revision === 3);
-    inputReply.resolve({ ...menu, revision: 2 });
+    await eventually(() => f.state().session?.revision === 4);
+    inputReply.resolve({ ...menu, revision: 3 });
     await input;
     expect(f.state().streamAttempt).toBeUndefined();
     expect(f.state().session?.state).toMatchObject({
       mode: 'play', plan: { sessionId: 'feature', positionSeconds: 522, paths: [{ timelineOriginSeconds: 520 }] },
     });
+    expect(await f.disc.returnToMenu()).toBe(true);
+    expect(f.state().session?.state.mode).toBe('stream');
+    expect(received).toMatchObject([
+      { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },
+    ]);
   } finally {
     inputReply.resolve(menu);
     await f.disc.close();

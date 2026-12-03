@@ -188,7 +188,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   ) : undefined;
   const opening = skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
     posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
-    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined} onPlay={() => leave('play')} onCancel={close} />;
+    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined}
+    failureReason={discError} onRetry={open} onPlay={() => leave('play')} onCancel={close} />;
   const exit = pointer && state && !(touch && state.mode === 'stream') && (
     <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
       style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
@@ -205,7 +206,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       {play ? <DiscFeature key={play.plan.sessionId} id={id} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={returningToMenu ? opening : sceneView} focused={focused && !returningToMenu} />
         : returningToMenu ? opening : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
-          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
+          ? <Stream key={streamAttempt} onError={reason => disc.streamFailed(streamAttempt, reason)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
               remote={touch ? { insets, onKey: sendKey, onBack: close } : undefined} />
           : opening)}
       {!returningToMenu && (!play || scene?.overlay) && exit}
@@ -223,7 +224,7 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   viewport: { width: number; height: number };
   pointer: boolean;
   send(x: number, y: number, kind: 'move' | 'press'): Promise<void>;
-  onError(): void;
+  onError(reason: 'playback' | 'timeout'): void;
   remote?: { insets: DiscRemoteInsets; onKey(key: DiscKey): void; onBack(): void };
 }) {
   const frame = discFrame(viewport, stream);
@@ -235,15 +236,15 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   const failed = useRef(false);
   const latestError = useRef(onError);
   latestError.current = onError;
-  const fail = useCallback(() => {
+  const fail = useCallback((reason: 'playback' | 'timeout') => {
     if (failed.current) return;
     failed.current = true;
-    latestError.current();
+    latestError.current(reason);
   }, []);
   useEffect(() => {
     if (presented) return;
     // A playable playlist can still fail to produce a picture in the host.
-    const deadline = setTimeout(fail, 20_000);
+    const deadline = setTimeout(() => fail('timeout'), 20_000);
     return () => clearTimeout(deadline);
   }, [fail, presented]);
   const onSnapshot = (snapshot: Snapshot) => {
@@ -289,7 +290,7 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
     <>
       {remote && <Pressable style={styles.layer} accessible={false} focusable={false} onPressIn={idle.wake} />}
       <View testID="disc-stream" style={[styles.frame, frame]}>
-        <DiscPicture plan={plan} systemMediaControls={false} onSnapshot={onSnapshot} onError={fail} onSessionRefresh={fail}
+        <DiscPicture plan={plan} systemMediaControls={false} onSnapshot={onSnapshot} onError={() => fail('playback')} onSessionRefresh={() => fail('playback')}
           ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
         {(picturePointer || remote) && <Pressable style={styles.layer} accessible={false} focusable={false}
           onPointerMove={picturePointer ? event => {
