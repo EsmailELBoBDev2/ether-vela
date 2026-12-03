@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
+import { useMemo } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, processColor } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSideInsets, useVela, VelaProvider } from '../src/vela';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { systemBarStyle } from '../src/system-bar-style';
@@ -33,8 +33,8 @@ export default function Layout() {
 const isIPad = Platform.OS === 'ios' && Platform.isPad;
 
 function usePageStatusBarStyle() {
-  const { doc } = useVela();
-  const colour = doc ? processColor(resolveUi(doc.document.ui).page) : undefined;
+  const block = useVela().doc?.document.ui;
+  const colour = useMemo(() => processColor(resolveUi(block).page), [block]);
   return systemBarStyle(typeof colour === 'number' ? colour : undefined);
 }
 
@@ -57,7 +57,7 @@ function Screens() {
   // Content screens keep clear of system bars; playback owns a full-display surface.
   const sides = useSideInsets();
   const barStyle = usePageStatusBarStyle();
-  const insets = useSafeAreaInsets();
+  const insets = useVela().safeArea;
   const bars = navigatorPadsSystemBars
     ? { paddingTop: insets.top, paddingBottom: insets.bottom } : {};
   // With controller-based status bars, the current native screen sets iPad's icon colour.
@@ -74,7 +74,7 @@ function Screens() {
         // presented in a view controller of its own is outside it, so no focus request lands.
         options={{
           presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
-          contentStyle: { ...bars, backgroundColor: 'transparent' },
+          contentStyle: { backgroundColor: 'transparent' },
         }}
       />
       {/* Playback must present above title/person modals. A card is pushed beneath their
@@ -106,7 +106,7 @@ function Screens() {
           contentStyle: { ...bars, backgroundColor: 'transparent' },
         }}
       />
-      <Stack.Screen name="person" options={{ presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal', contentStyle: { ...bars, backgroundColor: 'transparent' } }} />
+      <Stack.Screen name="person" options={{ presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />
     </Stack>
   );
 }

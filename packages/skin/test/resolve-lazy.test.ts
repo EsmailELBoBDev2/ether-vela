@@ -1,7 +1,7 @@
 // A lazily resolved document (the app's cold start) draws every route as the eager one does, resolving
 // only home, the shell and the library switch until another route is first read.
 import { expect, test } from 'bun:test';
-import { resolveDocument } from '../src/resolve';
+import { prepareDocument, resolveDocument } from '../src/resolve';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import marquee from '../../protocol/fixtures/skins/marquee/document';
 import type { SkinDocument } from '../../protocol/skin';
@@ -21,6 +21,17 @@ for (const doc of [cinematicDoc, marquee] as SkinDocument[]) {
     expect(shape(lazy.mediaTitleSlot)).toBe(shape(eager.mediaTitleSlot));
     expect([...lazy.unsupported].sort()).toEqual([...eager.unsupported].sort());
   });
+
+  test(`${doc.id}: a prepared detail resolves at the new width without drawing the other routes`, () => {
+    const resize = prepareDocument(doc, 'en', undefined, { lazy: true });
+    const wide = resize(1280);
+    expect(wide.seriesTitle).toBeDefined();
+    const small = resize(390);
+    const expected = resolveDocument(doc, 390);
+    expect(shape(small.seriesTitle)).toBe(shape(expected.seriesTitle));
+    expect(shape(small.routes.title)).toBe(shape(expected.routes.title));
+    expect(shape(small.routes.person)).toBe(shape(expected.routes.person));
+  });
 }
 
 test('a lazy route is resolved once, when first read', () => {
@@ -38,4 +49,30 @@ test('a lazy route that cannot be resolved is left out, not thrown at its reader
   console.warn = () => {};
   try { expect(lazy.routes.search).toBeUndefined(); } finally { console.warn = warn; }
   expect(lazy.routes.home).toBeDefined();
+});
+
+test('resizing retains the compiled nodes whose width predicates still match', () => {
+  const doc = {
+    ...cinematicDoc,
+    slots: { ...cinematicDoc.slots, home: {
+      type: 'box', children: [
+        { type: 'text', text: 'unchanged' },
+        { type: 'text', text: 'responsive', style: { 'font-size': '24px' }, small: { 'font-size': '18px' } },
+        { type: 'text', text: 'custom', above: { 750: { 'font-size': '36px' } } },
+      ],
+    } },
+  } as SkinDocument;
+  const resize = prepareDocument(doc, 'en', undefined, { lazy: true });
+  const initial = resize(390).routes.home;
+  const middle = resize(740).routes.home;
+  const wide = resize(800).routes.home;
+  expect(resize(410).routes.home).toBe(initial);
+  expect(resize(380).routes.home).toBe(initial);
+  if (initial?.kind !== 'box' || middle?.kind !== 'box' || wide?.kind !== 'box') throw new Error('Expected the Home box');
+  expect(middle.children[0]).toBe(initial.children[0]);
+  expect(middle.children[1]).not.toBe(initial.children[1]);
+  expect(middle.children[2]).toBe(initial.children[2]);
+  expect(wide.children[1]).toBe(middle.children[1]);
+  expect(wide.children[2]).not.toBe(middle.children[2]);
+  expect(shape(wide)).toBe(shape(resolveDocument(doc, 800).routes.home));
 });

@@ -47,7 +47,7 @@ function SectionsContent() {
   const held = useRef(host);
   held.current = retainedHost(held.current, host, focused);
   const shellHost = held.current;
-  const shell = vela.doc?.shell;
+  const shell = shellHost?.doc.shell;
   // A TV switches sections at once, as with Reduce Motion: the remote moves focus along the nav
   // and each press would otherwise start a slide over the last one.
   const [reducedMotionSetting, setReducedMotion] = useState(false);

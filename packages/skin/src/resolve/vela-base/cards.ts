@@ -1,6 +1,6 @@
 import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
 import { pagerArrowHover, pagerArrowIconSize, pagerArrowStyle, pagerArrowSymbol } from '../../pager-appearance';
-import { cardRadius, display, focusRing, gutter, gutterSmall, is, placeholder, pulse, small, veil } from './look';
+import { cardRadius, display, focusRing, gutter, gutterSmall, is, placeholder, pulse, shortLandscape, small, veil } from './look';
 
 // Portrait art filling the card, centred: a poster, or landscape art cropped to the portrait frame.
 const posterArt: Style = {
@@ -52,7 +52,7 @@ export const playedBadge: Node = {
 // A scrim over the art behind the progress bar: dark in every document, unlike a fade to the page.
 const progressFoot = 'linear-gradient(0deg, $ui.scrim 0%, color-mix(in srgb, $ui.scrim 0%, transparent) 100%)';
 
-const posterMetadata = (facts = '{card.facts}', context = true): BoxNode => ({
+const posterMetadata = (season = false): BoxNode => ({
   type: 'box',
   style: {
     display: 'flex',
@@ -69,11 +69,12 @@ const posterMetadata = (facts = '{card.facts}', context = true): BoxNode => ({
       text: '{card.name}',
       style: { 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1', color: '$ui.ink' },
       small: { 'font-size': '13px', 'line-clamp': '2' },
+      ...(season ? { states: [{ when: [shortLandscape], style: { 'line-clamp': '2' } }] } : {}),
     },
-    ...(context ? [{ type: 'use' as const, template: 'velaCardContext' }] : []),
+    ...(!season ? [{ type: 'use' as const, template: 'velaCardContext' }] : []),
     {
       type: 'text',
-      text: facts,
+      text: season ? '{card.seasonFacts}' : '{card.facts}',
       style: {
         'font-size': '12px',
         color: '$ui.inkQuiet',
@@ -81,12 +82,13 @@ const posterMetadata = (facts = '{card.facts}', context = true): BoxNode => ({
         'font-variant-numeric': 'tabular-nums',
       },
       small: { 'line-clamp': '2' },
+      ...(season ? { states: [{ when: [shortLandscape], style: { 'line-clamp': '2' } }] } : {}),
     },
   ],
 });
 
 const cardMetadata = posterMetadata();
-const seasonMetadata = posterMetadata('{card.seasonFacts}', false);
+const seasonMetadata = posterMetadata(true);
 
 // Each row card's phone width in px and its art's aspect (across, down). The cards' styles and
 // the Top 10 numeral beside them are both built from these, so the numeral follows the card.
@@ -124,6 +126,7 @@ const posterCard = (season: boolean): BoxNode => ({
   // A phone's row card is a grid column's size (titleGrid), so a library reads the same in
   // its rows and its grid.
   small: { width: `${phoneShapes.velaCard.width}px` },
+  ...(season ? { states: [{ when: [shortLandscape], style: { width: 'clamp(88px, 27vh, 128px)' } }] } : {}),
   children: [
     { type: 'widget', widget: 'observe', params: { receipt: '{card.receipt}' } },
     {

@@ -221,11 +221,33 @@ export interface ScreenMode {
   partTemplates?: { doc: Record<string, Node>; skin: Record<string, Node> };
 }
 
+interface WidthRange { min: number; max: number }
+interface CachedNode {
+  range: WidthRange;
+  node: RNode;
+  depth: number;
+  rowItem: boolean;
+  count: number;
+  unsupported: Set<string>;
+}
+
+function belowWidth(r: Context, breakpoint: number): boolean {
+  const below = r.width < breakpoint;
+  if (r.widthRange && Number.isFinite(breakpoint)) {
+    if (below) r.widthRange.max = Math.min(r.widthRange.max, breakpoint);
+    else r.widthRange.min = Math.max(r.widthRange.min, breakpoint);
+  }
+  return below;
+}
+
 export interface Context {
   doc: SkinDocument;
   ui: ReturnType<typeof resolveUi>;
   strings: Record<string, string>;
   width: number;
+  widthRange?: WidthRange;
+  nodeCache?: WeakMap<Node, CachedNode[]>;
+  styleCache?: Map<string, Map<string, Template>>;
   /** The viewport is a TV: `tv` variants apply (after `small`, `wide` and breakpoints). */
   tv?: boolean;
   /** Renderer 20: a foldable held partly open (`fold` variants apply after `tv`), and the platform
@@ -370,6 +392,12 @@ function css(style: Style | undefined, r: Context): CssT {
   if (line) style = { ...style, 'line-height': line };
   for (const [row, raw] of Object.entries(style ?? {})) {
     if (raw === undefined) continue;
+    const key = String(raw);
+    const cached = r.styleCache?.get(row)?.get(key);
+    if (cached !== undefined) {
+      out[row] = cached;
+      continue;
+    }
     const text = tokenValue(r.screen ? tokenArgs(String(raw), r.screen.scope) : String(raw), r);
     if (r.screen) {
       // Any row may hold a hole; each is validated once filled (resolve/screen-style.ts).
@@ -382,6 +410,14 @@ function css(style: Style | undefined, r: Context): CssT {
     const drawn = strings(text, r);
     if (UNSAFE.test(drawn.replace(/\{[a-zA-Z.:-]+\}/g, '')) || namesImage(row, drawn)) throw new Error(`Unsafe style value: ${row}: ${raw}`);
     out[row] = compile(text, r, row === 'background-image')!;
+    if (r.styleCache) {
+      let values = r.styleCache.get(row);
+      if (!values) {
+        values = new Map();
+        r.styleCache.set(row, values);
+      }
+      values.set(key, out[row]);
+    }
   }
   return out;
 }
@@ -389,14 +425,14 @@ function css(style: Style | undefined, r: Context): CssT {
 /** The node's style for this width: `style`, then the variants in force (as the compiled resolver orders them). */
 function variant(node: Node & { below?: Record<string, Style>; above?: Record<string, Style> }, r: Context, base: Style | undefined): Style {
   const marks = [
-    ...(node.small ? [{ px: 640, below: true, style: node.small }] : []),
-    ...(node.wide ? [{ px: 1200, below: false, style: node.wide }] : []),
+    ...(node.small && Object.keys(node.small).length ? [{ px: 640, below: true, style: node.small }] : []),
+    ...(node.wide && Object.keys(node.wide).length ? [{ px: 1200, below: false, style: node.wide }] : []),
     ...Object.entries(node.below ?? {}).map(([px, style]) => ({ px: Number(px), below: true, style })),
     ...Object.entries(node.above ?? {}).map(([px, style]) => ({ px: Number(px), below: false, style })),
   ];
   const applied = [
-    ...marks.filter(m => !m.below && m.px <= r.width).sort((a, b) => a.px - b.px),
-    ...marks.filter(m => m.below && m.px > r.width).sort((a, b) => b.px - a.px),
+    ...marks.filter(m => !m.below && !Number.isNaN(m.px) && !belowWidth(r, m.px)).sort((a, b) => a.px - b.px),
+    ...marks.filter(m => m.below && belowWidth(r, m.px)).sort((a, b) => b.px - a.px),
   ];
   // A TV is a class of its own (renderer 19); then a partly open foldable and the platform (renderer 20).
   return Object.assign({}, base, ...applied.map(m => m.style), r.tv && node.tv ? node.tv : {}, r.fold && node.fold ? node.fold : {},
@@ -413,6 +449,43 @@ function statesOf(node: Node): NonNullable<Node['states']> {
 const readRowCardAspect = flagBinding((c: Ctx) => rowCardAspect(c.row?.card) ?? '', null);
 
 function convert(node: Node, depth: number, r: Context, rowItem = false): RNode {
+  if (!r.nodeCache) return convertUncached(node, depth, r, rowItem);
+  const entries = r.nodeCache.get(node);
+  const cached = entries?.find(entry => entry.depth === depth && entry.rowItem === rowItem
+    && entry.range.min <= r.width && r.width < entry.range.max);
+  if (cached) {
+    r.count += cached.count;
+    if (r.count > MAX_NODES) throw new Error(`A skin document draws at most ${MAX_NODES} nodes`);
+    if (r.widthRange) {
+      r.widthRange.min = Math.max(r.widthRange.min, cached.range.min);
+      r.widthRange.max = Math.min(r.widthRange.max, cached.range.max);
+    }
+    for (const warning of cached.unsupported) r.unsupported.add(warning);
+    return cached.node;
+  }
+  const outerRange = r.widthRange;
+  const outerWarnings = r.unsupported;
+  const range = { min: -Infinity, max: Infinity };
+  const unsupported = new Set<string>();
+  const before = r.count;
+  r.widthRange = range;
+  r.unsupported = unsupported;
+  try {
+    const result = convertUncached(node, depth, r, rowItem);
+    r.nodeCache.set(node, [{ range, node: result, depth, rowItem, count: r.count - before, unsupported }, ...(entries ?? []).slice(0, 3)]);
+    return result;
+  } finally {
+    r.widthRange = outerRange;
+    r.unsupported = outerWarnings;
+    if (outerRange) {
+      outerRange.min = Math.max(outerRange.min, range.min);
+      outerRange.max = Math.min(outerRange.max, range.max);
+    }
+    for (const warning of unsupported) outerWarnings.add(warning);
+  }
+}
+
+function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean): RNode {
   if (++r.count > MAX_NODES) throw new Error(`A skin document draws at most ${MAX_NODES} nodes`);
   if (depth > MAX_DEPTH) throw new Error(`A skin document nests at most ${MAX_DEPTH} deep`);
   // Renderer 22: the profile menu primitive, expanded into the document's own nodes.
@@ -548,7 +621,7 @@ function skinRewrites(node: Exclude<Node, UseNode>, r: Context): Exclude<Node, U
   if (node.when?.some(test => test.test === 'library.itemCount' && test.is === 'eq' && test.value === '0' && !test.not)) {
     node = { ...node, when: [...node.when, { test: 'library.viewLoad', is: 'eq', value: 'ready' }] };
   }
-  node = withLibraryPresentation(node, r.width);
+  node = withLibraryPresentation(node, () => belowWidth(r, 600));
   return node;
 }
 
@@ -622,8 +695,8 @@ function perClass<T>(value: PerClass<T> | undefined, r: Context): T | undefined 
   if (typeof value !== 'object') return value as T;
   const v = value as { default: T; small?: T; wide?: T; tv?: T };
   if (r.tv && v.tv !== undefined) return v.tv;
-  if (r.width < 640 && v.small !== undefined) return v.small;
-  if (r.width >= 1200 && v.wide !== undefined) return v.wide;
+  if (v.small !== undefined && belowWidth(r, 640)) return v.small;
+  if (v.wide !== undefined && !belowWidth(r, 1200)) return v.wide;
   return v.default;
 }
 
@@ -898,7 +971,8 @@ function withTitleActions(tree: RNode, r: Context): RNode {
     if (!hasDisc && play >= 0) children.splice(play + 1, 0, convert(discMenuAction, 1, r));
     const anchor = hasDisc ? disc : play >= 0 ? play + 1 : -1;
     if (!hasVersions && anchor >= 0) children.splice(anchor + 1, 0, convert(versionsAction, 1, r));
-    return { ...node, children };
+    return children.length === node.children.length && children.every((child, i) => child === node.children[i])
+      ? node : { ...node, children };
   };
   return insert(tree);
 }
@@ -906,81 +980,97 @@ function withTitleActions(tree: RNode, r: Context): RNode {
 /** Resolve a document for a viewport width and locale. A document that needs a newer renderer
  * is refused on its version, never half-drawn.
  *
- * `lazy` resolves only the shell, the library switch and home now, and every other route (and the
- * media title frame) the first time it is read: an app's cold start draws home, and resolving every
+ * `lazy` resolves each route and shared frame the first time it is read. An app's cold start
+ * draws home, and resolving every
  * route of a large document took over a second and a half of a 32-bit TV box's start. Validation
  * (tests, installed and previewed documents) stays eager, so a document's errors are still found
  * before it is used; a lazily resolved route that fails is logged and left out. */
 export function resolveDocument(own: SkinDocument, width: number, locale = 'en', branding?: Branding, options: { lazy?: boolean } = {}): ResolvedDocument {
+  return prepareDocument(own, locale, branding, options)(width);
+}
+
+/** Keep compiled subtrees for this document, locale and branding as viewport facts change. */
+export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Branding, options: { lazy?: boolean } = {}): (width: number) => ResolvedDocument {
   if (own.schema !== 1) throw new Error(`Skin document schema ${String(own.schema)} is not supported`);
   if (own.renderer > RENDERER_VERSION) throw new Error(`${own.name} needs renderer ${own.renderer}; this client draws ${RENDERER_VERSION}`);
   const inherited = own.id === velaBase.id ? own : withBase(own, velaBase);
   const doc = brandDocument(inherited, branding, resolveUi(inherited.ui).page);
   const strings = { ...doc.strings?.en, ...doc.strings?.[locale.split('-')[0]], ...doc.strings?.[locale] };
-  const r: Context = { doc, ui: resolveUi(doc.ui), strings, width, count: 0, unsupported: new Set() };
+  const ui = resolveUi(doc.ui);
+  const nodeCache = options.lazy ? new WeakMap<Node, CachedNode[]>() : undefined;
+  const styleCache = options.lazy ? new Map<string, Map<string, Template>>() : undefined;
   const home = doc.slots?.home ?? doc.routes?.home;
-  const route = (name: string, tree: Node) => {
-    const resolved = convert(tree, 1, r);
-    if (name === 'title') return withTitleActions(resolved, r);
-    return name === 'collection' ? collectionContinuation(resolved, r) : resolved;
-  };
-  const media = () => {
-    const tree = mediaTitleTree(doc.routes?.title);
-    const resolved = tree && convert(tree, 1, { ...r, count: 0 });
-    return { mediaTitle: resolved, mediaTitleSlot: resolved && inlineMediaTitleTree(resolved) };
-  };
-  const others = Object.entries(doc.routes ?? {}).filter(([name, tree]) => name !== 'home' && tree) as [string, Node][];
-  const shell = doc.slots?.shell && convert(doc.slots.shell, 1, r);
-  const libraryViews = doc.templates?.velaLibraryViews && convert({ type: 'use', template: 'velaLibraryViews' }, 1, r);
-  const routes: Record<string, RNode> = home ? { home: convert(withHeroArtwork(home), 1, r) } : {};
-  const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
-  const series = () => {
-    const scope = { ...r, count: 0 };
-    return withTitleActions(convert(velaBase.routes!.title!, 1, scope), scope);
-  };
-  const resolved: ResolvedDocument = {
-    get seriesTitle() {
-      const tree = series();
-      Object.defineProperty(this, 'seriesTitle', { value: tree });
-      return tree;
-    },
-    id: doc.id,
-    name: doc.name,
-    document: doc,
-    guideLayout: doc.routes?.live?.type === 'widget' && doc.routes.live.widget === 'guide'
-      && doc.routes.live.params?.layout === 'cinematic' ? 'cinematic' : undefined,
-    shell,
-    libraryViews,
-    routes: routes as ResolvedDocument['routes'],
-    ...(options.lazy ? {} : media()),
-    motion: (doc.motion ?? {}) as Record<string, Motion>,
-    keyframes: documentKeyframes(doc.keyframes),
-    unsupported: [],
-  };
-  if (!options.lazy) {
-    for (const [name, tree] of others) routes[name] = route(name, tree);
-    resolved.collectionRows = collectionShelves();
-    resolved.unsupported = [...r.unsupported];
+  const homeTree = home && withHeroArtwork(home);
+  const libraryViews = { type: 'use', template: 'velaLibraryViews' } as const;
+  const mediaTree = mediaTitleTree(doc.routes?.title);
+  return width => resolveWidth({ doc, ui, strings, width, count: 0, unsupported: new Set(), nodeCache, styleCache });
+
+  function resolveWidth(r: Context): ResolvedDocument {
+    const { width } = r;
+    const route = (name: string, tree: Node, scope = r) => {
+      const resolved = convert(tree, 1, scope);
+      if (name === 'title') return withTitleActions(resolved, scope);
+      return name === 'collection' ? collectionContinuation(resolved, scope) : resolved;
+    };
+    const media = () => {
+      const resolved = mediaTree && convert(mediaTree, 1, { ...r, count: 0 });
+      return { mediaTitle: resolved, mediaTitleSlot: resolved && inlineMediaTitleTree(resolved) };
+    };
+    const others = Object.entries(doc.routes ?? {}).filter(([name, tree]) => name !== 'home' && tree) as [string, Node][];
+    const drawShell = () => doc.slots?.shell && convert(doc.slots.shell, 1, r);
+    const drawLibraryViews = () => doc.templates?.velaLibraryViews && convert(libraryViews, 1, r);
+    const routes: Record<string, RNode> = {};
+    if (homeTree && !options.lazy) routes.home = convert(homeTree, 1, r);
+    const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
+    const series = () => {
+      const scope = { ...r, count: 0 };
+      return withTitleActions(convert(velaBase.routes!.title!, 1, scope), scope);
+    };
+    const resolved: ResolvedDocument = {
+      get seriesTitle() {
+        const tree = series();
+        Object.defineProperty(this, 'seriesTitle', { value: tree });
+        return tree;
+      },
+      id: doc.id,
+      name: doc.name,
+      document: doc,
+      guideLayout: doc.routes?.live?.type === 'widget' && doc.routes.live.widget === 'guide'
+        && doc.routes.live.params?.layout === 'cinematic' ? 'cinematic' : undefined,
+      ...(options.lazy ? {} : { shell: drawShell(), libraryViews: drawLibraryViews() }),
+      routes: routes as ResolvedDocument['routes'],
+      ...(options.lazy ? {} : media()),
+      motion: (doc.motion ?? {}) as Record<string, Motion>,
+      keyframes: documentKeyframes(doc.keyframes),
+      unsupported: [],
+    };
+    if (!options.lazy) {
+      for (const [name, tree] of others) routes[name] = route(name, tree);
+      resolved.collectionRows = collectionShelves();
+      resolved.unsupported = [...r.unsupported];
+      return resolved;
+    }
+    // Each the first time it is read, then kept; `unsupported` names what has been resolved so far.
+    const once = <T,>(make: () => T) => {
+      let value: { v: T } | undefined;
+      return () => (value ??= { v: make() }).v;
+    };
+    Object.defineProperty(resolved, 'shell', { enumerable: true, get: once(drawShell) });
+    Object.defineProperty(resolved, 'libraryViews', { enumerable: true, get: once(drawLibraryViews) });
+    for (const [name, tree] of homeTree ? [['home', homeTree] as const, ...others] : others) {
+      const read = once(() => {
+        try { return route(name, tree); } catch (error) {
+          console.warn(`${doc.name}: route ${name} could not be resolved: ${String(error)}`);
+          return undefined;
+        }
+      });
+      Object.defineProperty(routes, name, { enumerable: true, configurable: true, get: read });
+    }
+    Object.defineProperty(resolved, 'collectionRows', { enumerable: true, get: once(collectionShelves) });
+    const frames = once(media);
+    Object.defineProperty(resolved, 'mediaTitle', { enumerable: true, get: () => frames().mediaTitle });
+    Object.defineProperty(resolved, 'mediaTitleSlot', { enumerable: true, get: () => frames().mediaTitleSlot });
+    Object.defineProperty(resolved, 'unsupported', { enumerable: true, get: () => [...r.unsupported] });
     return resolved;
   }
-  // Each the first time it is read, then kept; `unsupported` names what has been resolved so far.
-  const once = <T,>(make: () => T) => {
-    let value: { v: T } | undefined;
-    return () => (value ??= { v: make() }).v;
-  };
-  for (const [name, tree] of others) {
-    const read = once(() => {
-      try { return route(name, tree); } catch (error) {
-        console.warn(`${doc.name}: route ${name} could not be resolved: ${String(error)}`);
-        return undefined;
-      }
-    });
-    Object.defineProperty(routes, name, { enumerable: true, configurable: true, get: read });
-  }
-  Object.defineProperty(resolved, 'collectionRows', { enumerable: true, get: once(collectionShelves) });
-  const frames = once(media);
-  Object.defineProperty(resolved, 'mediaTitle', { enumerable: true, get: () => frames().mediaTitle });
-  Object.defineProperty(resolved, 'mediaTitleSlot', { enumerable: true, get: () => frames().mediaTitleSlot });
-  Object.defineProperty(resolved, 'unsupported', { enumerable: true, get: () => [...r.unsupported] });
-  return resolved;
 }
