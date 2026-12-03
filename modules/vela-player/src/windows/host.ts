@@ -104,7 +104,8 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
         if (next.sound?.volume !== undefined) sendProps({ id: ++nativeCommandId, type: 'volume', value: next.sound.volume });
       }
       if (command && command.id !== sentCommand?.original) {
-        sentCommand = { original: command.id, native: ++nativeCommandId };
+        nativeCommandId = Math.max(nativeCommandId + 1, command.id);
+        sentCommand = { original: command.id, native: nativeCommandId };
         sendProps({ ...command, id: sentCommand.native });
       } else {
         sendProps(undefined);
