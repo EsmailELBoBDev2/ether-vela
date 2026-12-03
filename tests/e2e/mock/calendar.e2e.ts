@@ -34,7 +34,10 @@ describe('Viewer Calendar', () => {
       await expect(screen.getByTestId('calendar-day-sheet')).not.toBeVisible();
       const periodText = await page.getByTestId('calendar-period').textContent();
       expect(periodText).toContain(' – ');
-      expect(await page.getByTestId('calendar-week').locator('[data-testid^="calendar-day-"]').count()).toBe(7);
+      const weekDays = page.getByTestId('calendar-week').locator('[data-testid^="calendar-day-"]');
+      expect(await weekDays.count()).toBe(7);
+      expect(await weekDays.evaluateAll(days => days.every(day =>
+        !!day.querySelector('[data-testid^="calendar-event-"]') === !!day.querySelector('[data-testid="calendar-events"]')))).toBe(true);
       const dayId = await page.getByTestId(eventId).evaluate(element => element.closest('[data-testid^="calendar-day-"]')!.getAttribute('data-testid'));
       await capture('week');
 

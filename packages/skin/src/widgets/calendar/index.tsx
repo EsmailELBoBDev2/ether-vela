@@ -236,9 +236,9 @@ const WeekColumn = memo(function WeekColumn({ day, today, events, locale, timezo
         borderRadius: 10 * scale, overflow: 'hidden', backgroundColor: today ? look.accent : 'transparent', paddingHorizontal: 6 * scale,
       }}>{dayText(locale, day, { day: 'numeric' })}</Text>
     </View>
-    <ScrollView focusable={false} style={styles.dayScroll} contentContainerStyle={{ gap, padding: gap }}>
+    {events.length > 0 ? <ScrollView testID="calendar-events" focusable={false} style={styles.dayScroll} contentContainerStyle={{ gap, padding: gap }}>
       {events.map(event => <EventCard key={event.id} {...controls} event={event} locale={locale} timezone={timezone} open={open} />)}
-    </ScrollView>
+    </ScrollView> : null}
   </View>;
 });
 
