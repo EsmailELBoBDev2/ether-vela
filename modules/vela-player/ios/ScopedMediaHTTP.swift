@@ -20,10 +20,11 @@ func mediaHTTPStatus(code: Int?, comment: String?) -> Int? {
 
 let mediaReadRetryBudget: TimeInterval = 60
 
-func mediaRetryWait(attempt: Int, elapsed: TimeInterval, retryAfter: TimeInterval?) -> TimeInterval? {
+func mediaRetryWait(attempt: Int, elapsed: TimeInterval, retryAfter: TimeInterval?, live: Bool = false) -> TimeInterval? {
     let delays: [TimeInterval] = [1, 2, 4, 8, 15, 15, 15]
-    guard delays.indices.contains(attempt) else { return nil }
-    let wait = max(delays[attempt], retryAfter ?? 0)
+    guard live || delays.indices.contains(attempt) else { return nil }
+    let delay = live ? (attempt == 0 ? 1 : 2) : delays[attempt]
+    let wait = max(delay, retryAfter ?? 0)
     return wait <= mediaReadRetryBudget - elapsed ? wait : nil
 }
 
@@ -233,12 +234,14 @@ final class ScopedMediaByteReader: @unchecked Sendable {
     private var totalSize: Int64?
     private var cache = Data()
     private var cacheStart: Int64 = 0
+    private let live: Bool
     var discImageProbeEnabled: Bool { false }
 
-    init(url: URL, access: VelaMediaAuth, received: ReceivedBytes? = nil) {
+    init(url: URL, access: VelaMediaAuth, received: ReceivedBytes? = nil, live: Bool = false) {
         self.url = url
         self.access = access
         self.received = received
+        self.live = live
     }
 
     private func fetch(at offset: Int64, count: Int, epoch: UInt64) throws -> ScopedMediaResponse {
@@ -253,7 +256,7 @@ final class ScopedMediaByteReader: @unchecked Sendable {
                     : failure.domain == NSURLErrorDomain && [-1001, -1004, -1005, -1009].contains(failure.code)
                 guard transient, let wait = mediaRetryWait(attempt: attempt,
                     elapsed: ProcessInfo.processInfo.systemUptime - began,
-                    retryAfter: failure.userInfo["retryAfter"] as? TimeInterval) else { throw error }
+                    retryAfter: failure.userInfo["retryAfter"] as? TimeInterval, live: live) else { throw error }
                 attempt += 1
                 let until = ProcessInfo.processInfo.systemUptime + wait
                 repeat {
@@ -354,5 +357,5 @@ final class ScopedMediaByteReader: @unchecked Sendable {
         request?.cancel()
     }
 
-    func makeSiblingReader() -> ScopedMediaByteReader { ScopedMediaByteReader(url: url, access: access, received: received) }
+    func makeSiblingReader() -> ScopedMediaByteReader { ScopedMediaByteReader(url: url, access: access, received: received, live: live) }
 }

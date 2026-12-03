@@ -311,7 +311,7 @@ internal class PlayerController(
         else if (transientMediaFailure(code)) {
           val now = android.os.SystemClock.elapsedRealtime()
           if (readRetryStarted == 0L) readRetryStarted = now
-          val wait = mediaRetryWait(readRetryAttempt++, now - readRetryStarted, retryAfterMs)
+          val wait = mediaRetryWait(readRetryAttempt++, now - readRetryStarted, retryAfterMs, plan.live)
           if (wait != null) {
             val position = state.position
             readRetryPosition = position

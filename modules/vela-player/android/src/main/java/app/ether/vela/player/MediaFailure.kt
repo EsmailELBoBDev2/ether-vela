@@ -4,8 +4,10 @@ package app.ether.vela.player
 internal fun transientMediaHttpStatus(code: Int) = code in 500..599 || code == 408 || code == 429
 internal fun transientMediaFailure(code: Int) = transientMediaHttpStatus(code) || code in 2000..2002
 
-internal fun mediaRetryWait(attempt: Int, elapsedMs: Long, retryAfterMs: Long?): Long? {
-  val delay = longArrayOf(1000, 2000, 4000, 8000, 15000, 15000, 15000).getOrNull(attempt) ?: return null
+internal fun mediaRetryWait(attempt: Int, elapsedMs: Long, retryAfterMs: Long?, live: Boolean): Long? {
+  val delay = if (live) {
+    if (attempt == 0) 1000L else 2000L
+  } else longArrayOf(1000, 2000, 4000, 8000, 15000, 15000, 15000).getOrNull(attempt) ?: return null
   val wait = maxOf(delay, retryAfterMs ?: 0)
   return wait.takeIf { it <= 60000 - elapsedMs }
 }

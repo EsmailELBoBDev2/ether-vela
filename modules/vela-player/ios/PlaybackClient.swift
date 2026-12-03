@@ -398,7 +398,7 @@ final class PlaybackClient {
                 } else {
                     guard let access = VelaMediaAccessStore.snapshot,
                           !access.headers(for: url).isEmpty else { throw PlaybackError("Media access expired") }
-                    source = .custom(ScopedAetherReader(url: url, access: access, received: self.received))
+                    source = .custom(ScopedAetherReader(url: url, access: access, received: self.received, live: self.isLive))
                 }
                 self.onBackend?("aether")
                 // All grant headers stay in the scoped byte reader. Aether's own requests,
@@ -694,7 +694,7 @@ final class PlaybackClient {
             let now = ProcessInfo.processInfo.systemUptime
             let began = readRetryStarted ?? now
             readRetryStarted = began
-            if let wait = mediaRetryWait(attempt: readRetryAttempt, elapsed: now - began, retryAfter: nil) {
+            if let wait = mediaRetryWait(attempt: readRetryAttempt, elapsed: now - began, retryAfter: nil, live: isLive) {
                 readRetryAttempt += 1
                 start = (properties["time-pos"] as? Double) ?? start
                 reconnecting = true

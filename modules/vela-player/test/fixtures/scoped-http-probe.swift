@@ -27,7 +27,10 @@ import Foundation
                           mediaHTTPStatus(code: -16849, comment: "Connection closed") == nil,
                           mediaHTTPStatus(code: 200, comment: "Media 429") == nil,
                           mediaRetryWait(attempt: 0, elapsed: 59, retryAfter: nil) == 1,
-                          mediaRetryWait(attempt: 0, elapsed: 60, retryAfter: nil) == nil
+                          mediaRetryWait(attempt: 0, elapsed: 60, retryAfter: nil) == nil,
+                          mediaRetryWait(attempt: 9, elapsed: 55, retryAfter: nil, live: true) == 2,
+                          mediaRetryWait(attempt: 9, elapsed: 55, retryAfter: 5, live: true) == 5,
+                          mediaRetryWait(attempt: 9, elapsed: 55, retryAfter: 6, live: true) == nil
                     else { exit(2) }
                     print("avplayer_status_ok")
                     return
