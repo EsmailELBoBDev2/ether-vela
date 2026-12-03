@@ -632,10 +632,13 @@ final class PlaybackClient {
         let failure = engine?.errorInfo
         let item = engine?.currentAVPlayerItem ?? lastRemoteHLSItem
         let event = item?.errorLog()?.events.last
+        let itemError = item?.error as NSError?
+        let underlyingError = itemError?.userInfo[NSUnderlyingErrorKey] as? NSError
         let typedHTTPCode = failure.flatMap {
             $0.kind == .sourceRateLimited || $0.kind == .sourceRefused ? $0.underlyingCode : nil
         }
         let httpStatus = mediaHTTPStatus(code: event?.errorStatusCode, comment: event?.errorComment) ??
+            mediaHTTPStatus(code: underlyingError?.code, comment: underlyingError?.localizedDescription) ??
             mediaHTTPStatus(code: typedHTTPCode, comment: remoteHLS ? failure?.message : nil)
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
         let retryRead = httpStatus.map(transientMediaHTTPStatus) ??
