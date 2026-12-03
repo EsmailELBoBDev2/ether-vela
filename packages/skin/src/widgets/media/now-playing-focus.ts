@@ -1,3 +1,5 @@
+import type { TvFocusMode } from '../../tv-focus';
+
 export const NOW_PLAYING_PLAY = 'now-playing-toggle';
 
 /** Prefer Play from the first draw and request it once the transport is laid out. */
@@ -11,15 +13,15 @@ export function nowPlayingFirstFocus({ tv, open, laidOut, entered }: {
   return { preferPlay, requestTarget: preferPlay && laidOut ? NOW_PLAYING_PLAY : undefined };
 }
 
-/** The open TV dock covers the route behind it. Apple TV also enters through a native guide. */
-export function nowPlayingDockFocus({ tv, os, open, fullscreen, playTag }: {
-  tv: boolean;
-  os: string;
+/** The open TV dock covers the route behind it. System-focus TVs (tvOS) also enter through a native guide. */
+export function nowPlayingDockFocus({ tvFocus, open, fullscreen, playTag }: {
+  tvFocus: TvFocusMode;
   open: boolean;
   fullscreen: boolean;
   playTag?: number;
 }) {
-  const appleTV = tv && os === 'ios';
+  const tv = tvFocus !== 'none';
+  const appleTV = tvFocus === 'system';
   const guideTarget = appleTV && !fullscreen ? playTag : undefined;
   const guideAction = appleTV ? (open && guideTarget !== undefined ? 'request' : 'clear') : undefined;
   return { routeActive: !tv || !open, appleTV, guideTarget, guideAction };

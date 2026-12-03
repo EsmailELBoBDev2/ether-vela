@@ -169,6 +169,12 @@ describe('gradients', () => {
     expect(linearGradient('radial-gradient(red, blue)')).toBeUndefined();
   });
 
+  test('honors explicit ellipse radii and centre', () => {
+    const gradient = radialGradient('radial-gradient(ellipse 120% 100% at 60% 35%, transparent 50%, black 100%)');
+    expect(gradient?.centre).toEqual({ x: 0.6, y: 0.35 });
+    expect(gradient?.radius).toEqual({ x: 1.2, y: 1 });
+  });
+
   test('a radial gradient as an ellipse over the box', () => {
     const closest = radialGradient('radial-gradient(closest-side at 25% 50%, red, transparent)')!;
     expect(closest.centre).toEqual({ x: 0.25, y: 0.5 });

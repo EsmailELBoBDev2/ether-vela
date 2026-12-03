@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
+import { capturesTvRemote } from '../../tv-focus';
 import { useDirectionQuiet, useRemote, pressed } from '../player/remote';
 import { heldGuideDirection } from './held-direction';
 import { holdBack } from '../../menu-key';
@@ -128,7 +129,7 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
     if (!enabled.current || nativeGuide) return;
     const key = remoteDirection(event.eventType);
     if (!key) return;
-    if (Platform.OS === 'android') {
+    if (capturesTvRemote()) {
       const press = androidGuidePress(event);
       if (press === 'release') stopRepeat();
       if (press === 'start' || press === 'repeat') state.key(key, event.directionSequence, press === 'repeat');

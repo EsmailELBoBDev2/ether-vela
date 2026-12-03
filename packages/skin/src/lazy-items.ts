@@ -1,5 +1,11 @@
 // Pure arithmetic for lazily drawn rows and row items (render.tsx LazyRepeat).
 
+/** Bound the first commit before the route or shelf has a measured layout. */
+export function lazyInitialCount(axis: 'x' | 'y', lite: boolean, laterShelf = false): number {
+  if (axis === 'y') return lite ? 1 : 3;
+  return lite ? (laterShelf ? 1 : 3) : 8;
+}
+
 export interface LazySample { count: number; at: number }
 
 /** The items' pitch from the spacer's offset after the drawn items: its movement between two drawn
@@ -31,9 +37,9 @@ export const LAZY_STILL_MS = 200;
  * further ahead, a little at a time, for the next scroll to find. A TV draws only what it reaches:
  * its section switches would wait on the extra rows. */
 export function lazyReach(axis: 'x' | 'y', moving: boolean, tv: boolean, lite = false): number {
-  // The lite tier (device-tier.ts) draws little past the edge: a card costs it a hundred milliseconds or
-  // more of JavaScript, and cards drawn ahead hold the presses made meanwhile.
-  if (lite) return axis === 'y' ? 0.5 : 0.25;
+  // The lightweight tier only fills exposed space while moving. It preloads the next focus
+  // targets when the scroll settles.
+  if (lite) return moving ? 0 : axis === 'y' ? 1 : 0.5;
   if (tv || moving) return 1;
   return axis === 'y' ? 2 : 1.5;
 }
@@ -41,8 +47,8 @@ export function lazyReach(axis: 'x' | 'y', moving: boolean, tv: boolean, lite = 
 /** Items added at once: while still, one at a time for the page's rows (each is a row of cards)
  * and half a batch for a row's cards, so a touch arriving meanwhile waits on little. */
 export function lazyBatch(axis: 'x' | 'y', batch: number, moving: boolean, lite = false): number {
-  // The lite tier draws one row, or a third of a row's batch, at a time: a press waits on one small piece.
-  if (lite) return axis === 'y' ? 1 : Math.max(1, Math.ceil(batch / 3));
+  // The lightweight tier fills exposed space one item at a time and preloads cards in small batches.
+  if (lite) return moving || axis === 'y' ? 1 : Math.max(1, Math.ceil(batch / 3));
   if (moving) return batch;
   return axis === 'y' ? 1 : Math.max(1, Math.ceil(batch / 2));
 }

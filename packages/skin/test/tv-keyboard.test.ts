@@ -1,8 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { setTvHostFacts, usesOwnTvKeyboard } from '../src/tv-focus';
 import {
   keyboardRows,
   keyId,
-  ownKeyboard,
   pressKey,
   type Key,
   type KeyboardKind,
@@ -38,12 +38,18 @@ function type(kind: KeyboardKind, text: string, from = start): KeyboardState {
   return state;
 }
 
-describe('Android TV keyboard', () => {
-  test('is drawn only on Android TV', () => {
-    expect(ownKeyboard('android', true)).toBe(true);
-    expect(ownKeyboard('android', false)).toBe(false);
-    expect(ownKeyboard('ios', true)).toBe(false);
-    expect(ownKeyboard('web', false)).toBe(false);
+describe('TV keyboard', () => {
+  afterEach(() => {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  });
+
+  test('is drawn when the host declares tvKeyboard capability', () => {
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true });
+    expect(usesOwnTvKeyboard()).toBe(true);
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: false });
+    expect(usesOwnTvKeyboard()).toBe(false);
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+    expect(usesOwnTvKeyboard()).toBe(false);
   });
 
   test('an address types from the first page alone', () => {

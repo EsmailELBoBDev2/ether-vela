@@ -11,6 +11,7 @@ import { MediaActionsContext } from '@vela/skin/src/widgets/media';
 import { MiniPlayerInset } from '@vela/skin/src/widgets/media/mini-player-inset';
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from '@vela/skin/src/widgets/media/player';
 import { NOW_PLAYING_PLAY, nowPlayingDockFocus } from '@vela/skin/src/widgets/media/now-playing-focus';
+import { tvFocus } from '@vela/skin/src/tv-focus';
 import { MOTION, Presence } from '@vela/skin/src/presence';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { focusElement } from '@vela/skin/src/escape';
@@ -243,7 +244,7 @@ export function AudioDock({ children }: { children: ReactNode }) {
   }, [fullscreen, leaveVisualizer]);
   const nowPlayingOpen = playing && open;
   const { routeActive, appleTV, guideTarget, guideAction } = nowPlayingDockFocus({
-    tv: Platform.isTV, os: Platform.OS, open: nowPlayingOpen, fullscreen, playTag: playTarget,
+    tvFocus: tvFocus(), open: nowPlayingOpen, fullscreen, playTag: playTarget,
   });
   const dock = useMemo<ListenDock>(() => ({
     close, openVisualizer: readyToOpen ? openVisualizer : undefined, visualizer: visualizerSwitch, hidden: fullscreen, open: nowPlayingOpen,

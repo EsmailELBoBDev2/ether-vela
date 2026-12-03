@@ -10,6 +10,7 @@ import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, foc
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
 import { viewerScrolledSince } from '@vela/skin/src/opening-scroll';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { useSideInsets, useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
@@ -52,7 +53,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const navigationFocused = useIsFocused();
   const pathname = usePathname();
   const sectionFocused = useSectionFocus();
-  const visibleRoute = !(Platform.isTV && Platform.OS === 'android') || documentIsVisible(route, entry, pathname);
+  const visibleRoute = !guidedTvFocus() || documentIsVisible(route, entry, pathname);
   const isCurrent = (sectionFocused ?? navigationFocused) && visibleRoute;
   useReturnFocus(isCurrent);
   const hasSeasonShelf = route === 'title' && host?.env.detail?.title[0]?.kind === 'show'
