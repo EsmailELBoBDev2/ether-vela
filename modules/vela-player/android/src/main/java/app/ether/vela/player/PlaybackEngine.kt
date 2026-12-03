@@ -17,6 +17,8 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ExtractorsFactory
@@ -26,7 +28,7 @@ internal interface PlaybackEngine {
   val liveWindowSeconds: Double
   val state: PlayerState
   var onChange: () -> Unit
-  var onFailure: (Int, Boolean, Boolean) -> Unit
+  var onFailure: (Int, Boolean, Boolean, Long?) -> Unit
   var onSubtitleCues: (CueGroup) -> Unit
   fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean = false, recoveryAtMs: Double? = null, windowOffset: Boolean = false)
   fun attach(surface: Surface?)
@@ -63,7 +65,7 @@ internal class Media3Engine(
 ) : PlaybackEngine {
   override val state = PlayerState()
   override var onChange: () -> Unit = {}
-  override var onFailure: (Int, Boolean, Boolean) -> Unit = { _, _, _ -> }
+  override var onFailure: (Int, Boolean, Boolean, Long?) -> Unit = { _, _, _, _ -> }
   override var onSubtitleCues: (CueGroup) -> Unit = {}
   private val main = Handler(Looper.getMainLooper())
   private val selector = DefaultTrackSelector(context)
@@ -141,7 +143,14 @@ internal class Media3Engine(
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(selector)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received) { it == originalUri }, extractors))
+    .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received) { it == originalUri }, extractors)
+      .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+          val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
+          // The controller owns bounded retries for HTTP refusals, including Retry-After.
+          return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        }
+      }))
     .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(
       buffering.minimumMs, buffering.maximumMs, buffering.startMs, buffering.resumeMs)
       .setPrioritizeTimeOverSizeThresholds(buffering.prioritizeTime)
@@ -254,7 +263,7 @@ internal class Media3Engine(
         if (!refused && missingSupportedVideo(tracks.groups.isNotEmpty(), video.isNotEmpty(), video.any { it.isSupported(localFile) },
             plan?.paths?.any { it.expectsVideo } == true)) {
           refused = true
-          onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false)
+          onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false, null)
         } else update()
       }
       override fun onPlayerError(error: PlaybackException) {
@@ -262,7 +271,8 @@ internal class Media3Engine(
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)) return
         val refused = generateSequence(error as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
         val truncated = generateSequence(error as Throwable?) { it.cause }.any { it is OriginalLostFailure }
-        onFailure(refused?.status ?: error.errorCode, refused?.status in listOf(401, 403), refused?.originalLost == true || truncated)
+        onFailure(refused?.status ?: error.errorCode, refused?.status in listOf(401, 403), refused?.originalLost == true || truncated,
+          refused?.retryAtMs?.let { (it - System.nanoTime() / 1_000_000).coerceAtLeast(0) })
       }
     })
     main.post(tick)
@@ -557,7 +567,7 @@ internal class Media3Engine(
   override fun releaseSoon() {
     released = true
     onChange = {}
-    onFailure = { _, _, _ -> }
+    onFailure = { _, _, _, _ -> }
     onSubtitleCues = {}
     main.removeCallbacks(tick)
     windowedSubtitle(null)

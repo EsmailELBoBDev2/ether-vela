@@ -302,7 +302,7 @@ internal class PlayerController(
         report.publish(state, pendingSeek)
       }
     }
-    client.onFailure = { code, unauthorized, originalLost ->
+    client.onFailure = { code, unauthorized, originalLost, retryAfterMs ->
       // A rejected track and the decoder may both fail before the switch plan arrives.
       // The abandoned engine must not spend another path or race that in-flight command.
       if (engine === client && !recovering && readRetry == null) {
@@ -311,8 +311,8 @@ internal class PlayerController(
         else if (transientMediaFailure(code)) {
           val now = android.os.SystemClock.elapsedRealtime()
           if (readRetryStarted == 0L) readRetryStarted = now
-          val wait = listOf(1000L, 2000L, 4000L, 8000L, 15000L, 15000L, 15000L).getOrNull(readRetryAttempt++)
-          if (wait != null && now - readRetryStarted + wait <= 60000L) {
+          val wait = mediaRetryWait(readRetryAttempt++, now - readRetryStarted, retryAfterMs)
+          if (wait != null) {
             val position = state.position
             readRetryPosition = position
             state.failure = null
@@ -326,7 +326,12 @@ internal class PlayerController(
                 client.play(wantsPlay)
               }
             }.also { main.postDelayed(it, wait) }
-          } else recover(code)
+          } else {
+            state.reconnecting = false
+            state.failure = mediaFailureMessage(code)
+            state.failureKind = "network"
+            report.publish(state, pendingSeek, force = true)
+          }
         } else recover(code)
       }
     }

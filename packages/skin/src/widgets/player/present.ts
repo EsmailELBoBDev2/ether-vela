@@ -244,6 +244,7 @@ interface AnyTrack {
   codec?: string;
   channels?: number;
   forced?: boolean;
+  default?: boolean;
   hearingImpaired?: boolean;
   delivery?: { kind: string; format?: string };
 }
@@ -257,7 +258,8 @@ function trackOptions(planned: AnyTrack[], observed: AnyTrack[], subtitle = fals
     tracks.set(track.id, { ...previous, ...track, name: track.name ?? track.label ?? previous?.name,
       language: track.language ?? previous?.language, codec: subtitle ? [track.codec, previous?.codec].find(codec => subtitleFormat(codec)) : track.codec || previous?.codec });
   }
-  const options = [...tracks.values()].map(track => trackOption(track, subtitle));
+  const entries = [...tracks.values()];
+  const options = entries.map(track => trackOption(track, subtitle));
   if (!subtitle) return options;
 
   // Language, format and flags are already in the visible metadata. Number
@@ -268,10 +270,16 @@ function trackOptions(planned: AnyTrack[], observed: AnyTrack[], subtitle = fals
     for (const item of items) result.set(label(item), (result.get(label(item)) ?? 0) + 1);
     return result;
   };
-  const duplicates = counts(options);
+  const sameLabel = counts(options);
+  const described = options.map((option, index) => {
+    if (sameLabel.get(label(option)) === 1 || !entries[index]?.default) return option;
+    if (!entries.some((track, other) => !track.default && label(options[other]!) === label(option))) return option;
+    return { ...option, detail: [option.detail, msg('player.audioDefault')].filter(Boolean).join(' · ') };
+  });
+  const duplicates = counts(described);
   const reserved = new Set(duplicates.keys());
   const ordinals = new Map<string, number>();
-  return options.map(option => {
+  return described.map(option => {
     const key = label(option);
     if (duplicates.get(key) === 1) return option;
     let ordinal = ordinals.get(key) ?? 0;

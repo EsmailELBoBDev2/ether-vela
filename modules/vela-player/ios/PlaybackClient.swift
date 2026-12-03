@@ -15,6 +15,7 @@ final class PlaybackClient {
         case seekDone
         case refused(status: Int)
         case originalLost(position: Double)
+        case readRetriesExhausted
         case shutdown
     }
     var onProperty: ((String, Any?) -> Void)?
@@ -37,7 +38,7 @@ final class PlaybackClient {
     private static let frameContext = CIContext()
     private var failed = false
     private var reconnecting = false
-    private var readRetryStarted: Date?
+    private var readRetryStarted: TimeInterval?
     private var readRetryAttempt = 0
     private var engine: AetherEngine?
     /// Bytes delivered (through the scoped reader, and Aether's own pull from the source), and the
@@ -619,37 +620,36 @@ final class PlaybackClient {
             load(url)
             return
         }
-        // NSURLErrorResourceUnavailable (-1008) and CoreMedia -16849 can represent
-        // permanent resource failures. Disc menus retry at the playlist layer, where
-        // the HTTP status and Retry-After distinguish warm-up from a terminal failure.
+        // AVPlayer's error log can expose the HTTP status, but AVFoundation does
+        // not give the host the response headers for the failed HLS request.
+        let failure = engine?.errorInfo
+        let avStatus = engine?.currentAVPlayer?.currentItem?.errorLog()?.events.last?.errorStatusCode
+        let httpStatus = avStatus.flatMap { (400...599).contains($0) ? $0 : nil }
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
-        if let failure = engine?.errorInfo,
-           (ioCodes.contains(Int(failure.underlyingCode ?? 0)) || ioCodes.contains(Int(failure.ffmpegErrorCode ?? 0))),
-           let url {
-            let began = readRetryStarted ?? Date()
+        let retryRead = httpStatus.map(transientMediaHTTPStatus) ??
+            (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0)))
+        if retryRead, let url {
+            let now = ProcessInfo.processInfo.systemUptime
+            let began = readRetryStarted ?? now
             readRetryStarted = began
-            let delays: [Double] = [1, 2, 4, 8, 15, 15, 15]
-            if readRetryAttempt < delays.count {
-                let wait = delays[readRetryAttempt]
+            if let wait = mediaRetryWait(attempt: readRetryAttempt, elapsed: now - began, retryAfter: nil) {
                 readRetryAttempt += 1
-                if Date().timeIntervalSince(began) + wait <= 60 {
-                    start = (properties["time-pos"] as? Double) ?? start
-                    reconnecting = true
-                    reloading = true
-                    emit("reconnecting", true)
-                    liveRateObservation = nil
-                    liveItemObservation = nil
-                    subscriptions.removeAll()
-                    engine?.stop()
-                    reportPresentation()
-                    loadTask = Task { @MainActor [weak self] in
-                        do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
-                        guard let self, !self.dead else { return }
-                        self.reconnecting = false
-                        self.load(url)
-                    }
-                    return
+                start = (properties["time-pos"] as? Double) ?? start
+                reconnecting = true
+                reloading = true
+                emit("reconnecting", true)
+                liveRateObservation = nil
+                liveItemObservation = nil
+                subscriptions.removeAll()
+                engine?.stop()
+                reportPresentation()
+                loadTask = Task { @MainActor [weak self] in
+                    do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
+                    guard let self, !self.dead else { return }
+                    self.reconnecting = false
+                    self.load(url)
                 }
+                return
             }
         }
         failed = true
@@ -674,7 +674,7 @@ final class PlaybackClient {
         engine = nil
         rendering.removeSurface()
         print("[vela-player] AetherEngine refused path; requesting server recovery")
-        onEvent?(.endFile(reason: 4, error: -1))
+        onEvent?(retryRead ? .readRetriesExhausted : .endFile(reason: 4, error: -1))
     }
 
     /// Reports what is on screen (PresentationProgress): `paused-for-cache` while the engine waits, a

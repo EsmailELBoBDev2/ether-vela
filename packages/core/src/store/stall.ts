@@ -91,6 +91,8 @@ export interface StallWatch {
   engineCommands: number;
   /** The generations (`source:seek`) an engine command of its own moved the session to. */
   engineGenerations: string | null;
+  /** First engine reconnect since it last presented. Repeated reconnects cannot extend it. */
+  reconnectingSince?: number;
   marks: Marks | null;
 }
 
@@ -156,10 +158,13 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     preparation: sample.preparation ?? null,
     generations: `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`,
   };
-  if (state === 'paused' || state === 'ended') {
-    return { ...watch, idle: true, heard: now, moved: now, played: now, playedFrom: null, marks };
+  if (state === 'paused' || state === 'ended' || state === 'failed') {
+    return { ...watch, idle: true, reconnectingSince: undefined, heard: now, moved: now, played: now, playedFrom: null, marks };
   }
-  const next: StallWatch = { ...watch, idle: false, marks };
+  const next: StallWatch = {
+    ...watch, idle: false, marks,
+    reconnectingSince: state === 'recovering' ? watch.reconnectingSince ?? now : watch.reconnectingSince,
+  };
   // Coming back from a pause, or a first sample: the clocks start now.
   if (watch.idle || !last) return { ...next, heard: now, moved: now, played: now };
   const positionChanged = marks.position !== undefined && last.position !== undefined && Math.abs(marks.position - last.position) > EPSILON;
@@ -176,7 +181,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     // headroom, but require a series of advancing samples before forgiving a restart.
     const continuous = !newIntent && !marks.seeking && !last.seeking && elapsed < QUIET_SECONDS[0]
       && marks.position! - last.position! <= 2 + 4 * elapsed;
-    return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now,
+    return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now, reconnectingSince: undefined,
       eventsLost: watch.eventsDown ? watch.eventsLost : null };
   }
   if (positionChanged || newIntent) return { ...next, heard: now, moved: now, playedFrom: null };
@@ -251,7 +256,10 @@ export function stallDeadline(watch: StallWatch): number | null {
   const quiet = QUIET_SECONDS[Math.min(watch.attempt, QUIET_SECONDS.length - 1)]! * 1000;
   const patience = watch.moved + PATIENCE_SECONDS * 1000;
   // While the server says it is preparing, only patience bounds the wait.
-  const deadline = watch.serverPreparing ? patience : Math.min(watch.heard + quiet, patience);
+  // An engine handling a read failure can spend up to 60 seconds on backoff.
+  // Leave one quiet period for the last open while retaining the patience bound.
+  const reconnectDeadline = watch.reconnectingSince === undefined ? -Infinity : watch.reconnectingSince + 60_000 + quiet;
+  const deadline = watch.serverPreparing ? patience : Math.min(Math.max(watch.heard + quiet, reconnectDeadline), patience);
   // Since the events dropped, only playing counts: the media that went down with them is not waited for.
   return watch.eventsLost === null ? deadline : Math.min(deadline, watch.played + quiet);
 }
