@@ -4,12 +4,13 @@
 // controls with their menus, and the info card sits at the top right. It hides itself while
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text } from 'react-native';
 import { clampSeek, stepLandsLive, msg } from '@vela/core';
 import { useHost } from '../../host';
 import { BottomBar, TopBar, bottomFade, type Opened, type Reveal, type TickerToggle } from './bars';
 import { usePlayerChrome, type CommandInput, type PlayerChromeState } from './context';
+import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
@@ -64,11 +65,12 @@ export function PlayerChrome() {
 interface ChromeProps {
   onCaptionInsets?(value: CaptionInsets): void;
   onUpNextVisible?(visible: boolean): void;
+  onCursorHidden?(hidden: boolean): void;
 }
 
-export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets, onUpNextVisible }: ChromeProps) {
+export const WatchPlayerChrome = memo(function WatchPlayerChrome({ onCaptionInsets, onUpNextVisible, onCursorHidden }: ChromeProps) {
   const state = usePlayerChrome();
-  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} onUpNextVisible={onUpNextVisible} /> : null;
+  return state ? <Chrome state={state} onCaptionInsets={onCaptionInsets} onUpNextVisible={onUpNextVisible} onCursorHidden={onCursorHidden} /> : null;
 });
 
 /** What stops playback, in the viewer's words: a start the server refused, or the engine's failure. */
@@ -88,7 +90,7 @@ function waitingLabel(view: PlayerView): string {
   return msg('ui.buildingALittleBreathingRoom');
 }
 
-function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { state: PlayerChromeState }) {
+function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: ChromeProps & { state: PlayerChromeState }) {
   const look = usePlayerLook();
   const { viewport } = useHost();
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
@@ -221,6 +223,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   });
   const card = upNext.card;
   const showUpNext = !!card;
+  const cursorHidden = hidesPlayerCursor({
+    playing: view.playing, chromeUp, menuOpen: opened !== null,
+    sheetOpen: info || showUpNext, failed: !!failed || !!state.actionError,
+  });
+  useLayoutEffect(() => {
+    onCursorHidden?.(cursorHidden);
+  }, [onCursorHidden, cursorHidden]);
+  useLayoutEffect(() => () => onCursorHidden?.(false), [onCursorHidden]);
   const goNext = useSteady({ play: upNext.manualAdvance }).play;
   const manualNext = useMemo(() => state.nextEpisode ? { ...state.nextEpisode, play: goNext } : null, [state.nextEpisode, goNext]);
   const controlsState = useMemo(() => ({ ...state, nextEpisode: manualNext }), [state, manualNext]);
@@ -312,6 +322,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
     : opened !== null ? 'menu' : 'exit';
 
   useShortcuts({
+    active: state.routeFocused !== false,
     visible: showUpNext || idle.visible,
     wake,
     activity: upNext.activity,
@@ -455,7 +466,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   }} /> : null;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome" onTouchStart={upNext.activity}>
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
+      nativeID={androidTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
       {!showUpNext && (!Platform.isTV || !idle.visible) && <Pressable

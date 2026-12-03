@@ -1,3 +1,4 @@
+import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
@@ -41,9 +42,10 @@ const archiveFixture: V.Programme[] = [
   return { id: `catchup:channel-1:${start}`, channelId: 'channel-1', name, summary: '', artwork: [],
     start: new Date(start).toISOString(), end: new Date(fixtureEpoch + end * 60_000).toISOString() };
 });
-const sportsArchiveFixture = ['channel-7', 'channel-29'].map(channelId => ({
-  ...archiveFixture[1]!, id: archiveFixture[1]!.id.replace('channel-1', channelId), channelId,
-}));
+const sportsArchiveFixture = ['channel-7', 'channel-29', ...(process.env.VELA_MOCK_DELAYED_SCORE === '1' ? ['channel-56'] : [])].map(channelId => {
+  const start = channelId === 'channel-56' ? fixtureEpoch - 826_000 : Date.parse(archiveFixture[1]!.start);
+  return { ...archiveFixture[1]!, id: `catchup:${channelId}:${start}`, channelId, start: new Date(start).toISOString() };
+});
 const catchUpProgrammes = [...archiveFixture, ...sportsArchiveFixture];
 const catchUpChannels = new Set(catchUpProgrammes.map(p => p.channelId));
 const fixtureGuide = (from: number, until: number, ids: string[]) => {
@@ -89,6 +91,7 @@ const ownerSwitches = {
 let capabilitiesRevision = 0;
 const disabledByOwner = { available: false, reason: 'disabled_by_owner' } as const;
 const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], get revision() { return capabilitiesRevision; }, protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', plexHomeProfiles: ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''), features: {
+  get calendar() { return calendarFeature(); },
   get favorites() { return ownerSwitches.favorites ? yes : disabledByOwner; },
   get playlists() {
     if (!ownerSwitches.playlists) return disabledByOwner;
@@ -732,6 +735,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return json({ capabilities, client: body.client });
   }
   const g = authenticate(req);
+  if (method === 'GET' && path === '/calendar') {
+    if (!calendarFeature()?.available) fail('not-found', 'feature_unavailable', 'Calendar is unavailable');
+    const answer = calendarResponse(url.searchParams, g.viewer.id, title => present(g, title));
+    if (!answer) fail('request', 'invalid_calendar_query', 'Invalid calendar range, timezone or filter');
+    return cached(req, answer, `${g.id}:${url.search}`);
+  }
   if (path === '/disc-sessions' || path.startsWith('/disc-sessions/')) return discEndpoint(req, url, g.id, body);
   if (capabilities.features.historyRecap?.available && method === 'GET' && path === '/history/recap') {
     const periodParam = url.searchParams.get('period') ?? 'month';
@@ -1102,6 +1111,27 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return cached(req, { items: [], continuation: 'exhausted' }, g.id);
     }
     return cached(req, placement === 'home' ? homeRows(g, url, screensBootstrap(req, g.viewer.id).homeRows) : page([], url, g, `rows:${placement}`), `${g.id}:${req.headers.get('x-vela-screen-renderer') ?? ''}`);
+  }
+  const collectionPageMatch = /^\/collections\/([^/]+)\/page$/.exec(path);
+  if (method === 'GET' && collectionPageMatch) {
+    const row = rows.find(candidate => candidate.id === decodeURIComponent(collectionPageMatch[1]!));
+    const origin = url.searchParams.get('row');
+    if (process.env.VELA_MOCK_COLLECTION_PAGES !== '1' || row?.id !== 'row-2'
+      || origin !== squareCollections.id) {
+      fail('not-found', 'collection_page_not_found', 'Collection page not found');
+    }
+    const items = boundRow(g, row).items.filter(item => item.kind === 'title').map(item => ({ ...item, receiptToken: '' }));
+    const sharedRows: V.CollectionPage['rows'] = [
+      { id: `${row.id}:ranked`, name: 'Collection Top Picks', presentation: 'ranked', card: 'landscape',
+        role: 'movie', experience: 'watch', items: items.slice(0, 4), receiptToken: '', continuation: 'exhausted' },
+      { id: `${row.id}:square`, name: 'More from this Collection', layout: 'tiles', card: 'square',
+        role: 'movie', experience: 'watch', items: items.slice(4, 8), receiptToken: '', continuation: 'exhausted' },
+    ];
+    return cached(req, {
+      collection: { id: row.id, kind: 'collection', name: row.name, summary: 'Explore this collection in curated shelves.' },
+      rows: sharedRows.filter(shelf => shelf.items.length),
+      seeAll: { href: `/vela/v0/collections/${row.id}` },
+    } satisfies V.CollectionPage, `${g.id}:${origin}`);
   }
   const collectionMatch = /^\/collections\/([^/]+)$/.exec(path);
   if (method === 'GET' && collectionMatch) {
@@ -1613,6 +1643,17 @@ async function dispatch(req: Request): Promise<Response> {
         faults.audioStartPending = 0;
         return json({ armed: false });
       }
+    }
+    if (url.pathname === '/__admin/calendar' && (req.method === 'GET' || req.method === 'POST')) {
+      if (req.method === 'POST') {
+        const change = await req.json();
+        if (typeof change.calendarDisabled === 'boolean' && change.calendarDisabled !== calendarFlags.calendarDisabled) {
+          calendarFlags.calendarDisabled = change.calendarDisabled;
+          capabilitiesRevision++;
+        }
+        if (typeof change.calendarEmptyPicks === 'boolean') calendarFlags.calendarEmptyPicks = change.calendarEmptyPicks;
+      }
+      return json({ ...calendarFlags, revision: capabilitiesRevision });
     }
     if (url.pathname === '/__admin/owner-switches') {
       if (req.method === 'POST') {

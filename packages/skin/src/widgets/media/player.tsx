@@ -277,7 +277,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   const m = useMediaLook();
   const insets = host.viewport.insets;
   const handheld = (Platform.OS === 'ios' || Platform.OS === 'android') && !Platform.isTV;
-  const compactLandscape = handheld && nowPlayingCompactLandscape(m.width, m.height);
+  const compactLandscape = nowPlayingCompactLandscape(m.width, m.height);
   const sideBySide = compactLandscape || nowPlayingSideBySide(m.width, m.height);
   const store = useVela();
   const actions = useMediaActions();
@@ -286,6 +286,8 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   const queue = useLast(live.queue);
   const audio = { ...live, queue: live.queue ?? queue ?? null };
   const item = currentInQueue(audio.queue);
+  const [headerHeight, setHeaderHeight] = useState(64);
+  const [controlsHeight, setControlsHeight] = useState(280);
   const [laidOut, setLaidOut] = useState(false);
   const [entered, setEntered] = useState(false);
   const playRef = useMemo(() => {
@@ -366,7 +368,15 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   }, [onClose, store, hidden]);
   if (!item || !audio.queue || hidden) return null;
   const playing = audio.phase === 'playing' || audio.phase === 'buffering' || audio.phase === 'loading';
-  const coverSize = sideBySide ? Math.min(480, m.height - 360, (m.width - m.gutter * 2) * 0.42) : Math.min(m.width - m.gutter * 2 - 24, m.height * 0.42, 420);
+  const artworkGap = sideBySide ? 34 : 28;
+  const availableHeight = m.height - headerHeight - insets.bottom - PAGE_TOP - 16;
+  const preferredCover = sideBySide
+    ? Math.min(480, (m.width - m.gutter * 2) * 0.42)
+    : Math.min(m.width - m.gutter * 2 - 24, m.height * 0.42, 420);
+  const coverSize = Math.max(0, Math.min(preferredCover, availableHeight - controlsHeight - artworkGap));
+  const audioError = audio.phase === 'failed' || audio.unsupported
+    ? audio.unsupported ? msg('media.player.unsupported') : audio.unreleased ? audio.error : audio.reason || msg('media.player.failed')
+    : '';
   const tint = item.accent || m.ui.accent;
   // Android TV's artwork wash starts at the tinted gradient stop when no visualizer is showing.
   const artworkWash = Platform.OS === 'android' && Platform.isTV && !onOpenVisualizer;
@@ -392,21 +402,22 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
   // Both ends of the header are as wide, so the source stays centred over the page.
   const headerSide = headerEnd * 44 + (headerEnd - 1) * 8;
   const controls = (
-    <Guide {...guided} style={{ gap: compactLandscape ? 14 : 22, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
+    <Guide {...guided} onLayout={e => setControlsHeight(e.nativeEvent.layout.height)} style={{ gap: compactLandscape ? 10 : 22, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        {compactLandscape ? <Artwork item={item} size={m.width < 700 ? 88 : 112} playing={playing} style={artworkPart.box} /> : null}
+        {compactLandscape ? <Artwork item={item} size={Math.max(0, Math.min(m.width < 700 ? 88 : 112, availableHeight - 132))} playing={playing} style={artworkPart.box} /> : null}
         {launcherByTitle && !compactLandscape ? launcher : null}
         <View style={{ flex: 1, gap: compactLandscape ? 4 : 6 }}>
           <Text numberOfLines={2} accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': compactLandscape ? '24px' : m.small ? '28px' : '36px', 'line-height': '1.08' }), titlePart.text]} testID="now-playing-title">{item.name}</Text>
           {item.media?.byline ? <TextLink label={item.media.byline} testID="now-playing-byline"
             onPress={item.media.bylineTarget ? () => { onClose(); const t = item.media!.bylineTarget; if (t.startsWith('title:')) actions.openTitle({ id: t.slice(6), kind: 'artist' }); else actions.openPerson(t.slice(7), item.media!.byline); } : undefined}
             style={{ ...m.text({ 'font-size': compactLandscape ? '14px' : '17px', color: '$ui.inkSecondary' }), ...bylinePart.text }} /> : null}
+          {audioError ? <Text accessibilityRole="alert" accessibilityLabel={audioError} numberOfLines={2}
+            style={m.text({ 'font-size': '14px', color: '$ui.inkSecondary' })} testID="now-playing-error">{audioError}</Text> : null}
           {compactLandscape && launcher}
           {book && chapterIndex ? <Text style={m.text({ 'font-size': '14px', color: '$ui.inkQuiet' })}>{chapterIndex.name} · {msg('media.player.chapterOf', { index: number(chapterAt + 1), count: number(audio.chapters.length) })}</Text> : null}
         </View>
       </View>
       <Scrubber position={audio.positionSeconds} duration={audio.durationSeconds} onSeek={s => store.audio.seek(s)} chapters={book ? audio.chapters : []} />
-      {audio.phase === 'failed' || audio.unsupported ? <Arrive still={m.look.still}><Text accessibilityRole="alert" style={m.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>{audio.unsupported ? msg('media.player.unsupported') : audio.unreleased ? audio.error : audio.reason || msg('media.player.failed')}</Text></Arrive> : null}
       <View style={{ zIndex: 3 }}>
         <Guide {...guided} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           {book
@@ -484,7 +495,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
         {background ? <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>{background}</View> : null}
         <View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, m.box({ 'background-image': `linear-gradient(180deg, ${washTop} 0%, ${alpha(m.ui.page, 0.7)} 60%, ${m.ui.page} 100%)` }), tintPart.box]} />
       </View>
-      <View style={[{ flexDirection: 'row', alignItems: 'center', paddingTop: top, paddingHorizontal: m.gutter - 6, gap: 12 }, headerPart.box, headerSafeArea]}>
+      <View onLayout={e => setHeaderHeight(e.nativeEvent.layout.height)} style={[{ flexDirection: 'row', alignItems: 'center', paddingTop: top, paddingHorizontal: m.gutter - 6, gap: 12 }, headerPart.box, headerSafeArea]}>
         <View style={{ width: headerSide, alignItems: 'flex-start' }}>
           <RoundButton icon="down" label={msg('media.player.close')} onPress={onClose} testID="now-playing-close" nativeID="now-playing-close" size={42} />
         </View>
@@ -523,8 +534,8 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
         <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={[{ paddingHorizontal: m.gutter, paddingTop: PAGE_TOP, paddingBottom: 48, minHeight: '100%' as never }, stagePart.box]}>
           {sideBySide ? (
             <View style={{ flexDirection: 'row', gap: 56, alignItems: 'flex-start', maxWidth: 1280, width: '100%', alignSelf: 'center' } as ViewStyle}>
-              <View style={{ flex: 1, gap: 34, alignItems: 'center' }}>
-                <Artwork item={item} size={coverSize} playing={playing} style={artworkPart.box} />
+              <View style={{ flex: 1, gap: artworkGap, alignItems: 'center' }}>
+                {coverSize > 0 ? <Artwork item={item} size={coverSize} playing={playing} style={artworkPart.box} /> : null}
                 {controls}
               </View>
               <View style={{ flex: 1, maxWidth: 520, paddingTop: 8 }}>{tabs}<Arrive key={list} still={m.look.still} style={{ gap: 2 }}>{listItems}</Arrive></View>
@@ -533,12 +544,12 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
             // On a phone the lyrics take the screen, with the title and transport below them.
             <View style={{ gap: 18 }}>
               {tabs}
-              <View style={[{ height: Math.max(260, m.height - 430), overflow: 'hidden' }, m.box({ 'mask-image': 'linear-gradient(180deg, transparent 0%, #000 8%, #000 88%, transparent 100%)' })]}><LyricsPanel card={item} large /></View>
+              <View style={[{ height: Math.max(0, Math.min(Math.max(260, m.height - 430), availableHeight - controlsHeight - 86)), overflow: 'hidden' }, m.box({ 'mask-image': 'linear-gradient(180deg, transparent 0%, #000 8%, #000 88%, transparent 100%)' })]}><LyricsPanel card={item} large /></View>
               {controls}
             </View>
           ) : (
-            <View style={{ gap: 28, alignItems: 'center' }}>
-              <Artwork item={item} size={coverSize} playing={playing} style={artworkPart.box} />
+            <View style={{ gap: artworkGap, alignItems: 'center' }}>
+              {coverSize > 0 ? <Artwork item={item} size={coverSize} playing={playing} style={artworkPart.box} /> : null}
               {controls}
               <View style={{ width: '100%', maxWidth: 560 }} onLayout={e => { listTop.current = e.nativeEvent.layout.y + PAGE_TOP - 12; reveal(); }}>{tabs}<Arrive key={list} still={m.look.still} style={{ gap: 2 }}>{listItems}</Arrive></View>
             </View>

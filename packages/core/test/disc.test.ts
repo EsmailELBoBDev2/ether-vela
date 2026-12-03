@@ -181,6 +181,29 @@ test('return to menu reports failure for an unavailable menu, a rejection or an 
   }
 });
 
+test('a failed Stop says so, and pressing Stop again sends it again and ends the feature', async () => {
+  const writes: DiscInput[] = [];
+  const f = fixture({
+    openDiscSession: async () => playing({ top: true, popup: false }),
+    discSessionInput: async (_id, input) => {
+      writes.push(input);
+      if (writes.length === 1) throw new Error('network unavailable');
+      return { ...value(2), state: { mode: 'ended', reason: 'stopped' } };
+    },
+  });
+  try {
+    await open(f.disc);
+    expect(await f.disc.playback('stopped', 30)).toBe(false);
+    expect(f.state().status).toBe('active');
+    expect(await f.disc.playback('stopped', 30)).toBe(true);
+    expect(writes).toMatchObject([
+      { action: 'playback', event: 'stopped', positionSeconds: 30 },
+      { action: 'playback', event: 'stopped', positionSeconds: 30 },
+    ]);
+    await eventually(() => f.state().status === 'idle' && f.closed.length === 1);
+  } finally { await f.disc.close(); }
+});
+
 test('focus updates immediately, serializes select and activate, and ignores late poll answers', async () => {
   const selected = gate<DiscSession>();
   const writes: DiscInput[] = [];

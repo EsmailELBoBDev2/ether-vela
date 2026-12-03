@@ -48,7 +48,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { aboutApp, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
@@ -59,7 +59,7 @@ import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
 import { useLibraryViews } from './library-views';
-import { canManageLibraries, isLiveDestination } from './navigation';
+import { CALENDAR_DESTINATION, canManageLibraries, isLiveDestination } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -465,6 +465,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const canPlaylists = state.ownerFeatures.playlistsAvailable === true;
   useEffect(() => { if (!canPlaylists) closeAddToPlaylist(); }, [canPlaylists, closeAddToPlaylist]);
   const multiviewController = multiviewContext?.controller;
+  const calendarVisible = pathname === '/calendar';
   useEffect(() => {
     if (state.auth.phase !== 'signed-in' || state.auth.serverKind !== 'ether') return;
     let interval: ReturnType<typeof setInterval> | undefined;
@@ -472,7 +473,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       const playingLive = !!live?.view().tile.plan || !!multiviewController?.view().tiles.some(tile => tile.plan || tile.next);
       if (canPollOwnerFeatures(store.getState(), AppState.currentState, playingLive)) void store.refreshOwnerFeatures();
     };
-    const start = () => { interval = setInterval(poll, OWNER_FEATURE_POLL_MS); };
+    const start = () => { interval = setInterval(poll, calendarVisible ? 15_000 : OWNER_FEATURE_POLL_MS); };
     if (AppState.currentState === 'active') start();
     const foreground = AppState.addEventListener('change', next => {
       clearInterval(interval);
@@ -482,7 +483,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       }
     });
     return () => { foreground.remove(); clearInterval(interval); };
-  }, [store, state.auth.phase, state.auth.serverKind, live, multiviewController]);
+  }, [store, state.auth.phase, state.auth.serverKind, live, multiviewController, calendarVisible]);
   const backHeld = useBackHeld();
   const homeVisible = pathname === '/' && !pickerOpen && !playlistTarget && !state.auth.plexSwitching && !backHeld;
   useEffect(() => {
@@ -591,13 +592,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       const [id, kind] = arg.split('|');
       if (id && kind && (opensMediaPage(kind) || ['movie', 'show', 'season', 'episode'].includes(kind))) void store.catalogue.title(id);
     }
-    if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
+    if (action === 'library' && arg && arg !== CALENDAR_DESTINATION && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
   const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>(),
     [readEnvironment]);
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
-    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
+    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
@@ -614,7 +615,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
-    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
+    const playerPointer = hasPlayerPointer();
+    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
     const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
     const previous = hosts.get(key);
     const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
@@ -624,6 +626,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       fontRevision: nativeFontRevision,
       env,
       viewport: routeViewport,
+      playerPointer,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
       stepHero: view.stepHero,

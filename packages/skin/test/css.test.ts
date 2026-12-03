@@ -61,6 +61,13 @@ describe('length expressions', () => {
     expect(length('max(env(safe-area-inset-left), 16px)', m)).toBe(16);
   });
 
+  test('page header clearance uses measured layout points and composes with spacing', () => {
+    const measured = { ...m, viewport: { ...m.viewport, pageHeaderBottom: 93.5 } };
+    expect(length('env(vela-page-header-bottom)', measured)).toBe(93.5);
+    expect(length('calc(env(vela-page-header-bottom) + 8px)', measured)).toBe(101.5);
+    expect(length('env(vela-page-header-bottom)', m)).toBe(0);
+  });
+
   test('em follows the font size in force', () => {
     expect(length('calc(1em + 1rem)', measure(1000, 800, 10))).toBe(26);
   });

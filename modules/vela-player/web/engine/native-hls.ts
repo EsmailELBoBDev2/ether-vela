@@ -1,3 +1,4 @@
+import { MediaHttpError } from './read-retry';
 import { cancelled } from './session';
 import { defaultHlsVariant } from './hls';
 import type { MediaFetch } from './media-auth';
@@ -15,7 +16,7 @@ export async function nativeMediaPlaylist(
     credentials: 'same-origin',
     redirect: 'error',
   });
-  if (!response.ok) throw new TypeError(`HLS manifest HTTP ${response.status}`);
+  if (!response.ok) throw MediaHttpError.from(response);
   const text = await response.text();
   cancelled(signal);
   if (text.length > 1024 * 1024 || !text.trimStart().startsWith('#EXTM3U'))

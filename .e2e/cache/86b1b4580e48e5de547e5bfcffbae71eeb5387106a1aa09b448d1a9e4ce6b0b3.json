@@ -1,0 +1,116 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-03T00:59:38.890Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"See all\"",
+        "target": {
+          "role": "link",
+          "name": "See all"
+        }
+      }
+    ],
+    "executor": {
+      "name": "codex",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/mock/collection-pages.e2e.ts::Home%20collection%20pages::opens%20shelves%20in%20server%20order%20and%20See%20all%20opens%20the%20full%20collection",
+      "targetId": "mock-webkit",
+      "instructionDigest": "fdbe6fbb9bba8b6ee904a283a75ddcff9f362defa0f33da3b799e2e80de4f4b6",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Activated the See all link below the collection shelves. The app opened the full collection grid at /vela/collection/row-2?grid=1 with the complete set of titles.",
+    "startPath": "/vela/collection/row-2?row=square-collections",
+    "endPath": "/vela/collection/row-2?grid=1",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "Open The Orange Grove, 2024",
+        "testId": "title-title-2-10"
+      },
+      {
+        "role": "link",
+        "name": "Open The Secret Courtyard, 2025",
+        "testId": "title-title-2-11"
+      },
+      {
+        "role": "link",
+        "name": "Open One More Espresso, 2012",
+        "testId": "title-title-2-12"
+      },
+      {
+        "role": "link",
+        "name": "Open The Apartment on Via Roma, 2013",
+        "testId": "title-title-2-13"
+      },
+      {
+        "role": "link",
+        "name": "Open Two Days in June, 2014",
+        "testId": "title-title-2-14"
+      },
+      {
+        "role": "link",
+        "name": "Open The Postcard Collector, 2015",
+        "testId": "title-title-2-15"
+      },
+      {
+        "role": "link",
+        "name": "Open Letters from Lisbon — Afterlight, 2015",
+        "testId": "title-title-2-16"
+      },
+      {
+        "role": "link",
+        "name": "Open The Midnight Tram — Homecoming, 2016",
+        "testId": "title-title-2-17"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "Explore this collection in curated shelves."
+      },
+      {
+        "role": "heading",
+        "name": "Collection Top Picks"
+      },
+      {
+        "role": "button",
+        "name": "Previous titles"
+      },
+      {
+        "role": "button",
+        "name": "Next titles"
+      },
+      {
+        "role": "heading",
+        "name": "More from this Collection"
+      },
+      {
+        "role": "link",
+        "name": "See all"
+      },
+      {
+        "role": "document",
+        "name": "Demo Server"
+      },
+      {
+        "testId": "collection-shelves"
+      }
+    ],
+    "endWaitMs": 13883,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "26fb6770c8280c6d28c8f8232098810e8c3b4ca9439215c2df078ba88bec31b9",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "d4a4f302bc7d707b8ca158a7fd03190e5959ea7a5bc6dae884c951684ac7258e",
+      "agentContextDigest": "fe12f68898c70ce8213569931d2a8fe8bf01ef51ff55d5655b85c9dd5f22c44c"
+    }
+  }
+}

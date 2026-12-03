@@ -1,8 +1,8 @@
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
+import { discTerminalReport, msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -54,6 +54,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const started = useRef(false);
   const last = useRef<Snapshot | null>(null);
   const terminal = useRef<{ id: string; sent: Promise<void> } | null>(null);
+  const failed = useRef<string | null>(null);
   const latestPlay = useRef<Playing | null>(null);
   const [retained, setRetained] = useState<Playing | null>(null);
   const play = state?.mode === 'play' ? state : scene?.overlay ? retained : null;
@@ -66,8 +67,13 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     if (terminal.current?.id === plan.sessionId) return terminal.current.sent;
     const snapshot = last.current;
     const position = snapshot?.sessionId === plan.sessionId ? snapshot.position : plan.positionSeconds;
-    const sent = store.playback.flushObservation().then(() => {
-      if (latestPlay.current?.plan.sessionId === plan.sessionId) return disc.playback(event, position);
+    const retrying = failed.current === plan.sessionId;
+    const sent = store.playback.flushObservation().then(async () => {
+      if (latestPlay.current?.plan.sessionId !== plan.sessionId) return;
+      const sending = discTerminalReport({ sessionId: plan.sessionId, event, position }, retrying, last.current);
+      if (await disc.playback(sending.event, sending.position)) return;
+      failed.current = plan.sessionId;
+      if (terminal.current?.sent === sent) terminal.current = null;
     });
     terminal.current = { id: plan.sessionId, sent };
     return sent;
@@ -152,8 +158,15 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   }, [disc]);
 
   const sendKey = useCallback((key: DiscKey) => { void disc.key(key); }, [disc]);
-  useDiscInput(focused && !closing && !returningToMenu, key => {
-    if (key === 'stop' && play) { void report('stopped'); return true; }
+  const androidTV = Platform.OS === 'android' && Platform.isTV;
+  const discInputActive = focused && !closing && !returningToMenu;
+  useDiscInput(discInputActive, key => {
+    if (key === 'stop' && play) {
+      // During feature playback the player chrome owns Stop. A disc scene replaces it.
+      if (androidTV && !scene) return false;
+      void report('stopped');
+      return true;
+    }
     if (scene) return sceneRef.current?.handleKey(key) ?? false;
     if (state?.mode === 'stream') { sendKey(key); return true; }
     if (play) {
@@ -183,7 +196,9 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     </Pressable>
   );
   return (
-    <View testID="disc-stage" style={styles.stage} onLayout={event => {
+    <View testID="disc-stage"
+      nativeID={androidTV && discInputActive && (scene || state?.mode === 'stream') ? 'vela-disc-transport' : undefined}
+      style={styles.stage} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
     }}>

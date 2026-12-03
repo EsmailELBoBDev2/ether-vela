@@ -477,13 +477,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       if (next.failure === null) setFailure(null);
       if (next.state !== 'failed') ownerRef.current?.snapshot(next);
       vela.playback.snapshot(next);
-      if (next.failure?.kind === 'network' || next.failure?.kind === 'source') vela.playback.recover(next.sessionId ?? '');
+      if (next.failure?.kind === 'network' && !next.failure.recoverable) setFailure(next.failure);
+      else if (next.failure?.kind === 'network' || next.failure?.kind === 'source') vela.playback.recover(next.sessionId ?? '');
     },
     onError: error => {
       setPendingQualityId(undefined);
       pendingAudio.current = null;
       pendingSubtitle.current = null;
-      if (error.kind === 'network' || error.kind === 'source') vela.playback.recover(sessionId);
+      if ((error.kind === 'network' && error.recoverable) || error.kind === 'source') vela.playback.recover(sessionId);
       else setFailure(error);
     },
     onCommand: event => {

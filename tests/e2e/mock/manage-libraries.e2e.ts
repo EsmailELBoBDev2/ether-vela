@@ -49,7 +49,7 @@ describe('Manage libraries release gate', () => {
     };
     const manage = () => openManager(screen);
     const rest = ['Creator videos', 'Studio Collection', 'Music', 'Books', 'Audiobooks', 'Podcasts', 'Photos'];
-    const serverMenu = ['Home', 'Movies', 'TV Shows', 'Our Living World', 'Live TV', 'Sports', ...rest];
+    const serverMenu = ['Home', 'Movies', 'TV Shows', 'Calendar', 'Our Living World', 'Live TV', 'Sports', ...rest];
     try {
       await menu(serverMenu);
 
@@ -66,7 +66,7 @@ describe('Manage libraries release gate', () => {
 
       await screen.getByRole('button', 'Back').tap();
       await expect(screen.getByRole('heading', 'Manage libraries')).toBeHidden();
-      const arranged = ['Home', 'TV Shows', 'Movies', 'Live TV', 'Sports', ...rest];
+      const arranged = ['Home', 'TV Shows', 'Movies', 'Calendar', 'Live TV', 'Sports', ...rest];
       await menu(arranged);
 
       // Kept on this device: the same order after a reload, and in the manager.

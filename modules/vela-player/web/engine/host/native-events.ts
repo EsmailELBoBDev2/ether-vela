@@ -1,3 +1,4 @@
+import { MediaHttpError } from '../read-retry';
 import { type Generation } from '../session';
 import { PlaybackFault } from '../pipeline';
 import type { HostContext } from './state';
@@ -105,7 +106,10 @@ export function bindMedia(context: HostContext, token: Generation) {
               publishHostState(context, true);
               return;
             }
-            if (!response.ok) { message = `HTTP ${response.status}: ${message}`; failureKind = 'network'; }
+            if (!response.ok) {
+              await recoverPlayback(context, MediaHttpError.from(response, message), generation);
+              return;
+            }
           } catch (error) {
             if (generation.signal.aborted) return;
             message = 'Network read failed'; failureKind = 'network';

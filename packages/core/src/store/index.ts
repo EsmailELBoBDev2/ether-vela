@@ -9,6 +9,7 @@ import type { ClientCapabilities } from '../wire';
 import { Appearance } from './appearance';
 import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
+import { Calendar, initialCalendar, type CalendarState } from './calendar';
 import { Catalogue } from './catalogue';
 import { Disc, initialDisc, type DiscStoreState } from './disc';
 import { Downloads, initialDownloads, type DownloadsState } from './downloads';
@@ -53,6 +54,7 @@ export interface VelaState {
   /** A media title's children (tracks, albums, books, parts) by title ID. */
   children: Record<string, Loadable<ChildrenModel>>;
   playlists: PlaylistsState;
+  calendar: CalendarState;
   music: MusicState;
   search: SearchState;
   /** The audio app's search, kept to its library: apart from the app's search and its query. */
@@ -115,6 +117,7 @@ export interface Vela {
   receipts: Receipts;
   previews: Previews;
   playlists: Playlists;
+  calendar: Calendar;
   music: Music;
   media: Media;
   audio: Audio;
@@ -139,6 +142,7 @@ const initialState: VelaState = {
   collections: {},
   children: {},
   playlists: initialPlaylists,
+  calendar: initialCalendar,
   music: initialMusic,
   search: initialSearch,
   musicSearch: initialSearch,
@@ -164,7 +168,8 @@ const bucket = (width: number) => Math.min(MAX_ART_WIDTH, Math.max(ART_STEP, Mat
 export function createVela(options: VelaOptions): Vela {
   const box = new StateBox<VelaState>(initialState);
   const session = new Session(options, next => box.update('ownerFeatures', current =>
-    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable ? current : next));
+    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
+      && next.calendarAvailable === current.calendarAvailable ? current : next));
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
@@ -227,6 +232,7 @@ export function createVela(options: VelaOptions): Vela {
     home,
     catalogue,
     playlists,
+    calendar: new Calendar(box, session),
     music,
     rows: new Rows(box, session, width, row => home.resolveRow(row)),
     search: new Search(box, session, width),
