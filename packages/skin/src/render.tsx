@@ -1141,7 +1141,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   let cardArg = node.press ? fill(node.press.arg, ctx, env) : '';
   if (node.press?.action === 'select' && env.route === 'home' && !env.query && ctx.row && ctx.card?.kind === 'collection') {
     const [id, kind, receipt = '', showId = ''] = cardArg.split('|', 4);
-    if (id === ctx.card.id && kind === 'collection') cardArg = [id, kind, receipt, showId, ctx.row.id].join('|');
+    // Page layouts belong to the designer row, whose key survives feed snapshots.
+    if (id === ctx.card.id && kind === 'collection') cardArg = [id, kind, receipt, showId, ctx.row.key ?? ctx.row.id].join('|');
   }
   const heroAction = !!ctx.hero && !!node.press && !isHeroControl(node.press.action, cardArg);
   const cardHref = node.press ? host.href?.(node.press.action, cardArg) : undefined;

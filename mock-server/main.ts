@@ -1108,7 +1108,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const row = rows.find(candidate => candidate.id === decodeURIComponent(collectionPageMatch[1]!));
     const origin = url.searchParams.get('row');
     if (process.env.VELA_MOCK_COLLECTION_PAGES !== '1' || row?.id !== 'row-2'
-      || origin !== minted(squareCollections).id) {
+      || origin !== squareCollections.id) {
       fail('not-found', 'collection_page_not_found', 'Collection page not found');
     }
     const items = boundRow(g, row).items.filter(item => item.kind === 'title').map(item => ({ ...item, receiptToken: '' }));

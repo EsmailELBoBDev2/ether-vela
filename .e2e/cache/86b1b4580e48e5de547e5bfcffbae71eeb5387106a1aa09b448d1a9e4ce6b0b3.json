@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-03T00:25:53.347Z",
+  "createdAt": "2026-12-03T00:59:38.890Z",
   "payload": {
     "actions": [
       {
@@ -24,8 +24,8 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Activated the See all link. The collection changed to the full collection grid at /vela/collection/row-2?grid=1, showing the complete set of titles.",
-    "startPath": "/vela/collection/row-2?row=square-collections%7E1",
+    "summary": "Activated the See all link below the collection shelves. The app opened the full collection grid at /vela/collection/row-2?grid=1 with the complete set of titles.",
+    "startPath": "/vela/collection/row-2?row=square-collections",
     "endPath": "/vela/collection/row-2?grid=1",
     "endAnchors": [
       {
@@ -101,7 +101,7 @@
         "testId": "collection-shelves"
       }
     ],
-    "endWaitMs": 13734,
+    "endWaitMs": 13883,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-03T00:25:34.917Z",
+  "createdAt": "2026-12-03T00:59:24.549Z",
   "payload": {
     "actions": [
       {
@@ -24,8 +24,8 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Activated the See all link. The collection switched to the full “An evening elsewhere” grid at /vela/collection/row-2?grid=1, showing the expanded title list.",
-    "startPath": "/vela/collection/row-2?row=square-collections%7E1",
+    "summary": "Activated “See all.” The app opened the collection grid at /vela/collection/row-2?grid=1, showing the full “An evening elsewhere” title collection.",
+    "startPath": "/vela/collection/row-2?row=square-collections",
     "endPath": "/vela/collection/row-2?grid=1",
     "endAnchors": [
       {
@@ -101,7 +101,7 @@
         "testId": "collection-shelves"
       }
     ],
-    "endWaitMs": 14483,
+    "endWaitMs": 19142,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

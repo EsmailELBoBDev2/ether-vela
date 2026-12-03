@@ -16,7 +16,7 @@ describe('Home collection pages', () => {
       const href = await collection.getAttribute('href');
       const target = new URL(href ?? '', 'http://mock.invalid');
       expect(target.pathname).toBe('/vela/collection/row-2');
-      expect(target.searchParams.get('row')).toMatch(/^square-collections~[0-9]+$/);
+      expect(target.searchParams.get('row')).toBe('square-collections');
       await collection.tap();
 
       const heading = screen.getByRole('heading', 'An evening elsewhere');
