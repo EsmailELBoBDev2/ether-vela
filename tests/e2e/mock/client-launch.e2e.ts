@@ -61,4 +61,33 @@ describe('Interactive plugin apps', () => {
       await fetch(fixture, { method: 'DELETE' });
     }
   });
+
+  test('a plugin screen can navigate to the title and launch an item directly', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      await app.open('/vela/screen/counter');
+      await expect(screen.getByTestId('nav-Counter')).toHaveAttribute('href', '/vela/screen/counter');
+      await expect(screen.getByTestId('nav-Our Living World')).toHaveCount(0);
+      const open = screen.getByRole('button', 'Open counter title');
+      await open.tap();
+      await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', '/vela/play/app/mock-interactive-counter');
+      await page.keyboard.press('Escape');
+      await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/screen/counter');
+      await expect(open).toBeVisible();
+      await screen.getByRole('button', 'Play counter directly').tap();
+      await expect(screen.getByRole('button', 'App menu')).toBeVisible();
+      expect(new URL(await browser.url()).pathname).toBe('/vela/play/app/mock-interactive-counter');
+      await screen.getByRole('button', 'App menu').tap();
+      await screen.getByRole('button', 'Quit app').tap();
+      await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/screen/counter');
+      await expect(open).toBeVisible();
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
 });

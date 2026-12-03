@@ -5670,6 +5670,10 @@
         "kind": {
           "const": "screen"
         },
+        "library": {
+          "description": "Replace this library in the viewer’s navigation when the library is available.",
+          "type": "string"
+        },
         "page": {
           "type": "string"
         },

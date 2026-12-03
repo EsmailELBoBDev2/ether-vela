@@ -115,8 +115,12 @@ Who owns which part of the contract:
 ## Endpoints (Ether design sections 6 and 7, summarised)
 
 - Bootstrap `navigation` entries:
-  `{ kind: "screen", id, title, icon, page: "index", document: { href, renderer } }`. First paint
-  needs one bootstrap round trip plus one data read.
+  `{ kind: "screen", id, title, icon, page: "index", document: { href, renderer }, library? }`.
+  An optional `library` is the viewer’s published library ID. The screen takes that library’s
+  navigation slot and follows its viewer-defined order and hidden setting. The library remains
+  available to search, catalogue reads and title navigation. A screen with an omitted or absent
+  library uses the ordinary screen position. First paint needs one bootstrap round trip plus one
+  data read.
 - `GET /vela/v0/screens/{id}/pages/{page}/document?v=<hash>&r=<variant>&l=<locale>` returns the
   compiled, localised document with `deps` on each source. It is immutable and carries an ETag.
   A stale `v` answers 301 with the fresh `href`.
@@ -317,7 +321,7 @@ before anything happens.
 | `navigate` | `page`, `screen?` (defaults to this screen), any `params` | Opens a page of a plugin screen, presented as that page declares. Built-in targets are a fixed list: `title` (an `item:`), `live`, `guide`, `search`, `home`, `library` (an id). |
 | `setParam` | `name`, `value` | Changes a page parameter and re-reads the dependent sources. The URL updates (web history replaces). |
 | `toggle` / `only` / `open` / `close` | flag | Local state, as in skins |
-| `play` | `channel` or `programme` + `channel` + `from: start` or `item` | The app's own playback routes (today's `watch` and `watchFromStart`) |
+| `play` | `channel` or `programme` + `channel` + `from: start` or `item` | The app's playback route. An `item` whose title declares `clientLaunch` opens the interactive player on a capable host and its title details on other hosts. |
 | `multiview` | `channel` | Adds the channel as a multiview tile. The action exists only while multiview is available (`env.canMultiview`). |
 | `plugin` | `name` (an action the plugin manifest declares, or Ether's own: `ether.favorite {ref, on}`, `ether.reveal {event}`, `ether.spoilerFree {on}`), `args`, optional `optimistic: { record \| source, path, value }` | POST to Ether with `{page, params, args}` and an idempotency key. The answer's `records` and `sources` patch the store, `refresh` re-reads the named sources (Ether has already resolved them), `toast` shows a line of at most 200 characters, and `navigate` is a `navigate` action (`#/$defs/NavigateAction` in the generated schema). The optimistic patch is client-only and is dropped when the answer lands or fails. The pressed control is busy until then. When the manifest gives the action a `confirm` text (served in `actions`), Vela asks first. |
 | `openLink` | `href` | Only an `href` that reached this page inside an Ether `$link` envelope (`{href, host}`). A literal URL in a document is refused. The link opens outside the app, after the platform's confirmation. Never on TV: the node is hidden there. |

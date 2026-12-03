@@ -385,7 +385,7 @@ export function screenNavigation(navigation: Bootstrap['navigation']): HomeModel
     seen.add(entry.id);
     const page = typeof (entry as Partial<ScreenNavigationEntry>).page === 'string' && (entry as ScreenNavigationEntry).page ? (entry as ScreenNavigationEntry).page : 'index';
     return [{ id: entry.id, title: typeof entry.title === 'string' && entry.title ? entry.title : entry.id, icon: typeof entry.icon === 'string' ? entry.icon : '',
-      page, document: { href: document.href, renderer: document.renderer } }];
+      page, ...(text(entry.library) ? { library: text(entry.library) } : {}), document: { href: document.href, renderer: document.renderer } }];
   });
 }
 

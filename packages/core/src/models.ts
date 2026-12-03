@@ -141,7 +141,7 @@ export interface HomeModel {
   aiAvailable: boolean;
   descriptiveAvailable: boolean;
   trailerPreviewAvailable: boolean;
-  /** Plugin screens from bootstrap navigation (Sports), as top-level sections after Live TV. */
+  /** Plugin screens from bootstrap navigation (Sports), as navigation destinations. */
   screens: ScreenNav[];
   /** Plugin surfaces this client may show (player overlays, toasts, Home rows, title panels). */
   surfaces: V.SurfaceContribution[];
@@ -151,7 +151,7 @@ export interface HomeModel {
 }
 
 /** A plugin screen the viewer may open (bootstrap `navigation`): its landing page's document. */
-export interface ScreenNav { id: string; title: string; icon: string; page: string; document: { href: string; renderer: number } }
+export interface ScreenNav { id: string; title: string; icon: string; page: string; library?: string; document: { href: string; renderer: number } }
 
 export interface Rating {
   /** `rt-critics`, `rt-audience`, or the wire source (`imdb`, `tmdb`, …). */

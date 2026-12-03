@@ -456,7 +456,7 @@ export class Catalogue {
       hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
     if (answer.title.clientLaunch !== undefined) {
       model.canPlay = clientLaunchEligible(answer.title.clientLaunch, this.platformLaunchesApps && connection.adapter instanceof EtherAdapter);
-      if (model.canPlay) model.playTarget = `${id}|app`;
+      model.playTarget = model.canPlay ? `${id}|app` : '';
     }
     if (connection.adapter instanceof EtherAdapter && answer.title.libraryId && answer.title.level) {
       try {
