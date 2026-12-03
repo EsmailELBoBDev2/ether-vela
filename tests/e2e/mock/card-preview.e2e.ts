@@ -1,5 +1,6 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import type { Locator } from 'playwright-core';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
@@ -59,10 +60,10 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
     const next = card.closest('[data-vela-row]')?.querySelector('[data-testid="title-title-1-3"]') as HTMLElement;
     const video = card.querySelector('video');
     const viewport = card.closest('[data-vela-row]')!.getBoundingClientRect();
-    // The player clip is a descendant of the artwork frame. Only the surface animates opacity.
-    const opacity = video ? [video.parentElement, video.parentElement?.parentElement]
-      .map(element => element ? Number(getComputedStyle(element).opacity) : 1)
-      .reduce((a, b) => a * b, 1) : 0;
+    let opacity = video ? 1 : 0;
+    for (let element = video?.parentElement; element && element !== card; element = element.parentElement) {
+      opacity *= Number(getComputedStyle(element).opacity);
+    }
     return {
       width: card.offsetWidth, height: card.offsetHeight, next: next.getBoundingClientRect().left,
       muted: video?.muted ?? false, opacity, visible: card.getBoundingClientRect().right <= viewport.right + 1,
@@ -83,6 +84,25 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
       && card.visible && card.opacity === 1;
   }).toBe(true);
   expect((await geometry()).height).toBe(baseline.height);
+
+  const picture = (button: Locator) => button.evaluate(element => {
+    const video = element.parentElement!.querySelector('video')!;
+    const clip = video.parentElement!.parentElement!.getBoundingClientRect();
+    const frame = video.getBoundingClientRect();
+    return {
+      aspect: clip.width / clip.height,
+      x: (clip.left - frame.left) / frame.width,
+      y: (clip.top - frame.top) / frame.height,
+      width: clip.width / frame.width,
+      height: clip.height / frame.height,
+    };
+  });
+  const full = await picture(target);
+  expect(full.aspect).toBeCloseTo(16 / 9);
+  expect(full.x).toBeCloseTo(0);
+  expect(full.y).toBeCloseTo(0);
+  expect(full.width).toBeCloseTo(1);
+  expect(full.height).toBeCloseTo(1);
   await browser.mouse.move(5, 5);
   await expect.poll(async () => {
     const card = await geometry();
@@ -104,6 +124,12 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
     const current = await edge();
     return current.width > beforeEdge.width * 2 && current.scroll > beforeEdge.scroll && current.right <= current.edge + 1;
   }, { timeout: 15_000 }).toBe(true);
+  const cropped = await picture(edgeCard);
+  expect(cropped.aspect).toBeCloseTo((16 / 9) * (0.9 / 0.75));
+  expect(cropped.x).toBeCloseTo(0.025);
+  expect(cropped.y).toBeCloseTo(0.125);
+  expect(cropped.width).toBeCloseTo(0.9);
+  expect(cropped.height).toBeCloseTo(0.75);
   await browser.mouse.move(5, 5);
 
   await screen.getByTestId('profile-menu').tap();

@@ -322,6 +322,9 @@ final class PlaybackClient {
                     if self?.engine?.hasFirstFrameReadyForDisplay == true {
                         if self?.reportedFirstFrame == false {
                             self?.reportedFirstFrame = true
+                            if let self, self.preview, let engine = self.engine {
+                                self.publishVideoParams(engine, format: engine.videoFormat)
+                            }
                             print("[vela-preview] firstFrame preview=\(self?.preview ?? false)")
                         }
                         self?.emit("video-pts", time)
@@ -568,6 +571,15 @@ final class PlaybackClient {
         default: gamma = "pq"
         }
         var params: [String: Any] = ["w": Int64(engine.sourceVideoWidth), "h": Int64(engine.sourceVideoHeight), "gamma": gamma]
+        if preview {
+            let size = engine.softwareDisplaySize ?? engine.currentAVPlayer?.currentItem?.presentationSize
+            if let size, size.width > 0, size.height > 0 {
+                params["w"] = Double(size.width)
+                params["h"] = Double(size.height)
+            } else {
+                params["w"] = Double(engine.sourceVideoWidth) * engine.sourceVideoPixelAspectRatio
+            }
+        }
         if format == .dolbyVision { params["dovi"] = true }
         emit("video-params", params)
     }

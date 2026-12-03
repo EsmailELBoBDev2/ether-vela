@@ -64,11 +64,11 @@ export function Previews({ store, state, onHome, heroIndex, still, searchFocused
     [store],
   );
   const heroEnded = useCallback((id: string) => store.previews.heroDone(id), [store]);
-  const { cardId, url } = state.previews;
+  const { cardId, url, activePicture } = state.previews;
   const source = useMemo(() => {
     if (!PreviewSurface) return null;
     return {
-      cardUrl: cardsAllowed && cardId ? url : '',
+      card: cardsAllowed && cardId ? { url, activePicture } : null,
       pointerHover: cardsAllowed && pointerHover,
       focusNavigation: cardsAllowed && focusNavigation,
       heroUrl: cardId ? '' : url,
@@ -77,7 +77,7 @@ export function Previews({ store, state, onHome, heroIndex, still, searchFocused
       heroEnded,
       Surface: PreviewSurface,
     };
-  }, [intent, heroVisible, heroEnded, cardId, url, cardsAllowed, pointerHover, focusNavigation]);
+  }, [intent, heroVisible, heroEnded, cardId, url, activePicture, cardsAllowed, pointerHover, focusNavigation]);
 
   // The lite tier offers no previews: card widgets then report no intents at all.
   if (!source || appRenderTier() === 'lite') return <>{children}</>;

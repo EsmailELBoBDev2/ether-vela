@@ -18,6 +18,7 @@ export interface PreviewState {
   heroId: string;
   url: string;
   expiresAt: number;
+  activePicture?: V.ActivePicture;
 }
 
 export const initialPreviews: PreviewState = { cardId: '', rowId: '', heroId: '', url: '', expiresAt: 0 };
@@ -146,6 +147,7 @@ export class Previews {
         heroId: card ? '' : wanted,
         url: preview.url,
         expiresAt: preview.expiresAt,
+        ...(card && preview.activePicture ? { activePicture: preview.activePicture } : {}),
       }));
       const expiry = Math.max(0, preview.expiresAt - Date.now());
       this.timer = card ? setTimeout(() => this.restart(0), expiry)

@@ -1261,7 +1261,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   }
   style = usePreviewArtworkStyle(node, style);
   const previewLayout = cardExpansion && typeof style.width === 'number'
-    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, expand: cardExpansion.expand } : null;
+    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: viewport.width, expand: cardExpansion.expand } : null;
   if (previewLayout && cardExpansion && typeof style.width === 'number') {
     const target = Math.max(style.width, Math.min(viewport.width, previewLayout.artworkHeight * cardExpansion.aspect));
     style = { ...style, width: target,

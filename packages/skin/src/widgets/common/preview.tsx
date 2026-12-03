@@ -6,10 +6,14 @@ import type { RNode } from '../../resolve';
 import { HERO_OFFSCREEN } from '../../hero-rotation';
 import { useVisibility, type Reach } from './in-view';
 import { cardPreviewing, heroPreviewing } from './preview-vocabulary';
+import type { ActivePicture } from '../../../../protocol/types';
+
+interface CardGrant { url: string; activePicture?: ActivePicture }
+interface CardPicture { artworkHeight: number; maxWidth: number; activePicture?: ActivePicture }
 
 export interface PreviewSource {
-  /** The URL of the card preview playing now (`env.preview.cardId`), or ''. */
-  cardUrl: string;
+  /** The card preview playing now (`env.preview.cardId`). */
+  card: CardGrant | null;
   pointerHover: boolean;
   focusNavigation: boolean;
   /** The URL of the hero preview playing now (`env.preview.heroId`), or ''. */
@@ -21,7 +25,7 @@ export interface PreviewSource {
   /** The hero's trailer ended or failed: the carousel may move on. */
   heroEnded?(heroId: string): void;
   /** Plays a preview URL, muted, filling its box; `onEnded` when it ends or fails. */
-  Surface: ComponentType<{ url: string; onEnded?: () => void; onFadeIn?: (aspect: number) => void; leaving?: boolean; leaveDelay?: number }>;
+  Surface: ComponentType<{ url: string; card?: CardPicture; onEnded?: () => void; onFadeIn?: (aspect: number) => void; leaving?: boolean; leaveDelay?: number }>;
 }
 
 export const PreviewContext = createContext<PreviewSource | null>(null);
@@ -35,6 +39,7 @@ export const CARD_FADE_OUT_MS = 250;
 
 export const CardPreviewLayout = createContext<{
   artworkHeight: number;
+  maxWidth: number;
   artwork: RNode;
   expand(aspect: number): void;
 } | null>(null);
@@ -65,12 +70,12 @@ export function CardPreview({ ctx }: WidgetProps) {
     return () => intent(cardId, rowId, false);
   }, [active, intent, cardId, rowId]);
 
-  const grant = source && active && cardPreviewing(env, cardId, rowId) ? source.cardUrl : '';
+  const grant = source && active && cardPreviewing(env, cardId, rowId) ? source.card : null;
   const [ended, setEnded] = useState('');
-  const [retained, setRetained] = useState('');
+  const [retained, setRetained] = useState<CardGrant | null>(null);
   const expanded = useRef(false);
   const leaveDelay = useRef(0);
-  const playing = grant !== ended ? grant : '';
+  const playing = grant?.url !== ended ? grant : null;
   const expand = layout?.expand;
   useEffect(() => {
     if (playing) {
@@ -82,14 +87,15 @@ export function CardPreview({ ctx }: WidgetProps) {
     const delay = leaveDelay.current = expanded.current ? CARD_RESIZE_MS : 0;
     expanded.current = false;
     expand?.(0);
-    const timeout = setTimeout(() => setRetained(''), delay + CARD_FADE_OUT_MS);
+    const timeout = setTimeout(() => setRetained(null), delay + CARD_FADE_OUT_MS);
     return () => clearTimeout(timeout);
   }, [playing, retained, expand]);
 
   const shown = playing || retained;
   if (!source || !shown) return null;
-  return <Playing key={shown} Surface={source.Surface} url={shown}
-    leaving={!playing} leaveDelay={expanded.current ? CARD_RESIZE_MS : leaveDelay.current} onEnded={() => { if (playing) setEnded(playing); }}
+  return <Playing key={shown.url} Surface={source.Surface} url={shown.url}
+    card={layout ? { artworkHeight: layout.artworkHeight, maxWidth: layout.maxWidth, activePicture: shown.activePicture } : undefined}
+    leaving={!playing} leaveDelay={expanded.current ? CARD_RESIZE_MS : leaveDelay.current} onEnded={() => { if (playing) setEnded(playing.url); }}
     onFadeIn={aspect => {
       if (!playing || !expand) return;
       expanded.current = true;

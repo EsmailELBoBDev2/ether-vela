@@ -418,7 +418,13 @@ export interface ClearVersionChoiceResponse extends TitleVersions { cleared: boo
 export interface Generations { sourceGeneration: number; seekGeneration: number }
 /** POST /titles/:id/trailer-preview initiates the request; GET polls it without a body or mutation key. */
 export interface TrailerPreviewRequest extends Mutation { client: ClientCapabilities }
-export interface PreviewGrant extends Generations { sessionId: ID; url: string; mimeType: string; expiresAt: Timestamp; purpose: 'preview' }
+/** Picture bounds in the decoded display frame, normalized to 0–1 from the top left. */
+export interface ActivePicture { x: number; y: number; width: number; height: number }
+export interface PreviewGrant extends Generations {
+  sessionId: ID; url: string; mimeType: string; expiresAt: Timestamp; purpose: 'preview';
+  /** Omitted for unknown bounds or a full-frame picture. */
+  activePicture?: ActivePicture;
+}
 /** POST result or GET status of an already-requested preview; GET never starts preparation and returns 404 when none was requested. */
 export type TrailerPreviewResponse = { state: 'ready'; grant: PreviewGrant } |
   { state: 'preparing'; retryAfterSeconds: number } | { state: 'unavailable'; reason: string };
