@@ -73,6 +73,15 @@ export function headerFill(node: RNode): boolean {
       && (style.bottom === '0px' || style.height === '100%')));
 }
 
+/** An inset navigation surface is a distinct frame. Keep it in flow above Home,
+ * with its own fill and ink. Edge-to-edge bars may blend with the artwork. */
+export function headerSharesHero(node: Box, style: { position?: string; zIndex?: unknown }): boolean {
+  if (style.position === 'absolute') return true;
+  if (style.position !== 'relative' || !(Number(style.zIndex) > 0)) return false;
+  return !node.children.some(child => child.kind === 'box' && headerFill(child)
+    && !!child.base.style['background-color'] && !!child.base.style['margin-left'] && !!child.base.style['margin-right']);
+}
+
 export function clearHeaderPaint(style: Css): void {
   for (const key of ['background-color', 'background-image', 'backdrop-filter', 'box-shadow',
     'border', 'border-width', 'border-bottom', 'border-bottom-width']) delete style[key];

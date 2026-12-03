@@ -20,7 +20,7 @@ import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
 import { declaredPageTop, pageHeaderInset, PageHeaderBottom, pageViewport } from './page-header';
-import { clearHeaderPaint, createHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
+import { clearHeaderPaint, createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import { HERO_RAIL_FOCUSED } from './hero-rotation';
@@ -1255,7 +1255,8 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
-  const paint = mainHeader && header.hero ? header.paint : null;
+  const sharesHero = mainHeader && headerSharesHero(node, { position: rows.position, zIndex: rows['z-index'] });
+  const paint = sharesHero && header.hero ? header.paint : null;
   const headerMode = useSyncExternalStore(paint?.subscribe ?? subscribeNothing, paint?.snapshot ?? skinHeaderMode, skinHeaderMode);
   const overHero = headerMode !== 'skin';
   const drawScrim = headerMode === 'scrim';
@@ -1451,7 +1452,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const scrimBarHeight = header?.height || 80;
   const layers = (
     <>
-      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.55), navColour(0.2), navColour(0)]}
+      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.88), navColour(0.8), navColour(0)]}
         locations={[0, scrimBarHeight / (scrimBarHeight + scrimTail), 1]}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -scrimTail }} /> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
@@ -1767,7 +1768,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         const { y, height } = e.nativeEvent.layout;
         // A raised in-flow bar can cover the route. An unpositioned navigation
         // group belongs to its column and keeps the route below it.
-        if (mainHeader) header.setLayout(y, height, style.position === 'relative' && Number(style.zIndex) > 0, style.position === 'absolute');
+        if (mainHeader) header.setLayout(y, height, sharesHero && style.position === 'relative', style.position === 'absolute');
         if (hero && homeLayout) {
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();

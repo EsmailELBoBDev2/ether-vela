@@ -10,7 +10,7 @@ import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
-import { createHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
+import { createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
 import type { Env } from '../src/vocabulary';
 
@@ -584,6 +584,11 @@ test.each([
     const [header] = headers;
     expect(header?.base.style.position === 'absolute').toBe(overlays.has(name));
     if (overlays.has(name) || name === 'mochi') expect(header?.children.some(headerFill)).toBe(true);
+    if (header && hasHomeHero(resolved.routes.home)) {
+      const { position, 'z-index': zIndex } = header.base.style;
+      expect(headerSharesHero(header, { position: typeof position === 'string' ? position : undefined, zIndex }), name)
+        .toBe(name !== 'mochi' && name !== 'index');
+    }
   }
 });
 

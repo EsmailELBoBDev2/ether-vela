@@ -227,7 +227,7 @@ export const banner: Node = {
         },
       ],
     },
-    // The poster, stuck over the frame's top edge with a strip of washi tape.
+    // Leave room for the tilted card, its tape and its shadow inside the hero's bounds.
     {
       type: 'box',
       when: [set('hero.poster')],
@@ -236,12 +236,12 @@ export const banner: Node = {
         ...col,
         position: 'absolute',
         right: 'max(36px, 4.5vw)',
-        top: '-14px',
+        top: '28px',
         width: 'clamp(150px, 13vw, 210px)',
         'aspect-ratio': '2 / 3',
         rotate: '5',
       },
-      small: { display: 'none' },
+      below: { 980: { display: 'none' } },
       children: [
         {
           type: 'box',
@@ -296,11 +296,11 @@ export const banner: Node = {
         ...col,
         position: 'absolute',
         right: 'max(20px, 2.5vw)',
-        top: '-26px',
+        top: '14px',
         color: '$butter',
         filter: 'drop-shadow(2px 2px 0px $ink)',
       },
-      small: { display: 'none' },
+      below: { 980: { display: 'none' } },
       children: [twinkle('butter', 26)],
     },
   ],
