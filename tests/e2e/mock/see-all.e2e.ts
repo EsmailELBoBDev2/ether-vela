@@ -22,7 +22,7 @@ describe('See all deterministic release gate', { session: 'mock-see-all' }, () =
     const label = await oldLink.getAttribute('aria-label');
     expect(oldHref).toBeTruthy();
     expect(label).toMatch(/^See all /);
-    const oldRowId = decodeURIComponent(oldHref!.split('/').at(-1)!);
+    const oldRowId = decodeURIComponent(new URL(oldHref!, await browser.url()).pathname.split('/').at(-1)!);
     const recoveredLink = screen.getByRole('link', label!).first();
     await expect(recoveredLink).toHaveAttribute('href', oldHref!);
     // Simulate another client's feed change while the current Home shows the old row id.
