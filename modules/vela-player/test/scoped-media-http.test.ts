@@ -67,6 +67,10 @@ async function request(path: string, mode?: string) {
   } finally { clearTimeout(limit); }
 }
 
+appleTest('AVPlayer retry classification recognizes numeric and CoreMedia HTTP errors', async () => {
+  expect(await request('/grant/target', 'avplayer-status')).toEqual({ output: 'avplayer_status_ok\n', status: 0 });
+});
+
 appleTest('same-origin redirects within the grant retain the media headers', async () => {
   expect(await request('/grant/inside')).toEqual({ output: 'received=13\n', status: 0 });
   expect(seen.at(-1)?.headers.get('x-plex-token')).toBe('test-plex');

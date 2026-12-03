@@ -4,6 +4,38 @@ import Foundation
 import FoundationNetworking
 #endif
 
+// Same media read policy as web/engine/read-retry.ts and Android MediaFailure.kt.
+func transientMediaHTTPStatus(_ status: Int) -> Bool {
+    status == 408 || status == 429 || (500...599).contains(status)
+}
+
+// CoreMedia can report a negative framework code with the HTTP status in the error comment.
+func mediaHTTPStatus(code: Int?, comment: String?) -> Int? {
+    if let code, (400...599).contains(code) { return code }
+    guard let comment,
+          let status = comment.range(of: #"\bHTTP(?:/\d+(?:\.\d+)?)?\s+[45]\d{2}\b"#, options: .regularExpression)
+    else { return nil }
+    return Int(comment[status].suffix(3))
+}
+
+let mediaReadRetryBudget: TimeInterval = 60
+
+func mediaRetryWait(attempt: Int, elapsed: TimeInterval, retryAfter: TimeInterval?) -> TimeInterval? {
+    let delays: [TimeInterval] = [1, 2, 4, 8, 15, 15, 15]
+    guard delays.indices.contains(attempt) else { return nil }
+    let wait = max(delays[attempt], retryAfter ?? 0)
+    return wait <= mediaReadRetryBudget - elapsed ? wait : nil
+}
+
+func mediaRetryAfter(_ value: String?, now: Date = Date()) -> TimeInterval? {
+    guard let raw = value?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+    if raw.utf8.allSatisfy({ (48...57).contains($0) }) { return Double(raw) ?? .infinity }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+    return formatter.date(from: raw).map { max(0, $0.timeIntervalSince(now)) }
+}
+
 struct ScopedMediaResponse {
     let data: Data
     let totalSize: Int64?
@@ -137,7 +169,9 @@ final class ScopedMediaRequest: NSObject, URLSessionDataDelegate, @unchecked Sen
             return
         }
         guard (http.statusCode == 206 && offset != nil) || (http.statusCode == 200 && (offset ?? 0) == 0) else {
-            reject(NSError(domain: "VelaMediaHTTP", code: http.statusCode), completionHandler)
+            let retryAfter = mediaRetryAfter(http.value(forHTTPHeaderField: "Retry-After"))
+            reject(NSError(domain: "VelaMediaHTTP", code: http.statusCode,
+                           userInfo: retryAfter.map { ["retryAfter": $0] }), completionHandler)
             return
         }
         subtitleComplete = http.statusCode == 200 && http.value(forHTTPHeaderField: "X-Ether-Subtitle-Complete") == "1"
@@ -208,28 +242,27 @@ final class ScopedMediaByteReader: @unchecked Sendable {
     }
 
     private func fetch(at offset: Int64, count: Int, epoch: UInt64) throws -> ScopedMediaResponse {
-        let began = Date()
-        let delays: [Double] = [1, 2, 4, 8, 15, 15, 15]
+        let began = ProcessInfo.processInfo.systemUptime
         var attempt = 0
         while true {
             do { return try fetchOnce(at: offset, count: count, epoch: epoch) }
             catch {
                 let failure = error as NSError
                 let transient = failure.domain == "VelaMediaHTTP"
-                    ? ([408, 429].contains(failure.code) || (500...599).contains(failure.code))
+                    ? transientMediaHTTPStatus(failure.code)
                     : failure.domain == NSURLErrorDomain && [-1001, -1004, -1005, -1009].contains(failure.code)
-                guard transient, attempt < delays.count else { throw error }
-                let wait = delays[attempt]
+                guard transient, let wait = mediaRetryWait(attempt: attempt,
+                    elapsed: ProcessInfo.processInfo.systemUptime - began,
+                    retryAfter: failure.userInfo["retryAfter"] as? TimeInterval) else { throw error }
                 attempt += 1
-                guard Date().timeIntervalSince(began) + wait <= 60 else { throw error }
-                let until = Date().addingTimeInterval(wait)
+                let until = ProcessInfo.processInfo.systemUptime + wait
                 repeat {
                     lock.lock()
                     let stopped = closed || interrupted || epoch != cancellationEpoch
                     lock.unlock()
                     if stopped { throw URLError(.cancelled) }
-                    Thread.sleep(forTimeInterval: min(0.05, max(0, until.timeIntervalSinceNow)))
-                } while until.timeIntervalSinceNow > 0
+                    Thread.sleep(forTimeInterval: min(0.05, max(0, until - ProcessInfo.processInfo.systemUptime)))
+                } while ProcessInfo.processInfo.systemUptime < until
             }
         }
     }

@@ -3,6 +3,7 @@ import { LiveWindow } from './live-window';
 import { BandwidthEstimator } from '../../abr';
 import { CustomPathedSource, CustomSource } from 'mediabunny';
 import { abortable, delay } from '../async';
+import { MediaHttpError, transientMediaHttpStatus } from '../../read-retry';
 
 const MAX_OBJECT = 16 * 1024 * 1024,
   MAX_PLAYLIST = 1024 * 1024,
@@ -199,7 +200,7 @@ export class SegmentReader {
           return value;
         } catch (error) {
           signal.throwIfAborted();
-          if (error instanceof SegmentFailure || attempt >= 2) throw error;
+          if (error instanceof SegmentFailure || error instanceof MediaHttpError || attempt >= 2) throw error;
           this.networkRetries++;
           this.retrying = true;
           await delay(200 * 2 ** attempt, signal);
@@ -238,8 +239,7 @@ export class SegmentReader {
     const firstByte = performance.now();
     try {
       if (response.status !== 200) {
-        if (response.status === 408 || response.status === 429 || response.status >= 500)
-          throw new TypeError(`Segment HTTP ${response.status}`);
+        if (transientMediaHttpStatus(response.status)) throw MediaHttpError.from(response);
         throw new SegmentFailure(`Segment HTTP ${response.status}`, response.status);
       }
       const type = response.headers.get('Content-Type') ?? '';
