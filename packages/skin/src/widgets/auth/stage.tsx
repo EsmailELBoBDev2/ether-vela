@@ -121,7 +121,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const column: ViewStyle = plan.split
     ? { position: 'absolute', left: plan.pane, right: sideRight, top: viewport.insets.top + 12, bottom: plan.contentBottom }
     : { position: 'absolute', left: sideLeft, right: sideRight, top: plan.contentTop, bottom: plan.contentBottom };
-  const Frame = tv && TVFocusGuideView ? TVFocusGuideView : View;
+  const Frame = tv ? (TVFocusGuideView ?? View) : View;
   const stage = (
     <View style={StyleSheet.absoluteFill} onLayout={event => { setHeight(event.nativeEvent.layout.height); setWidth(event.nativeEvent.layout.width); }}>
       {ready ? <Horizon plan={plan} width={width} height={height} maxSail={maxSail} waiting={waiting} branding={branding} draw={first} move={move} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]} />}
