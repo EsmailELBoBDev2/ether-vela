@@ -23,8 +23,15 @@ export type DiscOpenOptions = Pick<DiscSessionRequest, 'start' | 'versionId' | '
   & Partial<Pick<DiscSessionRequest, 'viewport' | 'pointer'>>;
 type Intent<T = DiscInput> = T extends DiscInput ? Omit<T, 'idempotencyKey' | 'revision'> : never;
 
+type MenuStep = { scene: string; intent: Extract<Intent, { action: 'select' | 'activate' }> };
+interface MenuReturn { scene: string; button: string; steps: MenuStep[] }
+
 interface Run {
   connection: Connection;
+  options: DiscOpenOptions;
+  menuPaths: Map<string, MenuStep[]>;
+  menuReturn?: MenuReturn;
+  menuInput?: MenuStep;
   abort: AbortController;
   api?: DiscMenus;
   id?: string;
@@ -66,7 +73,7 @@ export class Disc {
       this.fail('ui.discSignIn');
       return;
     }
-    const run: Run = { connection, abort: new AbortController(), writes: Promise.resolve() };
+    const run: Run = { connection, options, menuPaths: new Map(), abort: new AbortController(), writes: Promise.resolve() };
     this.run = run;
     const opening = previous.then(() => this.start(run, titleId, options));
     this.box.update('disc', () => ({ status: 'starting' }));
@@ -168,6 +175,18 @@ export class Disc {
       }
       return;
     }
+    if (scene && !scene.overlay && run.menuPaths.size === 0) run.menuPaths.set(scene.id, []);
+    const input = run.menuInput;
+    if (input) {
+      const steps = run.menuPaths.get(input.scene);
+      if (state.mode === 'play') {
+        if (steps) run.menuReturn = { scene: input.scene, steps, button: input.intent.button };
+        run.menuInput = undefined;
+      } else if (scene && scene.id !== input.scene) {
+        if (steps && !scene.overlay && !run.menuPaths.has(scene.id)) run.menuPaths.set(scene.id, [...steps, input]);
+        run.menuInput = undefined;
+      }
+    }
     const pendingFocus = run.focus;
     const focus = pendingFocus && scene?.id === pendingFocus.scene
       && scene.buttons.some(button => button.id === pendingFocus.button && !button.disabled)
@@ -242,14 +261,46 @@ export class Disc {
     await this.send({ action: 'key', key });
   }
 
-  /** Ask the disc to open its menu and wait for a usable state, including changes delivered by polling. */
+  /** Restore a feature's originating scene. A disc's Top Menu key may be masked during playback
+   * or may take the VM to the root, so reopen at the root and replay confirmed menu navigation. */
   async returnToMenu(): Promise<boolean> {
     const run = this.run;
-    const state = this.box.get().disc.session?.state;
-    if (!run || state?.mode !== 'play' || state.preparing) return false;
+    const session = this.box.get().disc.session;
+    const state = session?.state;
+    if (!run || !session || state?.mode !== 'play' || state.preparing) return false;
+    if (run.menuReturn) {
+      const { scene, button, steps } = run.menuReturn;
+      const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
+      const reopened = this.run;
+      await opening;
+      if (!reopened || !await this.waitForMenu(reopened)) return false;
+      for (const [index, step] of steps.entries()) {
+        const next = this.box.get().disc.session?.state;
+        if (this.run !== reopened || next?.mode !== 'scene' || next.scene.id !== step.scene) break;
+        const destination = steps[index + 1]?.scene ?? scene;
+        if (!await this.send(step.intent) || !await this.waitForMenu(reopened, destination)) break;
+      }
+      const restored = this.box.get().disc.session?.state;
+      if (this.run !== reopened || !restored || restored.preparing) return false;
+      if (restored.mode === 'scene' && restored.scene.id === scene) {
+        const chosen = restored.scene.buttons.find(candidate => candidate.id === button && !candidate.disabled);
+        if (chosen?.autoActivate) {
+          // Highlighting an auto-action on return would start the chapter again.
+          this.box.update('disc', disc => ({ ...disc, focus: button }));
+        } else if (chosen) {
+          this.select(button);
+        }
+      }
+      return restored.mode === 'scene' || restored.mode === 'stream';
+    }
+
     const key = state.menus.top ? 'topMenu' : state.menus.popup ? 'popupMenu' : undefined;
     if (!key) return false;
     const accepted = await this.send({ action: 'key', key }, undefined, state);
+    return accepted && this.waitForMenu(run);
+  }
+
+  private waitForMenu(run: Run, scene?: string): Promise<boolean> {
     return new Promise(resolve => {
       const finish = (returned: boolean) => {
         unsubscribe();
@@ -260,8 +311,9 @@ export class Disc {
         const disc = this.box.get().disc;
         const next = disc.session?.state;
         if (this.run !== run || disc.status === 'error') finish(false);
-        else if (next && !next.preparing && (next.mode === 'scene' || next.mode === 'stream')) finish(true);
-        else if (!accepted) finish(false);
+        else if (disc.status === 'active' && next && !next.preparing &&
+          (next.mode === 'scene' && (scene === undefined || next.scene.id === scene) ||
+           next.mode === 'stream' && scene === undefined)) finish(true);
       };
       const unsubscribe = this.box.subscribe(check);
       const timer = setTimeout(() => finish(false), menuReturnMs);
@@ -296,6 +348,9 @@ export class Disc {
             if (!playbackId || playbackId !== run.playbackId) return false;
           } else if ((attempt === 0 || !buttonInput) && !samePage(state, current.state)) return false;
           try {
+            run.menuInput = (intent.action === 'select' || intent.action === 'activate') &&
+              current.state.mode === 'scene' && !current.state.scene.overlay
+              ? { scene: current.state.scene.id, intent } : undefined;
             const answer = await timed(signal => api.discSessionInput(id, {
               ...intent, revision: current.revision, idempotencyKey: this.session.key(),
             }, signal), 10_000, run.abort.signal);
@@ -303,6 +358,7 @@ export class Disc {
             return true;
           } catch (error) {
             if (this.run !== run) return false;
+            run.menuInput = undefined;
             const latest = staleSession(error);
             if (!latest || latest.id !== id) throw error;
             this.accept(run, latest);

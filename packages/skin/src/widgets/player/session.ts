@@ -8,13 +8,14 @@ import { AppState, Platform } from 'react-native';
 import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '../../../../protocol/types';
-import type { Command, Failure, Snapshot, VelaPlayerProps } from '@vela/player-api';
+import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
-import { belongs, cappedAutomaticSelected, planSource, presentedAfter, qualityReached, restartAt, settlePick, viewCommand, type PendingPick } from './present';
+import { belongs, cappedAutomaticSelected, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
+import { playbackSound, watchViewControls } from './sound';
 import { preparingRetry } from '../versions';
 
 export interface PlaybackSession {
@@ -72,10 +73,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const latestSnapshot = useCallback(() => latest.current, []);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
-  // A quiet (lab or development) build starts muted: the view takes this as its first command.
-  // The latest command and the session it was sent on, set together so no render pairs one with the other's successor.
-  const [sent, setSent] = useState<{ command: Command | undefined; on: string }>(() => ({ command: quietPlayback() ? { id: 1, type: 'mute', muted: true } as Command : undefined, on: '' }));
-  const nextId = useRef(quietPlayback() ? 1 : 0);
+  const [sound, setSound] = useState<PlaybackSound | undefined>(() => quietPlayback() ? { muted: true } : undefined);
+  // A transport command belongs to the session it was sent on.
+  const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
+  const nextId = useRef(0);
   const pendingQuality = useRef(0);
   const pendingQualitySource = useRef<number | undefined>(undefined);
   const [pendingQualityId, setPendingQualityId] = useState<string>();
@@ -227,7 +228,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const send = useCallback((input: CommandInput) => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
-    if (input.type === 'mute' && !input.muted && forcedMute()) return;
+    if (input.type === 'mute' || input.type === 'volume') {
+      if (input.type === 'mute' && !input.muted && forcedMute()) return;
+      const muted = latest.current?.muted ?? false;
+      setSound(previous => playbackSound(previous, input, muted));
+      return;
+    }
     const current = vela.getState().playback.plan;
     if (input.type === 'quality' && current?.sessionId === sessionIdRef.current && current
       && !external && cappedAutomaticSelected(current, input.renditionId)) {
@@ -435,7 +441,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
   const view: VelaPlayerProps = {
     plan: enginePlan,
-    command: viewCommand(sent.command, sent.on, sessionId),
+    ...watchViewControls(sound, sent, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {
       if (ownerRef.current?.kind === 'disc') {

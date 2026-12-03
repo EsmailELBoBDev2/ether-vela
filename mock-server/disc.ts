@@ -165,8 +165,8 @@ function play(run: Run, position = 0): DiscState {
   return playing(run);
 }
 
-function playing(run: Run): DiscState {
-  return { mode: 'play', plan: run.movie!.plan, menus: { top: true, popup: run.session.format === 'hdmv' } };
+function playing(run: Run, menus = { top: true, popup: run.session.format === 'hdmv' }): DiscState {
+  return { mode: 'play', plan: run.movie!.plan, menus };
 }
 
 function top(run: Run): DiscState {
@@ -187,7 +187,8 @@ function activate(run: Run, id: string): DiscState {
       run.movie = mediaSession(run.owner, run.session.titleId, 'chapter.m3u8', 32, 24);
       run.movie.plan.playingVersionId = hdmvVersionId;
       run.movie.plan.chapters = [{ id: 'chapter-2', startSeconds: 24, endSeconds: 32, name: 'Arrival' }];
-      return playing(run);
+      // Authored chapter playback can mask both menu calls until the clip ends.
+      return playing(run, { top: false, popup: false });
     }
     case 'chapters': return menu(run, 'chapters');
     case 'back':
@@ -221,7 +222,7 @@ function input(run: Run, command: DiscInput): DiscState | undefined {
   }
   if (command.action !== 'key' || typeof command.key !== 'string') return;
   switch (command.key) {
-    case 'topMenu': return top(run);
+    case 'topMenu': return state.mode === 'play' && !state.menus.top ? state : top(run);
     case 'popupMenu':
       if (state.mode === 'play' && state.menus.popup) return menu(run, 'popup');
       return state.mode === 'scene' && state.scene.overlay ? playing(run) : state;

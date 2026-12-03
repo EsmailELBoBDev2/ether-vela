@@ -148,6 +148,43 @@ test('return to menu sends topMenu and waits for an interactive scene after an a
   } finally { await f.disc.close(); }
 });
 
+test('Back reopens a masked chapter and restores its submenu and selected chapter', async () => {
+  const chapters = { ...scene, id: 'scenes' };
+  const writes: DiscInput[] = [];
+  let opened = 0;
+  const f = fixture({
+    openDiscSession: async request => {
+      opened++;
+      expect(request).toMatchObject({ start: 'topMenu', viewport: { width: 400, height: 225 }, pointer: true });
+      return { ...value(1), id: `disc-${opened}` };
+    },
+    discSessionInput: async (id, input) => {
+      writes.push(input);
+      const next = input.revision + 1;
+      const answer = input.action === 'activate' && input.button === 'b'
+        ? { ...playing({ top: false, popup: false }), revision: next }
+        : value(next, { ...chapters, focus: input.action === 'select' ? input.button : 'a' });
+      return { ...answer, id };
+    },
+  });
+  try {
+    await open(f.disc);
+    await f.disc.activate('a');
+    await f.disc.activate('b');
+    expect(f.state().session?.state.mode).toBe('play');
+    expect(await f.disc.returnToMenu()).toBe(true);
+    await eventually(() => writes.length === 4);
+    expect(writes).toMatchObject([
+      { action: 'activate', button: 'a' },
+      { action: 'activate', button: 'b' },
+      { action: 'activate', button: 'a' },
+      { action: 'select', button: 'b' },
+    ]);
+    expect(f.closed).toEqual(['disc-1']);
+    expect(f.state()).toMatchObject({ focus: 'b', session: { id: 'disc-2', state: { mode: 'scene', scene: { id: 'scenes' } } } });
+  } finally { await f.disc.close(); }
+});
+
 test('return to menu uses popupMenu when only a popup is available', async () => {
   const f = fixture({
     openDiscSession: async () => playing({ top: false, popup: true }),

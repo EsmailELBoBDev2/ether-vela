@@ -103,7 +103,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     }
     menuReturnPending.current = true;
     setReturningToMenu(true);
-    void disc.returnToMenu().then(returned => {
+    void store.playback.flushObservation().then(() => !closed.current && disc.returnToMenu()).then(returned => {
       menuReturnPending.current = false;
       if (closed.current) return;
       if (returned) setReturningToMenu(false);
@@ -133,7 +133,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   }, [defaultDisc?.versionId, id, sessionFormat, signedIn, store, versionId]);
 
   useEffect(() => {
-    if (status === 'idle' && started.current && !closing && store.getState().disc.status === 'idle') close();
+    if (status === 'idle' && started.current && !closing && !menuReturnPending.current && store.getState().disc.status === 'idle') close();
   }, [status, closing, close, store]);
 
   useEffect(() => {
