@@ -10,7 +10,7 @@
 import { createContext, useContext, useMemo } from 'react';
 import { Dimensions, Platform, TVEventHandler } from 'react-native';
 import type { Focusable } from './escape';
-import { openingFocusPriority, openingWindowOpen, takesOpeningFocus } from './route-focus-policy';
+import { isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus } from './route-focus-policy';
 import { viewerScrolledSince } from './opening-scroll';
 
 export interface RouteFocus {
@@ -24,12 +24,15 @@ export const RouteFocusContext = createContext<RouteFocus | null>(null);
 
 /** When the viewer last pressed or swiped on the remote (focus changes are not theirs). */
 let lastViewerPress = 0;
+let lastViewerDirection = 0;
 let listening = false;
 function listen(): void {
   if (listening || typeof TVEventHandler?.addListener !== 'function') return;
   listening = true;
   TVEventHandler.addListener(event => {
-    if (event.eventType !== 'focus' && event.eventType !== 'blur') lastViewerPress = Date.now();
+    if (event.eventType === 'focus' || event.eventType === 'blur') return;
+    lastViewerPress = Date.now();
+    if (isOpeningDirection(event.eventType)) lastViewerDirection = lastViewerPress;
   });
 }
 
@@ -75,9 +78,9 @@ export function viewerPressedSince(time: number): boolean {
   return lastViewerPress > time;
 }
 
-/** Whether the viewer has pressed or swiped since a route opened (not the press that opened it). */
+/** A fresh direction counts immediately. The select that opened the route may still send its key-up. */
 function pressedSince(opened: number): boolean {
-  return lastViewerPress > opened + OPENING_PRESS_MS;
+  return lastViewerDirection > opened || lastViewerPress > opened + OPENING_PRESS_MS;
 }
 
 /** A remote press, or on the web a wheel, touch, press or scrolling key: the viewer has taken over
@@ -128,8 +131,11 @@ function firstFocus(): RouteFocus {
     // it is still all but transparent: the engine refuses it and falls back to whatever it likes
     // (the card's close button). Asked again once the motion has settled, unless the viewer has
     // pressed something meanwhile.
+    const webDocument = Platform.OS === 'web' ? document : undefined;
+    const openingTarget = webDocument?.activeElement;
     retry = setTimeout(() => {
-      if (!viewerMovedSince(opened)) move(target, opened);
+      const focusChanged = webDocument?.activeElement !== openingTarget;
+      if (mayRetryOpeningFocus(viewerMovedSince(opened), focusChanged)) move(target, opened);
     }, SETTLED_MS);
   };
   // Measured once laid out; a control off the first screen is passed over.
