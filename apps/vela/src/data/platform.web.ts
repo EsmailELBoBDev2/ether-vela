@@ -106,6 +106,10 @@ export function platform(): VelaPlatform {
   };
 }
 
+export function hasPlayerPointer() {
+  return typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches;
+}
+
 /** Input capabilities of the browser disc host. */
 export function discInputCapabilities() {
   const mediaQueries = typeof matchMedia === 'function';

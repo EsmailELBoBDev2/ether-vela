@@ -48,7 +48,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { aboutApp, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
@@ -611,7 +611,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
-    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
+    const playerPointer = hasPlayerPointer();
+    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
     const previous = hosts.get(key);
     if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
@@ -619,6 +620,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       fontRevision: nativeFontRevision,
       env,
       viewport: routeViewport,
+      playerPointer,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
       stepHero: view.stepHero,
