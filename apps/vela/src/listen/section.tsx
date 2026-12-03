@@ -145,7 +145,7 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
       <MusicContext.Provider value={app}>
         <View pointerEvents="box-none" style={{ flex: 1 }}>
           <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active actions={screenActions} shell={shell} />
-          <PlaylistDrawer request={playlistsAvailable === false ? null : drawer} close={closeDrawer} />
+          {playlistsAvailable !== false ? <PlaylistDrawer request={drawer} close={closeDrawer} /> : null}
           <ListenKeys store={store} app={keysApp} />
           {menu ? (
             <CardContextMenu card={menu.card} primary={{ action: 'select', arg: `${menu.card.id}|${menu.card.media?.role ?? menu.card.kind}|` }}

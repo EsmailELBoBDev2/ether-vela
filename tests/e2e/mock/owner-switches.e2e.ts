@@ -85,10 +85,13 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await absent('like-album-paper-boats');
     await shown('music-new-playlist');
     await expect(playlistTab).toBeVisible();
+    await screen.getByTestId('music-new-playlist').tap();
+    await shown('playlist-drawer');
 
     await flip(true, false);
     await expect.poll(() => playerHeart.count(), { timeout: 25_000 }).toBe(1);
     await absent('music-new-playlist');
+    await absent('playlist-drawer');
     await absent('music-library-playlist-weekend');
     await expect(playlistTab).toHaveCount(0);
     await app.screenshot('owner-switches-music-playlists-off');
