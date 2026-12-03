@@ -33,7 +33,7 @@ const libraries = [{ id: 'movies', name: 'Movies', kind: 'movies', backdrop: '' 
 const about = { version: '0.2.80', build: '', platform: 'Web', server: 'Ether', serverName: 'Demo', serverVersion: '0.4.0' };
 /** A signed-in viewer offered everything: profiles, playlists, downloads and the library manager. */
 const everything = (width: number, flags: string[], extra: Partial<Env> = {}) => ({
-  width, small: width < 640, tv: width >= 1600, section: 'home', viewer: 'Demo', canLive: true, canSwitchProfile: true, canPlaylists: true,
+  width, small: width < 640, tv: width >= 1600, section: 'home', viewer: 'Demo', canLive: true, canSwitchProfile: true, canPlaylists: true, favoritesAllowed: true,
   canDownloads: true, canManageLibraries: true, confirmExit: true, still: true, flags, skinCount: 9, skinName: 'Skin', about, libraries, navigation: libraries, ...extra,
 }) as unknown as Env;
 const ctx: Ctx = { index: 0 };

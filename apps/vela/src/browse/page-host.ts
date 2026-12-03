@@ -2,7 +2,7 @@
 // environment (its model, load state and section) and the page's own actions. Sorting and
 // filtering set the route's parameters; paging and retrying read through core's store.
 import { router } from '../router';
-import { facetCollectionQuery, type LibraryQuery } from '@vela/core';
+import { facetCollectionQuery, watchStateFacet, type LibraryQuery } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import type { CollectionState } from './collection-page';
 import type { LibraryState } from './library-page';
@@ -14,7 +14,11 @@ function view(query: LibraryQuery): void {
 }
 
 export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, library: LibraryState): SkinHost {
-  const model = library.page.model;
+  const { model: source } = library.page;
+  const model = source && !host.env.favoritesAllowed ? {
+    ...source, canFavorite: false, favoriteFilter: false,
+    facets: source.facets?.filter(facet => watchStateFacet(facet.id) !== 'favorite'),
+  } : source;
   const collectionDestination = (arg: string) => {
     const [target, kind] = arg.split('|');
     if (kind !== 'collection' || !target) return undefined;
@@ -64,7 +68,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
   return {
     ...host,
     // The shell marks this library's destination as the section on show.
-    env: { ...host.env, section: id, load: library.load, library: library.page, rowLoading: library.rowLoading },
+    env: { ...host.env, section: id, load: library.load, library: model === source ? library.page : { ...library.page, model }, rowLoading: library.rowLoading },
     ...(library.page.view === 'live' ? { refresh: library.retry, refreshing: library.page.viewLoad === 'loading' } : {}),
     dispatch,
     href: host.href ? (action, arg) => {

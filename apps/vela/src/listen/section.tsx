@@ -35,6 +35,7 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   const place = useMemo(() => parsePlace(at), [at]);
   const listening = listeningOf(useVelaState(state => state.libraries.value?.find(library => library.id === libraryId)?.media));
   const [menu, setMenu] = useState<MusicMenuRequest | null>(null);
+  const { playlistsAvailable, favoritesAllowed } = useVelaState(state => state.ownerFeatures);
   const [drawer, setDrawer] = useState<PlaylistDrawerRequest | null>(null);
   const [likes, setLikes] = useState<Record<string, boolean>>({});
   // Recent searches are this library's on this server for this viewer, kept on this device.
@@ -131,15 +132,20 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   const setParams = useCallback((next: Record<string, string>) => router.setParams(next), []);
   const screenActions = useAppScreenActions({ host, back, setParams });
   const closeDrawer = useCallback(() => setDrawer(null), []);
+  useEffect(() => {
+    if (playlistsAvailable === false) setDrawer(null);
+  }, [playlistsAvailable]);
   if (!host) return null;
+  const allowedPlace = (place.kind !== 'playlist' && place.kind !== 'import' || playlistsAvailable !== false)
+    && (place.kind !== 'liked' || favoritesAllowed && (store.music.likedAvailable || playlistsAvailable !== false));
   // A tracked host: the music app's parts draw again only for the host and env keys they read,
   // not whenever any of Vela's view state changes (a flag elsewhere, the home hero).
   return (
     <TrackedHost host={host}>
       <MusicContext.Provider value={app}>
         <View pointerEvents="box-none" style={{ flex: 1 }}>
-          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(at)} go={goPlace} host={host} active actions={screenActions} shell={shell} />
-          <PlaylistDrawer request={drawer} close={closeDrawer} />
+          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active actions={screenActions} shell={shell} />
+          <PlaylistDrawer request={playlistsAvailable === false ? null : drawer} close={closeDrawer} />
           <ListenKeys store={store} app={keysApp} />
           {menu ? (
             <CardContextMenu card={menu.card} primary={{ action: 'select', arg: `${menu.card.id}|${menu.card.media?.role ?? menu.card.kind}|` }}

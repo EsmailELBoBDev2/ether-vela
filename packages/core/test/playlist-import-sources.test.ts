@@ -58,7 +58,7 @@ function harness(feature: V.ServerCapabilities['features']['playlistImport'], st
     },
     savePlaylistImport: async () => { throw new Error('unused'); },
   };
-  const box = new StateBox({ music: initialMusic } as unknown as VelaState);
+  const box = new StateBox({ ownerFeatures: { favoritesAllowed: true, playlistsAvailable: true }, music: initialMusic } as unknown as VelaState);
   let keys = 0;
   const session = {
     features: { playlistImport: feature },

@@ -86,6 +86,7 @@ export class Catalogue {
     const epoch = this.session.epoch;
     const api = (await this.session.ready()).adapter;
     this.session.check?.(epoch, 'watch action');
+    if (change.favorite !== undefined && this.box.get().ownerFeatures?.favoritesAllowed === false) throw new Error(msg('cardMenu.actionFailed'));
     if (!hasTitleManagement(api)) throw new Error('Title actions are unavailable');
     const feedbackChange = change.notInterested !== undefined || change.thumbsUp !== undefined;
     if (feedbackChange) {

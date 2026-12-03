@@ -14,7 +14,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close }: { titleId: st
   const memberships = useVelaState(state => state.playlists.memberships[titleId]);
   const notice = useVelaState(state => state.playlists.notice);
   const still = useReducedMotion();
-  const available = useVelaState(state => state.home.value?.playlistsAvailable === true);
+  const { playlistsAvailable, favoritesAllowed } = useVelaState(state => state.ownerFeatures);
   const [name, setName] = useState('');
   const first = useRef<ComponentRef<typeof Pressable> | null>(null);
   useEffect(() => { void Promise.all([store.playlists.load(), store.playlists.memberships(titleId, true)]); }, [store, titleId]);
@@ -23,7 +23,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close }: { titleId: st
     const frame = requestAnimationFrame(() => (first.current as unknown as { focus?(): void; requestTVFocus?(): void } | null)?.focus?.());
     return () => cancelAnimationFrame(frame);
   }, [open]);
-  if (!available) return null;
+  if (!playlistsAvailable) return null;
   const dismiss = () => { store.playlists.clearNotice(); close(); };
   return <DismissScope open={open} dismiss={dismiss}>
     <SheetModal open={open} scrim={SCRIM} onRequestClose={dismiss}>
@@ -38,7 +38,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close }: { titleId: st
           {memberships?.load === 'loading' && !memberships.value ? <Text style={styles.muted}>Loading playlists…</Text> : null}
           {memberships?.load === 'failed' && !memberships.value ? <Pressable accessibilityRole="button" onPress={() => void store.playlists.memberships(titleId, true)} style={styles.retry}><Text style={styles.buttonText}>Try again</Text></Pressable> : null}
           <ScrollView style={styles.list} contentContainerStyle={{ gap: 6 }} keyboardShouldPersistTaps="handled">
-            {(memberships?.value ?? []).map(item => {
+            {(memberships?.value ?? []).filter(item => item.name !== 'Favorites' || favoritesAllowed).map(item => {
               const checked = item.entryIds.length > 0;
               return <Pressable key={item.id} accessibilityRole="checkbox" accessibilityState={{ checked, disabled: item.smart }} disabled={item.smart}
                 onPress={() => void store.playlists.setMembership(titleId, item.id, !checked)} style={[styles.row, item.smart && styles.disabled]}>

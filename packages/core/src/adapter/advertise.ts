@@ -70,6 +70,7 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       ...(hasViewerPlaylists(adapter) && description.features.playlists
         ? { playlists: description.features.playlists }
         : {}),
+      ...(description.features.favorites ? { favorites: description.features.favorites } : {}),
       // Media classes (docs/media-kinds.md): stated by the server; reading also needs the adapter.
       ...(description.features.mediaClasses ? { mediaClasses: description.features.mediaClasses } : {}),
       ...(description.features.audioPlayback ? { audioPlayback: description.features.audioPlayback } : {}),

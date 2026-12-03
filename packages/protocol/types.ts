@@ -69,6 +69,8 @@ export interface ServerCapabilities {
   searchLibraries?: boolean;
   /** Trusted advertised HTTPS base origins; no path, query or fragment. */
   secureOrigins?: string[];
+  /** Revision of the server capability statements, when supplied. */
+  revision?: number;
   protocolVersion: 0; compatibleClientBuilds?: { minInclusive: string; maxExclusive: string }; server: { id: ID; name: string; version: string };
   plexAccountSignIn?: boolean;
   /** Ether can turn an approved Plex account into a bounded Plex Home profile selection. */
@@ -82,7 +84,9 @@ export interface ServerCapabilities {
     notInterested?: Feature & { thumbsUp: boolean };
     /** YouTube trailers in YouTube's privacy-enhanced embed on the client (Extra.clientPlayback). */
     trailerEmbed?: TrailerEmbedFeature;
-    playlists?: Feature & { maxEntries: number };
+    playlists?: Feature & { maxEntries?: number };
+    /** Whether the owner allows Favorite actions. Older servers omit this. */
+    favorites?: Feature;
     /** A client that sets ClientCapabilities.features.adaptiveHLS gets a multi-variant master (the remux as the top
      * rung when it can, transcode rungs started on demand) on an HLS path marked `adaptive` (Ether 0.3.25). */
     adaptiveHLS?: Feature & { serverHandoff?: boolean };

@@ -50,6 +50,7 @@ export interface Env {
   lite?: boolean;
   canLive: boolean;
   canPlaylists: boolean;
+  favoritesAllowed: boolean;
   canSwitchProfile: boolean;
   /** The profile menu offers Manage libraries (action manageLibraries): a viewer is signed in. */
   canManageLibraries: boolean;
@@ -433,6 +434,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.searching': (_, e) => yes(e.query !== ''),
   'env.searchFocused': (_, e) => yes(selectEnv(e, 'flags', 'flag:search-focused', flags => flags.includes('search-focused'))),
   'env.canLive': (_, e) => yes(e.canLive),
+  'env.favoritesAllowed': (_, e) => yes(e.favoritesAllowed),
   'env.canPlaylists': (_, e) => yes(e.canPlaylists),
   'env.canSwitchProfile': (_, e) => yes(e.canSwitchProfile),
   'env.canManageLibraries': (_, e) => yes(e.canManageLibraries),

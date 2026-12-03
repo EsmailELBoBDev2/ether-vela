@@ -201,7 +201,7 @@ function makeMusicHarness() {
     },
   };
 
-  const box = new StateBox({ music: initialMusic } as unknown as VelaState);
+  const box = new StateBox({ ownerFeatures: { favoritesAllowed: true, playlistsAvailable: true }, music: initialMusic } as unknown as VelaState);
   const session = {
     features: {
       favoritesList: { available: true, roles: ['track', 'album', 'artist'] },

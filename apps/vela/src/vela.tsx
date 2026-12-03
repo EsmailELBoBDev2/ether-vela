@@ -457,6 +457,17 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const closeAddToPlaylist = useCallback(() => setPlaylistTarget(null), []);
   // The sheet stays drawn while it leaves (presence.tsx).
   const shownPlaylistTarget = useLast(playlistTarget);
+  const canPlaylists = state.ownerFeatures.playlistsAvailable === true;
+  useEffect(() => { if (!canPlaylists) closeAddToPlaylist(); }, [canPlaylists, closeAddToPlaylist]);
+  useEffect(() => {
+    if (state.auth.phase !== 'signed-in') return;
+    const refresh = () => {
+      if (AppState.currentState === 'active') void store.refreshOwnerFeatures();
+    };
+    const foreground = AppState.addEventListener('change', next => { if (next === 'active') refresh(); });
+    const interval = setInterval(refresh, 15_000);
+    return () => { foreground.remove(); clearInterval(interval); };
+  }, [store, state.auth.phase]);
   const backHeld = useBackHeld();
   const homeVisible = pathname === '/' && !pickerOpen && !playlistTarget && !state.auth.plexSwitching && !backHeld;
   useEffect(() => {
@@ -653,7 +664,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
           overlayOpen={pickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
         />}
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
-        {shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
+        {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
         {profiles && overlayHost ? <HostContext.Provider value={overlayHost}>
           <PlexProfileDialog provider="Silo" profiles={profiles.items} currentProfileId={state.auth.viewerId} error={profiles.error}
             onChoose={(id, pin) => store.auth.chooseViewerProfile(id, pin)} onRestart={() => store.auth.openViewerProfiles()}
