@@ -100,7 +100,7 @@ export class Rows {
         if (this.expired.has(wire)) throw this.expired.get(wire);
         mapped = await read(wire, more ? value!.nextCursor : undefined);
       } catch (error) {
-        if (trust !== this.trust()) return again();
+        if (epoch === this.session.epoch && trust !== this.trust()) return again();
         // The row as last drawn (this page, else Home) is found again in Home read afresh.
         const shown = value ?? this.box.get().home.value?.rows.find(row => row.id === wire) ?? this.shown.get(id);
         if (!supersededRow(error) || !shown) throw error;

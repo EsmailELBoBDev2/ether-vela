@@ -168,15 +168,21 @@ export class Home {
     this.reconcileGeneration++;
     this.reconcileController?.abort();
     this.reconcileController = undefined;
-    // A page being read reads again when it lands (Rows.load).
-    this.box.update('rows', rows => Object.fromEntries(Object.entries(rows).filter(([, page]) => page.load === 'loading')));
-    if (state.home.load === 'idle') return;
-    this.controller?.abort();
-    this.reading = undefined;
-    this.controller = undefined;
-    // Home loads again from nothing: a read that fails shows Try again.
-    this.box.update('home', home => ({ ...initialHome, progressRevision: home.progressRevision }));
-    void this.load();
+    // Home's own See all pages go (a library's pages stay); one being read shows nothing until it
+    // reads again when it lands (Rows.load).
+    const reread = state.home.load !== 'idle';
+    if (reread) {
+      this.controller?.abort();
+      this.reading = undefined;
+      this.controller = undefined;
+    }
+    // Home loads again from nothing (a read that fails shows Try again), in the same change as its pages.
+    const now = this.box.get();
+    const shelves = new Set(now.home.value?.rows.map(row => row.id));
+    const rows = Object.fromEntries(Object.entries(now.rows).flatMap(([id, page]) =>
+      !shelves.has(id) ? [[id, page]] : page.load === 'loading' ? [[id, loading<Row>()]] : []));
+    this.box.replace({ ...now, rows, home: reread ? { ...initialHome, progressRevision: now.home.progressRevision } : now.home });
+    if (reread) void this.load();
   }
 
   /** Read home unless it is already read or being read. */

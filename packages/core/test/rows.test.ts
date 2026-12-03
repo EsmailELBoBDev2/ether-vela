@@ -88,3 +88,21 @@ test('a page read refused because the libraries Home trusted changed meanwhile r
   expect(box.get().rows.r?.load).toBe('ready');
   expect(calls).toBe(2);
 });
+
+test('a page read refused after the session changed (sign-out, another server) is not read again', async () => {
+  const box = new StateBox({ rows: {}, home: { value: undefined } } as unknown as VelaState);
+  let trust = 0;
+  let calls = 0;
+  let reset = () => {};
+  const session = { epoch: 0, onReset: (fn: () => void) => { reset = fn; }, ready: async () => ({ adapter: { row: async () => {
+    // Read again (as it should not be): answered, so the test ends.
+    if (++calls > 3) return { id: 'r', name: 'Shelf', receiptToken: '', items: [], continuation: 'exhausted' };
+    // Signed out (or another server chosen) meanwhile: a new session, and Home trusts nothing it named.
+    session.epoch++; trust++; reset();
+    throw new VelaError({ class: 'transient', code: 'lookup_superseded', message: 'Signed in again meanwhile' } as never, 409);
+  } }, images: async () => undefined }) } as unknown as Session;
+  const rows = new Rows(box, session, () => 320, async () => undefined, undefined, () => trust);
+  await rows.load('r');
+  expect(calls).toBe(1);
+  expect(box.get().rows.r?.load).not.toBe('loading');
+});

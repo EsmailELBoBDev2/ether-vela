@@ -582,3 +582,88 @@ describe('what Home held when the first library is hidden', () => {
     } finally { stalled.resolve(); }
   });
 });
+
+describe('pages held or being read when the first library is hidden', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  const reads = (seen: Seen[], path: string) => seen.filter(({ url }) => url.pathname === path).length;
+
+  test('a See all page reading its next page when a library the film moved to is hidden never shows it', async () => {
+    const stalled = Promise.withResolvers<void>();
+    let parent = 'library-A';
+    const titles = () => [{ ...film, ParentId: parent }, ...Array.from({ length: 70 }, (_, i) => ({ ...film, Id: `c${i}`, Name: `C ${i}`, ParentId: 'library-C' }))];
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': async ({ url }: Seen) => {
+        const start = Number(url.searchParams.get('StartIndex') ?? 0), limit = Number(url.searchParams.get('Limit') ?? 100);
+        if (start > 0) await stalled.promise;
+        const all = titles();
+        return { Items: all.slice(start, start + limit), TotalRecordCount: all.length };
+      },
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+    });
+    const store = await signedIn();
+    try {
+      await store.home.load();
+      await store.rows.load('resume');
+      const more = store.rows.load('resume', true);
+      // Everything Home or the page shows while a library is hidden, at every change.
+      const leaks: string[] = [];
+      const stop = store.subscribe(() => {
+        const state = store.getState();
+        const hidden = homeHiddenLibraries(state);
+        if (!hidden?.length) return;
+        const cards = [...(state.home.value?.rows.flatMap(row => row.items) ?? []), ...(state.rows.resume?.value?.items ?? [])];
+        if (withoutHiddenLibraries(cards, hidden).some(card => card.id === 'm1')) leaks.push(state.rows.resume?.load ?? 'none');
+      });
+      parent = 'library-B';
+      store.libraryOrders.setHidden('library-B', true);
+      expect(store.getState().rows.resume?.value).toBeUndefined();
+      stalled.resolve();
+      await more;
+      await until(() => store.getState().home.load === 'ready' && store.getState().rows.resume?.load === 'ready');
+      await settle();
+      stop();
+      expect(leaks).toEqual([]);
+      expect(store.getState().rows.resume!.value!.items.find(card => card.id === 'm1')?.libraryId).toBe('library-B');
+    } finally { stalled.resolve(); }
+  });
+
+  test('a page a library opened, not Home, is kept and still reads', async () => {
+    signedInRoutes({
+      'GET /jf/Users/A/Views': { Items: [view('movies'), view('shows')] },
+      'GET /jf/Items/m1/Ancestors': [view('shows')],
+    });
+    const store = await signedIn();
+    await store.home.load();
+    const shelf = { ...store.getState().home.value!.rows[0]!, id: 'library:shows:played', name: 'Watched' };
+    store.rows.seed(shelf);
+    store.libraryOrders.setHidden('movies', true);
+    await until(() => store.getState().home.load === 'ready');
+    expect(store.getState().rows['library:shows:played']?.load).toBe('ready');
+    expect(store.getState().rows['library:shows:played']?.error ?? '').toBe('');
+  });
+
+  test('signing out while a See all read runs, with a library hidden from the start, reads nothing more', async () => {
+    const held = Promise.withResolvers<void>();
+    let hold = false;
+    const seen = signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': async () => { if (hold) { await held.promise; return new Response('busy', { status: 400 }); } return { Items: [film], TotalRecordCount: 1 }; },
+      'GET /jf/Users/A/Views': { Items: [view('movies'), view('shows')] },
+      'GET /jf/Items/m1/Ancestors': [view('shows')],
+    });
+    const store = await signedIn();
+    try {
+      hide(store, 'movies');
+      await store.home.load();
+      hold = true;
+      const page = store.rows.load('resume');
+      await until(() => reads(seen, '/jf/Users/A/Items/Resume') === 2);
+      await store.auth.signOut();
+      await until(() => store.getState().auth.phase === 'signed-out');
+      held.resolve();
+      await page;
+      await settle();
+      expect(reads(seen, '/jf/Users/A/Items/Resume')).toBe(2);
+      expect(store.getState().rows.resume).toBeUndefined();
+    } finally { held.resolve(); }
+  });
+});
