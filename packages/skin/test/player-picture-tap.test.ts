@@ -187,13 +187,13 @@ test('a live stream takes tap steps only once the engine has reported its window
 
 // A press as the picture's Pressable reports it, and the gesture its pointer events have marked.
 // The handlers name the event's kind: a native pointer payload carries no `type`.
-type Feed = ['down' | 'cancel', { pointerType?: string }];
-const gesture = (...events: Feed[]) => events.reduce<PictureGesture>((marked, [kind, payload]) => pictureGesture(marked, kind, payload), NO_GESTURE);
+type Feed = ['down' | 'up' | 'cancel', { pointerType?: string; isTrusted?: boolean }];
+const gesture = (...events: Feed[]) => events.reduce<PictureGesture>((marked, [kind, payload]) => pictureGesture(marked, kind, payload, 0), NO_GESTURE);
 const down = (pointerType: string): Feed => ['down', { pointerType }];
 const cancel: Feed = ['cancel', {}];
 const WEB = { pointers: true, mouse: false };
 const NATIVE = { pointers: false, mouse: false };
-const finger = (press: PicturePress, marked: PictureGesture = NO_GESTURE, host = WEB) => fingerPress(marked, press, host);
+const finger = (press: PicturePress, marked: PictureGesture = NO_GESTURE, host = WEB, now = 0) => fingerPress(marked, press, host, now);
 
 test('on the web a click that names no pointer is a finger only after a finger or a pen pressed the picture', () => {
   // Older browsers and synthetic activations click without a pointer type.
@@ -206,7 +206,7 @@ test('on the web a click that names no pointer is a finger only after a finger o
   expect(finger({ pageX: 100, isTrusted: true }, gesture(down('touch'), cancel))).toBe(false);
   // A click that names its pointer is taken at its word.
   expect(finger({ pageX: 700, pointerType: 'touch', isTrusted: true }, gesture(down('mouse')))).toBe(true);
-  expect(finger({ pageX: 100, pointerType: 'mouse', isTrusted: true }, gesture(down('touch')))).toBe(false);
+  expect(finger({ pageX: 100, pointerType: 'mouse', isTrusted: true }, gesture(down('mouse')))).toBe(false);
   // A key press on the web clicks with an empty pointer type.
   expect(finger({ pageX: 0, pointerType: '', isTrusted: true }, gesture(down('touch')))).toBe(false);
 });
@@ -248,14 +248,14 @@ test('where the host delivers pointer events to a native press, they decide over
 });
 
 test('a pointer that is not a finger or a pen marks the gesture as no finger’s', () => {
-  expect(gesture(down('touch'))).toBe('finger');
-  expect(gesture(down('pen'))).toBe('finger');
-  expect(gesture(down('touch'), down('mouse'))).toBe('other');
-  expect(gesture(down('touch'), cancel)).toBe('other');
+  expect(gesture(down('touch'))?.pointer).toBe('finger');
+  expect(gesture(down('pen'))?.pointer).toBe('finger');
+  expect(gesture(down('touch'), down('mouse'))?.pointer).toBe('other');
+  expect(gesture(down('touch'), cancel)?.pointer).toBe('other');
   expect(gesture()).toBeNull();
   // The kind comes from the handler, so a payload with no `type` (iOS Fabric) still marks the gesture.
-  expect(pictureGesture(NO_GESTURE, 'down', { pointerType: 'touch' })).toBe('finger');
-  expect(pictureGesture('finger', 'cancel', { pointerType: 'touch' })).toBe('other');
+  expect(pictureGesture(NO_GESTURE, 'down', { pointerType: 'touch' }, 5)).toEqual({ pointer: 'finger', at: 5 });
+  expect(pictureGesture(gesture(down('touch')), 'cancel', { pointerType: 'touch' }, 5)?.pointer).toBe('other');
 });
 
 test('only a live edge the engine measured lets taps step a live stream', () => {
@@ -267,4 +267,39 @@ test('only a live edge the engine measured lets taps step a live stream', () => 
   expect(engineWindow({ edgeSeconds: null, edgeSource: null })).toBe(false);
   expect(engineWindow(null)).toBe(false);
   expect(engineWindow(undefined)).toBe(false);
+});
+
+// WebKit's touch emulation: a finger's pointerdown, then a compatibility click that says `mouse`.
+test('a click that says mouse right after a finger pressed the picture is that finger’s tap', () => {
+  const touched = gesture(down('touch'));
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, touched, WEB, 120)).toBe(true);
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, gesture(down('pen')), WEB, 120)).toBe(true);
+  // The press takes the gesture's mark, so the next click that says mouse has no finger behind it.
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, NO_GESTURE, WEB, 200)).toBe(false);
+});
+
+test('a real mouse click is a mouse click, after its own pointerdown or with none in its gesture', () => {
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, gesture(down('mouse')), WEB, 50)).toBe(false);
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, gesture(down('touch'), down('mouse')), WEB, 50)).toBe(false);
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, NO_GESTURE, WEB, 50)).toBe(false);
+  // A gesture the browser took back leaves no finger for the click.
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, gesture(down('touch'), cancel), WEB, 50)).toBe(false);
+});
+
+test('a finger’s pointerdown long past, or a script’s, never turns a mouse click into a tap', () => {
+  const touched = gesture(down('touch'));
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, touched, WEB, 600)).toBe(true);
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, touched, WEB, 5_000)).toBe(false);
+  // A script's click, or a finger's pointerdown a script sent, pairs with nothing.
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: false }, touched, WEB, 50)).toBe(false);
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, gesture(['down', { pointerType: 'touch', isTrusted: false }]), WEB, 50)).toBe(false);
+});
+
+test('a mouse button let go over the picture keeps its click a mouse click, even if a finger touched down meanwhile', () => {
+  const up = (pointerType: string): Feed => ['up', { pointerType }];
+  const held = gesture(down('mouse'), down('touch'), up('mouse'));
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, held, WEB, 50)).toBe(false);
+  // A finger lifting, or a script's mouse pointerup, leaves the finger's mark.
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, gesture(down('touch'), up('touch')), WEB, 50)).toBe(true);
+  expect(finger({ pageX: 700, pointerType: 'mouse', isTrusted: true }, gesture(down('touch'), ['up', { pointerType: 'mouse', isTrusted: false }]), WEB, 50)).toBe(true);
 });

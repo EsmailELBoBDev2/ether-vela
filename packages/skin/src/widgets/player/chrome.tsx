@@ -133,8 +133,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   const interrupt = () => { interruptedAt.current = Date.now(); };
   /** What the picture's pointer events have said of the press under way (picture-tap.ts). */
   const gesture = useRef<PictureGesture>(NO_GESTURE);
-  const pictureDown = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'down', event.nativeEvent); };
-  const pictureCancel = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'cancel', event.nativeEvent); };
+  const pictureDown = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'down', event.nativeEvent, Date.now()); };
+  const pictureUp = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'up', event.nativeEvent, Date.now()); };
+  const pictureCancel = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'cancel', event.nativeEvent, Date.now()); };
   const androidMouse = useAndroidMouse();
   /** What a double tap's run has stepped, shown over the half it was tapped in until the run ends (picture-tap.ts). */
   const [tapped, setTapped] = useState<{ side: TapSide; seconds: number } | null>(null);
@@ -377,15 +378,16 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   const tapStage = (event: GestureResponderEvent) => {
     upNext.activity();
     // Every press takes the gesture's mark, so no later click can use it.
-    const finger = fingerPress(gesture.current, event.nativeEvent, { pointers: !!pointerEvents, mouse: androidMouse });
+    const finger = fingerPress(gesture.current, event.nativeEvent, { pointers: !!pointerEvents, mouse: androidMouse }, Date.now());
     gesture.current = NO_GESTURE;
     if (opened) {
       setOpened(null);
       lastTap.current = NO_TAP;
     }
     // A mouse click on the picture plays or pauses (and shows the chrome), as in every desktop
-    // web player; a double click changes full screen only (picture-click.ts).
-    else if (POINTER_CLICKS) {
+    // web player; a double click changes full screen only (picture-click.ts). A finger or a pen
+    // taps, on a touch screen beside a mouse too.
+    else if (POINTER_CLICKS && !finger) {
       const undo = takeUndo();
       const click = pictureClick(lastClick.current, {
         now: Date.now(),
@@ -519,6 +521,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
         // or pauses there, which a press here would undo.
         onPress={ANDROID_TV ? undefined : tapStage}
         onPointerDown={pictureDown}
+        onPointerUp={pictureUp}
         onPointerCancel={pictureCancel}
         style={StyleSheet.absoluteFill}
         focusable={Platform.isTV ? !idle.visible : Platform.OS === 'android'}

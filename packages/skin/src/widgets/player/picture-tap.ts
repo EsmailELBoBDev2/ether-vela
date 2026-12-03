@@ -24,18 +24,26 @@ export interface PicturePress {
   isTrusted?: boolean;
 }
 
-/** What the picture's pointer events have said of the press under way: a finger or a pen pressed
- * it, something else did (or the host cancelled the gesture), or nothing has since the last press. */
-export type PictureGesture = 'finger' | 'other' | null;
+/** What the picture's pointer events have said of the press under way, and when: a finger or a pen
+ * pressed it, something else did (or the host cancelled the gesture), or nothing has since the last
+ * press. */
+export type PictureGesture = { pointer: 'finger' | 'other'; at: number } | null;
 
 export const NO_GESTURE: PictureGesture = null;
 
+/** A click that says `mouse` this soon after a finger's or a pen's pointerdown on the picture is
+ * that press's own: WebKit follows a tap's touch pointerdown with a compatibility click that names
+ * the mouse. */
+export const TOUCH_CLICK_MS = 1000;
+
 /** The gesture after one of the picture's pointer events. Its handler names the kind, because a
  * native pointer payload carries no `type`. A gesture the host cancels (a scroll, a system
- * gesture) ends without a finger's tap. */
-export function pictureGesture(_gesture: PictureGesture, kind: 'down' | 'cancel', event: { pointerType?: string }): PictureGesture {
-  if (kind === 'cancel') return 'other';
-  return event.pointerType === 'touch' || event.pointerType === 'pen' ? 'finger' : 'other';
+ * gesture) ends without a finger's tap, and a script's pointerdown is no finger's. A mouse button
+ * let go over the picture makes the click that follows the mouse's, whatever touched it meanwhile. */
+export function pictureGesture(gesture: PictureGesture, kind: 'down' | 'up' | 'cancel', event: { pointerType?: string; isTrusted?: boolean }, now: number): PictureGesture {
+  if (kind === 'up') return event.pointerType === 'mouse' && event.isTrusted !== false ? { pointer: 'other', at: now } : gesture;
+  const finger = kind === 'down' && event.isTrusted !== false && (event.pointerType === 'touch' || event.pointerType === 'pen');
+  return { pointer: finger ? 'finger' : 'other', at: now };
 }
 
 /** What the host says of its input (the picture's SkinHost and android-pointer.ts). */
@@ -47,17 +55,21 @@ export interface PressHost {
 }
 
 /**
- * This press on the picture came from a finger or a pen, the one fact a tap on a half asks
- * (chrome.tsx tapStage). A press with no place (a key, a television's select) never does. A click
- * that names its pointer is taken at its word; for one that names none, a script's never counts,
- * and on a host with pointer events only a finger's or a pen's pointerdown in its gesture makes it
- * one. A host without them reports its input itself.
+ * This press on the picture came from a finger or a pen, the one fact that picks between a tap and a
+ * mouse click (chrome.tsx tapStage). A press with no place (a key, a television's select) never
+ * does. A click that names its pointer is taken at its word, except a browser's click that says
+ * `mouse` within TOUCH_CLICK_MS of a finger's or a pen's pointerdown in its gesture, which is that
+ * finger's. For a click that names none, a script's never counts, and on a host with pointer events
+ * only a finger's or a pen's pointerdown in its gesture makes it one. A host without them reports
+ * its input itself.
  */
-export function fingerPress(gesture: PictureGesture, press: PicturePress, host: PressHost): boolean {
+export function fingerPress(gesture: PictureGesture, press: PicturePress, host: PressHost, now: number): boolean {
   if (typeof press.pageX !== 'number') return false;
+  if (press.pointerType === 'mouse' && press.isTrusted !== false && gesture?.pointer === 'finger'
+    && now - gesture.at < TOUCH_CLICK_MS) return true;
   if (press.pointerType !== undefined) return press.pointerType === 'touch' || press.pointerType === 'pen';
   if (press.isTrusted === false) return false;
-  if (host.pointers) return gesture === 'finger';
+  if (host.pointers) return gesture?.pointer === 'finger';
   return !host.mouse;
 }
 
