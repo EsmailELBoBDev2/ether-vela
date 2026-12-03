@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { heldGuideDirection } from '../src/widgets/guide/held-direction';
+import { guideDirectionQueue } from '../src/widgets/guide/direction-queue';
 import { latestFocusFrame } from '../src/focus-frame';
 import { guideAccessibilityLabel, guideDetailsProgramme, guideFocusSelection, guideProgrammeOutlined, guideTimeStep, missingGuideCoverage } from '../src/widgets/guide/focus-selection';
 import type { GuideChannel, GuideProgramme } from '@vela/core';
@@ -45,7 +46,43 @@ test('leaving the guide clears the reduced state and invalidates an outstanding 
   expect(held.snapshot()).toBe(false);
 });
 
-test('held Right waits for the final loaded cell before restoring matching details and accessibility', async () => {
+test('a held repeat keeps one waiting step until presentation acknowledges the previous step', () => {
+  const input = guideDirectionQueue();
+  input.input('ArrowRight', true);
+  expect(input.peek()).toBe('ArrowRight');
+  input.waitForCommit(input.take());
+  expect(input.waitingRepeat()).toBe(true);
+  for (let i = 0; i < 48; i++) input.input('ArrowRight', true);
+  expect(input.peek()).toBeUndefined();
+  expect(input.idle()).toBe(false);
+  input.committed();
+  expect(input.waitingRepeat()).toBe(false);
+  expect(input.peek()).toBe('ArrowRight');
+  input.take();
+  expect(input.idle()).toBe(true);
+});
+
+test('fresh presses replace stale repeats and retain all twenty paced steps in order', () => {
+  const input = guideDirectionQueue();
+  input.waitForCommit();
+  expect(input.waitingRepeat()).toBe(false);
+  input.input('ArrowRight', true);
+  const presses = Array.from({ length: 20 }, (_, i) => i % 2 ? 'ArrowDown' : 'ArrowLeft');
+  for (const key of presses) input.input(key, false);
+  input.input('ArrowDown', true);
+  input.quiet();
+  expect(input.peek()).toBeUndefined();
+  input.committed();
+  const accepted = [];
+  for (let key = input.peek(); key; key = input.peek()) {
+    accepted.push(key);
+    input.take();
+  }
+  expect(accepted).toEqual(presses);
+  expect(input.idle()).toBe(true);
+});
+
+test('releasing held Right discards the repeat blocked on listings and keeps outline, details and accessibility aligned', async () => {
   const programme = (id: string, name: string, at: number, startLabel: string): GuideProgramme => ({
     id, name, at, span: 30, startLabel, endLabel: '', summary: '', airing: false, ended: false, startsInLabel: '',
     leftId: '', rightId: '', upId: '', downId: '', progress: 0, remainingLabel: '', durationLabel: '',
@@ -68,6 +105,7 @@ test('held Right waits for the final loaded cell before restoring matching detai
   let accessibility = '';
   let details = '';
   let logical = guideFocusSelection(channel, 0);
+  const input = guideDirectionQueue();
   const right = latestFocusFrame<number>(run => frames.push(run), minute => {
     // The last repeat lands outside the initial listings. A completed load hands
     // the same intent back to presentation before the decorations can return.
@@ -89,22 +127,21 @@ test('held Right waits for the final loaded cell before restoring matching detai
   frames.shift()?.();
   expect(outline).toBe(next.name);
   held.input(true, 3);
-  held.waitForPresentation();
+  for (let i = 0; i < 48; i++) input.input('ArrowRight', true);
   const boundary = guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 1470)!;
   expect(boundary.programme?.name).toBe(tomorrow.name);
-  right.request(boundary.minute);
-  frames.shift()?.();
+  expect(missingGuideCoverage(logical.focus.minute, boundary.minute, ranges)).toBe(60);
+  const unlisten = held.subscribeQuiet(input.quiet);
   held.quiet(3);
   await Bun.sleep(5);
-  expect(held.snapshot()).toBe(true);
-  expect(details).toBe('');
+  expect(held.snapshot()).toBe(false);
+  expect(input.idle()).toBe(true);
 
   channel.programmes = [first, next, last, tomorrow];
   ranges = [{ from: 0, to: 90 }, { from: 1440, to: 1470 }];
-  right.request(guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 1470)!.minute);
-  frames.shift()?.();
-  expect(held.snapshot()).toBe(false);
-  expect(outline).toBe(last.name);
-  expect(details).toBe(last.name);
-  expect(accessibility).toBe('Five. Last programme. 8:00 PM');
+  expect(input.peek()).toBeUndefined();
+  expect(outline).toBe(next.name);
+  expect(details).toBe(next.name);
+  expect(accessibility).toBe('Five. Next programme. 7:30 PM');
+  unlisten();
 });

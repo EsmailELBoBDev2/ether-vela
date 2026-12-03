@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { VelaError } from '@vela/core';
 import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
+import { coversRange } from '../src/widgets/guide/navigation';
 
 const MINUTE = 60000;
 const unavailable = (retryAfter: string | null = null) => new VelaError({ class: 'capacity', code: 'service_unavailable', message: 'Unavailable', retry: { allowed: true } }, 503, retryAfter);
@@ -203,4 +204,51 @@ test('continuous viewport changes fetch at the first deadline, not after scrolli
     await time.advance(49); expect(reads).toBe(initial);
     await time.advance(1); expect(reads).toBeGreaterThan(initial);
   } finally { close(); controller.dispose(); }
+});
+
+test('held time navigation publishes nearby listings before requesting the distant lookahead', async () => {
+  const time = clock();
+  let farStart = Infinity;
+  let farCalls = 0;
+  let releaseFar!: () => void;
+  const farRead = new Promise<void>(resolve => { releaseFar = resolve; });
+  const source: LiveOptions['source'] = {
+    channels: async () => ({ items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+    guide: async query => {
+      if (Date.parse(query.from) >= farStart) {
+        farCalls++;
+        await farRead;
+      }
+      return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+    },
+    tune: async () => { throw new Error('Unexpected preview'); },
+    stop: async () => {},
+  };
+  const controller = new LiveController({ source, timing: time.timing, scope: 'held-time-priority', memory: { get: () => null, set: () => {} }, openWatch: () => {} });
+  controller.setGuideRange(660, 750);
+  const close = controller.open('guide');
+  try {
+    await time.advance(200);
+    const initial = controller.view().guide!;
+    expect(coversRange(initial.loadedRanges!, 920, 1030)).toBe(false);
+    farStart = initial.startsAt! + 1080 * MINUTE;
+    controller.setGuideRange(720, 1450, { from: 720, to: 1080 });
+    await time.advance(100);
+    expect(farCalls).toBe(0);
+    expect(coversRange(controller.view().guide!.loadedRanges!, 920, 1030)).toBe(true);
+    expect(coversRange(controller.view().guide!.loadedRanges!, 1080, 1200)).toBe(false);
+
+    // Requesting the same coverage again while a key waits keeps the far read.
+    controller.setGuideRange(720, 1450, { from: 720, to: 1080 });
+    await time.advance(100);
+    expect(farCalls).toBeGreaterThan(0);
+    expect(coversRange(controller.view().guide!.loadedRanges!, 920, 1030)).toBe(true);
+    releaseFar();
+    await time.settle();
+    expect(coversRange(controller.view().guide!.loadedRanges!, 1080, 1200)).toBe(true);
+  } finally {
+    releaseFar();
+    close();
+    controller.dispose();
+  }
 });

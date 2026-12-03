@@ -111,6 +111,13 @@ test('scrolling keeps completed rows without fetching them again or crossing a r
   expect(next.channels[0]?.programmes).toEqual(first.channels[0]?.programmes);
   expect(next.channels[1]?.listingsLoaded).toBe(true);
   const before = requests.length;
+  const held = await loadGuide(api, 0, NOW, scope, undefined, undefined, ['two'], { from: 720, to: 900 },
+    { projectRequestedChannels: true });
+  expect(held.channels.map(channel => channel.id)).toEqual(['one', 'two', 'three']);
+  expect(held.channels[0]).toMatchObject({ listingsLoaded: false, programmes: [], now: '' });
+  expect(held.channels[1]?.programmes).toEqual(next.channels[1]?.programmes);
+  const settled = await loadGuide(api, 0, NOW, scope, undefined, undefined, ['two'], { from: 720, to: 900 });
+  expect(settled.channels[0]?.programmes).toEqual(first.channels[0]?.programmes);
   await loadGuide(api, 0, NOW, scope, undefined, undefined, ['one'], { from: 720, to: 900 });
   expect(requests).toHaveLength(before);
   const refreshed = await loadGuide(api, 0, NOW, scope, undefined, undefined, ['three'], { from: 720, to: 900 }, { revalidate: {} });

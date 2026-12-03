@@ -9,7 +9,7 @@ import { Tile, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure } from './diagnostics';
 import { coversRange, timeWindow } from './navigation';
-import { guideDayOffset, requestedDays, timeline } from './timeline';
+import { guideDayOffset, prependOffset, requestedDays, timeline } from './timeline';
 
 /** Where Live TV is on screen. Multiview reads the lineup and listings but never tunes the preview tile. */
 export type Surface = 'guide' | 'home' | 'watch' | 'multiview';
@@ -61,6 +61,7 @@ const MINUTE = 60000;
 const DAYS = 7;
 const HOME_ZAP_WAIT = 800;
 const WATCH_ZAP_WAIT = 1100;
+type GuideRange = { from: number; to: number };
 
 export class LiveController {
   private disposed = false;
@@ -87,7 +88,8 @@ export class LiveController {
   private loadGeneration = 0;
   private guideIds: string[] = [];
   private guideIdsKey = "";
-  private guideRange: { from: number; to: number } | undefined;
+  private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
+  private guideLookahead: GuideRange | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
@@ -168,6 +170,7 @@ export class LiveController {
     if (next < this.firstDay - 1 || next > this.lastDay + 1) {
       this.blocks.clear();
       this.guideRange = undefined;
+      this.guideLookahead = undefined;
       this.firstDay = this.lastDay = next;
     }
     this.day = next;
@@ -187,10 +190,29 @@ export class LiveController {
     this.scheduleFetch();
   }
 
-  setGuideRange(from: number, to: number): void {
+  setGuideRange(from: number, to: number, near?: GuideRange): void {
+    if (near) {
+      if (this.guideLookahead?.from === from && this.guideLookahead.to === to) return;
+      if (this.guideRange?.from === from && this.guideRange.to === to) {
+        this.setRequestedGuideRange(from, to, true);
+        return;
+      }
+      this.guideLookahead = { from, to };
+      this.setRequestedGuideRange(near.from, near.to, true);
+      // Advancing to the full range needs a completion even if the near
+      // request fits inside the current three-hour query boundaries.
+      this.scheduleFetch();
+      return;
+    }
+    this.guideLookahead = undefined;
+    this.setRequestedGuideRange(from, to);
+  }
+
+  private setRequestedGuideRange(from: number, to: number, projectRequestedChannels = false): void {
     const previous = this.guideRange;
-    this.guideRange = { from, to };
-    if (!previous || Math.floor(previous.from / 180) !== Math.floor(from / 180) || Math.ceil(previous.to / 180) !== Math.ceil(to / 180)) this.scheduleFetch();
+    this.guideRange = { from, to, projectRequestedChannels };
+    if (!previous || previous.projectRequestedChannels !== projectRequestedChannels ||
+        Math.floor(previous.from / 180) !== Math.floor(from / 180) || Math.ceil(previous.to / 180) !== Math.ceil(to / 180)) this.scheduleFetch();
     if (!this.guide || !this.blocks.size) return;
     const loaded = [...this.blocks.keys()].sort((a, b) => a - b);
     let changed = false;
@@ -407,6 +429,7 @@ export class LiveController {
       this.day = this.firstDay = this.lastDay = 0;
       this.clockUntil = 0;
       this.guideRange = undefined;
+      this.guideLookahead = undefined;
       // The clock has left every retained day (for example after a long sleep).
       if (!this.pendingRead) this.scheduleFetch();
     }
@@ -420,6 +443,8 @@ export class LiveController {
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     const generation = ++this.loadGeneration;
     const read = this.pendingRead;
+    const lookahead = this.guideLookahead;
+    const previousGuide = this.guide;
     const channels = this.guide?.channels ?? [];
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
@@ -450,7 +475,9 @@ export class LiveController {
         return Promise.resolve(advanceGuideClock(block, this.now));
       }
       return loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
-        { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive, archiveDays: this.catchUpOffer.maxDays, initialLineup: this.surfaces.has('guide') && !base.length });
+        { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
+          archiveDays: this.catchUpOffer.maxDays, initialLineup: this.surfaces.has('guide') && !base.length,
+          projectRequestedChannels: this.surfaces.has('guide') && this.guideRange?.projectRequestedChannels });
     })).then(
       models => {
         if (generation !== this.loadGeneration) return;
@@ -466,7 +493,8 @@ export class LiveController {
           this.scheduleFetch();
           if (!this.guide) return;
         }
-        this.guide = timeline(this.blocks, this.day);
+        const guide = timeline(this.blocks, this.day);
+        this.guide = guide;
         this.load = 'ready';
         this.clockUntil = Math.max(this.clockUntil, ...models.map(model => model.currentUntil ?? 0));
         if (this.pendingRead === read) this.pendingRead = undefined;
@@ -475,6 +503,12 @@ export class LiveController {
         this.timing.clear(this.unavailableTimer);
         this.updateTile();
         if (!base.length && models[0]?.channels.length) this.scheduleFetch();
+        if (lookahead && this.guideLookahead === lookahead) {
+          const added = prependOffset(previousGuide?.dayStarts ?? {}, guide.dayStarts,
+            previousGuide?.startsAt, guide.startsAt);
+          this.guideLookahead = undefined;
+          this.setRequestedGuideRange(lookahead.from + added, lookahead.to + added, true);
+        }
         this.prefetchClock();
         this.emit();
       },

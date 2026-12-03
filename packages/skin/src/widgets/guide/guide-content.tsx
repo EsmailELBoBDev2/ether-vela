@@ -175,7 +175,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     controller.setRetainedChannels([selected.channel, handOff?.channelId ?? "", view.tunedId]);
   }, [controller, selected.channel, handOff?.channelId, view.tunedId]);
   useEffect(() => () => controller.setRetainedChannels([]), [controller]);
-  const onRange = useCallback((from: number, to: number) => controller.setGuideRange(from, to), [controller]);
+  const onRange = useCallback<BodyProps['onRange']>((from, to, near) => controller.setGuideRange(from, to, near), [controller]);
   const onVisible = useCallback((ids: string[]) => controller.setGuideChannels(ids), [controller]);
   const pickDay = (day: number) => {
     controller.chooseDay(day);
@@ -415,7 +415,7 @@ interface BodyProps {
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
-  onRange(from: number, to: number): void;
+  onRange(from: number, to: number, near?: { from: number; to: number }): void;
   onVisible(ids: string[]): void;
   onAll(): void;
 }

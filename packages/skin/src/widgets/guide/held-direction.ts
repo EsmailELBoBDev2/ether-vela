@@ -9,6 +9,8 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
   let quietElapsed = false;
   let finishPresentation: (() => void) | null | undefined;
   const listeners = new Set<() => void>();
+  const quietListeners = new Set<() => void>();
+  const notifyQuiet = () => quietListeners.forEach(listener => listener());
 
   const publish = (next: boolean) => {
     if (active === next) return;
@@ -29,6 +31,7 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
     clear();
   };
   const expire = () => {
+    if (sequence === undefined) notifyQuiet();
     quietElapsed = true;
     finish();
   };
@@ -37,6 +40,10 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    subscribeQuiet(listener: () => void) {
+      quietListeners.add(listener);
+      return () => { quietListeners.delete(listener); };
     },
     input(repeat: boolean, nextSequence?: number) {
       if (!repeat && !active) return;
@@ -51,6 +58,7 @@ export function heldGuideDirection(pause = GUIDE_REPEAT_PAUSE_MS) {
       if (!active || sequence !== suppliedSequence) return false;
       clearTimeout(timer);
       timer = setTimeout(expire, Math.max(0, pause - (Date.now() - lastInput)));
+      notifyQuiet();
       return true;
     },
     waitForPresentation() { finishPresentation = null; },
