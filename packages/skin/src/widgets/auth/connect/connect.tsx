@@ -3,7 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Linking, Platform, ScrollView, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { authFlow, initialAuthFlow, selectedAuthFlow, type AuthFlow } from '@vela/core';
+import { authFlow, initialAuthFlow, msg, selectedAuthFlow, type AuthFlow } from '@vela/core';
 import { holdBack } from '../../../menu-key';
 import { Alert, CodeTiles, Heading, Pill, Waiting, Words } from '../../common/controls';
 import { useAuthLayout } from '../layout-context';
@@ -73,11 +73,19 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
     return () => { release(); window.removeEventListener('keydown', key); };
   }, [flow, kind, authActions, actions, onClose]);
   const run = async (work: () => Promise<unknown>) => {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true); setError('');
-    try { const result = await work() as {error?: string} | undefined; if (result?.error) setError(result.error); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not connect. Try again.'); }
-    finally { setBusy(false); }
+    try {
+      const result = await work() as { error?: string } | boolean | undefined;
+      const failure = typeof result === 'object' ? result?.error : undefined;
+      if (failure) setError(failure);
+      return result !== false && !failure;
+    } catch {
+      setError(msg('server.signInFailed'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
   // Opened to link Plex again: ask for a code at once, as Sign in with Plex does.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,7 +154,8 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
         : step.page === 'plex' || kind === 'plex' ? <PlexStep link={servers.plex} busy={busy} starting={busy && !servers.plex} error="" onStart={() => void run(() => actions.plexStart())} onChoose={id => void run(async () => { const result = await actions.plexChoose(id); if (!result.error && result.id) { setNote(result.note ?? ''); setAdded({id: result.id, name: 'server', kind: result.note ? 'ether' : 'plex'}); send({type: 'server', serverId: result.id}); } return result; })} onChooseProfile={(id, pin) => void run(() => actions.plexChooseProfile(id, pin))} onCancel={back} />
         : step.page === 'code' ? <View style={{ gap: layout?.gap ?? 18, alignItems: 'center' }}>
           {quick?.code ? <CodeTiles code={quick.code} testID="connect-code" /> : <Waiting>Requesting a code…</Waiting>}
-          {quick?.status === 'expired' || quick?.status === 'denied' ? <Alert>{quick.status === 'expired' ? 'Code expired. Go back to request another.' : 'Code rejected. Try again.'}</Alert> : quick?.verificationUrl ? <>
+          {quick?.error ? <Alert>{quick.error}</Alert> : quick?.status === 'expired' || quick?.status === 'denied'
+            ? <Alert>{msg(quick.status === 'expired' ? 'server.codeExpired' : 'server.codeDenied')}</Alert> : quick?.verificationUrl ? <>
             <Waiting>Open the verification page in Silo and enter this code.</Waiting>
             <Pill label="Open verification page" height={44} onPress={() => void Linking.openURL(quick.verificationUrl!)} />
           </> : <Waiting>On a signed-in device, open Quick Connect and enter this code.</Waiting>}
@@ -154,8 +163,13 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
         </View> : auth?.phase === 'starting' || auth?.phase === 'redeeming' ? <Waiting>{auth.phase === 'redeeming' ? `Signing in to ${name}…` : `Connecting to ${name}…`}</Waiting>
         : target === auth?.serverId && auth.plexAvailable && !auth.passwordAvailable && !auth.quickAvailable ? serverPlex
         : <Credentials allowsEmptyPassword={savedRecord?.allowsEmptyPassword} secondary={serverPlex} busy={busy} canPassword={target === auth?.serverId ? auth.passwordAvailable : true} canQuick={target === auth?.serverId ? auth.quickAvailable : true} compact={layout?.landscape || layout?.minimal}
-          onSignIn={(username, password) => void run(() => kind === 'ether' && authActions ? authActions.signIn(username, password) : actions.jellyfinSignIn(target, username, password))}
-          onQuick={() => void run(async () => { if (kind === 'ether' && authActions) await authActions.startQuick(); else await actions.jellyfinQuickStart(target); send({type: 'code'}); })} />}
+          onSignIn={(username, password) => run(() => kind === 'ether' && authActions ? authActions.signIn(username, password) : actions.jellyfinSignIn(target, username, password))}
+          onQuick={() => void run(async () => {
+            if (kind === 'ether' && authActions) return authActions.startQuick();
+            const result = await actions.jellyfinQuickStart(target);
+            if (!result.error) send({ type: 'code' });
+            return result;
+          })} />}
 
         {/* Signed out after the server refused the session: the viewer's kept downloads still play. */}
         {onDownloads && !offline && step.page === 'signin' ? <Pill label="Open Downloads" testID="signin-downloads" height={44} onPress={onDownloads} /> : null}

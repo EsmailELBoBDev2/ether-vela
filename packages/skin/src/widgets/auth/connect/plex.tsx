@@ -64,7 +64,7 @@ export function PlexStep({
       ) : (
         <View style={{ gap: 12 }}>
           {link?.state === 'expired' ? <Alert>{msg('connect.plex.expired')}</Alert> : null}
-          {link?.state === 'failed' ? <Alert>{msg('connect.plex.failed')}</Alert> : null}
+          {link?.state === 'failed' ? <Alert>{link.error || msg('connect.plex.failed')}</Alert> : null}
           <Pill
             primary
             label={msg('connect.plex.start')}
