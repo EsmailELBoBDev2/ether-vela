@@ -125,6 +125,7 @@
   "ui.discOpenFailed": "The disc menu could not be opened. Try again.",
   "ui.discMenuBusy": "The server is already running as many disc menus as it can.",
   "ui.discMenuGraphicsMissing": "The disc’s menu graphics are missing from the server.",
+  "ui.discMenuServerEnded": "The server ended the disc menu session unexpectedly.",
   "ui.discMenuServerUnavailable": "The server could not start a disc menu session right now.",
   "ui.discMenuNoStream": "The server did not provide a video stream for this disc menu.",
   "ui.discMenuStreamUnavailable": "The disc menu stream could not be loaded from the server.",

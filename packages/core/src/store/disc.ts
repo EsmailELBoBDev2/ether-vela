@@ -151,7 +151,10 @@ export class Disc {
     if (answer.id !== run.id || (current && answer.revision <= current.revision)) return;
     if (answer.state.mode === 'ended') {
       void this.close();
-      if (answer.state.reason === 'error') this.fail(discProblemKey(answer.state.error));
+      if (answer.state.reason === 'error') {
+        const reason = discProblemKey(answer.state.error);
+        this.fail(reason === 'ui.discOpenFailed' ? 'ui.discMenuServerEnded' : reason);
+      }
       return;
     }
     if (answer.state.preparing || answer.state.mode !== 'stream') {
