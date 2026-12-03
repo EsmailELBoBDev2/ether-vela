@@ -39,6 +39,7 @@ final class PlaybackClient {
     private var failed = false
     private var reconnecting = false
     private var readRetryStarted: TimeInterval?
+    private var lastRemoteHLSItem: AVPlayerItem?
     private var readRetryAttempt = 0
     private var engine: AetherEngine?
     /// Bytes delivered (through the scoped reader, and Aether's own pull from the source), and the
@@ -245,6 +246,7 @@ final class PlaybackClient {
             guard let self, !self.dead else { return }
             self.liveRateObservation = nil
             self.liveItemObservation = nil
+            self.lastRemoteHLSItem = nil
             self.subscriptions.removeAll()
             self.rendering.removeSurface()
             self.formatDescription = nil
@@ -281,6 +283,11 @@ final class PlaybackClient {
                 }.store(in: &self.subscriptions)
                 // Published values initially belong to the previous load on this reused
                 // engine. Only subsequent transitions can fail this client's source.
+                if self.remoteHLS {
+                    engine.$currentAVPlayerItem.dropFirst().compactMap { $0 }.sink { [weak self] item in
+                        self?.lastRemoteHLSItem = item
+                    }.store(in: &self.subscriptions)
+                }
                 engine.$state.dropFirst().sink { [weak self] state in
                     guard let self, !self.dead else { return }
                     switch state {
@@ -623,8 +630,13 @@ final class PlaybackClient {
         // AVPlayer's error log can expose the HTTP status, but AVFoundation does
         // not give the host the response headers for the failed HLS request.
         let failure = engine?.errorInfo
-        let avStatus = engine?.currentAVPlayer?.currentItem?.errorLog()?.events.last?.errorStatusCode
-        let httpStatus = avStatus.flatMap { (400...599).contains($0) ? $0 : nil }
+        let item = engine?.currentAVPlayerItem ?? lastRemoteHLSItem
+        let event = item?.errorLog()?.events.last
+        let typedHTTPCode = failure.flatMap {
+            $0.kind == .sourceRateLimited || $0.kind == .sourceRefused ? $0.underlyingCode : nil
+        }
+        let httpStatus = mediaHTTPStatus(code: event?.errorStatusCode, comment: event?.errorComment) ??
+            mediaHTTPStatus(code: typedHTTPCode, comment: remoteHLS ? failure?.message : nil)
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
         let retryRead = httpStatus.map(transientMediaHTTPStatus) ??
             (ioCodes.contains(Int(failure?.underlyingCode ?? 0)) || ioCodes.contains(Int(failure?.ffmpegErrorCode ?? 0)))
@@ -666,6 +678,7 @@ final class PlaybackClient {
         if retainPausedPicture { freezePicture() }
         liveRateObservation = nil
         liveItemObservation = nil
+        lastRemoteHLSItem = nil
         subscriptions.removeAll()
         pictureInPicture?.detach()
 
@@ -786,6 +799,7 @@ final class PlaybackClient {
         loadTask = nil
         liveRateObservation = nil
         liveItemObservation = nil
+        lastRemoteHLSItem = nil
         subscriptions.removeAll()
         pictureInPicture?.detach()
 

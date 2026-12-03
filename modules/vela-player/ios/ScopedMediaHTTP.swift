@@ -9,6 +9,15 @@ func transientMediaHTTPStatus(_ status: Int) -> Bool {
     status == 408 || status == 429 || (500...599).contains(status)
 }
 
+// CoreMedia can report a negative framework code with the HTTP status in the error comment.
+func mediaHTTPStatus(code: Int?, comment: String?) -> Int? {
+    if let code, (400...599).contains(code) { return code }
+    guard let comment,
+          let status = comment.range(of: #"\bHTTP(?:/\d+(?:\.\d+)?)?\s+[45]\d{2}\b"#, options: .regularExpression)
+    else { return nil }
+    return Int(comment[status].suffix(3))
+}
+
 func mediaRetryWait(attempt: Int, elapsed: TimeInterval, retryAfter: TimeInterval?) -> TimeInterval? {
     let delays: [TimeInterval] = [1, 2, 4, 8, 15, 15, 15]
     guard delays.indices.contains(attempt) else { return nil }

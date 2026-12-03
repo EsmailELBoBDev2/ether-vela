@@ -19,6 +19,16 @@ import Foundation
                 return
             }
             if args.count > 3 {
+                if args[3] == "avplayer-status" {
+                    guard mediaHTTPStatus(code: 429, comment: nil) == 429,
+                          mediaHTTPStatus(code: -16849, comment: "CoreMedia error -16849 - HTTP 503: Service Unavailable") == 503,
+                          mediaHTTPStatus(code: -12660, comment: "HTTP/1.1 429 Too Many Requests") == 429,
+                          mediaHTTPStatus(code: -16849, comment: "Connection closed") == nil,
+                          mediaHTTPStatus(code: 200, comment: "Media 429") == nil
+                    else { exit(2) }
+                    print("avplayer_status_ok")
+                    return
+                }
                 if args[3] == "subtitle-window" {
                     let clock = SubtitleWindow(origin: 60.5)
                     let first = clock.cursor(mediaTime: 2.5, previous: nil)
