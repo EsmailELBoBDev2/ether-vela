@@ -1,11 +1,15 @@
+import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
+import { rowCardAspect } from './resolve/row-presentation';
+import { paintBackground } from './background-paint';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
+import { HomeWarmup } from './home-warmup';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentWindow } from './grid-intent';
-import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyNear, lazyPitch, lazyReach, scrollAudience, type LazySample } from './lazy-items';
+import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { drawnAs, msg } from '@vela/core';
 import { heroResumeLayout, restartAction, secondaryPlayAction } from './restart-action';
@@ -16,7 +20,7 @@ import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
 import { declaredPageTop, pageHeaderInset, PageHeaderBottom, pageViewport } from './page-header';
-import { clearHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from './shell-header';
+import { clearHeaderPaint, createHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import { HERO_RAIL_FOCUSED } from './hero-rotation';
@@ -48,7 +52,8 @@ import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type
 import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from './focus-style';
 import { isFocusVisible } from './focus-visible';
 import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSince } from './route-focus';
-import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, revealing, type HomeFocus } from './tv-reveal';
+import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type HomeFocus } from './tv-reveal';
+import { guidedTvFocus, systemTvFocus } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { selectEnv } from './host-source';
 import { FOCUSABLE_WIDGETS, WIDGETS } from './widgets';
@@ -56,7 +61,6 @@ import { ExpandableSummary } from './summary';
 import { viewerAvatarFor } from './viewer-avatar';
 import { ViewerAvatar } from './widgets/common/viewer-avatar';
 import { TitleVersionsScope } from './widgets/title-actions';
-import { SeasonSelector } from './widgets/season-selector';
 import { SearchField } from './widgets/search/search-field';
 import { animation } from './motion';
 import { Arrive, EASE_IN, MOTION } from './presence';
@@ -85,6 +89,8 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 
 const ROOT_CONTEXT: Ctx = { index: 0 };
 const NOTHING = () => {};
+const subscribeNothing = () => NOTHING;
+const skinHeaderMode = () => 'skin' as const;
 function contextCard(id: string, kind: string, name: string, image = ''): Card {
   return {
     id, kind, name, summary: '', airDate: '', year: 0, rating: '', durationSeconds: 0,
@@ -173,6 +179,8 @@ const RouteLead = createContext<ReactNode>(null);
 const HomeScrollFocus = createContext<HomeFocus | null>(null);
 /** A horizontal row's scroll, which its lazily drawn items hear of (LazyRepeat). */
 const RowScroll = createContext<ScrollListeners | null>(null);
+const RevealPreview = createContext<((card: HostInstance) => void) | null>(null);
+
 const LoadingLibraryNav = createContext(false);
 const HiddenLibraryNav = createContext(false);
 /** The shell's navigation row (`fit: 'nav'`) reports the destinations it has no room for here. */
@@ -185,16 +193,16 @@ const ShellHeader = createContext<{
   overlayBottom: number;
   setLayout(y: number, height: number, overlapsHome: boolean, overlay: boolean): void;
   hero: boolean;
-  heroBehind: boolean;
-  setHeroBehind(behind: boolean): void;
-  rowFocused: boolean;
-  setRowFocused(focused: boolean): void;
+  paint: ReturnType<typeof createHeaderPaint>;
 } | null>(null);
 const InHeader = createContext(false);
 /** Inside the hidden copy that measures a navigation row: boxes draw their layout only. */
 const Measuring = createContext(false);
 /** Scroll views of row pagers, by row id, so pageNext/pagePrev can move them. */
-interface Scroller { scrollTo(options: { x?: number; y?: number; animated: boolean }): void }
+interface Scroller {
+  scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
+  getNativeScrollRef?(): HostInstance | null;
+}
 const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
 /** The masked-view package's class types predate React 19's JSX types. */
 const Masked = MaskedView as unknown as ComponentType<{ style?: ViewStyle; maskElement: ReactNode; children: ReactNode; pointerEvents?: 'box-none' }>;
@@ -231,11 +239,10 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const rendersHero = useMemo(() => hasHomeHero(host.doc.routes.home), [host.doc.routes.home]);
   const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
     && host.env.query === '' && !host.env.flags.includes('search-focused');
-  const [heroBehind, setHeroBehind] = useState(true);
-  const [rowFocused, setRowFocused] = useState(false);
+  const [paint] = useState(createHeaderPaint);
   const header = useMemo(() => headers.length
-    ? { headers, ...layout, setLayout: reportHeader, hero, heroBehind, setHeroBehind, rowFocused, setRowFocused } : null,
-  [headers, layout, reportHeader, hero, heroBehind, rowFocused]);
+    ? { headers, ...layout, setLayout: reportHeader, hero, paint } : null,
+  [headers, layout, reportHeader, hero, paint]);
   const drawn = useMemo(() => (navOut.length ? { ...host, env: { ...host.env, navOut } } : host), [host, navOut]);
   return (
     <TrackedHost host={drawn}>
@@ -343,6 +350,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const loading = useRef<SkinHost | null>(null);
   const gridWaiting = useRef(false);
   const [, reveal] = useState(0);
+  const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
   if (section && host.env.load === 'loading') loading.current = host;
   const layout = useMemo<RouteLayoutValue>(() => ({
@@ -402,6 +410,8 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
+      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+        ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
       {host.env.route === 'home' && host.env.homeSlow ? (
         <View style={StyleSheet.absoluteFill}>
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>
@@ -612,9 +622,6 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
       return <HeroStage node={node} ctx={ctx} />;
     }
     if (node.over === 'home.hero' && !Platform.isTV && !env.still) return <HeroCopy node={node} ctx={ctx} />;
-    if (node.over === 'detail.seasons' && (env.detail?.seasons.length ?? 0) > 8) {
-      return <SeasonSelector ctx={ctx} />;
-    }
     // On TV the hero on show keeps one key as the carousel rotates: its buttons update in place, so
     // focus resting on its Play stays there (a new key remounted them and the focus engine moved
     // focus to the pager, where Select picked the first title).
@@ -625,21 +632,26 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
     const rail = horizontal && nativeGridIntent && node.over === 'row.items';
     const positions: boolean[] = [];
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
-    const drawn = items(node, ctx, env).flatMap(c => {
-      const context = c.row && c.row !== ctx.row ? { ...c, rowVisibleCount: visibleRowItems(node.item, c, env) } : c;
-      if (!holds(node.when, c, env)) return [];
+    const contexts = items(node, ctx, env).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
+    const draw = (c: Ctx) => {
       const key = steadyHero ? `hero-shown-${shown++}` : itemKey(node, c, env);
-      // A plugin's surface row draws its surface in the row's place (Home or a library's rows), or nothing.
-      if (c.row?.surface) return SurfaceRow ? [<SurfaceRow key={key} id={c.row.id} surface={c.row.surface} />] : [];
-      if (rail) positions.push(railFocusable(node.item, context, env));
-      return [<SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />];
-    });
+      // Plugin rows supply their own surface in place of the skin's row template.
+      if (c.row?.surface && SurfaceRow) return <SurfaceRow key={key} id={c.row.id} surface={c.row.surface} />;
+      const context = c.row && c.row !== ctx.row ? { ...c, rowVisibleCount: visibleRowItems(node.item, c, env) } : c;
+      return <SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />;
+    };
+    const lazy = !node.items && lazyRepeats() ? LAZY_REPEATS[node.over] : undefined;
+    if (lazy && !rail && node.over !== 'detail.related') return <LazyRepeat {...lazy} items={contexts} draw={draw}
+      laterShelf={node.over === 'row.items' && !!ctx.row && ctx.index > 0} />;
+    const drawn = contexts.map(draw);
+    if (rail) {
+      for (const c of contexts) positions.push(railFocusable(node.item, c, env));
+      return <HorizontalIntentRepeat lazy={lazy} items={drawn} positions={positions} />;
+    }
     const TitlePanels = node.over === 'detail.related' ? surfaceSlots?.titlePanels : undefined;
     const title = TitlePanels ? env.detail?.title[0] : undefined;
     if (TitlePanels && title) drawn.push(<TitlePanels key="surface-title-panels" id={title.id} kind={title.kind} />);
-    const lazy = node.items ? undefined : LAZY_REPEATS[node.over];
-    if (rail) return <HorizontalIntentRepeat lazy={lazy} items={drawn} positions={positions} />;
-    return lazy ? <LazyRepeat axis={lazy.axis} first={lazy.first} batch={lazy.batch}>{drawn}</LazyRepeat> : <>{drawn}</>;
+    return lazy ? <LazyRepeat {...lazy} children={drawn} /> : <>{drawn}</>;
   }
   // A menu or drawer that opens with a motion also leaves with one (not on TV, whose focus motion
   // is the only one).
@@ -652,13 +664,15 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   switch (node.kind) {
     case 'box': return node.press?.action === 'openLink'
       ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box node={node} ctx={ctx} route={route} after={after} hero={hero} /></OpenLinkControl>
-      : plainBoxes && !route && !after && !hero && plainBox(node)
+      : node.group && node.press && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
+        ? <PreviewCardBox node={node} ctx={ctx} />
+      : (plainBoxes || liteRender()) && !route && !after && !hero && plainBox(node)
       ? <PlainBox node={node} ctx={ctx} /> : <Box node={node} ctx={ctx} route={route} after={after} hero={hero} />;
     case 'text': return <TextNode node={node} ctx={ctx} />;
     case 'image': return <ImageNode node={node} ctx={ctx} />;
     case 'icon': return <Icon node={node} ctx={ctx} />;
     case 'slot': return <Slot node={node} ctx={ctx} />;
-    case 'widget': return <Widget node={node} ctx={ctx} />;
+    case 'widget': return node.widget === 'cardPreview' && liteRender() ? null : <Widget node={node} ctx={ctx} />;
     // Renderer 19 blocks (docs/plugin-screens.md), drawn by ./blocks through the screen's runtime.
     case 'sections': case 'shelf': case 'grid': case 'marquee': case 'tabs': case 'table':
     case 'lineGraph': case 'player': case 'paramInput': case 'titleCard':
@@ -899,8 +913,6 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   </RNAnimated.View>;
 });
 
-const androidTV = Platform.OS === 'android' && Platform.isTV;
-const appleTV = Platform.OS === 'ios' && Platform.isTV;
 const androidHeroButtons = new Map<number, TVHeroGroup>();
 let androidHeroKeysSubscribed = false;
 
@@ -945,9 +957,17 @@ function listenGridKeys(grid: GridFocus) {
 interface GridCellValue { grid: GridFocus; index: number; immediate?: boolean }
 const GridCell = createContext<GridCellValue | null>(null);
 
-/** Native boxes that only draw take PlainBox (plain-box.ts). Android only: tvOS's focus bands and
- * the web's hover looks stay with Box. */
+/** Use the paint-only path by default on hosts where it was previously enabled. Devices on
+ * the lightweight tier also use it, with ordinary Box retained for focus guides. */
 const plainBoxes = Platform.OS === 'android';
+const lazyRepeats = () => plainBoxes || liteRender();
+
+/** The artwork fits the card's width while its height stays tied to the original poster. */
+function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
+  const layout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
+    ? use(CardPreviewLayout) : null;
+  return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
+}
 
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
@@ -965,13 +985,15 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const band = useContext(Band);
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
-  if (measuring || (readingStop && !unfocusable)) return <Box node={node} ctx={ctx} />;
+  if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
+    return <Box node={node} ctx={ctx} />;
+  }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
   const text = inheritFrom(parentText, inherited, viewport);
   const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
   if (translated.fx.hidden) return null;
-  const style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  const style = usePreviewArtworkStyle(node, shrinkFor(translated.style, own, parentDirection) as typeof translated.style);
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
   const paint = focusPaint ? paintedGroup(node, ctx, env, viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
   const Frame = (paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
@@ -991,7 +1013,46 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   );
 }
 
-function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; measure?: FitMeasure }) {
+interface CardExpansion {
+  artwork: RNode;
+  artHeightPerWidth: number;
+  aspect: number;
+  frame: React.RefObject<HostInstance | null>;
+  expand(aspect: number): void;
+}
+
+function PreviewCardBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx }) {
+  const [aspect, expand] = useState(0);
+  const frame = useRef<HostInstance>(null);
+  useLayoutEffect(() => {
+    if (!web || !aspect) return;
+    const card = frame.current as unknown as HTMLElement | null;
+    const shelf = card?.closest<HTMLElement>('[data-vela-row]');
+    if (!card || !shelf) return;
+    const reveal = () => {
+      const viewport = shelf.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      const delta = bounds.left < viewport.left ? bounds.left - viewport.left : bounds.right - viewport.right;
+      if (bounds.left < viewport.left - 0.5 || bounds.right > viewport.right + 0.5) shelf.scrollLeft += delta;
+    };
+    // Reanimated changes CSS width over time. Track the DOM box throughout the transition.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(card);
+    reveal();
+    return () => observer.disconnect();
+  }, [aspect]);
+  for (const artwork of node.children) {
+    if (artwork.kind !== 'box') continue;
+    const preview = artwork.children.find(child => child.kind === 'widget' && child.widget === 'cardPreview');
+    if (preview?.kind !== 'widget' || !preview.params.artHeightPerWidth) continue;
+    const [width, height] = rowCardAspect(ctx.row?.card)?.split('/').map(Number) ?? [];
+    const artHeightPerWidth = width && height ? height / width : Number(preview.params.artHeightPerWidth);
+    if (artHeightPerWidth > 0) return <Box node={node} ctx={ctx} cardExpansion={{ artwork, artHeightPerWidth, aspect, frame, expand }} />;
+  }
+  return <Box node={node} ctx={ctx} />;
+}
+
+function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion }) {
   const host = useHost();
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
@@ -1031,7 +1092,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     });
     return () => cancelAnimationFrame(frame);
   }, [ownTVHero, heroIndex]);
-  useFocusedTVKeys(appleTV && !!ownTVHero, event => {
+  useFocusedTVKeys(systemTvFocus() && !!ownTVHero, event => {
     const input = appleHeroInput(event);
     if (!input || !ownTVHero) return;
     if (ownTVHero.pending) {
@@ -1059,6 +1120,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
+  const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
   const rowScrollRef = useRef<ScrollListeners | null>(null);
   const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
   const pagerMetrics = useRef({ x: 0, width: viewport.width, contentWidth: 0 });
@@ -1093,7 +1155,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (!homeNativeFocusRoute || !homeActive) return;
     return () => host.setFlag(HERO_RAIL_FOCUSED, false);
   }, [homeNativeFocusRoute, homeActive, host.setFlag]);
-  const setHeroBehind = homeHeader?.setHeroBehind;
+  const setHeroBehind = homeHeader?.paint.setHeroBehind;
   const headerBottom = homeHeader?.bottom ?? 0;
   const updateHeroBehind = useCallback(() => {
     if (!homeActive || !homeLayout || !route) return;
@@ -1125,9 +1187,12 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     host.setFlag('keep-page-scrolled', on);
   };
   useEffect(() => () => { if (route && scrolled.current) host.setFlag('keep-page-scrolled', false); }, []);
-  const routeReveal = useMemo(() => (route && revealing ? revealer(scrollRef, offsetY, viewport.height) : null), [route, viewport.height]);
+  const guidedTV = guidedTvFocus();
+  const systemTV = systemTvFocus();
+  const revealing = isRevealing();
+  const routeReveal = useMemo(() => (route && revealing ? revealer(scrollRef, offsetY, viewport.height) : null), [route, revealing, viewport.height]);
   const parentHomeFocus = useContext(HomeScrollFocus);
-  const homePage = androidTV && !!route && env.route === 'home';
+  const homePage = guidedTV && !!route && env.route === 'home';
   const homeRows = homePage ? env.home?.rows : undefined;
   const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
   useLayoutEffect(() => {
@@ -1171,10 +1236,11 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     if (!cardPrimary) return;
     // Android TV's Menu key opens the card's menu; tvOS's Menu is Back (it reaches here while anything
     // holds Back, a section's root included), so there only a long select does.
-    if (event.eventType === 'longSelect' || (event.eventType === 'menu' && Platform.OS !== 'ios')) openAnchoredMenu('tv');
+    if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
-  const headerMode = mainHeader ? heroHeaderMode(header.hero, header.heroBehind, header.rowFocused) : 'skin';
+  const paint = mainHeader && header.hero ? header.paint : null;
+  const headerMode = useSyncExternalStore(paint?.subscribe ?? subscribeNothing, paint?.snapshot ?? skinHeaderMode, skinHeaderMode);
   const overHero = headerMode !== 'skin';
   const drawScrim = headerMode === 'scrim';
   const drawSolid = headerMode === 'solid';
@@ -1206,6 +1272,15 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
         ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
     }
+  }
+  style = usePreviewArtworkStyle(node, style);
+  const previewLayout = cardExpansion && typeof style.width === 'number'
+    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: viewport.width, expand: cardExpansion.expand } : null;
+  if (previewLayout && cardExpansion && typeof style.width === 'number') {
+    const target = Math.max(style.width, Math.min(viewport.width, previewLayout.artworkHeight * cardExpansion.aspect));
+    style = { ...style, width: target,
+      transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
+      transitionTimingFunction: ['ease-in-out'] };
   }
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
   const instant = useContext(InstantContent);
@@ -1401,12 +1476,13 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
     const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i] : []));
-    const onPagerScroll = node.pager && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const previewRow = horizontal && env.route === 'home' && !!ctx.row?.previewOnFocus && !liteRender();
+    const onPagerScroll = (node.pager || previewRow) && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
       pagerMetrics.current = { x: contentOffset.x, width: layoutMeasurement.width, contentWidth: contentSize.width };
       const pager = pagers.get(rowId);
       if (pager) { pager.x = contentOffset.x; pager.width = layoutMeasurement.width; pager.contentWidth = contentSize.width; }
-      reportPager(rowId, pagerEnds(contentOffset.x, layoutMeasurement.width, contentSize.width));
+      if (node.pager) reportPager(rowId, pagerEnds(contentOffset.x, layoutMeasurement.width, contentSize.width));
     } : undefined;
     const onPagerLayout = node.pager && rowId ? (e: LayoutChangeEvent) => {
       // A hidden scene (a retained section behind another) lays out at no width: its row has not
@@ -1429,7 +1505,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // The route hears its own scroll and that of a vertical box scrolling inside it (a title or
     // person modal's body), so its grids and lazily drawn rows draw ahead as either moves. On
     // Android TV the route's offset also keeps focused controls below the shell's bar.
-    const audience = scrollAudience(!!route, horizontal, !!lazyRepeats);
+    const audience = scrollAudience(!!route, horizontal, !!ctx.row);
     const routeLayout = audience === 'route' ? use(RouteLayout) : null;
     const rowScroll = audience === 'row' ? rowScrolls : null;
     const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -1454,6 +1530,16 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         if (web && element) element.scrollTop = 0;
       } else trackScroll?.(e);
     } : trackScroll;
+    if (previewRow && !web) content = <RevealPreview.Provider value={card => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      const target = scroller.getNativeScrollRef?.();
+      if (!target) return;
+      target.measureInWindow?.((x, _y, width) => card.measureInWindow?.((left, _top, itemWidth) => {
+        const right = left + itemWidth - x - width;
+        if (width > 0 && right > 0.5) scroller.scrollTo({ x: pagerMetrics.current.x + right, animated: false });
+      }));
+    }}>{content}</RevealPreview.Provider>;
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
@@ -1462,7 +1548,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
-        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={64}
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})}
@@ -1498,7 +1584,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       buttonRef.current = target;
       const heroRank = heroButton ? heroButtonRank(press!.action, fill(press!.arg, ctx, env)) : -1;
       if (heroRank >= 0) buttonCarry?.add(target, heroRank);
-      const unbindAndroidHero = heroRank >= 0 && androidTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
+      const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
       const contextTarget = web && cardPrimary ? target as unknown as HTMLElement : undefined;
@@ -1604,10 +1690,10 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
             const shelfFocused = visible && !inHeader && !inHero && !!ctx.row;
-            header.setRowFocused(shelfFocused);
+            header.paint.setRowFocused(shelfFocused);
             if (host.nativeFocusPaint) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
           }
-          if (androidTV) {
+          if (guidedTV) {
             if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
               parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
             } else leaveHomeCard();
@@ -1621,7 +1707,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         }}
         onBlur={() => {
           set('focus', false);
-          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.setRowFocused(false);
+          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
           if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
@@ -1633,7 +1719,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
         onHoverIn={() => set('hover', true)} onHoverOut={() => set('hover', false)}
         onPressIn={() => set('active', true)} onPressOut={() => set('active', false)}
         accessibilityRole={a11y.accessibilityRole ?? (href ? 'link' : 'button')} accessibilityLabel={a11y.accessibilityLabel} accessibilityState={expanded === undefined ? a11y.accessibilityState : { ...a11y.accessibilityState, expanded }}
-        testID={a11y.testID} nativeID={androidTV && heroButton ? 'vela-hero-action:' : undefined} />
+        testID={a11y.testID} nativeID={guidedTV && heroButton ? 'vela-hero-action:' : undefined} />
     ) : null;
     // On a TV a reading stop is a real focusable responder (the tvOS focus engine passes over a
     // plain focusable view): a button that does nothing, over the section, wearing the focus look.
@@ -1669,10 +1755,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
       : {};
     // Keep UIKit from moving horizontally before the remote click reaches the hero handler.
     // Programmatic focus and vertical navigation still use the native focus engine.
-    const trapHero = appleTV && heroButton;
-    const paint = parentFocusPaint && !guide && !trapHero
-      ? paintedGroup(node, ctx, env, boxViewport, text.fontSize, cardUi, parentGroup, disabled, parentFocusPaint) : null;
-    const Frame = (guide || trapHero ? AGuide : paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
+    const trapHero = systemTV && heroButton;
+    const Frame = (guide || trapHero ? AGuide : frameFor(node)) as typeof AView;
     // A box around a TV button always draws as a view of its own. Left to React Native's view
     // flattening, a box whose only paint is its focus look (a cast member's ring) became a view
     // when focused and went back to nothing when blurred, moving the button between native parents
@@ -1680,14 +1764,17 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     element = (
-      <Frame ref={guide ? (guideRef as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
-        {...barLayout} {...swipe} {...hoverProps}
+        {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
+          if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
+        } } : {})} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
         {...(press ? { nativeID: a11y.nativeID } : a11y)} {...stopProps}
         {...(focusFrame ? { collapsable: false } : {})}>
+        {paintBackground(boxStyleFinal.backgroundImage, boxStyleFinal as ViewStyle)}
         {layers}
-        {content}
+        {previewLayout ? <CardPreviewLayout.Provider value={previewLayout}>{content}</CardPreviewLayout.Provider> : content}
         {button}
         {stopButton}
       </Frame>
@@ -1721,7 +1808,7 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
     const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
-        androidTVModal={androidTV && node.profileMenu && style.position === 'absolute'}>
+        guidedTVModal={guidedTV && node.profileMenu && style.position === 'absolute'}>
         {element}
       </EscapeScope>
     );
@@ -1768,8 +1855,8 @@ function tvGuide(node: Extract<RNode, { kind: 'box' }>, env: Env, band: boolean,
   const scope = !!node.escape?.length;
   // Coming down from the centred scope should enter a search group at its first card on
   // Android TV, even when the group's sparse grid ends well to the left of the scope.
-  const searchGrid = Platform.OS === 'android' && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
-  const region = searchGrid || node.role === 'navigation' || (band && Platform.OS === 'ios' && focusableWithin(node));
+  const searchGrid = guidedTvFocus() && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
+  const region = searchGrid || node.role === 'navigation' || (band && systemTvFocus() && focusableWithin(node));
   if (!scope && !region) return undefined;
   // Flags are read only by a scope: a flag change redraws scopes, not every region.
   const trap = scope && selectEnv(env, 'flags', `scope:${node.escape!.join(',')}`, flags => scopeOpen(node.escape!, flags));
@@ -1885,15 +1972,12 @@ const ANDROID_VEIL = 0.7;
 const ROUTE_SCROLL: ViewStyle = { flex: 1 };
 const BOX_SCROLL: ViewStyle = { flexGrow: 0 };
 
-/** Android draws a page's rows, and a row's items, as they come within reach of the screen rather
- * than all at once: home and a library's rows are dozens of cards each, almost all off screen, and
- * drawing every one held a section switch for seconds on a TV box. */
-const lazyRepeats = Platform.OS === 'android';
-const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batch: number } | undefined> = lazyRepeats ? {
+/** Shelves mount a small prefix, then draw more as the viewer approaches the remaining items. */
+const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batch: number } | undefined> = {
   'home.rows': { axis: 'y', first: 3, batch: 2 },
   'library.rows': { axis: 'y', first: 3, batch: 2 },
   'row.items': { axis: 'x', first: 8, batch: 6 },
-} : {};
+};
 /** Android TV: a press waiting for rows (or a row's cards) not drawn yet keeps the scroll still, and drawing
  * ahead follows the scroll; the activity asks the lazily drawn repeats of that axis to draw on
  * (`velaLazyHeld`, apps/vela/plugins/android-tv-keys.js). Each draws if within reach, as on a scroll. */
@@ -1920,79 +2004,107 @@ const LAZY_STILL_PIECE_MS = 48;
  * drawn items' average pitch), so a row's scroll extent and a page's height stay as they were.
  * Items never leave once drawn. Growth is checked after each draw, as the route scrolls and as the
  * row scrolls. */
-function LazyRepeat({ axis, first, batch, children, wanted = 0 }: { axis: 'x' | 'y'; first: number; batch: number; children: ReactElement[]; wanted?: number }) {
-  const [count, setCount] = useState(first);
+function LazyRepeat<T>({ axis, first, batch, items, draw, children, wanted = 0, laterShelf = false }: {
+  axis: 'x' | 'y'; first: number; batch: number; items?: T[]; draw?: (item: T) => ReactElement;
+  children?: ReactElement[]; wanted?: number; laterShelf?: boolean;
+}) {
+  const [count, setCount] = useState(() => liteRender() ? lazyInitialCount(axis, true, laterShelf) : first);
+  const length = items?.length ?? children?.length ?? 0;
+  const guidedTV = guidedTvFocus();
   const [pitch, setPitch] = useState(0);
   const spacer = useRef<HostInstance>(null);
   const counted = useRef(count);
   const budget = Math.max(count, wanted);
   counted.current = budget;
-  const total = useRef(children.length);
-  total.current = children.length;
+  const total = useRef(length);
+  total.current = length;
   // The spacer's offset at an earlier count: its movement per item is the items' pitch.
   const sample = useRef<LazySample | null>(null);
   const route = useContext(RouteLayout);
   const row = useContext(RowScroll);
-  const shown = Math.min(budget, children.length);
-  const complete = shown >= children.length;
+  const shown = Math.min(budget, length);
+  const complete = shown >= length;
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // `waiting`: a press waits on what is not drawn yet; the spacer next to the screen draws on whatever the reach.
+  const measuring = useRef(false);
+  const idle = useRef<number | undefined>(undefined);
+  const cancelIdle = useCallback(() => {
+    if (idle.current === undefined) return;
+    cancelIdleCallback(idle.current);
+    idle.current = undefined;
+  }, []);
+  // A press blocked on the spacer can request a batch beyond the visible area.
   const ahead = useCallback((waiting?: boolean) => {
+    const view = spacer.current;
     const at = counted.current;
-    const moving = Date.now() - lazyScrolledAt < LAZY_STILL_MS;
-    spacer.current?.measureInWindow((x, y, w, h) => {
+    if (!view || at >= total.current || (measuring.current && !waiting)) return;
+    if (!waiting) measuring.current = true;
+    view.measureInWindow((x, y, w, h) => {
+      if (!waiting) measuring.current = false;
+      if (view !== spacer.current) return;
+      const moving = Date.now() - lazyScrolledAt < LAZY_STILL_MS;
       // A hidden scene (a retained section behind another) has no size: it draws nothing ahead.
-      if (!w && !h) return;
+      if ((!w && !h) || counted.current !== at || at >= total.current) return;
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       if (!lazyNear(axis, rect, screen, lazyReach(axis, moving, Platform.isTV, liteRender())) && !(waiting && lazyNear(axis, rect, screen, 1))) return;
-      // Beyond what a scroll is about to reach, the page draws one piece at a time while still.
-      if (!waiting && !moving && !lazyNear(axis, rect, screen, lazyReach(axis, true, Platform.isTV, liteRender()))) {
-        const now = Date.now();
-        if (now - lazyStillDrawnAt < LAZY_STILL_PIECE_MS) {
-          clearTimeout(later.current);
-          later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_PIECE_MS);
-          return;
+      const lite = liteRender();
+      const grow = () => {
+        if (view !== spacer.current || counted.current !== at) return;
+        // Across the page, space out idle mounts so the native renderer can upload artwork
+        // between shelf updates.
+        if (!waiting && !moving && (lite || !lazyNear(axis, rect, screen, lazyReach(axis, true, Platform.isTV, lite)))) {
+          const now = Date.now();
+          if (now - lazyStillDrawnAt < LAZY_STILL_PIECE_MS) {
+            clearTimeout(later.current);
+            later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_PIECE_MS);
+            return;
+          }
+          lazyStillDrawnAt = now;
         }
-        lazyStillDrawnAt = now;
+        startTransition(() => setCount(n => (Math.max(n, wanted) === at && at < total.current ? at + lazyBatch(axis, batch, moving, lite) : n)));
+      };
+      const warming = lite && !waiting && !moving && !lazyNear(axis, rect, screen, 0);
+      if (warming && typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+        if (idle.current !== undefined) return;
+        idle.current = requestIdleCallback(() => {
+          idle.current = undefined;
+          if (Date.now() - lazyScrolledAt >= LAZY_STILL_MS) grow();
+        }, { timeout: 200 });
+      } else {
+        grow();
       }
-      // A transition: drawing a batch of rows or cards yields to the remote, so a press made while
-      // it draws moves focus at once instead of waiting for every card of the batch.
-      startTransition(() => setCount(n => {
-        const current = Math.max(n, wanted);
-        return current === at && current < total.current ? current + lazyBatch(axis, batch, moving, liteRender()) : n;
-      }));
     });
   }, [axis, batch, wanted]);
   const aheadRef = useRef(ahead);
   aheadRef.current = ahead;
   // A scroll checks at once (it may be about to reach the spacer) and again once it is still.
-  const scrolled = useCallback(() => {
+  const scrolled = useCallback((fillVisible: boolean) => {
     lazyScrolledAt = Date.now();
-    ahead();
+    cancelIdle();
     clearTimeout(later.current);
     later.current = setTimeout(() => aheadRef.current(), LAZY_STILL_MS + 16);
-  }, [ahead]);
-  useEffect(() => () => clearTimeout(later.current), []);
+    if (fillVisible) ahead();
+  }, [ahead, cancelIdle]);
+  useEffect(() => () => { clearTimeout(later.current); cancelIdle(); }, [cancelIdle]);
   useEffect(() => {
     if (complete) return;
     const frame = requestAnimationFrame(() => ahead());
     return () => cancelAnimationFrame(frame);
   }, [budget, complete, ahead]);
-  useEffect(() => (complete || !route ? undefined : route.onScroll(scrolled)), [complete, route, scrolled]);
-  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(scrolled)), [complete, row, scrolled, axis]);
-  useEffect(() => (complete || !androidTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, axis]);
+  useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(axis === 'y' || !liteRender()))), [complete, route, scrolled, axis]);
+  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(true))), [complete, row, scrolled, axis]);
+  useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld({ axis, ahead: () => aheadRef.current(true) })), [complete, axis, guidedTV]);
   // Until two counts have been laid out, a row's items are taken to start its content and a page's
   // rows to be a third of the screen apart.
   const guess = axis === 'x' ? 0 : Dimensions.get('window').height / 3;
-  const extent = lazyExtent(children.length - shown, pitch, guess);
+  const extent = lazyExtent(length - shown, pitch, guess);
   // The same two slots whether or not anything is left to draw, so drawn items are never remounted.
   // On Android TV the spacer's native ID tells the activity that a press finding nothing past the
   // drawn items should wait for them (apps/vela/plugins/android-tv-keys.js).
   return (
     <>
-      {children.slice(0, shown)}
-      {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={androidTV ? `vela-lazy-rest-${axis}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      {items && draw ? items.slice(0, shown).map(draw) : children?.slice(0, shown)}
+      {complete ? null : <View key="lazy-rest" ref={spacer} nativeID={guidedTV ? `vela-lazy-rest-${axis}` : undefined} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={axis === 'x' ? { width: extent, alignSelf: 'stretch' } : { height: extent }}
         onLayout={e => {
           const at = axis === 'x' ? e.nativeEvent.layout.x : e.nativeEvent.layout.y;
@@ -2108,7 +2220,7 @@ function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
       };
       return gridIntentFocus({ ...input, trace });
     }
-    return androidTV ? gridFocus({ wanted: setWanted, page: nextPage, later }) : null;
+    return guidedTvFocus() ? gridFocus({ wanted: setWanted, page: nextPage, later }) : null;
   }, [intent]);
   useEffect(() => (focus ? listenGridKeys(focus) : undefined), [focus]);
   const cellValues = useRef(new Map<number, GridCellValue>());
@@ -2338,6 +2450,7 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   if (avatar || (!web && (style.backgroundImage || style.boxShadow))) {
     return (
       <Frame style={(avatar ? { ...style, overflow: 'hidden' } : style) as ViewStyle} {...a11yProps(node, ctx, env)} {...presentation}>
+        {paintBackground(style.backgroundImage, style as ViewStyle)}
         <Text style={[drawn.style, centredLine(own, text.rows)]} {...lines}>{value}</Text>
         {avatar ? <ViewerAvatar src={avatar} /> : null}
       </Frame>

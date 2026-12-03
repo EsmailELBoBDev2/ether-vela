@@ -1,6 +1,7 @@
 import Foundation
 
-func plan(seek: Int = 3, origin: Double? = 90, transport: String = "hls", original: Bool = false, live: Bool = false, position: Double = 95) -> VelaPlan {
+func plan(seek: Int = 3, origin: Double? = 90, transport: String = "hls", original: Bool = false,
+          live: Bool = false, position: Double = 95, lowDelayEdge: Double? = nil) -> VelaPlan {
     var path: [String: Any] = ["id": "converted", "kind": original ? "direct" : "transcode", "transport": transport,
                                "readiness": "ready", "url": "/v1/media/one/index.m3u8", "original": original]
     if let origin { path["timelineOriginSeconds"] = origin }
@@ -10,6 +11,10 @@ func plan(seek: Int = 3, origin: Double? = 90, transport: String = "hls", origin
         "audioTracks": [], "subtitleTracks": [],
     ]
     if live { plan["live"] = ["mode": "adaptive"] }
+    if let lowDelayEdge {
+        plan["live"] = ["mode": "low-delay", "liveEdgeSeconds": lowDelayEdge]
+        plan["livePolicy"] = ["latencyProfile": "low", "targetLatencySeconds": 0.5]
+    }
     return VelaPlan.decode(plan)!
 }
 
@@ -63,6 +68,13 @@ func key(_ plan: VelaPlan) -> String { plan.sourceKey(plan.selectedPath!) }
         precondition(key(file) == "session:converted:2")
         let live = plan(seek: 3, live: true)
         precondition(key(live) == key(plan(seek: 4, live: true)))
+
+        let edge = plan(position: 120, lowDelayEdge: 120)
+        precondition(edge.explicitLiveStart == nil)
+        let explicitSeek = plan(position: 100, lowDelayEdge: 120)
+        precondition(explicitSeek.explicitLiveStart == 100)
+        precondition(live.explicitLiveStart == 95)
+        precondition(before.explicitLiveStart == nil)
         print("media timeline passed")
     }
 }

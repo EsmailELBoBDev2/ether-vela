@@ -659,8 +659,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** `role` reads one child level (features.pluginLevels.childRoles); the caller sends it only then. */
-  children(id: string, cursor?: string, limit?: number, role?: string, signal?: AbortSignal) {
-    return this.http.request<V.ChildrenPage>('GET', `/titles/${segment(id)}/children${query({ role: role || undefined, cursor, limit: limit === undefined ? undefined : String(limit) })}`, undefined, { ...CACHED, signal });
+  children(id: string, cursor?: string, limit?: number, role?: string, signal?: AbortSignal, fresh = false) {
+    return this.http.request<V.ChildrenPage>('GET', `/titles/${segment(id)}/children${query({ role: role || undefined, cursor, limit: limit === undefined ? undefined : String(limit) })}`, undefined, { ...CACHED, signal, fresh });
   }
 
   openReading(id: string, request: V.ReadingRequest) {
@@ -671,8 +671,29 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.Ack>('POST', `/titles/${segment(id)}/reading-progress`, request);
   }
 
+  /** Enumerate a season through the paged children endpoint, preserving cold answers. */
+  async seasonEpisodes(id: string, signal?: AbortSignal): Promise<V.Title[] | undefined> {
+    const episodes: V.Title[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await this.children(id, cursor, 100, undefined, signal, true);
+      if (page.pending?.includes('episodes')) return undefined;
+      episodes.push(...page.items.filter(item => item.kind === 'episode'));
+      if (page.continuation === 'exhausted') return episodes;
+      cursor = page.nextCursor;
+      if (!cursor || seen.has(cursor)) return undefined;
+      seen.add(cursor);
+    } while (!signal?.aborted);
+  }
+
   async detail(id: string, fresh = false) {
-    const data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}`, undefined, { ...CACHED, fresh });
+    let data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}`, undefined, { ...CACHED, fresh });
+    // The detail endpoint can include only the first 50 episodes.
+    if (data.title?.kind === 'season' && (data.episodes?.length ?? 0) >= 50) {
+      const episodes = await this.seasonEpisodes(id).catch(() => undefined);
+      if (episodes) data = { ...data, episodes };
+    }
     if (this.personSupport === 'unknown') {
       // One probe at a time; one that has not settled yet is retried by a later title.
       const probe = this.personProbe ??= this.probePeople(data).finally(() => { if (this.personProbe === probe) this.personProbe = undefined; });

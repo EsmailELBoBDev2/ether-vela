@@ -322,6 +322,9 @@ final class PlaybackClient {
                     if self?.engine?.hasFirstFrameReadyForDisplay == true {
                         if self?.reportedFirstFrame == false {
                             self?.reportedFirstFrame = true
+                            if let self, self.preview, let engine = self.engine {
+                                self.publishVideoParams(engine, format: engine.videoFormat)
+                            }
                             print("[vela-preview] firstFrame preview=\(self?.preview ?? false)")
                         }
                         self?.emit("video-pts", time)
@@ -332,11 +335,21 @@ final class PlaybackClient {
                        Date().timeIntervalSince(self.lastLiveDiagnostic) >= 2,
                        let player = self.engine?.currentAVPlayer {
                         self.lastLiveDiagnostic = Date()
-                        let edge = player.currentItem?.seekableTimeRanges.last?.timeRangeValue
+                        let item = player.currentItem
+                        let edge = item?.seekableTimeRanges.last?.timeRangeValue
                         let offset = edge.map { CMTimeGetSeconds(CMTimeRangeGetEnd($0)) - player.currentTime().seconds } ?? .nan
                         let window = self.liveWindow
                         print("[vela-live] rate=\(player.rate) position=\(player.currentTime().seconds) offset=\(offset) status=\(player.timeControlStatus.rawValue)"
                               + " route=\(self.engine?.videoRoute.rawValue ?? "none") window=\(window?.start ?? .nan)...\(window?.edge ?? .nan) latency=\(window?.latency ?? .nan)")
+                        if let target = self.lowLatencySeconds, let item {
+                            NSLog("%@", "[vela-live] edgeOffset=\(offset) target=\(target) recommended=\(item.recommendedTimeOffsetFromLive.seconds)"
+                                  + " configured=\(item.configuredTimeOffsetFromLive.seconds) forwardBuffer=\(item.preferredForwardBufferDuration)"
+                                  + " waitsToMinimizeStalling=\(player.automaticallyWaitsToMinimizeStalling)")
+                            if let events = item.accessLog()?.events, let event = events.last {
+                                NSLog("%@", "[vela-live] accessEvent=\(events.count) startup=\(event.startupTime)"
+                                      + " indicatedBitrate=\(event.indicatedBitrate) mediaRequests=\(event.numberOfMediaRequests)")
+                            }
+                        }
                     }
                 }.store(in: &self.subscriptions)
                 engine.$audioDelivery.dropFirst().sink { [weak self] delivery in
@@ -411,6 +424,9 @@ final class PlaybackClient {
                 if self.isLive { opts.clampsLiveResumeToWindow = false }
                 if self.isLive && opts.nativeRemoteHLS {
                     opts.nativeRemoteHLSIngestFallback = false
+                    // AVPlayer picks its initial live position while mounting the item. Supply
+                    // the plan's target there, before the post-load buffer tuning can run.
+                    opts.liveEdgeCushionSeconds = self.lowLatencySeconds
                 }
                 // A guide/hero picture never owns the HDMI mode. Disabling matching alone
                 // still permits criteria writes in Aether; host ownership suppresses all writes.
@@ -555,6 +571,15 @@ final class PlaybackClient {
         default: gamma = "pq"
         }
         var params: [String: Any] = ["w": Int64(engine.sourceVideoWidth), "h": Int64(engine.sourceVideoHeight), "gamma": gamma]
+        if preview {
+            let size = engine.softwareDisplaySize ?? engine.currentAVPlayer?.currentItem?.presentationSize
+            if let size, size.width > 0, size.height > 0 {
+                params["w"] = Double(size.width)
+                params["h"] = Double(size.height)
+            } else {
+                params["w"] = Double(engine.sourceVideoWidth) * engine.sourceVideoPixelAspectRatio
+            }
+        }
         if format == .dolbyVision { params["dovi"] = true }
         emit("video-params", params)
     }

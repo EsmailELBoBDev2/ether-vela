@@ -5,7 +5,7 @@
 import { cardFacts, joinMeta } from './meta-line';
 import { identityKeys } from './identity-keys';
 import { pagerBinding, pagerState } from './pager-book';
-import { drawnAs, duration, isUnreleased, msg, number, releaseLabel, videoRoleLabel } from '@vela/core';
+import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, videoRoleLabel } from '@vela/core';
 import { shouldRotateHero } from './hero-rotation';
 import { selectEnv } from './host-source';
 import { aboutLabel, aboutLine, type About } from './about';
@@ -57,6 +57,7 @@ export interface Env {
   /** Renderer 22: this device keeps downloads (action downloads opens them). */
   canDownloads?: boolean;
   confirmExit?: boolean;
+  trailerPreviews?: boolean;
   width: number;
   /** Screen documents (env.canMultiview, env.canPlay): multiview is available here; playback is (default true). */
   canMultiview?: boolean;
@@ -306,6 +307,10 @@ export const VOCABULARY: Record<string, Accessor> = {
   ) : '',
   'hero.kindId': from('hero', kindId),
   // A phone's narrow cards wrap their facts between facts; wider and TV layouts keep the one line.
+  'card.seasonFacts': from('card', x => joinMeta([
+    x.yearLabel,
+    x.itemCount === undefined ? '' : t(`data.seasonEpisodes.${plural(x.itemCount)}`, { count: number(x.itemCount) }),
+  ])),
   'card.facts': (c, e) => c.card ? e.small && !e.tv ? cardFacts([c.card.facts], c.card.rating) : joinMeta([c.card.facts]) : '',
   'hero.facts': from('hero', x => joinMeta([x.facts])),
   'card.factsLine': from('card', factsLine),
@@ -418,7 +423,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'index.current': (c, e) => yes(c.index === e.heroIndex),
 
   'season.on': (c, e) => (c.card ? yes(c.card.id === selectedSeason(e.detail, e.season)) : ''),
-  'season.pick': c => (c.card ? `${c.card.id}|season|` : ''),
+  'season.pick': (c, e) => (c.card ? `${c.card.id}|season||${e.entry}` : ''),
   'episode.numberTitle': c => (c.card ? (c.card.episodeNumber > 0 ? t('ui.numberTitle', { number: c.card.episodeNumberLabel, title: c.card.name }) : c.card.name) : ''),
   'episode.upNextLabel': c => (c.card ? t(c.card.progressSeconds > 0 ? 'ui.continueWatching' : 'ui.upNext') : ''),
   'episode.unreleased': from('card', x => yes(isUnreleased(x.airDate))),
@@ -442,6 +447,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.canPlaylists': (_, e) => yes(e.canPlaylists),
   'env.canSwitchProfile': (_, e) => yes(e.canSwitchProfile),
   'env.canManageLibraries': (_, e) => yes(e.canManageLibraries),
+  'env.trailerPreviews': (_, e) => msg(e.trailerPreviews ? 'ui.on' : 'ui.off'),
   'env.exitConfirmation': (_, e) => e.confirmExit === undefined ? '' : msg(e.confirmExit ? 'ui.on' : 'ui.off'),
   'env.canDownloads': (_, e) => yes(e.canDownloads === true),
   /** The app supplies Live TV through the ordered destinations, alongside the content visibility flag. */

@@ -2,96 +2,6 @@ import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin'
 import { pagerArrowHover, pagerArrowIconSize, pagerArrowStyle, pagerArrowSymbol } from '../../pager-appearance';
 import { cardRadius, display, focusRing, gutter, gutterSmall, is, placeholder, pulse, small, veil } from './look';
 
-// A muted trailer preview: a landscape card that opens over the poster while the card's preview
-// plays (home rows that preview on focus). In such a row it stays mounted while idle, since the
-// widget inside reports the card's hover and focus as the intent to preview; only its state shows
-// it. A press lands on the card underneath.
-const previewOverlay = (shown: boolean): Style => ({
-  position: 'absolute',
-  left: '0px',
-  top: '0px',
-  'z-index': '6',
-  width: '190%',
-  'aspect-ratio': '16 / 9',
-  translate: '-23.7% 20%',
-  'border-radius': '$ui.radiusCard',
-  'overflow-x': 'hidden',
-  'overflow-y': 'hidden',
-  'background-color': '$ui.raised',
-  'box-shadow': '0px 40px 80px -20px $ui.shadow, 0px 0px 0px 1px $ui.glassEdgeStrong',
-  // Never under the pointer: the card's hover is its press button's, which the overlay is not
-  // inside, so taking the pointer would end the hover and with it the preview.
-  'pointer-events': 'none',
-  opacity: shown ? '1' : '0',
-  scale: shown ? '1' : '0.94',
-  transition: 'opacity 420ms cubic-bezier(0.16, 1, 0.3, 1), scale 420ms cubic-bezier(0.16, 1, 0.3, 1)',
-});
-const previewing: Condition = { test: 'card.previewing' };
-const fill: Style = { position: 'absolute', inset: '0px', width: '100%', height: '100%', 'object-fit': 'cover' };
-export const cardPreview: Node = {
-  type: 'box',
-  // Only a row that previews draws the overlay: a grid's or another row's cards never play one, and
-  // the overlay with its widget was two views and some two dozen components on every card.
-  when: [{ test: 'row.previewOnFocus' }],
-  a11y: { hidden: true },
-  style: previewOverlay(false),
-  states: [
-    // The first poster has only the page gutter to its left. Expand its preview inward
-    // so the title and video do not start outside the screen.
-    { when: [previewing, is('index', '0')], style: { ...previewOverlay(true), translate: '0% 20%' } },
-    { when: [previewing], style: previewOverlay(true) },
-  ],
-  children: [
-    {
-      type: 'image',
-      when: [previewing, { test: 'card.backdrop' }],
-      src: '{card.backdrop}',
-      alt: '',
-      style: fill,
-    },
-    {
-      type: 'image',
-      when: [previewing, { test: 'card.backdrop', not: true }],
-      src: '{card.poster}',
-      alt: '',
-      style: fill,
-    },
-    { type: 'widget', widget: 'cardPreview', style: { position: 'absolute', inset: '0px' } },
-    {
-      type: 'box',
-      when: [previewing],
-      style: {
-        position: 'absolute',
-        left: '0px',
-        right: '0px',
-        bottom: '0px',
-        display: 'flex',
-        'flex-direction': 'column',
-        gap: '3px',
-        padding: '40px 14px 12px',
-        'background-image': `linear-gradient(0deg, ${veil(94)} 0%, ${veil(0)} 100%)`,
-      },
-      children: [
-        {
-          type: 'text',
-          text: '{card.name}',
-          style: { 'font-size': '14px', 'font-weight': '650', 'line-clamp': '1', color: '$ui.ink' },
-        },
-        {
-          type: 'text',
-          text: '{card.facts}',
-          style: {
-            'font-size': '12px',
-            color: '$ui.inkSecondary',
-            'line-clamp': '1',
-            'font-variant-numeric': 'tabular-nums',
-          },
-        },
-      ],
-    },
-  ],
-};
-
 // Portrait art filling the card, centred: a poster, or landscape art cropped to the portrait frame.
 const posterArt: Style = {
   position: 'absolute',
@@ -142,7 +52,7 @@ export const playedBadge: Node = {
 // A scrim over the art behind the progress bar: dark in every document, unlike a fade to the page.
 const progressFoot = 'linear-gradient(0deg, $ui.scrim 0%, color-mix(in srgb, $ui.scrim 0%, transparent) 100%)';
 
-const cardMetadata: BoxNode = {
+const posterMetadata = (facts = '{card.facts}', context = true): BoxNode => ({
   type: 'box',
   style: {
     display: 'flex',
@@ -160,10 +70,10 @@ const cardMetadata: BoxNode = {
       style: { 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1', color: '$ui.ink' },
       small: { 'font-size': '13px', 'line-clamp': '2' },
     },
-    { type: 'use', template: 'velaCardContext' },
+    ...(context ? [{ type: 'use' as const, template: 'velaCardContext' }] : []),
     {
       type: 'text',
-      text: '{card.facts}',
+      text: facts,
       style: {
         'font-size': '12px',
         color: '$ui.inkQuiet',
@@ -173,7 +83,10 @@ const cardMetadata: BoxNode = {
       small: { 'line-clamp': '2' },
     },
   ],
-};
+});
+
+const cardMetadata = posterMetadata();
+const seasonMetadata = posterMetadata('{card.seasonFacts}', false);
 
 // Each row card's phone width in px and its art's aspect (across, down). The cards' styles and
 // the Top 10 numeral beside them are both built from these, so the numeral follows the card.
@@ -184,19 +97,27 @@ const phoneShapes = {
   velaCardWide: { width: 220, aspect: [16, 9] },
   velaCardTile: { width: 112, aspect: [1, 1] },
 } as const satisfies Record<string, CardShape>;
+const posterWidth = 'clamp(150px, 12.4vw, 232px)';
+const cardPreview: Node = {
+  type: 'widget',
+  widget: 'cardPreview',
+  when: [{ test: 'row.previewOnFocus' }],
+  params: { artHeightPerWidth: '1.5' },
+  style: { position: 'absolute', inset: '0px', 'pointer-events': 'none' },
+};
 const aspectOf = (shape: CardShape) => `${shape.aspect[0]} / ${shape.aspect[1]}`;
-export const card: Node = {
+const posterCard = (season: boolean): BoxNode => ({
   type: 'box',
   group: true,
-  press: { action: 'select', arg: '{card.kindId}' },
+  press: { action: 'select', arg: season ? '{season.pick}' : '{card.kindId}' },
   label: '{card.label}',
-  testId: 'title-{card.id}',
+  testId: season ? 'season-{card.id}' : 'title-{card.id}',
   controlStates: false,
   style: {
     position: 'relative',
     display: 'flex',
     'flex-direction': 'column',
-    width: 'clamp(150px, 12.4vw, 232px)',
+    width: posterWidth,
     'flex-shrink': '0',
     gap: '12px',
   },
@@ -293,6 +214,7 @@ export const card: Node = {
           groupHover: { opacity: '1' },
           groupFocus: { opacity: '1' },
         },
+        cardPreview,
         playedBadge,
         {
           type: 'box',
@@ -329,10 +251,11 @@ export const card: Node = {
         },
       ],
     },
-    cardMetadata,
-    cardPreview,
+    season ? seasonMetadata : cardMetadata,
   ],
-};
+});
+export const card = posterCard(false);
+export const seasonPoster = posterCard(true);
 
 // A Top 10 row's numeral: large, outlined, fading toward its foot, the poster overlapping
 // its right edge. "10" sits tighter so both digits fit beside the card. On a phone, where a
@@ -381,13 +304,13 @@ function compactNumeral(art: number): Style {
     'padding-bottom': `${Math.round(art * 0.08)}px`,
   };
 }
-const rowItemStyle = (layer: string): Style => ({
+const rowItemStyle: Style = {
   position: 'relative',
   display: 'flex',
   'flex-direction': 'row',
   'align-items': 'flex-end',
-  'z-index': layer,
-});
+  'z-index': '0',
+};
 /** The compact rank follows the rendered artwork height, including an explicit row shape. */
 function rowNumerals(template: string): Node[] {
   const { width, aspect } = phoneShapes[template as keyof typeof phoneShapes] ?? phoneShapes.velaCard;
@@ -407,9 +330,7 @@ const rowItemOf = (template: string): Node => ({
   type: 'box',
   motion: 'velaCard',
   stagger: { step: 45, cap: 8 },
-  style: rowItemStyle('0'),
-  // The previewing card's overlay opens over its neighbours.
-  states: [{ when: [previewing], style: rowItemStyle('5') }],
+  style: rowItemStyle,
   children: [...(template === 'velaCardHero' ? [] : rowNumerals(template)), { type: 'use', template }],
 });
 export const rowItem: Node = rowItemOf('velaCard');
@@ -544,10 +465,9 @@ export const titleGrid: Node = {
   } as Style,
   children: [],
 };
-// Browse grids never preview: the grid card leaves the overlay out.
+// Browse grids have no preview-enabled Home row context.
 export const gridCard: Node = {
   ...card,
-  children: ((card as BoxNode).children ?? []).filter(child => child !== cardPreview),
   style: { ...(card as BoxNode).style, width: '100%' },
   small: { width: '100%' },
 } as Node;
@@ -591,11 +511,12 @@ function shaped(width: string, shape: CardShape, landscape: boolean): Node {
   const pictures = landscape
     ? [{ ...(backdrop as Node), when: [{ test: 'card.backdrop' }] }, { ...(poster as Node), when: [{ test: 'card.backdrop', not: true }, { test: 'card.poster' }] }]
     : [poster as Node, backdrop as Node];
+  const preview = { ...cardPreview, params: { artHeightPerWidth: String(shape.aspect[1] / shape.aspect[0]) } } as Node;
   return {
     ...base,
     style: { ...base.style, width },
     small: { width: `${shape.width}px` },
-    children: [observe as Node, { ...f, style: { ...f.style, 'aspect-ratio': aspectOf(shape) }, children: [...pictures, ...art] }, ...rest],
+    children: [observe as Node, { ...f, style: { ...f.style, 'aspect-ratio': aspectOf(shape) }, children: [...pictures, ...art.map(child => child === cardPreview ? preview : child)] }, ...rest],
   } as Node;
 }
 export const heroCard = shaped('clamp(420px, 40vw, 760px)', phoneShapes.velaCardHero, true);

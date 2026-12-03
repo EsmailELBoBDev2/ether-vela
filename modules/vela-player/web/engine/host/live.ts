@@ -5,6 +5,11 @@ import type { HostContext } from './state';
 import { snapshotBitrate, readPosition } from './position';
 export function adaptLive(context: HostContext) {
   if (!context.session.current?.live) return;
+  const holdBack = context.media.pipeline?.partHoldBack;
+  if (holdBack != null) {
+    context.live.targetSeconds = holdBack;
+    return;
+  }
   context.live.latency.setPreference(context.session.current.livePolicy);
   const bounds = liveBounds(context);
   const retries = context.media.runtime?.live?.retries ?? context.media.pipeline?.networkRetries ?? 0;

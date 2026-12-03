@@ -6,6 +6,7 @@ import type { Accessor } from '../../vocabulary';
 /** `env.preview`: the ids whose previews play ('' for none). */
 export interface PreviewView {
   cardId: string;
+  rowId?: string;
   heroId: string;
 }
 
@@ -13,12 +14,12 @@ const yes = (value: boolean) => (value ? 'true' : 'false');
 
 /** Whether this card's or hero's preview plays, read so that a preview starting or ending redraws
  * only the cards it starts or ends on (selectEnv), not every card that asks. */
-export const cardPreviewing = (env: Parameters<Accessor>[1], id: string) =>
-  selectEnv(env, 'preview', `card:${id}`, preview => preview?.cardId === id);
+export const cardPreviewing = (env: Parameters<Accessor>[1], id: string, rowId: string) =>
+  selectEnv(env, 'preview', `card:${rowId}:${id}`, preview => preview?.cardId === id && preview.rowId === rowId);
 export const heroPreviewing = (env: Parameters<Accessor>[1], id: string) =>
   selectEnv(env, 'preview', `hero:${id}`, preview => preview?.heroId === id);
 
 export const PREVIEW_VOCABULARY: Record<string, Accessor> = {
-  'card.previewing': (c, e) => (c.card ? yes(cardPreviewing(e, c.card.id)) : ''),
+  'card.previewing': (c, e) => (c.card ? yes(cardPreviewing(e, c.card.id, c.row?.id ?? '')) : ''),
   'hero.previewing': (c, e) => (c.hero ? yes(heroPreviewing(e, c.hero.id)) : ''),
 };

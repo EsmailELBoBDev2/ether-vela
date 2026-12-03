@@ -4,13 +4,26 @@ import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
-async function openDisc(app: App, screen: Screen, id: string) {
+type Page = ReturnType<typeof runningBrowserPage>;
+
+async function focusDiscMenu(page: Page) {
+  const menu = page.getByTestId('detail-disc-menu');
+  // Opening picks Play. Returning from the disc restores its opener.
+  await page.waitForFunction(() => ['detail-play', 'detail-disc-menu']
+    .includes(document.activeElement?.getAttribute('data-testid') ?? ''));
+  if (!await menu.evaluate(element => document.activeElement === element)) await page.keyboard.press('Tab');
+  expect(await menu.evaluate(element => document.activeElement === element)).toBe(true);
+}
+
+async function openDisc(app: App, screen: Screen, page: Page, id: string) {
   await app.open(`/vela/title/${id}`);
   await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
   await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', `/vela/watch/${id}`);
-  await expect(screen.getByTestId('detail-disc-menu')).toHaveAttribute('aria-label', 'Disc menu');
-  // A pointer left over the newly opened scene can select a button before keyboard input.
-  await screen.getByTestId('detail-disc-menu').press('Enter');
+  const menu = screen.getByTestId('detail-disc-menu');
+  await expect(menu).toHaveAttribute('aria-label', 'Disc menu');
+  await expect(menu).toHaveAttribute('href', `/vela/disc/${id}`);
+  await focusDiscMenu(page);
+  await page.keyboard.press('Enter');
   await expect(screen.getByTestId('disc-stage')).toBeVisible();
 }
 
@@ -131,6 +144,7 @@ describe('Disc menus deterministic release gate', () => {
       const waitForCreate = () => page.waitForRequest(request => request.method() === 'POST' &&
         new URL(request.url()).pathname === '/vela/v0/disc-sessions');
       await app.open('/vela/title/disc-dvd');
+      await focusDiscMenu(page);
       const menu = screen.getByTestId('detail-disc-menu');
       try {
         expect((await setFaults(4000, 0)).status()).toBe(200);
@@ -173,6 +187,7 @@ describe('Disc menus deterministic release gate', () => {
       const creation = () => page.waitForResponse(response => response.request().method() === 'POST' &&
         new URL(response.url()).pathname === '/vela/v0/disc-sessions');
       await app.open('/vela/title/disc-dvd');
+      await focusDiscMenu(page);
       const menu = screen.getByTestId('detail-disc-menu');
       try {
         expect((await faults(2500, 1)).status()).toBe(200);
@@ -223,7 +238,8 @@ describe('Disc menus deterministic release gate', () => {
       try {
         await app.open('/vela/title/disc-hdmv');
         expect((await faults(2000)).status()).toBe(200);
-        await screen.getByTestId('detail-disc-menu').press('Enter');
+        await focusDiscMenu(page);
+        await page.keyboard.press('Enter');
         const label = 'Preparing this disc for the first time…';
         const progress = screen.getByTestId('disc-preparation-progress');
         await expect(screen.getByText(label, { exact: true })).toBeVisible();
@@ -262,7 +278,7 @@ describe('Disc menus deterministic release gate', () => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-dvd', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
-      await openDisc(app, screen, 'disc-dvd');
+      await openDisc(app, screen, page, 'disc-dvd');
       const scene = screen.getByRole('menu', 'Disc menu');
       const scenes = screen.getByRole('button', 'Scene Selection');
       await expect(scenes).toBeVisible();
@@ -311,7 +327,7 @@ describe('Disc menus deterministic release gate', () => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-hdmv', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
-      await openDisc(app, screen, 'disc-hdmv');
+      await openDisc(app, screen, page, 'disc-hdmv');
       const scene = screen.getByRole('menu', 'Disc menu');
       await scene.press('ArrowDown');
       await expect(screen.getByRole('button', 'Chapter 2')).toBeVisible();
@@ -374,7 +390,7 @@ describe('Disc menus deterministic release gate', () => {
       });
       await page.route(segment, route => route.fulfill({ status: 404 }));
       try {
-        await openDisc(app, screen, 'disc-hdmv');
+        await openDisc(app, screen, page, 'disc-hdmv');
         const scene = screen.getByRole('menu', 'Disc menu');
         await scene.press('ArrowDown');
         await expect(screen.getByRole('button', 'Chapter 2')).toBeVisible();
@@ -405,7 +421,7 @@ describe('Disc menus deterministic release gate', () => {
         if (permanent) await page.clock.install();
         try {
           const retry = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/bdj.m3u8') && response.status() === 503);
-          await openDisc(app, screen, 'disc-bdj');
+          await openDisc(app, screen, page, 'disc-bdj');
           expect((await retry).headers()['retry-after']).toBe('1');
           await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
           await expect(screen.getByRole('button', 'Cancel')).toBeVisible();
@@ -464,7 +480,7 @@ describe('Disc menus deterministic release gate', () => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-bdj', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
-      await openDisc(app, screen, 'disc-bdj');
+      await openDisc(app, screen, page, 'disc-bdj');
       const stream = screen.getByTestId('disc-stream');
       await expect(stream).toBeVisible();
       await expect(screen.getByTestId('player-toggle')).toHaveCount(0);
@@ -517,7 +533,7 @@ describe('Disc menus deterministic release gate', () => {
         await route.fulfill({ response });
       });
       try {
-        await openDisc(app, screen, 'disc-hdmv');
+        await openDisc(app, screen, page, 'disc-hdmv');
         await screen.getByRole('button', 'Play Movie').tap();
         await waitForVideoPlayback(browser, screen);
         const failed = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/input')
@@ -561,11 +577,37 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
+  test('opening focus never takes Disc menu back from the keyboard viewer', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-dvd', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await page.clock.install();
+      await app.open('/vela/title/disc-dvd');
+      const play = page.getByTestId('detail-play');
+      await expect.poll(() => play.evaluate(element => document.activeElement === element)).toBe(true);
+      await focusDiscMenu(page);
+      const menu = page.getByTestId('detail-disc-menu');
+      // Run past the opening-focus retry before activating the selected link.
+      await page.clock.runFor(750);
+      expect(await menu.evaluate(element => document.activeElement === element)).toBe(true);
+      const creation = page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/vela/v0/disc-sessions');
+      await page.keyboard.press('Enter');
+      const response = await creation;
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({ titleId: 'disc-dvd' });
+      await expect(screen.getByTestId('disc-stage')).toBeVisible();
+      const deletion = discResponse(page, 'DELETE');
+      await screen.getByTestId('disc-stage').press('Escape');
+      expect((await deletion).status()).toBe(204);
+    });
+  });
+
   test('Blu-ray popup draws over the same playing player and resumes it', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-hdmv', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
-      await openDisc(app, screen, 'disc-hdmv');
+      await openDisc(app, screen, page, 'disc-hdmv');
       await screen.getByRole('button', 'Play Movie').tap();
       const play = page.getByTestId('disc-play');
       await waitForVideoPlayback(browser, screen);

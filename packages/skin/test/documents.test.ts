@@ -10,7 +10,7 @@ import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
-import { hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
+import { createHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
 import type { Env } from '../src/vocabulary';
 
@@ -595,6 +595,24 @@ test('Home header paint follows hero visibility and row focus', () => {
   expect(heroHeaderMode(true, true, false)).toBe('scrim');
   expect(heroHeaderMode(true, false, false)).toBe('solid');
   expect(heroHeaderMode(true, true, true)).toBe('solid');
+});
+
+test('header paint listeners run only when the displayed mode changes', () => {
+  const paint = createHeaderPaint();
+  const changes: string[] = [];
+  const unsubscribe = paint.subscribe(() => changes.push(paint.snapshot()));
+  expect(paint.snapshot()).toBe('scrim');
+
+  paint.setRowFocused(true);
+  paint.setHeroBehind(false);
+  paint.setRowFocused(false);
+  paint.setHeroBehind(true);
+  expect(changes).toEqual(['solid', 'scrim']);
+
+  unsubscribe();
+  paint.setRowFocused(true);
+  expect(paint.snapshot()).toBe('solid');
+  expect(changes).toEqual(['solid', 'scrim']);
 });
 
 test('the header switches to solid when the hero bottom clears it and restores on return', () => {

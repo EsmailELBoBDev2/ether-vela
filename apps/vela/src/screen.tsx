@@ -4,11 +4,13 @@ import { retainedHost } from './retained-host';
 // that fails to resolve says so; nothing half-draws. A route with a page model of its own (a
 // library, a collection) adds it to the host with `page`.
 import { useIsFocused, usePathname } from 'expo-router';
-import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Animated, Platform, Text, View } from 'react-native';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
+import { viewerScrolledSince } from '@vela/skin/src/opening-scroll';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { useSideInsets, useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
@@ -51,9 +53,17 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const navigationFocused = useIsFocused();
   const pathname = usePathname();
   const sectionFocused = useSectionFocus();
-  const visibleRoute = !(Platform.isTV && Platform.OS === 'android') || documentIsVisible(route, entry, pathname);
+  const visibleRoute = !guidedTvFocus() || documentIsVisible(route, entry, pathname);
   const isCurrent = (sectionFocused ?? navigationFocused) && visibleRoute;
   useReturnFocus(isCurrent);
+  const hasSeasonShelf = route === 'title' && host?.env.detail?.title[0]?.kind === 'show'
+    && host.env.detail.seasons.length > 1;
+  useEffect(() => {
+    if (!isCurrent || !hasSeasonShelf) return;
+    const controller = new AbortController();
+    void vela.store.catalogue.countSeasonEpisodes(entry, controller.signal);
+    return () => controller.abort();
+  }, [entry, hasSeasonShelf, isCurrent, vela.store]);
   useSearchReturn(vela.store, route === 'home' && isCurrent, host?.env.query);
   // A section coming back shows what it held at once, and catches up with the live host in a
   // deferred (interruptible) render: redrawing its whole tree before the switch could paint held
@@ -89,11 +99,23 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     if (timer === undefined) frame = requestAnimationFrame(focus);
     return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
   }, [route, isCurrent, focusSearch, setFlag]);
+  const modalRef = useRef<ComponentRef<typeof View>>(null);
+  const webFocusedEntry = useRef('');
   useEffect(() => {
+    if (webFocusedEntry.current === entry) return;
     if (Platform.OS !== 'web' || !isCurrent || (route !== 'title' && route !== 'person') || host?.env.load !== 'ready') return;
+    const opened = Date.now();
+    viewerScrolledSince(opened);
     let frame = 0, attempts = 0;
     const focus = () => {
-      if (!focusElement('detail-close') && ++attempts < 120) frame = requestAnimationFrame(focus);
+      // Close supplies initial focus only while this modal has no selected control.
+      const modal = modalRef.current as unknown as HTMLElement | null;
+      if (modal?.contains(document.activeElement) || viewerScrolledSince(opened)) {
+        webFocusedEntry.current = entry;
+        return;
+      }
+      if (focusElement('detail-close')) webFocusedEntry.current = entry;
+      else if (++attempts < 120) frame = requestAnimationFrame(focus);
     };
     frame = requestAnimationFrame(focus);
     return () => cancelAnimationFrame(frame);
@@ -117,7 +139,9 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
       </View>
     );
   }
-  const tree = node ?? vela.doc?.routes[route];
+  const kind = contentHost?.env.detail?.title[0]?.kind;
+  const tree = node ?? (route === 'title' && (kind === 'show' || kind === 'season')
+    ? vela.doc?.seriesTitle : vela.doc?.routes[route]);
   if (!host || !contentHost || !tree || !drawn) return <View style={{ flex: 1 }} />;
   // Search draws in home's view, after home's nodes, while a query is open (docs/skin-schema.md).
   const search = route === 'home' && contentHost.env.query !== '' ? vela.doc?.routes.search : undefined;
@@ -132,7 +156,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     <ScreenActive.Provider value={isCurrent}>
       {/* The web's scrim dissolves in as the frame rises (modal-motion.ts); native hosts fade
           the whole modal in with the navigator. */}
-      <ModalView still={host.env.still}>
+      <ModalView still={host.env.still} modalRef={modalRef}>
         {/* On TV the title page is presented in the app's root view, so it stays in the tree under
             the player: while covered it must take no focus (no interaction, which the focus engine
             honours), or the remote's arrows move focus into it and never reach the player. */}
@@ -158,10 +182,10 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
 
 /** The title or person modal's own view: on the web, the scrim's dissolve in and the element
  * closeModal fades out. */
-function ModalView({ still, children }: { still: boolean; children: ReactNode }) {
+function ModalView({ still, children, modalRef }: { still: boolean; children: ReactNode; modalRef: RefObject<ComponentRef<typeof View> | null> }) {
   if (Platform.OS !== 'web') return <>{children}</>;
   return (
-    <Reanimated.View testID={MODAL_TEST_ID} style={{ flex: 1, ...(still ? {} : {
+    <Reanimated.View ref={modalRef} testID={MODAL_TEST_ID} style={{ flex: 1, ...(still ? {} : {
       animationName: MODAL_ENTER_KEYFRAMES, animationDuration: MODAL_ENTER_MS, animationTimingFunction: 'ease-out', animationFillMode: 'both',
     }) }}>
       {children}

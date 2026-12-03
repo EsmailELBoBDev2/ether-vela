@@ -2,6 +2,7 @@
 // that hero is not asked for again until the carousel moves on.
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
 import { HERO_PLAY_MS, Previews, initialPreviews } from '../src/store/previews';
+import { storedPlayerSettings } from '../src/store/player-settings';
 import { StateBox } from '../src/store/state';
 import type { Session } from '../src/store/session';
 import type { VelaState } from '../src/store';
@@ -12,7 +13,10 @@ afterEach(() => jest.useRealTimers());
 async function settle() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
 
 function harness() {
-  const box = new StateBox({ previews: initialPreviews, home: { value: { rows: [] } } } as unknown as VelaState);
+  const box = new StateBox({ previews: initialPreviews, home: { value: { rows: [
+    { id: 'enabled', previewOnFocus: true, items: [{ id: 'card' }] },
+    { id: 'disabled', previewOnFocus: false, items: [{ id: 'card' }] },
+  ] } } } as unknown as VelaState);
   const session = { epoch: 1, onReset: () => () => {} } as unknown as Session;
   const previews = new Previews(box, session);
   const asked: string[] = [];
@@ -20,7 +24,7 @@ function harness() {
     request: async (id: string) => { asked.push(id); return { cardId: id, url: `https://trailers.example/${id}.mp4`, expiresAt: Date.now() + 600_000, retryAfterSeconds: 0 }; },
     cancel: async () => {},
   });
-  return { previews, asked, playing: () => box.get().previews.heroId };
+  return { previews, asked, playing: () => box.get().previews.heroId, card: () => box.get().previews };
 }
 
 test('a hero whose trailer ended is not asked for again while it stays on show', async () => {
@@ -57,4 +61,59 @@ test('the next hero plays its trailer, and a hero coming round again plays again
   jest.advanceTimersByTime(3000); await settle();
   expect(asked).toEqual(['a', 'b', 'a']);
   expect(playing()).toBe('a');
+});
+
+test('card trailers require explicit opt-in on this device', () => {
+  expect(storedPlayerSettings(null).trailerPreviews).toBe(false);
+  expect(storedPlayerSettings({ trailerPreviews: 'true' }).trailerPreviews).toBe(false);
+  expect(storedPlayerSettings({ trailerPreviews: true }).trailerPreviews).toBe(true);
+});
+
+test('card previews require Home to allow them, the device gate, and a preview row', async () => {
+  const { previews, asked } = harness();
+  const attempt = async (allowed: boolean, cardsAllowed: boolean, row: string) => {
+    previews.setContext({ allowed, cardsAllowed, heroId: '' });
+    previews.intent('card', row, true);
+    jest.advanceTimersByTime(5_000);
+    await settle();
+  };
+  await attempt(false, true, 'enabled');
+  await attempt(true, false, 'enabled');
+  await attempt(true, true, 'disabled');
+  expect(asked).toEqual([]);
+});
+
+test('leaving cancels the dwell and a new intent must rest for five seconds', async () => {
+  const { previews, asked, card } = harness();
+  previews.setContext({ allowed: true, cardsAllowed: true, heroId: '' });
+  previews.intent('card', 'enabled', true);
+  jest.advanceTimersByTime(4_999);
+  previews.intent('card', 'enabled', false);
+  jest.advanceTimersByTime(10_000);
+  await settle();
+  expect(asked).toEqual([]);
+
+  previews.intent('card', 'enabled', true);
+  jest.advanceTimersByTime(4_999);
+  await settle();
+  expect(asked).toEqual([]);
+  jest.advanceTimersByTime(1);
+  await settle();
+  expect(asked).toEqual(['card']);
+  expect(card()).toMatchObject({ cardId: 'card', rowId: 'enabled' });
+  previews.intent('card', 'enabled', false);
+  expect(card()).toEqual(initialPreviews);
+});
+
+test('disabling card trailers cancels playback and lets the hero play', async () => {
+  const { previews, asked, card } = harness();
+  previews.setContext({ allowed: true, cardsAllowed: true, heroId: 'hero' });
+  previews.intent('card', 'enabled', true);
+  jest.advanceTimersByTime(5_000);
+  await settle();
+  previews.setContext({ allowed: true, cardsAllowed: false, heroId: 'hero' });
+  expect(card()).toEqual(initialPreviews);
+  jest.advanceTimersByTime(3_000);
+  await settle();
+  expect(asked).toEqual(['card', 'hero']);
 });

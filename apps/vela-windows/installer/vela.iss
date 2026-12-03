@@ -13,6 +13,13 @@
   #define Output "."
 #endif
 
+#ifndef Architecture
+  #define Architecture "x64"
+#endif
+#ifndef InstallOn
+  #define InstallOn "x64compatible"
+#endif
+
 [Setup]
 AppId={{6E2B4C1A-9C3F-4E0B-9F1D-7A5E2C8B4D10}
 AppName=Vela
@@ -26,11 +33,11 @@ DefaultDirName={localappdata}\Programs\Vela
 DisableProgramGroupPage=yes
 DisableDirPage=yes
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#InstallOn}
+ArchitecturesInstallIn64BitMode={#InstallOn}
 MinVersion=10.0.17763
 OutputDir={#Output}
-OutputBaseFilename=Vela-Setup-{#Version}-x64
+OutputBaseFilename=Vela-Setup-{#Version}-{#Architecture}
 SetupIconFile=..\vela.ico
 UninstallDisplayIcon={app}\Vela.exe
 UninstallDisplayName=Vela

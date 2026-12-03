@@ -13,8 +13,6 @@ import { TextField } from './text-field';
 import { useLook } from './look';
 import { keyboardRows, keyId, pressKey, type Key, type KeyboardKind, type KeyboardMode } from './tv-keyboard-model';
 
-export { ownKeyboard } from './tv-keyboard-model';
-
 export interface TvKeyboardProps {
   kind: KeyboardKind;
   /** What the field is for, over the text line. */

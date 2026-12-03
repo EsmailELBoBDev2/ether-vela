@@ -6,8 +6,11 @@ Replace the file with any compatible libmpv build to use your own; Vela loads it
 
 Build: the LGPL variant of mpv-winbuild-cmake (https://github.com/shinchiro/mpv-winbuild-cmake)
 as published by https://github.com/zhongfly/mpv-winbuild, release 2026-11-22-c2a42f414f,
-file mpv-dev-lgpl-x86_64-20261122-git-c2a42f414f.7z,
-SHA-256 47540e48af9918f044688cb178d9e89d348f4c11868ad67bced3bc074abff8a9.
+with one archive per architecture:
+- x64: mpv-dev-lgpl-x86_64-20261122-git-c2a42f414f.7z
+  SHA-256 47540e48af9918f044688cb178d9e89d348f4c11868ad67bced3bc074abff8a9.
+- ARM64: mpv-dev-lgpl-aarch64-20261122-git-c2a42f414f.7z
+  SHA-256 f57735bb1fe2e2f770803fd1c09015638d787765c3863967a2212039f9ed8ecb.
 
 - mpv commit c2a42f414fcb5f8a21c9cd9a311d65932a5ef0cc, configured with -Dgpl=false:
   LGPL-2.1-or-later (LGPL-2.1.txt).

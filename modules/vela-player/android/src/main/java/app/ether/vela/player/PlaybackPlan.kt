@@ -26,6 +26,7 @@ internal class PlaybackPlan(
   val selectedVersionId: String? = null,
   val timeshiftClock: TimeshiftClock? = null,
   val timeshiftRecoveryAtMs: Double? = null,
+  val lowLatencyEdgeSeconds: Double? = null,
 ) {
   /** Start over: a live (EVENT) playlist that begins at the programme's start; it is joined at the plan position. */
   val startOver: Boolean
@@ -55,12 +56,14 @@ internal class PlaybackPlan(
     /** A plan, or null when a required field is missing. */
     fun from(value: Map<String, Any?>): PlaybackPlan? {
       val live = value.map("live")
+      val lowLatencySeconds = value.map("livePolicy")?.takeIf {
+        live?.text("mode") == "low-delay" && it.text("latencyProfile") == "low"
+      }?.number("targetLatencySeconds")?.takeIf { it.isFinite() && it > 0 }
       return PlaybackPlan(
         live = value.text("channelId") != null || live != null,
         liveMode = live?.text("mode"),
-        lowLatencySeconds = value.map("livePolicy")?.takeIf {
-          live?.text("mode") == "low-delay" && it.text("latencyProfile") == "low"
-        }?.number("targetLatencySeconds")?.takeIf { it.isFinite() && it > 0 },
+        lowLatencySeconds = lowLatencySeconds,
+        lowLatencyEdgeSeconds = live?.number("liveEdgeSeconds")?.takeIf { lowLatencySeconds != null && it.isFinite() },
         timeshiftClock = live?.timeshiftClock(),
         timeshiftRecoveryAtMs = value.number("timeshiftRecoveryAtMs")?.takeIf { it.isFinite() },
         sessionId = value.text("sessionId") ?: return null,

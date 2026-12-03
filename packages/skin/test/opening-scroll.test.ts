@@ -24,9 +24,8 @@ test('opening scroll stays pinned only through focus settlement and before viewe
 
 test('a wheel, trackpad, touch, scrollbar press or scrolling key is the viewer moving, never pinned back', () => {
   for (const type of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'mousedown']) expect(viewerScrollIntent({ type })).toBe(true);
-  for (const key of ['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', ' ']) expect(viewerScrollIntent({ type: 'keydown', key })).toBe(true);
+  for (const key of ['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', ' ']) expect(viewerScrollIntent({ type: 'keydown', key })).toBe(true);
   expect(viewerScrollIntent({ type: 'keydown', key: 'a' })).toBe(false);
-  expect(viewerScrollIntent({ type: 'keydown', key: 'Tab' })).toBe(false);
   // The scroll event itself says nothing about who moved the page: focus scrolls too.
   expect(viewerScrollIntent({ type: 'scroll' })).toBe(false);
   expect(viewerScrollIntent({ type: 'focus' })).toBe(false);

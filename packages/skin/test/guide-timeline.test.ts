@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { GuideModel } from '@vela/core';
-import { prependOffset, requestedDays, timeline } from '../src/widgets/guide/timeline';
+import { guideDayOffset, prependOffset, requestedDays, timeline } from '../src/widgets/guide/timeline';
+import { timeWindow } from '../src/widgets/guide/navigation';
 
 const block = (day: number, minutes = 1440): GuideModel => ({
   day, dayLabel: '', fromLabel: '', untilLabel: '', minutes, nowMinute: day === 0 ? 100 : -1,
@@ -23,6 +24,14 @@ test('nearby edges request adjacent days within the seven-day cap', () => {
   expect(requestedDays(1, 2, 100, 2800, 2880)).toEqual([0, 3]);
   expect(requestedDays(0, 6, 0, 10080, 10080)).toEqual([]);
   expect(requestedDays(0, 0, 200, 1000, 1440)).toEqual([]);
+});
+
+test('a request for the next day starts from the retained timeline end', () => {
+  const model = timeline(new Map([[-2, block(-2)], [-1, block(-1)], [0, block(0, 1380)]]), -1);
+  expect(guideDayOffset(model, -3)).toBe(-1440);
+  expect(guideDayOffset(model, 0)).toBe(2880);
+  expect(guideDayOffset(model, 1)).toBe(4260);
+  expect(timeWindow(2473, 5143, guideDayOffset(model, 1))).toEqual({ from: 0, to: 900 });
 });
 
 test('local midnight relabels day offsets without moving the retained absolute timeline', () => {

@@ -104,7 +104,7 @@ describe('the arrangement', () => {
   test('by default: who you are, what you do, your servers, signing out and which Vela this is', () => {
     expect(ids({})).toEqual([
       'viewer: viewer',
-      'you: switchProfile playlists downloads manageLibraries appearance confirmExit',
+      'you: switchProfile playlists downloads manageLibraries appearance trailerPreviews confirmExit',
       'servers: servers addServer',
       'session: signOut',
       'about: about',
@@ -115,7 +115,7 @@ describe('the arrangement', () => {
     const look: ProfileMenuLook = { sections: [{ id: 'you', entries: ['appearance'] }, { id: 'about', entries: ['about'] }] };
     expect(ids(look)).toEqual([
       'viewer: viewer',
-      'you: appearance switchProfile playlists downloads manageLibraries confirmExit',
+      'you: appearance switchProfile playlists downloads manageLibraries trailerPreviews confirmExit',
       'servers: servers addServer',
       'session: signOut',
       'about: about',

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget } from '../src/route-focus-policy';
+import { isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget } from '../src/route-focus-policy';
 
 test('native touch navigation does not restore TV focus over the keyboard', () => {
   expect(restoreRouteFocus('android', false)).toBe(false);
@@ -42,6 +42,19 @@ test('a delayed series action takes precedence over trailer and episode-row focu
   expect(takesOpeningFocus(trailer, primary, false)).toBe(false);
   expect(takesOpeningFocus(primary, trailer, true)).toBe(false);
   expect(takesOpeningFocus(openingFocusPriority('toggle'), 0, false)).toBe(false);
+});
+
+test('opening focus only retries while the viewer and focus have stayed put', () => {
+  expect(mayRetryOpeningFocus(false, false)).toBe(true);
+  expect(mayRetryOpeningFocus(true, false)).toBe(false);
+  expect(mayRetryOpeningFocus(false, true)).toBe(false);
+});
+
+test('D-pad and swipe directions take over opening focus immediately', () => {
+  for (const event of ['up', 'down', 'left', 'right', 'swipeUp', 'swipeDown', 'swipeLeft', 'swipeRight']) {
+    expect(isOpeningDirection(event)).toBe(true);
+  }
+  for (const event of ['select', 'focus', 'blur']) expect(isOpeningDirection(event)).toBe(false);
 });
 
 test('a route that has placed no focus may still take it after its window; one that has, may not', () => {

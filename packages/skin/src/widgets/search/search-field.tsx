@@ -9,7 +9,8 @@ import { BlurView } from 'expo-blur';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
-import { ownKeyboard, TvKeyboard } from '../common/tv-keyboard';
+import { TvKeyboard } from '../common/tv-keyboard';
+import { offersVelaSearchKeyboard } from './keyboard-capability';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
@@ -24,6 +25,7 @@ import { SYMBOLS } from '../../icons';
 import { fontSizeOf, textStyle } from '../../translate';
 import { placeholderRows } from './placeholder-text';
 import { openSystemSearch, systemSearch } from './system-search';
+import { liteRender, liteShadow } from '../../device-tier';
 
 function Glyph({ symbol, size, color }: { symbol: 'search' | 'close'; size: number; color: string }) {
   return (
@@ -68,15 +70,16 @@ export function SearchField({ ctx }: WidgetProps) {
 
   // The document's control corners: a pill by default, square for square-control documents.
   const radius = Math.min(ui.radiusControl, size.height / 2);
+  const shadow = compact
+    ? (focused ? `0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}` : `inset 0px 1px 0px ${ui.glassEdge}`)
+    : focused
+      ? `0px 26px 70px #00000040, 0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}`
+      : `0px 18px 50px #00000040, inset 0px 1px 0px ${ui.glassEdge}`;
   const field: ViewStyle = {
     borderRadius: radius,
     backgroundColor: ui.glass,
     borderColor: focused ? ui.glassEdgeStrong : ui.glassEdge,
-    boxShadow: compact
-      ? (focused ? `0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}` : `inset 0px 1px 0px ${ui.glassEdge}`)
-      : focused
-        ? `0px 26px 70px #00000040, 0px 0px 0px 3px ${ui.focusHalo}, inset 0px 1px 0px ${ui.glassEdge}`
-        : `0px 18px 50px #00000040, inset 0px 1px 0px ${ui.glassEdge}`,
+    boxShadow: liteRender() ? liteShadow(shadow) : shadow,
     height: size.height,
     ...(compact ? { paddingLeft: 14, paddingRight: 4, gap: 10 } : null),
   };
@@ -89,9 +92,10 @@ export function SearchField({ ctx }: WidgetProps) {
     routeFocus?.focused();
     if (reveal && frame.current) reveal(frame.current);
   };
-  const focus = (on: boolean) => {
+  const focus = (on: boolean, editing = !offersVelaSearchKeyboard) => {
     setFocused(on);
-    host.setFlag('search-focused', on);
+    // Directional focus may pass through the text field on its way to a shelf.
+    if (!on || editing) host.setFlag('search-focused', on);
     if (on) onTvFocus();
   };
 
@@ -99,19 +103,20 @@ export function SearchField({ ctx }: WidgetProps) {
   const openKeyboard = () => {
     Keyboard.dismiss();
     setTyping(true);
-    focus(true);
+    focus(true, true);
   };
   const closeKeyboard = () => {
     setTyping(false);
     focus(false);
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
+  const ownSearchKeyboard = offersVelaSearchKeyboard();
   const keyboardButton = useRef<Focusable | null>(null);
-  const doneFocus = useSearchDoneFocus(OWN_KEYBOARD ? keyboardButton : frame, query.text, host.env.search);
+  const doneFocus = useSearchDoneFocus(ownSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
   const history = useSearchHistory();
   const submit = () => {
     host.submitSearch?.(query.text);
-    if (OWN_KEYBOARD) history?.remember(query.text);
+    if (ownSearchKeyboard) history?.remember(query.text);
     doneFocus();
   };
   const doneKeyboard = () => {
@@ -119,6 +124,13 @@ export function SearchField({ ctx }: WidgetProps) {
     submit();
   };
   const input = useSearchFocus();
+
+  useEffect(() => {
+    if (!ownSearchKeyboard || !focused || typing) return;
+    const shown = Keyboard.addListener('keyboardDidShow', () => host.setFlag('search-focused', true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => host.setFlag('search-focused', false));
+    return () => { shown.remove(); hidden.remove(); };
+  }, [focused, typing, host.setFlag]);
 
   const placeholder = host.env.home?.descriptiveAvailable
     ? msg('ui.searchPlaceholderDescriptive')
@@ -145,11 +157,12 @@ export function SearchField({ ctx }: WidgetProps) {
   }, [searching]);
   // The entry inside the field takes TV focus, but the field draws the ring (below) around its whole
   // box: the shared focus look on the entry itself would show only as a line cut by the field's edge.
-  const framed = SYSTEM_SEARCH || (Platform.isTV && !OWN_KEYBOARD);
+  const system = systemSearch();
+  const framed = system || (Platform.isTV && !ownSearchKeyboard);
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {
-        onPress: SYSTEM_SEARCH ? () => openSystemSearch(host) : () => input.current?.focus(),
+        onPress: system ? () => openSystemSearch(host) : () => input.current?.focus(),
         onFocus: () => {
           setTvFocused(true);
           onTvFocus();
@@ -168,36 +181,44 @@ export function SearchField({ ctx }: WidgetProps) {
     <View style={[styles.field, field, ring]}>
       {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
       {Platform.OS !== 'android' && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
-      <Frame ref={frame as never} style={styles.entry} {...(SYSTEM_SEARCH ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
+      <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        {SYSTEM_SEARCH ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <TextField
-          ref={input}
-          value={query.text}
-          onChangeText={query.change}
-          placeholder={placeholder}
-          placeholderTextColor={ui.inkQuiet}
-          accessibilityLabel={msg('ui.searchYourLibrary')}
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
-          testID={`search-${ctx.index}`}
-          nativeID="vela-search"
-          focusable
-          onSubmitEditing={submit}
-          {...clearOnEscape}
-          onFocus={() => focus(true)}
-          onBlur={() => focus(false)}
-          style={[query.text === '' ? quiet : text, styles.input] as TextStyle[]}
-        />}
+        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <View style={styles.edit}>
+          <TextField
+            ref={input}
+            value={query.text}
+            onChangeText={query.change}
+            placeholder={placeholder}
+            placeholderTextColor="transparent"
+            accessibilityLabel={msg('ui.searchYourLibrary')}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            testID={`search-${ctx.index}`}
+            nativeID="vela-search"
+            focusable
+            onSubmitEditing={submit}
+            {...clearOnEscape}
+            onFocus={() => focus(true)}
+            onBlur={() => focus(false)}
+            style={[text, styles.input] as TextStyle[]}
+          />
+          {query.text === '' && (
+            <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+              style={styles.placeholder}>
+              <Text numberOfLines={1} style={[quiet, { color: ui.inkQuiet }]}>{placeholder}</Text>
+            </View>
+          )}
+        </View>}
       </Frame>
-      {OWN_KEYBOARD && <VelaKeyboardButton control={keyboardButton} onPress={openKeyboard} />}
-      {!SYSTEM_SEARCH && query.text !== '' ? (
+      {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
+      {!system && query.text !== '' ? (
         <Pressable
           onPress={() => {
             query.change('');
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
             if (Platform.isTV) requestAnimationFrame(() => {
-              if (OWN_KEYBOARD) input.current?.focus();
+              if (ownSearchKeyboard) input.current?.focus();
               else frame.current?.requestTVFocus?.();
             });
           }}
@@ -237,13 +258,11 @@ export function SearchField({ ctx }: WidgetProps) {
         />
       ) : null}
     </View>
-    {OWN_KEYBOARD && <SearchChoices text={query.text} onPick={query.change} />}
+    {ownSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />}
     </>
   );
 }
 
-const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);
-const OWN_KEYBOARD = ownKeyboard(Platform.OS, Platform.isTV);
 
 /** How long opening search takes to lay out before the field is checked against the bar. */
 const SETTLE_MS = 250;
@@ -272,13 +291,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  // Positioned, so the text paints over the blur layer.
-  input: {
-    position: 'relative',
+  edit: {
     flex: 1,
     minWidth: 0,
-    height: '100%',
+    alignSelf: 'stretch',
+  },
+  // Keep the native input's full hit area. The same line layout centers the prompt on every host.
+  placeholder: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+  },
+  input: {
+    ...StyleSheet.absoluteFillObject,
     padding: 0,
+    textAlignVertical: 'center',
     backgroundColor: 'transparent',
     // The field draws its own focus (the halo); the browser's ring would sit inside it.
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}),

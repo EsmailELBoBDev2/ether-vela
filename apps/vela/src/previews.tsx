@@ -1,13 +1,14 @@
 // Trailer previews on home: tells core where previews may play (home in front and visible, no
 // query, motion allowed) and which hero is on show and on screen, and provides the cards'
 // intents and the surface that plays a grant. Core does the waiting, asking and cancelling.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { Vela as Store, VelaState } from '@vela/core';
 import { PreviewProvider } from '@vela/skin/src/widgets/common/preview';
 import { shownHeroes } from './navigation';
 import { PreviewSurface } from './preview-surface';
 import { appRenderTier } from './render-tier';
+import { usePreviewInput } from './preview-input';
 
 interface Props {
   store: Store;
@@ -17,6 +18,7 @@ interface Props {
   heroIndex: number;
   still: boolean;
   searchFocused: boolean;
+  menuOpen: boolean;
   children: ReactNode;
 }
 
@@ -29,8 +31,9 @@ function useForeground(): boolean {
   return active;
 }
 
-export function Previews({ store, state, onHome, heroIndex, still, searchFocused, children }: Props) {
+export function Previews({ store, state, onHome, heroIndex, still, searchFocused, menuOpen, children }: Props) {
   const foreground = useForeground();
+  const { pointerHover, focusNavigation } = usePreviewInput();
   const home = state.home.value;
   const heroes = shownHeroes(state);
   const hero = heroes[heroIndex % Math.max(1, heroes.length)];
@@ -51,9 +54,10 @@ export function Previews({ store, state, onHome, heroIndex, still, searchFocused
   const offered = !!PreviewSurface && !!home?.trailerPreviewAvailable && appRenderTier() !== 'lite';
   const allowed = offered && onHome && foreground && !still && !searchFocused && state.search.query === '';
 
-  useEffect(() => {
-    store.previews.setContext({ allowed, heroId });
-  }, [store, allowed, heroId]);
+  const cardsAllowed = allowed && !menuOpen && state.playerSettings.trailerPreviews && (pointerHover || focusNavigation);
+  useLayoutEffect(() => {
+    store.previews.setContext({ allowed, cardsAllowed, heroId });
+  }, [store, allowed, cardsAllowed, heroId]);
 
   // One intent for the store's lifetime: a card's widget re-reports its intent whenever this
   // changes, and a fresh one per grant would read as leaving and re-entering, stopping the trailer.
@@ -62,18 +66,20 @@ export function Previews({ store, state, onHome, heroIndex, still, searchFocused
     [store],
   );
   const heroEnded = useCallback((id: string) => store.previews.heroDone(id), [store]);
-  const { cardId, url } = state.previews;
+  const { cardId, url, activePicture } = state.previews;
   const source = useMemo(() => {
     if (!PreviewSurface) return null;
     return {
-      cardUrl: cardId ? url : '',
+      card: cardsAllowed && cardId ? { url, activePicture } : null,
+      pointerHover: cardsAllowed && pointerHover,
+      focusNavigation: cardsAllowed && focusNavigation,
       heroUrl: cardId ? '' : url,
       intent,
       heroVisible,
       heroEnded,
       Surface: PreviewSurface,
     };
-  }, [intent, heroVisible, heroEnded, cardId, url]);
+  }, [intent, heroVisible, heroEnded, cardId, url, activePicture, cardsAllowed, pointerHover, focusNavigation]);
 
   // The lite tier offers no previews: card widgets then report no intents at all.
   if (!source || appRenderTier() === 'lite') return <>{children}</>;

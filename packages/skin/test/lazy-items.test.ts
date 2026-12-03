@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { gridDrawn, lazyBatch, lazyExtent, lazyNear, lazyPitch, lazyReach, scrollAudience } from '../src/lazy-items';
+import { gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience } from '../src/lazy-items';
 
 describe('lazily drawn rows and items', () => {
+  test('the lite first commit mounts one shelf with three cards at most', () => {
+    expect(lazyInitialCount('y', true)).toBe(1);
+    expect(lazyInitialCount('x', true)).toBe(3);
+    expect(lazyInitialCount('x', true, true)).toBe(1);
+    expect(lazyInitialCount('x', false, true)).toBe(8);
+    expect(lazyInitialCount('y', false)).toBe(3);
+    expect(lazyInitialCount('x', false)).toBe(8);
+  });
+
   test('a row\'s pitch is first its offset over the drawn count, then its movement per item', () => {
     expect(lazyPitch(null, 8, 2048, 'x')).toBe(256);
     expect(lazyPitch({ count: 8, at: 2048 }, 14, 3584, 'x')).toBe(256);
@@ -35,9 +44,11 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(lazyReach('y', false, false)).toBe(2);
     expect(lazyReach('x', false, false)).toBe(1.5);
     expect(lazyReach('y', false, true)).toBe(1);
-    // The lite tier draws little past the edge, moving or still.
-    expect(lazyReach('y', false, true, true)).toBe(0.5);
-    expect(lazyReach('x', true, true, true)).toBe(0.25);
+    // The lightweight tier preloads outside the viewport when settled.
+    expect(lazyReach('y', false, true, true)).toBe(1);
+    expect(lazyReach('x', true, true, true)).toBe(0);
+    expect(lazyReach('y', true, true, true)).toBe(0);
+    expect(lazyReach('x', false, true, true)).toBe(0.5);
   });
 
   test('still-time drawing comes in small pieces', () => {
@@ -45,7 +56,8 @@ describe('drawing ahead while scrolling and while still', () => {
     expect(lazyBatch('y', 2, false)).toBe(1);
     expect(lazyBatch('x', 6, false)).toBe(3);
     expect(lazyBatch('x', 1, false)).toBe(1);
-    expect(lazyBatch('x', 6, true, true)).toBe(2);
+    expect(lazyBatch('x', 6, true, true)).toBe(1);
+    expect(lazyBatch('x', 6, false, true)).toBe(2);
     expect(lazyBatch('y', 2, true, true)).toBe(1);
   });
 

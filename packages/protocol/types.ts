@@ -226,6 +226,7 @@ export interface Title {
   /** The country `rating` is from (ISO 3166-1 alpha-2), when the server knows it; optional. */ ratingCountry?: string;
   ratings?: TitleRating[]; artwork: ArtworkRef[]; watch?: WatchState; themeMusic?: ThemeMusic;
   showId?: ID; showName?: string; seasonId?: ID; seasonNumber?: number; episodeNumber?: number;
+  /** Total episodes in a video season, when the provider supplies it. */ episodeCount?: number;
   /** Media class, role and relations; omitted for video by servers that predate it. */ media?: TitleMedia;
   /** The library the title is in, when the server names it (a Library id); omitted otherwise. */ libraryId?: ID;
 }
@@ -418,7 +419,13 @@ export interface ClearVersionChoiceResponse extends TitleVersions { cleared: boo
 export interface Generations { sourceGeneration: number; seekGeneration: number }
 /** POST /titles/:id/trailer-preview initiates the request; GET polls it without a body or mutation key. */
 export interface TrailerPreviewRequest extends Mutation { client: ClientCapabilities }
-export interface PreviewGrant extends Generations { sessionId: ID; url: string; mimeType: string; expiresAt: Timestamp; purpose: 'preview' }
+/** Picture bounds in the decoded display frame, normalized to 0–1 from the top left. */
+export interface ActivePicture { x: number; y: number; width: number; height: number }
+export interface PreviewGrant extends Generations {
+  sessionId: ID; url: string; mimeType: string; expiresAt: Timestamp; purpose: 'preview';
+  /** Omitted for unknown bounds or a full-frame picture. */
+  activePicture?: ActivePicture;
+}
 /** POST result or GET status of an already-requested preview; GET never starts preparation and returns 404 when none was requested. */
 export type TrailerPreviewResponse = { state: 'ready'; grant: PreviewGrant } |
   { state: 'preparing'; retryAfterSeconds: number } | { state: 'unavailable'; reason: string };

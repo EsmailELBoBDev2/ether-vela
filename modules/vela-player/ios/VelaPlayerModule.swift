@@ -1,5 +1,6 @@
 // The Expo module: VelaPlayer.setMediaAccess and the VelaPlayerView view (packages/player-api).
 import AVFoundation
+import AVKit
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -96,6 +97,28 @@ private final class DiscSounds {
 }
 
 public final class VelaPlayerModule: Module {
+    private var displayObservers: [NSObjectProtocol] = []
+
+    private func stopObservingDisplay() {
+        displayObservers.forEach(NotificationCenter.default.removeObserver)
+        displayObservers.removeAll()
+    }
+
+    private func observeDisplay() {
+        stopObservingDisplay()
+        var notifications: [Notification.Name] = [
+            AVPlayer.eligibleForHDRPlaybackDidChangeNotification, UIApplication.didBecomeActiveNotification,
+        ]
+        #if os(tvOS)
+        notifications += [.AVDisplayManagerModeSwitchEnd, .AVDisplayManagerModeSwitchSettingsChanged]
+        #endif
+        displayObservers = notifications.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.sendEvent("onCapabilitiesChanged", [:])
+            }
+        }
+    }
+
     /// The audio player, reporting to this module's JavaScript.
     @MainActor
     private func audio() -> AudioPlayback {
@@ -133,7 +156,10 @@ public final class VelaPlayerModule: Module {
         // onAudio: the audio player's status and the system's media commands (AudioPlayback).
         // onNetwork: the network became metered or unmetered (NetworkPath), for the streaming cap.
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
-        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload")
+        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged")
+        OnStartObserving("onCapabilitiesChanged") { self.observeDisplay() }
+        OnStopObserving("onCapabilitiesChanged") { self.stopObservingDisplay() }
+        OnDestroy { self.stopObservingDisplay() }
         Function("networkMetered") { [weak self] () -> Bool in
             let path = NetworkPath.shared
             path.changed = { metered in self?.sendEvent("onNetwork", ["metered": metered]) }
@@ -265,9 +291,9 @@ public final class VelaPlayerModule: Module {
         }
 
         // What this device plays (VideoToolbox's hardware decoders, AetherEngine's audio and subtitles).
-        Function("capabilities") { () -> [String: Any] in
-            PlayerCapabilities.probe()
-        }
+        AsyncFunction("capabilities") { () -> [String: Any] in
+            MainActor.assumeIsolated { PlayerCapabilities.probe() }
+        }.runOnQueue(.main)
 
         // The trusted playback controller's media access; null clears it.
         Function("setMediaAccess") { (access: [String: Any]?) in
@@ -293,6 +319,9 @@ public final class VelaPlayerModule: Module {
 
             Prop("ambient") { (view: VelaPlayerView, ambient: Bool?) in
                 view.setAmbient(ambient ?? false)
+            }
+            Prop("systemMediaControls") { (view: VelaPlayerView, enabled: Bool?) in
+                view.setSystemMediaControls(enabled ?? true)
             }
             Prop("tile") { (view: VelaPlayerView, tile: Int?) in
                 view.setTile(tile)

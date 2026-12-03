@@ -20,6 +20,8 @@ export async function trailerPreview(owner: string, viewerId: string, title: Tit
   for (const p of previewSessions.values()) if (p.viewerId === viewerId) p.ended = true;
   const id = crypto.randomUUID(), token = crypto.randomUUID(), expires = Math.min(accessExpires, now + 60000);
   const grant: PreviewGrant = { sessionId: id, url: `/sessions/media/${id}/${token}/direct.mp4`, mimeType: 'video/mp4', expiresAt: new Date(expires).toISOString(), purpose: 'preview', sourceGeneration: 1, seekGeneration: 1 };
+  // The final card in the preview gate's row exercises a server-specified picture aperture.
+  if (title.id === 'title-1-8') grant.activePicture = { x: 0.025, y: 0.125, width: 0.9, height: 0.75 };
   previewSessions.set(id, { owner, viewerId, titleId: title.id, token, expires, grant, ended: false });
   return { state: 'ready', grant };
 }

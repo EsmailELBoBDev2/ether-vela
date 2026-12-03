@@ -6,7 +6,8 @@ import { Keyboard, Platform, Text, View, type TextStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../focus';
 import { TextField } from './common/text-field';
-import { ownKeyboard, TvKeyboard } from './common/tv-keyboard';
+import { TvKeyboard } from './common/tv-keyboard';
+import { offersVelaSearchKeyboard } from './search/keyboard-capability';
 import { withClientStrings } from '../resolve/client-strings';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search/search-choices';
 import { useQueryText } from './search/query-text';
@@ -52,8 +53,8 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     event.preventDefault?.();
     query.change('');
   } } : {};
-  // Apple TV types on the system search screen: the field is its entry, as the shell's Search is.
-  if (SYSTEM_SEARCH) {
+  // System-focus TVs (tvOS) type on the system search screen: the field is its entry, as the shell's Search is.
+  if (systemSearch()) {
     return (
       <Pressable
         focusable
@@ -76,16 +77,16 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       {...clearOnEscape}
       onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
       onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
-      style={[query.text === '' ? quiet : drawn.style, { flexGrow: 1, flexShrink: 1, minWidth: 0, padding: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle]} />
+      style={[query.text === '' ? quiet : drawn.style, { flexGrow: 1, flexShrink: 1, minWidth: 0, padding: 0, textAlignVertical: 'center', ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle]} />
   );
-  if (!OWN_KEYBOARD) return field;
+  if (!offersVelaSearchKeyboard()) return field;
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {field}
-        <VelaKeyboardButton control={entry} onPress={() => keyboard(true)} />
+        <VelaKeyboardButton labelStyle={quiet} control={entry} onPress={() => keyboard(true)} />
       </View>
-      <SearchChoices text={query.text} onPick={query.change} />
+      <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />
       {typing && (
         <TvKeyboard kind="search" label={label ?? msg('ui.searchYourLibrary')} value={query.text}
           onChangeText={query.change} placeholder={placeholder} doneLabel="Done"
@@ -95,6 +96,3 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     </View>
   );
 }
-
-const OWN_KEYBOARD = ownKeyboard(Platform.OS, Platform.isTV);
-const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);

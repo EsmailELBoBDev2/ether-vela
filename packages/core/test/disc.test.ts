@@ -79,7 +79,7 @@ function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeatur
   const session = {
     selected: () => connection, ready: async () => { await ready; return connection; },
     onReset: (listener: () => void) => { reset = listener; },
-    knowFeatures: async () => {}, features: { discMenus: advertised },
+    knowFeatures: async () => {}, negotiate: async () => {}, features: { discMenus: advertised },
     key: () => `key-${++key}`, tokens: () => credentials.get(),
   } as unknown as Session;
   const disc = new Disc(box, session);
@@ -201,6 +201,25 @@ test('a failed Stop says so, and pressing Stop again sends it again and ends the
       { action: 'playback', event: 'stopped', positionSeconds: 30 },
     ]);
     await eventually(() => f.state().status === 'idle' && f.closed.length === 1);
+  } finally { await f.disc.close(); }
+});
+
+test('disc creation waits for the current playback declaration', async () => {
+  const declared = gate<void>();
+  const sequence: string[] = [];
+  const f = fixture({ openDiscSession: async () => { sequence.push('open'); return value(1); } });
+  f.session.negotiate = async (api) => {
+    expect(api).toBe(f.connection.adapter);
+    sequence.push('declare');
+    await declared.promise;
+  };
+  try {
+    const opening = open(f.disc);
+    await eventually(() => sequence.length === 1);
+    expect(sequence).toEqual(['declare']);
+    declared.resolve();
+    await opening;
+    expect(sequence).toEqual(['declare', 'open']);
   } finally { await f.disc.close(); }
 });
 
@@ -369,6 +388,55 @@ test('a stream error remounts only after one fresh probe and the second error cl
     await eventually(() => f.closed.length === 1);
   } finally {
     retry.resolve();
+    await f.disc.close();
+    media.stop(true);
+  }
+});
+
+test('a newer BD-J state poll hands the chapter plan to playback while the input reply is pending', async () => {
+  const media = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('#EXTM3U\n#EXTINF:1,\nsegment.m4s\n'),
+  });
+  const chapterPlan = {
+    titleId: 'title-id', sessionId: 'feature', revision: 1, sourceGeneration: 1, seekGeneration: 1,
+    positionSeconds: 522, selectedPathId: 'primary', state: 'ready',
+    audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
+    paths: [{ id: 'primary', kind: 'remux', transport: 'hls', readiness: 'ready',
+      url: '/sessions/media/feature/grant/chapter.m3u8', mimeType: 'application/vnd.apple.mpegurl', qualities: [], boundaries: [],
+      timelineOriginSeconds: 520 }],
+    fallback: { state: 'unsupported' },
+  } satisfies Parameters<typeof mediaPlan>[0];
+  const menu: DiscSession = {
+    ...value(1), format: 'bdj',
+    state: { mode: 'stream', stream: { width: 1920, height: 1080, pointer: false,
+      plan: { ...chapterPlan, sessionId: 'rendered-menu', positionSeconds: 0, live: { mode: 'low-delay' } } } },
+  };
+  const inputReply = gate<DiscSession>();
+  let received: DiscInput | undefined;
+  const f = fixture({
+    openDiscSession: async () => menu,
+    discSessionInput: async (_id, input) => { received = input; return inputReply.promise; },
+  }, { ...feature, formats: ['bdj'] }, undefined, media.url.origin);
+  try {
+    await open(f.disc);
+    await eventually(() => f.state().status === 'active');
+    const input = f.disc.key('ok');
+    await eventually(() => received !== undefined);
+    expect(received).toMatchObject({ action: 'key', key: 'ok', revision: 1 });
+    f.poll[0]!.reply.resolve({ ...menu, revision: 3, state: {
+      mode: 'play', plan: chapterPlan, menus: { top: true, popup: false },
+    } });
+    await eventually(() => f.state().session?.revision === 3);
+    inputReply.resolve({ ...menu, revision: 2 });
+    await input;
+    expect(f.state().streamAttempt).toBeUndefined();
+    expect(f.state().session?.state).toMatchObject({
+      mode: 'play', plan: { sessionId: 'feature', positionSeconds: 522, paths: [{ timelineOriginSeconds: 520 }] },
+    });
+  } finally {
+    inputReply.resolve(menu);
     await f.disc.close();
     media.stop(true);
   }

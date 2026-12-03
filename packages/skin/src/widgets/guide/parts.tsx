@@ -108,7 +108,8 @@ interface PressProps {
   role?: 'button' | 'tab';
   toggled?: boolean;
   /** Web keyboard: a key pressed while this has focus. */
-  onKey?: (key: string, prevent: () => void) => void;
+  onKey?: (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
+  onDirectionQuiet?(sequence: number): void;
   /** Whether the TV focus engine may land here. */
   focusable?: boolean;
   hasTVPreferredFocus?: boolean;
@@ -120,7 +121,7 @@ interface PressProps {
 
 /** A pressable that tracks its own hover and focus, so focus looks work on web, TV and touch alike. */
 export function Press(props: PressProps) {
-  const { onPress, onFocus, label, style, children, nativeID, testID, selected, toggled, role = 'button', onKey } = props;
+  const { onPress, onFocus, label, style, children, nativeID, testID, selected, toggled, role = 'button', onKey, onDirectionQuiet } = props;
   const navigation = useGuideNavigation();
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const region = useContext(GuideRegion);
@@ -129,9 +130,9 @@ export function Press(props: PressProps) {
   const target = useRef<Focusable | null>(null);
   const [node, setNode] = useState<number | undefined>();
   useEffect(() => {
-    if (target.current) navigation?.register(id, { target: target.current, key: onKey, toolbar: region === 'toolbar' });
+    if (target.current) navigation?.register(id, { target: target.current, key: onKey, quiet: onDirectionQuiet, toolbar: region === 'toolbar' });
     return () => navigation?.register(id, null);
-  }, [navigation, id, onKey, region]);
+  }, [navigation, id, onKey, onDirectionQuiet, region]);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pressed, setPressed] = useState(false);
@@ -188,7 +189,7 @@ export function Press(props: PressProps) {
       accessibilityLabel={label}
       accessibilityState={selected === undefined && toggled === undefined ? undefined : { selected }}
       {...(Platform.OS === 'web' && toggled !== undefined ? { 'aria-pressed': toggled } : {})}
-      nativeID={nativeID}
+      nativeID={onDirectionQuiet ? 'vela-direction-quiet' : nativeID}
       testID={testID}
       focusable={props.focusable}
       hasTVPreferredFocus={props.hasTVPreferredFocus}

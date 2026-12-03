@@ -121,7 +121,7 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
     // A second in: a live engine reads position 0 as "join at the edge".
     && window.position - window.start > LIVE_SLACK_SECONDS ? window.start + 1 : null;
   useEffect(() => {
-    if (placeAt === null || !plan) return;
+    if (placeAt === null || !plan || Date.now() - wentLive.current < GO_LIVE_GRACE_MS) return;
     placed.current = plan.sessionId;
     send?.({ type: 'seek', seconds: placeAt });
   }, [placeAt, plan?.sessionId]);

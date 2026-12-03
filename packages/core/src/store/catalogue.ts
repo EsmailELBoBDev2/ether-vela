@@ -7,6 +7,7 @@ import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
+import { EtherAdapter } from '../adapter/ether';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
 import { hasDiscMenus } from '../adapter/capabilities';
@@ -66,6 +67,16 @@ export function libraryKey(id: string, query: LibraryQuery): string {
 const PAGE = 100;
 /** Reads of a title page after watching, before the server's answer stands as it is. */
 const RECONCILE_ATTEMPTS = 3;
+const INCOMPLETE_SEASON = new Error('Season episodes are not ready');
+
+function preserveSeasonCounts(model: DetailModel, previous?: DetailModel): DetailModel {
+  if (!previous?.seasons.length || !model.seasons.length) return model;
+  const counts = new Map(previous.seasons.map(season => [season.id, season.itemCount]));
+  return { ...model, seasons: model.seasons.map(season => {
+    const count = counts.get(season.id);
+    return season.itemCount === undefined && count !== undefined ? { ...season, itemCount: count } : season;
+  }) };
+}
 
 interface PageRows {
   rows: Row[];
@@ -332,11 +343,46 @@ export class Catalogue {
     });
   }
 
+  /** Older Ether servers omit episode counts on the season cards. Read those counts off
+   * the critical path, one season at a time, while the viewer is on the show page. */
+  async countSeasonEpisodes(showId: string, signal: AbortSignal): Promise<void> {
+    const epoch = this.session.epoch;
+    const connection = await this.session.ready().catch(() => undefined);
+    const adapter = connection?.adapter;
+    if (!(adapter instanceof EtherAdapter)) return;
+    const seasons = this.box.get().titles[showId]?.value?.seasons ?? [];
+    for (const season of seasons) {
+      if (signal.aborted || epoch !== this.session.epoch) return;
+      if (season.kind !== 'season' || season.itemCount !== undefined) continue;
+      const count = await withReadRetry(async () => {
+        const episodes = await adapter.seasonEpisodes(season.id, signal);
+        if (episodes === undefined) throw INCOMPLETE_SEASON;
+        return episodes.length;
+      }, {
+        ...this.retryOptions, signal,
+        wanted: () => epoch === this.session.epoch,
+        retryTransient: error => error === INCOMPLETE_SEASON,
+      }).catch(() => undefined);
+      if (count === undefined || signal.aborted || epoch !== this.session.epoch) continue;
+      this.box.update('titles', titles => {
+        const known = titles[showId];
+        if (!known?.value) return titles;
+        return { ...titles, [showId]: { ...known, value: { ...known.value,
+          seasons: known.value.seasons.map(card => card.id === season.id && card.itemCount === undefined
+            ? { ...card, itemCount: count } : card),
+        } } };
+      });
+    }
+  }
+
   /** A title's details, read once per session unless `refresh` asks again (after playback, say). */
   async title(id: string, refresh = false, signal?: AbortSignal): Promise<void> {
     const known = this.box.get().titles[id];
     if (known && known.load !== 'failed' && !refresh) return;
-    await this.read('titles', id, async connection => (await this.detail(connection, id, signal)).model, false, signal);
+    await this.read('titles', id, async connection => {
+      const { model } = await this.detail(connection, id, signal);
+      return preserveSeasonCounts(model, this.box.get().titles[id]?.value);
+    }, false, signal);
   }
 
   /**
@@ -367,7 +413,9 @@ export class Catalogue {
       connection = await this.session.ready();
       if (signal?.aborted) return;
       const { model } = await this.detail(connection, id, signal);
-      if (epoch === this.session.epoch && !signal?.aborted) this.box.update('titles', titles => ({ ...titles, [id]: ready(model) }));
+      if (epoch === this.session.epoch && !signal?.aborted) this.box.update('titles', titles => ({
+        ...titles, [id]: ready(preserveSeasonCounts(model, titles[id]?.value)),
+      }));
     } catch (error) {
       if (signal?.aborted || epoch !== this.session.epoch) return;
       if (connection) await this.session.relocatePlex?.(connection, epoch, error, signal);
@@ -440,7 +488,9 @@ export class Catalogue {
         setTimeout(() => void this.reconcileTitle(id, watched, attempt + 1), 2000 * 2 ** attempt);
         return;
       }
-      this.box.update('titles', titles => ({ ...titles, [id]: ready(model) }));
+      this.box.update('titles', titles => ({
+        ...titles, [id]: ready(preserveSeasonCounts(model, titles[id]?.value)),
+      }));
     } catch {
       // The page keeps what it shows; the next read brings it up to date.
     }

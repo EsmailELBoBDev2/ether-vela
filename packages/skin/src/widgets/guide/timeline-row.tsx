@@ -11,11 +11,13 @@ import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reani
 import { msg, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { ProgrammeCell } from './cell';
 import { guideRender } from './diagnostics';
+import { useGuideRowFocus, type GuideRowFocus } from './row-focus';
 import type { GuideLook } from './look';
 import { Line, Press } from './parts';
 
 interface RowProps {
   look: GuideLook;
+  lightweight: boolean;
   channel: GuideChannel;
   scale: number;
   row: number;
@@ -28,6 +30,7 @@ interface RowProps {
   rowTop: number;
   scrollY: SharedValue<number>;
   nowMinute: number;
+  focus?: GuideRowFocus;
   selectedProgramme: string;
   selectedChannel: boolean;
   selectedMinute: number;
@@ -41,20 +44,27 @@ interface RowProps {
 export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   guideRender('row');
   const { look, channel, scale, row, width, window } = props;
-  const slots = useRef(new ProgrammeSlots()).current;
-  const near = channel.listingsUnavailable ? [] : channel.programmes.filter(p => p.at + p.span > window.from && p.at < window.to);
   const Drawing = useLiveContext()?.GuideRow;
+  // The programme components subscribe to their own outline. The row only
+  // needs selection when it paints a gap or supplies a single drawing surface.
+  const focused = useGuideRowFocus(props.focus, channel.id, !Drawing);
+  const selectedProgramme = focused?.programme ?? props.selectedProgramme;
+  const selectedChannel = Boolean(focused) || props.selectedChannel;
+  const selectedMinute = focused?.minute ?? props.selectedMinute;
+  const slots = useRef(new ProgrammeSlots()).current;
+  const near = useMemo(() => channel.listingsUnavailable ? []
+    : channel.programmes.filter(p => p.at + p.span > window.from && p.at < window.to), [channel, window.from, window.to]);
   const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
     [Drawing, channel, scale, row, window, look, props.small]);
-  const gap = props.selectedChannel && !props.selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
-    ? programmeGap(channel, props.selectedMinute, width / scale) : undefined;
+  const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
+    ? programmeGap(channel, selectedMinute, width / scale) : undefined;
   const keys = Platform.isTV ? slots.keys(near.map(p => p.id)) : [];
   return (
     <View style={{ width, height: row, borderBottomWidth: 1, borderBottomColor: look.hairline }}>
       {!channel.listingsLoaded && !channel.listingsUnavailable ? <View pointerEvents="none" style={{ position: 'absolute', left: Math.max(0, window.from) * scale, width: Math.max(0, window.to - Math.max(0, window.from)) * scale, top: 5, height: row - 11, backgroundColor: look.cell, opacity: 0.5 }} /> : null}
-      {channel.listingsUnavailable || channel.listingsLoaded && !channel.listed ? <NoListings {...props} /> : null}
+      {channel.listingsUnavailable || channel.listingsLoaded && !channel.listed ? <NoListings {...props} selectedChannel={selectedChannel} /> : null}
       {gap ? <GapCell {...props} gap={gap} /> : null}
-      {Drawing && drawing ? <Drawing drawing={drawing} selected={props.selectedProgramme}
+      {Drawing && drawing ? <Drawing drawing={drawing} selected={selectedProgramme}
         style={{ position: 'absolute', left: drawing.originX, top: 0, width: drawing.width, height: row }}
         onFocusProgramme={event => { const p = near.find(p => p.id === event.nativeEvent.id); if (p) props.onFocus(channel, p); }}
         onPressProgramme={event => { const p = near.find(p => p.id === event.nativeEvent.id); if (p) props.onPress(channel, p); }}
@@ -62,6 +72,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
         <ProgrammeCell
           key={Platform.isTV ? keys[index] : p.id}
           look={look}
+          lightweight={props.lightweight}
           programme={p}
           channel={channel}
           scale={scale}
@@ -73,7 +84,8 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
           visibleHeight={props.visibleHeight}
           rowTop={props.rowTop}
           scrollY={props.scrollY}
-          selected={p.id === props.selectedProgramme}
+          focus={props.focus}
+          selected={p.id === selectedProgramme}
           scrollX={props.scrollX}
           onFocus={props.onFocus}
           onPress={props.onPress}
@@ -82,9 +94,9 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
       ))}
     </View>
   );
-}, (a, b) => a.look === b.look && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
+}, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to
-  && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
+  && a.focus === b.focus && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch
   && rowContentKey(a.channel) === rowContentKey(b.channel));
 

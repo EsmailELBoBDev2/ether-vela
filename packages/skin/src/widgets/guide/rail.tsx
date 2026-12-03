@@ -7,18 +7,22 @@ import { railId } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, LogoTile, Press, Progress } from './parts';
 import { useLiveContext } from './live';
+import { useGuideChannelFocus, type GuideRowFocus } from './row-focus';
 
 interface RailProps {
   look: GuideLook;
+  lightweight: boolean;
   channel: GuideChannel;
   small: boolean;
   width: number;
   row: number;
   selected: boolean;
+  focus?: GuideRowFocus;
   onWatch(channelId: string): void;
 }
 
-export const RailCell = memo(function RailCell({ look, channel, small, width, row, selected, onWatch }: RailProps) {
+export const RailCell = memo(function RailCell({ look, lightweight, channel, small, width, row, selected, focus, onWatch }: RailProps) {
+  const logicalFocus = useGuideChannelFocus(focus, channel.id);
   return (
     <Press
       nativeID={railId(channel.id)}
@@ -37,11 +41,11 @@ export const RailCell = memo(function RailCell({ look, channel, small, width, ro
         paddingRight: small ? 8 : 14,
         borderBottomWidth: 1,
         borderBottomColor: look.hairline,
-        backgroundColor: selected || hovered ? look.railOn : look.rail,
+        backgroundColor: selected || logicalFocus || focused || hovered ? look.railOn : look.rail,
         boxShadow: focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
-      {!small ? (
+      {!small && lightweight ? <View style={{ width: 42 }} /> : !small ? (
         <Line
           look={look}
           size={12}
@@ -53,16 +57,16 @@ export const RailCell = memo(function RailCell({ look, channel, small, width, ro
           {channel.number}
         </Line>
       ) : null}
-      <View>
-        <LogoTile
+      <View style={{ width: small ? 64 : 58, height: small ? 40 : 36, justifyContent: 'center' }}>
+        {lightweight ? (small ? <Line look={look} size={12} lines={2}>{channel.name}</Line> : null) : <LogoTile
           look={look}
           channelId={channel.id}
           logo={channel.logo}
           name={channel.name}
           width={small ? 64 : 58}
           height={small ? 40 : 36}
-        />
-        {small ? (
+        />}
+        {small && !lightweight ? (
           <Line
             look={look}
             size={12}
@@ -74,12 +78,14 @@ export const RailCell = memo(function RailCell({ look, channel, small, width, ro
           </Line>
         ) : null}
       </View>
-      {!small ? <RailText look={look} channel={channel} /> : null}
+      {!small ? <RailText look={look} channel={channel} lightweight={lightweight} /> : null}
     </Press>
   );
 });
 
-function RailText({ look, channel: original }: { look: GuideLook; channel: GuideChannel }) {
+const noClock = () => () => {};
+
+function RailText({ look, channel: original, lightweight }: { look: GuideLook; channel: GuideChannel; lightweight: boolean }) {
   const live = useLiveContext();
   const read = useMemo(() => {
     let index = -1;
@@ -90,14 +96,14 @@ function RailText({ look, channel: original }: { look: GuideLook; channel: Guide
     };
   }, [live?.controller, original]);
   // Only clock text/progress subscribes; the recycled row and logo never redraw for a minute.
-  const channel = useSyncExternalStore(live?.controller.subscribe ?? (() => () => {}), read, read);
+  const channel = useSyncExternalStore(lightweight ? noClock : live?.controller.subscribe ?? noClock, read, read);
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
         <Line look={look} size={14} weight={620} lines={2} style={{ flexShrink: 1 }}>
           {channel.name}
         </Line>
-        {channel.favorite ? (
+        {!lightweight && channel.favorite ? (
           <View accessibilityLabel={msg('live.favourite')} accessible>
             <Glyph name="star-fill" size={10} color={look.accent} />
           </View>
@@ -106,13 +112,15 @@ function RailText({ look, channel: original }: { look: GuideLook; channel: Guide
       {/* The airing programme's own cell says how long is left; the rail keeps the channel's
           name whole and shows only how far along it is. */}
       {channel.nowId ? (
-        <View style={{ marginTop: 3 }}>
-          <Progress look={look} percent={channel.nowProgress} height={2} />
+        <View style={{ marginTop: 3, height: 2 }}>
+          {lightweight ? null : <Progress look={look} percent={channel.nowProgress} height={2} />}
         </View>
       ) : (
-        <Line look={look} size={12} color={look.inkQuiet}>
-          {!channel.listingsLoaded || channel.listed ? channel.group : msg('live.noListings')}
-        </Line>
+        <View style={{ height: 20 }}>
+          {lightweight ? null : <Line look={look} size={12} color={look.inkQuiet}>
+            {!channel.listingsLoaded || channel.listed ? channel.group : msg('live.noListings')}
+          </Line>}
+        </View>
       )}
     </View>
   );

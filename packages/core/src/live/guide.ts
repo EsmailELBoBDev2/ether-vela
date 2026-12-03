@@ -328,6 +328,8 @@ export interface GuideReadOptions {
   archiveDays?: number;
   /** The first visible rows must arrive together, including when a hand-off pins one channel. */
   initialLineup?: boolean;
+  /** A held viewport only projects its requested rows. Other rows remain in the listings cache. */
+  projectRequestedChannels?: boolean;
 }
 const clockModels = new WeakMap<GuideModel, { at: number; project(now: number): GuideModel }>();
 /** Recompute labels/progress from retained listings without reaching the adapter. */
@@ -358,11 +360,16 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   if (range && range.from === -1) range = { from: Math.max(0, initialMinute - 150), to: initialMinute + 240 };
   const from = range ? Math.max(start, start + Math.floor(range.from / 30) * 30 * MINUTE) : start;
   const until = range ? Math.min(end, start + Math.ceil(range.to / 30) * 30 * MINUTE) : end;
+  const requested = options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
+    ? new Set(channelIds) : undefined;
+  const programmesForProjection = (window: Listings) =>
+    requested ? window.programmes.filter(programme => requested.has(programme.channelId)) : window.programmes;
   const windows = range ? await Promise.all(guideWindows(from, until, start, end).map(window =>
     listings(api, scope, window.from, window.until, now, channelIds, options?.revalidate, options?.initialLineup))) : [await listings(api, scope, from, Math.max(from + MINUTE, until), now, channelIds, options?.revalidate, options?.initialLineup)];
   const window = { channels: windows[0]?.channels ?? await channelMetadata(api, scope, now, options?.revalidate),
-    programmes: [...new Map(windows.flatMap(window => window.programmes).map(p => [guideProgrammeKey(p), p])).values()],
-    loaded: new Set((windows[0]?.channels ?? []).filter(c => windows.every(w => w.loaded.has(c.id))).map(c => c.id)),
+    programmes: [...new Map(windows.flatMap(programmesForProjection).map(p => [guideProgrammeKey(p), p])).values()],
+    loaded: new Set((windows[0]?.channels ?? []).filter(c => (!requested || requested.has(c.id)) &&
+      windows.every(w => w.loaded.has(c.id))).map(c => c.id)),
     unavailable: new Set(windows.flatMap(w => [...w.unavailable])),
     retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)) };
   // Mobile now/next and the channel column stay current even while the grid browses another day.
@@ -373,7 +380,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const currentEnd = currentStart + Math.ceil((desiredEnd - currentStart) / (3 * HOUR)) * 3 * HOUR;
   const currentWindows = guideWindows(now, desiredEnd, currentStart, currentEnd);
   const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, now, channelIds, options?.revalidate, options?.initialLineup)));
-  const current = { programmes: currentParts.flatMap(part => part.programmes), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
+  const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
   const grouped = group(window.programmes.filter(p => Date.parse(p.start) < end && Date.parse(p.end) > start));
   const currentByChannel = group([...new Map([...window.programmes, ...current.programmes].map(p => [guideProgrammeKey(p), p])).values()].sort(byStart));

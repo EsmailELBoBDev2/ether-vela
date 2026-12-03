@@ -1,25 +1,21 @@
-// Trailer previews (renderer 16): widget `cardPreview` inside a card of a preview row reports the
-// card's hover or focus (its group's) as intent, and draws the muted preview filling its box while
-// that card's preview plays; `heroPreview` draws the current hero's. The app provides the source:
-// the playing previews' URLs, where intent goes (it waits, asks the server and cancels), and the
-// Surface that plays a URL (a muted ambient player view), so the skin takes no player dependency.
-// Which card and hero are previewing is `env.preview`, the one record documents and widgets read:
-// documents draw their overlay around the widget with `card.previewing` / `hero.previewing`. A
-// `cardPreview` must stay mounted while its card is idle (it is what reports the intent): show
-// its overlay through a state on `card.previewing` (opacity, scale), not a `when` on it.
-// A `heroPreview` reports whether its hero is on screen: a hero trailer is asked for only while
-// one is, so a hero scrolled away (or a document that draws no `heroPreview`) plays nothing.
-import { createContext, use, useCallback, useContext, useEffect, useRef, type ComponentType, type ReactNode } from 'react';
+import { createContext, use, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type HostInstance } from 'react-native';
 import { GroupContext, useHost, type WidgetProps } from '../../host';
 import { heroVisibility, type HeroVisibility } from './hero-visibility';
+import type { RNode } from '../../resolve';
 import { HERO_OFFSCREEN } from '../../hero-rotation';
 import { useVisibility, type Reach } from './in-view';
 import { cardPreviewing, heroPreviewing } from './preview-vocabulary';
+import type { ActivePicture } from '../../../../protocol/types';
+
+interface CardGrant { url: string; activePicture?: ActivePicture }
+interface CardPicture { artworkHeight: number; maxWidth: number; activePicture?: ActivePicture }
 
 export interface PreviewSource {
-  /** The URL of the card preview playing now (`env.preview.cardId`), or ''. */
-  cardUrl: string;
+  /** The card preview playing now (`env.preview.cardId`). */
+  card: CardGrant | null;
+  pointerHover: boolean;
+  focusNavigation: boolean;
   /** The URL of the hero preview playing now (`env.preview.heroId`), or ''. */
   heroUrl: string;
   /** Hover or focus came to (on) or left a previewable card. */
@@ -29,20 +25,30 @@ export interface PreviewSource {
   /** The hero's trailer ended or failed: the carousel may move on. */
   heroEnded?(heroId: string): void;
   /** Plays a preview URL, muted, filling its box; `onEnded` when it ends or fails. */
-  Surface: ComponentType<{ url: string; onEnded?: () => void }>;
+  Surface: ComponentType<{ url: string; card?: CardPicture; onEnded?: () => void; onAspectChange?: (aspect: number) => void; leaving?: boolean; leaveDelay?: number }>;
 }
 
-const PreviewContext = createContext<PreviewSource | null>(null);
+export const PreviewContext = createContext<PreviewSource | null>(null);
 
 export function PreviewProvider({ value, children }: { value: PreviewSource; children: ReactNode }) {
   return <PreviewContext.Provider value={value}>{children}</PreviewContext.Provider>;
 }
 
-function Playing({ Surface, url, onEnded }: { Surface: PreviewSource['Surface']; url: string; onEnded?: () => void }) {
+export const CARD_RESIZE_MS = 420;
+export const CARD_FADE_OUT_MS = 250;
+
+export const CardPreviewLayout = createContext<{
+  artworkHeight: number;
+  maxWidth: number;
+  artwork: RNode;
+  expand(aspect: number): void;
+} | null>(null);
+
+function Playing({ Surface, ...props }: { Surface: PreviewSource['Surface'] } & React.ComponentProps<PreviewSource['Surface']>) {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
-      <Surface url={url} onEnded={onEnded} />
+      <Surface {...props} />
     </View>
   );
 }
@@ -50,19 +56,51 @@ function Playing({ Surface, url, onEnded }: { Surface: PreviewSource['Surface'];
 export function CardPreview({ ctx }: WidgetProps) {
   const { env } = useHost();
   const source = useContext(PreviewContext);
+  const layout = useContext(CardPreviewLayout);
   const cardId = ctx.card?.id ?? '';
   const rowId = ctx.row?.id ?? '';
-  const previewable = !!source && cardId !== '' && ctx.row?.previewOnFocus === true;
+  const previewable = !!(source?.pointerHover || source?.focusNavigation)
+    && cardId !== '' && ctx.row?.previewOnFocus === true;
   const group = previewable ? use(GroupContext) : null;
-  const active = previewable && !!group && (group.hover || group.focus);
+  const active = !!group && ((source?.pointerHover && group.hover) || (source?.focusNavigation && group.focus));
   const intent = source?.intent;
   useEffect(() => {
     if (!active || !intent) return;
     intent(cardId, rowId, true);
     return () => intent(cardId, rowId, false);
   }, [active, intent, cardId, rowId]);
-  const playing = source && cardId !== '' && cardPreviewing(env, cardId) ? source.cardUrl : '';
-  return source && playing ? <Playing Surface={source.Surface} url={playing} /> : null;
+
+  const grant = source && active && cardPreviewing(env, cardId, rowId) ? source.card : null;
+  const [ended, setEnded] = useState('');
+  const [retained, setRetained] = useState<CardGrant | null>(null);
+  const expanded = useRef(false);
+  const leaveDelay = useRef(0);
+  const playing = grant?.url !== ended ? grant : null;
+  const expand = layout?.expand;
+  useEffect(() => {
+    if (playing) {
+      setRetained(playing);
+      leaveDelay.current = 0;
+      return;
+    }
+    if (!retained) return;
+    const delay = leaveDelay.current = expanded.current ? CARD_RESIZE_MS : 0;
+    expanded.current = false;
+    expand?.(0);
+    const timeout = setTimeout(() => setRetained(null), delay + CARD_FADE_OUT_MS);
+    return () => clearTimeout(timeout);
+  }, [playing, retained, expand]);
+
+  const shown = playing || retained;
+  if (!source || !shown) return null;
+  return <Playing key={shown.url} Surface={source.Surface} url={shown.url}
+    card={layout ? { artworkHeight: layout.artworkHeight, maxWidth: layout.maxWidth, activePicture: shown.activePicture } : undefined}
+    leaving={!playing} leaveDelay={expanded.current ? CARD_RESIZE_MS : leaveDelay.current} onEnded={() => { if (playing) setEnded(playing.url); }}
+    onAspectChange={aspect => {
+      if (!playing || !expand) return;
+      expanded.current = aspect > 0;
+      expand(aspect);
+    }} />;
 }
 
 export function HeroPreview({ ctx }: WidgetProps) {

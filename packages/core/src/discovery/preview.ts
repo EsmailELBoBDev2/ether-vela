@@ -4,8 +4,16 @@ import type { ServerAdapter } from '../adapter';
 import type { TrailerPreviews } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 
-type Preview = { cardId: string; url: string; expiresAt: number; retryAfterSeconds: number; generation: number };
+type Preview = { cardId: string; url: string; expiresAt: number; retryAfterSeconds: number; generation: number; activePicture?: V.ActivePicture };
 const empty = (generation: number, retryAfterSeconds = 0): Preview => ({ cardId: '', url: '', expiresAt: 0, retryAfterSeconds, generation });
+
+export function validatedActivePicture(rect: V.ActivePicture | undefined): V.ActivePicture | undefined {
+  if (!rect) return undefined;
+  const { x, y, width, height } = rect;
+  if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0
+      || x + width > 1 || y + height > 1 || (width === 1 && height === 1)) return undefined;
+  return { x, y, width, height };
+}
 
 /** One broker grant per viewer; serial requests and fence late answers by intent. */
 export class PreviewCoordinator {
@@ -78,7 +86,7 @@ export class PreviewCoordinator {
         return empty(generation);
       }
       this.grant = grant;
-      return { cardId: id, url: url.href, expiresAt, retryAfterSeconds: 0, generation };
+      return { cardId: id, url: url.href, expiresAt, retryAfterSeconds: 0, generation, activePicture: validatedActivePicture(grant.activePicture) };
     });
     this.tail = operation.then(() => {}, () => {});
     return operation;

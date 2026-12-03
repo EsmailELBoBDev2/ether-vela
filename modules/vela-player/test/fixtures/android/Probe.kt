@@ -46,6 +46,13 @@ fun main() {
     "edgeAt" to java.time.Instant.ofEpochMilli(clock.edgeAtMs).toString())
   check(PlaybackPlan.from(liveClockPlan + ("live" to clockFields))?.timeshiftClock == clock)
   check(PlaybackPlan.from(liveClockPlan + ("live" to (clockFields + ("mode" to "startOver"))))?.timeshiftClock == null)
+  val lowDelayPlan = liveClockPlan + mapOf(
+    "live" to mapOf("mode" to "low-delay", "liveEdgeSeconds" to 1200.0),
+    "livePolicy" to mapOf("latencyProfile" to "low", "targetLatencySeconds" to 0.5),
+    "positionSeconds" to 1200.0,
+  )
+  check(PlaybackPlan.from(lowDelayPlan)?.lowLatencyEdgeSeconds == 1200.0)
+  check(PlaybackPlan.from(lowDelayPlan - "livePolicy")?.lowLatencyEdgeSeconds == null)
 
   for (preview in listOf(false, true)) for (live in listOf(false, true)) {
     val policy = playbackBuffering(preview, live)

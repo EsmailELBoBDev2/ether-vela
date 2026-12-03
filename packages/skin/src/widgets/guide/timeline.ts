@@ -44,6 +44,18 @@ export function requestedDays(first: number, last: number, from: number, to: num
   return days;
 }
 
+/** Predict a new day's offset from the retained timeline, which can start before today. */
+export function guideDayOffset(model: GuideModel | null, day: number): number {
+  if (!model) return day * 1440;
+  const starts = model.dayStarts ?? { [model.day]: 0 };
+  const existing = starts[day];
+  if (existing !== undefined) return existing;
+  const days = Object.keys(starts).map(Number);
+  const first = Math.min(...days);
+  const last = Math.max(...days);
+  return day > last ? model.minutes + (day - last - 1) * 1440 : (day - first) * 1440;
+}
+
 /** Preserve the same point in time when new blocks are inserted to the left. */
 export function prependOffset(oldStarts: Record<number, number>, newStarts: Record<number, number>, oldOrigin?: number, newOrigin?: number): number {
   if (oldOrigin !== undefined && newOrigin !== undefined) return (oldOrigin - newOrigin) / 60000;

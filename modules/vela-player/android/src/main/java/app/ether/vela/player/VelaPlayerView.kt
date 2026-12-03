@@ -5,6 +5,7 @@ package app.ether.vela.player
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
@@ -44,6 +45,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private val assLayer = AssOverlay(context)
   private val previewVideo = TextureView(context)
   private val previewPaint = Paint()
+  private val previewTransform = Matrix()
+  private var previewRatio = 16f / 9f
   private var previewAlpha = -1
   private var videoSurface: Surface? = null
   private var previewMode = false
@@ -70,7 +73,11 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     emitSessionRefresh = { onSessionRefresh(it) },
   )
   private val controller = PlayerController(context, this, report)
-  private val preview = PreviewPlayback(context, this, report) { visible ->
+  private val preview = PreviewPlayback(context, this, report) { visible, ratio ->
+    if (previewRatio != ratio) {
+      previewRatio = ratio
+      content.requestLayout()
+    }
     previewHasPts = visible
     if (!visible) {
       previewHasFrame = false
@@ -118,9 +125,10 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       }
 
       override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        if (previewHasPts) {
+        if (previewHasPts && !previewHasFrame) {
           previewHasFrame = true
           updatePreviewVisibility()
+          preview.framePresented()
         }
       }
     }
@@ -181,6 +189,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   /** What the system's media session shows for this player (full watch only). */
   fun setMetadata(value: Map<String, Any?>?) = controller.setMetadata(value)
+  fun setSystemMediaControls(value: Boolean) { controller.systemMediaControls = value }
 
   fun setPlan(plan: Map<String, Any?>?) {
     pendingPlan = plan
@@ -282,7 +291,12 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   /** Letterboxes the video (or, filling, covers the picture and crops), and lays the subtitle layers over
    * the part of it that shows, in the picture's `width`×`height`. */
   private fun placeVideo(width: Int, height: Int) {
-    if (!previewMode && videoRatio > 0 && width > 0 && height > 0) {
+    if (previewMode && width > 0 && height > 0) {
+      val relativeAspect = previewRatio / (width.toFloat() / height)
+      previewTransform.setScale(maxOf(1f, relativeAspect), maxOf(1f, 1f / relativeAspect), width / 2f, height / 2f)
+      previewVideo.setTransform(previewTransform)
+      captionPicture.set(0, 0, width, height)
+    } else if (!previewMode && videoRatio > 0 && width > 0 && height > 0) {
       val fill = videoFill && pendingTile == null && !pendingAmbient && pipStage == null
       val videoWidth = if (fill) maxOf(width, (height * videoRatio).toInt()) else minOf(width, (height * videoRatio).toInt())
       val videoHeight = if (fill) maxOf(height, (width / videoRatio).toInt()) else minOf(height, (width / videoRatio).toInt())

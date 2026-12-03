@@ -3,7 +3,11 @@ import { refreshIdempotencyKey } from '../src/adapter/ether/transport';
 import { EtherAdapter } from '../src/adapter/ether';
 import type { PlayerObservation } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
-import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
+import { Catalogue } from '../src/store/catalogue';
+import { StateBox } from '../src/store/state';
+import type { Session } from '../src/store/session';
+import type { VelaState } from '../src/store';
+import { FakeCredentials, restoreFetch, routeFetch, tokens, type Seen } from './helpers';
 
 afterEach(restoreFetch);
 
@@ -208,6 +212,56 @@ describe('EtherAdapter', () => {
       if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
       else Reflect.deleteProperty(globalThis, 'sessionStorage');
     }
+  });
+
+  test('season detail replaces Ether’s 50-episode preview with the paged episode list', async () => {
+    const episodes = Array.from({ length: 101 }, (_, index) => ({ id: `ep-${index}`, kind: 'episode' }));
+    const seen = routeFetch({
+      'GET /vela/v0/titles/season': { title: { id: 'season', kind: 'season' }, episodes: episodes.slice(0, 50) },
+      'GET /vela/v0/titles/season/children': ({ url }: Seen) => url.searchParams.has('cursor')
+        ? { items: [episodes[100]], continuation: 'exhausted' }
+        : { items: episodes.slice(0, 100), continuation: 'more', nextCursor: 'more-episodes' },
+    });
+    const result = await ether().detail('season');
+    expect(result.episodes?.map(episode => episode.id)).toEqual(episodes.map(episode => episode.id));
+    expect(seen.filter(call => call.url.pathname.endsWith('/children')).map(call => call.url.searchParams.get('cursor')))
+      .toEqual([null, 'more-episodes']);
+  });
+
+  test('season count distinguishes pending or non-pageable results from a known empty season', async () => {
+    routeFetch({
+      'GET /vela/v0/titles/cold/children': { items: [], continuation: 'exhausted', pending: ['episodes'] },
+      'GET /vela/v0/titles/truncated/children': { items: [{ id: 'e1', kind: 'episode' }], continuation: 'unknown' },
+      'GET /vela/v0/titles/empty/children': { items: [], continuation: 'exhausted' },
+    });
+    const adapter = ether();
+    expect(await adapter.seasonEpisodes('cold')).toBeUndefined();
+    expect(await adapter.seasonEpisodes('truncated')).toBeUndefined();
+    expect(await adapter.seasonEpisodes('empty')).toEqual([]);
+  });
+
+  test('season counts retry incomplete children and survive a detail refresh', async () => {
+    let reads = 0;
+    const show = { id: 'show', kind: 'show', name: 'Show', artwork: [], genres: [] };
+    const season = { ...show, id: 's1', kind: 'season', name: 'Season 1', seasonNumber: 1 };
+    routeFetch({
+      'GET /vela/v0/titles/show': { title: show, seasons: [season], extras: [], cast: [] },
+      'GET /vela/v0/titles/s1/children': () => ++reads === 1
+        ? { items: [], continuation: 'exhausted', pending: ['episodes'] }
+        : { items: [{ id: 'ep', kind: 'episode' }], continuation: 'exhausted' },
+    });
+    const adapter = ether();
+    const box = new StateBox({ titles: {} } as VelaState);
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, images: async () => ({ origin: ORIGIN }) }) };
+    const catalogue = new Catalogue(box, session as unknown as Session, () => 640, { sleep: async () => {} });
+    const count = () => box.get().titles.show?.value?.seasons[0]?.itemCount;
+    await catalogue.title('show');
+    expect(count()).toBeUndefined();
+    await catalogue.countSeasonEpisodes('show', new AbortController().signal);
+    expect(reads).toBe(2);
+    expect(count()).toBe(1);
+    await catalogue.title('show', true);
+    expect(count()).toBe(1);
   });
 
   test('a no-store answer is never kept', async () => {

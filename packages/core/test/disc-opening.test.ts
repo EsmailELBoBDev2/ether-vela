@@ -25,7 +25,7 @@ function harness(openDiscSession: (request: unknown, signal: AbortSignal) => Pro
     discSessionInput: async () => { inputs.push('sent'); return dvd; },
   } };
   const session = {
-    onReset() {}, selected: () => connection, ready: async () => connection, knowFeatures: async () => {},
+    onReset() {}, selected: () => connection, ready: async () => connection, knowFeatures: async () => {}, negotiate: async () => {},
     features: { discMenus: { version: 1, available: true, formats: ['dvd'] } }, key: () => 'key',
   };
   const box = new StateBox({ disc: initialDisc } as VelaState);

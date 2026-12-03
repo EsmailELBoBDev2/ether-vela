@@ -1,16 +1,18 @@
 import { guideSelection } from './diagnostics';
-import { GuideFocusScope, GuideToolbar } from './focus';
+import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
 import { programmeSelection } from './selection';
+import { guideDetailsProgramme } from './focus-selection';
 import { hasFlowHeader } from '../../resolve/inherit';
 import { PageHeaderBottom, usePageTop } from '../../page-header';
 // The channel guide as an app (widget `guide`, and the Live TV route): a half-height header with
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
-import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
+import { useMemo, useCallback, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
+import { isTvFocus } from '../../tv-focus';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, FilterMenu, GuideTabs, IconButton, NowChip, Segments } from './controls-bar';
 import { guideBand, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } from './geometry';
@@ -32,6 +34,12 @@ export interface GuideFocus {
   minute: number;
 }
 
+interface DetailsSelection {
+  channel: string;
+  programme: string;
+  snapshot?: GuideProgramme | null;
+}
+
 export function GuideWidget({ params }: WidgetProps) {
   return <Guide layout={params.layout === 'cinematic' ? 'cinematic' : undefined} />;
 }
@@ -40,10 +48,10 @@ export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; la
   const host = useHost();
   const barBottom = usePageTop(host);
   const [area, setArea] = useState({ width: host.viewport.width, height: host.viewport.height });
-  if (!Platform.isTV || Platform.OS !== 'android') return <GuideContent focus={focus} layout={layout} active={active} />;
-  // The guide's authored geometry is a 1080-point TV canvas. Android's dp canvas is
-  // commonly 540 points; scale the whole widget, including grid measurements and focus.
+  // The guide's authored geometry is a 1080-point TV canvas. Density-scaled TV canvases (such as
+  // 540-point dp) scale the whole widget, including grid measurements and focus.
   const scale = tvPixelScale(host.viewport.width, host.viewport.height) / 1.25;
+  if (!isTvFocus() || Math.abs(scale - 1) < 0.01) return <GuideContent focus={focus} layout={layout} active={active} />;
   const viewport = { ...host.viewport, width: area.width / scale, height: area.height / scale };
   return (
     <View style={{ flex: 1, overflow: 'hidden' }} onLayout={event => {
@@ -99,7 +107,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const landscape = env.landscapePhone === true;
   const still = env.still;
   const side = Math.max(gutter(small, viewport.width), viewport.insets.left, viewport.insets.right);
-  const [selected, setSelected] = useState(() => {
+  const [selected, setSelected] = useState<DetailsSelection>(() => {
     const channel = model.channels.find(c => c.id === (focus?.channelId || view.tunedId)) ?? model.channels[0];
     return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
   });
@@ -112,7 +120,6 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const [mode, setMode] = useState<'now' | 'guide'>('now');
   const [zoom, setZoom] = useState<Zoom>(1);
   const [expanded, setExpanded] = useState(false);
-  const [holding, setHolding] = useState(false);
   const grid = useRef<GridHandle>(null);
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !view.tile.fullscreen;
@@ -142,8 +149,9 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
-    setSelected(old => old.channel === channel.id && old.programme === (programme?.id ?? '')
-      ? old : { channel: channel.id, programme: programme?.id ?? '' });
+    setSelected(old => old.channel === channel.id && old.programme === (programme?.id ?? '') &&
+      old.snapshot?.at === programme?.at && old.snapshot !== undefined
+      ? old : { channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
   }, []);
   useEffect(() => {
     if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
@@ -167,7 +175,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     controller.setRetainedChannels([selected.channel, handOff?.channelId ?? "", view.tunedId]);
   }, [controller, selected.channel, handOff?.channelId, view.tunedId]);
   useEffect(() => () => controller.setRetainedChannels([]), [controller]);
-  const onRange = useCallback((from: number, to: number) => controller.setGuideRange(from, to), [controller]);
+  const onRange = useCallback<BodyProps['onRange']>((from, to, near) => controller.setGuideRange(from, to, near), [controller]);
   const onVisible = useCallback((ids: string[]) => controller.setGuideChannels(ids), [controller]);
   const pickDay = (day: number) => {
     controller.chooseDay(day);
@@ -230,7 +238,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           channel={picked.channel}
           programme={picked.programme}
           small={small}
-          still={still || holding}
+          still={still}
           side={landscape ? 12 : side}
           inset={landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
           spacious={cinematic && !landscape}
@@ -243,6 +251,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
       ) : null}
       {!landscape && view.tile.state !== 'off' ? (
         <View style={{ position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
+          <GuidePreviewPicture>
           <GuideTile
             look={look}
             tile={view.tile}
@@ -252,13 +261,14 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
             still={still}
             controller={controller}
           />
+          </GuidePreviewPicture>
         </View>
       ) : null}
     </View>
   ) : null;
 
   return (
-    <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()} onHold={setHolding}
+    <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
       escape={escape} top={toNavigation} rewind={rewind}>
     <View style={page}>
       {!landscape ? preview : null}
@@ -405,7 +415,7 @@ interface BodyProps {
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onWatch(channelId: string): void;
-  onRange(from: number, to: number): void;
+  onRange(from: number, to: number, near?: { from: number; to: number }): void;
   onVisible(ids: string[]): void;
   onAll(): void;
 }
@@ -456,15 +466,22 @@ function GuideBody(props: BodyProps) {
   );
 }
 
+/** The header keeps its height. Keep the existing preview player attached while its picture is hidden. */
+function GuidePreviewPicture({ children }: { children: ReactNode }) {
+  const lightweight = useGuideLightweight();
+  const deferred = useDeferredValue(lightweight);
+  return <View style={lightweight || deferred ? { display: 'none' } : undefined}>{children}</View>;
+}
+
 /** The details follow selection; with none it shows the hand-off's channel, else the first airing. */
-function pickHero(model: GuideModel, selected: { channel: string; programme: string }, handOff?: GuideFocus) {
+function pickHero(model: GuideModel, selected: DetailsSelection, handOff?: GuideFocus) {
   const id = selected.channel || handOff?.channelId || model.channels.find(c => c.nowId)?.id || model.channels[0]?.id;
   const channel = model.channels.find(c => c.id === id);
   if (!channel) return undefined;
   if (selected.channel && !selected.programme) return { channel, programme: undefined };
   const wanted = selected.channel ? selected.programme : handOff?.programmeId || channel.nowId;
-  const programme =
-    channel.programmes.find(p => p.id === wanted) ?? channel.programmes.find(p => p.id === channel.nowId);
+  const programme = guideDetailsProgramme(channel, wanted, selected.snapshot)
+    ?? (selected.snapshot === undefined ? channel.programmes.find(p => p.id === channel.nowId) : undefined);
   return { channel, programme };
 }
 

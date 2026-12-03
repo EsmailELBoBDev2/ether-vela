@@ -1,6 +1,6 @@
 import { titleRatings } from '../../../../protocol/fixtures/skins/title-ratings';
 import type { BoxNode, Node, Style } from '../../../../protocol/skin';
-import { card, playedBadge } from './cards';
+import { card, playedBadge, seasonPoster } from './cards';
 import {
   bone,
   cardRadius,
@@ -169,6 +169,59 @@ export const versionsAction: BoxNode = {
     { type: 'text', text: '{t:ui.versions}', style: { 'font-size': '15px', 'white-space': 'nowrap' } },
     { type: 'text', text: '{detail.versionLabel}', when: [{ test: 'detail.versionLabel' }],
       style: { 'font-size': '13px', color: '$ui.inkSecondary', 'line-clamp': '1', 'flex-shrink': '1', 'max-width': '100px' } },
+  ],
+};
+
+const detailPlay: Node = {
+  type: 'box',
+  when: [{ test: 'detail.canPlay' }],
+  press: { action: 'play', arg: '{detail.id}' },
+  label: '{detail.playLabel}',
+  testId: 'detail-play',
+  style: {
+    position: 'relative',
+    display: 'flex',
+    'flex-direction': 'row',
+    'align-items': 'center',
+    height: '58px',
+    'box-sizing': 'border-box',
+    'padding-left': '30px',
+    'padding-right': '34px',
+    'border-radius': '$ui.radiusControl',
+    'background-color': '$ui.ink',
+    color: '$ui.inkInverse',
+    'font-weight': '650',
+    transition: 'background-color 180ms linear',
+  },
+  small: { ...pillSmall(true), width: '100%' },
+  hover: { 'background-color': '$ui.inkHover' },
+  focus: { 'box-shadow': focusRing },
+  children: [
+    {
+      type: 'box',
+      style: { display: 'flex', 'flex-direction': 'row', gap: '10px', 'align-items': 'center' },
+      children: [
+        { type: 'icon', symbol: 'play-fill', style: { width: '18px', height: '18px' } },
+        { type: 'text', text: '{detail.playLabel}', style: { 'font-size': '16px', 'white-space': 'nowrap' } },
+        // Progress belongs to Resume, as on Home's hero. A phone's label already says
+        // the time left, and the row beside Restart's mark has no room for both.
+        {
+          type: 'box',
+          when: [{ test: 'detail.hasResume' }],
+          small: { display: 'none' },
+          style: {
+            width: '44px',
+            height: '3px',
+            'margin-left': '4px',
+            'border-radius': '2px',
+            'background-color': 'color-mix(in srgb, $ui.inkInverse 20%, transparent)',
+            'overflow-x': 'hidden',
+            'overflow-y': 'hidden',
+          },
+          children: [{ type: 'box', style: { height: '3px', width: '{detail.resumePct}%', 'background-color': '$ui.inkInverse' } }],
+        },
+      ],
+    },
   ],
 };
 
@@ -386,58 +439,7 @@ export const band: Node = {
           small: { 'margin-top': '6px', 'flex-wrap': 'wrap', gap: '10px 8px' },
           states: [{ when: [shortLandscape], style: { 'margin-top': '0px' } }],
           children: [
-            {
-              type: 'box',
-              when: [{ test: 'detail.canPlay' }],
-              press: { action: 'play', arg: '{detail.id}' },
-              label: '{detail.playLabel}',
-              testId: 'detail-play',
-              style: {
-                position: 'relative',
-                display: 'flex',
-                'flex-direction': 'row',
-                'align-items': 'center',
-                height: '58px',
-                'box-sizing': 'border-box',
-                'padding-left': '30px',
-                'padding-right': '34px',
-                'border-radius': '$ui.radiusControl',
-                'background-color': '$ui.ink',
-                color: '$ui.inkInverse',
-                'font-weight': '650',
-                transition: 'background-color 180ms linear',
-              },
-              small: { ...pillSmall(true), width: '100%' },
-              hover: { 'background-color': '$ui.inkHover' },
-              focus: { 'box-shadow': focusRing },
-              children: [
-                {
-                  type: 'box',
-                  style: { display: 'flex', 'flex-direction': 'row', gap: '10px', 'align-items': 'center' },
-                  children: [
-                    { type: 'icon', symbol: 'play-fill', style: { width: '18px', height: '18px' } },
-                    { type: 'text', text: '{detail.playLabel}', style: { 'font-size': '16px', 'white-space': 'nowrap' } },
-                    // Progress belongs to Resume, as on Home's hero. A phone's label already says
-                    // the time left, and the row beside Restart's mark has no room for both.
-                    {
-                      type: 'box',
-                      when: [{ test: 'detail.hasResume' }],
-                      small: { display: 'none' },
-                      style: {
-                        width: '44px',
-                        height: '3px',
-                        'margin-left': '4px',
-                        'border-radius': '2px',
-                        'background-color': 'color-mix(in srgb, $ui.inkInverse 20%, transparent)',
-                        'overflow-x': 'hidden',
-                        'overflow-y': 'hidden',
-                      },
-                      children: [{ type: 'box', style: { height: '3px', width: '{detail.resumePct}%', 'background-color': '$ui.inkInverse' } }],
-                    },
-                  ],
-                },
-              ],
-            },
+            detailPlay,
             discMenuAction,
             versionsAction,
             {
@@ -653,35 +655,64 @@ export const episodeRow: Node = {
   ],
 };
 
-export const seasonTab = (on: boolean): Node => ({
+const seasons: Node = {
   type: 'box',
-  when: [{ test: 'season.on', not: !on }],
-  press: { action: 'select', arg: '{season.pick}' },
-  label: '{card.name}',
+  when: [ready, { test: 'detail.hasSeasons' }],
+  testId: 'season-shelf',
+  children: [
+    { type: 'box', style: side, small: sideSmall, children: [sectionHeading('seasons')] },
+    {
+      type: 'box',
+      style: {
+        ...side, display: 'flex', 'flex-direction': 'row', 'align-items': 'flex-start',
+        gap: '20px', 'overflow-x': 'auto', 'overflow-y': 'hidden',
+        'padding-top': '20px', 'padding-bottom': '16px',
+      },
+      small: { ...sideSmall, gap: '14px' },
+      children: [{ type: 'repeat', over: 'detail.seasons', item: seasonPoster }],
+    },
+  ],
+};
+
+const seasonHeader: Node = {
+  type: 'box',
+  when: [ready, is('detail.kind', 'season')],
   style: {
-    position: 'relative',
-    display: 'flex',
-    'flex-direction': 'row',
-    'align-items': 'center',
-    height: '44px',
-    padding: '0px 18px',
-    'box-sizing': 'border-box',
-    border: '1px solid $ui.glassEdge',
-    'border-radius': '$ui.radiusControl',
-    'font-weight': '600',
-    'flex-shrink': '0',
-    'background-color': on ? '$ui.ink' : '$ui.control',
-    color: on ? '$ui.inkInverse' : '$ui.ink',
-    transition: 'background-color 180ms linear, color 180ms linear',
+    ...side, display: 'flex', 'flex-direction': 'row', 'align-items': 'flex-start',
+    gap: 'clamp(16px, 3vw, 48px)', 'padding-top': '84px',
   },
-  hover: { 'border-color': '$ui.glassEdgeStrong' },
-  focus: { 'box-shadow': '0px 0px 0px 2px $ui.accent' },
-  children: [{ type: 'text', text: '{card.name}', style: { 'font-size': '14px' } }],
-});
+  small: { ...sideSmall, 'padding-top': 'calc(76px + env(safe-area-inset-top))' },
+  children: [
+    {
+      type: 'image', when: [{ test: 'detail.poster' }], src: '{detail.poster}', alt: '',
+      style: {
+        width: 'clamp(112px, min(23vw, 29vh), 260px)', 'aspect-ratio': '2 / 3', 'object-fit': 'cover',
+        'flex-shrink': '0', 'border-radius': cardRadius(2),
+      },
+    },
+    {
+      type: 'box',
+      style: { display: 'flex', 'flex-direction': 'column', flex: '1', 'min-width': '0px', gap: '12px' },
+      children: [
+        { type: 'text', when: [{ test: 'detail.showName' }], text: '{detail.showName}', style: { color: '$ui.inkQuiet', 'font-size': '14px' } },
+        {
+          type: 'text', text: '{detail.name}', role: 'heading', level: 1,
+          style: { ...display, 'font-size': 'clamp(26px, 4vw, 64px)', 'line-height': '1.1' },
+        },
+        { type: 'text', when: [{ test: 'detail.yearLabel' }], text: '{detail.yearLabel}', style: { color: '$ui.inkSecondary' } },
+        {
+          ...summary,
+          style: { ...summary.style, color: '$ui.inkSecondary', 'font-size': '15px', 'line-height': '1.55', 'max-width': '46rem' },
+        },
+        { ...detailPlay, style: { ...detailPlay.style, 'align-self': 'flex-start' } },
+      ],
+    },
+  ],
+};
 
 export const episodes: Node = {
   type: 'box',
-  when: [{ test: 'env.load', is: 'eq', value: 'ready' }, { test: 'detail.hasEpisodes' }],
+  when: [{ test: 'env.load', is: 'eq', value: 'ready' }, { test: 'detail.hasEpisodes' }, { test: 'detail.hasSeasons', not: true }],
   motion: enter(480),
   style: { display: 'flex', 'flex-direction': 'column', gap: '24px', ...side },
   small: { gap: '18px', ...sideSmall },
@@ -704,52 +735,6 @@ export const episodes: Node = {
           level: 2,
           style: { ...display, 'font-size': '38px' },
           small: { 'font-size': '30px' },
-        },
-      ],
-    },
-    // The season tabs: a glass bar that scrolls sideways. Compiled pins it while its episodes
-    // are in view; native pins only a route's direct children, which would keep it over the
-    // rest of the page, so it scrolls with the list.
-    {
-      type: 'box',
-      when: [{ test: 'detail.hasSeasons' }],
-      role: 'group',
-      label: '{t:ui.season}',
-      testId: 'season-picker',
-      style: {
-        position: 'relative',
-        display: 'flex',
-        'flex-direction': 'row',
-        gap: '8px',
-        'overflow-x': 'auto',
-        'overflow-y': 'hidden',
-        'scrollbar-width': 'none',
-        'margin-left': '-12px',
-        'margin-right': '-12px',
-        'padding-left': '12px',
-        'padding-right': '12px',
-        'padding-top': '10px',
-        'padding-bottom': '10px',
-        'border-radius': '16px',
-        'background-color': veil(82),
-        'backdrop-filter': 'blur(20px) saturate(1.3)',
-      },
-      small: {
-        'margin-left': '-20px',
-        'margin-right': '-20px',
-        'padding-left': '20px',
-        'padding-right': '20px',
-        'border-radius': '0px',
-      },
-      children: [
-        {
-          type: 'repeat',
-          over: 'detail.seasons',
-          item: {
-            type: 'box',
-            style: { display: 'flex', 'flex-shrink': '0' },
-            children: [seasonTab(true), seasonTab(false)],
-          },
         },
       ],
     },
@@ -1027,9 +1012,14 @@ export const related: Node = {
 };
 
 export const detailSections: Node[] = [
-  band,
+  { ...band, when: [ready, { ...is('detail.kind', 'season'), not: true }] },
+  seasonHeader,
   pendingSection('detail.seasonsPending', '{t:ui.seasons}'),
-  pendingSection('detail.episodesPending', '{t:ui.episodes}'),
+  seasons,
+  {
+    ...pendingSection('detail.episodesPending', '{t:ui.episodes}'),
+    when: [ready, { test: 'detail.episodesPending' }, { test: 'detail.hasSeasons', not: true }],
+  },
   episodes,
   pendingSection('detail.extrasPending', '{t:ui.extras}'),
   extras,
@@ -1172,7 +1162,7 @@ margin: '4vh 4vw',
     failure('{env.loadMessage}'),
     ...detailSections,
     // A phone's close button scrolls away with the page instead of floating over it
-    // (over a show's season chips).
+    // so it leaves the content viewport clear.
     { ...closeStrip, when: [small] },
   ],
 },

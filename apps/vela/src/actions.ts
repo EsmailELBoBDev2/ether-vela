@@ -4,7 +4,6 @@
 import { router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
-import { Platform } from 'react-native';
 import { opensMediaPage, type Vela as Store } from '@vela/core';
 import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
@@ -17,11 +16,12 @@ import { playParams } from './play-action';
 import { openMediaTitle } from './media/actions';
 import { isTitleNavigation, noteTitleNavigation } from './title-origin';
 import { closeModal } from './modal-motion';
+import { seasonByKey } from './detail-season';
 import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
 
 const TITLE_KINDS = ['', 'movie', 'show', 'season', 'episode'];
-const SYSTEM_SEARCH = systemSearch(Platform.OS, Platform.isTV);
 
 /** Where a press came from: the route and its entry (a title's ID). */
 export interface Place {
@@ -55,8 +55,8 @@ function notYet(action: string, arg: string): void {
 }
 
 export function useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
-  const { setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
-  const actions = useMemo(() => ({ setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
+  const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
+  const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
     if (on === 'row') void store.home.rowItems(id);
     else if (on === 'home') void store.home.moreRows();
@@ -67,22 +67,27 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
   const select = useCallback((place: Place, arg: string) => {
     const [id = '', kind = '', receipt = '', showId = '', ...row] = arg.split('|');
     if (receipt) void store.receipts.record(receipt, 'selected');
-    if (kind === 'season') {
-      actions.setSeason(id);
+    const library = place.route === 'library' ? place.entry : place.library ?? '';
+    const openTitle = (target: string, parent = '') => {
+      noteTitleNavigation(target);
+      router.push({ pathname: '/title/[id]', params: { id: target, library, ...(parent ? { parent } : {}) } });
+    };
+    if (kind === 'season' && id) {
+      if (!id.startsWith('@number:')) return openTitle(id, showId);
       if (showId) {
-        noteTitleNavigation(showId);
-        router.push({ pathname: '/title/[id]', params: { id: showId, library: place.route === 'library' ? place.entry : place.library ?? '' } });
+        const openSeason = () => openTitle(seasonByKey(store.getState().titles[showId]?.value, id)?.id ?? showId, showId);
+        if (store.getState().titles[showId]?.value) return openSeason();
+        void store.catalogue.title(showId).then(openSeason);
       }
     }
     else if (kind === 'channel') router.push({ pathname: '/live', params: { ch: id } });
     else if (id && opensMediaPage(kind)) openMediaTitle(id, kind, place.route === 'library' ? place.entry : place.library);
     else if (id && COLLECTION_KINDS.includes(kind)) openCollection(id, kind, place.route === 'home' && kind === 'collection' ? row.join('|') : undefined);
     else if (id && TITLE_KINDS.includes(kind)) {
-      noteTitleNavigation(id);
-      router.push({ pathname: '/title/[id]', params: { id, library: place.route === 'library' ? place.entry : place.library ?? '' } });
+      openTitle(id);
     }
     else notYet('select', arg);
-  }, [store, actions]);
+  }, [store]);
 
   const retry = useCallback((place: Place) => {
     if (place.route === 'title') void store.catalogue.title(place.entry, true);
@@ -125,6 +130,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
           else router.replace('/');
         });
       case 'toggle':
+        if (arg === 'trailer-previews') return store.playerSettings.setTrailerPreviews(!store.getState().playerSettings.trailerPreviews);
         return actions.toggleFlag(arg);
       case 'open':
         return actions.setFlag(arg, true);
@@ -137,7 +143,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
       case 'search':
       case 'focusSearch':
         // Apple TV searches on the system's search screen, from wherever Search was pressed.
-        if (SYSTEM_SEARCH) {
+        if (systemSearch()) {
           if (place.route !== 'search') router.push('/search');
           return;
         }
@@ -188,7 +194,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
       case 'toggleExitConfirmation':
         return toggleExitConfirmation();
       case 'openPicker':
-        if (Platform.OS === 'android' && Platform.isTV) actions.setFlag('menu', false);
+        if (guidedTvFocus()) actions.setFlag('menu', false);
         return openPicker();
       case 'switchProfile':
         actions.resetFlags();

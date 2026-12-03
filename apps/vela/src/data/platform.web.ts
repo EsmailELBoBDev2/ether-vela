@@ -4,12 +4,14 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, VelaPlayer } from '@vela/player';
+import { setTvHostFacts } from '@vela/skin/src/tv-focus';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
 import { webDownloads } from './downloads-web';
 
 export const rootBackLeavesApp = false;
+setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
 
 let handoff: { code?: string; consoleUrl?: string } | undefined;
 function webHandoff(desktop: boolean): NonNullable<typeof handoff> {

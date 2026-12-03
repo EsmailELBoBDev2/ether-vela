@@ -3130,6 +3130,9 @@
             "switchProfile": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
+            "trailerPreviews": {
+              "$ref": "#/$defs/ProfileMenuEntryLook"
+            },
             "viewer": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             }

@@ -9,7 +9,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type 
 import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import { useAuthLayout } from '../auth/layout-context';
 import { TextField } from './text-field';
-import { ownKeyboard, RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { usesOwnTvKeyboard } from '../../tv-focus';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { display, eyebrow, filledPillFocus, focusRing, pill } from '../../resolve/vela-base/look';
@@ -325,10 +326,8 @@ const KINDS = {
 
 /** The base's sign-in field: a label over a glass input that rings in the accent on focus. */
 export function Field(props: FieldProps) {
-  return OWN_KEYBOARD ? <KeyboardField {...props} /> : <SystemField {...props} />;
+  return usesOwnTvKeyboard() ? <KeyboardField {...props} /> : <SystemField {...props} />;
 }
-
-const OWN_KEYBOARD = ownKeyboard(Platform.OS, Platform.isTV);
 
 /** Android TV: the field is a button showing the text; selecting it opens Vela's keyboard
  * (tv-keyboard.tsx). `inputRef`'s focus() opens it too (a username's Next opens the password's). */

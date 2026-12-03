@@ -412,7 +412,11 @@ internal class Media3Engine(
       state.videoCodec = format.sampleMimeType
       state.frameRate = format.frameRate.toDouble().takeIf { it > 0 }
       val gamma = when (format.colorInfo?.colorTransfer) { C.COLOR_TRANSFER_ST2084 -> "pq"; C.COLOR_TRANSFER_HLG -> "hlg"; else -> "sdr" }
-      state.videoParams = mapOf("w" to format.width.toLong(), "h" to format.height.toLong(), "gamma" to gamma,
+      val size = player.videoSize
+      val displaySizeKnown = preview && size.width > 0 && size.height > 0
+      val width = if (displaySizeKnown) Math.round(size.width.toDouble() * size.pixelWidthHeightRatio) else format.width.toLong()
+      val height = if (displaySizeKnown) size.height.toLong() else format.height.toLong()
+      state.videoParams = mapOf("w" to width, "h" to height, "gamma" to gamma,
         "light" to if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) "dolby-vision" else "")
     }
     onChange()

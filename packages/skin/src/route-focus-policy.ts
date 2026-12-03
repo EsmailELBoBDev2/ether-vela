@@ -17,6 +17,16 @@ export function openingFocusPriority(action: string, titlePrimary = false): numb
   return CONTENT_ACTIONS.has(action) ? 1 : 0;
 }
 
+const DIRECTIONAL_EVENTS = new Set(['up', 'down', 'left', 'right', 'swipeUp', 'swipeDown', 'swipeLeft', 'swipeRight']);
+
+export function isOpeningDirection(event: string): boolean {
+  return DIRECTIONAL_EVENTS.has(event);
+}
+
+export function mayRetryOpeningFocus(viewerMoved: boolean, focusChanged: boolean): boolean {
+  return !viewerMoved && !focusChanged;
+}
+
 export function takesOpeningFocus(priority: number, current: number, viewerMoved: boolean): boolean {
   return !viewerMoved && priority > current;
 }

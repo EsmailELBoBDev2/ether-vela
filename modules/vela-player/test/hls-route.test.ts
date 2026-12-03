@@ -22,6 +22,12 @@ test('a secure page plays HLS through the packet runtime', () => {
   expect(hlsBackend({ ...secureChrome, renditions: ladder })).toBe('packet');
 });
 
+test('a low-delay stream selects the partial-segment producer when it has no ladder', () => {
+  expect(hlsBackend({ ...secureChrome, lowDelay: true })).toBe('mse');
+  expect(hlsBackend({ ...secureChrome, lowDelay: true, renditions: ladder })).toBe('packet');
+  expect(hlsBackend({ ...secureChrome, lowDelay: true, segmentsFailed: true })).toBe('packet');
+});
+
 test("a plain-http page plays Ether's ladder-less live through the segment pipeline, not Chrome's HLS", () => {
   expect(hlsBackend(insecureChrome)).toBe('mse');
   expect(hlsBackend({ ...insecureChrome, renditions: ladder })).toBe('mse');

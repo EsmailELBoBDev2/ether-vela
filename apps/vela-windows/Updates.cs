@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Vela.Windows;
@@ -31,11 +32,12 @@ internal static class Updates
             var release = document.RootElement;
             var tag = release.GetProperty("tag_name").GetString() ?? "";
             if (!Version.TryParse(tag.TrimStart('v'), out var latest) || latest <= current) return;
+            string suffix = $"-{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}.exe";
             string? installer = null, name = null;
             foreach (var asset in release.GetProperty("assets").EnumerateArray())
             {
                 name = asset.GetProperty("name").GetString();
-                if (name != null && name.StartsWith("Vela-Setup-", StringComparison.Ordinal) && name.EndsWith("-x64.exe", StringComparison.Ordinal))
+                if (name != null && name.StartsWith("Vela-Setup-", StringComparison.Ordinal) && name.EndsWith(suffix, StringComparison.Ordinal))
                 {
                     installer = asset.GetProperty("browser_download_url").GetString();
                     break;

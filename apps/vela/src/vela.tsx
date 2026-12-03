@@ -12,7 +12,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { AppState, Dimensions, Platform, useWindowDimensions } from 'react-native';
 import { createVela, homeHiddenLibraries, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
-import { VelaPlayerView } from '@vela/player';
+import { VelaPlayer, VelaPlayerView } from '@vela/player';
 import { useFold } from '@vela/fold';
 import {
   loadFonts,
@@ -49,6 +49,7 @@ import {
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
 import { aboutApp, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { documentPixelScale } from './document-viewport';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
@@ -174,6 +175,16 @@ export function VelaProvider({ children }: { children: ReactNode }) {
     refresh();
     const subscription = Dimensions.addEventListener('change', refresh);
     return () => subscription.remove();
+  }, [store]);
+  useEffect(() => {
+    let revision = 0;
+    const unsubscribe = VelaPlayer.onCapabilitiesChanged?.(() => {
+      const current = ++revision;
+      void VelaPlayer.capabilities().then(media => {
+        if (current === revision) store.setMedia(media);
+      }).catch(() => {});
+    });
+    return () => { revision++; unsubscribe?.(); };
   }, [store]);
   usePreviewReload(store);
   const hostPreviewUrl = previewHostUrl();
@@ -550,7 +561,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // divides. Flat, the viewport is as on any phone or tablet.
   const fold = useFold();
   const viewport: Viewport = useMemo(
-    () => ({ width, height, insets, headerTop, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
+    () => ({ width, height, insets, headerTop, pxScale: documentPixelScale(width, height), sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
     [width, height, insets, headerTop, safeArea.left, safeArea.right, fold],
   );
   // Ordinary content screens can have their system bars consumed by the navigator.
@@ -682,7 +693,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       <LaunchGate ready={launchReady(state.auth.phase, state.home.load, fontsReady, offlineAccess(state, pathname), !!resolved.error, state.home.slow,
         Platform.OS === 'web' && (pathname === '/' || pathname === '/search') && !!state.search.query.trim())}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
-        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')}>
+        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
         {pathname === '/' && state.auth.phase === 'signed-in' && <ExitConfirmation

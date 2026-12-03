@@ -235,7 +235,7 @@ describe('JellyfinAdapter requests', () => {
   });
 });
 
-test('Jellyfin and Emby episode primaries remain stills and series primaries supply posters', async () => {
+test('Jellyfin and Emby use episode primaries as stills and season primaries as posters', async () => {
   routeFetch({ 'GET /jf/Users/viewer-1/Items': { Items: [
     { ...episode, SeriesName: 'Severance', SeriesPrimaryImageTag: 'series-p', ImageTags: { Primary: 'still' } },
     { Id: 'se1', Name: 'Season 1', Type: 'Season', SeriesId: 's1', SeriesName: 'Severance', SeriesPrimaryImageTag: 'series-p', IndexNumber: 1, ImageTags: { Primary: 'season-p' } },
@@ -247,7 +247,7 @@ test('Jellyfin and Emby episode primaries remain stills and series primaries sup
     ['poster', `${BASE}/Items/s1/Images/Primary?tag=series-p`], ['still', `${BASE}/Items/e1/Images/Primary?tag=still`],
   ]);
   expect(items[1]).toMatchObject({ showName: 'Severance', seasonNumber: 1, episodeNumber: undefined });
-  expect(items[1]!.artwork[0]!.sizes[0]!.url).toBe(`${BASE}/Items/s1/Images/Primary?tag=series-p`);
+  expect(items[1]!.artwork[0]!.sizes[0]!.url).toBe(`${BASE}/Items/se1/Images/Primary?tag=season-p`);
   expect(items[2]!.artwork.map(a => a.kind)).toEqual(['still']);
 });
 

@@ -3,7 +3,10 @@ import type { AudioRendition } from '../../../../packages/protocol/types';
 import { PlaybackFault, mutation, appendBuffer } from './buffer';
 export { PlaybackFault } from './buffer';
 import { AdaptiveBitrate, BandwidthEstimator } from './abr';
-import { defaultHlsVariant, parsePlaylist, playlistChanged, type Playlist } from './hls';
+import {
+  alignLivePlaylist, defaultHlsVariant, nextPartCursor, parsePlaylist, partPlaylistURL, playlistChanged,
+  shiftPlaylist, type LivePart, type Playlist,
+} from './hls';
 import { cancelled, delay } from './session';
 import { codecKnown, type LiveSnapshot, type Rendition } from './model';
 import { livePlaylistReloadDelayMs } from './core/source/reload';
@@ -91,6 +94,8 @@ export class SegmentPipeline {
     return this.audio ? this.audio.select(trackId) : Promise.reject(new Error('No alternate audio buffer'));
   }
   liveTargetSeconds = 12;
+  lowDelay = false;
+  partHoldBack: number | null = null;
   startLiveAtEdge = true;
   startupPositionPending = false;
   private pendingLiveSeek: number | null = null;
@@ -128,10 +133,10 @@ export class SegmentPipeline {
     if (this.publicationPending && this.video.readyState < 3) return 'waiting-for-publication';
     return this.publishedEdge === null ? 'unknown' : 'available';
   }
-  private published(list: Playlist) {
+  private published(list: Playlist, useParts = false) {
     this.nominalSegmentSeconds = list.targetDuration;
     this.publishedStart = list.segments[0]?.start ?? null;
-    const last = list.segments.at(-1);
+    const last = (useParts ? list.lowLatency?.parts.at(-1) : undefined) ?? list.segments.at(-1);
     this.publishedEdge = last ? last.start + last.duration : null;
   }
   private streamingAllowed = true;
@@ -241,10 +246,11 @@ export class SegmentPipeline {
       this.retrying = false;
     }
   }
-  private async playlist(r: Rendition, signal: AbortSignal): Promise<Playlist> {
+  private async playlist(r: Rendition, signal: AbortSignal, cursor?: { sequence: number; index: number }): Promise<Playlist> {
+    const url = new URL(r.url, document.baseURI).href;
     return parsePlaylist(
-      new TextDecoder().decode(await this.bytes(r.url, signal)),
-      new URL(r.url, document.baseURI).href,
+      new TextDecoder().decode(await this.bytes(cursor ? partPlaylistURL(url, cursor.sequence, cursor.index) : url, signal)),
+      url,
     );
   }
   private append(bytes: ArrayBuffer, signal: AbortSignal) {
@@ -258,6 +264,18 @@ export class SegmentPipeline {
       throw new PlaybackFault(`Stream codecs are not supported by this browser (${facts.mime})`, 'source');
     this.timescales = facts.timescales;
     return facts.mime;
+  }
+  private updateStreamInit(rendition: Rendition, bytes: ArrayBuffer): Rendition {
+    const mime = this.streamMime(bytes);
+    if (mime === rendition.mime) return rendition;
+    if (typeof this.buffer?.changeType !== 'function')
+      throw new PlaybackFault('Stream codecs changed and this browser cannot switch them', 'source');
+    this.buffer.changeType(mime);
+    const next = { ...rendition, mime };
+    this.current = this.stream = next;
+    this.ladder = [next];
+    this.onRendition(next);
+    return next;
   }
   /** `streamUrl`: the source manifest, played as the only rendition when `ladder` is empty. */
   async run(ladder: Rendition[], position: number, live: boolean, signal: AbortSignal, streamUrl?: string, positioned?: () => void) {
@@ -332,11 +350,11 @@ export class SegmentPipeline {
       list.segments.forEach((s) => {
         s.start += this.timelineOriginSeconds;
       });
+    const useParts = live && this.lowDelay && rendition === this.stream && !!list.lowLatency &&
+      list.lowLatency.parts.some(part => part.independent && !part.gap);
     if (live) {
-      list.segments.forEach((s) => {
-        s.start += this.liveWindowStart ?? 0;
-      });
-      this.published(list);
+      shiftPlaylist(list, this.liveWindowStart ?? 0);
+      this.published(list, useParts);
     }
     // Lazy encoders do not know their RFC6381 tokens until this exact init exists.
     // Starting one selected init is preparation, never speculative ABR probing.
@@ -352,6 +370,10 @@ export class SegmentPipeline {
     this.current = rendition;
     this.onRendition(rendition);
     this.buffer = media.addSourceBuffer(rendition.mime);
+    if (useParts) {
+      await this.runParts(rendition, list, preparedInit, this.startLiveAtEdge ? undefined : position, signal);
+      return;
+    }
     if (rendition.audioGroupId) {
       this.audio = new AudioBuffer(
         media,
@@ -365,6 +387,7 @@ export class SegmentPipeline {
     }
     if (!live && list.ended)
       media.duration = this.timelineOriginSeconds + list.segments.reduce((sum, s) => sum + s.duration, 0);
+    if (live && this.lowDelay && this.startLiveAtEdge) position = 0;
     const liveStart = Math.max(list.segments[0].start, (this.publishedEdge ?? 0) - this.liveTargetSeconds);
     let next = live
       ? (list.segments.find((s) => s.start + s.duration > (position > 0 || !this.startLiveAtEdge ? position : liveStart)) ??
@@ -488,19 +511,8 @@ export class SegmentPipeline {
       const newInit = next.init !== init;
       if (newInit) {
         const bytes = preparedInit?.url === next.init ? preparedInit.bytes : await this.bytes(next.init, signal);
-        if (this.stream && init) {
-          // A stream's encoder can change under it (a new EXT-X-MAP): its codecs are read again.
-          const mime = this.streamMime(bytes);
-          if (mime !== rendition.mime) {
-            if (typeof this.buffer.changeType !== 'function')
-              throw new PlaybackFault('Stream codecs changed and this browser cannot switch them', 'source');
-            this.buffer.changeType(mime);
-            rendition = this.stream = { ...rendition, mime };
-            this.ladder = [rendition];
-            this.current = rendition;
-            this.onRendition(rendition);
-          }
-        }
+        // A stream's encoder can change under it, so read the new map's codecs.
+        if (this.stream && init) rendition = this.updateStreamInit(rendition, bytes);
         if (!this.stream || shifted) this.timescales = initFacts(bytes)?.timescales ?? new Map();
         await this.append(bytes, signal);
         init = next.init;
@@ -631,6 +643,117 @@ export class SegmentPipeline {
       if (live && this.video.buffered.length) {
         this.video.playbackRate = this.livePlaybackRate;
       }
+    }
+  }
+
+  private async runParts(
+    rendition: Rendition, list: Playlist, preparedInit: { url: string; bytes: ArrayBuffer } | undefined,
+    position: number | undefined, signal: AbortSignal,
+  ) {
+    const buffer = this.buffer!;
+    let previous: LivePart | undefined;
+    let init = '';
+    let calibrated = this.liveWindowStart !== null;
+    let playingPosition: number | null = position ?? this.publishedEdge! - list.lowLatency!.holdBack;
+    while (!signal.aborted) {
+      const mode = list.lowLatency;
+      if (!mode) {
+        if (list.ended && this.media?.readyState === 'open') {
+          this.media.endOfStream();
+          return;
+        }
+        throw new PlaybackFault('Partial segment delivery disappeared', 'source');
+      }
+      this.partHoldBack = mode.holdBack;
+      if (playingPosition === null && this.startLiveAtEdge && !this.video.paused) {
+        const target = this.publishedEdge! - mode.holdBack;
+        if (target - this.video.currentTime > 2 * mode.partTarget) {
+          const landing = liveSeekLanding(target, timeRanges(buffer.buffered));
+          if (landing) this.video.currentTime = landing.position;
+        }
+      }
+      if (this.pendingLiveSeek !== null) {
+        playingPosition = this.pendingLiveSeek;
+        this.pendingLiveSeek = null;
+        const landing = liveSeekLanding(playingPosition, timeRanges(buffer.buffered));
+        if (landing) {
+          this.video.currentTime = landing.position;
+          playingPosition = null;
+        } else {
+          previous = undefined;
+        }
+      }
+      if (!this.streamingAllowed || (playingPosition === null && bufferAhead(this.video) >= mode.holdBack + mode.partTarget)) {
+        await delay(50, signal);
+        continue;
+      }
+      const cursor = previous && nextPartCursor(list, previous);
+      const independent = mode.parts.filter(part => part.independent && !part.gap);
+      const next = cursor
+        ? mode.parts.find(part => part.sequence === cursor.sequence && part.index === cursor.index)
+        : (independent.findLast(part => part.start <= playingPosition!) ?? independent[0]);
+      if (!next) {
+        this.publicationPending = true;
+        const fresh = await this.playlist(rendition, signal, cursor);
+        if (!alignLivePlaylist(list, fresh)) throw new PlaybackFault('Live playlist lost timeline overlap', 'source');
+        if (cursor && fresh.lowLatency &&
+          fresh.lowLatency.parts[0].sequence > cursor.sequence) {
+          previous = undefined;
+          playingPosition = Math.max(
+            fresh.lowLatency.parts[0].start, fresh.lowLatency.parts.at(-1)!.start - mode.holdBack,
+          );
+        } else if (fresh.lowLatency?.parts.at(-1)?.url === mode.parts.at(-1)?.url) {
+          await delay(50, signal);
+        }
+        list = fresh;
+        this.published(list, true);
+        continue;
+      }
+      this.publicationPending = false;
+      if (next.gap) {
+        this.upstreamGap = true;
+        throw new PlaybackFault('Publisher marked part unavailable', 'source');
+      }
+      if (next.init !== init) {
+        const bytes = preparedInit?.url === next.init ? preparedInit.bytes : await this.bytes(next.init, signal);
+        if (init) rendition = this.updateStreamInit(rendition, bytes);
+        await this.append(bytes, signal);
+        init = next.init;
+        preparedInit = undefined;
+      }
+      this.segmentStarted = performance.now();
+      this.segmentDuration = next.duration;
+      try {
+        const bytes = await this.bytes(next.url, signal);
+        if (next.discontinuity && previous && buffer.buffered.length) {
+          const start = fragmentStart(bytes, this.timescales);
+          if (start === null) throw new PlaybackFault('Discontinuous part has no readable start', 'source');
+          buffer.timestampOffset = buffer.buffered.end(buffer.buffered.length - 1) - start;
+        }
+        await this.append(bytes, signal);
+      } finally {
+        this.segmentStarted = null;
+      }
+      previous = next;
+      if (!calibrated && buffer.buffered.length) {
+        const offset = buffer.buffered.start(0) - next.start;
+        shiftPlaylist(list, offset);
+        if (playingPosition !== null) playingPosition += offset;
+        this.published(list, true);
+        calibrated = true;
+      }
+      if (playingPosition !== null) {
+        const landing = liveSeekLanding(playingPosition, timeRanges(buffer.buffered));
+        if (landing) {
+          if (this.video.currentTime !== landing.position) this.video.currentTime = landing.position;
+          playingPosition = null;
+        }
+      }
+      const evictBefore = this.video.currentTime - 15;
+      if (evictBefore > 0 && buffer.buffered.length && buffer.buffered.start(0) < evictBefore - 5) {
+        await mutation(buffer, signal, () => buffer.remove(0, evictBefore));
+      }
+      if (playingPosition === null) this.jumpPlaybackGap(false);
     }
   }
 

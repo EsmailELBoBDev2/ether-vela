@@ -10,7 +10,7 @@ export function DiscBackdrop({ plan, loop, muted }: DiscSceneBackgroundProps) {
   const [cycle, setCycle] = useState(0);
   const [visibleCycle, setVisibleCycle] = useState<string>();
   const key = `${plan.sessionId}:${cycle}`;
-  return <VelaPlayerView key={key} plan={plan} ambient={muted}
+  return <VelaPlayerView key={key} plan={plan} ambient={muted} systemMediaControls={false}
     command={muted ? mute : undefined}
     onSnapshot={snapshot => {
       if (snapshot.sessionId !== plan.sessionId) return;
