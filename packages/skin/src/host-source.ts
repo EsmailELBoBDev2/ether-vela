@@ -1,4 +1,5 @@
 import type { SkinHost } from './host';
+import type { Viewport } from './css';
 
 // A route's host changes whenever anything a document can read changes (a flag, the hero on show,
 // a preview starting, a row loading). Given through a plain context, every node of the route drew
@@ -35,6 +36,7 @@ const note = (keys: string[], key: string) => { if (!keys.includes(key)) keys.pu
 // keys, so they are kept in small arrays.
 const hostHandler: ProxyHandler<Target> = {
   get(target, key) {
+    if (key === SELECT) return target[READER];
     if (typeof key !== 'string') return undefined;
     const reader = target[READER];
     note(reader.hostKeys, key);
@@ -91,6 +93,12 @@ export function selectEnv<K extends keyof Env & string, T>(env: Env, key: K, id:
   return reader.select(key, id, select as (value: unknown) => T);
 }
 
+/** Subscribe to resolved geometry instead of the host's entire viewport. */
+export function selectViewport<T>(host: SkinHost, id: string, select: (viewport: Viewport) => T): T {
+  const reader = (host as unknown as { [SELECT]?: HostReader })[SELECT];
+  return reader ? reader.selectViewport(id, select) : select(host.viewport);
+}
+
 /** One reader's view of a source: the keys it has read, and a version that moves only when one of
  * them changes. */
 export class HostReader {
@@ -98,6 +106,7 @@ export class HostReader {
   readonly envKeys: string[] = [];
   /** Answers read through selectEnv, by key and id. */
   private readonly selections = new Map<string, Selection>();
+  private readonly viewportSelections = new Map<string, { select(viewport: Viewport): unknown; value: unknown }>();
   version = 0;
   host: SkinHost;
   env: SkinHost['env'];
@@ -125,10 +134,20 @@ export class HostReader {
     this.selections.set(`${key}\u0000${id}`, { key, select, value });
     return value;
   }
+  selectViewport<T>(id: string, select: (viewport: Viewport) => T): T {
+    const value = select(this.source.latest.viewport);
+    this.viewportSelections.set(id, { select, value });
+    return value;
+  }
   private differs(a: SkinHost, b: SkinHost): boolean {
     if (a.fontRevision !== b.fontRevision) return true;
     const hostA = a as unknown as Bag, hostB = b as unknown as Bag;
     for (const key of this.hostKeys) if (key !== 'env' && hostA[key] !== hostB[key]) return true;
+    if (a.viewport !== b.viewport) {
+      for (const read of this.viewportSelections.values()) {
+        if (!Object.is(read.select(b.viewport), read.value)) return true;
+      }
+    }
     if (a.env === b.env) return false;
     const envA = a.env as unknown as Bag, envB = b.env as unknown as Bag;
     for (const key of this.envKeys) if (envA[key] !== envB[key]) return true;

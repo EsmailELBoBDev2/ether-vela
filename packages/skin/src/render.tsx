@@ -55,7 +55,8 @@ import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSi
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type HomeFocus } from './tv-reveal';
 import { guidedTvFocus, systemTvFocus } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
-import { selectEnv } from './host-source';
+import { selectEnv, selectViewport } from './host-source';
+import { memoizeViewportStyle } from './viewport-style';
 import { FOCUSABLE_WIDGETS, WIDGETS } from './widgets';
 import { ExpandableSummary } from './summary';
 import { viewerAvatarFor } from './viewer-avatar';
@@ -798,10 +799,18 @@ function stableRadiusFor(node: RNode): boolean {
   return found;
 }
 
+function boxTranslation(rows: Css, fontSize: number, stableRadius = false) {
+  return cached(`box|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
+    () => memoizeViewportStyle(viewport => boxStyle(rows, measure(viewport, fontSize), stableRadius)));
+}
+
 function translatedBox(rows: Css, viewport: Viewport, fontSize: number, stableRadius = false) {
-  const { top, right, bottom, left } = viewport.insets;
-  return cached(`b${viewport.width}x${viewport.height}|${top},${right},${bottom},${left}|${viewport.pageHeaderBottom ?? 0}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
-    () => boxStyle(rows, measure(viewport, fontSize), stableRadius));
+  return boxTranslation(rows, fontSize, stableRadius)(viewport);
+}
+
+function textTranslation(rows: Css, fontSize: number) {
+  return cached(`text|${fontSize}|${JSON.stringify(rows)}`,
+    () => memoizeViewportStyle(viewport => textStyle(rows, measure(viewport, fontSize))));
 }
 
 /** The web ARIA a pressable box's own state carries, on the button that takes its focus. */
@@ -973,7 +982,8 @@ function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
 function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx }) {
-  const { env, viewport } = useHost();
+  const host = useHost();
+  const { env } = host;
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
@@ -990,12 +1000,12 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
-  const text = inheritFrom(parentText, inherited, viewport);
-  const translated = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
+  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
+  const translated = selectViewport(host, 'box-style', boxTranslation(own, text.fontSize, stableRadiusFor(node)));
   if (translated.fx.hidden) return null;
   const style = usePreviewArtworkStyle(node, shrinkFor(translated.style, own, parentDirection) as typeof translated.style);
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
-  const paint = focusPaint ? paintedGroup(node, ctx, env, viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
+  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
   const Frame = (paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   let element: ReactNode = (
@@ -1057,7 +1067,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
   const lead = useContext(RouteLead);
-  const { env, viewport } = host;
+  const { env } = host;
   const titleControl = node.testId === 'detail-close' || node.testId === 'detail-back' ? node.testId : undefined;
   const titleChrome = env.route === 'title' && titleControl ? use(TitleChromeLayout) : undefined;
   const [cardMenu, setCardMenu] = useState<{ anchor: CardMenuAnchor; mode: CardMenuOpenMode } | null>(null);
@@ -1123,7 +1133,8 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
   const rowScrollRef = useRef<ScrollListeners | null>(null);
   const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
-  const pagerMetrics = useRef({ x: 0, width: viewport.width, contentWidth: 0 });
+  const pagerWidth = selectViewport(host, 'pager-width', v => node.pager ? v.width : 0);
+  const pagerMetrics = useRef({ x: 0, width: pagerWidth, contentWidth: 0 });
   const buttonRef = useRef<Focusable | null>(null);
   const suppressPress = useRef(false);
   const guideRef = useRef<Focusable | null>(null);
@@ -1190,7 +1201,8 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
   const revealing = isRevealing();
-  const routeReveal = useMemo(() => (route && revealing ? revealer(scrollRef, offsetY, viewport.height) : null), [route, revealing, viewport.height]);
+  const revealHeight = selectViewport(host, 'reveal-height', v => route && revealing ? v.height : undefined);
+  const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
   const parentHomeFocus = useContext(HomeScrollFocus);
   const homePage = guidedTV && !!route && env.route === 'home';
   const homeRows = homePage ? env.home?.rows : undefined;
@@ -1257,12 +1269,13 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
   }
   const { own, inherited } = split(rows);
-  const text = inheritFrom(parentText, inherited, viewport);
+  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
   const parentDirection = useContext(Direction);
-  const headerTop = mainHeader ? viewport.headerTop : undefined;
+  const headerTop = selectViewport(host, 'header-top', v => mainHeader ? v.headerTop : undefined);
   const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
-  const boxViewport = headerTop === undefined ? pageViewport(viewport, pageBottom) : { ...viewport, insets: { ...viewport.insets, top: headerTop } };
-  const translated = translatedBox(own, boxViewport, text.fontSize, stableRadiusFor(node));
+  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
+  const translated = selectViewport(host, 'box-style', v => translate(headerTop === undefined
+    ? pageViewport(v, pageBottom) : { ...v, insets: { ...v.insets, top: headerTop } }));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   if (headerTop !== undefined) {
@@ -1274,10 +1287,11 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     }
   }
   style = usePreviewArtworkStyle(node, style);
+  const availableWidth = selectViewport(host, 'preview-width', v => cardExpansion ? v.width : 0);
   const previewLayout = cardExpansion && typeof style.width === 'number'
-    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: viewport.width, expand: cardExpansion.expand } : null;
+    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
   if (previewLayout && cardExpansion && typeof style.width === 'number') {
-    const target = Math.max(style.width, Math.min(viewport.width, previewLayout.artworkHeight * cardExpansion.aspect));
+    const target = Math.max(style.width, Math.min(availableWidth, previewLayout.artworkHeight * cardExpansion.aspect));
     style = { ...style, width: target,
       transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
       transitionTimingFunction: ['ease-in-out'] };
@@ -1288,7 +1302,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   // Only a node with endless motion reads the screen's activity (use() may be conditional): a
   // finite motion runs whatever the screen (keyframes.ts runs), so a section coming or going
   // redraws those few nodes, not every card that arrived with a motion.
-  const opening = animation(node.motion, host.doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true);
+  const opening = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true) : undefined;
   const change = useChangeMotion(node, env.still);
   const motion = leaving ? MENU_LEAVE : change ? { ...opening, ...change } : opening;
   const rowId = ctx.row?.id ?? '';
@@ -1352,7 +1366,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       reportPager(rowId, pagerEnds(element.scrollLeft, element.clientWidth, element.scrollWidth));
     }) : 0;
     return () => { if (frame) cancelAnimationFrame(frame); pagers.delete(rowId); };
-  }, [node.pager, fx.scrollX, rowId, viewport.width]);
+  }, [node.pager, fx.scrollX, rowId, pagerWidth]);
 
   if (fx.hidden) return null;
 
@@ -2398,11 +2412,11 @@ function RadialMask({ mask }: { mask: NonNullable<Effects['radialMask']> }) {
   );
 }
 
-function BackgroundImage({ src }: { src: string }) {
-  const host = useHost();
-  const source = host.image(src);
+const BackgroundImage = memo(function BackgroundImage({ src }: { src: string }) {
+  const { image } = useHost();
+  const source = useMemo(() => image(src), [image, src]);
   return source ? <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" pointerEvents="none" /> : null;
-}
+});
 
 // ---- Leaves ----
 
@@ -2411,17 +2425,18 @@ const MENU_GROUP: GroupState = { hover: false, focus: false, hideFocus: true };
 
 function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const host = useHost();
-  const { env, viewport, doc } = host;
+  const { env } = host;
   const parentText = useContext(Inherited);
   const group = useGroupLook(node);
   const rows = rowsFor(node, ctx, env, ui, group, false);
   const { own, inherited } = split(rows);
-  const text = inheritFrom(parentText, inherited, viewport);
+  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
   const parentDirection = useContext(Direction);
   const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
-  const { style, fx } = translatedBox(own, pageViewport(viewport, pageBottom), text.fontSize, stableRadiusFor(node));
+  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
+  const { style, fx } = selectViewport(host, 'box-style', v => translate(pageViewport(v, pageBottom)));
   const instant = useContext(InstantContent);
-  const motion = animation(node.motion, doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true);
+  const motion = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true) : undefined;
   const change = useChangeMotion(node, env.still);
   const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
   return { own, text, style: { ...shrinkFor(style, own, parentDirection), ...motion, ...change,
@@ -2429,11 +2444,12 @@ function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
 }
 
 function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: Ctx }) {
-  const { env, viewport } = useHost();
+  const host = useHost();
+  const { env } = host;
   const { own, text, style, fx } = useLeafStyle(node, ctx);
-  const textKey = `t${viewport.width}x${viewport.height}|${text.fontSize}|${JSON.stringify(text.rows)}`;
-  const drawn = cached(`${textKey}|${own['text-overflow'] ?? ''}|${own['line-clamp'] ?? ''}`,
-    () => textStyle({ ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']) }, measure(viewport, text.fontSize)));
+  const drawn = selectViewport(host, 'text-style', textTranslation({
+    ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']),
+  }, text.fontSize));
   const Frame = frameFor(node);
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
   const labelContent = useContext(PressLabelContent);
@@ -2462,7 +2478,7 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   // Renderer 20: inline runs, each a nested text with its own rows over the line's.
   const spans = node.spans?.filter(span => holds(span.when, ctx, env)).map((span, i) => {
     const rows = filled(span.style, ctx, env, false);
-    return <Text key={i} style={textStyle({ ...text.rows, ...rows }, measure(viewport, text.fontSize)).style}>{fill(span.text, ctx, env)}</Text>;
+    return <Text key={i} style={selectViewport(host, `span:${i}`, textTranslation({ ...text.rows, ...rows }, text.fontSize)).style}>{fill(span.text, ctx, env)}</Text>;
   });
   return (
     <Line style={[drawn.style, style as TextStyle, centredBox(own, text.rows, style), tightLine(drawn.style, style, text.fontSize)]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
@@ -2512,9 +2528,11 @@ function ImageNode({ node, ctx }: { node: Extract<RNode, { kind: 'image' }>; ctx
   const Frame = frameFor(node);
   const labelContent = useContext(PressLabelContent);
   const [loadState, setLoadState] = useState<{ src: string; ok: boolean } | null>(null);
+  const src = fx.hidden ? '' : fill(node.src, ctx, host.env);
+  const path = ctx.screen ? screenImageSrc(src) : src;
+  const { image: resolveImage } = host;
+  const source = useMemo(() => src ? resolveImage(path) : undefined, [resolveImage, path, src]);
   if (fx.hidden) return null;
-  const src = fill(node.src, ctx, host.env);
-  const source = host.image(ctx.screen ? screenImageSrc(src) : src);
   // Keep the skin's image frame when swapping in text or alternative artwork. Screen fallbacks
   // own their geometry, and absolute screen fallbacks can also show during loading.
   const state = loadState?.src === src ? loadState.ok : undefined;

@@ -88,18 +88,18 @@ export function splitTop(text: string, separator: 'space' | 'comma'): string[] {
 
 /** One unit's size in points. Percentages are handled by the caller. */
 function unitPoints(unit: string, m: Measure): number | undefined {
-  const { width, height } = m.viewport;
+  const scale = () => m.viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android' ? tvPixelScale(m.viewport.width, m.viewport.height) : PX);
   switch (unit) {
     case '': return 1;
-    case 'px': return m.viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android' ? tvPixelScale(width, height) : PX);
-    case 'rem': return ROOT_FONT * (m.viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android' ? tvPixelScale(width, height) : PX));
+    case 'px': return scale();
+    case 'rem': return ROOT_FONT * (scale());
     case 'em': return m.fontSize;
     case 'ch': return m.fontSize * 0.5;
     case 'ex': return m.fontSize * 0.5;
-    case 'vw': case 'svw': case 'lvw': case 'dvw': return width / 100;
-    case 'vh': case 'svh': case 'lvh': case 'dvh': return height / 100;
-    case 'vmin': return Math.min(width, height) / 100;
-    case 'vmax': return Math.max(width, height) / 100;
+    case 'vw': case 'svw': case 'lvw': case 'dvw': return m.viewport.width / 100;
+    case 'vh': case 'svh': case 'lvh': case 'dvh': return m.viewport.height / 100;
+    case 'vmin': return Math.min(m.viewport.width, m.viewport.height) / 100;
+    case 'vmax': return Math.max(m.viewport.width, m.viewport.height) / 100;
     default: return undefined;
   }
 }
@@ -113,7 +113,6 @@ function evaluate(expression: string, m: Measure): number | undefined {
   let at = 0;
   const peek = () => tokens[at];
   const next = () => tokens[at++];
-  const percentBase = m.axis === 'x' ? m.viewport.width : m.viewport.height;
 
   function primary(): number | undefined {
     const token = next();
@@ -140,7 +139,7 @@ function evaluate(expression: string, m: Measure): number | undefined {
     const number = /^(-?\d*\.?\d+(?:e-?\d+)?)([a-z%]*)$/i.exec(token);
     if (!number) return undefined;
     const value = Number(number[1]);
-    if (number[2] === '%') return (value / 100) * percentBase;
+    if (number[2] === '%') return (value / 100) * (m.axis === 'x' ? m.viewport.width : m.viewport.height);
     const unit = unitPoints(number[2].toLowerCase(), m);
     return unit === undefined ? undefined : value * unit;
   }

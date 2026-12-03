@@ -84,17 +84,23 @@ describe('Season posters', () => {
       await settled();
       await app.screenshot(`show-season-focus-restored-${width}`);
       if (width === 390) {
+        const artwork = await page.getByTestId('season-season-meridian-2').locator('img').first().elementHandle();
         const frameFits = (gutter: number, bottom: number) => page.getByTestId('detail-frame').evaluate((frame, expected) => {
           const bounds = frame.getBoundingClientRect();
           return Math.abs(bounds.left - expected.gutter) <= 1
             && Math.abs(innerWidth - bounds.right - expected.gutter) <= 1
             && Math.abs(innerHeight - bounds.bottom - expected.bottom) <= 1;
         }, { gutter, bottom });
-        await browser.setViewport({ width: 760, height: 360 });
+        for (const next of [430, 500, 620, 660, 720, 760]) {
+          await browser.setViewport({ width: next, height: 360 });
+        }
         await expect.poll(() => frameFits(30, 8), { timeout: 1000 }).toBe(true);
-        await browser.setViewport({ width, height });
+        for (const next of [700, 660, 620, 500, width]) {
+          await browser.setViewport({ width: next, height });
+        }
         await expect.poll(() => frameFits(0, 0), { timeout: 1000 }).toBe(true);
         await expect.poll(focused).toBe('season-season-meridian-2');
+        expect(await artwork?.evaluate(image => image.isConnected)).toBe(true);
       }
     });
   }

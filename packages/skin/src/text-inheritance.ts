@@ -16,12 +16,14 @@ export function inheritText(parent: InheritedText, inherited: Css, viewport: Vie
   if (!keys.length) return parent;
   let known = memo.get(parent);
   if (!known) memo.set(parent, known = new Map());
-  let key = `${viewport.width}x${viewport.height}`;
+  const rawSize = inherited['font-size'];
+  const fontSize = fontSizeOf(!rawSize || rawSize.trim().toLowerCase() === 'inherit'
+    ? parent.rows['font-size'] : rawSize, parent.fontSize, { viewport, fontSize: parent.fontSize, axis: 'x' });
+  let key = String(fontSize);
   for (const row of keys.sort()) key += `|${row}:${inherited[row]}`;
   const held = known.get(key);
   if (held) return held;
   const rows = inheritRows(parent.rows, inherited);
-  const fontSize = fontSizeOf(rows['font-size'], parent.fontSize, { viewport, fontSize: parent.fontSize, axis: 'x' });
   const text = { rows: { ...rows, 'font-size': String(fontSize) }, fontSize };
   if (known.size >= MEMO_LIMIT) known.clear();
   known.set(key, text);

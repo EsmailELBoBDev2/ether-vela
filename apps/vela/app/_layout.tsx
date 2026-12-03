@@ -1,7 +1,6 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, processColor } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSideInsets, useVela, VelaProvider } from '../src/vela';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { systemBarStyle } from '../src/system-bar-style';
@@ -57,7 +56,7 @@ function Screens() {
   // Content screens keep clear of system bars; playback owns a full-display surface.
   const sides = useSideInsets();
   const barStyle = usePageStatusBarStyle();
-  const insets = useSafeAreaInsets();
+  const insets = useVela().safeArea;
   const bars = navigatorPadsSystemBars
     ? { paddingTop: insets.top, paddingBottom: insets.bottom } : {};
   // With controller-based status bars, the current native screen sets iPad's icon colour.
