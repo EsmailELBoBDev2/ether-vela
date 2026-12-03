@@ -145,7 +145,7 @@ fi
 
 echo "==> [6/6] Validating VPKG (vpt validate, info, signature, sha256)"
 vega exec vpt validate --validate-third-party "$VPKG"
-vega exec vpt info "$VPKG" > "$APP_DIR/build/armv7-release/vpkg-info.json"
+vega exec vpt info --json "$VPKG" > "$APP_DIR/build/armv7-release/vpkg-info.json"
 
 # Verify libVelaKeystore.so, app icon, and package signature are embedded in the VPKG.
 VPKG_CONTENTS=$(vega exec vpt show-contents "$VPKG")
