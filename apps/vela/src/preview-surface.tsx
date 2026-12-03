@@ -56,8 +56,7 @@ export function PreviewSurface({ url, card, onEnded, onAspectChange, leaving = f
   }, [show]);
   const player = <VelaPlayerView preview={preview} command={leaving ? PAUSE : undefined}
     style={picture ? [styles.frame, picture.frame] : StyleSheet.absoluteFill} onSnapshot={snapshot} onError={failed} />;
-  const needsMatte = !!(card && picture && picture.viewport.height < card.artworkHeight - 0.5);
-  return <Animated.View style={[StyleSheet.absoluteFill, card && styles.card, needsMatte && styles.matte, { opacity }]} pointerEvents="none">
+  return <Animated.View style={[StyleSheet.absoluteFill, card && styles.card, { opacity }]} pointerEvents="none">
     {/* Keep the same native parent across the geometry update so the presented texture survives it. */}
     {card ? <View collapsable={false} style={[styles.clip, picture?.viewport ?? StyleSheet.absoluteFill]}>{player}</View> : player}
   </Animated.View>;
@@ -65,7 +64,6 @@ export function PreviewSurface({ url, card, onEnded, onAspectChange, leaving = f
 
 const styles = StyleSheet.create({
   card: { alignItems: 'center', justifyContent: 'center' },
-  matte: { backgroundColor: '#000' },
   clip: { flexShrink: 0, overflow: 'hidden' },
   frame: { position: 'absolute' },
 });
