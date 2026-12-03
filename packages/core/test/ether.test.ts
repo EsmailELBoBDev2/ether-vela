@@ -3,7 +3,7 @@ import { refreshIdempotencyKey } from '../src/adapter/ether/transport';
 import { EtherAdapter } from '../src/adapter/ether';
 import type { PlayerObservation } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
-import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
+import { FakeCredentials, restoreFetch, routeFetch, tokens, type Seen } from './helpers';
 
 afterEach(restoreFetch);
 
@@ -208,6 +208,32 @@ describe('EtherAdapter', () => {
       if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
       else Reflect.deleteProperty(globalThis, 'sessionStorage');
     }
+  });
+
+  test('season detail replaces Ether’s 50-episode preview with the paged episode list', async () => {
+    const episodes = Array.from({ length: 101 }, (_, index) => ({ id: `ep-${index}`, kind: 'episode' }));
+    const seen = routeFetch({
+      'GET /vela/v0/titles/season': { title: { id: 'season', kind: 'season' }, episodes: episodes.slice(0, 50) },
+      'GET /vela/v0/titles/season/children': ({ url }: Seen) => url.searchParams.has('cursor')
+        ? { items: [episodes[100]], continuation: 'exhausted' }
+        : { items: episodes.slice(0, 100), continuation: 'more', nextCursor: 'more-episodes' },
+    });
+    const result = await ether().detail('season');
+    expect(result.episodes?.map(episode => episode.id)).toEqual(episodes.map(episode => episode.id));
+    expect(seen.filter(call => call.url.pathname.endsWith('/children')).map(call => call.url.searchParams.get('cursor')))
+      .toEqual([null, 'more-episodes']);
+  });
+
+  test('season count distinguishes pending or non-pageable results from a known empty season', async () => {
+    routeFetch({
+      'GET /vela/v0/titles/cold/children': { items: [], continuation: 'exhausted', pending: ['episodes'] },
+      'GET /vela/v0/titles/truncated/children': { items: [{ id: 'e1', kind: 'episode' }], continuation: 'unknown' },
+      'GET /vela/v0/titles/empty/children': { items: [], continuation: 'exhausted' },
+    });
+    const adapter = ether();
+    expect(await adapter.seasonEpisodes('cold')).toBeUndefined();
+    expect(await adapter.seasonEpisodes('truncated')).toBeUndefined();
+    expect(await adapter.seasonEpisodes('empty')).toEqual([]);
   });
 
   test('a no-store answer is never kept', async () => {
