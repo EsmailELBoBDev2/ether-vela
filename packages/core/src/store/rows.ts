@@ -79,7 +79,10 @@ export class Rows {
     const trust = this.trust();
     const signal = this.resets.signal;
     this.box.update('rows', rows => ({ ...rows, [id]: loading(previous) }));
-    // Read with libraries Home no longer trusts: read the page afresh.
+    // Read with libraries Home no longer trusts, for a page that held no cards or whose cards Home
+    // dropped at the first hide (its own See all pages): read the page afresh. A page Home kept (a
+    // library's own) keeps its cards and cursor, and what it read is added as usual.
+    const distrusted = () => trust !== this.trust() && (!value || !this.box.get().rows[id]?.value);
     const again = () => {
       this.box.update('rows', ({ [id]: _dropped, ...rest }) => rest);
       return this.load(id);
@@ -100,7 +103,7 @@ export class Rows {
         if (this.expired.has(wire)) throw this.expired.get(wire);
         mapped = await read(wire, more ? value!.nextCursor : undefined);
       } catch (error) {
-        if (epoch === this.session.epoch && trust !== this.trust()) return again();
+        if (epoch === this.session.epoch && distrusted()) return again();
         // The row as last drawn (this page, else Home) is found again in Home read afresh.
         const shown = value ?? this.box.get().home.value?.rows.find(row => row.id === wire) ?? this.shown.get(id);
         if (!supersededRow(error) || !shown) throw error;
@@ -125,8 +128,7 @@ export class Rows {
       // Cards a library was named for while the page was read take it.
       const adapter = connection.adapter;
       const result = hasLateLibraries(adapter) ? { ...merged, items: withNamedLibraries(merged.items, adapter.namedLibraries()) } : merged;
-      // Read with libraries Home no longer trusts: read again.
-      if (trust !== this.trust()) return again();
+      if (distrusted()) return again();
       if (!more) seen.clear();
       if (mapped.nextCursor) seen.add(mapped.nextCursor);
       this.cursors.set(id, seen);

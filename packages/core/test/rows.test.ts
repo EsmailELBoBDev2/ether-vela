@@ -106,3 +106,51 @@ test('a page read refused after the session changed (sign-out, another server) i
   expect(calls).toBe(1);
   expect(box.get().rows.r?.load).not.toBe('loading');
 });
+
+describe('a library\'s own See all page when the viewer first hides another library', () => {
+  const titles = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ id: `t${from + i}`, kind: 'movie', title: `T ${from + i}` }));
+  const wire = (from: number, count: number) => titles(from, count).map(({ id, title }) => ({ kind: 'title', title: { id, kind: 'movie', name: title, artwork: [] } as never, receiptToken: '' }));
+  const library = (): Row => ({ ...row(titles(0, 120) as unknown as Card[]), id: 'library:A:latest', name: 'Latest', continuation: 'more', nextCursor: 'c120' });
+
+  test('its next page, in flight at the hide, is added to the cards it holds', async () => {
+    const box = new StateBox({ rows: {}, home: { value: undefined } } as unknown as VelaState);
+    let trust = 0;
+    const answer = Promise.withResolvers<void>();
+    const calls: unknown[][] = [];
+    const session = { epoch: 0, onReset: () => {}, ready: async () => ({ adapter: { row: async (...args: unknown[]) => {
+      calls.push(args);
+      await answer.promise;
+      return { id: 'library:A:latest', name: 'Latest', receiptToken: '', items: wire(120, 60), continuation: 'more', nextCursor: 'c180' };
+    } }, images: async () => undefined }) } as unknown as Session;
+    const rows = new Rows(box, session, () => 320, async () => undefined, undefined, () => trust);
+    rows.seed(library());
+    const more = rows.load('library:A:latest', true);
+    await Promise.resolve();
+    // The viewer hides library B: Home trusts afresh and keeps this page (Home.distrustLibraries).
+    trust++;
+    answer.resolve();
+    await more;
+    expect(calls).toEqual([['library:A:latest', 'c120', 60]]);
+    expect(box.get().rows['library:A:latest']).toMatchObject({ load: 'ready', value: { nextCursor: 'c180' } });
+    expect(box.get().rows['library:A:latest']!.value!.items.length).toBe(180);
+  });
+
+  test('its next page, refused at the hide, keeps the cards and cursor it holds and reads that page on Try again', async () => {
+    const box = new StateBox({ rows: {}, home: { value: undefined } } as unknown as VelaState);
+    let trust = 0;
+    const calls: unknown[][] = [];
+    const session = { epoch: 0, onReset: () => {}, ready: async () => ({ adapter: { row: async (...args: unknown[]) => {
+      calls.push(args);
+      if (calls.length === 1) { trust++; throw new Error('offline'); }
+      return { id: 'library:A:latest', name: 'Latest', receiptToken: '', items: wire(120, 60), continuation: 'exhausted' };
+    } }, images: async () => undefined }) } as unknown as Session;
+    const rows = new Rows(box, session, () => 320, async () => undefined, undefined, () => trust);
+    rows.seed(library());
+    await rows.load('library:A:latest', true);
+    expect(box.get().rows['library:A:latest']).toMatchObject({ load: 'failed', value: { nextCursor: 'c120' } });
+    expect(box.get().rows['library:A:latest']!.value!.items.length).toBe(120);
+    await rows.load('library:A:latest', true);
+    expect(calls).toEqual([['library:A:latest', 'c120', 60], ['library:A:latest', 'c120', 60]]);
+    expect(box.get().rows['library:A:latest']!.value!.items.length).toBe(180);
+  });
+});
