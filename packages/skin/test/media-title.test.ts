@@ -91,3 +91,20 @@ test('Gallery actions share the close row without changing other media frames', 
     expect(find(frame, node => node.kind === 'slot' && node.slot === 'mediaTitleActions'), name).toEqual([]);
   }
 });
+
+test('plugin pages inherit the active detail geometry and close controls and own their scrolling', () => {
+  for (const [name, doc] of documents) for (const width of [390, 1440]) {
+    const resolved = resolveDocument(doc, width);
+    const plugin = resolved.pluginPage;
+    const title = resolved.routes.title!;
+    for (const id of ['detail-route', 'detail-frame', 'detail-close', 'detail-back']) {
+      const layers = (tree: RNode) => find(tree, node => testId(node) === id)
+        .map(({ base, states, motion, when }) => ({ base, states, motion, when }));
+      expect(layers(plugin), name).toEqual(layers(title));
+    }
+    const outlets = find(plugin, node => node.kind === 'slot' && node.slot === 'children');
+    expect(outlets, name).toHaveLength(1);
+    expect(outlets[0].base.style.flex, name).toBe('1');
+    expect(find(plugin, node => node.kind === 'widget' && node.widget === 'titleActions'), name).toEqual([]);
+  }
+});

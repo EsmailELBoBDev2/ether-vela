@@ -149,7 +149,7 @@ describe('Sports deterministic release gate', () => {
 
     await screen.getByTestId('sports-hero-details').tap();
     await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
-    const back = screen.getByTestId('screen-page-back');
+    const back = screen.getByTestId('detail-close');
     await expect(back).toBeVisible();
     await back.tap();
     await expect(back).toBeHidden();
@@ -160,6 +160,43 @@ describe('Sports deterministic release gate', () => {
     await expect(home).toBeVisible();
     await home.tap();
     await expect(screen.getByTestId('section-home:home')).toBeVisible();
+    expect(await browser.evaluate(() => location.pathname)).toBe('/vela/');
+  });
+
+  test('a plugin page and a title share the same detail frame and outside dismissal', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    await app.open('/vela/screen/sports');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const modal = page.getByTestId('detail-modal');
+    const frame = modal.getByTestId('detail-route').getByTestId('detail-frame');
+    const close = frame.getByTestId('detail-close');
+    const geometry = async () => {
+      await frame.waitFor({ state: 'visible' });
+      await close.waitFor({ state: 'visible' });
+      return { frame: await frame.boundingBox(), close: await close.boundingBox() };
+    };
+    const dismissOutside = async () => {
+      const bounds = await frame.boundingBox();
+      expect(bounds?.x).toBeGreaterThan(2);
+      await page.mouse.click(2, 450);
+      await modal.waitFor({ state: 'hidden' });
+    };
+
+    await screen.getByTestId('sports-hero-details').tap();
+    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
+    const plugin = await geometry();
+    await page.mouse.click(plugin.frame!.x + 8, plugin.frame!.y + plugin.frame!.height / 2);
+    expect(await modal.isVisible()).toBe(true);
+    await app.screenshot('sports-detail-modal');
+    await dismissOutside();
+    await expect(screen.getByTestId('sports-hero-details')).toBeVisible();
+
+    await app.open('/vela/title/title-1-1');
+    await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
+    expect(await geometry()).toEqual(plugin);
+    await app.screenshot('title-detail-modal');
+    await dismissOutside();
     expect(await browser.evaluate(() => location.pathname)).toBe('/vela/');
   });
 

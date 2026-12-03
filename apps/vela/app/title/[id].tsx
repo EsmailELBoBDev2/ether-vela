@@ -1,10 +1,8 @@
-import { useFocusEffect, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useEffect, useRef } from 'react';
-import { BackHandler, Platform } from 'react-native';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
 import { useTitleToastChrome } from '../../src/surfaces';
-import { backFromNavigation, useBackHeld } from '@vela/skin/src/menu-key';
 import { DetailSystemBars, DocumentScreen } from '../../src/screen';
 import { useVela } from '../../src/vela';
 import { clearTitleNavigation, isTitleNavigation } from '../../src/title-origin';
@@ -14,7 +12,7 @@ import { opensMediaPage } from '@vela/core';
 import { MediaTitleScreen } from '../../src/media/screen';
 import { ReadTitleScreen } from '../../src/experiences/read-title';
 import { GalleryTitleScreen } from '../../src/experiences/gallery-title';
-import { closeModal } from '../../src/modal-motion';
+import { useModalRoute } from '../../src/modal-route';
 import { libraryOpenParams } from '../../src/browse/library-query';
 import { clientLaunchParentOrigin } from '../../src/data/platform';
 import type { SkinHost } from '@vela/skin';
@@ -45,15 +43,13 @@ export default function Title() {
       : host;
   }, [parentPoster]);
   const openedInApp = isTitleNavigation(id);
-  // tvOS Menu also reaches the native stack. Close an open description/menu first.
-  usePreventRemove(useBackHeld(), backFromNavigation);
   useEffect(() => (id ? openTitle(id) : undefined), [id, openTitle, revision]);
   useEffect(() => () => clearTitleNavigation(id), [id]);
-  const back = useCallback(() => closeModal(() => {
+  const back = useModalRoute(useCallback(() => {
     if (openedInApp && router.canGoBack()) router.back();
     else if (library) router.replace({ pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } });
     else router.replace('/');
-  }), [store, library, openedInApp]);
+  }, [store, library, openedInApp]));
   const focused = useIsFocused();
   const launchable = useVelaState(state => {
     const detail = state.titles[id ?? '']?.value;
@@ -74,24 +70,6 @@ export default function Title() {
   }, [focused, id, launchable, revision, store]);
   useRefreshOwnerFeaturesOnOpen(focused ? id : undefined);
   const reportChrome = useTitleToastChrome(focused);
-  useFocusEffect(useCallback(() => {
-    if (Platform.OS !== 'web') {
-      const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
-      return () => subscription.remove();
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); back(); }
-    };
-    // A click on the dimmed page around the frame closes it, like Escape. Sheets and menus the
-    // page opens are drawn outside the route (portals), so clicks in them never count as outside.
-    const onClick = (event: MouseEvent) => {
-      if (event.button !== 0 || event.defaultPrevented || !(event.target instanceof Element)) return;
-      if (event.target.closest('[data-testid="detail-route"]') && !event.target.closest('[data-testid="detail-frame"]')) back();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('click', onClick);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('click', onClick); };
-  }, [back]));
   const content = role === 'book' || role === 'series'
     ? <ReadTitleScreen page={role} id={id ?? ''} library={library} active={focused} back={back} />
     : role === 'photo'
