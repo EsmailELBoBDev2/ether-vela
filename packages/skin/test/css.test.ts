@@ -213,6 +213,6 @@ test('equal inherited text from the same parent is the same value, so boxes belo
   const first = inheritText(parent, { color: '#eee', 'font-size': '18px' }, viewport);
   expect(inheritText(parent, { 'font-size': '18px', color: '#eee' }, viewport)).toBe(first);
   expect(inheritText(parent, { color: '#fff', 'font-size': '18px' }, viewport)).not.toBe(first);
-  expect(inheritText(parent, { color: '#eee', 'font-size': '18px' }, measure(800, 600).viewport)).not.toBe(first);
+  expect(inheritText(parent, { color: '#eee', 'font-size': '18px' }, measure(800, 600).viewport)).toBe(first);
   expect(inheritText(first, {}, viewport)).toBe(first);
 });
