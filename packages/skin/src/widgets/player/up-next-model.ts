@@ -3,12 +3,13 @@ import type { PlaybackPlan } from '@vela/player-api';
 export const UP_NEXT_COUNTDOWN_MS = 10_000;
 export const UP_NEXT_FALLBACK_SECONDS = 25;
 
-/** Up Next starts at the tail credits. Credits with a scene after them and no tail credits leave it to the end. */
+/** Up Next starts at the tail credits: a `final` range, or an unflagged one that reaches the known end (a range
+ * that runs to or past it ends exactly there). Credits with a scene after them and no tail credits leave it to the end. */
 export function upNextStart(markers: PlaybackPlan['markers'], duration: number): number | null {
   const credits = (markers ?? []).filter(marker => marker.kind === 'credits' &&
     Number.isFinite(marker.startSeconds) && marker.startSeconds >= 0 && marker.endSeconds > marker.startSeconds);
   const known = Number.isFinite(duration) && duration > 0;
-  const marker = credits.find(item => item.final) ?? (known ? credits.findLast(item => item.endSeconds >= duration - 2) : undefined);
+  const marker = credits.find(item => item.final) ?? (known ? credits.findLast(item => item.endSeconds >= duration) : undefined);
   if (marker) return marker.startSeconds;
   if (credits.length) return null;
   return known ? Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS) : null;

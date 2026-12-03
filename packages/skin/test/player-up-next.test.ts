@@ -64,8 +64,10 @@ test('credits with a scene after them leave Up Next to the end of the episode', 
   const credits: PlaybackPlan['markers'] = [{ kind: 'credits', startSeconds: 120, endSeconds: 140 }];
   expect(upNextStart(credits, 180)).toBeNull();
   expect(upNextStart([{ kind: 'intro', startSeconds: 4, endSeconds: 12 }, ...credits], 180)).toBeNull();
-  // Unflagged credits that run to the end are the tail credits.
-  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 179 }], 180)).toBe(150);
+  // Unflagged credits are the tail credits only when they reach the known end.
+  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 180 }], 180)).toBe(150);
+  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179 }], 180)).toBeNull();
+  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179, final: true }], 180)).toBe(120);
   // With the duration unknown only flagged tail credits count.
   for (const unknown of [0, Number.NaN]) {
     expect(upNextStart(credits, unknown)).toBeNull();
