@@ -64,6 +64,31 @@ test('DVD exposes a looping menu, wakes a poll with scene selection and returns 
   expect(deletedAgain.headers.get('cache-control')).toBe('no-store');
 });
 
+test('a version-specific disc session uses the requested disc even when Blu-ray ranks first', async () => {
+  const titleId = 'disc-hdmv';
+  const versions = await api.titleVersions(titleId);
+  expect(versions.selectedVersionId).toBe('disc-hdmv-bluray');
+  expect(versions.versions.map(({ id, disc }) => ({ id, disc }))).toEqual([
+    { id: 'disc-hdmv-bluray', disc: { format: 'bluray', menus: 'scene' } },
+    { id: 'disc-hdmv-dvd', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-file', disc: undefined },
+  ]);
+  const { disc } = (await api.detail(titleId)).title;
+  expect(disc).toEqual({ format: 'bluray', menus: 'scene', versionId: 'disc-hdmv-bluray' });
+  const open = (versionId: string) => api.openDiscSession({
+    titleId, versionId, idempotencyKey: crypto.randomUUID(), start: 'topMenu',
+    viewport: { width: 960, height: 540 }, pointer: true,
+  });
+  const dvd = await open('disc-hdmv-dvd');
+  try {
+    expect(dvd).toMatchObject({ titleId, format: 'dvd', state: { mode: 'scene', scene: { id: 'dvd-top' } } });
+    await expect(open('disc-dvd')).rejects.toMatchObject({ status: 404 });
+    await expect(open('disc-hdmv-file')).rejects.toMatchObject({ status: 404 });
+  } finally {
+    await api.closeDiscSession(dvd.id, crypto.randomUUID());
+  }
+});
+
 test('HDMV animates its selected button, auto-activates, and preserves playback under a popup', async () => {
   const hdmv = await start('hdmv');
   try {
@@ -80,7 +105,7 @@ test('HDMV animates its selected button, auto-activates, and preserves playback 
     const chapters = await send(hdmv, { action: 'select', button: 'chapters' });
     expect(chapters.state).toMatchObject({ mode: 'scene', scene: { id: 'hdmv-chapters' } });
     const play = await send(chapters, { action: 'activate', button: 'chapter-2' });
-    expect(play.state).toMatchObject({ mode: 'play', plan: { positionSeconds: 4 }, menus: { popup: true } });
+    expect(play.state).toMatchObject({ mode: 'play', plan: { positionSeconds: 24, durationSeconds: 32, paths: [{ transport: 'hls', timelineOriginSeconds: 24 }] }, menus: { popup: true } });
     const popup = await send(play, { action: 'key', key: 'popupMenu' });
     expect(popup.state).toMatchObject({ mode: 'scene', scene: { overlay: true, id: 'hdmv-popup' } });
     const resumed = await send(popup, { action: 'key', key: 'back' });
@@ -96,8 +121,26 @@ test('BD-J serves a pointer-capable HLS menu and announces a server-driven first
     const url = mock.url + stream.state.stream.plan.paths[0]!.url;
     const manifest = await (await fetch(url)).text();
     expect(manifest).toContain('#EXTM3U');
-    const segment = manifest.split('\n').find(line => line.endsWith('.mpegts'))!;
-    expect((await fetch(new URL(segment, url))).headers.get('content-type')).toBe('video/mp2t');
+    expect(manifest).toContain('#EXT-X-MAP:URI="bdj-init.mp4"');
+    expect(manifest).not.toContain('#EXT-X-DISCONTINUITY');
+    const init = await fetch(new URL('bdj-init.mp4', url));
+    expect(init.status).toBe(200);
+    expect(init.headers.get('content-type')).toBe('video/mp4');
+    const segments = manifest.split('\n').filter(line => line.endsWith('.m4s'));
+    expect(segments).toHaveLength(3);
+    const [first, second] = await Promise.all(segments.slice(0, 2).map(segment => fetch(new URL(segment, url))));
+    for (const response of [first!, second!]) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('video/iso.segment');
+    }
+    const [firstBytes, secondBytes] = await Promise.all([first!.arrayBuffer(), second!.arrayBuffer()]);
+    const decodeTime = (bytes: ArrayBuffer) => {
+      const at = Buffer.from(bytes).indexOf('tfdt');
+      expect(at).toBeGreaterThan(0);
+      return new DataView(bytes).getBigUint64(at + 8);
+    };
+    // The track clock is 12,288 ticks per second (FFmpeg's 24 fps MP4 timescale).
+    expect(decodeTime(secondBytes) - decodeTime(firstBytes)).toBe(12_288n);
     const play = await api.discSessionState(stream.id, stream.revision);
     expect(play).toMatchObject({ revision: 2, state: { mode: 'play' } });
   } finally { await api.closeDiscSession(stream.id, crypto.randomUUID()); }

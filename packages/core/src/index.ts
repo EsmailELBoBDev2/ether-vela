@@ -22,7 +22,7 @@ export type { MediaCapabilities, VelaPlatform } from './store/platform';
 export type { Load, Loadable } from './store/state';
 export type { AuthPhase, AuthState, QuickCode } from './store/auth';
 export type { PlexChoiceOption, PlexLinkView, ProbeResult, ServerOption, ServerResult, ServersState } from './store/servers';
-export type { HomeRetry, HomeState } from './store/home';
+export type { HomeState } from './store/home';
 export { personSectionLabels, libraryKey, type CollectionPage, type LibraryQuery, type LibraryScope } from './store/catalogue';
 export type { LiveChannelResult, LiveProgrammeResult, SearchLane, SearchState } from './store/search';
 export { currentSearchTrace, markSearchInput, markSearchTiming, searchProfileEnabled, searchTimingEnabled } from './store/search-timing';
@@ -67,7 +67,7 @@ export { sendCommand } from './adapter/commands';
 
 export type { TitleActions, MediaVersion, RemoteSubtitle, SubtitleSearchResult, SubtitleLanguages } from './adapter/media-actions';
 export { languageLabel, orderSubtitleLanguages, type SubtitleLanguage } from './subtitle-languages';
-export { parseFacetCollectionId, facetCollectionQuery, libraryCardArtwork, libraryCard, libraryCardRatio, classExperience, libraryExperience, libraryHomeTab, libraryTabs, VELA_EXPERIENCES, type VelaExperience } from './library-presentation';
+export { watchStateFacet, parseFacetCollectionId, facetCollectionQuery, libraryCardArtwork, libraryCard, libraryCardRatio, classExperience, libraryExperience, libraryHomeTab, libraryTabs, VELA_EXPERIENCES, type VelaExperience } from './library-presentation';
 
 export { canSeeAll } from './store/rows';
 export { authFlow, initialAuthFlow, selectedAuthFlow, type AuthFlow, type AuthFlowEvent, type AuthStep } from './store/auth-flow';
@@ -96,3 +96,5 @@ export { hasDiscMenus, type DiscMenus } from './adapter/capabilities';
 export { nextButton, spriteFrame, type DiscDirection } from './disc/scene';
 export type { DiscOpenOptions, DiscStoreState } from './store/disc';
 export type { DiscFormat, DiscInput, DiscKey, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, DiscStream, MenuButton, MenuScene, TitleDisc, Rect, Sprite } from './wire';
+
+export { discReachedEnd, discTitleDuration } from './disc/playback-end';

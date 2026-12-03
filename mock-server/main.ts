@@ -1,4 +1,4 @@
-import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles } from './disc';
+import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
 import { renderArtwork } from './artwork';
@@ -53,7 +53,9 @@ const fixtureGuide = (from: number, until: number, ids: string[]) => {
     programmes.push(...catchUpProgrammes.filter(p => (!ids.length || ids.includes(p.channelId))
       && Date.parse(p.start) < until && Date.parse(p.end) > from));
   }
-  return programmes.map(p => flagProgramme(p, channelById.get(p.channelId)));
+  return programmes.map(p => flagProgramme(faults.guideProgrammeArtwork
+    ? { ...p, artwork: [artwork('guide-preview', 'still')] }
+    : p, channelById.get(p.channelId)));
 };
 setWatchProgramme((channelId, eventStart) => {
   const channel = channelById.get(channelId);
@@ -80,7 +82,19 @@ const viewer: V.Viewer = { id: 'viewer-demo', name: 'Demo Viewer', policyRevisio
   avatar: { id: 'viewer-demo', kind: 'person', tag: '1', sizes: [{ width: 240, height: 240, url: '/vela/v0/images/plexavatar-viewer-demo' }] } };
 let viewerRevision = 1;
 const yes = { available: true }, no = { available: false, reason: 'Not implemented by this mock' };
-const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', plexHomeProfiles: ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''), features: { get typeAheadSearch() { return faults.typeAheadSearch ? typeAheadFeature : undefined; }, passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' }, playlists: { available: true, maxEntries: 5000 } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
+const ownerSwitches = {
+  favorites: process.env.VELA_MOCK_FAVORITES !== '0',
+  playlists: process.env.VELA_MOCK_PLAYLISTS !== '0',
+};
+let capabilitiesRevision = 0;
+const disabledByOwner = { available: false, reason: 'disabled_by_owner' } as const;
+const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], get revision() { return capabilitiesRevision; }, protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', plexHomeProfiles: ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''), features: {
+  get favorites() { return ownerSwitches.favorites ? yes : disabledByOwner; },
+  get playlists() {
+    if (!ownerSwitches.playlists) return disabledByOwner;
+    if (process.env.VELA_MOCK_OLD !== '1') return { available: true, maxEntries: 5000 };
+  },
+  get typeAheadSearch() { return faults.typeAheadSearch ? typeAheadFeature : undefined; }, passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
 if (discMenusEnabled) {
   capabilities.features.discMenus = discMenusFeature;
   allTitles.push(...discTitles);
@@ -568,6 +582,7 @@ function versionsFor(titleId: string, owner: string): V.TitleVersions {
   const title = allTitles.find(candidate => candidate.id === titleId);
   if (!title) fail('not-found', 'title_not_found', 'Title not found');
   if (!['movie', 'episode'].includes(title.kind)) fail('request', 'not_playable', 'Versions are available for movies and episodes');
+  if (titleId === multiDiscVersions.titleId) return multiDiscVersions;
   const cold = titleId === 'title-1-3';
   const remembered = !clearedVersionChoices.has(`${owner}:${titleId}`) && (titleId === 'title-1-1' || title.kind === 'episode');
   const pinned = titleId === 'title-1-2';
@@ -1037,6 +1052,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (method === 'GET' && path === '/events') return serverEvents(req, () => !g.revoked && g.expires > Date.now());
   if (method === 'POST' && path === '/auth/revoke') { if (body.refreshToken !== g.refresh) fail('auth', 'invalid_refresh', 'Refresh does not belong to this grant'); revoke(g); return json({ accepted: true }); }
   if (method === 'GET' && path === '/bootstrap') {
+    if (faults.bootstrapChangedReads > 0) {
+      faults.bootstrapChangedReads--;
+      fail('conflict', 'bootstrap_changed', 'Home changed while loading', { retry: { allowed: true, afterSeconds: 1, maxAttempts: 3 } }, 409);
+    }
     if (bootstrapDelayMs) await Bun.sleep(bootstrapDelayMs);
     const heroes = featuredSources.map(({ rowId, ...hero }): V.Hero => ({ ...hero, title: present(g, hero.title), ...(longHeroes ? { title: { ...hero.title, name: `${hero.title.name}: The Long Way Round to the Edge of Everything` } } : {}), receiptToken: receipt(g, `hero:${hero.title.id}`), previewOnFocus: rows.find(row => row.id === rowId)?.previewOnFocus === true }));
     const firstPage = new URL(url); firstPage.search = '';
@@ -1137,6 +1156,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (method === 'GET' && action === 'extras') return cached(req, { items: [] } satisfies V.ExtrasResponse, g.id);
     if (method === 'POST' && action === 'watch') {
       updateFeedback(g, mediaItem.id, body);
+      if (typeof body.favorite === 'boolean' && !ownerSwitches.favorites) fail('policy', 'feature_unavailable', 'Favorites are unavailable', {}, 403);
       mediaItem.watch ??= { positionSeconds: 0, played: false, favorite: false, watchlisted: false };
       for (const key of ['played', 'favorite', 'watchlisted'] as const) if (typeof body[key] === 'boolean') mediaItem.watch[key] = body[key];
       // Played/unplayed on a book is the viewer's own reading state; unplayed clears the progress.
@@ -1209,6 +1229,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (method === 'POST' && titleMatch[2] === 'watch') {
       const t = allTitles.find(t => t.id === titleMatch[1])!;
       updateFeedback(g, t.id, body);
+      if (typeof body.favorite === 'boolean' && !ownerSwitches.favorites) fail('policy', 'feature_unavailable', 'Favorites are unavailable', {}, 403);
       t.watch ??= { positionSeconds: 0, played: false, favorite: false, watchlisted: false };
       if (body.offline === true) {
         if (applyOfflineWatch(t.watch, body)) feedChanged();
@@ -1301,7 +1322,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const from = Date.parse(url.searchParams.get('from') ?? ''), until = Date.parse(url.searchParams.get('until') ?? '');
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from || until - from > 86400000) fail('request', 'invalid_window', 'Guide window must be positive and <=24h');
     const ids = (url.searchParams.get('channelIds') ?? '').split(',').filter(Boolean);
-    return cached(req, { ...page(faults.noLiveChannels ? [] : guide(from, until, ids), url, g, `guide:${from}:${until}:${ids.join(',')}`), from: new Date(from).toISOString(), until: new Date(until).toISOString() }, g.id);
+    return cached(req, { ...page(faults.noLiveChannels ? [] : guide(from, until, ids), url, g, `guide:${from}:${until}:${ids.join(',')}:${faults.guideProgrammeArtwork}`), from: new Date(from).toISOString(), until: new Date(until).toISOString() }, g.id);
   }
   if (method === 'POST' && path === '/live/guide/window' && capabilities.liveGuideWindow) {
     const from = Date.parse(body.from), until = Date.parse(body.until);
@@ -1555,7 +1576,7 @@ async function dispatch(req: Request): Promise<Response> {
     }
     const downloadWatch = /^\/__admin\/download-watch\/([a-z0-9-]+)$/.exec(url.pathname);
     if (downloadWatch && process.env.VELA_MOCK_DOWNLOADS === '1') {
-      const title = allTitles.find(item => item.id === downloadWatch[1]);
+      const title = findMediaTitle(downloadWatch[1]!) ?? allTitles.find(item => item.id === downloadWatch[1]);
       if (!title) return new Response(null, { status: 404 });
       if (req.method === 'GET') return json(title.watch ?? null);
       if (req.method === 'PUT') {
@@ -1593,6 +1614,18 @@ async function dispatch(req: Request): Promise<Response> {
         return json({ armed: false });
       }
     }
+    if (url.pathname === '/__admin/owner-switches') {
+      if (req.method === 'POST') {
+        const next = await req.json();
+        if ((typeof next.favorites === 'boolean' && next.favorites !== ownerSwitches.favorites)
+          || (typeof next.playlists === 'boolean' && next.playlists !== ownerSwitches.playlists)) {
+          if (typeof next.favorites === 'boolean') ownerSwitches.favorites = next.favorites;
+          if (typeof next.playlists === 'boolean') ownerSwitches.playlists = next.playlists;
+          capabilitiesRevision++;
+        }
+      }
+      if (req.method === 'POST' || req.method === 'GET') return json({ ...ownerSwitches, revision: capabilitiesRevision });
+    }
     if (req.method === 'GET' && url.pathname === '/__admin/faults') return json(faults);
     if (req.method === 'POST' && url.pathname === '/__admin/faults') { const data = await req.json(); for (const key of Object.keys(faults) as (keyof typeof faults)[]) if (key in data) { if (typeof faults[key] === 'boolean') (faults as any)[key] = data[key] === true; else if (Number.isFinite(data[key]) && data[key] >= 0) (faults as any)[key] = Math.min(data[key], 60_000_000); } if ('refreshFailSeconds' in data) refreshFailureUntil = Date.now() + faults.refreshFailSeconds * 1000; if ('refreshAbandonMs' in data) { abandonedRefreshKeys.clear(); refreshAbandonArmed = faults.refreshAbandonMs > 0; } return json(faults); }
     if (req.method === 'POST' && url.pathname === '/__admin/sports') return json(sportsAdmin(await req.json()));
@@ -1619,7 +1652,7 @@ async function dispatch(req: Request): Promise<Response> {
       return vtt ? new Response(vtt, { headers: { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'private, no-store' } }) : new Response('Not found', { status: 404 });
     }
     const selected = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
-    const originalRead = req.method === 'GET' && selected?.original === true && selected.url?.endsWith(`/${media[3]}`);
+    const originalRead = req.method === 'GET' && selected?.original === true && selected.url?.split('?')[0]?.endsWith(`/${media[3]}`);
     if (originalRead && (s.plan.sourceFailure === 'version_unavailable' || faults.originalLost409 > 0)) {
       // Some native browser media loaders reopen an original with a full GET.
       // A follow-up range probe must still see the pinned original as unavailable.

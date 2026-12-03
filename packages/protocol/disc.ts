@@ -1,5 +1,5 @@
 // Disc menus, contract v1 (docs/disc-menus.md). Ether runs the disc; clients draw and send input.
-import type { Feature, ID, PlaybackPlan } from './types';
+import type { Feature, ID, PlaybackPlan, ProtocolError } from './types';
 
 export type DiscFormat = 'dvd' | 'hdmv' | 'bdj';
 
@@ -39,13 +39,21 @@ export interface DiscSession {
   title?: { number: number; chapters: number; name?: string };
 }
 
-export type DiscState =
+export type DiscState = {
+  /** The session is polling toward its first interactive state. */
+  preparing?: boolean;
+  progressHint?: 'indexing_disc' | 'opening_disc' | (string & {});
+  /** Fraction of disc preparation completed, from 0 to 1. */
+  progress?: number;
+  /** The Vela error returned when asynchronous preparation ends in failure. */
+  error?: ProtocolError & { detail?: Record<string, unknown> };
+} & (
   | { mode: 'scene'; scene: MenuScene }
   | { mode: 'stream'; stream: DiscStream }
   | { mode: 'play'; plan: PlaybackPlan;
       /** The disc has a menu the viewer can call up during playback. */
       menus: { top: boolean; popup: boolean } }
-  | { mode: 'ended'; reason: 'stopped' | 'error'; message?: string };
+  | { mode: 'ended'; reason: 'stopped' | 'error'; message?: string });
 
 export interface Rect { x: number; y: number; width: number; height: number }
 

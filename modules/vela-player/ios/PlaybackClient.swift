@@ -422,7 +422,8 @@ final class PlaybackClient {
                 self.reportPresentation()
                 if self.isLive, let player = engine.currentAVPlayer {
                     let target = self.lowLatencySeconds
-                    if target != nil { player.automaticallyWaitsToMinimizeStalling = false }
+                    // Aether starts AVPlayer before its item is ready. Keep automatic stall
+                    // minimization on for live HLS so a cold attach can finish prerolling.
                     self.liveItemObservation = player.observe(\.currentItem, options: [.initial, .new]) { player, _ in
                         Task { @MainActor in
                             player.currentItem?.automaticallyPreservesTimeOffsetFromLive = false
@@ -618,6 +619,9 @@ final class PlaybackClient {
             load(url)
             return
         }
+        // NSURLErrorResourceUnavailable (-1008) and CoreMedia -16849 can represent
+        // permanent resource failures. Disc menus retry at the playlist layer, where
+        // the HTTP status and Retry-After distinguish warm-up from a terminal failure.
         let ioCodes = [-110, -104, -1001, -1005, -1009, -1004]
         if let failure = engine?.errorInfo,
            (ioCodes.contains(Int(failure.underlyingCode ?? 0)) || ioCodes.contains(Int(failure.ffmpegErrorCode ?? 0))),

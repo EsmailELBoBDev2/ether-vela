@@ -35,7 +35,7 @@ export const TilePicture = memo(function TilePicture() {
   const showing = tile.state === 'connecting' || tile.state === 'playing' || tile.fullscreen;
   if (!live || !Player || !showing) return null;
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View testID="live-preview-picture" style={styles.picture} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {pictures.map((picture, index) => {
         const active = !tile.fullscreen && picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
         return <PictureLayer key={picture.key} ready={active && readyKey === picture.key} still={env.still}
@@ -69,6 +69,10 @@ function PictureLayer({ ready, still, onRevealed, children }: {
   }, [ready, still, opacity]);
   return <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>{children}</Animated.View>;
 }
+
+const styles = StyleSheet.create({
+  picture: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+});
 
 export function LiveTileWidget(_: WidgetProps) {
   return <View style={StyleSheet.absoluteFill} pointerEvents="none"><TilePicture /></View>;

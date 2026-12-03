@@ -141,7 +141,6 @@ export interface HomeModel {
   aiAvailable: boolean;
   descriptiveAvailable: boolean;
   trailerPreviewAvailable: boolean;
-  playlistsAvailable: boolean;
   /** Plugin screens from bootstrap navigation (Sports), as top-level sections after Live TV. */
   screens: ScreenNav[];
   /** Plugin surfaces this client may show (player overlays, toasts, Home rows, title panels). */
@@ -184,6 +183,8 @@ export interface Extra {
 
 export interface DetailModel {
   canOpenDiscMenu?: boolean;
+  disc?: V.TitleDisc;
+  posterColor?: string;
   /** The title's own card (one item, so documents can repeat over it). */
   title: Card[];
   ratings: Rating[];

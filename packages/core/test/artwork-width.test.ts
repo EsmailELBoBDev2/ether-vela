@@ -160,3 +160,17 @@ test('the quick path resolves exactly as the URL parser does, and declines what 
   expect(quickArtworkURL('/vela/v0/images/../x?w=1', { width: 1, height: 1, url: '' }, [], 1, 1, { origin })).toBeUndefined();
   expect(quickArtworkURL('https://Fixture.test/a', { width: 1, height: 1, url: '' }, [], 1, 1, { origin })).toBeUndefined();
 });
+
+test('title detail keeps the poster colour for disc opening when the backdrop has a different colour', () => {
+  const title: Title = {
+    id: 'disc', kind: 'movie', name: 'A disc title', summary: '', genres: [],
+    artwork: [
+      { ...image, color: '#101820' },
+      { id: 'poster', kind: 'poster', tag: 'fixture', color: '#805d50', sizes: [] },
+    ],
+    disc: { format: 'bluray', menus: 'scene', versionId: 'disc-bluray' },
+  };
+  const detail = detailModel({ title, cast: [], crew: [], chapters: [], extras: [] }, { origin });
+  expect(detail.posterColor).toBe('#805d50');
+  expect(detail.disc).toEqual({ format: 'bluray', menus: 'scene', versionId: 'disc-bluray' });
+});

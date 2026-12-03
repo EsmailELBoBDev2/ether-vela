@@ -99,6 +99,7 @@ const HeroArt = memo(function HeroArt({
   } as unknown as ViewStyle;
   return (
     <Animated.View
+      testID="guide-programme-art"
       entering={still ? undefined : FadeIn.duration(520)}
       style={StyleSheet.absoluteFill}
       pointerEvents="none"

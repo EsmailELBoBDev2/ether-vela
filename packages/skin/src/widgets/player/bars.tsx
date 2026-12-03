@@ -24,7 +24,7 @@ import { Volume } from './volume';
 import type { Focusable } from '../../escape';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
-import { PLAYER_CHROME_TRANSITION_MS } from './idle';
+import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
 
 /** TV: focus to a control once the one it replaces has left the tree. */
 function focusLater(target: { current: Focusable | null }): void {
@@ -140,6 +140,7 @@ interface BottomProps {
   onRowLayout(height: number): void;
   bleed?: ViewStyle;
   send(command: CommandInput): void;
+  toggleFullscreen(): void;
   seek(seconds: number): void;
   seekBy(seconds: number): void;
   toggle(menu: Exclude<Opened, null>): void;
@@ -540,8 +541,9 @@ function Controls(props: BottomProps) {
             look={look}
             icon="fullscreen"
             compact
-            label={msg('ui.fullscreen')}
-            onPress={() => send({ type: 'fullscreen' })}
+            label={msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen')}
+            selected={view.fullscreenActive}
+            onPress={props.toggleFullscreen}
           />
         ) : null}
       </View>
@@ -550,7 +552,7 @@ function Controls(props: BottomProps) {
   );
 }
 
-function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind }: BottomProps & {
+function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen }: BottomProps & {
   timeline: boolean;
   rewind: boolean;
 }) {
@@ -599,7 +601,7 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
         msg(state.picture.fill ? 'player.picture.fit' : 'player.picture.fill'), 'player-picture-button',
         () => state.picture?.set(!state.picture.fill)) : null}
       {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' })) : null}
-      {view.fullscreen ? action('fullscreen', msg('ui.fullscreen'), 'player-fullscreen-button', () => send({ type: 'fullscreen' })) : null}
+      {view.fullscreen ? action('fullscreen', msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen'), 'player-fullscreen-button', toggleFullscreen) : null}
     </>
   );
 }

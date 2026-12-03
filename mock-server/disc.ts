@@ -1,16 +1,28 @@
 import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
-import type { PlaybackPlan, Title } from '../packages/protocol/types';
+import type { PlaybackPlan, Title, TitleVersions } from '../packages/protocol/types';
 import { artwork } from '../packages/protocol/fixtures/catalogue';
+import { faults } from './media';
+import { rebaseFragment } from './live-fragment';
 import { publish, sessions, type Session } from './sessions';
 
 export const discMenusEnabled = process.env.VELA_MOCK_DISC_MENUS === '1';
 export const discMenusFeature: DiscMenusFeature = { available: true, version: 1, formats: ['dvd', 'hdmv', 'bdj'] };
 const names: Record<DiscFormat, string> = { dvd: 'Copper Horizon', hdmv: 'Blue Meridian', bdj: 'Prism Station' };
+const hdmvVersionId = 'disc-hdmv-bluray';
+export const multiDiscVersions: TitleVersions = {
+  titleId: 'disc-hdmv',
+  selectedVersionId: hdmvVersionId,
+  versions: [
+    { id: hdmvVersionId, label: '1080p Blu-ray', recommended: true, availability: 'instant', disc: { format: 'bluray', menus: 'scene' } },
+    { id: 'disc-hdmv-dvd', label: 'SD · 9.4 GB · DVD9 · 9.4 GB', sizeBytes: 10_093_173_146, recommended: false, availability: 'instant', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-file', label: '720p WEB-DL', recommended: false, availability: 'instant' },
+  ],
+};
 export const discTitles: Title[] = discMenusEnabled ? discMenusFeature.formats.map(format => ({
   id: `disc-${format}`, kind: 'movie', name: names[format], year: 2026, durationSeconds: 8,
   summary: `Synthetic ${format.toUpperCase()} disc menu and short feature.`, genres: ['Adventure'],
   artwork: [artwork(`disc-${format}`), artwork(`disc-${format}`, 'backdrop')],
-  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene' },
+  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene', ...(format === 'hdmv' ? { versionId: hdmvVersionId } : {}) },
 })) : [];
 
 type Page = 'top' | 'chapters' | 'popup';
@@ -41,12 +53,13 @@ function mediaSession(owner: string, titleId: string, file: string, durationSeco
   const id = crypto.randomUUID();
   const mediaToken = crypto.randomUUID();
   const live = file === 'bdj.m3u8';
-  const path = { id: 'disc', mimeType: live ? 'application/vnd.apple.mpegurl' : 'video/mp4',
+  const hls = file.endsWith('.m3u8');
+  const path = { id: 'disc', mimeType: hls ? 'application/vnd.apple.mpegurl' : 'video/mp4',
     url: `/sessions/media/${id}/${mediaToken}/disc/${file}`, qualities: [], boundaries: [], readiness: 'ready' as const };
   const plan: PlaybackPlan = {
     sessionId: id, titleId, revision: 1, sourceGeneration: 1, seekGeneration: 1, state: 'ready',
     positionSeconds, durationSeconds, selectedPathId: path.id,
-    paths: [live ? { ...path, kind: 'remux', transport: 'hls' } : { ...path, kind: 'direct', transport: 'file', range: true }],
+    paths: [hls ? { ...path, kind: 'remux', transport: 'hls', ...(!live ? { timelineOriginSeconds: positionSeconds } : {}) } : { ...path, kind: 'direct', transport: 'file', range: true }],
     audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
     fallback: { state: 'unsupported' },
     ...(live ? { live: { mode: 'low-delay' }, purpose: 'preview' } : {}),
@@ -166,8 +179,16 @@ function activate(run: Run, id: string): DiscState {
   switch (id) {
     case 'play':
     case 'chapter-1': return play(run);
-    case 'bonus':
-    case 'chapter-2': return play(run, 4);
+    case 'bonus': return play(run, 4);
+    case 'chapter-2': {
+      if (run.session.format !== 'hdmv') return play(run, 4);
+      if (run.movie) releaseMedia(run.movie);
+      // A disc chapter with an HLS path already trimmed to the chapter's title position.
+      run.movie = mediaSession(run.owner, run.session.titleId, 'chapter.m3u8', 32, 24);
+      run.movie.plan.playingVersionId = hdmvVersionId;
+      run.movie.plan.chapters = [{ id: 'chapter-2', startSeconds: 24, endSeconds: 32, name: 'Arrival' }];
+      return playing(run);
+    }
     case 'chapters': return menu(run, 'chapters');
     case 'back':
     case 'popup-top': return top(run);
@@ -229,17 +250,68 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
       || !request.viewport || ![request.viewport.width, request.viewport.height].every(value => Number.isFinite(value) && value > 0)) {
       return refusal(400, 'invalid_disc_request', 'Start mode, viewport and pointer capability are required');
     }
+    const version = title.id === multiDiscVersions.titleId
+      ? multiDiscVersions.versions.find(item => item.id === (request.versionId ?? multiDiscVersions.selectedVersionId))
+      : undefined;
+    if (request.versionId !== undefined && !version?.disc) return refusal(404, 'disc_not_found', 'Disc version not found');
+    if (faults.discCreateDelayMs > 0) await Bun.sleep(faults.discCreateDelayMs);
+    if (faults.discCreateTimeouts > 0) {
+      faults.discCreateTimeouts--;
+      return refusal(504, 'disc_start_timeout', 'signal is aborted without reason');
+    }
     const id = crypto.randomUUID();
-    const format = title.id.slice(5) as DiscFormat;
+    const format = version?.disc?.format === 'dvd' ? 'dvd' : title.id.slice(5) as DiscFormat;
     const media = mediaSession(owner, title.id, format === 'bdj' ? 'bdj.m3u8' : 'dvd-loop.mp4', format === 'bdj' ? undefined : 3);
     if (format !== 'bdj') media.plan.purpose = 'preview';
     const run: Run = { owner, pointer: request.pointer, menu: media, wake: new Set(), expires: 0,
       session: { id, titleId: title.id, format, revision: 1, title: { number: 1, chapters: 2 }, state: { mode: 'ended', reason: 'stopped' } } };
-    run.session.state = menu(run, 'top');
     runs.set(id, run);
     touch(run);
-    // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
-    if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
+    const firstPlay = () => {
+      // The BD-J first-play sequence demonstrates a server-driven jump with no client input.
+      if (format === 'bdj' && request.start === 'firstPlay') run.menuTimer = setTimeout(() => update(run, play(run)), 2500);
+    };
+    const indexStepMs = faults.discIndexStepMs;
+    if (indexStepMs > 0 || faults.discPrepareDelayMs > 0) {
+      const timeout = faults.discPrepareTimeouts > 0;
+      if (timeout) faults.discPrepareTimeouts--;
+      const preparing: DiscState = {
+        mode: 'scene', preparing: true, progressHint: 'opening_disc',
+        scene: { id: 'preparing', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], buttons: [],
+          background: { kind: 'still', url: `${base(media)}/disc/dvd-still.png` } },
+      };
+      const finish = () => {
+        if (timeout) {
+          update(run, { mode: 'ended', reason: 'error', error: {
+            class: 'transient', code: 'disc_start_timeout', message: 'signal is aborted without reason',
+            retry: { allowed: true }, detail: { phase: 'preparing' },
+          } });
+        } else {
+          update(run, menu(run, 'top'));
+          firstPlay();
+        }
+      };
+      if (indexStepMs > 0) {
+        const indexing = { ...preparing, progressHint: 'indexing_disc', progress: 0 };
+        run.session.state = indexing;
+        const advance = (step: number) => {
+          run.menuTimer = setTimeout(() => {
+            if (step > 4) finish();
+            else {
+              update(run, { ...indexing, progress: step / 4 });
+              advance(step + 1);
+            }
+          }, indexStepMs);
+        };
+        advance(1);
+      } else {
+        run.session.state = preparing;
+        run.menuTimer = setTimeout(finish, faults.discPrepareDelayMs);
+      }
+    } else {
+      run.session.state = menu(run, 'top');
+      firstPlay();
+    }
     return json(run.session);
   }
   const match = /^\/vela\/v0\/disc-sessions\/([^/]+)(?:\/(state|input))?$/.exec(path);
@@ -287,8 +359,11 @@ function waitForChange(signal: AbortSignal, run: Run): Promise<void> {
   });
 }
 
+const discFixtures = `${import.meta.dir}/fixtures/disc`;
+const bdjInit = `${discFixtures}/bdj-init.mp4`;
+
 const assets: Record<string, string> = {
-  'feature.mp4': 'video/mp4', 'dvd-loop.mp4': 'video/mp4',
+  'bdj-init.mp4': 'video/mp4', 'feature.mp4': 'video/mp4', 'dvd-loop.mp4': 'video/mp4',
   'dvd-still.png': 'image/png', 'dvd-buttons.png': 'image/png',
   'hdmv-still.png': 'image/png', 'hdmv-buttons.png': 'image/png',
   'select.wav': 'audio/wav', 'activate.wav': 'audio/wav',
@@ -298,15 +373,35 @@ export async function discMedia(req: Request, session: Session, resource: string
   const id = session.plan.sessionId;
   const start = streamClocks.get(id);
   if (resource === 'bdj.m3u8' && start !== undefined) {
-    const end = Math.floor((Date.now() - start) / 1000) + 3;
-    const first = end - 3;
-    const parts = Array.from({ length: 3 }, (_, i) => `#EXT-X-DISCONTINUITY\n#EXTINF:1.000,\nbdj-${first + i}.mpegts`);
-    return new Response(`#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-DISCONTINUITY-SEQUENCE:${first}\n${parts.join('\n')}\n`,
+    if (req.method === 'GET' && faults.discStreamPlaylist503s > 0) {
+      faults.discStreamPlaylist503s--;
+      return new Response(null, { status: 503, headers: { ...noStore, 'Retry-After': '1' } });
+    }
+    const first = Math.floor((Date.now() - start) / 1000);
+    const parts = Array.from({ length: 3 }, (_, i) => `#EXTINF:1.000,\nbdj-${first + i}.m4s`);
+    return new Response(`#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:${first}\n#EXT-X-MAP:URI="bdj-init.mp4"\n${parts.join('\n')}\n`,
       { headers: { ...noStore, 'Content-Type': 'application/vnd.apple.mpegurl' } });
   }
-  const segment = start !== undefined && /^bdj-\d+\.mpegts$/.test(resource);
-  const contentType = segment ? 'video/mp2t' : Object.hasOwn(assets, resource) ? assets[resource] : undefined;
-  if (!contentType) return new Response(null, { status: 404, headers: noStore });
-  const file = Bun.file(`${import.meta.dir}/fixtures/disc/${segment ? 'bdj-segment.mpegts' : resource}`);
-  return new Response(file, { headers: { ...noStore, 'Content-Type': contentType, 'Accept-Ranges': 'bytes' } });
+  const chapter = session.plan.paths[0]?.url?.endsWith('/chapter.m3u8');
+  if (chapter && resource === 'chapter.m3u8') {
+    const parts = Array.from({ length: 8 }, (_, i) => `#EXTINF:1.000,\nchapter-${i}.m4s`);
+    return new Response(`#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI="bdj-init.mp4"\n${parts.join('\n')}\n#EXT-X-ENDLIST\n`,
+      { headers: { ...noStore, 'Content-Type': 'application/vnd.apple.mpegurl' } });
+  }
+  const chapterSegment = chapter && /^chapter-([0-7])\.m4s$/.exec(resource);
+  const segment = start !== undefined && /^bdj-(\d+)\.m4s$/.exec(resource);
+  const fragment = segment || chapterSegment;
+  if (fragment) {
+    const sequence = Number(fragment[1]);
+    if (!Number.isSafeInteger(sequence) || (start !== undefined && sequence > Math.floor((Date.now() - start) / 1000) + 2)) {
+      return new Response(null, { status: 404, headers: noStore });
+    }
+    const bytes = await rebaseFragment(bdjInit, `${discFixtures}/bdj-segment.m4s`, sequence);
+    return new Response(req.method === 'HEAD' ? null : bytes, {
+      headers: { ...noStore, 'Content-Type': 'video/iso.segment', 'Content-Length': String(bytes.byteLength) },
+    });
+  }
+  if (!Object.hasOwn(assets, resource)) return new Response(null, { status: 404, headers: noStore });
+  const file = Bun.file(`${discFixtures}/${resource}`);
+  return new Response(file, { headers: { ...noStore, 'Content-Type': assets[resource]!, 'Accept-Ranges': 'bytes' } });
 }

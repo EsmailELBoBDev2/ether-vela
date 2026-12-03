@@ -14,7 +14,7 @@ import { NO_RING, Glyph, useInteraction } from '../../widgets/common/controls';
 import { alpha, Cover, useMediaLook, type MediaLook } from '../../widgets/media/parts';
 import { placeOf, useMusic } from './app';
 import { useChildren, useDetailRows, useLibraryRows, useLiked, usePlaylist, usePlaylists, useRecent, useTitle } from './data';
-type FacetValue = { id: string; label: string; count: number };
+type FacetValue = { id: string; label: string; count?: number };
 import { Chip, LikedCover, playlistCard, Byline, FocusGroup, FocusScope, Heart, Icon, IconButton, MusicTile, PlayFab, ReleaseStatus, Shelf, Surface, transition, Wash } from './parts';
 import { listeningWords } from './listening';
 import { TrackList } from './track-table';
@@ -95,7 +95,8 @@ function useMusicHome() {
   const likedTotal = useLiked().trackTotal;
   const recent = useRecent();
   // The page's own rows of play contexts (Jump back in) and liked music replace Vela's.
-  const { ownRecent, ownLiked, jump, shelves } = musicHomeRows(rows, recent.available);
+  const favoritesAllowed = useVelaState(state => state.ownerFeatures.favoritesAllowed);
+  const { ownRecent, ownLiked, jump, shelves } = musicHomeRows(rows.filter(row => favoritesAllowed || row.purpose !== 'liked'), recent.available);
   useVelaState(s => s.home.load);
   const recapAvailable = store.music.recapAvailable;
   const recentCards = ownRecent ? [] : recent.items.flatMap(item => (item.kind === 'favorites' ? [] : [item.card]));
@@ -230,7 +231,7 @@ export function Genres() {
           <View key={g.id} style={[{ width: m.small ? (m.width - 48) / 2 : 196, height: m.small ? 96 : 112, borderRadius: Number(m.ui.radiusCard) || 12, padding: 14, overflow: 'hidden' },
             m.box({ 'background-image': `linear-gradient(135deg, hsl(${hues[i % hues.length]} 46% 38%) 0%, hsl(${(hues[i % hues.length]! + 34) % 360} 52% 22%) 100%)` })]}>
             <Text style={m.text({ 'font-size': '19px', 'font-weight': '750', color: '#ffffff' })}>{g.label}</Text>
-            <Text style={m.text({ 'font-size': '12px', color: 'rgba(255,255,255,0.72)' })}>{msg(listeningWords(app.listening).genreCount, { count: number(g.count) })}</Text>
+            {g.count !== undefined && <Text style={m.text({ 'font-size': '12px', color: 'rgba(255,255,255,0.72)' })}>{msg(listeningWords(app.listening).genreCount, { count: number(g.count) })}</Text>}
             <View style={{ position: 'absolute', right: -14, bottom: -18, transform: [{ rotate: '22deg' }], opacity: 0.22 }}><Icon name={app.listening === 'music' ? 'album' : 'headphones'} size={86} color="#ffffff" /></View>
           </View>
         ))}
@@ -462,9 +463,11 @@ export function DiscographyShelf({ card }: { card: Card }) {
 }
 
 export function FollowButton({ on, onPress }: { on: boolean; onPress(): void }) {
+  const favoritesAllowed = useVelaState(s => s.ownerFeatures.favoritesAllowed);
   const m = useMediaLook();
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
+  if (!favoritesAllowed) return null;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} testID="music-follow"
       style={[NO_RING, { height: 34, paddingHorizontal: 16, borderRadius: 17, justifyContent: 'center', borderWidth: 1, borderColor: lit ? m.ui.ink : alpha(m.ui.ink, 0.45), transform: [{ scale: lit ? 1.04 : 1 }] }, transition('transform, border-color', 140)]}>

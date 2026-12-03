@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { hasDiscMenus, type DiscMenus } from '../src/adapter/capabilities';
 import type { Connection } from '../src/adapter/connection';
 import { VelaError } from '../src/adapter/errors';
+import { mediaPlan } from '../src/protocol/media';
 import { nextButton, spriteFrame } from '../src/disc/scene';
 import { Disc, initialDisc } from '../src/store/disc';
 import { endSession } from '../src/store/auth';
@@ -53,7 +54,7 @@ function gate<T>() {
   return { promise, resolve };
 }
 
-function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeature = feature, ready?: Promise<void>) {
+function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeature = feature, ready?: Promise<void>, origin = 'http://ether.test') {
   const box = new StateBox({ disc: initialDisc } as VelaState);
   const poll: { after: number; signal?: AbortSignal; reply: ReturnType<typeof gate<DiscSession>> }[] = [];
   const closed: string[] = [];
@@ -73,7 +74,7 @@ function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeatur
     closeDiscSession: async id => { closed.push(id); events.push('delete'); },
     ...overrides,
   };
-  const connection = { record: { origin: 'http://ether.test' }, credentials,
+  const connection = { record: { origin }, credentials, plan: (plan: Parameters<typeof mediaPlan>[0]) => mediaPlan(plan, origin),
     adapter: { ...adapter, revokeSession: async () => { events.push('revoke'); } } } as unknown as Connection;
   const session = {
     selected: () => connection, ready: async () => { await ready; return connection; },
@@ -115,6 +116,69 @@ test('requires disc menu capability v1, and forwards the display facts', async (
     await opened;
     expect(supported.state()).toMatchObject({ status: 'active', focus: 'a' });
   } finally { await supported.disc.close(); }
+});
+
+const playing = (menus: { top: boolean; popup: boolean }): DiscSession => ({
+  ...value(1),
+  state: { mode: 'play', menus, plan: {
+    titleId: 'title-id', sessionId: 'media-id', revision: 1, sourceGeneration: 1, seekGeneration: 1,
+    positionSeconds: 24, selectedPathId: 'feature', state: 'ready',
+    audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
+    paths: [], fallback: { state: 'unsupported' },
+  } },
+});
+
+test('return to menu sends topMenu and waits for an interactive scene after an acknowledgement', async () => {
+  const chapter = playing({ top: true, popup: true });
+  const writes: DiscInput[] = [];
+  const f = fixture({
+    openDiscSession: async () => chapter,
+    discSessionInput: async (_id, input) => { writes.push(input); return chapter; },
+  });
+  try {
+    await open(f.disc);
+    const returning = f.disc.returnToMenu();
+    await eventually(() => writes.length === 1);
+    expect(writes).toMatchObject([{ action: 'key', key: 'topMenu', revision: 1 }]);
+    f.poll[0]!.reply.resolve({ ...value(2), state: { ...value(2).state, preparing: true } });
+    await eventually(() => f.poll.length === 2);
+    f.poll[1]!.reply.resolve(value(3));
+    expect(await returning).toBe(true);
+    expect(f.closed).toEqual([]);
+  } finally { await f.disc.close(); }
+});
+
+test('return to menu uses popupMenu when only a popup is available', async () => {
+  const f = fixture({
+    openDiscSession: async () => playing({ top: false, popup: true }),
+    discSessionInput: async (_id, input) => {
+      expect(input).toMatchObject({ action: 'key', key: 'popupMenu' });
+      return value(2, { ...scene, overlay: true });
+    },
+  });
+  try {
+    await open(f.disc);
+    expect(await f.disc.returnToMenu()).toBe(true);
+  } finally { await f.disc.close(); }
+});
+
+test('return to menu reports failure for an unavailable menu, a rejection or an ended state', async () => {
+  for (const result of ['unavailable', 'rejected', 'ended'] as const) {
+    const writes: DiscInput[] = [];
+    const f = fixture({
+      openDiscSession: async () => playing({ top: result !== 'unavailable', popup: false }),
+      discSessionInput: async (_id, input) => {
+        writes.push(input);
+        if (result === 'rejected') throw new Error('Menu key refused');
+        return { ...value(2), state: { mode: 'ended', reason: 'stopped' } };
+      },
+    });
+    try {
+      await open(f.disc);
+      expect(await f.disc.returnToMenu()).toBe(false);
+      expect(writes.map(input => input.action)).toEqual(result === 'unavailable' ? [] : ['key']);
+    } finally { await f.disc.close(); }
+  }
 });
 
 test('focus updates immediately, serializes select and activate, and ignores late poll answers', async () => {
@@ -227,5 +291,62 @@ test('sign-out does not wait for an open that is still checking viewer readiness
   } finally {
     readiness.resolve();
     await opened;
+  }
+});
+
+test('a stream error remounts only after one fresh probe and the second error closes the disc', async () => {
+  const retry = gate<void>();
+  let requests = 0;
+  const media = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch() {
+      if (++requests > 1) await retry.promise;
+      return new Response('#EXTM3U\n#EXTINF:1,\nsegment.m4s\n');
+    },
+  });
+  const stream: DiscSession = {
+    ...value(1), format: 'bdj',
+    state: {
+      mode: 'stream', stream: {
+        width: 640, height: 360, pointer: true,
+        plan: {
+          titleId: 'title-id', sessionId: 'media-id', revision: 1, sourceGeneration: 1, seekGeneration: 1,
+          positionSeconds: 0, selectedPathId: 'menu', state: 'ready', live: { mode: 'low-delay' },
+          audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
+          paths: [{ id: 'menu', kind: 'remux', transport: 'hls', readiness: 'ready',
+            url: '/sessions/media/media-id/grant/index.m3u8', mimeType: 'application/vnd.apple.mpegurl', qualities: [], boundaries: [] }],
+          fallback: { state: 'unsupported' },
+        },
+      },
+    },
+  };
+  const f = fixture({ openDiscSession: async () => stream }, feature, undefined, media.url.origin);
+  try {
+    await open(f.disc);
+    await eventually(() => f.state().status === 'active');
+    const first = f.state().streamAttempt!;
+    f.disc.streamFailed(first);
+    expect(f.state().status).toBe('starting');
+    expect(f.state().streamAttempt).toBeUndefined();
+    f.poll[0]!.reply.resolve({ ...stream, revision: 2 });
+    await eventually(() => f.state().session?.revision === 2);
+    f.disc.streamFailed(first);
+    await eventually(() => requests === 2);
+    expect(f.state().status).toBe('starting');
+    retry.resolve();
+    await eventually(() => f.state().status === 'active');
+    const second = f.state().streamAttempt!;
+    expect(second).not.toBe(first);
+    f.disc.streamFailed(first);
+    expect(f.state().status).toBe('active');
+    f.disc.streamFailed(second);
+    expect(f.state().status).toBe('error');
+    expect(requests).toBe(2);
+    await eventually(() => f.closed.length === 1);
+  } finally {
+    retry.resolve();
+    await f.disc.close();
+    media.stop(true);
   }
 });

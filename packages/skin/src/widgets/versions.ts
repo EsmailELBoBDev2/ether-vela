@@ -7,6 +7,21 @@ export function versionBadge(version: VersionItem): string {
 const ranges: Record<string, string> = { sdr: 'SDR', hdr10: 'HDR10', 'hdr10+': 'HDR10+', hlg: 'HLG', dv: 'Dolby Vision' };
 const codecs: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital+', truehd: 'TrueHD', dts: 'DTS' };
 
+const versionSize = /^(\d+(?:[.,]\d+)?)\s*(bytes?|[kmgt]i?b)$/i;
+
+/** Some server labels contain the same size in more than one fact. Keep its first occurrence. */
+export function versionLabel(version: VersionItem): string {
+  const sizes = new Set<string>();
+  return version.label.split(' · ').filter(fact => {
+    const size = fact.match(versionSize);
+    if (!size) return true;
+    const key = `${Number(size[1]!.replace(',', '.'))} ${size[2]!.toLowerCase()}`;
+    if (sizes.has(key)) return false;
+    sizes.add(key);
+    return true;
+  }).join(' · ');
+}
+
 /** A short version label for the title's action row. */
 export function versionSummary(version: VersionItem): string {
   const range = version.dynamicRange === 'dv' ? 'DV' : ranges[version.dynamicRange ?? ''];
@@ -37,6 +52,33 @@ export function versionChips(version: VersionItem): string[] {
   ].filter((value, index, all): value is string => !!value && all.indexOf(value) === index);
 }
 
+/** Details absent from the server label, plus the source's full release name when available. */
+export function versionSheetFacts(version: VersionItem): { name: string; facts: string; release: string } {
+  const name = versionLabel(version);
+  const words = new Set(name.toLowerCase().split(/[^a-z0-9-]+/));
+  const source = version.disc?.format === 'dvd' ? 'DVD' : version.disc?.format === 'bluray' ? 'Blu-ray' : version.source;
+  const size = name.split(' · ').some(part => versionSize.test(part)) ? '' : sizeChip(version.sizeBytes);
+  const facts = [source, version.resolution].filter(value => value && !words.has(value.toLowerCase()));
+  const release = version.releaseName?.trim() ?? '';
+  return {
+    name,
+    facts: [...facts, size].filter(Boolean).join(' · '),
+    release: release && !name.toLowerCase().includes(release.toLowerCase()) ? release : '',
+  };
+}
+
+/** Apply the title sheet's choice to this title's actions without changing explicit source requests. */
+export function titleVersionArg(titleId: string, version: VersionItem | undefined, action: string, arg: string): string {
+  if (!version) return arg;
+  const [id, source, audio, start, explicit] = arg.split('|');
+  if (id !== titleId || source) return arg;
+  if (action === 'openDiscMenu') return version.disc && version.disc.menus !== 'none' ? `${id}|${version.id}` : arg;
+  if (action !== 'play' || explicit) return arg;
+  // Auto is a server choice, so Play leaves the version unspecified for this row.
+  if (version.label === 'Auto' || version.label === 'Auto (best available)' || version.label.startsWith('Auto · ')) return arg;
+  return `${id}||${audio ?? ''}|${start ?? ''}|${version.id}`;
+}
+
 /** The smaller fact set that stays legible inside the player's compact quality menu. */
 export function versionMenuChips(version: VersionItem): string[] {
   const range = ranges[version.dynamicRange ?? ''] ?? '';
@@ -64,16 +106,16 @@ export function versionMenuGroups<T>(versions: VersionItem[] | undefined, conver
   return { versions: versions ?? [], converted };
 }
 
-/** The play action's argument that starts `version` of a title: its id exactly as the server gave
- * it, Auto included. An empty id would let the server's remembered choice decide instead, so
- * choosing Auto started whatever was remembered. */
-export function versionPlayArg(titleId: string, version: VersionItem): string {
-  return `${titleId}||||${version.id}`;
-}
-
 /** The listed version the server says is playing (Auto when it names Auto's id), if any. */
 export function selectedVersion(versions: VersionItem[] | undefined, selectedVersionId: string | null | undefined): VersionItem | undefined {
   return selectedVersionId ? versions?.find(version => version.id === selectedVersionId) : undefined;
+}
+
+/** Prefer the current row, then the first usable choice (Auto heads the list when offered). */
+export function versionSheetEntry(versions: VersionItem[], currentId: string | undefined): string | undefined {
+  const current = selectedVersion(versions, currentId);
+  if (current && current.availability !== 'unavailable') return current.id;
+  return versions.find(version => version.availability !== 'unavailable')?.id;
 }
 
 /** The release the player's converted qualities come from, by name: the release the server says

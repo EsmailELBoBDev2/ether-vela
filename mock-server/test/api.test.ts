@@ -272,6 +272,28 @@ describe('mock server: catalogue and live', () => {
     expect(backwards.status).toBe(400);
   });
 
+  test('bootstrap_changed refuses exactly the armed number of reads', async () => {
+    const arm = (reads: number) => fetch(`${mock.url}/__admin/faults`, {
+      method: 'POST', body: JSON.stringify({ bootstrapChangedReads: reads }),
+    });
+    expect((await arm(2)).status).toBe(200);
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await call('/bootstrap', { headers: authed(tokens) });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({
+          error: {
+            class: 'conflict', code: 'bootstrap_changed', message: 'Home changed while loading',
+            retry: { allowed: true, afterSeconds: 1, maxAttempts: 3 },
+          },
+        });
+      }
+      expect((await call('/bootstrap', { headers: authed(tokens) })).status).toBe(200);
+    } finally {
+      await arm(0);
+    }
+  });
+
   test('bootstrap, libraries and a title detail', async () => {
     const home = await get<V.Bootstrap>('/bootstrap');
     expect(home.viewer.id).toBe('viewer-demo');

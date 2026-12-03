@@ -1,19 +1,21 @@
 // Capability-backed title mutations shown on every built-in title surface.
 import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { useCallback, useEffect, useState, type ReactNode, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
+import { focusPressDoing } from '../escape';
+import { viewerPressedSince } from '../route-focus';
 import { HostContext, useHost, type SkinHost } from '../host';
 import { useServerSwitch } from './auth/servers';
 import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
 import { confirmAction } from './common/confirm';
-import { SheetModal } from './common/sheet-modal';
+import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionAvailability, versionBadge, versionChips, versionPlayArg, versionSummary } from './versions';
+import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionSheetFacts, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -22,93 +24,153 @@ export function TitleVersionsScope({ id, host, children }: {
   const vela = useVela();
   const [data, setData] = useState<TitleVersions | null>(null);
   const [open, setOpen] = useState(false);
+  const [choiceId, setChoiceId] = useState<string>();
+  const returnToPlay = useRef(false);
+  const focusFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
   useEffect(() => {
     let live = true;
+    setData(null);
+    setChoiceId(undefined);
     if (id) void vela.catalogue.titleVersions(id).then(value => { if (live) setData(value); }).catch(() => {});
     return () => { live = false; };
   }, [vela, id]);
   const hasVersions = (data?.versions.length ?? 0) > 1;
-  const current = data && (selectedVersion(data.versions, data.selectedVersionId) ?? data.versions[0]);
-  const dispatch = useCallback<SkinHost['dispatch']>((action, arg) => {
-    if (action === 'openVersions') {
-      if (hasVersions) setOpen(true);
-    } else host.dispatch(action, arg);
-  }, [host.dispatch, hasVersions]);
+  const choice = selectedVersion(data?.versions, choiceId);
+  const current = choice ?? selectedVersion(data?.versions, data?.selectedVersionId) ?? data?.versions[0];
+  const argument = (action: Parameters<SkinHost['dispatch']>[0], arg: string) => titleVersionArg(id, choice, action, arg);
+  const detail = host.env.detail;
   const scoped: SkinHost = {
     ...host,
-    env: { ...host.env, hasVersions, versionLabel: current ? versionSummary(current) : '' },
-    dispatch,
+    env: {
+      ...host.env,
+      detail: detail && choice?.disc && choice.disc.menus !== 'none'
+        ? { ...detail, canOpenDiscMenu: true } : detail,
+      hasVersions,
+      versionLabel: current ? versionSummary(current) : '',
+    },
+    dispatch(action, arg) {
+      if (action === 'openVersions') {
+        if (hasVersions) {
+          cancelAnimationFrame(focusFrame.current);
+          returnToPlay.current = false;
+          setOpen(true);
+        }
+      } else host.dispatch(action, argument(action, arg));
+    },
+    href: host.href && ((action, arg) => host.href?.(action, argument(action, arg))),
   };
+  const restoreFocus = useCallback(() => {
+    const closedAt = Date.now();
+    focusFrame.current = requestAnimationFrame(() => {
+      if (viewerPressedSince(closedAt)) return;
+      if (returnToPlay.current && focusPressDoing([`play:${id}`])) return;
+      focusPressDoing(['openVersions:']);
+    });
+  }, [id]);
+
   return <>
     {children(scoped)}
     {data && <HostContext.Provider value={host}>
-      <VersionsSheet id={id} data={data} open={open} setOpen={setOpen} setData={setData} />
+      <VersionsSheet id={id} data={data} open={open} currentId={current?.id} onClose={() => setOpen(false)}
+        onClosed={restoreFocus} onChoose={version => {
+          // Selection is local to this title visit. Opening a playback route is a separate action,
+          // after the sheet has dismissed and the viewer has regained focus on the title.
+          returnToPlay.current = true;
+          setChoiceId(version.id);
+          setOpen(false);
+        }}
+        onAutomatic={next => { setData(next); setChoiceId(undefined); }} />
     </HostContext.Provider>}
   </>;
 }
 
-function VersionsSheet({ id, data, open, setOpen, setData }: {
-  id: string; data: TitleVersions; open: boolean; setOpen(open: boolean): void; setData(data: TitleVersions): void;
+function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose, onAutomatic }: {
+  id: string; data: TitleVersions; open: boolean; currentId?: string;
+  onClose(): void; onClosed(): void; onChoose(version: VersionItem): void; onAutomatic(data: TitleVersions): void;
 }) {
   const vela = useVela();
-  const host = useHost();
   const look = useLook();
+  const { small } = useHost().env;
+  const actionLabel = look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' });
+  const entry = useRef<ComponentRef<typeof FocusPressable>>(null);
+  const entryId = versionSheetEntry(data.versions, currentId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const play = (version: VersionItem) => {
-    setOpen(false);
-    host.dispatch('play', versionPlayArg(id, version));
-  };
   const automatic = async () => {
     if (busy) return;
-    setBusy(true); setError('');
-    try { setData(await vela.catalogue.clearVersionChoice(id)); }
+    setBusy(true);
+    setError('');
+    try { onAutomatic(await vela.catalogue.clearVersionChoice(id)); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not clear your choice'); }
     finally { setBusy(false); }
   };
   return (
-    <SheetModal open={open} scrim={look.ui.scrim} still={look.still} onRequestClose={() => setOpen(false)}>
+    <SheetModal open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
+      onRequestClose={onClose} onClosed={onClosed} initialFocus={entry}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
-        <ScrollView testID="versions-sheet" style={{ maxHeight: '88%', width: 680, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: 24 }} contentContainerStyle={{ padding: 24, gap: 12 }}>
-          <Text style={look.text({ 'font-size': '28px', 'font-weight': '700' })}>Versions</Text>
-          <Text style={look.text({ 'font-size': '15px', color: '$ui.inkSecondary' })}>Choose the original you want to play. Converted quality options remain available in the player.</Text>
-          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '15px', 'font-weight': '600' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
-          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === data.selectedVersionId} disabled={busy} run={() => play(version)} />)}
-          {data.rememberedChoice ? <VersionButton label="Use automatic" detail="Clear your remembered choice" run={() => void automatic()} disabled={busy} /> : null}
+        <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}
+          contentContainerStyle={{ padding: small ? 12 : 20, gap: 8 }}>
+          <Text accessibilityRole="header" style={[look.text({ 'font-size': small ? '22px' : '28px', 'font-weight': '700' }), { paddingHorizontal: 4 }]}>Versions</Text>
+          {data.rememberedChoice?.scope === 'show' ? <Text style={look.text({ 'font-size': '14px', color: '$ui.inkSecondary' })}>Your choice for this show: {data.rememberedChoice.label}</Text> : null}
+          {data.versions.map(version => <VersionRow key={version.id} version={version} selected={version.id === currentId}
+            controlRef={version.id === entryId ? entry : undefined} disabled={!open || busy} small={small} run={() => onChoose(version)} />)}
           {error ? <Text accessibilityRole="alert" style={look.text({ color: '$ui.live' })}>{error}</Text> : null}
-          <VersionButton label="Close" run={() => setOpen(false)} disabled={busy} />
+          {data.rememberedChoice ? <VersionControl label="Use automatic" run={() => void automatic()} disabled={!open || busy}>
+            <Text style={actionLabel}>Use automatic</Text>
+          </VersionControl> : null}
+          <VersionControl controlRef={entryId === undefined ? entry : undefined} label="Close" run={onClose} disabled={!open}>
+            <Text style={actionLabel}>Close</Text>
+          </VersionControl>
         </ScrollView>
       </View>
     </SheetModal>
   );
 }
 
-function VersionRow({ version, selected, disabled, run }: { version: VersionItem; selected: boolean; disabled: boolean; run(): void }) {
+function VersionRow({ version, selected, disabled, small, run, controlRef }: {
+  controlRef?: Ref<ComponentRef<typeof FocusPressable>>; version: VersionItem; selected: boolean; disabled: boolean; small: boolean; run(): void;
+}) {
   const look = useLook();
+  const { name, facts, release } = versionSheetFacts(version);
   const unavailable = version.availability === 'unavailable';
-  const badge = versionBadge(version);
-  const chips = versionChips(version);
-  return <FocusPressable accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: disabled || unavailable }} accessibilityLabel={`${version.label}. ${versionAvailability(version)}`}
-    disabled={disabled || unavailable} onPress={run} style={{ padding: 16, gap: 8, borderRadius: 16, borderWidth: selected ? 2 : 1, borderColor: selected ? look.ui.ink : look.ui.control, backgroundColor: look.ui.control, opacity: unavailable ? 0.45 : 1 }}>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
-      <Text style={look.text({ 'font-size': '18px', 'font-weight': '700' })}>{version.label}</Text>
-      {badge ? <Text style={look.text({ 'font-size': '12px', 'font-weight': '700' })}>{badge}</Text> : null}
-    </View>
-    {chips.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{chips.map(chip => <Text key={chip} style={[look.text({ 'font-size': '12px' }), { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: look.ui.page }]}>{chip}</Text>)}</View> : null}
-    <Text style={look.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{versionAvailability(version)}</Text>
-  </FocusPressable>;
+  const status = unavailable ? 'Unavailable' : version.availability === 'fetch' ? 'May take a moment to prepare'
+    : version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
+  const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
+  return (
+    <VersionControl controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
+      label={[name, facts, release, versionAvailability(version)].filter(Boolean).join('. ')}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        <Text style={[look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' }), { flex: 1 }]}>{name}</Text>
+        {selected ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Glyph symbol="checkmark" size={small ? 14 : 18} color={look.ui.ink} />
+          <Text style={look.text({ 'font-size': small ? '13px' : '17px', 'font-weight': '700' })}>Current</Text>
+        </View> : null}
+      </View>
+      {facts ? <Text style={secondary}>{facts}</Text> : null}
+      {release ? <Text style={secondary}>{release}</Text> : null}
+      {status ? <Text style={secondary}>{status}</Text> : null}
+    </VersionControl>
+  );
 }
 
-function VersionButton({ label, detail, run, disabled }: { label: string; detail?: string; run(): void; disabled?: boolean }) {
+function VersionControl({ label, selected, disabled, run, testID, children, controlRef }: {
+  controlRef?: Ref<ComponentRef<typeof FocusPressable>>; label: string; selected?: boolean; disabled: boolean; run(): void; testID?: string; children: ReactNode;
+}) {
   const look = useLook();
-  const compact = useHost().env.small;
-  const [focus, setFocus] = useState(false);
-  return <FocusPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
-    onPress={run} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
-    style={{ padding: compact ? 0 : 16, paddingVertical: compact ? 8 : 16, paddingHorizontal: compact ? 14 : 16, minHeight: compact ? 44 : undefined, justifyContent: 'center',
-      borderRadius: 12, backgroundColor: focus ? look.ui.ink : look.ui.control, opacity: disabled ? 0.5 : 1 }}>
-    <View style={{ gap: compact ? 1 : 2 }}><Text style={look.text({ 'font-size': compact ? '14px' : '18px', 'font-weight': '600', color: focus ? '$ui.inkInverse' : '$ui.ink' })}>{label}</Text>
-    {detail ? <Text numberOfLines={1} style={look.text({ 'font-size': '12px', color: focus ? '$ui.inkInverse' : '$ui.inkSecondary' })}>{detail}</Text> : null}</View>
+  const [focused, setFocused] = useState(false);
+  const { focusable, onEntryFocus } = useSheetEntryFocus(!!controlRef);
+  return <FocusPressable ref={controlRef} focusable={focusable} accessible={focusable} accessibilityRole={selected === undefined ? 'button' : 'radio'} accessibilityLabel={label}
+    aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
+    onFocus={() => { setFocused(true); onEntryFocus?.(); }} onBlur={() => setFocused(false)}
+    style={{
+      minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 7, gap: 2,
+      borderRadius: look.ui.radiusControl, borderWidth: 3,
+      borderColor: focused ? look.ui.accent : 'transparent',
+      backgroundColor: focused ? look.ui.focusFill : look.ui.raised,
+      opacity: disabled ? 0.55 : 1,
+    }}>
+    {children}
   </FocusPressable>;
 }
 
@@ -129,7 +191,8 @@ export function TitleActions() {
     if (id) void vela.catalogue.titleActions(id).then(value => { if (live) setActions(value); }).catch(() => {});
     return () => { live = false; };
   }, [vela, id]);
-  const hasWatchActions = !!actions && (actions.watched || actions.favorite || actions.watchlist || actions.notInterested);
+  const canFavorite = host.env.favoritesAllowed && actions?.favorite;
+  const hasWatchActions = !!actions && (actions.watched || canFavorite || actions.watchlist || actions.notInterested);
   const supportsDownloads = useVelaState(state => state.downloads.supported);
   const downloadTitle = supportsDownloads && (title?.kind === 'movie' || title?.kind === 'episode');
   if (!title || (!hasWatchActions && !host.env.canPlaylists && !downloadTitle)) return null;
@@ -158,7 +221,7 @@ export function TitleActions() {
             ? actions.watch.played ? 'cardMenu.markShowUnwatched' : 'cardMenu.markShowWatched'
             : actions.watch.played ? 'cardMenu.markUnwatched' : 'cardMenu.markWatched')}
           run={() => void change({ played: !actions.watch.played })} /> : null}
-        {actions?.favorite ? <ActionButton testID="detail-watch-favourite" disabled={busy}
+        {canFavorite && actions ? <ActionButton testID="detail-watch-favourite" disabled={busy}
           icon={actions.watch.favorite ? 'heart-fill' : 'heart'} active={actions.watch.favorite}
           label={msg(actions.watch.favorite ? 'cardMenu.removeFavourite' : 'cardMenu.addFavourite')}
           run={() => void change({ favorite: !actions.watch.favorite })} /> : null}
