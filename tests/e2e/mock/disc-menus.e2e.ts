@@ -501,6 +501,66 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
+  test('Stop pressed again after a failed Stop reaches the disc and returns to the menu', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-hdmv', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const input = '**/disc-sessions/*/input';
+      const reached: { event: string; status: number }[] = [];
+      let stops = 0;
+      await page.route(input, async route => {
+        const sent = route.request().postDataJSON();
+        if (sent.action !== 'playback') return route.continue();
+        if (stops++ === 0) return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+        const response = await route.fetch();
+        reached.push({ event: sent.event, status: response.status() });
+        await route.fulfill({ response });
+      });
+      try {
+        await openDisc(app, screen, 'disc-hdmv');
+        await screen.getByRole('button', 'Play Movie').tap();
+        await waitForVideoPlayback(browser, screen);
+        const failed = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/input')
+          && response.request().postDataJSON().action === 'playback');
+        // The failed Stop shows nothing while the feature plays. Wait until the page has read the whole 503.
+        await page.evaluate(() => {
+          (window as Window & { stopRead?: Promise<void> }).stopRead = new Promise<void>(resolve => {
+            new PerformanceObserver((list, observer) => {
+              if (list.getEntries().some(entry => new URL(entry.name).pathname.endsWith('/input'))) {
+                observer.disconnect();
+                resolve();
+              }
+            }).observe({ type: 'resource' });
+          });
+        });
+        await screen.getByRole('button', 'Stop').tap();
+        const response = await failed;
+        expect(response.status()).toBe(503);
+        await response.finished();
+        await page.evaluate(async () => {
+          await (window as Window & { stopRead?: Promise<void> }).stopRead;
+          await new Promise(resolve => setTimeout(resolve));
+        });
+        await expect(screen.getByTestId('disc-play')).toBeVisible();
+        await screen.getByRole('button', 'Stop').tap();
+        await expect.poll(() => reached, { timeout: 10_000 }).toEqual([{ event: 'stopped', status: 200 }]);
+        await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
+        expect(stops).toBe(2);
+      } finally {
+        await page.unroute(input);
+        if (await screen.getByTestId('disc-play').isVisible()) {
+          await screen.getByTestId('disc-stage').press('Escape');
+          await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
+        }
+        if (await screen.getByTestId('disc-stage').isVisible()) {
+          const deletion = discResponse(page, 'DELETE');
+          await screen.getByTestId('disc-stage').press('Escape');
+          expect((await deletion).status()).toBe(204);
+        }
+      }
+    });
+  });
+
   test('Blu-ray popup draws over the same playing player and resumes it', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-hdmv', async () => {
