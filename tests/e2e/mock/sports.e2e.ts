@@ -174,6 +174,8 @@ describe('Sports deterministic release gate', () => {
     const geometry = async () => {
       await frame.waitFor({ state: 'visible' });
       await close.waitFor({ state: 'visible' });
+      await expect.poll(() => frame.evaluate(element => [element, element.closest('[data-testid="detail-modal"]')!]
+        .every(layer => getComputedStyle(layer).opacity === '1'))).toBe(true);
       return { frame: await frame.boundingBox(), close: await close.boundingBox() };
     };
     const dismissOutside = async () => {
@@ -186,6 +188,7 @@ describe('Sports deterministic release gate', () => {
     await screen.getByTestId('sports-hero-details').tap();
     await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
     const plugin = await geometry();
+    expect(await frame.getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
     await page.mouse.click(plugin.frame!.x + 8, plugin.frame!.y + plugin.frame!.height / 2);
     expect(await modal.isVisible()).toBe(true);
     await app.screenshot('sports-detail-modal');
