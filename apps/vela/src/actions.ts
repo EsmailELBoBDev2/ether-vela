@@ -17,6 +17,7 @@ import { playParams } from './play-action';
 import { openMediaTitle } from './media/actions';
 import { isTitleNavigation, noteTitleNavigation } from './title-origin';
 import { closeModal } from './modal-motion';
+import { seasonByKey } from './detail-season';
 import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
 import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
 
@@ -55,8 +56,8 @@ function notYet(action: string, arg: string): void {
 }
 
 export function useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
-  const { setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
-  const actions = useMemo(() => ({ setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setSeason, setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
+  const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
+  const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
     if (on === 'row') void store.home.rowItems(id);
     else if (on === 'home') void store.home.moreRows();
@@ -67,22 +68,27 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
   const select = useCallback((place: Place, arg: string) => {
     const [id = '', kind = '', receipt = '', showId = '', ...row] = arg.split('|');
     if (receipt) void store.receipts.record(receipt, 'selected');
-    if (kind === 'season') {
-      actions.setSeason(id);
+    const library = place.route === 'library' ? place.entry : place.library ?? '';
+    const openTitle = (target: string, parent = '') => {
+      noteTitleNavigation(target);
+      router.push({ pathname: '/title/[id]', params: { id: target, library, ...(parent ? { parent } : {}) } });
+    };
+    if (kind === 'season' && id) {
+      if (!id.startsWith('@number:')) return openTitle(id, showId);
       if (showId) {
-        noteTitleNavigation(showId);
-        router.push({ pathname: '/title/[id]', params: { id: showId, library: place.route === 'library' ? place.entry : place.library ?? '' } });
+        const openSeason = () => openTitle(seasonByKey(store.getState().titles[showId]?.value, id)?.id ?? showId, showId);
+        if (store.getState().titles[showId]?.value) return openSeason();
+        void store.catalogue.title(showId).then(openSeason);
       }
     }
     else if (kind === 'channel') router.push({ pathname: '/live', params: { ch: id } });
     else if (id && opensMediaPage(kind)) openMediaTitle(id, kind, place.route === 'library' ? place.entry : place.library);
     else if (id && COLLECTION_KINDS.includes(kind)) openCollection(id, kind, place.route === 'home' && kind === 'collection' ? row.join('|') : undefined);
     else if (id && TITLE_KINDS.includes(kind)) {
-      noteTitleNavigation(id);
-      router.push({ pathname: '/title/[id]', params: { id, library: place.route === 'library' ? place.entry : place.library ?? '' } });
+      openTitle(id);
     }
     else notYet('select', arg);
-  }, [store, actions]);
+  }, [store]);
 
   const retry = useCallback((place: Place) => {
     if (place.route === 'title') void store.catalogue.title(place.entry, true);

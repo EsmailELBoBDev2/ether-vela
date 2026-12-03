@@ -226,6 +226,7 @@ export interface Title {
   /** The country `rating` is from (ISO 3166-1 alpha-2), when the server knows it; optional. */ ratingCountry?: string;
   ratings?: TitleRating[]; artwork: ArtworkRef[]; watch?: WatchState; themeMusic?: ThemeMusic;
   showId?: ID; showName?: string; seasonId?: ID; seasonNumber?: number; episodeNumber?: number;
+  /** Total episodes in a video season, when the provider supplies it. */ episodeCount?: number;
   /** Media class, role and relations; omitted for video by servers that predate it. */ media?: TitleMedia;
 }
 /** Where an extra comes from, when the server knows: `youtube` (a TMDB trailer). Omitted otherwise. */

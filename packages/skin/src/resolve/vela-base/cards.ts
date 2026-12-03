@@ -142,7 +142,7 @@ export const playedBadge: Node = {
 // A scrim over the art behind the progress bar: dark in every document, unlike a fade to the page.
 const progressFoot = 'linear-gradient(0deg, $ui.scrim 0%, color-mix(in srgb, $ui.scrim 0%, transparent) 100%)';
 
-const cardMetadata: BoxNode = {
+const posterMetadata = (facts = '{card.facts}', context = true): BoxNode => ({
   type: 'box',
   style: {
     display: 'flex',
@@ -160,10 +160,10 @@ const cardMetadata: BoxNode = {
       style: { 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1', color: '$ui.ink' },
       small: { 'font-size': '13px', 'line-clamp': '2' },
     },
-    { type: 'use', template: 'velaCardContext' },
+    ...(context ? [{ type: 'use' as const, template: 'velaCardContext' }] : []),
     {
       type: 'text',
-      text: '{card.facts}',
+      text: facts,
       style: {
         'font-size': '12px',
         color: '$ui.inkQuiet',
@@ -173,7 +173,10 @@ const cardMetadata: BoxNode = {
       small: { 'line-clamp': '2' },
     },
   ],
-};
+});
+
+const cardMetadata = posterMetadata();
+const seasonMetadata = posterMetadata('{card.seasonFacts}', false);
 
 // Each row card's phone width in px and its art's aspect (across, down). The cards' styles and
 // the Top 10 numeral beside them are both built from these, so the numeral follows the card.
@@ -185,12 +188,12 @@ const phoneShapes = {
   velaCardTile: { width: 112, aspect: [1, 1] },
 } as const satisfies Record<string, CardShape>;
 const aspectOf = (shape: CardShape) => `${shape.aspect[0]} / ${shape.aspect[1]}`;
-export const card: Node = {
+const posterCard = (season: boolean): BoxNode => ({
   type: 'box',
   group: true,
-  press: { action: 'select', arg: '{card.kindId}' },
+  press: { action: 'select', arg: season ? '{season.pick}' : '{card.kindId}' },
   label: '{card.label}',
-  testId: 'title-{card.id}',
+  testId: season ? 'season-{card.id}' : 'title-{card.id}',
   controlStates: false,
   style: {
     position: 'relative',
@@ -329,10 +332,12 @@ export const card: Node = {
         },
       ],
     },
-    cardMetadata,
+    season ? seasonMetadata : cardMetadata,
     cardPreview,
   ],
-};
+});
+export const card = posterCard(false);
+export const seasonPoster = posterCard(true);
 
 // A Top 10 row's numeral: large, outlined, fading toward its foot, the poster overlapping
 // its right edge. "10" sits tighter so both digits fit beside the card. On a phone, where a

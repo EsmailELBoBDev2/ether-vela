@@ -28,7 +28,10 @@ export const titles: Title[] = collections.flatMap(([_, ...names], row) => names
   ...(row === 0 && n < 3 ? { watch: { positionSeconds: 12 + n * 8, played: false, favorite: n === 0, watchlisted: false } } : {}),
 })));
 const show: Title = { id: 'show-meridian', kind: 'show', name: 'Meridian Station', summary: 'At a remote coastal weather station, a new team maps the strange rhythms of an isolated island.', year: 2025, airDate: '2025-06-15', genres: ['Drama', 'Mystery'], rating: 'TV-14', artwork: [artwork('show-meridian'), artwork('show-meridian', 'backdrop')] };
-export const seasons: Title[] = [1, 2].map(n => ({ ...show, id: `season-meridian-${n}`, kind: 'season', name: `Season ${n}`, showId: show.id, showName: show.name, seasonNumber: n }));
+export const seasons: Title[] = [1, 2].map(n => ({ ...show, id: `season-meridian-${n}`, kind: 'season', name: `Season ${n}`,
+  summary: n === 1 ? 'The new team arrives at Meridian Station as an unexpected transmission comes in from the coast.' : 'The team follows the signal across the island.',
+  year: 2024 + n, seasonNumber: n, episodeCount: 24,
+  artwork: n === 1 ? [artwork('season-meridian-1')] : [], showId: show.id, showName: show.name }));
 // Match Ether: episodes identify their season by number; the show includes only its first season.
 export const episodes: Title[] = seasons.flatMap(s => Array.from({ length: 24 }, (_, i) => ['Arrival', 'The Night Watch', 'Pressure Drop', 'A Distant Light', 'The Sounding', 'Home Waters'][i % 6]!).map((name, i) => ({ ...show, id: `episode-${s.seasonNumber}-${i + 1}`, kind: 'episode', name, showId: show.id, showName: show.name, seasonNumber: s.seasonNumber, episodeNumber: i + 1, airDate: `2025-0${s.seasonNumber}-${String(i + 1).padStart(2, '0')}`, durationSeconds: 180, watch: { positionSeconds: i === 1 ? 68 : 0, played: i === 0, favorite: false, watchlisted: false } })));
 titles.splice(14, 1, show);
@@ -39,7 +42,10 @@ const additionalTitles: Title[] = collections.flatMap((_, row) => Array.from({ l
     artwork: [artwork(id), artwork(id, 'backdrop')] };
 }));
 titles.push(...additionalTitles);
-export const allTitles = [...titles, ...seasons, ...episodes];
+const singleShow: Title = { ...show, id: 'show-single-season', name: 'Meridian Station Stories' };
+const singleSeason: Title = { ...seasons[0]!, id: 'season-single', episodeCount: 1, showId: singleShow.id, showName: singleShow.name };
+const singleEpisode: Title = { ...episodes[0]!, id: 'episode-single', seasonId: singleSeason.id, showId: singleShow.id, showName: singleShow.name };
+export const allTitles = [...titles, ...seasons, ...episodes, singleShow, singleSeason, singleEpisode];
 export const extras: Extra[] = [{ id: 'extra-observatory-preview', parentId: titles[0]!.id, kind: 'trailer', name: 'Synthetic cached preview', durationSeconds: 180, availability: 'ready' }, { id: 'extra-meridian-trailer', parentId: show.id, kind: 'trailer', name: 'Meridian Station — First Look', durationSeconds: 60, availability: 'ready' },
   // A TMDB trailer from YouTube, offered for the client embed (features.trailerEmbed clientWhenPossible). The id is
   // fictional; the server-played extra stays available as the fallback.

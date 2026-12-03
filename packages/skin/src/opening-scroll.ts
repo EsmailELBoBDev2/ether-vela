@@ -33,6 +33,11 @@ export function viewerScrollIntent(event: { type: string; key?: string }): boole
 let lastViewerScroll = -Infinity;
 let listening = false;
 
+/** A route returning focus to a prior selection also restores its scroll position. */
+export function noteRestoredScroll(): void {
+  lastViewerScroll = Date.now();
+}
+
 /** Whether the viewer has moved the page since `time` (web: wheel, trackpad, touch, scrollbar,
  * scrolling keys; never elsewhere, where a drag reports itself). Listens from its first call. */
 export function viewerScrolledSince(time: number): boolean {

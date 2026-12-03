@@ -154,6 +154,8 @@ export interface ResolvedDocument {
   libraryViews?: RNode;
   /** Every route the document draws (home from slots.home or routes.home), resolved. */
   routes: Partial<Record<RouteName, RNode>>;
+  /** Shared video series pages use the active skin’s theme. */
+  seriesTitle: RNode;
   collectionRows?: RNode;
   /** The title page with the media page in its scroll region, for music, book and audiobook
    * titles (resolve/media-title.ts); none when the title page has no such region. */
@@ -932,7 +934,16 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   const libraryViews = doc.templates?.velaLibraryViews && convert({ type: 'use', template: 'velaLibraryViews' }, 1, r);
   const routes: Record<string, RNode> = home ? { home: convert(withHeroArtwork(home), 1, r) } : {};
   const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
+  const series = () => {
+    const scope = { ...r, count: 0 };
+    return withTitleActions(convert(velaBase.routes!.title!, 1, scope), scope);
+  };
   const resolved: ResolvedDocument = {
+    get seriesTitle() {
+      const tree = series();
+      Object.defineProperty(this, 'seriesTitle', { value: tree });
+      return tree;
+    },
     id: doc.id,
     name: doc.name,
     document: doc,

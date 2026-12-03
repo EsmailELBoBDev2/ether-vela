@@ -56,7 +56,6 @@ import { ExpandableSummary } from './summary';
 import { viewerAvatarFor } from './viewer-avatar';
 import { ViewerAvatar } from './widgets/common/viewer-avatar';
 import { TitleVersionsScope } from './widgets/title-actions';
-import { SeasonSelector } from './widgets/season-selector';
 import { SearchField } from './widgets/search/search-field';
 import { animation } from './motion';
 import { Arrive, EASE_IN, MOTION } from './presence';
@@ -612,9 +611,6 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
       return <HeroStage node={node} ctx={ctx} />;
     }
     if (node.over === 'home.hero' && !Platform.isTV && !env.still) return <HeroCopy node={node} ctx={ctx} />;
-    if (node.over === 'detail.seasons' && (env.detail?.seasons.length ?? 0) > 8) {
-      return <SeasonSelector ctx={ctx} />;
-    }
     // On TV the hero on show keeps one key as the carousel rotates: its buttons update in place, so
     // focus resting on its Play stays there (a new key remounted them and the focus engine moved
     // focus to the pager, where Select picked the first title).

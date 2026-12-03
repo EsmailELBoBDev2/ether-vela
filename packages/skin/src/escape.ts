@@ -14,6 +14,7 @@ import { selectEnv } from './host-source';
 import { holdBack } from './menu-key';
 import { restoreRouteFocus, returnFocusTarget } from './route-focus-policy';
 import { viewerPressedSince } from './route-focus';
+import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
 
 /** A press button that can take focus: a DOM element on the web, a native view on TV. */
 export interface Focusable {
@@ -119,10 +120,8 @@ const REDRAW_MS = 1000;
 let pressedAt = 0;
 
 /** On the web, the button just pressed leaving as its own press redraws it hands focus to the
- * button drawn in its place. A season tab is drawn anew as the chosen one: its element left, focus
- * fell to the body, Enter's next press had nothing to act on, and Firefox and Safari scrolled the
- * body, which does not scroll, so PageDown, Space and the arrows did nothing on the title page
- * (Safari does not focus a clicked link, so this follows the press, not the focus). */
+ * button drawn in its place. Safari does not focus a clicked link, so this follows the press
+ * even when the redraw otherwise leaves focus on the document body. */
 export function leaveButton(target: Focusable): void {
   if (Platform.OS !== 'web' || typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
   const pressed = lastPressed;
@@ -155,13 +154,26 @@ export function useReturnFocus(focused: boolean): void {
     // a title page over a row page was still in the window when the first request landed, and its
     // removal took focus with it, so nothing was focused at all. A press of the viewer's ends it.
     const returned = Date.now();
+    const seasonReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|season|');
+    let revealed = false;
     const apply = () => {
-      if (viewerPressedSince(returned)) return;
+      if (viewerPressedSince(returned) || seasonReturn && (revealed || viewerScrolledSince(returned))) return;
       const target = returnFocusTarget(pressed, mounted);
-      if (target) focusOn(target);
+      if (!target) return;
+      focusOn(target);
+      if (seasonReturn) {
+        // The retained page can take focus before its scroll region has been laid out.
+        const poster = target as HTMLElement;
+        const shelf = poster.closest('[data-testid="season-shelf"]');
+        if (!shelf || !shelf.getBoundingClientRect().height) return;
+        noteRestoredScroll();
+        shelf.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        poster.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        revealed = true;
+      }
     };
     const frame = requestAnimationFrame(apply);
-    const timers = Platform.isTV ? RETURN_RETRY_MS.map(ms => setTimeout(apply, ms)) : [];
+    const timers = Platform.isTV || seasonReturn ? RETURN_RETRY_MS.map(ms => setTimeout(apply, ms)) : [];
     return () => {
       cancelAnimationFrame(frame);
       timers.forEach(clearTimeout);

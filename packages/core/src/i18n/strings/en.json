@@ -367,6 +367,8 @@
   "data.audioTracks.one": "{count} audio",
   "data.audioTracks.other": "{count} audio",
   "data.subtitleTracks.one": "{count} subtitle",
+  "data.seasonEpisodes.one": "{count} episode",
+  "data.seasonEpisodes.other": "{count} episodes",
   "data.collectionTitles.one": "{count} title",
   "data.collectionTitles.other": "{count} titles",
   "data.subtitleTracks.other": "{count} subtitles",

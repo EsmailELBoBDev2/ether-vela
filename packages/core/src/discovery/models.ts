@@ -5,6 +5,7 @@ import { slotSpec } from '../wire';
 import type { ArtworkRef, Bootstrap, LibraryLiveItem, Row as WireRow, RowEntry, ScreenNavigationEntry, SurfaceContribution, SurfaceRow, Title, TitleDetail } from '../wire';
 import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row } from '../models';
 import { artworkURL, type Images } from './artwork';
+import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
 import { pluginLevelsOf } from '../plugin-levels';
 import { extraPlayback, hiddenExtra } from '../trailer-embed';
@@ -53,7 +54,9 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const duration = title.durationSeconds;
   const position = title.watch?.positionSeconds ?? 0;
   const durationLabel = duration ? minute(Math.round(duration / 60)) : '';
-  const yearLabel = title.year ? year(title.year) : '';
+  const seasonYear = title.kind === 'season' && /^\d{4}-/.test(title.airDate ?? '') ? Number(title.airDate!.slice(0, 4)) : 0;
+  const releaseYear = title.year || seasonYear;
+  const yearLabel = releaseYear ? year(releaseYear) : '';
   const rating = displayRating(title.rating, title.ratingCountry);
   const media = cardMedia(title);
   // A plugin's video title (a concert) names its container (the artist): its byline, and a link back.
@@ -62,12 +65,13 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
     ...(media?.class === 'photo' && media.role === 'album' && title.media?.childCount !== undefined ? { itemCount: media.childCount } : {}),
+    ...(title.kind === 'season' && title.episodeCount !== undefined ? { itemCount: title.episodeCount } : {}),
     id: title.id,
     kind: mediaCardKind(media, title.kind),
     name: title.name,
     summary: title.summary ?? '',
     airDate: title.airDate ?? '',
-    year: title.year ?? 0,
+    year: releaseYear,
     rating,
     durationSeconds: duration ?? 0,
     progressSeconds: position,
@@ -551,7 +555,8 @@ export function detailModel(
   const position = data.title.watch?.positionSeconds ?? 0;
   // Ether supplies seasonNumber without seasonId. Resolve the relationship while the wire's
   // optional number is still distinguishable from the display model's default zero.
-  const seasons = data.seasons ?? [];
+  const seasons = data.title.kind === 'show' && (!data.title.media || data.title.media.class === 'video')
+    ? seriesOrder(data.seasons ?? []) : data.seasons ?? [];
   const rowBackdropWidth = Math.min(artWidth, CARD_BACKDROP_WIDTH);
   const episodeCard = (episode: Title): Card => {
     const exact = seasons.find(season => season.id === episode.seasonId);
@@ -580,7 +585,11 @@ export function detailModel(
     crewPeople: (data.crew ?? []).map(person),
     canPlay: data.canPlay ?? false,
     resumeSeconds: position,
-    seasons: (data.seasons ?? []).map(t => card(t, '', images, artWidth, rowBackdropWidth)),
+    seasons: seasons.map(t => {
+      const season = card(t, '', images, artWidth, rowBackdropWidth);
+      if (season.kind !== 'season') return season;
+      return { ...season, poster: season.poster || titleCard.poster };
+    }),
     nextUp: data.nextUp === undefined ? undefined : data.nextUp ? [episodeCard(data.nextUp)] : [],
     episodes: (data.episodes ?? []).map(episodeCard),
     extras: extras.map(({ extra, playback }) => ({
