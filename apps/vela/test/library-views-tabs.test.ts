@@ -61,8 +61,12 @@ function browser(initial: Record<string, string> = {}, { lists = true } = {}) {
       removeEventListener: (type: string, listener: () => void) => { if (type === 'storage') listeners.delete(listener); },
     };
     let forget: (serverId: string) => void = () => {};
+    let retire: (serverId: string) => void = () => {};
     const box = new StateBox({ auth: { serverId: 'srv-1', viewerId: 'viewer-a' }, libraries: { value: shown ?? undefined }, libraryViews: {} } as unknown as VelaState);
-    const views = new LibraryViews(box, { onForget: (listener: (serverId: string) => void) => { forget = listener; } } as never);
+    const views = new LibraryViews(box, {
+      onForget: (listener: (serverId: string) => void) => { forget = listener; },
+      onRetire: (listener: (serverId: string) => void) => { retire = listener; },
+    } as never);
     const store = { getState: box.get, subscribe: box.subscribe, libraryViews: views, catalogue: { libraryRecommendationsAvailable: true } } as unknown as Vela;
     const stop = keepLibraryViews(store, storage, target);
     const deliver = () => { for (; held > 0; held--) for (const listener of listeners) listener(); };
@@ -72,15 +76,26 @@ function browser(initial: Record<string, string> = {}, { lists = true } = {}) {
     return {
       views, stop, deliver, press, pressTab, box,
       signIn: (serverId: string, viewerId: string) => box.update('auth', auth => ({ ...auth, serverId, viewerId })),
-      forget: (serverId: string) => forget(serverId),
+      // As Forget server does: the server is retired first, and a retire that throws stops the forget.
+      forget: (serverId: string) => { retire(serverId); forget(serverId); },
+      // A Forget server that stops after the server was retired (its registry write fails).
+      retire: (serverId: string) => retire(serverId),
       showLibraries: (value: Destination[]) => box.update('libraries', current => ({ ...current, value })),
       inGap: (save: () => void) => { between = save; },
       all: () => box.get().libraryViews, saved: (key: string) => box.get().libraryViews[key], viewer: (id: string) => viewerLibraryView(box.get(), id),
     };
   };
-  // The entries stored under their own keys, by library key; a cleared entry is an empty value.
+  // The entries stored under their own keys, by library key; a cleared entry is an empty value. An
+  // entry of a generation its server no longer has is `retired:<key>`; one without a generation, of a
+  // server that has one, `ignored:<key>`.
   const stored = () => Object.fromEntries([...values].filter(([key, value]) => key.startsWith(`${V3}.`) && value)
-    .map(([key, value]) => [key.slice(V3.length + 1), JSON.parse(value)]));
+    .map(([key, value]) => {
+      const parts = JSON.parse(key.slice(V3.length + 1)) as string[];
+      const own = JSON.stringify(parts.slice(-3));
+      const generation = values.get(`${V3}-gen.${parts.at(-3)}`);
+      const name = parts.length === 4 ? (generation === parts[0] ? own : `retired:${own}`) : generation ? `ignored:${own}` : own;
+      return [name, JSON.parse(value)];
+    }));
   return { tab, stored, values, writes, reads, failWrites: (fail: boolean | ((key: string) => boolean)) => { failWrites = fail; } };
 }
 
@@ -268,122 +283,364 @@ test('a storage read that throws neither stops the launch nor escapes a change o
   expect(() => tab.deliver()).not.toThrow();
 });
 
-test('forgetting a server clears the keys of its entries this tab holds', () => {
-  const page = browser({ [`${V3}.${movies}`]: JSON.stringify({ view: 'library' }), [`${V3}.${shows}`]: JSON.stringify({ view: 'library' }) });
-  const tab = page.tab();
-  tab.forget('srv-1');
-  expect(page.stored()).toEqual({});
-  expect(tab.all()).toEqual({});
-});
 
 const secondViewer = libraryViewKey('srv-1', 'viewer-b', 'movies');
+const secondShows = libraryViewKey('srv-1', 'viewer-b', 'shows');
 const otherServer = libraryViewKey('srv-2', 'viewer-a', 'movies');
+const choice = { view: 'library', sort: 'year', direction: 'desc' } as const;
+// Entries under their own keys without a generation, as this build writes for a server never
+// forgotten and as earlier builds wrote.
+const untagged = (choices: Record<string, LibraryViewChoice>) =>
+  Object.fromEntries(Object.entries(choices).map(([key, value]) => [`${V3}.${key}`, JSON.stringify(value)]));
+const generation = (page: ReturnType<typeof browser>, serverId = 'srv-1') => page.values.get(`${V3}-gen.${serverId}`);
+// The page's storage, which lists its keys, and a native store, which cannot.
+const stores = [{ lists: true }, { lists: false }];
 
-test('forgetting a server clears its entries this tab never loaded: another viewer\'s, and the older maps\' under empty keys of their own', () => {
-  // A v3 entry for a second viewer, never loaded in this session, and one on another server.
-  const v2 = JSON.stringify({ [libraryViewKey('srv-1', 'viewer-c', 'shows')]: { view: 'library' }, [otherServer]: { view: 'library' } });
-  const v1 = JSON.stringify({ [libraryViewKey('srv-1', 'viewer-d', 'shows')]: { view: 'library' } });
-  const page = browser({ [`${V3}.${secondViewer}`]: JSON.stringify({ view: 'library', sort: 'year', direction: 'desc' }), [`${V3}.${otherServer}`]: JSON.stringify({ view: 'collections' }), [V2]: v2, [V1]: v1 });
-  const tab = page.tab();
-  expect(tab.all()).toEqual({});
-  tab.forget('srv-1');
-  expect(page.stored()).toEqual({ [otherServer]: { view: 'collections' } });
-  // The older maps are only read: an empty key of its own stands over each of the server's entries.
-  expect(page.values.get(V2)).toBe(v2);
-  expect(page.values.get(V1)).toBe(v1);
-  expect(page.values.get(`${V3}.${libraryViewKey('srv-1', 'viewer-c', 'shows')}`)).toBe('');
-  expect(page.values.get(`${V3}.${libraryViewKey('srv-1', 'viewer-d', 'shows')}`)).toBe('');
-  // The server added again: nothing of the old entries comes back, for any viewer.
-  for (const viewerId of ['viewer-a', 'viewer-b', 'viewer-c', 'viewer-d']) {
+test('forgetting a server clears the entries this tab holds', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: { view: 'library' }, [shows]: { view: 'library' } }), options);
+    const tab = page.tab();
+    tab.forget('srv-1');
+    expect(page.stored()).toEqual({});
+    expect(tab.all()).toEqual({});
+    expect(page.tab().all()).toEqual({});
+  }
+});
+
+test('after a forget, no viewer gets an older entry back: another viewer\'s, an earlier build\'s or an older map\'s, and one read is emptied', () => {
+  for (const options of stores) {
+    const v2 = JSON.stringify({ [libraryViewKey('srv-1', 'viewer-c', 'shows')]: { view: 'library' }, [otherServer]: { view: 'library' } });
+    const v1 = JSON.stringify({ [libraryViewKey('srv-1', 'viewer-d', 'shows')]: { view: 'library' } });
+    const page = browser({ ...untagged({ [secondViewer]: choice, [otherServer]: { view: 'collections' } }), [V2]: v2, [V1]: v1 }, options);
+    // The first viewer forgets the server, never having loaded the second viewer's entry.
+    const tab = page.tab();
+    expect(tab.all()).toEqual({});
+    tab.forget('srv-1');
+    for (const viewerId of ['viewer-b', 'viewer-c', 'viewer-d', 'viewer-a']) {
+      const next = page.tab();
+      next.signIn('srv-1', viewerId);
+      expect(next.all()).toEqual({});
+    }
+    // Read once, the second viewer's old entry is no longer on disk; the older maps are left as they are.
+    expect(page.values.get(`${V3}.${secondViewer}`)).toBe('');
+    expect(page.values.get(V2)).toBe(v2);
+    expect(page.values.get(V1)).toBe(v1);
+    const other = page.tab();
+    other.signIn('srv-2', 'viewer-a');
+    expect(other.viewer('movies')).toEqual({ view: 'collections' });
+  }
+});
+
+test('a server never forgotten keeps its entries without a generation and the older maps\'', () => {
+  for (const options of stores) {
+    const page = browser({
+      ...untagged({ [secondViewer]: choice }),
+      [V2]: JSON.stringify({ [libraryViewKey('srv-1', 'viewer-c', 'shows')]: { view: 'library' } }),
+    }, options);
+    const tab = page.tab();
+    tab.pressTab('shows', 'library');
+    tab.forget('srv-2');
+    expect(generation(page)).toBeUndefined();
+    const read = (viewerId: string, id: string) => { const next = page.tab(); next.signIn('srv-1', viewerId); return next.viewer(id); };
+    expect(read('viewer-b', 'movies')).toEqual(choice);
+    expect(read('viewer-c', 'shows')).toEqual({ view: 'library' });
+    expect(read('viewer-a', 'shows')).toEqual({ view: 'library' });
+    // With no v2 map, the v1 map's.
+    const older = browser({ [V1]: JSON.stringify({ [libraryViewKey('srv-1', 'viewer-d', 'shows')]: { view: 'collections' } }) }, options);
+    older.tab().forget('srv-2');
+    const next = older.tab();
+    next.signIn('srv-1', 'viewer-d');
+    expect(next.viewer('shows')).toEqual({ view: 'collections' });
+  }
+});
+
+test('forgetting a server never touches another whose id starts the same', () => {
+  for (const options of stores) {
+    const tenth = libraryViewKey('srv-10', 'viewer-a', 'movies');
+    const page = browser(untagged({ [tenth]: { view: 'library' } }), options);
+    // srv-10 is forgotten and saved again under its new generation; then srv-1 is forgotten.
+    const tab = page.tab();
+    tab.forget('srv-10');
+    tab.signIn('srv-10', 'viewer-a');
+    tab.pressTab('movies', 'collections');
+    const saved = generation(page, 'srv-10');
+    page.tab().forget('srv-1');
+    expect(generation(page, 'srv-10')).toBe(saved);
+    expect(page.stored()).toEqual({ [tenth]: { view: 'collections' } });
     const next = page.tab();
-    next.signIn('srv-1', viewerId);
+    next.signIn('srv-10', 'viewer-a');
+    expect(next.viewer('movies')).toEqual({ view: 'collections' });
+  }
+});
+
+test('the server added again with the same id starts clean, saves work, and a second forget retires them', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: choice }), options);
+    page.tab().forget('srv-1');
+    const first = generation(page);
+    expect(first).toBeDefined();
+    const tab = page.tab();
+    expect(tab.all()).toEqual({});
+    tab.pressTab('movies', 'collections');
+    expect(page.stored()).toEqual({ [movies]: { view: 'collections' } });
+    expect(page.tab().viewer('movies')).toEqual({ view: 'collections' });
+    // Forgotten again from a tab that never loaded it: the web finds the entry; a native store
+    // cannot list it, so it stays on disk under the retired generation, which nothing reads.
+    page.tab('now', undefined, null).forget('srv-1');
+    expect(generation(page)).not.toBe(first);
+    expect(page.stored()).toEqual(options.lists ? {} : { [`retired:${movies}`]: { view: 'collections' } });
+    expect(page.tab().all()).toEqual({});
+  }
+});
+
+test('a forget whose generation read throws still retires the server', () => {
+  for (const options of stores) {
+    const page = browser({}, options);
+    page.tab().forget('srv-1');
+    const earlier = page.tab();
+    earlier.signIn('srv-1', 'viewer-b');
+    earlier.pressTab('movies', 'library');
+    earlier.stop();
+    const key = `${V3}-gen.srv-1`;
+    let throws = true;
+    const tab = page.tab('now', name => {
+      if (name === key && throws) { throws = false; throw new Error('storage unavailable'); }
+      return page.values.get(name) ?? null;
+    }, null);
+    tab.forget('srv-1');
+    const next = page.tab();
+    next.signIn('srv-1', 'viewer-b');
     expect(next.all()).toEqual({});
   }
 });
 
-test('on a native store, which cannot list its keys, a server\'s index names every entry written for it, so forgetting the server clears entries an earlier run wrote for another viewer', () => {
-  const page = browser({}, { lists: false });
-  // An earlier run: the second viewer saves Movies, and Shows on another server.
-  const earlier = page.tab();
-  earlier.signIn('srv-1', 'viewer-b');
-  earlier.press('movies', { sort: 'year', direction: 'desc' });
-  earlier.signIn('srv-2', 'viewer-a');
-  earlier.pressTab('movies', 'collections');
-  earlier.stop();
-  // This run: the first viewer forgets the server, never having loaded the second viewer's entry.
-  const tab = page.tab();
-  expect(tab.all()).toEqual({});
-  tab.forget('srv-1');
-  expect(page.stored()).toEqual({ [otherServer]: { view: 'collections' } });
-  const next = page.tab();
-  next.signIn('srv-1', 'viewer-b');
-  expect(next.all()).toEqual({});
+test('a window opened before the forget writes nothing after it, so never over a choice made after the server was added again', () => {
+  // The old window saved under no generation, or under the one an earlier forget gave the server.
+  for (const [options, earlier] of stores.flatMap(options => [[options, false], [options, true]] as const)) {
+    const page = browser({}, options);
+    if (earlier) page.tab('none').forget('srv-1');
+    const old = page.tab('none');
+    old.signIn('srv-1', 'viewer-b');
+    old.press('movies', choice);
+    expect(page.stored()).toEqual({ [secondViewer]: choice });
+    page.tab('none').forget('srv-1');
+    const fresh = () => { const next = page.tab('none'); next.signIn('srv-1', 'viewer-b'); return next; };
+    expect(fresh().all()).toEqual({});
+    // The viewer, in a window opened after the forget, saves Movies; then the old window saves it too.
+    fresh().pressTab('movies', 'library');
+    page.writes.length = 0;
+    old.press('movies', { sort: 'title', direction: 'asc' });
+    old.pressTab('movies', 'collections');
+    expect(page.writes).toEqual([]);
+    expect(fresh().viewer('movies')).toEqual({ view: 'library' });
+    expect(page.stored()[secondViewer]).toEqual({ view: 'library' });
+  }
 });
 
-test('on a native store, an entry is written only once its server\'s index names it: an index that cannot be read keeps the change for this run', () => {
-  const page = browser({}, { lists: false });
-  const tab = page.tab('now', key => {
-    if (key.startsWith(`${V3}-server.`)) throw new Error('storage unavailable');
-    return page.values.get(key) ?? null;
-  });
-  tab.press('movies', { sort: 'year', direction: 'desc' });
-  expect(tab.viewer('movies')).toEqual({ sort: 'year', direction: 'desc' });
-  expect(page.stored()).toEqual({});
+test('a generation that cannot be read or is malformed loads nothing, saves nothing and overwrites nothing for that server', () => {
+  for (const options of stores) {
+    const page = browser({}, options);
+    page.tab().forget('srv-1');
+    page.tab().pressTab('movies', 'library');
+    const saved = generation(page)!;
+    for (const broken of ['{"truncated', '', 'not a generation!']) {
+      page.values.set(`${V3}-gen.srv-1`, broken);
+      const tab = page.tab();
+      expect(tab.all()).toEqual({});
+      page.writes.length = 0;
+      tab.pressTab('movies', 'collections');
+      tab.pressTab('shows', 'library');
+      expect(page.writes).toEqual([]);
+    }
+    const unreadable = page.tab('now', name => { if (name === `${V3}-gen.srv-1`) throw new Error('storage unavailable'); return page.values.get(name) ?? null; });
+    expect(unreadable.all()).toEqual({});
+    page.writes.length = 0;
+    unreadable.pressTab('movies', 'collections');
+    expect(page.writes).toEqual([]);
+    page.values.set(`${V3}-gen.srv-1`, saved);
+    expect(page.tab().viewer('movies')).toEqual({ view: 'library' });
+  }
 });
 
-test('on a native store, an entry whose clear fails stays in its server\'s index, so the next forget clears it', () => {
-  const page = browser({}, { lists: false });
-  const earlier = page.tab();
-  earlier.signIn('srv-1', 'viewer-b');
-  earlier.press('movies', { sort: 'year', direction: 'desc' });
-  earlier.pressTab('shows', 'library');
-  earlier.stop();
-  const tab = page.tab();
-  page.failWrites(key => key === `${V3}.${secondViewer}`);
-  tab.forget('srv-1');
-  expect(page.stored()).toEqual({ [secondViewer]: { sort: 'year', direction: 'desc' } });
-  expect(JSON.parse(page.values.get(`${V3}-server.srv-1`)!)).toEqual([secondViewer]);
-  page.failWrites(false);
-  tab.forget('srv-1');
-  expect(page.stored()).toEqual({});
-  expect(page.values.get(`${V3}-server.srv-1`)).toBe('');
+test('a clean-up that fails leaves nothing that counts, after a restart too, and an older entry read then is emptied', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [secondViewer]: choice, [movies]: { view: 'library' } }), options);
+    const tab = page.tab();
+    page.failWrites(key => key.startsWith(`${V3}.`));
+    tab.forget('srv-1');
+    expect(generation(page)).toBeDefined();
+    page.failWrites(false);
+    for (const viewerId of ['viewer-a', 'viewer-b']) {
+      const next = page.tab();
+      next.signIn('srv-1', viewerId);
+      expect(next.all()).toEqual({});
+    }
+    expect(page.stored()).toEqual({});
+  }
 });
 
-test('two tabs forgetting two servers at once over the older map: both servers\' old entries stay gone', () => {
-  const first = libraryViewKey('srv-1', 'viewer-c', 'shows');
-  const second = libraryViewKey('srv-2', 'viewer-c', 'shows');
-  const page = browser({ [V2]: JSON.stringify({ [first]: { view: 'library' }, [second]: { view: 'collections' } }) });
-  const one = page.tab('later');
-  const two = page.tab('later');
-  // The second tab's forget lands after the first tab read the older map, before its first write.
-  one.inGap(() => two.forget('srv-2'));
-  one.forget('srv-1');
-  for (const [serverId, viewerId] of [['srv-1', 'viewer-c'], ['srv-2', 'viewer-c']] as const) {
+test('a forget whose generation cannot be written fails, changes nothing, and can be tried again', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [secondViewer]: choice, [movies]: { view: 'library' } }), options);
+    const tab = page.tab();
+    page.failWrites(key => key.startsWith(`${V3}-gen.`));
+    expect(() => tab.forget('srv-1')).toThrow();
+    page.failWrites(false);
+    expect(tab.viewer('movies')).toEqual({ view: 'library' });
+    expect(page.stored()).toEqual({ [secondViewer]: choice, [movies]: { view: 'library' } });
+    tab.forget('srv-1');
     const next = page.tab();
-    next.signIn(serverId, viewerId);
+    next.signIn('srv-1', 'viewer-b');
     expect(next.all()).toEqual({});
   }
 });
 
-test('on a native store, a forget whose index read throws leaves the index as it is, so the next forget clears another viewer\'s entry', () => {
-  const page = browser({}, { lists: false });
-  const earlier = page.tab();
-  earlier.signIn('srv-1', 'viewer-b');
-  earlier.press('movies', { sort: 'year', direction: 'desc' });
-  earlier.stop();
-  const index = `${V3}-server.srv-1`;
-  let throws = true;
-  const tab = page.tab('now', key => {
-    if (key === index && throws) { throws = false; throw new Error('storage unavailable'); }
-    return page.values.get(key) ?? null;
-  });
-  tab.forget('srv-1');
-  expect(page.stored()).toEqual({ [secondViewer]: { sort: 'year', direction: 'desc' } });
-  expect(JSON.parse(page.values.get(index)!)).toEqual([secondViewer]);
-  tab.forget('srv-1');
-  expect(page.stored()).toEqual({});
-  // An index that does not hold a list is left as it is too.
-  page.values.set(index, '{"not":"a list"}');
-  tab.forget('srv-1');
-  expect(page.values.get(index)).toBe('{"not":"a list"}');
+test('after a forget, two tabs saving different libraries at once both survive', () => {
+  for (const options of stores) {
+    const page = browser({}, options);
+    page.tab().forget('srv-1');
+    const first = page.tab('later');
+    const other = page.tab('later');
+    first.inGap(() => other.press('shows', { view: 'library' }));
+    first.press('movies', { sort: 'year', direction: 'desc' });
+    const next = page.tab();
+    expect(next.viewer('movies')).toEqual({ sort: 'year', direction: 'desc' });
+    expect(next.viewer('shows')).toEqual({ view: 'library' });
+  }
+});
+
+test('a window whose viewer signed in before its libraries were listed keeps the generation it signed in with', () => {
+  for (const options of stores) {
+    const page = browser({}, options);
+    // The window signs in; its libraries are not listed yet.
+    const pending = page.tab('none', undefined, null);
+    // Another window forgets the server, adds it again with the same id and saves Movies.
+    page.tab('none').forget('srv-1');
+    page.tab('none').pressTab('movies', 'library');
+    // The list arrives: the old window loads nothing, and its pick writes over nothing.
+    pending.showLibraries(libraries);
+    expect(pending.all()).toEqual({});
+    pending.pressTab('movies', 'collections');
+    expect(page.stored()).toEqual({ [movies]: { view: 'library' } });
+    expect(page.tab().viewer('movies')).toEqual({ view: 'library' });
+  }
+});
+
+test('a window loaded before another forgets the server drops what it holds, the older maps\' choices too, and writes nothing until its viewer loads again', () => {
+  for (const options of stores) {
+    const page = browser({ [V2]: JSON.stringify({ [movies]: { view: 'library', sort: 'year', direction: 'desc' } }) }, options);
+    const old = page.tab(options.lists ? 'now' : 'none');
+    expect(old.viewer('movies')).toEqual({ view: 'library', sort: 'year', direction: 'desc' });
+    page.tab('none').forget('srv-1');
+    page.writes.length = 0;
+    // The web tab has the storage event; the native window finds out at its next press.
+    old.pressTab('shows', 'library');
+    expect(old.viewer('movies')).toBeUndefined();
+    expect(page.writes).toEqual([]);
+    expect(page.tab().all()).toEqual({});
+    // Its viewer loaded again: it saves under the new generation.
+    old.signIn('srv-1', 'viewer-b');
+    old.signIn('srv-1', 'viewer-a');
+    old.pressTab('shows', 'library');
+    expect(page.tab().viewer('shows')).toEqual({ view: 'library' });
+  }
+});
+
+test('a generation that cannot be read for a while loads and writes nothing meanwhile, and the window recovers without loading its viewer again', () => {
+  for (const options of stores) {
+    const page = browser({}, options);
+    page.tab().forget('srv-1');
+    let broken: 'throws' | 'malformed' | undefined;
+    const reading = (name: string) => {
+      if (name === `${V3}-gen.srv-1` && broken === 'throws') throw new Error('storage unavailable');
+      if (name === `${V3}-gen.srv-1` && broken === 'malformed') return '{"truncated';
+      return page.values.get(name) ?? null;
+    };
+    const tab = page.tab('none', reading);
+    tab.pressTab('movies', 'library');
+    for (const failure of ['throws', 'malformed'] as const) {
+      broken = failure;
+      page.writes.length = 0;
+      tab.pressTab('shows', 'collections');
+      expect(page.writes).toEqual([]);
+      broken = undefined;
+      tab.pressTab('documentaries', 'library');
+      expect(page.tab().viewer('documentaries')).toEqual({ view: 'library' });
+      tab.pressTab('documentaries', 'recommended');
+    }
+    // A server never forgotten, whose generation could not be read when the viewer loaded: its
+    // absence is taken once it can be read.
+    const never = browser(untagged({ [movies]: { view: 'library' } }), options);
+    let throws = true;
+    const late = never.tab('none', name => {
+      if (name === `${V3}-gen.srv-1` && throws) throw new Error('storage unavailable');
+      return never.values.get(name) ?? null;
+    });
+    expect(late.all()).toEqual({});
+    throws = false;
+    late.pressTab('shows', 'library');
+    expect(never.tab().viewer('shows')).toEqual({ view: 'library' });
+    expect(never.tab().viewer('movies')).toEqual({ view: 'library' });
+  }
+});
+
+test('a window whose generation could not be read when its viewer loaded does not take one a forget gave the server meanwhile', () => {
+  for (const options of stores) {
+    const page = browser({}, options);
+    // B signs in with its libraries pending, and its generation read throws.
+    let throws = true;
+    const b = page.tab('none', name => {
+      if (name === `${V3}-gen.srv-1` && throws) throw new Error('storage unavailable');
+      return page.values.get(name) ?? null;
+    }, null);
+    throws = false;
+    // A forgets the server, adds it again with the same id and saves Movies as Library.
+    page.tab('none').forget('srv-1');
+    page.tab('none').pressTab('movies', 'library');
+    // B's list arrives and B picks Collections: A's choice survives, and B wrote nothing.
+    b.showLibraries(libraries);
+    expect(b.all()).toEqual({});
+    page.writes.length = 0;
+    b.pressTab('movies', 'collections');
+    expect(page.writes).toEqual([]);
+    expect(page.tab().viewer('movies')).toEqual({ view: 'library' });
+    // Its viewer loaded again, B saves normally.
+    b.signIn('srv-1', 'viewer-b');
+    b.signIn('srv-1', 'viewer-a');
+    expect(b.viewer('movies')).toEqual({ view: 'library' });
+    b.pressTab('movies', 'collections');
+    expect(page.tab().viewer('movies')).toEqual({ view: 'collections' });
+  }
+});
+
+test('a forget landing between two libraries\' reads leaves none of the server\'s choices in memory', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: { view: 'library' }, [shows]: { view: 'collections' } }), options);
+    // Another window forgets the server just after this window read Movies at launch.
+    let armed = true;
+    const tab = page.tab('none', name => {
+      const value = page.values.get(name) ?? null;
+      if (name === `${V3}.${movies}` && armed) { armed = false; page.values.set(`${V3}-gen.srv-1`, 'rotated00'); }
+      return value;
+    });
+    expect(armed).toBe(false);
+    expect(tab.all()).toEqual({});
+  }
+});
+
+test('a forget stopped after the server was retired leaves the window able to save once its viewer loads again', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: { view: 'library' } }), options);
+    const tab = page.tab();
+    tab.retire('srv-1');
+    page.writes.length = 0;
+    tab.pressTab('shows', 'library');
+    expect(page.writes).toEqual([]);
+    tab.signIn('srv-1', 'viewer-b');
+    tab.signIn('srv-1', 'viewer-a');
+    expect(tab.all()).toEqual({});
+    tab.pressTab('shows', 'collections');
+    expect(page.tab().viewer('shows')).toEqual({ view: 'collections' });
+    expect(page.tab().viewer('movies')).toBeUndefined();
+  }
 });

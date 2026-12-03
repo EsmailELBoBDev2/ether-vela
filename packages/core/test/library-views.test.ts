@@ -8,7 +8,8 @@ import {
   viewerLibraryView,
 } from '../src/store/library-views';
 import { StateBox } from '../src/store/state';
-import type { VelaState } from '../src';
+import { createVela, type VelaState } from '../src';
+import { MemoryStore, restoreFetch, routeFetch } from './helpers';
 
 const defaults = { view: 'recommended', sort: 'server', direction: 'asc' } as const;
 
@@ -53,7 +54,7 @@ describe('library views store', () => {
   const setup = (serverId: string, viewerId: string, libraryViews = {}) => {
     const box = new StateBox({ auth: { serverId, viewerId }, libraryViews } as unknown as VelaState);
     let forget: (id: string) => void = () => {};
-    const store = new LibraryViews(box, { onForget: (listener: (id: string) => void) => { forget = listener; } } as never);
+    const store = new LibraryViews(box, { onForget: (listener: (id: string) => void) => { forget = listener; }, onRetire: () => {} } as never);
     return { box, store, forget: (id: string) => forget(id) };
   };
 
@@ -128,5 +129,36 @@ describe('library views store', () => {
     // Picking that default explicitly clears it.
     store.remember('movies', { sort: 'year', direction: 'desc' }, now);
     expect(viewerLibraryView(box.get(), 'movies')).toEqual({ view: 'collections' });
+  });
+});
+
+describe('forgetting a server', () => {
+  const ONE = '00000000-0000-4000-8000-000000000001';
+  const TWO = '00000000-0000-4000-8000-000000000002';
+  test('retires its library views while it is still listed, and a retire that throws stops the removal, which can be tried again', async () => {
+    routeFetch({});
+    try {
+      const secrets = new MemoryStore();
+      secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
+        { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/' },
+        { id: TWO, kind: 'plex', name: 'Two', origin: 'http://two.test', basePath: '/' },
+      ] }));
+      const vela = createVela({ secrets, device: { name: 'Web', platform: 'web' }, appVersion: '0.1.0', artWidth: 640, rendererVersion: 1, media: {} as never });
+      const listed = () => (JSON.parse(secrets.get('vela.servers') ?? '{"servers":[]}') as { servers: { id: string }[] }).servers.map(record => record.id);
+      vela.libraryViews.retire = () => { throw new Error('storage full'); };
+      const failed = await vela.servers.remove(TWO);
+      expect(failed).toEqual({ id: '', error: 'storage full' });
+      expect(listed()).toEqual([ONE, TWO]);
+      const retired: { id: string; listed: string[] }[] = [];
+      vela.libraryViews.retire = id => { retired.push({ id, listed: listed() }); };
+      expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
+      expect(retired).toEqual([{ id: TWO, listed: [ONE, TWO] }]);
+      expect(listed()).toEqual([ONE]);
+      // A server no longer listed is not retired again.
+      expect((await vela.servers.remove(TWO)).error).not.toBe('');
+      expect(retired).toHaveLength(1);
+    } finally {
+      restoreFetch();
+    }
   });
 });

@@ -129,7 +129,7 @@ const model = (extra: object = {}) => ({
 function page(tabId: string, query: LibraryQuery = {}, extra: { model?: object; facetTitle?: string; view?: string; library?: Destination; saved?: LibraryViewChoice } = {}) {
   const destinationShown = extra.library ?? destination();
   const box = new StateBox({ auth: { serverId: 'srv-1', viewerId: 'viewer-a' }, libraries: { value: [destinationShown] }, libraryViews: {} } as unknown as VelaState);
-  const views = new LibraryViews(box, { onForget: () => {} } as never);
+  const views = new LibraryViews(box, { onForget: () => {}, onRetire: () => {} } as never);
   const store = { getState: box.get, catalogue: { libraryRecommendationsAvailable: true }, libraryViews: views } as unknown as Vela;
   views.remember('movies', extra.saved ?? { view: 'library', sort: 'year', direction: 'desc' }, libraryOpening(store, destinationShown).defaults);
   const library = { page: { model: model(extra.model), tabId, view: extra.view ?? (tabId === 'recent' ? 'view' : tabId), facetTitle: extra.facetTitle } } as never;
@@ -140,18 +140,60 @@ function page(tabId: string, query: LibraryQuery = {}, extra: { model?: object; 
 }
 const kept = { view: 'library', sort: 'year', direction: 'desc' };
 
-test('pressing the tab already on show keeps the saved choice, and so does a sort picked in a Smart View', () => {
-  // A link naming the library's opening: its own tab pressed again.
+test('after a link to the opening, pressing its tab on show is kept and keeps the saved sort; opening the link alone keeps nothing', () => {
+  // Saved: Library by year, descending. The link `?view=recommended` shows Recommendations.
   const opening = page('recommended', {}, { model: { sort: 'server', direction: 'asc' } });
+  expect(opening.saved()).toEqual(kept);
   opening.dispatch('libraryView', 'recommended');
   expect(routed).toHaveLength(1);
-  expect(opening.saved()).toEqual(kept);
+  expect(opening.saved()).toEqual({ sort: 'year', direction: 'desc' });
+  // The saved tab pressed again on show is kept as it is.
+  const library = page('library', { sort: 'year', direction: 'desc' }, { model: { sort: 'year', direction: 'desc' } });
+  library.dispatch('libraryView', 'library');
+  expect(library.saved()).toEqual(kept);
+});
+
+test('after a link with another direction, pressing the direction on show is kept and keeps the saved tab', () => {
+  // The link `?view=library&sort=year&dir=asc` shows Year ascending; Ascending is pressed on show.
+  const linked = page('library', { sort: 'year', direction: 'asc' }, { model: { sort: 'year', direction: 'asc' } });
+  expect(linked.saved()).toEqual(kept);
+  linked.dispatch('librarySortFlip', 'asc');
+  expect(routed).toHaveLength(1);
+  expect(linked.saved()).toEqual({ view: 'library', sort: 'year', direction: 'asc' });
+  // The other direction pressed turns the order round, as a flip does.
+  linked.dispatch('librarySortFlip', 'desc');
+  expect(routed[1]).toMatchObject({ sort: 'year', dir: 'desc' });
+  expect(linked.saved()).toEqual(kept);
+});
+
+test('a sort or direction picked in a Smart View keeps nothing', () => {
   // A Smart View reads with its own sort and direction, so a sort picked there changes nothing on show.
   const smart = page('recent', {}, { model: { sort: 'lastViewed', direction: 'desc' } });
   smart.dispatch('librarySort', 'title');
   smart.dispatch('librarySortFlip', '');
-  expect(routed).toHaveLength(2);
+  smart.dispatch('librarySortFlip', 'desc');
+  expect(routed).toHaveLength(3);
   expect(smart.saved()).toEqual(kept);
+});
+
+test('on a tab listing one level, which fixes no sort or direction, picking the sort or direction on show is kept', () => {
+  // Audiobooks shows Added ascending; Library by year, descending is saved.
+  const audiobooks = { id: 'audiobooks', label: 'Audiobooks', kind: 'library', level: 'audiobook' };
+  const shown = { tabs: [...tabs, audiobooks], sort: 'added', direction: 'asc', sorts: [...model().sorts, { id: 'added', directions: ['asc', 'desc'] }] };
+  const sort = page('audiobooks', { sort: 'added', direction: 'asc' }, { model: shown, view: 'library' });
+  sort.dispatch('librarySort', 'added');
+  expect(sort.saved()).toEqual({ view: 'library', sort: 'added', direction: 'asc' });
+  const direction = page('audiobooks', { sort: 'added', direction: 'asc' }, { model: shown, view: 'library' });
+  direction.dispatch('librarySortFlip', 'asc');
+  expect(direction.saved()).toEqual({ view: 'library', sort: 'added', direction: 'asc' });
+  // A Smart View fixing only its sort: the direction on show picked is kept, the sort on show is not.
+  const recent = { id: 'recent', label: 'Recently watched', kind: 'view', sort: 'lastViewed' };
+  const fixedSort = { tabs: [tabs[0], tabs[1], recent], sort: 'lastViewed', direction: 'desc', sorts: [...model().sorts, { id: 'lastViewed', directions: ['asc', 'desc'] }] };
+  const smart = page('recent', {}, { model: fixedSort });
+  smart.dispatch('librarySort', 'title');
+  expect(smart.saved()).toEqual(kept);
+  smart.dispatch('librarySortFlip', 'desc');
+  expect(smart.saved()).toEqual({ view: 'library', sort: 'lastViewed', direction: 'desc' });
 });
 
 test('after a link to Library shows the default sort, picking that sort is kept and keeps the saved tab; opening the link alone keeps nothing', () => {

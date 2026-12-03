@@ -243,6 +243,45 @@ describe('Library view memory release gate', () => {
     }
   });
 
+  test('after a link to the opening, tapping its selected tab is kept with the saved sort', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    try {
+      await openMovies(app, screen);
+      await pickYear(browser, screen);
+      await openMovies(app, screen, '?view=recommended');
+      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Recommendations', params: { view: 'recommended' } });
+      expect(await saved(browser)).toEqual(entry);
+      await screen.getByRole('tab', 'Recommendations').first().tap();
+      await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { sort: 'year', direction: 'desc' } }]);
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Recommendations', params: { sort: 'year', dir: 'desc' } });
+    } finally {
+      await clearPreference(browser);
+    }
+  });
+
+  test('after a link with another direction, tapping the selected direction is kept with the saved tab', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    try {
+      await openMovies(app, screen);
+      await pickYear(browser, screen);
+      await openMovies(app, screen, '?view=library&sort=year&dir=asc');
+      const ascending = { tab: 'Library', sort: 'Sort: Year, Ascending', params: { view: 'library', sort: 'year', dir: 'asc' } };
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(ascending);
+      expect(await saved(browser)).toEqual(entry);
+      await screen.getByTestId('library-sort').first().tap();
+      await screen.getByRole('radio', 'Ascending').tap();
+      await screen.getByRole('button', 'Done').tap();
+      await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library', sort: 'year', direction: 'asc' } }]);
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(ascending);
+    } finally {
+      await clearPreference(browser);
+    }
+  });
+
   test('after a link to another tab, picking a tab keeps the saved sort', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1440, height: 900 });

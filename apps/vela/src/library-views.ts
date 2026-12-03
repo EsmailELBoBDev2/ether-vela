@@ -5,22 +5,27 @@
 // changes and on the page's `storage` event when another tab writes, and a library's own entry again
 // before each change to it (so the change applies to the entry as stored at that moment). Two tabs saving the same library at once:
 // the later write wins that one entry. Storage reads and writes are synchronous (SecretStore:
-// localStorage on the web). When a server is forgotten, every stored entry for it is cleared, for
-// every viewer, loaded or not: the page's storage lists its keys; a native store cannot, so there
-// each server has an index of the entry keys written for it (see `indexed`).
+// localStorage on the web). Forgetting a server gives it a new generation, which is part of every
+// entry key written after it, so no entry stored before counts again, for any viewer, without
+// having to find them all (a native store cannot list its keys).
 import { useEffect } from 'react';
 import { libraryViewKey, type SecretStore, type Vela, type VelaState } from '@vela/core';
 import { preferences } from './data/preferences';
 
-// v3: one key per entry, `library-views.v3.<libraryViewKey>`; an empty value is a cleared entry.
-// While a library has no v3 key, its entry is read from the v2 map (else the v1 map), as read at
-// launch; nothing is copied, and v2 and v1 are never written. The first save or clear writes the key.
+// v3: one key per entry; an empty value is a cleared entry. A server never forgotten has no
+// generation, and its entries are `library-views.v3.<libraryViewKey>`; while a library has no such
+// key, its entry is read from the v2 map (else the v1 map), as read at launch; nothing is copied, and
+// v2 and v1 are never written. Once a server has a generation, its entries are
+// `library-views.v3.["<generation>","<server>","<viewer>","<library>"]` and nothing else counts.
 const LIBRARY_VIEWS = 'library-views.v3';
 const LIBRARY_VIEWS_V2 = 'library-views.v2';
 const LIBRARY_VIEWS_V1 = 'library-views';
-const entryKey = (key: string) => `${LIBRARY_VIEWS}.${key}`;
-// Native only: `library-views.v3-server.<serverId>`, a JSON list of the entry keys written for it.
-const serverIndex = (serverId: string) => `${LIBRARY_VIEWS}-server.${serverId}`;
+const entryKey = (key: string, generation: string | null) =>
+  `${LIBRARY_VIEWS}.${generation ? JSON.stringify([generation, ...(JSON.parse(key) as string[])]) : key}`;
+// `library-views.v3-gen.<serverId>`: the server's generation, a new random one each time it is forgotten.
+const generationKey = (serverId: string) => `${LIBRARY_VIEWS}-gen.${serverId}`;
+const GENERATION = /^[a-z0-9]{8,40}$/;
+const newGeneration = () => (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).padEnd(8, '0');
 
 type StorageEvents = { addEventListener(type: 'storage', listener: () => void): void; removeEventListener(type: 'storage', listener: () => void): void };
 
@@ -39,7 +44,7 @@ const serverOf = (key: string): string | undefined => {
 };
 
 /** `storage.keys`, where the store lists its keys (the page's storage), finds a forgotten server's
- * entries; without it, saves keep an index of them for each server. */
+ * stored entries to empty them; without it, only the entries this run knows are emptied. */
 export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): string[] }, page?: StorageEvents): () => void {
   // A read that throws is `undefined`: nothing is loaded from it or written over it.
   const read = (key: string): string | null | undefined => {
@@ -58,6 +63,45 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
   const olderText = v2 === null ? read(LIBRARY_VIEWS_V1) : v2;
   const older = parsed(olderText ?? null);
   const fallback = (key: string): unknown => older && typeof older === 'object' ? (older as Record<string, unknown>)[key] : undefined;
+  // The generation of the active server as read when its viewer loaded (signed in, or another
+  // server or viewer made active): a string, or `null` for a server never forgotten. It holds only
+  // while the stored generation is the same, which every read and save checks first: once it differs
+  // (the server was forgotten, here or in another window) the window drops what it holds for that
+  // server and writes nothing until its viewer loads again, so a save from a window opened before a
+  // forget never lands over a choice made after it. A generation that cannot be read, or is
+  // malformed, loads and writes nothing that time; if it could not be read when the viewer loaded,
+  // the first read that finds none (a server never forgotten) takes that, and one that finds a
+  // generation leaves the window without until its viewer loads again.
+  let pin: { serverId: string; generation: string | null; stale: boolean } | undefined;
+  const generationOf = (serverId: string): string | null | false => {
+    const text = read(generationKey(serverId));
+    return text === null ? null : text !== undefined && GENERATION.test(text) ? text : false;
+  };
+  const loadViewer = () => {
+    const { serverId, viewerId } = store.getState().auth;
+    const generation = serverId && viewerId ? generationOf(serverId) : false;
+    pin = serverId && generation !== false ? { serverId, generation, stale: false } : undefined;
+    texts.clear();
+  };
+  /** The stored generation of a server, while this window's pin holds; `false` otherwise. */
+  const current = (serverId: string | undefined): string | null | false => {
+    if (!serverId || pin?.stale || (pin && pin.serverId !== serverId)) return false;
+    const generation = generationOf(serverId);
+    if (generation === false) return false;
+    if (!pin) {
+      if (serverId !== store.getState().auth.serverId || generation !== null) return false;
+      pin = { serverId, generation, stale: false };
+    }
+    if (generation === pin.generation) return generation;
+    pin.stale = true;
+    const held = store.getState().libraryViews;
+    const kept = Object.fromEntries(Object.entries(held).filter(([key]) => serverOf(key) !== serverId));
+    if (Object.keys(kept).length !== Object.keys(held).length) {
+      refreshing = true;
+      try { store.libraryViews.refresh(kept); } finally { refreshing = false; }
+    }
+    return false;
+  };
   let saved = store.getState().libraryViews;
   let scope = store.getState();
   let refreshing = false;
@@ -66,12 +110,18 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
     const next = { ...store.getState().libraryViews };
     let changed = false;
     for (const key of keys) {
-      const own = read(entryKey(key));
-      const lost = own === undefined || (own === null && olderText === undefined);
+      const generation = current(serverOf(key));
+      const own = generation === false ? undefined : read(entryKey(key, generation));
+      // A forgotten server's entry without a generation (stored before the forget, or by an earlier
+      // build) no longer counts, and is emptied once read.
+      if (generation && read(entryKey(key, null))) write(entryKey(key, null), '');
+      const lost = own === undefined || (own === null && generation === null && olderText === undefined);
+      // Stale part-way (a forget between two reads): what this refresh read is dropped too.
+      if (generation === false && pin?.stale) return;
       if (lost) unread.add(key);
       else unread.delete(key);
       if (lost) continue;
-      const earlier = own === null ? fallback(key) : undefined;
+      const earlier = own === null && generation === null ? fallback(key) : undefined;
       const text = own ?? (earlier ? JSON.stringify(earlier) : '');
       if (text === (texts.get(key) ?? (next[key] ? JSON.stringify(next[key]) : ''))) continue;
       texts.set(key, text);
@@ -85,50 +135,24 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
     try { store.libraryViews.refresh(next); } finally { refreshing = false; }
   };
   const refreshViewer = () => refresh(viewerKeys(store.getState()));
-  // On a store that cannot list its keys, an entry is written only once its server's index names it,
-  // so no stored entry is missing from the index. A native store has one writer, this run, and its
-  // calls are synchronous, so the index's read and write cannot interleave with another's.
-  const indexed = (key: string) => {
-    if (storage.keys) return true;
-    const serverId = serverOf(key);
-    if (!serverId) return false;
-    const text = read(serverIndex(serverId));
-    const list = parsed(text ?? null) ?? [];
-    if (text === undefined || !Array.isArray(list)) return false;
-    return list.includes(key) || write(serverIndex(serverId), JSON.stringify([...list, key]));
-  };
-  // Every stored entry of a forgotten server is cleared, whoever saved it. The older maps are only
-  // read: each of the server's entries there gets an empty key of its own, which stands over it, so
-  // the server added again does not read it back (the empty key holds no choice). On a native store
-  // the index keeps the keys whose clear failed, so the next forget tries them again.
-  const serverRemoved = (serverId: string) => {
-    for (const name of [LIBRARY_VIEWS_V2, LIBRARY_VIEWS_V1]) {
-      const map = parsed(read(name) ?? null);
-      if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
-      for (const key of Object.keys(map)) {
-        if (serverOf(key) === serverId && read(entryKey(key)) === null && write(entryKey(key), '')) texts.set(key, '');
-      }
-    }
-    // The index is read once. One that cannot be read, or holds no list, is left as it is for the
-    // next forget; only the entries this run held were cleared.
-    const indexText = storage.keys ? null : read(serverIndex(serverId));
-    const indexList = parsed(indexText ?? null) ?? [];
-    const indexOk = indexText !== undefined && Array.isArray(indexList);
-    let keys: unknown = [];
+  // Before a server is removed: its new generation is stored, or the removal stops here. Then, as
+  // far as can be found, its stored entries are emptied: on the page's storage those without a
+  // generation and those of the generation just retired (never another: the server added again in
+  // another tab may already have saved under a newer one); on a native store those this run knows.
+  const retire = (serverId: string) => {
+    const old = generationOf(serverId);
+    if (!write(generationKey(serverId), newGeneration())) throw new Error('Library views could not be reset for this server');
+    const known = [...new Set([...texts.keys(), ...Object.keys(store.getState().libraryViews)])].filter(key => serverOf(key) === serverId);
+    const names = known.flatMap(key => old ? [entryKey(key, old), entryKey(key, null)] : [entryKey(key, null)]);
     try {
-      keys = storage.keys
-        ? storage.keys().filter(name => name.startsWith(`${LIBRARY_VIEWS}.`)).map(name => name.slice(LIBRARY_VIEWS.length + 1))
-        : indexOk ? indexList : [];
-    } catch { /* Not listed: the entries held were cleared. */ }
-    const failed: string[] = [];
-    for (const key of Array.isArray(keys) ? keys : []) {
-      if (typeof key !== 'string' || serverOf(key) !== serverId) continue;
-      const text = read(entryKey(key));
-      if (text === null || text === '') continue;
-      if (text !== undefined && write(entryKey(key), '')) texts.set(key, '');
-      else failed.push(key);
-    }
-    if (!storage.keys && indexOk && indexText) write(serverIndex(serverId), failed.length ? JSON.stringify(failed) : '');
+      for (const name of storage.keys?.() ?? []) {
+        const parts = name.startsWith(`${LIBRARY_VIEWS}.`) ? parsed(name.slice(LIBRARY_VIEWS.length + 1)) : undefined;
+        if (!Array.isArray(parts)) continue;
+        if (parts.length === 3 ? parts[0] === serverId : parts.length === 4 && !!old && parts[0] === old && parts[1] === serverId) names.push(name);
+      }
+    } catch { /* Not listed: the entries this run knows are emptied. */ }
+    for (const name of new Set(names)) if (read(name)) write(name, '');
+    for (const key of known) texts.delete(key);
   };
   const unsubscribe = store.subscribe(() => {
     const state = store.getState();
@@ -139,26 +163,32 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
       // Each changed or removed entry is written under its own key, and nothing else.
       if (!refreshing) for (const key of new Set([...Object.keys(before), ...Object.keys(libraryViews)])) {
         if (before[key] === libraryViews[key] || unread.has(key)) continue;
+        const generation = current(serverOf(key));
+        if (generation === false) continue;
         const text = libraryViews[key] ? JSON.stringify(libraryViews[key]) : '';
-        if ((!text || indexed(key)) && write(entryKey(key), text)) texts.set(key, text);
+        if (write(entryKey(key, generation), text)) texts.set(key, text);
       }
     }
     if (state.auth.serverId !== scope.auth.serverId || state.auth.viewerId !== scope.auth.viewerId || state.libraries.value !== scope.libraries.value) {
+      // A viewer loaded (signed in, or another server opened) reads the generations as stored now.
+      const loaded = state.auth.serverId !== scope.auth.serverId || state.auth.viewerId !== scope.auth.viewerId;
       scope = state;
+      if (loaded) loadViewer();
       refreshViewer();
     }
   });
   // A change applies to its entry as stored now, even before this tab has another tab's event.
   const beforeChange = (key: string) => refresh([key]);
+  loadViewer();
   refreshViewer();
   page?.addEventListener('storage', refreshViewer);
   store.libraryViews.beforeChange = beforeChange;
-  store.libraryViews.serverRemoved = serverRemoved;
+  store.libraryViews.retire = retire;
   return () => {
     unsubscribe();
     page?.removeEventListener('storage', refreshViewer);
     if (store.libraryViews.beforeChange === beforeChange) store.libraryViews.beforeChange = undefined;
-    if (store.libraryViews.serverRemoved === serverRemoved) store.libraryViews.serverRemoved = undefined;
+    if (store.libraryViews.retire === retire) store.libraryViews.retire = undefined;
   };
 }
 

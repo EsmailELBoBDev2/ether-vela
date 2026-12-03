@@ -213,10 +213,11 @@ export function sortedBy(query: LibraryQuery, model: LibraryModel | undefined, i
   return { ...query, sort: id, direction: kept ?? option?.directions[0], start: undefined };
 }
 
-/** `librarySortFlip`: the sort in force, the other way round. */
-export function flipped(query: LibraryQuery, model: LibraryModel | undefined): LibraryQuery {
+/** `librarySortFlip`: the sort in force, the other way round; with `asc` or `desc`, in that direction. */
+export function flipped(query: LibraryQuery, model: LibraryModel | undefined, to = ''): LibraryQuery {
   if (!model) return query;
-  return { ...query, sort: model.sort, direction: model.direction === 'asc' ? 'desc' : 'asc', start: undefined };
+  const direction = to === 'asc' || to === 'desc' ? to : model.direction === 'asc' ? 'desc' : 'asc';
+  return { ...query, sort: model.sort, direction, start: undefined };
 }
 
 /** `libraryFilter name|value`: kind, genre, year, played, favorite or start; an empty value clears it; `clear|facets` clears them all. */

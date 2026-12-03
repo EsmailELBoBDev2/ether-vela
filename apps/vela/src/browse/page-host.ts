@@ -24,20 +24,20 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
     ...source, canFavorite: false, favoriteFilter: false,
     facets: source.facets?.filter(facet => watchStateFacet(facet.id) !== 'favorite'),
   } : source;
-  const shown = model?.tabs ? library.page.tabId : library.page.view;
   // A collection's page opened from the library (or a collection link) keeps nothing: its sort and
   // its heading's Back belong to that collection.
   const inCollection = !!library.page.facetTitle || !!query.collectionId;
   // A Smart View (or a tab listing one level) reads with its own sort or direction over the route's.
   const tab = model?.tabs?.find(candidate => candidate.id === library.page.tabId);
   const own = tab?.kind === 'view' || (tab?.kind === 'library' && tab.level) ? tab : undefined;
-  // Kept when the sort or direction on show changes, and when the viewer picks a sort from the list
-  // even if it is the one on show (a link can show the default over a saved sort). A Smart View's
-  // own sort and direction stay on show, so nothing picked there is kept.
-  const sorted = (next: LibraryQuery, picked = false) => {
+  // Kept when the sort or direction on show changes, and when the viewer picks a sort or direction
+  // even if it is the one on show (a link can show another over a saved one), unless the tab fixes
+  // the field picked: a Smart View's own sort or direction stays on show, so that pick is not kept.
+  const sorted = (next: LibraryQuery, picked?: 'sort' | 'direction') => {
     const sort = own?.sort ?? next.sort;
     const direction = own?.direction ?? next.direction;
-    const changed = next !== query && (!model || (picked && !own) || sort !== model.sort || (!!direction && direction !== model.direction));
+    const pick = picked === 'sort' ? !own?.sort : picked === 'direction' && !own?.direction;
+    const changed = next !== query && (!model || pick || sort !== model.sort || (!!direction && direction !== model.direction));
     if (changed && !inCollection) remember?.({ sort: next.sort, direction: next.direction });
     view(next);
   };
@@ -66,18 +66,19 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
         return host.dispatch(action, arg);
       }
       case 'librarySort':
-        return sorted(sortedBy(query, model, arg), true);
+        return sorted(sortedBy(query, model, arg), 'sort');
       case 'librarySortFlip':
-        return sorted(flipped(query, model));
+        return sorted(flipped(query, model, arg), arg ? 'direction' : undefined);
       case 'libraryFilter':
         if (arg.startsWith('tabQuery|')) return library.setSearch(arg.slice('tabQuery|'.length));
         if (arg.startsWith('liveFilter|')) return library.setLiveFilter(arg.slice('liveFilter|'.length));
         if (library.page.view === 'genres') return router.setParams({ ...paramsOf(filteredBy(query, arg)), view: 'library' });
         return view(filteredBy(query, arg));
       case 'libraryView':
+        // A tab pressed is kept even when it is the one on show (a link can show another than the saved one).
         if (model?.tabs ? model.tabs.some(tab => tab.id === arg && ['recommended', 'library', 'collections', 'people', 'live', 'view'].includes(tab.kind)) : ['recommended', 'library', 'collections', 'genres'].includes(arg)) {
           router.setParams({ ...(library.page.facetTitle ? paramsOf({}) : {}), view: arg, collectionId: undefined, facetTitle: undefined, start: undefined });
-          if (!inCollection && arg !== shown) remember?.({ view: arg });
+          if (!inCollection) remember?.({ view: arg });
         }
         return;
       case 'libraryMore':

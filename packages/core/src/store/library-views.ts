@@ -86,6 +86,7 @@ export class LibraryViews {
     session: Session,
   ) {
     session.onForget(serverId => this.removeServer(serverId));
+    session.onRetire(serverId => this.retire?.(serverId));
   }
 
   /** Hydrate stored entries once at launch, keeping any choice made before hydration. */
@@ -129,8 +130,11 @@ export class LibraryViews {
     });
   }
 
-  /** Run with a removed server's id once its held entries are dropped, so stored entries this run
-   * never loaded can be cleared too. */
+  /** Run before a server is removed, while it is still listed, so its stored entries stop counting
+   * for every viewer; throws when that cannot be stored, which stops the removal. */
+  retire?: (serverId: string) => void;
+
+  /** Run with a removed server's id once its held entries are dropped. */
   serverRemoved?: (serverId: string) => void;
 
   removeServer(serverId: string): void {
