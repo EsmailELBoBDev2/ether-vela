@@ -144,7 +144,7 @@ export class Servers {
     void work.finally(() => this.siloProbes.delete(record.id)).catch(() => {});
     return work;
   }
-  private readonly forgetting = new Map<string, Promise<void>>();
+  private readonly forgetting = new Map<string, { work: Promise<void>; failed?: { error: unknown; restore: () => void } }>();
   private readonly plexIdentity = new Map<string, Promise<string | undefined>>();
 
   private async plexEntry(record: ServerRecord) {
@@ -319,7 +319,7 @@ export class Servers {
   async select(id: string): Promise<ServerResult> {
     try {
       const forgetting = this.forgetting.get(id);
-      if (forgetting) await forgetting;
+      if (forgetting) await forgetting.work;
       this.session.select(id);
       await this.refresh();
       return { id, error: '' };
@@ -371,22 +371,33 @@ export class Servers {
   }
 
   /** A forget listener that throws (library views that could not be reset) puts the registry back
-   * and stops the removal, so it can be tried again; `bestEffort` ends the removal anyway. */
+   * and stops the removal, so it can be tried again; `bestEffort` ends the removal anyway, unless a
+   * removal that is not best effort joined it. */
   private async forgetServer(id: string, bestEffort = false): Promise<void> {
     const pending = this.forgetting.get(id);
-    if (pending) return pending;
-    const work = (async () => {
+    if (pending) {
+      await pending.work;
+      if (!bestEffort && pending.failed) {
+        try { pending.failed.restore(); } catch { /* The row stays removed. */ }
+        throw pending.failed.error;
+      }
+      return;
+    }
+    const entry: { work: Promise<void>; failed?: { error: unknown; restore: () => void } } = { work: Promise.resolve() };
+    const work = entry.work = (async () => {
       await this.session.connection(id).credentials.set(null);
       await this.downloads?.removeServer(id);
       const restore = this.session.servers.remove(id);
+      let failed: { error: unknown } | undefined;
       try {
-        this.session.forget(id, bestEffort);
+        failed = this.session.forget(id, bestEffort);
       } catch (error) {
         try { restore(); } catch { /* The row stays removed. */ }
         throw error;
       }
+      if (failed) entry.failed = { error: failed.error, restore };
     })();
-    this.forgetting.set(id, work);
+    this.forgetting.set(id, entry);
     try { await work; } finally { this.forgetting.delete(id); }
   }
 

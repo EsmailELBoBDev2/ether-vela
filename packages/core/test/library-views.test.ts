@@ -235,12 +235,12 @@ describe('forgetting a server', () => {
     try {
       const { secrets, vela, listed } = removal({ 'vela.server-sessions': JSON.stringify({ [TWO]: tokens() }) });
       await vela.servers.refresh();
-      const registry = secrets.get('vela.servers');
+      const registry = new ServerRegistry(secrets).read();
       const events: string[] = [];
       let fails = true;
       listeners(vela, events, () => fails);
       expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: 'Library views could not be reset for this server' });
-      expect(secrets.get('vela.servers')).toBe(registry);
+      expect(new ServerRegistry(secrets).read()).toEqual(registry);
       expect(listed()).toEqual([ONE, TWO]);
       expect(events).toEqual([]);
       // Listed for a retry, signed out, as after a failed registry write.
@@ -267,6 +267,102 @@ describe('forgetting a server', () => {
       // The stated limit: the row is gone and the old generation stays.
       expect(listed()).toEqual([ONE]);
       expect(events).toEqual([]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a registry put back after a failed removal keeps what another window changed meanwhile', async () => {
+    routeFetch({});
+    try {
+      const { secrets, vela, listed } = removal();
+      let three = '';
+      vela.libraryViews.serverRemoved = () => {
+        // Another window renames a server and adds one between this removal and its restore.
+        const other = new ServerRegistry(secrets);
+        other.relocate(ONE, 'One renamed', 'http://one.test');
+        three = other.add('jellyfin', 'Three', 'http://three.test').id;
+        throw new Error('Library views could not be reset for this server');
+      };
+      expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: 'Library views could not be reset for this server' });
+      expect(listed()).toEqual([ONE, TWO, three]);
+      const registry = new ServerRegistry(secrets).read();
+      expect(registry.servers.map(record => record.name)).toEqual(['One renamed', 'Two', 'Three']);
+      expect(registry.selectedId).toBe(ONE);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('the registry put back restores only the removed row, its Ether identity and a selection the removal changed', () => {
+    const secrets = new MemoryStore();
+    const registry = new ServerRegistry(secrets);
+    const a = registry.add('ether', 'A', 'https://a.example');
+    const b = registry.add('ether', 'B', 'https://b.example');
+    const c = registry.add('jellyfin', 'C', 'https://c.example');
+    registry.rememberEtherIdentity(a, 'ether-a');
+    registry.rememberEtherIdentity(b, 'ether-b');
+    registry.select(a.id);
+    const other = new ServerRegistry(secrets);
+    const ids = () => registry.read().servers.map(record => record.id);
+    // The selected row: its selection comes back while the fallback is still selected.
+    let restore = registry.remove(a.id);
+    expect(registry.read().selectedId).toBe(b.id);
+    other.relocate(c.id, 'C renamed', 'https://c.example');
+    restore();
+    expect(registry.read()).toMatchObject({ selectedId: a.id, etherIds: { [a.id]: 'ether-a', [b.id]: 'ether-b' } });
+    expect(ids()).toEqual([a.id, b.id, c.id]);
+    expect(registry.read().servers[2]!.name).toBe('C renamed');
+    // Another window selected another server meanwhile: that selection stays.
+    restore = registry.remove(a.id);
+    other.select(c.id);
+    restore();
+    expect(registry.read().selectedId).toBe(c.id);
+    expect(ids()).toEqual([a.id, b.id, c.id]);
+    // A row removed from a shorter list goes back at the end; one there again is left as it is.
+    other.select(a.id);
+    restore = registry.remove(c.id);
+    other.remove(b.id);
+    restore();
+    expect(ids()).toEqual([a.id, c.id]);
+    restore = registry.remove(c.id);
+    const again = JSON.parse(secrets.get('vela.servers')!);
+    secrets.set('vela.servers', JSON.stringify({ ...again, servers: [...again.servers, { ...c, name: 'C again' }] }));
+    const before = secrets.get('vela.servers');
+    restore();
+    expect(secrets.get('vela.servers')).toBe(before);
+  });
+
+  test('Forget joining a Plex duplicate drop still pending stops with the reset error, keeps the row listed, and a retry removes it', async () => {
+    routeFetch({});
+    try {
+      const { secrets, vela, listed } = removal();
+      secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
+        { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/', machineIdentifier: 'machine-1' },
+        { id: TWO, kind: 'plex', name: 'One', origin: 'http://two.test', basePath: '/', machineIdentifier: 'machine-1' },
+      ] }));
+      let fails = true;
+      vela.libraryViews.serverRemoved = () => { if (fails) throw new Error('Library views could not be reset for this server'); };
+      // The duplicate drop pauses while its downloads are removed.
+      let release = () => {};
+      let paused = () => {};
+      const reached = new Promise<void>(resolve => { paused = resolve; });
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const removeDownloads = vela.downloads.removeServer.bind(vela.downloads);
+      vela.downloads.removeServer = async (id: string) => {
+        if (id === TWO && fails) { paused(); await gate; }
+        return removeDownloads(id);
+      };
+      const refreshing = vela.servers.refresh();
+      await reached;
+      const forgetting = vela.servers.remove(TWO);
+      release();
+      expect(await forgetting).toEqual({ id: '', error: 'Library views could not be reset for this server' });
+      await refreshing;
+      expect(listed()).toEqual([ONE, TWO]);
+      fails = false;
+      expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
+      expect(listed()).toEqual([ONE]);
     } finally {
       restoreFetch();
     }

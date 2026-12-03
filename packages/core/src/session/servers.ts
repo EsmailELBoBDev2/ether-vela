@@ -147,18 +147,31 @@ export class ServerRegistry {
     return true;
   }
 
-  /** Returns a way to put the registry back as it was stored before this removal. */
+  /** Returns a way to put back what this removal took (the row at its place, its Ether identity, and
+   * the selection while the one it fell back to is still selected), keeping other changes made since. */
   remove(id: string): () => void {
-    const before = this.store.get(registryKey);
     const current = this.read();
     if (id === 'ether' && current.selectedId === id) throw new Error('Cannot remove the selected host server');
-    if (!current.servers.some(s => s.id === id)) throw new Error('Server not found');
+    const index = current.servers.findIndex(s => s.id === id);
+    if (index < 0) throw new Error('Server not found');
     const servers = current.servers.filter(s => s.id !== id);
     const etherIds = { ...current.etherIds };
     delete etherIds[id];
-    this.write({ etherIds, selectedId: current.selectedId === id ? servers[0]?.id ?? '' : current.selectedId, servers,
+    const selectedId = current.selectedId === id ? servers[0]?.id ?? '' : current.selectedId;
+    this.write({ etherIds, selectedId, servers,
       hiddenEtherOrigin: id === 'ether' ? this.etherOrigin : current.hiddenEtherOrigin });
-    return () => { if (before !== null) this.store.set(registryKey, before); };
+    return () => {
+      const now = this.read();
+      if (now.servers.some(s => s.id === id)) return;
+      const identity = current.etherIds?.[id];
+      const at = Math.min(index, now.servers.length);
+      this.write({ ...now,
+        etherIds: identity ? { ...now.etherIds, [id]: identity } : now.etherIds,
+        selectedId: selectedId !== current.selectedId && now.selectedId === selectedId ? current.selectedId : now.selectedId,
+        // The host's own row is listed again by no longer hiding it.
+        servers: id === 'ether' ? now.servers : [...now.servers.slice(0, at), current.servers[index]!, ...now.servers.slice(at)],
+        hiddenEtherOrigin: id === 'ether' ? current.hiddenEtherOrigin : now.hiddenEtherOrigin });
+    };
   }
 }
 
