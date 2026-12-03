@@ -826,7 +826,10 @@ export class Playback {
               if (connected || attempt.signal.aborted) return;
               connected = Date.now();
               clearTimeout(deadline);
-              if (resumed && this.run === run && this.stall && !this.recovering) this.stall = eventsBack(this.stall);
+              if (resumed && this.run === run && this.stall && !this.recovering) {
+                this.stall = eventsBack(this.stall);
+                this.armWatchdog(sessionId);
+              }
             });
             // A connection whose snapshot read or stream never answers, the first one included, would otherwise leave a paused viewer waiting for ever.
             const timeout = new Promise<never>((_, reject) => {
@@ -864,7 +867,9 @@ export class Playback {
             }
             if (connected && Date.now() - connected >= REFOLLOW_HELD_SECONDS * 1000) refollows = 0;
             if (refollows < REFOLLOW_SECONDS.length) {
-              try { await delay(REFOLLOW_SECONDS[refollows++]! * 1000, controller.signal); } catch { break; }
+              const seconds = REFOLLOW_SECONDS[refollows++]!;
+              const live = !!this.box.get().playback.plan?.live;
+              try { await delay((live ? Math.min(seconds, 2) : seconds) * 1000, controller.signal); } catch { break; }
               continue;
             }
           }
@@ -1040,7 +1045,8 @@ export class Playback {
 
   private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned): void {
     if (this.run !== intent.run || !this.recovering || this.timer !== undefined) return;
-    const seconds = [1, 2, 4, 8, 15][Math.min(this.recoveryAttempt++, 4)]!;
+    const wait = [1, 2, 4, 8, 15][Math.min(this.recoveryAttempt++, 4)]!;
+    const seconds = old?.live ? Math.min(wait, 2) : wait;
     this.timer = setTimeout(async () => {
       this.timer = undefined;
       if (this.run !== intent.run || !this.recovering) return;
@@ -2207,7 +2213,7 @@ export class Playback {
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
   private armWatchdog(sessionId: string): void {
-    const deadline = this.stall ? stallDeadline(this.stall) : null;
+    const deadline = this.stall ? stallDeadline(this.stall, !!this.box.get().playback.plan?.live) : null;
     if (this.watchdog && deadline === this.watchdogAt) return;
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;

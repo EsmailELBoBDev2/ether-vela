@@ -43,11 +43,12 @@ export class ReadRetryBudget {
     this.progressingSince ??= now;
     if (now - this.progressingSince >= 10000) { this.started = undefined; this.attempt = 0; }
   }
-  constructor(readonly key: string) {}
+  constructor(readonly key: string, private readonly live = false) {}
   next(now: number, retryAfterMs = 0): number | null {
     this.progressingSince = undefined;
     this.started ??= now;
-    const delay = READ_DELAYS_MS[this.attempt++];
+    const attempt = this.attempt++;
+    const delay = this.live ? (attempt === 0 ? 1000 : 2000) : READ_DELAYS_MS[attempt];
     if (delay === undefined) return null;
     const wait = Math.max(delay, retryAfterMs);
     return wait <= READ_BUDGET_MS - (now - this.started) ? wait : null;

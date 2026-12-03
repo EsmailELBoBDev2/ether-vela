@@ -69,7 +69,7 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
       let budget = readRetries.get(context);
       const key = `${token.sessionId}:${context.media.source.id}`;
       if (!budget || budget.key !== key) {
-        budget = new ReadRetryBudget(key);
+        budget = new ReadRetryBudget(key, context.session.current?.live);
         readRetries.set(context, budget);
       }
       const wait = budget.next(performance.now(), http?.retryAfterMs);

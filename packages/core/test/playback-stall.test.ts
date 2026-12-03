@@ -346,3 +346,12 @@ test('an engine reconnect has one bounded grace period and a terminal failure st
   expect(stallDeadline(watch)).toBe(71 * S);
   expect(stallDeadline(heardEngine(watch, { state: 'failed' }, 62 * S))).toBeNull();
 });
+
+test('live recovery can replace frozen media once the events stream is back', () => {
+  let watch = heardEngine(stallWatch(0), { state: 'playing', position: 10 }, 0);
+  watch = heardEngine(eventsLost(watch, 500), { state: 'recovering', position: 10 }, S);
+  expect(stallDeadline(watch, true)).toBe(71 * S);
+  watch = eventsBack(watch);
+  expect(stallDeadline(watch, true)).toBe(10 * S);
+  expect(stallDeadline(watch)).toBe(71 * S);
+});
