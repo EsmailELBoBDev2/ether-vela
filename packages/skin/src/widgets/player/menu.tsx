@@ -1,6 +1,7 @@
 // A control's menu: a compact glass panel over the control bar with the menu's name above a
 // radio list. On TV focus starts on the active choice and stays inside until the menu closes.
 import { FocusPressable as Pressable } from '../../focus';
+import { focusStyle } from '../../focus-style';
 import { BlurView } from 'expo-blur';
 import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type TextStyle } from 'react-native';
@@ -146,6 +147,15 @@ export function MenuAction({ look, icon, label, disabled, onPress, testID }: {
   );
 }
 
+/** On TV the focused choice also carries the shared inset focus ring, so focus still reads on a row
+ * that is filled as the current choice. Held still: a scaled row would clip in the menu's scroller.
+ * The row keeps its own opacity, so an unavailable version stays dimmed while focused. */
+function tvFocusRing(look: PlayerLook, focus: boolean) {
+  if (!look.tv || !focus) return null;
+  const { opacity: _opacity, ...ring } = focusStyle(undefined, true);
+  return ring;
+}
+
 interface Choice {
   look: PlayerLook;
   name: string;
@@ -194,6 +204,7 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
         outlineColor: look.accent,
         outlineStyle: 'solid',
         outlineWidth: focus && !look.tv ? 2 : 0,
+        ...tvFocusRing(look, focus),
       }}
     >
       <View style={{ width: look.size(16), height: look.size(16), alignItems: 'center', justifyContent: 'center' }}>
@@ -252,6 +263,7 @@ export function VersionChoiceRow({ look, name, chips, status, selected, pending,
         backgroundColor: lit ? look.ink : hover ? look.controlHover : selected ? look.control : 'transparent',
         opacity: unavailable ? 0.45 : enabled || selected ? 1 : 0.55,
         outlineColor: look.accent, outlineStyle: 'solid', outlineWidth: focus && !look.tv ? 2 : 0,
+        ...tvFocusRing(look, focus),
       }}
     >
       <View style={{ width: look.size(16), height: look.size(20), alignItems: 'center', justifyContent: 'center' }}>
@@ -364,7 +376,10 @@ function Segment({
   onPress(): void;
 }) {
   const [focus, setFocus] = useState(false);
-  const filled = on || (look.tv && focus);
+  // Filled means current only. Lighting focus the same way made a row of current segments
+  // indistinguishable from the focused one on TV, so there focus gets the ring and a raised fill.
+  const filled = on;
+  const raised = look.tv && focus && !on;
   return (
     <Pressable
       accessibilityRole="radio"
@@ -381,10 +396,11 @@ function Segment({
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: look.size(8),
-        backgroundColor: filled ? look.ink : 'transparent',
+        backgroundColor: filled ? look.ink : raised ? look.controlHover : 'transparent',
         outlineColor: look.accent,
         outlineStyle: 'solid',
         outlineWidth: focus && !look.tv ? 2 : 0,
+        ...tvFocusRing(look, focus),
       }}
     >
       <Text numberOfLines={1} style={look.text(12, 600, filled ? look.inkInverse : look.ink)}>
