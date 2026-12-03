@@ -13,7 +13,6 @@ import { monthEventSplit } from './month-capacity';
 import { focusPressed, notePress, trackButton } from '../../escape';
 import type { SkinHost } from '../../host';
 import { resolveUi } from '../../resolve/ui';
-import { supportsImperativeNativeProps } from '../../tv-focus';
 import { SheetModal } from '../common/sheet-modal';
 import { guideLook, type GuideLook } from '../guide/look';
 
@@ -213,15 +212,12 @@ function Control({ look, active, remote, label, selected, expanded, onPress, sty
   label: string; selected?: boolean; expanded?: boolean; onPress(): void; style: ViewStyle; testID?: string; children: ReactNode;
 }) {
   const [focused, setFocused] = useState(false);
-  const imperativeOutline = remote && supportsImperativeNativeProps();
   const outline = useRef<ComponentRef<typeof View>>(null);
   useLayoutEffect(() => {
-    if (active) return;
-    if (imperativeOutline) outline.current?.setNativeProps({ style: { opacity: 0 } });
-    else setFocused(false);
-  }, [active, imperativeOutline]);
+    if (!active) outline.current?.setNativeProps({ style: { opacity: 0 } });
+  }, [active]);
   const focus = (on: boolean) => {
-    if (imperativeOutline) outline.current?.setNativeProps({ style: { opacity: on && active ? 1 : 0 } });
+    if (remote) outline.current?.setNativeProps({ style: { opacity: on && active ? 1 : 0 } });
     else setFocused(on);
   };
   const button = useRef<ComponentRef<typeof Pressable> | null>(null);
@@ -238,14 +234,14 @@ function Control({ look, active, remote, label, selected, expanded, onPress, sty
     accessibilityState={selected === undefined && expanded === undefined ? undefined : { selected, expanded }}
     focusable={active} tabIndex={active ? 0 : -1} onPress={press}
     onFocus={() => focus(true)} onBlur={() => focus(false)}
-    // A static remote style keeps the focus outline separate from the control's own paint.
+    // A static remote style keeps Pressable from updating its own focus state. Only the outline
+    // changes, without scheduling animation work or synchronizing animated props back to React.
     style={remote ? style : ({ pressed }) => [style, focused && active && {
       borderColor: selected ? look.onAccent : look.accent,
     }, pressed && styles.pressed]}>
     {children}
-    {remote ? <View ref={imperativeOutline ? outline : undefined} collapsable={false} pointerEvents="none" style={[StyleSheet.absoluteFill, {
-      opacity: !imperativeOutline && focused && active ? 1 : 0,
-      borderWidth: 2, borderColor: selected ? look.ink : look.accent, borderRadius: style.borderRadius,
+    {remote ? <View ref={outline} collapsable={false} pointerEvents="none" style={[StyleSheet.absoluteFill, {
+      opacity: 0, borderWidth: 2, borderColor: selected ? look.ink : look.accent, borderRadius: style.borderRadius,
     }]} /> : null}
   </Pressable>;
 }
