@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { HostReader, HostSource, selectEnv } from '../src/host-source';
+import { HostReader, HostSource, selectEnv, selectViewport } from '../src/host-source';
 import type { SkinHost } from '../src/host';
 
 const doc = { name: 'doc' }, viewport = { width: 100 }, dispatch = () => {};
@@ -107,4 +107,18 @@ describe('selected env reads', () => {
     const env = { flags: ['menu'] } as unknown as SkinHost['env'];
     expect(selectEnv(env, 'flags', 'flag:menu', flags => flags.includes('menu'))).toBe(true);
   });
+});
+
+test('a reader subscribes only to its selected viewport geometry', () => {
+  const source = new HostSource(base({}));
+  const reader = new HostReader(source);
+  const cardWidth = (host: SkinHost) => selectViewport(host, 'width', v => Math.min(140, v.width / 2));
+  expect(cardWidth(reader.host)).toBe(50);
+  source.publish(base({}, { viewport: { width: 100, height: 300 } }));
+  expect(reader.snapshot()).toBe(0);
+  source.publish(base({}, { viewport: { width: 300 } }));
+  expect(reader.snapshot()).toBe(1);
+  expect(cardWidth(reader.host)).toBe(140);
+  source.publish(base({}, { viewport: { width: 400 } }));
+  expect(reader.snapshot()).toBe(1);
 });

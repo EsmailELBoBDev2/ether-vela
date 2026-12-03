@@ -31,7 +31,7 @@ import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
-import { navigatorPadsSystemBars, NO_INSETS, useScreenInsets, useViewportFrame } from './screen-insets';
+import { navigatorPadsSystemBars, NO_INSETS, useViewportFrame } from './screen-insets';
 import { config } from './data/config';
 import { parityAudioSpec, startParityAudio } from './parity';
 import { setQuietPlayback } from '@vela/skin/src/quiet-playback';
@@ -97,6 +97,7 @@ export interface Vela {
   host(route: RouteName, entry: string, library?: string): SkinHost | null;
   doc: ResolvedDocument | null;
   docError: string | null;
+  safeArea: typeof NO_INSETS;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
   openTitle(id: string): () => void;
@@ -117,9 +118,10 @@ export function useVela(): Vela {
  * Documents lay out between the side insets (AppHost gives them that width), so the padding is
  * applied once, by every screen, rather than by each document's gutters. */
 export function useSideInsets(): { paddingLeft: number; paddingRight: number; backgroundColor: string } {
-  const { left, right } = useScreenInsets();
-  const doc = useContext(VelaContext)?.doc;
-  const page = useMemo(() => resolveUi(doc?.document.ui).page, [doc]);
+  const app = useContext(VelaContext);
+  const { left, right } = app?.safeArea ?? NO_INSETS;
+  const block = app?.doc?.document.ui;
+  const page = useMemo(() => resolveUi(block).page, [block]);
   return useMemo(() => ({ paddingLeft: left, paddingRight: right, backgroundColor: page }), [left, right, page]);
 }
 
@@ -684,8 +686,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     [state.appearance.value, state.home.value?.defaultSkinId, choice, raw.id],
   );
   const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, authArt: art }),
-    [store, host, resolved, openTitle, art],
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, authArt: art, safeArea }),
+    [store, host, resolved, openTitle, art, safeArea],
   );
   const profiles = state.auth.localProfiles;
   const overlayHost = state.auth.plexSwitching || profiles ? host('home', '') : null;

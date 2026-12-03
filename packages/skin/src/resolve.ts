@@ -971,7 +971,8 @@ function withTitleActions(tree: RNode, r: Context): RNode {
     if (!hasDisc && play >= 0) children.splice(play + 1, 0, convert(discMenuAction, 1, r));
     const anchor = hasDisc ? disc : play >= 0 ? play + 1 : -1;
     if (!hasVersions && anchor >= 0) children.splice(anchor + 1, 0, convert(versionsAction, 1, r));
-    return { ...node, children };
+    return children.length === node.children.length && children.every((child, i) => child === node.children[i])
+      ? node : { ...node, children };
   };
   return insert(tree);
 }
