@@ -111,6 +111,8 @@ describe('context', () => {
     const behind = overlayContext({ channelId: 'channel:ch-7', eventId: '', kind: 'channel', chrome: false, behindSeconds: 120, pictureAt: Date.parse('2026-11-24T20:00:00.750Z') });
     expect(behind.server).toEqual({ channel: 'channel:ch-7', kind: 'channel' });
     expect(behind.local).toEqual({ chrome: false, delayed: true, pictureTime: '2026-11-24T20:00:00.000Z' });
+    const unknown = overlayContext({ channelId: 'ch-7', eventId: '', kind: 'channel', chrome: false, behindSeconds: 120, pictureAt: NaN });
+    expect(unknown.local).toEqual({ chrome: false, delayed: true });
   });
   test('a toast reads its alert; the channel under it stays here', () => {
     const alert: AlertFrame = { id: 'a1', kind: 'close', title: 'Close game', body: 'x', at: '2026-11-24T20:00:00Z', ref: 'event:e1', plugin: 'sports', surface: 'sports.alert' };

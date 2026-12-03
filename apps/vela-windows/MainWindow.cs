@@ -239,12 +239,19 @@ internal sealed class MainWindow : Form
                 if (message.TryGetProperty("mpv", out var layout)) playback?.SetCaptionInsets(layout);
                 return;
             }
+            if (kind == "bounds" && id == playerId && playback != null)
+            {
+                if (message.TryGetProperty("bounds", out var rect)) PlaceVideo(rect);
+                return;
+            }
             if (kind is not ("mount" or "update") || string.IsNullOrEmpty(id)) return;
             if (kind == "mount")
             {
                 DisposePlayback();
                 playerId = id;
                 SetNativeVideoLayer(true);
+                // The whole window until the page sends the picture's bounds.
+                video.Dock = DockStyle.Fill;
                 video.Visible = true;
                 browser.BringToFront();
                 // Re-read so an edited playback.json applies from the next title on.
@@ -324,6 +331,21 @@ internal sealed class MainWindow : Form
     {
         if (browser.CoreWebView2 != null && Trusted(browser.Source?.ToString() ?? ""))
             browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(value));
+    }
+
+    /// <summary>The picture's rectangle in CSS pixels of the WebView (it moves into the Up Next inset). The
+    /// panel follows it, as the macOS and Linux shells do, so libmpv scales the whole frame into it.</summary>
+    private void PlaceVideo(JsonElement rect)
+    {
+        double Number(string name) => rect.ValueKind == JsonValueKind.Object && rect.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : double.NaN;
+        double x = Number("x"), y = Number("y"), width = Number("width"), height = Number("height"), scale = Number("scaleFactor");
+        if (!new[] { x, y, width, height, scale }.All(double.IsFinite) || width < 0 || height < 0 || scale <= 0) return;
+        // Edges are rounded, not position and size, so the panel meets the inset's edges without a seam.
+        int Pixel(double css) => (int)Math.Floor(css * scale + 0.5);
+        video.Dock = DockStyle.None;
+        video.Bounds = Rectangle.FromLTRB(browser.Left + Pixel(x), browser.Top + Pixel(y), browser.Left + Pixel(x + width), browser.Top + Pixel(y + height));
+        video.Visible = video.Width > 0 && video.Height > 0;
     }
 
     private void DisposePlayback()

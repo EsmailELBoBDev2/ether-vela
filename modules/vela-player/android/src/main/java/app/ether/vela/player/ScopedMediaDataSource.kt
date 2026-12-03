@@ -58,7 +58,8 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
           continue
         }
         if (status !in 200..299) throw MediaHttpFailure(status,
-          originalLostResponse(status, conn.getHeaderField("X-Ether-Playback-Error")))
+          originalLostResponse(status, conn.getHeaderField("X-Ether-Playback-Error")),
+          mediaRetryAfter(conn.getHeaderField("Retry-After"))?.let { (System.nanoTime() / 1_000_000) + it.coerceAtMost(Long.MAX_VALUE / 2) })
         if (status == 206) {
           val range = conn.getHeaderField("Content-Range")?.let { Regex("bytes (\\d+)-(\\d+)/(?:\\d+|\\*)").matchEntire(it) }
           if (range == null || range.groupValues[1].toLongOrNull() != dataSpec.position) throw IOException("Invalid media range response")
@@ -159,5 +160,6 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
   }
 }
 
-internal class MediaHttpFailure(val status: Int, val originalLost: Boolean = false) : IOException("Media request refused ($status)")
+internal class MediaHttpFailure(val status: Int, val originalLost: Boolean = false,
+  val retryAtMs: Long? = null) : IOException("Media request refused ($status)")
 internal class OriginalLostFailure : EOFException("Incomplete original media response")

@@ -7,6 +7,8 @@ import { ScreenActive, SkinRoot, SkipToContent, type SkinHost } from '@vela/skin
 import { useVela } from '../../src/vela';
 import { retainedHost } from '../../src/retained-host';
 import Home from './index';
+import Calendar from './calendar';
+import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary } from '../../src/focus-boundary';
@@ -57,7 +59,7 @@ function SectionsContent() {
       : section.current.route === 'screen'
         ? libraries.findIndex(library => library.id === screenDestinationId(section.current.entry)) + 1 || libraries.length + 2
         // A library hidden from the navigation sorts after the listed ones, so Home is still back.
-        : libraries.findIndex(library => library.id === section.current.entry) + 1 || libraries.length + 1;
+        : libraries.findIndex(library => library.id === (section.current.route === 'calendar' ? CALENDAR_DESTINATION : section.current.entry)) + 1 || libraries.length + 1;
   const previousOrder = useRef(order);
   const transition = useRef<{ key: string; direction: SectionDirection; animated: boolean }>({ key, direction: 1, animated: false });
   if (transition.current.key !== key) {
@@ -80,7 +82,7 @@ function SectionsContent() {
   // Playing, a music page going back a page): Menu on a page inside the section goes back, on the
   // section's root to Home, and on Home it leaves Vela.
   // A plugin section opened by a deep link may have no Home in its Android history.
-  const menuBack = focused && (Platform.isTV && Platform.OS === 'ios' || Platform.OS === 'android' && section.current.route === 'screen')
+  const menuBack = focused && (Platform.isTV && Platform.OS === 'ios' || Platform.OS === 'android' && (section.current.route === 'screen' || section.current.route === 'calendar'))
     ? sectionBack(state.routes, state.index) : null;
   useEffect(() => {
     if (!menuBack) return;
@@ -121,7 +123,7 @@ function SectionScenes({ focused, sectionKey, reducedMotion, reducedMotionSettin
   // and navigation activity boundaries, which otherwise remount a revisited library.
   const current = libraryId
     ? <LibrarySection id={libraryId} params={(route?.params as { id?: string })?.id === libraryId ? route.params as LibraryParams : {}} />
-    : sectionKey === 'home:home' ? <Home /> : route ? descriptors[route.key]?.render() : null;
+    : sectionKey === 'home:home' ? <Home /> : sectionKey === 'calendar:calendar' ? <Calendar /> : route ? descriptors[route.key]?.render() : null;
   const retained = useRef(new Map<string, { key: string; content: ReactNode }>());
   const last = useRef<{ key: string; content: ReactNode } | null>(null);
   const outgoing = useRef<{ key: string; content: ReactNode } | null>(null);

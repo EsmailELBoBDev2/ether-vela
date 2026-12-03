@@ -141,6 +141,10 @@ final class PreviewPlayback {
             } else if reason == 0 {
                 onState?("ended")
             }
+        case .readRetriesExhausted:
+            stop()
+            onFailure?("The preview could not be played")
+            onState?("failed")
         case .refused:
             onFailure?("The preview's grant was refused")
             onState?("failed")

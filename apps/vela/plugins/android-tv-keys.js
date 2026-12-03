@@ -1,6 +1,6 @@
 // React Native's bridgeless Android surface does not reliably forward hardware presses to
 // useTVEventHandler. Capture at the activity, before native focus consumes the arrows, and
-// leave normal dispatch (including BackHandler and button presses) intact. Phone remote apps send
+// leave normal dispatch intact for navigation and unclaimed media keys. Phone remote apps send
 // the same D-pad and media keys as the remote; Enter, the numeric pad's Enter and the headset
 // hook stand for select and play/pause, the skip keys for the ten-second steps.
 const { withMainActivity } = require('expo/config-plugins');
@@ -260,6 +260,43 @@ ${navigationTrace}
   private fun isVelaTelevision(): Boolean =
      (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
       android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+  private val velaJsMediaPresses = android.util.SparseLongArray()
+
+  private fun dispatchVelaMediaKey(event: android.view.KeyEvent, type: String): Boolean {
+    val context = reactHost?.currentReactContext
+    val key = event.keyCode
+    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+      if (event.repeatCount == 0) {
+        velaJsMediaPresses.delete(key)
+        if (context != null && hasWindowFocus()) {
+          val root = window.decorView
+          val finder = com.facebook.react.uimanager.util.ReactFindViewUtil
+          // The focused route marks its transport handler in the native view tree.
+          // Focus within that route may move between the picture and its controls.
+          if (finder.findView(root, "vela-player-transport") != null ||
+              finder.findView(root, "vela-disc-transport") != null ||
+              (type == "playPause" && finder.findView(root, "vela-alert-transport") != null)) {
+            velaJsMediaPresses.put(key, event.downTime)
+          }
+        }
+      }
+      return velaJsMediaPresses.get(key, -1L) == event.downTime
+    }
+
+    // Keep both halves of a press on the same route, including repeats and canceled releases.
+    if (velaJsMediaPresses.get(key, -1L) != event.downTime) return false
+    velaJsMediaPresses.delete(key)
+    if (!event.isCanceled && hasWindowFocus()) {
+      val data = com.facebook.react.bridge.Arguments.createMap().apply {
+        putString("eventType", type)
+        putInt("eventKeyAction", event.action)
+        putInt("repeatCount", event.repeatCount)
+      }
+      context?.emitDeviceEvent("velaAndroidTVKey", data)
+    }
+    return true
+  }
+
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (isVelaTelevision() && (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP)) {
       val type = when (event.keyCode) {
@@ -291,6 +328,11 @@ ${navigationTrace}
       }
       if (type != null) {${traceNavigation ? `
         if (type == "up" || type == "down" || type == "left" || type == "right") velaRecordNavigation(event, type)` : ''}
+        // Next/Previous stay with the session's track controls.
+        when (type) {
+          "playPause", "play", "pause", "stop", "rewind", "fastForward" ->
+            return dispatchVelaMediaKey(event, type) || super.dispatchKeyEvent(event)
+        }
         val focused = currentFocus
         // The D-pad can focus the editor without opening the IME. Select starts
         // editing explicitly; a hardware Enter still reaches the editor to submit.

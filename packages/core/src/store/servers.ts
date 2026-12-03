@@ -184,6 +184,7 @@ export class Servers {
       // Only clear local state. The surviving row may use the very same Plex credential.
       const current = this.session.servers.read();
       if (current.selectedId !== entry.record.id && current.servers.some(record => record.id === entry.record.id)) {
+        try { this.session.retire(entry.record.id); } catch { /* Best effort: the duplicate is dropped either way. */ }
         await this.forgetServer(entry.record.id);
       }
     }
@@ -223,6 +224,7 @@ export class Servers {
         else this.session.selected();
         // The surviving credentials may share the same server session. Only clear local aliases.
         for (const alias of aliases) {
+          try { this.session.retire(alias.record.id); } catch { /* Best effort: the alias is merged either way. */ }
           this.session.forget(alias.record.id);
           await alias.credentials.set(null);
         }
@@ -355,6 +357,8 @@ export class Servers {
     try {
       if (id === 'ether' && this.session.servers.read().selectedId === id) throw new Error('Cannot remove the selected host server');
       const connection = this.session.connection(id);
+      // While the server is still listed: a retire that fails stops here, and removing can be tried again.
+      this.session.retire(id);
       try {
         await bounded(endSession(connection, this.session));
       } catch {

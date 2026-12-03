@@ -9,6 +9,7 @@ import type { ClientCapabilities } from '../wire';
 import { Appearance } from './appearance';
 import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
+import { Calendar, initialCalendar, type CalendarState } from './calendar';
 import { Catalogue } from './catalogue';
 import { Disc, initialDisc, type DiscStoreState } from './disc';
 import { Downloads, initialDownloads, type DownloadsState } from './downloads';
@@ -28,6 +29,7 @@ import { initialServers, Servers, type ServersState } from './servers';
 import { initialPlayerSettings, PlayerSettings, type PlayerSettingsState } from './player-settings';
 import { initialSeriesTracks, SeriesTracks, type SeriesTracksState } from './series-tracks';
 import { initialLibraryOrders, LibraryOrders, type LibraryOrdersState } from './library-orders';
+import { initialLibraryViews, LibraryViews, type LibraryViewsState } from './library-views';
 import { PlexRelocator } from './plex-relocate';
 import { Session } from './session';
 import { ownerFeatures, type OwnerFeatures } from './owner-features';
@@ -52,6 +54,7 @@ export interface VelaState {
   /** A media title's children (tracks, albums, books, parts) by title ID. */
   children: Record<string, Loadable<ChildrenModel>>;
   playlists: PlaylistsState;
+  calendar: CalendarState;
   music: MusicState;
   search: SearchState;
   /** The audio app's search, kept to its library: apart from the app's search and its query. */
@@ -72,6 +75,8 @@ export interface VelaState {
   seriesTracks: SeriesTracksState;
   /** The viewer's order and hidden libraries for the navigation on this device, keyed by (server, viewer). */
   libraryOrders: LibraryOrdersState;
+  /** The tab and sort each viewer last chose in each library on this device, keyed by (server, viewer, library). */
+  libraryViews: LibraryViewsState;
   /** Offline original-file downloads and their progress outbox (iPhone and iPad). */
   downloads: DownloadsState;
 }
@@ -112,12 +117,14 @@ export interface Vela {
   receipts: Receipts;
   previews: Previews;
   playlists: Playlists;
+  calendar: Calendar;
   music: Music;
   media: Media;
   audio: Audio;
   playerSettings: PlayerSettings;
   seriesTracks: SeriesTracks;
   libraryOrders: LibraryOrders;
+  libraryViews: LibraryViews;
   downloads: Downloads;
 }
 
@@ -135,6 +142,7 @@ const initialState: VelaState = {
   collections: {},
   children: {},
   playlists: initialPlaylists,
+  calendar: initialCalendar,
   music: initialMusic,
   search: initialSearch,
   musicSearch: initialSearch,
@@ -148,6 +156,7 @@ const initialState: VelaState = {
   playerSettings: initialPlayerSettings,
   seriesTracks: initialSeriesTracks,
   libraryOrders: initialLibraryOrders,
+  libraryViews: initialLibraryViews,
   downloads: initialDownloads,
 };
 
@@ -159,7 +168,8 @@ const bucket = (width: number) => Math.min(MAX_ART_WIDTH, Math.max(ART_STEP, Mat
 export function createVela(options: VelaOptions): Vela {
   const box = new StateBox<VelaState>(initialState);
   const session = new Session(options, next => box.update('ownerFeatures', current =>
-    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable ? current : next));
+    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
+      && next.calendarAvailable === current.calendarAvailable ? current : next));
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
@@ -222,6 +232,7 @@ export function createVela(options: VelaOptions): Vela {
     home,
     catalogue,
     playlists,
+    calendar: new Calendar(box, session),
     music,
     rows: new Rows(box, session, width, row => home.resolveRow(row)),
     search: new Search(box, session, width),
@@ -238,6 +249,7 @@ export function createVela(options: VelaOptions): Vela {
     playerSettings: new PlayerSettings(box, session),
     seriesTracks,
     libraryOrders: new LibraryOrders(box, session),
+    libraryViews: new LibraryViews(box, session),
     downloads,
   };
   // Vela's own pages read `vela.*` sources through these same stores and the active server.

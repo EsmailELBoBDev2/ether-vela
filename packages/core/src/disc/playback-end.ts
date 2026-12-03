@@ -18,3 +18,14 @@ export function discReachedEnd(
   // Some discs have no known title duration. In that case only the engine knows it reached EOF.
   return duration === null || Math.abs(duration - position) <= 2;
 }
+
+/** A disc feature's Stop or end report sends what was asked. Only a retry after a failed send takes the
+ * player's latest state: a feature that has reached its end by then reports `ended`. */
+export function discTerminalReport(
+  requested: { sessionId: string; event: 'ended' | 'stopped'; position: number },
+  retrying: boolean,
+  snapshot: { sessionId: string | null; state: string; position: number } | null,
+): { event: 'ended' | 'stopped'; position: number } {
+  if (retrying && snapshot?.sessionId === requested.sessionId && snapshot.state === 'ended') return { event: 'ended', position: snapshot.position };
+  return { event: requested.event, position: requested.position };
+}

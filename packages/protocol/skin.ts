@@ -73,12 +73,12 @@ export type Action =
   | 'clearSearch' | 'focusSearch'
   /** Page a row's pager by one page (arg: the row id). */
   | 'pageNext' | 'pagePrev'
-  /** A library page: sort by an option, flip the direction, filter name|value, load more titles. */
+  /** A library page: sort by an option, flip the direction (or set it: arg asc or desc), filter name|value, load more titles. */
   | 'librarySort' | 'librarySortFlip' | 'libraryFilter' | 'libraryMore' | 'libraryView'
   /** Signed out (route auth): sign in with the fields; start or cancel a quick-connect code. */
   | 'signIn' | 'startQuick' | 'cancelQuick' | 'goSecure'
   /** A collection page: load its next titles. */
-  | 'collectionMore' | 'personMore'
+  | 'collectionMore' | 'collectionSeeAll' | 'personMore'
   /** A live home's monitor and channels (`live.home`): full watch, put on the monitor, flick ±1, tune in, sound, the guide. */
   | 'watch' | 'preview' | 'zap' | 'tuneIn' | 'unmute' | 'guide'
   /** Live TV multiview: add the channel (arg: its id) and show multiview; with no arg, show it as it is. */

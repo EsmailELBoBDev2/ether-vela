@@ -3,7 +3,7 @@ import Foundation
 
 struct PlayerState {
     enum Phase: String {
-        case idle, loading, playing, paused, buffering, ended, failed
+        case idle, loading, playing, paused, buffering, recovering, ended, failed
     }
 
     var loaded = false
@@ -43,6 +43,7 @@ struct PlayerState {
         if failure != nil {
             return .failed
         }
+        if reconnecting { return .recovering }
         if !loaded {
             return .loading
         }

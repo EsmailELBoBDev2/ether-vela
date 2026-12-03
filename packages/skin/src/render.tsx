@@ -15,6 +15,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
+import { declaredPageTop, pageHeaderInset, PageHeaderBottom, pageViewport } from './page-header';
 import { clearHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
@@ -785,7 +786,7 @@ function stableRadiusFor(node: RNode): boolean {
 
 function translatedBox(rows: Css, viewport: Viewport, fontSize: number, stableRadius = false) {
   const { top, right, bottom, left } = viewport.insets;
-  return cached(`b${viewport.width}x${viewport.height}|${top},${right},${bottom},${left}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
+  return cached(`b${viewport.width}x${viewport.height}|${top},${right},${bottom},${left}|${viewport.pageHeaderBottom ?? 0}|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
     () => boxStyle(rows, measure(viewport, fontSize), stableRadius));
 }
 
@@ -1193,7 +1194,8 @@ function Box({ node, ctx, route, after, hero, measure }: { node: Extract<RNode, 
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
   const headerTop = mainHeader ? viewport.headerTop : undefined;
-  const boxViewport = headerTop === undefined ? viewport : { ...viewport, insets: { ...viewport.insets, top: headerTop } };
+  const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
+  const boxViewport = headerTop === undefined ? pageViewport(viewport, pageBottom) : { ...viewport, insets: { ...viewport.insets, top: headerTop } };
   const translated = translatedBox(own, boxViewport, text.fontSize, stableRadiusFor(node));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
@@ -2293,14 +2295,16 @@ const IDLE: Interaction = { hover: false, focus: false, active: false };
 const MENU_GROUP: GroupState = { hover: false, focus: false, hideFocus: true };
 
 function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
-  const { env, viewport, doc } = useHost();
+  const host = useHost();
+  const { env, viewport, doc } = host;
   const parentText = useContext(Inherited);
   const group = useGroupLook(node);
   const rows = rowsFor(node, ctx, env, ui, group, false);
   const { own, inherited } = split(rows);
   const text = inheritFrom(parentText, inherited, viewport);
   const parentDirection = useContext(Direction);
-  const { style, fx } = translatedBox(own, viewport, text.fontSize, stableRadiusFor(node));
+  const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
+  const { style, fx } = translatedBox(own, pageViewport(viewport, pageBottom), text.fontSize, stableRadiusFor(node));
   const instant = useContext(InstantContent);
   const motion = animation(node.motion, doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true);
   const change = useChangeMotion(node, env.still);
@@ -2499,6 +2503,12 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
   const box = <View style={inner as ViewStyle}>{content}</View>;
   const overlap = header?.hero ? header.flowHeight : 0;
   const coveredTop = header && !active ? Math.max(overlap, header.overlayBottom) : 0;
+  const slotTop = [style.top, style.paddingTop ?? style.paddingVertical ?? style.padding,
+    inner?.paddingTop ?? inner?.paddingVertical ?? inner?.padding].reduce<number>(
+    (total, value) => total + (typeof value === 'number' ? value : 0), 0);
+  const pageTop = header?.height
+    ? Math.max(0, Math.max(header.overlayBottom, overlap) - slotTop)
+    : declaredPageTop(host);
   // The search field is centred and narrower than the page; the TV focus engine only moves to
   // what lies in line with the focused item, so a guide across the slot's full width hands
   // focus to the field from anywhere above or below it.
@@ -2509,7 +2519,9 @@ function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ctx: Ctx 
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
       <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined]}>
-        {header ? <PaintBoundary top={coveredTop}>{reachable}</PaintBoundary> : reachable}
+        {header ? <PageHeaderBottom.Provider value={pageTop}>
+          <PaintBoundary top={coveredTop}>{reachable}</PaintBoundary>
+        </PageHeaderBottom.Provider> : reachable}
       </Frame>
     </Inherited.Provider>
   );

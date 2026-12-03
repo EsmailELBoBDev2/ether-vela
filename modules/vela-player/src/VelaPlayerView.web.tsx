@@ -14,6 +14,7 @@ import { createWebPreview } from '../web/preview';
 
 import { isWindowsHost, setWindowsMediaAccess, windowsCapabilities } from './windows/bridge';
 import { createWindowsPlayerHost } from './windows/host';
+export { onVideoBeneathPage } from './windows/host';
 
 export const VelaPlayer: VelaPlayerModule = {
   setMediaAccess(access) { setWindowsMediaAccess(access); setMediaAccess(access); },

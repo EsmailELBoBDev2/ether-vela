@@ -13,6 +13,7 @@ export interface Viewport {
   insets: { top: number; right: number; bottom: number; left: number };
   /** Safe clearance for the main shell header, in points from the shell's top edge. */
   headerTop?: number;
+  pageHeaderBottom?: number;
   /** The safe area at the screen's sides, which the host pads every screen by (so a document
    * lays out between them and its env(safe-area-inset-left/right) is zero). A layer drawn over
    * the whole window, such as a modal, pads by them itself. */
@@ -107,7 +108,7 @@ function unitPoints(unit: string, m: Measure): number | undefined {
  * with calc, min, max, clamp and env(safe-area-inset-*). A percentage is resolved against the
  * viewport axis, an approximation used only inside mixed expressions. */
 function evaluate(expression: string, m: Measure): number | undefined {
-  const tokens = expression.match(/env\(safe-area-inset-(?:top|right|bottom|left)(?:,[^)]*)?\)|-?\d*\.?\d+(?:e-?\d+)?[a-z%]*|[a-z-]+\(|[()+\-*/,]/gi);
+  const tokens = expression.match(/env\(safe-area-inset-(?:top|right|bottom|left)(?:,[^)]*)?\)|env\(vela-page-header-bottom\)|-?\d*\.?\d+(?:e-?\d+)?[a-z%]*|[a-z-]+\(|[()+\-*/,]/gi);
   if (!tokens) return undefined;
   let at = 0;
   const peek = () => tokens[at];
@@ -119,6 +120,7 @@ function evaluate(expression: string, m: Measure): number | undefined {
     if (token === undefined) return undefined;
     if (token === '(') { const v = sum(); next(); return v; }
     if (token === '-') { const v = primary(); return v === undefined ? undefined : -v; }
+    if (token === 'env(vela-page-header-bottom)') return m.viewport.pageHeaderBottom ?? 0;
     const inset = /^env\(safe-area-inset-(top|right|bottom|left)/.exec(token);
     if (inset) return m.viewport.insets[inset[1] as keyof Viewport['insets']];
     const call = /^(calc|min|max|clamp)\($/i.exec(token);

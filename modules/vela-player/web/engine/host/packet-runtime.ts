@@ -1,3 +1,4 @@
+import { MediaHttpError } from '../read-retry';
 import { localMediaPolicy } from '../local-media';
 import { type DecoderRetry } from '../universal/retry';
 import type { Source } from '../model';
@@ -49,7 +50,7 @@ export async function activatePacketRuntime(
           publishHostState(context);
           return;
         }
-        void recoverPlayback(context, new PlaybackFault(transport?.httpStatus ? `HTTP ${transport.httpStatus}: ${reason}` : reason, transport?.httpStatus ? 'network' : 'decoder'), generation);
+        void recoverPlayback(context, transport?.httpStatus ? new MediaHttpError(transport.httpStatus, transport.retryAfterMs, reason) : new PlaybackFault(reason, 'decoder'), generation);
       }
     },
     onEvent: (event) => {

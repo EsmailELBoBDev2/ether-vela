@@ -1,7 +1,23 @@
 package app.ether.vela.player
 
-/** Media3 IO errors (2000–2002) and temporary HTTP failures do not justify starting another server transcode. */
-internal fun transientMediaFailure(code: Int) = code in 500..599 || code in listOf(408, 429, 2000, 2001, 2002)
+/** Same media read policy as web/engine/read-retry.ts and iOS ScopedMediaHTTP. */
+internal fun transientMediaHttpStatus(code: Int) = code in 500..599 || code == 408 || code == 429
+internal fun transientMediaFailure(code: Int) = transientMediaHttpStatus(code) || code in 2000..2002
+
+internal fun mediaRetryWait(attempt: Int, elapsedMs: Long, retryAfterMs: Long?, live: Boolean): Long? {
+  val delay = if (live) {
+    if (attempt == 0) 1000L else 2000L
+  } else longArrayOf(1000, 2000, 4000, 8000, 15000, 15000, 15000).getOrNull(attempt) ?: return null
+  val wait = maxOf(delay, retryAfterMs ?: 0)
+  return wait.takeIf { it <= 60000 - elapsedMs }
+}
+
+internal fun mediaRetryAfter(value: String?, nowMs: Long = System.currentTimeMillis()): Long? {
+  val raw = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+  if (raw.all { it in '0'..'9' }) return (raw.toLongOrNull() ?: Long.MAX_VALUE).coerceAtMost(Long.MAX_VALUE / 1000) * 1000
+  val date = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", java.util.Locale.US).apply { isLenient = false }
+  return runCatching { (date.parse(raw)!!.time - nowMs).coerceAtLeast(0) }.getOrNull()
+}
 
 internal fun mediaFailureMessage(code: Int) = if (transientMediaFailure(code)) {
   "The stream is temporarily unavailable. Please try again."

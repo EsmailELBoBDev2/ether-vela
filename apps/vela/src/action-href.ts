@@ -1,5 +1,6 @@
 import type { Action } from '../../../packages/protocol/skin';
 import type { Place } from './actions';
+import { CALENDAR_DESTINATION } from './navigation';
 import { playParams } from './play-action';
 
 const TITLE_KINDS = ['', 'movie', 'show', 'season', 'episode'];
@@ -13,12 +14,13 @@ function path(pathname: string, params: Record<string, string | undefined> = {})
   return suffix ? `${pathname}?${suffix}` : pathname;
 }
 
-/** Canonical app destination for a document action. Non-navigation actions have no URL. */
-export function actionHref(place: Place, action: Action, arg: string): string | undefined {
+/** Canonical app destination for a document action. Non-navigation actions have no URL. A
+ * library opens with `library`'s parameters (the viewer's saved tab and sort). */
+export function actionHref(place: Place, action: Action, arg: string, library: Record<string, string | undefined> = {}): string | undefined {
   switch (action) {
     case 'home': return '/';
     case 'live': return '/live';
-    case 'library': return arg ? `/library/${encodeURIComponent(arg)}` : undefined;
+    case 'library': return arg === CALENDAR_DESTINATION ? '/calendar' : arg ? path(`/library/${encodeURIComponent(arg)}`, library) : undefined;
     case 'playlists': return '/playlists';
     case 'manageLibraries': return '/libraries';
     case 'downloads': return '/downloads';
@@ -37,10 +39,13 @@ export function actionHref(place: Place, action: Action, arg: string): string | 
       return path(`/watch/${encodeURIComponent(id)}`, params);
     }
     case 'select': {
-      const [id = '', kind = '', , showId = ''] = arg.split('|');
+      const [id = '', kind = '', , showId = '', ...row] = arg.split('|');
       if (kind === 'channel') return id ? path('/live', { ch: id }) : undefined;
       if (COLLECTION_KINDS.includes(kind)) return id
-        ? path(`/collection/${encodeURIComponent(id)}`, { playlist: kind === 'playlist' ? '1' : undefined }) : undefined;
+        ? path(`/collection/${encodeURIComponent(id)}`, {
+          playlist: kind === 'playlist' ? '1' : undefined,
+          row: place.route === 'home' && kind === 'collection' ? row.join('|') : undefined,
+        }) : undefined;
       if (!TITLE_KINDS.includes(kind)) return undefined;
       const target = kind === 'season' && showId ? showId : id;
       const library = place.route === 'library' ? place.entry : place.library;

@@ -35,6 +35,13 @@ test('sustained playback replenishes an exhausted restart budget', async ({ app,
     await expect.poll(countPlaying, { timeout: 25_000 }).toBe(3);
 
     await waitForVideoPlayback(browser, screen);
+    // Exercise real media progress at a supported playback speed, with headroom for slow runners.
+    await browser.mouse.move(120, 120);
+    await screen.getByTestId('player-speed-button').tap();
+    const doubleSpeed = screen.getByRole('radio', '2×');
+    await doubleSpeed.tap();
+    await expect(doubleSpeed).toHaveAttribute('aria-checked', 'true');
+    await stage.press('Escape');
     const start = (await videoState(browser)).position;
     await expect.poll(async () => {
       const video = await videoState(browser);

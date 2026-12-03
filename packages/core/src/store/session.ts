@@ -52,6 +52,7 @@ export class Session {
   private readonly resetListeners = new Set<(kind: ResetKind, refused?: boolean) => void>();
   private readonly serverSessionListeners = new Set<(id: string) => void>();
   private readonly forgetListeners = new Set<(id: string) => void>();
+  private readonly retireListeners = new Set<(id: string) => void>();
   private relocator: PlexRelocatorHandle | undefined;
   /** The server last read as selected: undefined before the first read, '' while there is none. */
   private activeId: string | undefined;
@@ -171,6 +172,12 @@ export class Session {
     return () => this.forgetListeners.delete(listener);
   }
 
+  /** Hear before a server is removed, while it is still listed; a listener that throws stops the removal. */
+  onRetire(listener: (id: string) => void): () => void {
+    this.retireListeners.add(listener);
+    return () => this.retireListeners.delete(listener);
+  }
+
   onServerSessionChange(listener: (id: string) => void): void {
     this.serverSessionListeners.add(listener);
   }
@@ -279,6 +286,11 @@ export class Session {
     return this.selected();
   }
 
+  /** Run before a server is removed: throws when a listener could not retire what it keeps for it. */
+  retire(id: string): void {
+    for (const listener of [...this.retireListeners]) listener(id);
+  }
+
   /** Forget a removed server's connection. */
   forget(id: string): void {
     this.connections.delete(id);
@@ -308,7 +320,7 @@ export class Session {
     if (this.ownerRevision !== undefined && (revision ?? -1) < this.ownerRevision) return;
     this.ownerRevision = revision;
     const next = ownerOnly && this.features
-      ? { ...this.features, favorites: features.favorites, playlists: features.playlists }
+      ? { ...this.features, favorites: features.favorites, playlists: features.playlists, calendar: features.calendar }
       : features;
     this.features = next;
     this.publishOwnerFeatures?.(ownerFeatures(next));

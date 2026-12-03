@@ -224,6 +224,8 @@ export interface Destination {
   declaredExperience?: string;
   /** The library's declared tabs (absent from a server that declares none). */
   tabs?: V.LibraryTab[];
+  /** The sorts the library advertises with their directions, and its default sort and direction. */
+  browse?: Pick<V.LibraryBrowseOptions, 'sorts' | 'defaultSort' | 'defaultDirection'>;
   dateDisplay: 'year' | 'date';
   backdrop: string;
 }
@@ -306,6 +308,12 @@ export interface LibraryExtras {
   collectionCursor: string;
   genres: Choice[];
   failed: boolean;
+}
+
+export interface CollectionRowsModel {
+  name: string;
+  summary: string;
+  gridId: string;
 }
 
 export interface CollectionModel {

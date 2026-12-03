@@ -1,3 +1,4 @@
+import { collectionRows } from './resolve/vela-base/collection';
 import { flagBinding } from './route-host';
 import { selectEnv } from './host-source';
 import { brandDocument } from './branding';
@@ -138,7 +139,7 @@ export type RNode = Common & (
 /** A rich block's part, resolved: its style for this viewport and its interaction layers. */
 export interface RPart { style: CssT; hover?: CssT; focus?: CssT; active?: CssT }
 
-export type RouteName = 'home' | 'title' | 'person' | 'search' | 'collection' | 'library' | 'live' | 'watch' | 'auth'
+export type RouteName = 'home' | 'title' | 'person' | 'search' | 'collection' | 'library' | 'live' | 'calendar' | 'watch' | 'auth'
   /** A plugin screen (Sports), drawn natively inside the shell. */
   | 'screen';
 
@@ -153,6 +154,7 @@ export interface ResolvedDocument {
   libraryViews?: RNode;
   /** Every route the document draws (home from slots.home or routes.home), resolved. */
   routes: Partial<Record<RouteName, RNode>>;
+  collectionRows?: RNode;
   /** The title page with the media page in its scroll region, for music, book and audiobook
    * titles (resolve/media-title.ts); none when the title page has no such region. */
   mediaTitle?: RNode;
@@ -929,6 +931,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   const shell = doc.slots?.shell && convert(doc.slots.shell, 1, r);
   const libraryViews = doc.templates?.velaLibraryViews && convert({ type: 'use', template: 'velaLibraryViews' }, 1, r);
   const routes: Record<string, RNode> = home ? { home: convert(withHeroArtwork(home), 1, r) } : {};
+  const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
   const resolved: ResolvedDocument = {
     id: doc.id,
     name: doc.name,
@@ -945,6 +948,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   };
   if (!options.lazy) {
     for (const [name, tree] of others) routes[name] = route(name, tree);
+    resolved.collectionRows = collectionShelves();
     resolved.unsupported = [...r.unsupported];
     return resolved;
   }
@@ -962,6 +966,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
     });
     Object.defineProperty(routes, name, { enumerable: true, configurable: true, get: read });
   }
+  Object.defineProperty(resolved, 'collectionRows', { enumerable: true, get: once(collectionShelves) });
   const frames = once(media);
   Object.defineProperty(resolved, 'mediaTitle', { enumerable: true, get: () => frames().mediaTitle });
   Object.defineProperty(resolved, 'mediaTitleSlot', { enumerable: true, get: () => frames().mediaTitleSlot });

@@ -10,6 +10,7 @@ import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '../../../packages/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra, switchSection } from './browse/open';
+import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
 
 import { playParams } from './play-action';
@@ -64,7 +65,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
   }, [store]);
 
   const select = useCallback((place: Place, arg: string) => {
-    const [id = '', kind = '', receipt = '', showId = ''] = arg.split('|');
+    const [id = '', kind = '', receipt = '', showId = '', ...row] = arg.split('|');
     if (receipt) void store.receipts.record(receipt, 'selected');
     if (kind === 'season') {
       actions.setSeason(id);
@@ -75,7 +76,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
     }
     else if (kind === 'channel') router.push({ pathname: '/live', params: { ch: id } });
     else if (id && opensMediaPage(kind)) openMediaTitle(id, kind, place.route === 'library' ? place.entry : place.library);
-    else if (id && COLLECTION_KINDS.includes(kind)) openCollection(id, kind);
+    else if (id && COLLECTION_KINDS.includes(kind)) openCollection(id, kind, place.route === 'home' && kind === 'collection' ? row.join('|') : undefined);
     else if (id && TITLE_KINDS.includes(kind)) {
       noteTitleNavigation(id);
       router.push({ pathname: '/title/[id]', params: { id, library: place.route === 'library' ? place.entry : place.library ?? '' } });
@@ -117,7 +118,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         // A title or person page leaves with its modal's exit motion (modal-motion.ts).
         return (place.route === 'title' || place.route === 'person' ? closeModal : run)(() => {
           if (place.route === 'title' && !isTitleNavigation(place.entry)) {
-            if (place.library) return router.replace({ pathname: '/library/[id]', params: { id: place.library } });
+            if (place.library) return router.replace({ pathname: '/library/[id]', params: { id: place.library, ...libraryOpenParams(store, place.library) } });
             return router.replace('/');
           }
           if (router.canGoBack()) router.back();

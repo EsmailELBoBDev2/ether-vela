@@ -3,7 +3,9 @@ import type { SecretStore } from '@vela/core';
 
 const PREFIX = 'vela.pref.';
 
-export const preferences: SecretStore = {
+export const preferences: SecretStore & { keys(): string[] } = {
   get: key => localStorage.getItem(PREFIX + key),
   set: (key, value) => localStorage.setItem(PREFIX + key, value),
+  // The page's storage lists its keys (a native store cannot).
+  keys: () => Object.keys(localStorage).filter(key => key.startsWith(PREFIX)).map(key => key.slice(PREFIX.length)),
 };

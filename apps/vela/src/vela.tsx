@@ -48,7 +48,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { aboutApp, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
@@ -58,7 +58,8 @@ export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
-import { canManageLibraries, isLiveDestination } from './navigation';
+import { useLibraryViews } from './library-views';
+import { CALENDAR_DESTINATION, canManageLibraries, isLiveDestination } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -84,6 +85,7 @@ import { actionHref, webHref } from './action-href';
 import { useSearchAddress } from './use-search-address';
 import { pageTitle } from './page-title';
 import { prefetchLibrary, prefetchLibrariesWhenIdle } from './browse/prefetch';
+import { libraryOpenParams } from './browse/library-query';
 import { screenOf, screenPath } from './plugin-screens';
 import { useTopShelf } from './top-shelf';
 
@@ -210,6 +212,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   usePlayerSettings(store);
   useSeriesTracks(store);
   useLibraryOrders(store);
+  useLibraryViews(store);
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
@@ -462,6 +465,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const canPlaylists = state.ownerFeatures.playlistsAvailable === true;
   useEffect(() => { if (!canPlaylists) closeAddToPlaylist(); }, [canPlaylists, closeAddToPlaylist]);
   const multiviewController = multiviewContext?.controller;
+  const calendarVisible = pathname === '/calendar';
   useEffect(() => {
     if (state.auth.phase !== 'signed-in' || state.auth.serverKind !== 'ether') return;
     let interval: ReturnType<typeof setInterval> | undefined;
@@ -469,7 +473,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       const playingLive = !!live?.view().tile.plan || !!multiviewController?.view().tiles.some(tile => tile.plan || tile.next);
       if (canPollOwnerFeatures(store.getState(), AppState.currentState, playingLive)) void store.refreshOwnerFeatures();
     };
-    const start = () => { interval = setInterval(poll, OWNER_FEATURE_POLL_MS); };
+    const start = () => { interval = setInterval(poll, calendarVisible ? 15_000 : OWNER_FEATURE_POLL_MS); };
     if (AppState.currentState === 'active') start();
     const foreground = AppState.addEventListener('change', next => {
       clearInterval(interval);
@@ -479,7 +483,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       }
     });
     return () => { foreground.remove(); clearInterval(interval); };
-  }, [store, state.auth.phase, state.auth.serverKind, live, multiviewController]);
+  }, [store, state.auth.phase, state.auth.serverKind, live, multiviewController, calendarVisible]);
   const backHeld = useBackHeld();
   const homeVisible = pathname === '/' && !pickerOpen && !playlistTarget && !state.auth.plexSwitching && !backHeld;
   useEffect(() => {
@@ -588,13 +592,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       const [id, kind] = arg.split('|');
       if (id && kind && (opensMediaPage(kind) || ['movie', 'show', 'season', 'episode'].includes(kind))) void store.catalogue.title(id);
     }
-    if (action === 'library' && arg && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
+    if (action === 'library' && arg && arg !== CALENDAR_DESTINATION && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});
   }, [store]);
-  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; libraries: unknown }>(),
+  const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>(),
     [readEnvironment]);
   const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
-    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'screen') ? sectionViewport : contentViewport;
+    const routeViewport = route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
       state,
       view,
@@ -611,24 +615,32 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
     const key = `${route}:${entry}:${library ?? ''}`;
-    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero];
+    const playerPointer = hasPlayerPointer();
+    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
+    const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
     const previous = hosts.get(key);
-    if (previous && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
+    const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
+    if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
       doc: resolved.doc,
       fontRevision: nativeFontRevision,
       env,
       viewport: routeViewport,
+      playerPointer,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
+      // React Native dispatches no pointer events on iOS or Android unless the host turns them on.
+      pointerEvents: Platform.OS === 'web',
       stepHero: view.stepHero,
       dispatch: previous && inputs.slice(3).every((v, i) => v === previous.inputs[i + 3])
         ? previous.host.dispatch : (action, arg) => dispatch({ route, entry, library }, action, arg),
-      // A route's tree redraws whole when its host's functions change; keep them while what they read is the same.
-      href: previous && previous.libraries === state.libraries.value ? previous.host.href : Platform.OS === 'web' ? (action, arg) => {
+      // A route's tree redraws whole when its host's functions change; keep them while what they read
+      // is the same (a library's link carries its viewer's saved tab and sort).
+      href: previous && sameLinks ? previous.host.href : Platform.OS === 'web' ? (action, arg) => {
         const liveLibrary = action === 'library' && isLiveDestination(state.libraries.value, arg);
         const screen = action === 'library' ? screenOf(arg) : '';
-        const href = liveLibrary ? '/live' : screen ? screenPath(screen) : actionHref({ route, entry, library }, action, arg);
+        const href = liveLibrary ? '/live' : screen ? screenPath(screen)
+          : actionHref({ route, entry, library }, action, arg, action === 'library' ? libraryOpenParams(store, arg) : undefined);
         return href && webHref(href);
       } : undefined,
       image,
@@ -645,7 +657,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       loadMore,
       prefetch,
     };
-    hosts.set(key, { inputs, host: result, libraries: state.libraries.value });
+    hosts.set(key, { inputs, host: result, links });
     if (hosts.size > ROUTE_CACHE_LIMIT) hosts.delete(hosts.keys().next().value!);
     return result;
   }, [hosts, readEnvironment, resolved.doc, fontsReady, nativeFontRevision, state, view, liveView, width, viewport, contentViewport, sectionViewport, dispatch, image, setQuery, submitSearch, loadMore, prefetch, visualizes, confirmExit]);

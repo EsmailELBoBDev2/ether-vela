@@ -358,3 +358,31 @@ test('Automatic restarts only when the active native adaptive path carries a ses
   expect(cappedAutomaticSelected(plan, 'path:primary')).toBe(false);
   expect(cappedAutomaticSelected(adaptivePlan(), 'path:adaptive-hls')).toBe(false);
 });
+
+test('subtitle menu numbers only identical choices and keeps their stream IDs', () => {
+  const source = plan();
+  source.subtitleTracks = [
+    { id: 'fr-a', kind: 'subtitle', name: 'French-FORCED-PGS', language: 'fr', codec: 'pgs', forced: true },
+    { id: 'fr-b', kind: 'subtitle', name: 'French-FORCED-PGS', language: 'fr', codec: 'pgs', forced: true },
+    { id: 'fr-sdh', kind: 'subtitle', name: 'French-FORCED-PGS', language: 'fr', codec: 'pgs', forced: true, hearingImpaired: true },
+  ];
+  expect(present(source, null).subtitles).toEqual([
+    { id: 'fr-a', name: 'French-FORCED-PGS (1)', detail: '' },
+    { id: 'fr-b', name: 'French-FORCED-PGS (2)', detail: '' },
+    { id: 'fr-sdh', name: 'French-FORCED-PGS', detail: 'SDH' },
+  ]);
+});
+
+test('identical subtitle titles use language, format or default before using ordinals', () => {
+  const source = plan();
+  source.subtitleTracks = [
+    { id: 'fr-ca', kind: 'subtitle', name: 'French forced', language: 'fr-CA', codec: 'pgs', forced: true },
+    { id: 'fr-fr', kind: 'subtitle', name: 'French forced', language: 'fr-FR', codec: 'pgs', forced: true },
+    { id: 'fr-text', kind: 'subtitle', name: 'French forced', language: 'fr-FR', codec: 'srt', forced: true },
+    { id: 'fr-default', kind: 'subtitle', name: 'French forced', language: 'fr-FR', codec: 'pgs', forced: true, default: true },
+  ];
+  const choices = present(source, null).subtitles;
+  expect(choices.map(choice => choice.name)).toEqual(Array(4).fill('French forced'));
+  expect(new Set(choices.map(choice => choice.detail)).size).toBe(4);
+  expect(choices.at(-1)?.detail).toContain('Default track');
+});
