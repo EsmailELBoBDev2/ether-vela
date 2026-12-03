@@ -24,6 +24,7 @@ const aliases = new Map(Object.entries({
   '@vela/search-native': './src/optional',
   '@vela/vega-shaka': './dist/shaka/runtime.js',
   '@vela/player': '../../modules/vela-player/src/vega/index.ts',
+  '@vela/player-api': '../../packages/player-api/src/index.ts',
   '@vela/player/src/audio': '../../modules/vela-player/src/audio.ts',
   '@vela/player/src/audio-native': './src/optional',
 }));
