@@ -94,8 +94,11 @@ describe.skipIf(!mediaGenerated)('catch-up playback', () => {
     const playlist = await (await fetch(`${mock.url}${plan.paths[0]!.qualities[0]!.url}`)).text();
     expect(playlist).toContain('#EXT-X-PLAYLIST-TYPE:EVENT');
     expect(playlist).not.toContain('#EXT-X-ENDLIST');
-    const live = await (await post(`/sessions/${plan.sessionId}/commands`, { kind: 'goLive', sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration, idempotencyKey: key() })).json() as V.PlaybackPlan;
+    const paused = await (await post(`/sessions/${plan.sessionId}/commands`, { kind: 'pause', sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration, idempotencyKey: key() })).json() as V.PlaybackPlan;
+    expect(paused.state).toBe('paused');
+    const live = await (await post(`/sessions/${plan.sessionId}/commands`, { kind: 'goLive', sourceGeneration: paused.sourceGeneration, seekGeneration: paused.seekGeneration, idempotencyKey: key() })).json() as V.PlaybackPlan;
     expect(live.channelId).toBe(channelId);
+    expect(live.state).toBe('ready');
     expect(live.catchUp).toBeUndefined();
     expect(live.live?.mode).toBe('adaptive');
   });

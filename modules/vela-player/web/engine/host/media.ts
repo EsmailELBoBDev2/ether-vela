@@ -110,6 +110,7 @@ export async function activateSource(
     }, 8000);
   }
   try {
+    let initialPosition: Promise<void> | undefined;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, 3500);
       context.media.closingRuntime.then(
@@ -149,11 +150,22 @@ export async function activateSource(
       pipeline.liveWindowStart = context.session.current?.liveWindowStart ?? null;
       pipeline.maxLiveDrift = context.session.current?.liveMaxDrift ?? 45;
       pipeline.abr.manual = context.quality.manual;
-      void pipeline
-        .run(source.renditions ?? [], position, !!context.session.current?.live, token.signal, source.url)
-        .catch((e) => {
+      const live = !!context.session.current?.live;
+      pipeline.startupPositionPending = live && !!context.session.pendingSeek && 'ManagedMediaSource' in globalThis;
+      const run = (positioned?: () => void) => pipeline.run(source.renditions ?? [], position, live, token.signal, source.url, positioned);
+      if (pipeline.startupPositionPending) {
+        initialPosition = new Promise<void>((resolve, reject) => {
+          let placed = false;
+          void run(() => { placed = true; resolve(); }).then(resolve, e => {
+            if (!placed) reject(e);
+            else if (context.media.pipeline === pipeline && !token.signal.aborted) void recoverPlayback(context, e, context.session.controller.token());
+          });
+        });
+      } else {
+        void run().catch(e => {
           if (context.media.pipeline === pipeline && !token.signal.aborted) void recoverPlayback(context, e, context.session.controller.token());
         });
+      }
     } else {
       context.media.backend = source.delivery === 'file' ? 'file' : 'native-hls';
       context.surface.video.disableRemotePlayback = false;
@@ -203,8 +215,15 @@ export async function activateSource(
       cancelled(token.signal);
       context.surface.video.src = attached;
     }
-    await metadata(context, token);
+    await Promise.all([metadata(context, token), initialPosition]);
     cancelled(token.signal);
+    if (context.media.pipeline?.startupPositionPending) {
+      // A fresh live source may expose metadata before MSE places its first seek.
+      // Let the seek settle before playback starts so WebKit does not park its media clock.
+      await mediaReady(context, token, 'seeked');
+      cancelled(token.signal);
+      context.media.pipeline.startupPositionPending = false;
+    }
     context.surface.video.playbackRate = context.playback.speed;
     if (context.media.backend !== 'mse' && (position > 0 || context.session.current?.startOver))
       context.surface.video.currentTime = Math.max(0, position - context.media.nativeOrigin);
@@ -224,6 +243,9 @@ export async function activateSource(
   }
 }
 export function metadata(context: HostContext, token: Generation): Promise<void> {
+  return mediaReady(context, token, 'loadedmetadata');
+}
+function mediaReady(context: HostContext, token: Generation, event: 'loadedmetadata' | 'seeked'): Promise<void> {
   return new Promise((resolve, reject) => {
     const done = () => {
       clean();
@@ -238,20 +260,23 @@ export function metadata(context: HostContext, token: Generation): Promise<void>
       // bindMedia owns classification (including HTTP range status probing).
       reject(new DOMException('Media error handled by native listener', 'AbortError'));
     };
+    const remaining = event === 'seeked'
+      ? Math.max(0, context.watchdog.startupDeadlineMs - (performance.now() - context.watchdog.waitSince))
+      : context.watchdog.startupDeadlineMs;
     const timer = setTimeout(() => {
       clean();
-      reject(new PlaybackFault('Metadata deadline exceeded', 'network', true));
-    }, context.watchdog.startupDeadlineMs);
+      reject(new PlaybackFault(event === 'seeked' ? 'Initial live seek deadline exceeded' : 'Metadata deadline exceeded', 'network', true));
+    }, remaining);
     const clean = () => {
       clearTimeout(timer);
-      context.surface.video.removeEventListener('loadedmetadata', done);
+      context.surface.video.removeEventListener(event, done);
       context.surface.video.removeEventListener('error', error);
       token.signal.removeEventListener('abort', abort);
     };
-    context.surface.video.addEventListener('loadedmetadata', done, { once: true });
+    context.surface.video.addEventListener(event, done, { once: true });
     context.surface.video.addEventListener('error', error, { once: true });
     token.signal.addEventListener('abort', abort, { once: true });
-    if (context.surface.video.readyState >= 1) done();
+    if (event === 'seeked' ? !context.surface.video.seeking : context.surface.video.readyState >= 1) done();
     else if (token.signal.aborted) abort();
   });
 }

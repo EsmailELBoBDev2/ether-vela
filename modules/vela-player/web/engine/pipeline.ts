@@ -92,6 +92,7 @@ export class SegmentPipeline {
   }
   liveTargetSeconds = 12;
   startLiveAtEdge = true;
+  startupPositionPending = false;
   private pendingLiveSeek: number | null = null;
 
   seekLive(position: number): boolean {
@@ -259,7 +260,7 @@ export class SegmentPipeline {
     return facts.mime;
   }
   /** `streamUrl`: the source manifest, played as the only rendition when `ladder` is empty. */
-  async run(ladder: Rendition[], position: number, live: boolean, signal: AbortSignal, streamUrl?: string) {
+  async run(ladder: Rendition[], position: number, live: boolean, signal: AbortSignal, streamUrl?: string, positioned?: () => void) {
     const MS = mediaSourceClass();
     if (!MS) throw new PlaybackFault('MediaSource unavailable', 'source');
     if (!ladder.length && streamUrl) {
@@ -610,6 +611,10 @@ export class SegmentPipeline {
         // already at zero, and a flush while its first frames are arriving can stall WebKit.
         if (this.video.currentTime !== start) this.video.currentTime = start;
         first = false;
+      }
+      if (!first && positioned) {
+        positioned();
+        positioned = undefined;
       }
       sequence++;
       const retain = live ? 15 : 30;
