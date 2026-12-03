@@ -297,6 +297,10 @@ export interface ClientLaunchAction {
   successLabel?: string;
   parameter?: { label: string; min: number; max: number; default: number };
 }
+export interface ClientLaunchRequest {
+  parentOrigin?: string;
+  intent?: 'play' | 'prefetch';
+}
 /** Scoped client-launch grant. The runtime payload belongs exclusively to the plugin. */
 export interface ClientLaunch {
   version: 1;
@@ -304,6 +308,8 @@ export interface ClientLaunch {
   expiresAt: Timestamp;
   playerUrl: string;
   supportsSuspend?: true;
+  /** This ticket may warm local assets. It cannot be used to play the item. */
+  prefetchOnly?: true;
   companion?: { firstSlot: number; lastSlot: number; pageUrl: string; assets: string[]; configuration?: unknown };
   menuActions?: ClientLaunchAction[];
   payload: unknown;

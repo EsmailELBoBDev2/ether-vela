@@ -77,6 +77,16 @@ test('Play consumes the matching in-flight title preparation once', async () => 
   expect(await preparation.take('viewer/origin/item')).toBeUndefined();
 });
 
+test('a warmup-only ticket cannot be consumed for playback', async () => {
+  const preparation = new ClientLaunchPreparation();
+  const launch = { ...fixture(), prefetchOnly: true as const, expiresAt: new Date(Date.now() + 10_000).toISOString() };
+  expect(parseClientLaunch(launch, origin, launch.titleId)).toEqual(launch);
+  preparation.prepare('cold title', async () => launch);
+  preparation.claim('cold title');
+  expect(await preparation.take('cold title')).toBeUndefined();
+  expect(await preparation.take('cold title')).toBeUndefined();
+});
+
 test('switching or leaving titles aborts unused preparation and Play refreshes an expired ticket', async () => {
   const preparation = new ClientLaunchPreparation();
   const signals: AbortSignal[] = [];

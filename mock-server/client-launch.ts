@@ -1,4 +1,4 @@
-import type { ClientLaunch, Title } from '../packages/protocol/types';
+import type { ClientLaunch, ClientLaunchRequest, Title } from '../packages/protocol/types';
 
 export const counterTitle: Title = {
   id: 'mock-interactive-counter', name: 'Interactive Counter', kind: 'movie',
@@ -6,7 +6,7 @@ export const counterTitle: Title = {
   artwork: [], genres: [], clientLaunch: { version: 1 },
 };
 
-type Ticket = { parent: string; viewer: string; resume: boolean; pending: number; companion: string; available: boolean };
+type Ticket = { parent: string; viewer: string; resume: boolean; playRequired: boolean; pending: number; companion: string; available: boolean };
 const tickets = new Map<string, Ticket>();
 const checkpoints = new Map<string, { count: number; resume: NonNullable<Title['clientLaunch']>['resume'] }>();
 
@@ -17,14 +17,17 @@ export function counterTitleFor(viewer: string): Title {
   return resume ? { ...counterTitle, clientLaunch: { version: 1, resume } } : counterTitle;
 }
 
-export function launchCounter(origin: string, parent: string, viewer: string, resume: boolean): ClientLaunch {
+export function launchCounter(origin: string, request: ClientLaunchRequest, viewer: string,
+  resume: boolean, source: 'local' | 'warmup' | 'raced'): ClientLaunch {
   const key = crypto.randomUUID();
   const root = origin + '/vela/v0/launch/' + key;
-  tickets.set(key, { parent, viewer, resume, pending: 0, companion: crypto.randomUUID(), available: false });
+  const playRequired = request.intent === 'prefetch' && source !== 'local';
+  tickets.set(key, { parent: request.parentOrigin ?? '', viewer, resume, playRequired, pending: 0, companion: crypto.randomUUID(), available: false });
   return {
     version: 1, titleId: counterTitle.id, expiresAt: new Date(Date.now() + 300_000).toISOString(),
     playerUrl: root + '/player/',
     ...(resume ? { supportsSuspend: true as const } : {}),
+    ...(playRequired && source === 'warmup' ? { prefetchOnly: true as const } : {}),
     menuActions: [{ id: 'reset', label: 'Reset counter', successLabel: 'Counter reset.' }],
     companion: { firstSlot: 2, lastSlot: 2, pageUrl: root + '/companion/index.html', assets: ['counter.js'] },
     payload: { counter: true },
@@ -32,7 +35,7 @@ export function launchCounter(origin: string, parent: string, viewer: string, re
 }
 
 const playerScript = `
-const {parentOrigin, companionUrl, countUrl, resumeUrl} = window.COUNTER;
+const {parentOrigin, companionUrl, countUrl, resumeUrl, sourceUrl} = window.COUNTER;
 let nonce;
 let count = 0;
 let paused = false;
@@ -64,6 +67,10 @@ window.addEventListener('message', async event => {
     nonce = message.nonce;
     clearInterval(hello);
     initialLayout.textContent = JSON.stringify(payload.reserved);
+    if (sourceUrl && (await fetch(sourceUrl, {credentials:'omit'})).status === 409) {
+      send('error', id, {code:'play_required',message:'Press Play to open this source.'});
+      return;
+    }
     if (resumeUrl) {
       deviceName = payload.deviceName;
       if (payload.resumeMode === 'resume') count = await fetch(resumeUrl, {credentials:'omit'}).then(res => res.json());
@@ -95,7 +102,7 @@ window.addEventListener('message', async event => {
       send('ack', id);
       return;
     }
-    if (typeof id !== 'string' || !['pause','resume','quit','invoke','reserveController','revokeController'].includes(type)) return;
+    if (typeof id !== 'string' || !['pause','resume','quit','renew','invoke','reserveController','revokeController'].includes(type)) return;
     if (type === 'pause') paused = true;
     if (type === 'resume') paused = false;
     if (type === 'invoke' && payload.actionId === 'reset') count = 0;
@@ -152,6 +159,7 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
     const resource = scope + 'launch/' + launch[1];
     const config = JSON.stringify({ parentOrigin: ticket.parent, countUrl: resource + '/count',
       ...(ticket.resume ? { resumeUrl: resource + '/counter-checkpoint' } : {}),
+      ...(ticket.playRequired ? { sourceUrl: resource + '/counter-source' } : {}),
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
     return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div>
       <output id="initial-layout" hidden></output><output id="layout" hidden></output></main>
@@ -160,6 +168,9 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
     });
   }
   if (launch?.[2] === 'player/counter.js') return respond(playerScript, 'text/javascript');
+  if (launch?.[2] === 'counter-source' && ticket.playRequired) {
+    return Response.json({ code: 'play_required' }, { status: 409, headers });
+  }
   if (launch?.[2] === 'counter-checkpoint' && ticket.resume) {
     if (req.method === 'GET') return respond(JSON.stringify(checkpoints.get(ticket.viewer)?.count ?? 0), 'application/json');
     if (req.method === 'POST') return req.json().then(({ count, deviceName }) => {

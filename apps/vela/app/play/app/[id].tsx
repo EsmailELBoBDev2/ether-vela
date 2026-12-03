@@ -19,6 +19,7 @@ const emptyFrame = { x: 0, y: 0, width: 0, height: 0 };
 const exitDeadlineMs = 1_500;
 type Command = 'init' | 'pause' | 'resume' | 'invoke' | 'renew' | 'quit' | 'suspend' | 'reserveController' | 'revokeController';
 type LeaveReason = 'back' | 'quit';
+type Launch = ClientLaunch & { intent: 'play' | 'prefetch' };
 type Pending = {
   id: string;
   type: Command;
@@ -43,7 +44,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     const slot = frame.width > 0 && frame.height > 0 ? frame : { ...surface, x: 0, y: 0 };
     return interactiveLayout(surface, slot, insets, toolbar);
   }, [surface, frame, insets, toolbar]);
-  const [launch, setLaunch] = useState<ClientLaunch>();
+  const [launch, setLaunch] = useState<Launch>();
   const [revision, setRevision] = useState(0);
   const [command, setCommand] = useState<string>();
   const [awaitingStart, setAwaitingStart] = useState(false);
@@ -89,7 +90,8 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
   const pending = useRef<Pending | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const exit = useRef<(() => void) | undefined>(undefined);
-  const current = useRef<ClientLaunch | undefined>(undefined);
+  const current = useRef<Launch | undefined>(undefined);
+  const requestedPlayAgain = useRef(false);
   const didInit = useRef(false);
   const nonce = useMemo(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''), [revision]);
   const pauseInBackground = useRef<'background' | 'hidden' | undefined>(undefined);
@@ -147,8 +149,9 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
         const detail = store.getState().titles[id]?.value;
         if (detail?.playTarget !== `${id}|app` || !detail.canPlay) throw new Error('App unavailable');
         setRestoring(!!detail.clientResume && !restart);
-        const descriptor = await store.catalogue.launchClientApp(id, parentOrigin, signal, true);
+        const descriptor = await store.catalogue.launchClientApp(id, parentOrigin, signal, !requestedPlayAgain.current);
         if (signal.aborted) return;
+        if (descriptor.prefetchOnly === true) throw new Error('A warmup ticket cannot play this item');
         didInit.current = false;
         current.current = descriptor;
         setParameters({});
@@ -178,9 +181,10 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
   useScreenAwake(!!launch);
   useEffect(() => {
     if (!ready || !launch) return;
+    const intent = launch.intent;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const plan = (descriptor: ClientLaunch) => {
+    const plan = (descriptor: Launch) => {
       timer = setTimeout(renew, Math.max(1000, Date.parse(descriptor.expiresAt) - Date.now() - 60_000));
     };
     async function renew() {
@@ -189,8 +193,9 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
         return;
       }
       try {
-        const renewed = await store.catalogue.launchClientApp(id, parentOrigin, controller.signal);
+        const renewed = await store.catalogue.launchClientApp(id, parentOrigin, controller.signal, false, current.current?.intent ?? intent);
         if (controller.signal.aborted) return;
+        if (renewed.prefetchOnly === true) throw new Error('A warmup ticket cannot renew a running item');
         if (send('renew', renewed.payload, () => { current.current = renewed; plan(renewed); })) return;
       } catch {
         if (controller.signal.aborted) return;
@@ -276,6 +281,17 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     }
     const request = pending.current;
     if (reply.type === 'error' && (request?.id === reply.id || reply.id === undefined)) {
+      if (!ready && request?.type === 'init' && reply.payload?.code === 'play_required' && !requestedPlayAgain.current) {
+        requestedPlayAgain.current = true;
+        clear();
+        setAwaitingStart(false);
+        setStartup('loading');
+        setMessage('');
+        setCommand(undefined);
+        setLaunch(undefined);
+        setRevision(value => value + 1);
+        return;
+      }
       if (request?.type === 'suspend' && request.id === reply.id) {
         setNotice(typeof reply.payload?.message === 'string' ? reply.payload.message.trim().slice(0, 240) : msg('detail.clientResumeFailed'));
         // A failed final checkpoint leaves the last committed state available. Finish at the deadline.
@@ -365,6 +381,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
 
   const retry = () => {
     clear();
+    requestedPlayAgain.current = true;
     setReady(false);
     setAwaitingStart(false);
     setStartup(undefined);

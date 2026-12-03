@@ -4,6 +4,38 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  for (const source of ['warmup', 'raced'] as const) {
+    test(`opens a ${source} app with a fresh Play ticket`, async ({ app, browser, screen }) => {
+      await app.open('/vela/');
+      const origin = new URL(await browser.url()).origin;
+      const fixture = new URL('/__admin/counter?source=' + source, origin);
+      expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+      try {
+        await signInMockViewer(app, screen);
+        const page = runningBrowserPage(origin);
+        const intents: string[] = [];
+        let blocked = 0;
+        page.on('request', request => {
+          if (request.method() === 'POST' && request.url().endsWith('/titles/mock-interactive-counter/launch')) {
+            intents.push(request.postDataJSON()?.intent);
+          }
+        });
+        page.on('response', response => {
+          if (response.url().endsWith('/counter-source') && response.status() === 409) blocked++;
+        });
+        await app.open('/vela/title/mock-interactive-counter');
+        await expect.poll(() => intents.join(',')).toBe('prefetch');
+        await screen.getByTestId('detail-play').tap();
+        await expect(screen.getByRole('button', 'App menu')).toBeVisible();
+        expect(intents).toEqual(['prefetch', 'play']);
+        expect(blocked).toBe(source === 'raced' ? 1 : 0);
+        await expect(screen.getByRole('button', 'Retry')).toHaveCount(0);
+      } finally {
+        await fetch(fixture, { method: 'DELETE' });
+      }
+    });
+  }
+
   test('suspends a plugin app and restores its checkpoint with a confirmed restart option', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;

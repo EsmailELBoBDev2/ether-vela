@@ -356,6 +356,14 @@ checkpoint uploads take place while mounted. Ether and the plugin manage compati
 and atomic publication. Nonce-bound `notice` events surface incompatible resume and failed
 checkpoints without interrupting input.
 
+Client launch POSTs use `intent: "prefetch"` only after the title detail dwell. The player can
+start with that ticket when Ether omits `prefetchOnly`. A warmup-only reply has
+`prefetchOnly: true`, so Play or Resume sends a fresh `intent: "play"` POST before mounting.
+If content becomes unavailable between prefetch and playback, a player reports the scoped
+`409 play_required` during initialization as a nonce-bound command error with
+`payload.code: "play_required"`. Vela silently remounts once with a fresh Play ticket.
+Renewals send the mounted ticket's original intent.
+
 ## TV focus
 
 Focus follows the skin renderer's existing rules. Boxes with `press` are focusable. On TV a

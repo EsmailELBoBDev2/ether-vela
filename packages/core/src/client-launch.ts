@@ -56,7 +56,7 @@ export class ClientLaunchPreparation {
     signal?.addEventListener('abort', abort, { once: true });
     try {
       const launch = await pending.result;
-      if (launch && !signal?.aborted && Date.parse(launch.expiresAt) > Date.now()) return launch;
+      if (launch && launch.prefetchOnly !== true && !signal?.aborted && Date.parse(launch.expiresAt) > Date.now()) return launch;
     } finally {
       signal?.removeEventListener('abort', abort);
     }
@@ -77,6 +77,7 @@ export function parseClientLaunch(value: unknown, server: string, titleId: strin
   if (launch.version !== 1 || launch.titleId !== titleId || !Object.hasOwn(launch, 'payload') ||
       typeof launch.expiresAt !== 'string' || !(Date.parse(launch.expiresAt) > now)) throw invalid();
   if (launch.supportsSuspend !== undefined && launch.supportsSuspend !== true) throw invalid();
+  if (launch.prefetchOnly !== undefined && launch.prefetchOnly !== true) throw invalid();
 
   const base = new URL(server);
   if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) throw invalid();

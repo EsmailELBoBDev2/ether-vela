@@ -97,7 +97,7 @@ export class Catalogue {
   private readonly launchPreparation = new ClientLaunchPreparation();
 
   prepareClientApp(id: string, parentOrigin?: string): (() => void) | undefined {
-    return this.launchPreparation.prepare(this.launchKey(id, parentOrigin), signal => this.launchClientApp(id, parentOrigin, signal));
+    return this.launchPreparation.prepare(this.launchKey(id, parentOrigin), signal => this.launchClientApp(id, parentOrigin, signal, false, 'prefetch'));
   }
 
   claimClientAppPreparation(id: string, parentOrigin?: string): void {
@@ -108,7 +108,8 @@ export class Catalogue {
     return JSON.stringify([this.session.epoch, parentOrigin, id]);
   }
 
-  async launchClientApp(id: string, parentOrigin?: string, signal?: AbortSignal, usePrepared = false): Promise<V.ClientLaunch> {
+  async launchClientApp(id: string, parentOrigin?: string, signal?: AbortSignal, usePrepared = false,
+    intent: NonNullable<V.ClientLaunchRequest['intent']> = 'play'): Promise<V.ClientLaunch & { intent: 'play' | 'prefetch' }> {
     const epoch = this.session.epoch;
     const { adapter } = await this.session.ready();
     if (!this.platformLaunchesApps || !(adapter instanceof EtherAdapter)) throw new Error('Interactive apps are unavailable');
@@ -116,11 +117,11 @@ export class Catalogue {
     if (usePrepared) {
       const prepared = await this.launchPreparation.take(this.launchKey(id, parentOrigin), signal);
       this.session.check(epoch, 'client launch');
-      if (prepared) return prepared;
+      if (prepared) return { ...prepared, intent: 'prefetch' };
     }
-    const launch = await adapter.launchClientApp(id, parentOrigin, signal);
+    const launch = await adapter.launchClientApp(id, { parentOrigin, intent }, signal);
     this.session.check(epoch, 'client launch');
-    return launch;
+    return { ...launch, intent };
   }
 
   async titleVersions(id: string): Promise<V.TitleVersions | null> {
