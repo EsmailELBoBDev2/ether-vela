@@ -22,7 +22,7 @@ import { usePlayerLook } from './look';
 import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
-import { engineWindow, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, TAP_STEP_SECONDS, tapReach, tapSide, type TapMemory, type TapSide } from './picture-tap';
+import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, TAP_STEP_SECONDS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
@@ -91,7 +91,7 @@ function waitingLabel(view: PlayerView): string {
 
 function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { state: PlayerChromeState }) {
   const look = usePlayerLook();
-  const { viewport } = useHost();
+  const { viewport, pointerEvents } = useHost();
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
   // engine's latest clock at once (the facts, unchanged, are the drawn report's).
   const latest = state.latestSnapshot?.();
@@ -131,11 +131,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
    * picture taps never reaches across it (picture-tap.ts). */
   const interruptedAt = useRef(Number.NEGATIVE_INFINITY);
   const interrupt = () => { interruptedAt.current = Date.now(); };
-  /** The web: a finger or a pen pressed the picture in the gesture under way (pictureGesture). */
-  const pictureTouched = useRef(false);
-  const pictureGestureEvent = (event: PointerEvent) => {
-    pictureTouched.current = pictureGesture(pictureTouched.current, { type: event.type ?? '', pointerType: event.nativeEvent.pointerType });
-  };
+  /** What the picture's pointer events have said of the press under way (picture-tap.ts). */
+  const gesture = useRef<PictureGesture>(NO_GESTURE);
+  const pictureDown = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'down', event.nativeEvent); };
+  const pictureCancel = (event: PointerEvent) => { gesture.current = pictureGesture(gesture.current, 'cancel', event.nativeEvent); };
   const androidMouse = useAndroidMouse();
   /** What a double tap's run has stepped, shown over the half it was tapped in until the run ends (picture-tap.ts). */
   const [tapped, setTapped] = useState<{ side: TapSide; seconds: number } | null>(null);
@@ -378,8 +377,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   const tapStage = (event: GestureResponderEvent) => {
     upNext.activity();
     // Every press takes the gesture's mark, so no later click can use it.
-    const touched = pictureTouched.current;
-    pictureTouched.current = false;
+    const finger = fingerPress(gesture.current, event.nativeEvent, { pointers: !!pointerEvents, mouse: androidMouse });
+    gesture.current = NO_GESTURE;
     if (opened) {
       setOpened(null);
       lastTap.current = NO_TAP;
@@ -409,10 +408,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
       idle.wake();
     }
     else {
-      // A television has no touch (its select reaches here on tvOS), and a mouse on Android is no
-      // finger: both stay single presses.
-      const side = Platform.isTV || androidMouse ? null
-        : tapSide(event.nativeEvent, watchWidth(viewport), Platform.OS === 'web' ? { touched } : undefined);
+      // Only a finger or a pen taps a half; anything else stays a single press.
+      const side = finger ? tapSide(event.nativeEvent, watchWidth(viewport)) : null;
       const delta = side === 'back' ? -TAP_STEP_SECONDS : TAP_STEP_SECONDS;
       const tap = pictureTap(lastTap.current, { now: Date.now(), side, chromeUp: idle.visible, reach: side ? stepReach(delta) : 0,
         interruptedAt: interruptedAt.current, scrubbing: active });
@@ -521,8 +518,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
         // Android TV's remote presses on the picture are the shortcuts' (remotePress): select plays
         // or pauses there, which a press here would undo.
         onPress={ANDROID_TV ? undefined : tapStage}
-        onPointerDown={Platform.OS === 'web' ? pictureGestureEvent : undefined}
-        onPointerCancel={Platform.OS === 'web' ? pictureGestureEvent : undefined}
+        onPointerDown={pictureDown}
+        onPointerCancel={pictureCancel}
         style={StyleSheet.absoluteFill}
         focusable={Platform.isTV ? !idle.visible : Platform.OS === 'android'}
         // A skip button over the hidden chrome takes focus instead, so select skips.

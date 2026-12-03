@@ -599,6 +599,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       viewport: routeViewport,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
+      // React Native dispatches no pointer events on iOS or Android unless the host turns them on.
+      pointerEvents: Platform.OS === 'web',
       stepHero: view.stepHero,
       dispatch: previous && inputs.slice(3).every((v, i) => v === previous.inputs[i + 3])
         ? previous.host.dispatch : (action, arg) => dispatch({ route, entry, library }, action, arg),

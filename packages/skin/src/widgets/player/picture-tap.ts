@@ -24,19 +24,47 @@ export interface PicturePress {
   isTrusted?: boolean;
 }
 
+/** What the picture's pointer events have said of the press under way: a finger or a pen pressed
+ * it, something else did (or the host cancelled the gesture), or nothing has since the last press. */
+export type PictureGesture = 'finger' | 'other' | null;
+
+export const NO_GESTURE: PictureGesture = null;
+
+/** The gesture after one of the picture's pointer events. Its handler names the kind, because a
+ * native pointer payload carries no `type`. A gesture the host cancels (a scroll, a system
+ * gesture) ends without a finger's tap. */
+export function pictureGesture(_gesture: PictureGesture, kind: 'down' | 'cancel', event: { pointerType?: string }): PictureGesture {
+  if (kind === 'cancel') return 'other';
+  return event.pointerType === 'touch' || event.pointerType === 'pen' ? 'finger' : 'other';
+}
+
+/** What the host says of its input (the picture's SkinHost and android-pointer.ts). */
+export interface PressHost {
+  /** The host delivers pointer events (onPointerDown, onPointerCancel) to the picture. */
+  pointers: boolean;
+  /** A mouse is in use where the host has no pointer events to say so. */
+  mouse: boolean;
+}
+
 /**
- * The half of the picture a finger or a pen tapped: the left half steps back and the right half
- * forward, as the timeline runs. Null for a press with no place (a key, a remote's select) and
- * for a mouse, whose clicks keep their own meaning (picture-click.ts). On the web, `touched` says
- * whether a finger or a pen pressed the picture in this click's gesture (pictureGesture).
+ * This press on the picture came from a finger or a pen, the one fact a tap on a half asks
+ * (chrome.tsx tapStage). A press with no place (a key, a television's select) never does. A click
+ * that names its pointer is taken at its word; for one that names none, a script's never counts,
+ * and on a host with pointer events only a finger's or a pen's pointerdown in its gesture makes it
+ * one. A host without them reports its input itself.
  */
-export function tapSide(press: PicturePress, width: number, web?: { touched: boolean }): TapSide | null {
+export function fingerPress(gesture: PictureGesture, press: PicturePress, host: PressHost): boolean {
+  if (typeof press.pageX !== 'number') return false;
+  if (press.pointerType !== undefined) return press.pointerType === 'touch' || press.pointerType === 'pen';
+  if (press.isTrusted === false) return false;
+  if (host.pointers) return gesture === 'finger';
+  return !host.mouse;
+}
+
+/** The half of the picture a finger or a pen tapped: the left half steps back and the right half
+ * forward, as the timeline runs. */
+export function tapSide(press: PicturePress, width: number): TapSide | null {
   if (typeof press.pageX !== 'number' || width <= 0) return null;
-  // Native presses name no pointer. A browser names the mouse, and a key press by an empty type; a
-  // click that names nothing (an older browser, a synthetic activation) counts only when the browser
-  // sent it after a finger or a pen pressed the picture.
-  const pointer = web && press.pointerType === undefined ? (web.touched && press.isTrusted === true ? 'touch' : 'mouse') : press.pointerType;
-  if (pointer !== undefined && pointer !== 'touch' && pointer !== 'pen') return null;
   return press.pageX < width / 2 ? 'back' : 'forward';
 }
 
@@ -99,15 +127,6 @@ export function pictureTap(last: TapMemory, tap: PictureTap): TapOutcome {
     kind: 'step',
     chrome: last.stepped ? null : last.chromeUp ? 'show' : 'hide',
   };
-}
-
-/** On the web: whether a finger or a pen pressed the picture in the gesture under way, after `event`.
- * A gesture the browser cancels (a scroll, a system gesture) ends without a tap; each press on the
- * picture takes the mark (chrome.tsx tapStage). */
-export function pictureGesture(touched: boolean, event: { type: string; pointerType?: string }): boolean {
-  if (event.type === 'pointerdown') return event.pointerType === 'touch' || event.pointerType === 'pen';
-  if (event.type === 'pointercancel') return false;
-  return touched;
 }
 
 /** The engine has measured the live window itself. The web engine echoes the plan's bounds
