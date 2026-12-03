@@ -433,6 +433,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.small': (_, e) => yes(e.small),
   'env.shortLandscape': (_, e) => yes(e.shortLandscape === true),
   'env.tv': (_, e) => yes(e.tv),
+  'env.isTV': (_, e) => yes(e.isTV === true),
   'env.still': (_, e) => yes(e.still),
   'env.searching': (_, e) => yes(e.query !== ''),
   'env.searchFocused': (_, e) => yes(selectEnv(e, 'flags', 'flag:search-focused', flags => flags.includes('search-focused'))),

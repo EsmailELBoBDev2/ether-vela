@@ -617,7 +617,7 @@ export const copyBase: Style = {
   'justify-content': 'flex-end',
   'box-sizing': 'border-box',
   'min-height': reserve,
-  'padding-top': 'calc(56px + 32px + env(safe-area-inset-top))',
+  'padding-top': 'calc(env(vela-page-header-bottom) + 32px)',
 };
 export const folded = (height: string): Style => ({
   ...copyBase,
@@ -641,7 +641,7 @@ export const copyColumn: Node = {
     {
       when: [shortLandscape],
       style: { ...copyBase, 'min-height': '0px', 'justify-content': 'flex-start',
-        'padding-top': 'calc(68px + env(safe-area-inset-top))' },
+        'padding-top': 'calc(env(vela-page-header-bottom) + 12px)' },
     },
     {
       when: [small],

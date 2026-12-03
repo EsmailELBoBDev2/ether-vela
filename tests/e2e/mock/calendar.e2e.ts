@@ -16,6 +16,12 @@ describe('Viewer Calendar', () => {
     const period = screen.getByTestId('calendar-period');
     const origin = await browser.evaluate(() => location.origin);
     const page = runningBrowserPage(origin);
+    const toolbar = page.getByTestId('calendar-toolbar');
+    const expectClearOfTopBar = async () => {
+      const toolbarBounds = (await toolbar.boundingBox())!;
+      const profileBounds = (await page.getByTestId('profile-menu').boundingBox())!;
+      expect(toolbarBounds.y).toBeGreaterThanOrEqual(profileBounds.y + profileBounds.height);
+    };
     const capture = async (name: string) => {
       const directory = process.env.VELA_CALENDAR_SCREENSHOTS;
       if (!directory) return;
@@ -32,6 +38,7 @@ describe('Viewer Calendar', () => {
       await expect(month).not.toBeVisible();
       await expect(event).toBeVisible();
       await expect(screen.getByTestId('calendar-day-sheet')).not.toBeVisible();
+      await expectClearOfTopBar();
       const periodText = await page.getByTestId('calendar-period').textContent();
       expect(periodText).toContain(' – ');
       const weekDays = page.getByTestId('calendar-week').locator('[data-testid^="calendar-day-"]');
@@ -89,7 +96,30 @@ describe('Viewer Calendar', () => {
       await screen.getByRole('button', 'Week').tap();
       await expect(week).toBeVisible();
       await expect(event).toBeVisible();
+      await expectClearOfTopBar();
+      const menu = page.getByTestId('calendar-filter-menu');
+      expect(await menu.getAttribute('aria-label')).toBe('Filter, All');
+      const toolbarBounds = (await toolbar.boundingBox())!;
+      for (const control of await toolbar.getByRole('button').all()) {
+        const bounds = (await control.boundingBox())!;
+        expect(bounds.x).toBeGreaterThanOrEqual(toolbarBounds.x);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(toolbarBounds.x + toolbarBounds.width + 1);
+      }
+      const title = page.getByTestId(eventId).getByTestId('calendar-title-lines');
+      expect(await title.locator(':scope > div').allTextContents()).toEqual(['Meridian', 'Station']);
+      const observatory = page.getByTestId('calendar-week').getByRole('button', { name: /^The Last Observatory/ })
+        .getByTestId('calendar-title-lines').locator(':scope > div');
+      expect(await observatory.allTextContents()).toEqual(['The', 'Last…']);
+      expect(await observatory.evaluateAll(lines => lines.every(line => line.scrollWidth <= line.clientWidth + 1))).toBe(true);
       await capture('phone-week');
+      await menu.click();
+      await expect(screen.getByTestId('calendar-filter-sheet')).toBeVisible();
+      await screen.getByRole('button', 'Picks').tap();
+      await expect(screen.getByTestId('calendar-filter-sheet')).not.toBeVisible();
+      expect(await menu.getAttribute('aria-label')).toBe('Filter, Picks');
+      await menu.click();
+      await screen.getByRole('button', 'All').tap();
+      await expect(event).toBeVisible();
       await browser.setViewport({ width: 1440, height: 900 });
       await app.open('/vela/calendar');
       await expect(period).toHaveText(periodText!);

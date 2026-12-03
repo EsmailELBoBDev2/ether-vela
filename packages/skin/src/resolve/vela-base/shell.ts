@@ -299,7 +299,9 @@ export const shell: Node = {
             gap: '10px',
           },
           small: { height: `${phone.bar}px`, ...gutterSmall, 'padding-left': '12px', 'padding-right': '10px', gap: '4px' },
-          states: [{ when: [is('env.section', 'live'), { ...small, not: true }], style: { height: '56px' } }],
+          // The host already supplies title-safe top padding. Put the TV controls against that
+          // edge and let the tallest control set the bar's height.
+          states: [{ when: [{ test: 'env.isTV' }], style: { height: '48px', 'align-items': 'flex-start' } }],
           children: [
             {
               type: 'box',
