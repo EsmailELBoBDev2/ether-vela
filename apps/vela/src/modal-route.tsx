@@ -1,5 +1,5 @@
-import { useFocusEffect, usePreventRemove } from 'expo-router';
-import { useCallback, useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
+import { useFocusEffect, usePreventRemove, useRootNavigationState, useRoute } from 'expo-router';
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
 import { BackHandler, Platform, View } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
@@ -11,9 +11,11 @@ import { FocusBoundary } from './focus-boundary';
 import { MODAL_ENTER_KEYFRAMES, MODAL_ENTER_MS, MODAL_TEST_ID, closeModal } from './modal-motion';
 import { isDetailBackdrop } from './modal-backdrop';
 import { navigatorPadsSystemBars } from './screen-insets';
+import { detailFrames } from './modal-scrim';
 
 const modalSideEdges: Edge[] = Platform.isTV ? [] : ['left', 'right'];
 const modalSystemBarEdges: Edge[] = ['top', 'bottom'];
+const frames = detailFrames();
 
 /** Replace the navigator's padding on native layouts that need its system-bar clearance. */
 export function DetailSystemBars({ children }: { children: ReactNode }) {
@@ -58,6 +60,11 @@ export function useModalRoute(leave: () => void, enabled = true): () => void {
 export function ModalRouteFrame({ active, still, entry, ready, enterWhenReady = true, children }: {
   active: boolean; still: boolean; entry: string; ready: boolean; enterWhenReady?: boolean; children: ReactNode;
 }) {
+  const { key } = useRoute();
+  const routes = useRootNavigationState()?.routes ?? [];
+  const previous = routes[routes.findIndex(route => route.key === key) - 1]?.key;
+  useLayoutEffect(() => frames.mount(key), [key]);
+  const ownsScrim = useSyncExternalStore(frames.subscribe, () => frames.needsScrim(previous), () => true);
   const modalRef = useRef<ComponentRef<typeof View>>(null);
   const webFocusedEntry = useRef('');
   useEffect(() => {
@@ -84,7 +91,7 @@ export function ModalRouteFrame({ active, still, entry, ready, enterWhenReady = 
 
   const content = (
     <FocusBoundary active={active} enterWhenReady={ready && enterWhenReady}
-      style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)' }} accessibilityViewIsModal>
+      style={{ flex: 1, backgroundColor: ownsScrim ? 'rgba(0, 0, 0, 0.75)' : 'transparent' }} accessibilityViewIsModal>
       {/* Use the native insets during resize, before the new viewport reaches the document. */}
       <SafeAreaView edges={modalSideEdges} style={{ flex: 1 }}>{children}</SafeAreaView>
     </FocusBoundary>
