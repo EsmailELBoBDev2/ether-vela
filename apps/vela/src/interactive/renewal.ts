@@ -8,7 +8,12 @@ interface RenewalClock {
   cancel(timer: ReturnType<typeof setTimeout>): void;
 }
 
-const clock: RenewalClock = { now: Date.now, schedule: setTimeout, cancel: clearTimeout };
+const clock: RenewalClock = {
+  now: Date.now,
+  // Call DOM timers on the global receiver, including inside desktop WebViews.
+  schedule: (run, delay) => setTimeout(run, delay),
+  cancel: timer => clearTimeout(timer),
+};
 
 /** Keep using the last acknowledged ticket until the player accepts a replacement. */
 export function startClientAppRenewal(
