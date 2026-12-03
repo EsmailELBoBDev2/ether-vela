@@ -67,6 +67,7 @@ function Screens() {
       {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}
       <Stack.Screen name="(auth)/sign-in" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen name="(auth)/connect" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
+      <Stack.Screen name="(auth)/sign-in-preview" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
       <Stack.Screen
         name="title/[id]"
         // On a TV the title page is presented within the app's root view: react-native-tvos finds
