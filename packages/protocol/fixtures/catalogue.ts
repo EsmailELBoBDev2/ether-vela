@@ -50,8 +50,15 @@ export const extras: Extra[] = [{ id: 'extra-observatory-preview', parentId: tit
     source: 'youtube', clientPlayback: { provider: 'youtube', videoId: 'VelaMock002', embedUrl: 'https://www.youtube-nocookie.com/embed/VelaMock002' } }];
 export function detail(id: string): TitleDetail | undefined {
   const title = allTitles.find(t => t.id === id);
-  return title && { title, canPlay: title.kind === 'movie' || title.kind === 'episode',
-    ...(title.kind === 'show' ? { seasons, episodes: episodes.filter(e => e.seasonNumber === seasons[0]?.seasonNumber) } : title.kind === 'season' ? { episodes: episodes.filter(e => e.seasonNumber === title.seasonNumber) } : {}),
+  if (!title) return;
+  const showId = title.kind === 'show' ? id : title.showId;
+  const titleSeasons = title.kind === 'show' ? allTitles.filter(t => t.kind === 'season' && t.showId === showId) : undefined;
+  const seasonNumber = titleSeasons?.[0]?.seasonNumber ?? title.seasonNumber;
+  const titleEpisodes = title.kind === 'show' || title.kind === 'season'
+    ? allTitles.filter(t => t.kind === 'episode' && t.showId === showId && t.seasonNumber === seasonNumber) : undefined;
+  return { title, canPlay: title.kind === 'movie' || title.kind === 'episode',
+    ...(titleSeasons ? { seasons: titleSeasons } : {}),
+    ...(titleEpisodes ? { episodes: titleEpisodes } : {}),
     extras: extras.filter(e => e.parentId === id), chapters: [], cast: id === titles[0]!.id ? [{ id: 'person-mara-vale', name: 'Mara Vale', role: 'Commander', artwork: artwork('mara-vale', 'person') }] : [] };
 }
 // Unbound fixtures are bound to a grant by the HTTP layer before delivery.

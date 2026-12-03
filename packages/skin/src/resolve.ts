@@ -139,7 +139,7 @@ export type RNode = Common & (
 /** A rich block's part, resolved: its style for this viewport and its interaction layers. */
 export interface RPart { style: CssT; hover?: CssT; focus?: CssT; active?: CssT }
 
-export type RouteName = 'home' | 'title' | 'person' | 'search' | 'collection' | 'library' | 'live' | 'watch' | 'auth'
+export type RouteName = 'home' | 'title' | 'person' | 'search' | 'collection' | 'library' | 'live' | 'calendar' | 'watch' | 'auth'
   /** A plugin screen (Sports), drawn natively inside the shell. */
   | 'screen';
 

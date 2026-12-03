@@ -138,6 +138,14 @@ export interface PersonFilmography {
 }
 
 /** Viewer-owned playlists, present only when both the server feature and adapter methods exist. */
+export interface ViewerCalendar {
+  calendar(window: V.CalendarQuery, signal?: AbortSignal): Promise<V.CalendarResponse>;
+}
+
+export function hasViewerCalendar(adapter: ServerAdapter): adapter is ServerAdapter & ViewerCalendar {
+  return 'calendar' in adapter && typeof adapter.calendar === 'function';
+}
+
 export interface ViewerPlaylists {
   playlists(cursor?: string, limit?: number): Promise<V.Page<V.PlaylistCard>>;
   playlist(id: string, cursor?: string, limit?: number): Promise<V.CollectionContents>;

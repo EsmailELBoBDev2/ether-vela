@@ -20,6 +20,7 @@ function pagePart(pathname: string, query: URLSearchParams, state: Titles): stri
     case 'row': return state.rows[id]?.value?.name ?? '';
     case 'person': return query.get('name') ?? '';
     case 'search': return searching ? msg('page.searchFor', { query: searching }) : msg('ui.search');
+    case 'calendar': return msg('calendar.title');
     case 'live': return msg('ui.live');
     case 'screen': return state.home?.value?.screens.find(screen => screen.id === id)?.title ?? '';
     case 'playlists': return msg('page.playlists');

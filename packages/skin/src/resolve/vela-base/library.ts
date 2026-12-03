@@ -140,7 +140,7 @@ export const toolbar: Node = {
     'z-index': '5',
     display: 'flex',
     'flex-direction': 'column',
-    'padding-top': 'calc(56px + env(safe-area-inset-top))',
+    'padding-top': 'env(vela-page-header-bottom)',
     'background-color': veil(82),
     'backdrop-filter': 'blur(20px) saturate(1.3)',
     'border-width': '0px',
@@ -148,7 +148,7 @@ export const toolbar: Node = {
     'border-bottom-width': '1px',
     'border-bottom-color': '$ui.glassEdge',
   } as Style,
-  small: { 'padding-top': 'calc(56px + env(safe-area-inset-top))', 'background-color': '$ui.page', 'backdrop-filter': 'none' } as Style,
+  small: { 'padding-top': 'env(vela-page-header-bottom)', 'background-color': '$ui.page', 'backdrop-filter': 'none' } as Style,
   states: [{ when: [{ test: 'env.tv' }], style: { 'background-color': '$ui.page' } }],
   children: [
     {
@@ -177,8 +177,8 @@ export const libraryLoading: Node = {
   role: 'status',
   label: '{t:ui.findingTitles}',
   motion: 'velaStatusOpen',
-  style: { display: 'flex', 'flex-direction': 'column', gap: '28px', 'padding-top': 'calc(128px + env(safe-area-inset-top))' },
-  small: { 'padding-top': 'calc(120px + env(safe-area-inset-top))' },
+  style: { display: 'flex', 'flex-direction': 'column', gap: '28px', 'padding-top': 'calc(env(vela-page-header-bottom) + 72px)' },
+  small: { 'padding-top': 'calc(env(vela-page-header-bottom) + 64px)' },
   children: [
     {
       type: 'box',
@@ -201,16 +201,9 @@ export const libraryLoading: Node = {
 export const noItems: Condition = { test: 'library.itemCount', is: 'eq', value: '0' };
 // The route paints its own page: a document whose shell leaves the ground to its home (Kids)
 // still reads its ink on its paper here.
-interface LibraryHeaderOffset { wide: string; small: string }
-
-const floatingHeader: LibraryHeaderOffset = {
-  wide: 'calc(56px + env(safe-area-inset-top))',
-  small: 'calc(56px + env(safe-area-inset-top))',
-};
-
 const libraryFailure = failure('{t:library.couldNotOpen}');
 
-const makeLibrary = (header: LibraryHeaderOffset | undefined): Node => ({
+const makeLibrary = (header: boolean): Node => ({
   type: 'box',
   style: {
     position: 'relative',
@@ -222,8 +215,8 @@ const makeLibrary = (header: LibraryHeaderOffset | undefined): Node => ({
   children: [
     !header ? { ...libraryLoading, style: { ...libraryLoading.style, 'padding-top': '24px' }, small: { 'padding-top': '18px' } } : libraryLoading,
     { ...libraryFailure,
-      style: { ...libraryFailure.style, 'padding-top': header?.wide ?? '0px' },
-      small: { 'padding-top': header?.small ?? '0px', 'margin-top': '12px' } },
+      style: { ...libraryFailure.style, 'padding-top': header ? 'env(vela-page-header-bottom)' : '0px' },
+      small: { 'padding-top': header ? 'env(vela-page-header-bottom)' : '0px', 'margin-top': '12px' } },
     {
       type: 'box',
       when: [ready, { test: 'library.backdrop' }],
@@ -257,7 +250,7 @@ const makeLibrary = (header: LibraryHeaderOffset | undefined): Node => ({
       ],
     },
     // The toolbar is a direct child of the route root, where native draws sticky.
-    { ...toolbar, when: [ready], style: { ...toolbar.style, 'padding-top': header?.wide ?? '0px' }, small: { ...toolbar.small, 'padding-top': header?.small ?? '0px' } },
+    { ...toolbar, when: [ready], style: { ...toolbar.style, 'padding-top': header ? 'env(vela-page-header-bottom)' : '0px' }, small: { ...toolbar.small, 'padding-top': header ? 'env(vela-page-header-bottom)' : '0px' } },
     { type: 'use', template: 'velaLibraryAlternative' },
     {
       type: 'box',
@@ -329,6 +322,5 @@ const makeLibrary = (header: LibraryHeaderOffset | undefined): Node => ({
   ],
 });
 
-export const library = makeLibrary(floatingHeader);
-export const libraryBelowHeader = makeLibrary(undefined);
-export const libraryBelowOverlayHeader = (header: LibraryHeaderOffset): Node => makeLibrary(header);
+export const library = makeLibrary(true);
+export const libraryBelowHeader = makeLibrary(false);

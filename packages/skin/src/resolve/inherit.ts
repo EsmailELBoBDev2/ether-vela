@@ -4,7 +4,7 @@ import { groupedSearch, searchControls, searchPaging, searchScope } from './vela
 // route the document defines replaces the base's; templates, motion, keyframes, fonts, tokens and
 // strings merge by name, the document's winning.
 import type { BoxNode, Node, SkinDocument } from '../../../protocol/skin';
-import { libraryBelowHeader, libraryBelowOverlayHeader } from './vela-base/library';
+import { library, libraryBelowHeader } from './vela-base/library';
 import { personContent } from './vela-base/person';
 
 /** A document with the base under it: every table filled, slots always present. */
@@ -262,7 +262,7 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
   if (routes.title) routes.title = sharedCast(routes.title);
   if (!doc.routes?.library) routes.library = hasFlowHeader(doc.slots?.shell)
     ? libraryBelowHeader
-    : libraryBelowOverlayHeader(overlayHeaderOffset(doc.slots?.shell));
+    : library;
   if (routes.library) routes.library = withLibraryViews(libraryHeaderOrder(routes.library));
   const layout = libraryLayout(doc.routes?.library ?? base.routes?.library);
   const personCard = layout?.item ?? doc.templates?.gridCard ?? doc.templates?.gridPoster ?? doc.templates?.poster ?? doc.templates?.card ?? base.templates!.velaCard!;

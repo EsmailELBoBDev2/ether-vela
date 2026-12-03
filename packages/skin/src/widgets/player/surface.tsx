@@ -29,6 +29,7 @@ export function WatchSurface(props: Props) {
 
 function WatchStage({ host, state, children, overlay }: Props) {
   const [insets, setInsets] = useState<CaptionInsets>();
+  const [cursorHidden, setCursorHidden] = useState(false);
   const [upNext, setUpNext] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
   const look = usePlayerLook();
@@ -61,7 +62,8 @@ function WatchStage({ host, state, children, overlay }: Props) {
   }, [active, look.still, progress]);
 
   return (
-    <View style={styles.stage} testID="watch-stage">
+    <View style={styles.stage} testID="watch-stage"
+      nativeID={host.playerPointer && !overlay && cursorHidden ? 'watch-stage-cursor-hidden' : undefined}>
       {episode ? <UpNextBackdrop episode={episode} look={look} progress={progress} portrait={portrait} /> : null}
       <Animated.View pointerEvents="box-none" testID="watch-picture"
         style={[StyleSheet.absoluteFill, {
@@ -78,7 +80,7 @@ function WatchStage({ host, state, children, overlay }: Props) {
         </Animated.View>
       </Animated.View>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
-        {overlay ?? <WatchPlayerChrome onCaptionInsets={setInsets} onUpNextVisible={setUpNext} />}
+        {overlay ?? <WatchPlayerChrome onCaptionInsets={setInsets} onUpNextVisible={setUpNext} onCursorHidden={host.playerPointer ? setCursorHidden : undefined} />}
       </View>
     </View>
   );

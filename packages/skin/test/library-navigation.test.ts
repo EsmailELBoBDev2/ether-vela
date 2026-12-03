@@ -75,5 +75,8 @@ test('the phone navigation keeps a section label even when the library fails to 
   expect(shown('live', [])).toBe('Live TV');
   expect(shown('movies')).toBe('Movies');
   expect(shown('missing-library')).toBe('Library');
+  expect(fill(label.text, { index: 0 }, {
+    section: '@vela/calendar', libraries: [], navigation: [{ id: '@vela/calendar', kind: 'calendar', name: 'Calendar' }],
+  } as unknown as import('../src/vocabulary').Env)).toBe('Calendar');
   expect(shown('movies', [{ id: 'movies', kind: 'movies', name: ' ' }])).toBe('Library');
 });

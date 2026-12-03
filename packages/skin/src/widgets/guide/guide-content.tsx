@@ -2,6 +2,7 @@ import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar } from './focus';
 import { programmeSelection } from './selection';
 import { hasFlowHeader } from '../../resolve/inherit';
+import { PageHeaderBottom, usePageTop } from '../../page-header';
 // The channel guide as an app (widget `guide`, and the Live TV route): a half-height header with
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
@@ -12,7 +13,7 @@ import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@v
 import { HostContext, useHost, type WidgetProps } from '../../host';
 import type { LiveController, LiveView } from './controller';
 import { DayChips, FilterMenu, GuideTabs, IconButton, NowChip, Segments } from './controls-bar';
-import { guideBand, guideTop, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } from './geometry';
+import { guideBand, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle } from './grid';
 import { currentlyAiring } from './content';
 import { GuideTile } from './header-tile';
@@ -37,6 +38,7 @@ export function GuideWidget({ params }: WidgetProps) {
 
 export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; layout?: 'cinematic'; active?: boolean }) {
   const host = useHost();
+  const barBottom = usePageTop(host);
   const [area, setArea] = useState({ width: host.viewport.width, height: host.viewport.height });
   if (!Platform.isTV || Platform.OS !== 'android') return <GuideContent focus={focus} layout={layout} active={active} />;
   // The guide's authored geometry is a 1080-point TV canvas. Android's dp canvas is
@@ -49,7 +51,11 @@ export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; la
       setArea(old => old.width === width && old.height === height ? old : { width, height });
     }}>
       <View style={{ width: viewport.width, height: viewport.height, transform: [{ scale }], transformOrigin: 'top left' }}>
-        <HostContext.Provider value={{ ...host, viewport }}><GuideContent focus={focus} layout={layout} active={active} /></HostContext.Provider>
+        <HostContext.Provider value={{ ...host, viewport }}>
+          <PageHeaderBottom.Provider value={barBottom / scale}>
+            <GuideContent focus={focus} layout={layout} active={active} />
+          </PageHeaderBottom.Provider>
+        </HostContext.Provider>
       </View>
     </View>
   );
@@ -86,7 +92,9 @@ interface PageProps {
 }
 
 function GuidePage({ look, model, view, controller, focus, layout, active }: PageProps) {
-  const { viewport, env, doc } = useHost();
+  const host = useHost();
+  const { viewport, env, doc } = host;
+  const barBottom = usePageTop(host);
   const small = viewport.width < 640;
   const landscape = env.landscapePhone === true;
   const still = env.still;
@@ -186,7 +194,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
 
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const flowHeader = hasFlowHeader(doc.document.slots?.shell);
-  const top = !flowHeader && Platform.isTV && Platform.OS === 'android' ? 108 : guideTop(flowHeader, small, viewport.insets.top);
+  const top = flowHeader ? 0 : barBottom + (small ? 60 : 12);
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
   const tileHeight = cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
