@@ -101,7 +101,7 @@ test('all library pages carry the renderer while clients without one send no hea
 
 test('an ETag from another renderer does not revalidate the current library projection', async () => {
   const seen = routeFetch({
-    'GET /vela/v0/libraries': ({ headers }) => Response.json({ items: [], continuation: 'done' },
+    'GET /vela/v0/libraries': ({ headers }: { headers: Headers }) => Response.json({ items: [], continuation: 'done' },
       { headers: { ETag: `"${headers.get('x-vela-screen-renderer')}"` } }),
   });
   const transport = new EtherTransport(ORIGIN, new FakeCredentials(), '');
