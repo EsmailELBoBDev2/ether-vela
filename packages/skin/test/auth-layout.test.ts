@@ -5,11 +5,12 @@ const viewport = (width: number, height: number, top = 62, bottom = 34) => ({ wi
 const phone = (width: number, height: number) => ({ viewport: viewport(width, height), height, keyboard: 0, content: 0, touch: true });
 
 describe('auth layout', () => {
-  test('leaves Android TV IME resizing to the native window', () => {
-    expect(keyboardAvoidanceEnabled('android', true)).toBe(false);
-    expect(keyboardAvoidanceEnabled('android', false)).toBe(true);
-    expect(keyboardAvoidanceEnabled('ios', true)).toBe(true);
-    expect(keyboardAvoidanceEnabled('web', false)).toBe(false);
+  test('leaves guided TV hosts IME sizing to the native window or Vela keyboard', () => {
+    expect(keyboardAvoidanceEnabled('guided', false)).toBe(false);
+    expect(keyboardAvoidanceEnabled('none', false)).toBe(true);
+    expect(keyboardAvoidanceEnabled('system', false)).toBe(true);
+    expect(keyboardAvoidanceEnabled('none', true)).toBe(false);
+    expect(keyboardAvoidanceEnabled('guided', true)).toBe(false);
   });
   test.each([[320, 568], [375, 667], [402, 874], [440, 956]])('a portrait phone at %ix%i is one column within its margins', (w, h) => {
     const layout = authLayout(viewport(w, h), h, false, true);
@@ -32,6 +33,13 @@ describe('auth layout', () => {
     expect(authLayout(viewport(768, 1024)).compact).toBe(false);
     expect(authLayout(viewport(1440, 900)).contentWidth).toBe(440);
     expect(authLayout(viewport(1920, 1080), 1080, true).contentWidth).toBe(600);
+  });
+  test('small TV viewports retain readable headings and compact controls', () => {
+    const short = authLayout(viewport(768, 432), 432, true);
+    expect(short.headingSize).toBe(24);
+    expect(short.controlHeight).toBe(48);
+    expect(short.inlineAlternatives).toBe(true);
+    expect(authLayout(viewport(1920, 1080), 1080, true).inlineAlternatives).toBe(false);
   });
   test('the display line box holds Instrument Serif’s ascender and descender', () => {
     // hhea ascent 990 + descent 310 per 1000 units: anything shorter clips the glyph tops on iOS.

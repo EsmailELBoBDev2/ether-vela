@@ -1,9 +1,10 @@
 import type { Viewport } from '../../css';
+import type { TvFocusMode } from '../../tv-focus';
 
-/** Android TV's IME already resizes the app window. Applying KeyboardAvoidingView's height
- * reduction as well can collapse the served TextInput and make the TV keyboard restart focus. */
-export function keyboardAvoidanceEnabled(os: string, tv: boolean): boolean {
-  return os !== 'web' && !(os === 'android' && tv);
+/** Guided TV hosts resize their own window or show Vela’s keyboard. Applying height
+ * avoidance again can collapse the text field and restart focus. */
+export function keyboardAvoidanceEnabled(tvFocusMode: TvFocusMode, isWeb: boolean): boolean {
+  return !isWeb && tvFocusMode !== 'guided';
 }
 
 /** Sizes of the signed-out flow in the usable area (the stage less any keyboard). Height reduces
@@ -13,11 +14,12 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
   const height = Math.max(0, availableHeight - viewport.insets.top - viewport.insets.bottom);
   const compact = !tv && touch && Math.min(viewport.width, viewport.height) < 600;
   const landscape = compact && viewport.width > viewport.height;
-  const tight = !tv && height < 700;
+  const shortTv = tv && height < 500;
+  const tight = shortTv || (!tv && height < 700);
   const short = !tv && height < 420;
   // The smallest keyboard area (a landscape phone typing): fields and the action, nothing else.
   const minimal = compact && height < 300;
-  const gap = tv ? 24 : short || minimal ? 8 : tight ? 12 : 16;
+  const gap = tv && !shortTv ? 24 : short || minimal ? 8 : tight ? 12 : 16;
   // The host already lays screens out between the side safe areas (viewport.width excludes them).
   const sides = viewport.insets.left + viewport.insets.right;
   const room = landscape ? (viewport.width - sides) * 0.58 : viewport.width - sides;
@@ -30,10 +32,10 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
     gap,
     /** The content column's width: a thumb's reach on phones, a reading measure elsewhere. */
     contentWidth: Math.max(0, Math.min(tv ? 600 : 440, room - margin * 2)),
-    headingSize: tv ? 56 : short ? 28 : tight ? 34 : compact ? 38 : 44,
+    headingSize: shortTv ? 24 : tv ? 56 : short ? 28 : tight ? 34 : compact ? 38 : 44,
     /** Primary actions: sized for thumbs, smaller only where height is scarce. */
-    controlHeight: tv ? 64 : short ? 46 : tight ? 52 : 56,
-    inlineAlternatives: short && !compact && viewport.width >= 520,
+    controlHeight: shortTv ? 48 : tv ? 64 : short ? 46 : tight ? 52 : 56,
+    inlineAlternatives: (short || shortTv) && !compact && viewport.width >= 520,
   };
 }
 

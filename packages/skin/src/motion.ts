@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 // a document's own, duration, delay with stagger, easing, iterations, direction and fill. Under
 // reduced motion a preset's `still` alternative runs, or nothing.
 import { cubicBezier, type CSSAnimationKeyframes } from 'react-native-reanimated';
+import { usesStaticDocumentMotion } from './tv-focus';
 import { library, runs, settledFrame, type Keyframes, type Motion } from './keyframes';
 export { documentKeyframes, type Motion } from './keyframes';
 
@@ -21,6 +22,9 @@ export function easing(text: string | undefined): string | ReturnType<typeof cub
 export function animation(preset: Motion | undefined, own: Record<string, Keyframes>, still: boolean, index: number, stagger?: { step: number; cap: number }, instant = false, active = true): Record<string, unknown> | undefined {
   if (!preset) return undefined;
   if (!runs(preset, active, Platform.isTV)) return undefined;
+  if (usesStaticDocumentMotion()) {
+    return preset.iterations !== 'infinite' ? settledFrame(preset, own, still) : undefined;
+  }
   const name = still ? preset.still?.keyframes : preset.keyframes;
   const keyframes = name && name !== 'none' ? preset.frames?.[name] ?? library[name] ?? own[name] : undefined;
   if (!keyframes) return undefined;

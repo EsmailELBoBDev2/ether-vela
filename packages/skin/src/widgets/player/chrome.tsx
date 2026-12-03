@@ -37,13 +37,13 @@ import { END_WATCH_INITIAL, upNextEnded, upNextStart, watchEnd } from './up-next
 import { useVelaState } from '@vela/core/react';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
+import { guidedTvFocus, isTvFocus } from '../../tv-focus';
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
 
 /** Rapid steps add up from the last target, not from a position the engine has yet to report. */
 const STEP_MEMORY_MS = 1500;
-const ANDROID_TV = Platform.OS === 'android' && Platform.isTV;
 /** A mouse or trackpad drives the web page: clicks on the picture play and pause. Touch screens
  * keep tap-to-show-the-controls. */
 const POINTER_CLICKS = Platform.OS === 'web' && typeof window !== 'undefined'
@@ -363,8 +363,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (!idle.visible) setReveal('toggle');
   }, [idle.visible]);
 
-  const androidTV = Platform.isTV && Platform.OS === 'android';
-  const backAction = showUpNext && state.routeFocused !== false ? 'menu' : state.disc ? 'exit' : androidTV
+  const guidedTV = guidedTvFocus();
+  const backAction = showUpNext && state.routeFocused !== false ? 'menu' : state.disc ? 'exit' : guidedTV
     ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, idle.visible && !failed)
     : opened !== null ? 'menu' : 'exit';
 
@@ -539,7 +539,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
-      nativeID={androidTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
+      nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
       {!showUpNext && (!Platform.isTV || !idle.visible) && <Pressable
@@ -547,12 +547,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         testID={PICTURE_TEST_ID}
         // Android TV's remote presses on the picture are the shortcuts' (remotePress): select plays
         // or pauses there, which a press here would undo.
-        onPress={ANDROID_TV ? undefined : tapStage}
+        onPress={guidedTV ? undefined : tapStage}
         onPointerDown={pictureDown}
         onPointerUp={pictureUp}
         onPointerCancel={pictureCancel}
         style={StyleSheet.absoluteFill}
-        focusable={Platform.isTV ? !idle.visible : Platform.OS === 'android'}
+        focusable={isTvFocus() ? !idle.visible : Platform.OS === 'android'}
         // A skip button over the hidden chrome takes focus instead, so select skips.
         hasTVPreferredFocus={Platform.isTV && !skip}
       />}

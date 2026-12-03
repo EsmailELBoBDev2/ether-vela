@@ -10,7 +10,8 @@ import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from
 import { useAuthLayout } from '../auth/layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
 import { TextField } from './text-field';
-import { ownKeyboard, RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { isTvFocus, usesOwnTvKeyboard } from '../../tv-focus';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { display, eyebrow, filledPillFocus, focusRing, pill } from '../../resolve/vela-base/look';
@@ -62,7 +63,7 @@ export function overlaid(
 ): Css {
   const out = { ...rows };
   if (disabled) return Object.assign(out, looks.disabled);
-  if (state.hover || (Platform.isTV && state.focus)) Object.assign(out, looks.hover);
+  if (state.hover || (isTvFocus() && state.focus)) Object.assign(out, looks.hover);
   if (state.focus) Object.assign(out, looks.focus);
   return out;
 }
@@ -354,10 +355,8 @@ const KINDS = {
 
 /** The base's sign-in field: a label over a glass input that rings in the accent on focus. */
 export function Field(props: FieldProps) {
-  return OWN_KEYBOARD ? <KeyboardField {...props} /> : <SystemField {...props} />;
+  return usesOwnTvKeyboard() ? <KeyboardField {...props} /> : <SystemField {...props} />;
 }
-
-const OWN_KEYBOARD = ownKeyboard(Platform.OS, Platform.isTV);
 
 /** Android TV: the field is a button showing the text; selecting it opens Vela's keyboard
  * (tv-keyboard.tsx). `inputRef`'s focus() opens it too (a username's Next opens the password's). */
@@ -375,7 +374,7 @@ function KeyboardField({ label, value, onChangeText, onSubmit, kind = 'username'
   const claim = useFocusClaim(preferred);
   // Asked again once a keyboard that closed as the step appeared has handed focus back to the page.
   useEffect(() => {
-    if (!preferred || !Platform.isTV) return;
+    if (!preferred || !isTvFocus()) return;
     const timer = setTimeout(() => field.current?.requestTVFocus?.(), RETURN_FOCUS_MS + 50);
     return () => clearTimeout(timer);
   }, []);
@@ -447,7 +446,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   return (
     <View style={{ gap: layout?.tight ? 4 : 8 }}>
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
-      <Animated.View style={[box, Platform.isTV && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
+      <Animated.View style={[box, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         <TextField
           ref={inputRef}
           value={value}

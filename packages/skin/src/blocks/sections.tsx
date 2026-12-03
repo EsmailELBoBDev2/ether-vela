@@ -15,6 +15,7 @@ import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { InheritedContext, useHost } from '../host';
+import { guidedTvFocus } from '../tv-focus';
 import { fill, holds, type Template } from '../resolve';
 import { inheritText } from '../text-inheritance';
 import type { Ctx, Env } from '../vocabulary';
@@ -144,7 +145,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const { px } = look;
 
   const isPage = runtime?.presentation === 'page';
-  const androidTV = Platform.isTV && Platform.OS === 'android';
+  const guidedTV = guidedTvFocus();
   // A page inside an experience's shell (renderer 20) lays out its own column: the shell keeps it
   // clear of its bars, so no inset, no end space and no gap of the section's own.
   const embedded = !!runtime?.scrollKey;
@@ -157,7 +158,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const topPad = embedded ? content.top ?? 0 : isPage ? 0 : look.barTop + px(look.tv ? 8 : 12);
   // Android scrolls upward to expose the focused control at the viewport's top edge.
   // Place that edge below the shell bar so focus stays visible on the way back up.
-  const viewportTop = androidTV && !embedded && !isPage ? look.barTop : 0;
+  const viewportTop = guidedTV && !embedded && !isPage ? look.barTop : 0;
   const bottomPad = embedded ? content.bottom ?? 0 : px(isPage ? 48 : 64) + (isPage ? 0 : gap);
   const sidePads = embedded ? { paddingLeft: content.left ?? 0, paddingRight: content.right ?? 0 } : {};
 
@@ -243,7 +244,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
                 {/* Android offers autoFocus guides to FocusFinder even when conditional
                     content leaves them empty. Tabs and shelves retain focus at the row
                     level without an outer guide intercepting vertical navigation. */}
-                {!androidTV && hasFocusableChild(child)
+                {!guidedTV && hasFocusableChild(child)
                   ? <FocusBand>{rendered}</FocusBand>
                   : rendered}
               </SectionRise>

@@ -1,0 +1,102 @@
+import { createNavigationContainerRef, StackActions, useRoute } from '@react-navigation/native';
+import { createElement, useEffect, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import Calendar from '../../vela/app/(sections)/calendar';
+import Live from '../../vela/app/(sections)/live';
+import PluginScreen from '../../vela/app/(sections)/screen/[id]';
+import { formatVegaPathname, resolveVegaHref, vegaRoutes, type VegaHref, type VegaRouteParams } from './route-path';
+
+export { useFocusEffect, useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
+export { formatVegaPathname, resolveVegaHref };
+
+export type Href = VegaHref;
+export const navigation = createNavigationContainerRef<Record<string, VegaRouteParams | undefined>>();
+export const routes = vegaRoutes;
+
+function dispatch(action: 'push' | 'replace' | 'popTo', href: Href) {
+  const { name, params } = resolveVegaHref(href);
+  if (!navigation.isReady() || !routes.some(route => route === name)) return;
+  if (action === 'popTo') {
+    const state = navigation.getRootState();
+    const exists = state?.routes.some(route => route.name === name);
+    if (!exists) {
+      navigation.dispatch(StackActions.replace(name, params));
+      return;
+    }
+  }
+  navigation.dispatch(StackActions[action](name, params));
+}
+
+export const router = {
+  push: (href: Href) => dispatch('push', href),
+  navigate: (href: Href) => {
+    const { name, params } = resolveVegaHref(href);
+    if (navigation.isReady() && routes.some(route => route === name)) navigation.navigate(name, params);
+  },
+  replace: (href: Href) => dispatch('replace', href),
+  dismissTo: (href: Href) => dispatch('popTo', href),
+  dismiss: () => { if (navigation.canGoBack()) navigation.goBack(); },
+  dismissAll: () => { if (navigation.isReady()) navigation.dispatch(StackActions.popToTop()); },
+  back: () => { if (navigation.canGoBack()) navigation.goBack(); },
+  canGoBack: () => navigation.isReady() && navigation.canGoBack(),
+  canDismiss: () => navigation.isReady() && navigation.canGoBack(),
+  setParams: (params: VegaRouteParams) => { if (navigation.isReady()) navigation.setParams(params); },
+};
+
+export function usePathname() {
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      if (!navigation.isReady()) return '/sign-in';
+      const route = navigation.getCurrentRoute();
+      if (!route) return '/sign-in';
+      return formatVegaPathname(route.name, route.params as VegaRouteParams | undefined);
+    },
+  );
+}
+
+function subscribe(update: () => void) {
+  const ready = navigation.addListener('ready', update);
+  const state = navigation.addListener('state', update);
+  return () => { ready(); state(); };
+}
+
+export function useLocalSearchParams<T>() {
+  return (useRoute().params ?? {}) as T;
+}
+
+export function Redirect({ href }: { href: Href }) {
+  useEffect(() => {
+    if (navigation.isReady()) router.replace(href);
+    else return navigation.addListener('ready', () => router.replace(href));
+  }, [href]);
+  return null;
+}
+
+const sectionNames: Record<string, string> = {
+  '/': 'index',
+  '/library/[id]': 'library/[id]',
+  '/live': 'live',
+  '/calendar': 'calendar',
+  '/screen/[id]': 'screen/[id]',
+};
+
+const sectionScreens: Record<string, ComponentType> = {
+  '/live': Live,
+  '/calendar': Calendar,
+  '/screen/[id]': PluginScreen,
+};
+
+export const Navigator = Object.assign(({ children }: { children: ReactNode }) => children, {
+  useContext() {
+    const route = useRoute();
+    return useMemo(() => {
+      const Screen = sectionScreens[route.name];
+      return {
+        state: { index: 0, routes: [{ ...route, name: sectionNames[route.name] }] },
+        descriptors: Screen
+          ? { [route.key]: { render: () => createElement(Screen) } }
+          : {},
+      };
+    }, [route]);
+  },
+});

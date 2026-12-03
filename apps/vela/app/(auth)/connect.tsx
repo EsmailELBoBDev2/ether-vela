@@ -7,9 +7,10 @@ import { HostContext } from '@vela/skin/src/host';
 import { useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useRef } from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { useVela } from '../../src/vela';
 import { backFromNavigation } from '@vela/skin/src/menu-key';
+import { systemTvFocus } from '@vela/skin/src/tv-focus';
 
 export default function ConnectServer() {
   const session = useSession();
@@ -18,7 +19,7 @@ export default function ConnectServer() {
   const servers = useVelaState(s => s.servers);
   const auth = useVelaState(s => s.auth);
   const plexHome = auth.plex?.state === 'profiles' || servers.plex?.state === 'profiles';
-  usePreventRemove(Platform.OS === 'ios' && Platform.isTV && plexHome, backFromNavigation);
+  usePreventRemove(systemTvFocus() && plexHome, backFromNavigation);
   const openedOn = useRef(auth.serverId);
   const leave = useCallback(() => {
     const current = session.getState().auth.serverId;

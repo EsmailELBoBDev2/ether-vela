@@ -11,6 +11,7 @@ import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
 import { useLaunchSettled } from '../../launch-signal';
 import { easing } from '../../motion';
+import { isTvFocus, tvFocus } from '../../tv-focus';
 import { APressable, Glyph, NO_RING, overlaid, useInteraction } from '../common/controls';
 import { useLook } from '../common/look';
 import { Horizon, type SceneBranding } from './horizon';
@@ -45,7 +46,7 @@ export const useStage = () => useContext(StageContext);
 function useKeyboard(): { height: number; ms: number } {
   const [state, setState] = useState({ height: 0, ms: 0 });
   useEffect(() => {
-    if (Platform.OS === 'ios' && !Platform.isTV) {
+    if (Platform.OS === 'ios' && !isTvFocus()) {
       const change = (event: KeyboardEvent) => {
         const height = Math.max(0, Dimensions.get('window').height - event.endCoordinates.screenY);
         setState({ height, ms: event.duration || 250 });
@@ -73,7 +74,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const look = useLook();
   const host = useHost();
   const viewport = host.viewport;
-  const tv = !!Platform.isTV;
+  const tv = isTvFocus();
   const mouse = useAndroidMouse();
   const touch = Platform.OS === 'web' ? typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches : !mouse;
   const [height, setHeight] = useState(viewport.height);
@@ -120,7 +121,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const column: ViewStyle = plan.split
     ? { position: 'absolute', left: plan.pane, right: sideRight, top: viewport.insets.top + 12, bottom: plan.contentBottom }
     : { position: 'absolute', left: sideLeft, right: sideRight, top: plan.contentTop, bottom: plan.contentBottom };
-  const Frame = tv ? TVFocusGuideView : View;
+  const Frame = tv && TVFocusGuideView ? TVFocusGuideView : View;
   const stage = (
     <View style={StyleSheet.absoluteFill} onLayout={event => { setHeight(event.nativeEvent.layout.height); setWidth(event.nativeEvent.layout.width); }}>
       {ready ? <Horizon plan={plan} width={width} height={height} maxSail={maxSail} waiting={waiting} branding={branding} draw={first} move={move} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]} />}
@@ -151,7 +152,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   );
   if (Platform.OS === 'android') {
     return (
-      <KeyboardAvoidingView style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]} enabled={keyboardAvoidanceEnabled(Platform.OS, tv)} behavior="height">
+      <KeyboardAvoidingView style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]} enabled={keyboardAvoidanceEnabled(tvFocus(), false)} behavior="height">
         {stage}
       </KeyboardAvoidingView>
     );

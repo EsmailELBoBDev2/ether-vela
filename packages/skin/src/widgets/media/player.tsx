@@ -22,6 +22,7 @@ import { musicTV } from '../../blocks/listen/layout';
 import { nowPlayingCompactLandscape, nowPlayingSideBySide } from './window-layout';
 import { listForItem, toggleSound, type NowPlayingList } from './now-playing-list';
 import { NOW_PLAYING_PLAY, nowPlayingFirstFocus } from './now-playing-focus';
+import { guidedTvFocus } from '../../tv-focus';
 import { usePart } from '../../blocks/listen/look';
 
 const web = Platform.OS === 'web';
@@ -379,7 +380,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
     : '';
   const tint = item.accent || m.ui.accent;
   // Android TV's artwork wash starts at the tinted gradient stop when no visualizer is showing.
-  const artworkWash = Platform.OS === 'android' && Platform.isTV && !onOpenVisualizer;
+  const artworkWash = guidedTvFocus() && !onOpenVisualizer;
   // Keep the header legible over pale covers and the lightest visualizer frames.
   const washTop = artworkWash ? alpha(tint, 0.3) : alpha(m.ui.page, onOpenVisualizer ? 0.82 : 0.72);
   const parentId = item.media?.parent?.id;

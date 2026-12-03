@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import Animated from 'react-native-reanimated';
 import { useHost } from '../../../host';
 import { animation } from '../../../motion';
+import { isTvFocus } from '../../../tv-focus';
 import { HORIZON_MOTION } from '../horizon-motion';
 import { useAuthLayout } from '../layout-context';
 import { useStage } from '../stage';
@@ -80,7 +81,7 @@ export function PlexStep({
       </View>
       <Rise index={4}><Waiting>{msg('connect.plex.waiting')}</Waiting></Rise>
       {failure}
-    </View>} actions={link?.linkUrl && !Platform.isTV ? <Pill label="Open plex.tv/link" testID="plex-open-link" height={layout?.controlHeight ?? 56} onPress={() => void Linking.openURL(link.linkUrl)} /> : undefined} />;
+    </View>} actions={link?.linkUrl && !isTvFocus() ? <Pill label="Open plex.tv/link" testID="plex-open-link" height={layout?.controlHeight ?? 56} onPress={() => void Linking.openURL(link.linkUrl)} /> : undefined} />;
   }
   if (link?.state === 'profiles') {
     if (immersive) return <ProfilePicker tv backRef={backRef} onBack={onCancel} error={error}
@@ -157,7 +158,7 @@ function PlexChoices({ choices, busy, onChoose }: { choices: PlexChoice[]; busy:
 function LinkLine({ url }: { url: string }) {
   const look = useLook();
   const { state, handlers } = useInteraction();
-  const canOpen = !Platform.isTV;
+  const canOpen = !isTvFocus();
   const rows = { 'font-size': '17px', 'font-weight': '650' };
   return (
     <View

@@ -47,6 +47,20 @@ test('without a separate audio engine, or when it cannot say, audio declares the
   }
 });
 
+test('a late startup probe does not restore HDR after the display switches to SDR', async () => {
+  const initial = Promise.withResolvers<MediaCapabilities>();
+  const session = new Session({ ...platform(Promise.resolve(audioEngine)), media: initial.promise });
+  const sdr = { ...videoHost, hdr: [] };
+
+  session.setMedia(sdr);
+  initial.resolve(videoHost);
+  expect((await session.declared()).hdr).toEqual([]);
+  expect(session.audioClient.audioCodecs).toEqual(audioEngine.audioCodecs);
+
+  session.setMedia(videoHost);
+  expect((await session.declared()).hdr).toEqual(['hdr10']);
+});
+
 test('the play request carries the declaration of the engine its target names', async () => {
   const requests: { titleId?: string; client: ClientCapabilities }[] = [];
   const plan = (titleId: string) => ({ sessionId: `s-${titleId}`, sourceGeneration: 1, seekGeneration: 1, state: 'ready', titleId, paths: [], audioTracks: [], subtitleTracks: [] }) as unknown as PlaybackPlan;
