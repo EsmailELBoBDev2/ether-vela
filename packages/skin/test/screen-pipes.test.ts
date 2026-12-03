@@ -159,5 +159,7 @@ describe('pipes', () => {
     expect(draw('{src.game.plays|asOf:at,score.mtl}', {}, delayed)).toBe('');
     const sparse = ctx(page({ sources: { game: { plays: [...plays, { at: '2026-11-24T20:12:00Z' }] } }, context: { delayed: true, pictureTime: '2026-11-24T20:15:00Z' } }));
     expect(draw('{src.game.plays|asOf:at,score.mtl}', {}, sparse)).toBe('2');
+    const missingPicture = ctx(page({ sources: { game: { plays } }, context: { delayed: true } }));
+    expect(draw('{src.game.plays|asOf:at,score.mtl}', {}, missingPicture)).toBe('');
   });
 });

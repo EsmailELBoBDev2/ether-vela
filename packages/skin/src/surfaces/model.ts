@@ -149,7 +149,8 @@ export function overlayContext(facts: PlayerFacts): { server: SurfaceContext; lo
   };
   const delayed = facts.behindSeconds > SPOILER_DELAY_SECONDS;
   // The picture moves a second at a time; asOf only needs the second it shows.
-  const local: SurfaceContext = { chrome: facts.chrome, ...(delayed ? { delayed: true, pictureTime: new Date(Math.floor(facts.pictureAt / 1000) * 1000).toISOString() } : {}) };
+  const pictureTime = delayed ? new Date(Math.floor(facts.pictureAt / 1000) * 1000).toJSON() : null;
+  const local: SurfaceContext = { chrome: facts.chrome, ...(delayed ? { delayed: true } : {}), ...(pictureTime ? { pictureTime } : {}) };
   return { server, local };
 }
 
