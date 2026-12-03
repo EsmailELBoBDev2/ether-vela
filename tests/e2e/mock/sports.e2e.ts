@@ -269,7 +269,9 @@ describe('Sports catch-up release gate', () => {
       await expect(stage).toBeHidden();
     };
     try {
-      for (const [event, channel] of [['nfl-nyg-phi', 'channel-7'], ['nhl-tor-mtl', 'channel-29']] as const) {
+      for (const [event, channel] of [
+        ['nfl-nyg-phi', 'channel-7'], ['nhl-tor-mtl', 'channel-29'], ['nba-gsw-lal', 'channel-56'],
+      ] as const) {
         await app.open('/vela/screen/sports/game?event=' + encodeURIComponent('event:sports:sports:' + event));
         await expect(start).toBeVisible({ timeout: 30_000 });
         await app.screenshot('sports-watch-from-start-' + event);
@@ -288,6 +290,10 @@ describe('Sports catch-up release gate', () => {
         } else {
           await expect(screen.getByTestId('player-scores-hidden')).toHaveText('Scores hidden while behind live');
           await expect(screen.getByTestId('score-bug-reveal')).toBeHidden();
+          if (event === 'nba-gsw-lal') {
+            await expect(scoreBug.getByText('P3 · 5:46')).toBeVisible();
+            await expect(scoreBug.getByText(/^0$|^66$|^88$/)).toBeHidden();
+          }
         }
         await waitForVideoReady(browser, screen);
         await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
