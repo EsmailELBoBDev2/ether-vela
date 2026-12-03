@@ -10,6 +10,7 @@ import { useVelaState } from '@vela/core/react';
 import { ScreenActive } from '@vela/skin';
 import { HostContext } from '@vela/skin/src/host';
 import { holdBack } from '@vela/skin/src/menu-key';
+import { systemTvFocus } from '@vela/skin/src/tv-focus';
 import { ScreenView } from '@vela/skin/src/screen/host';
 import { useVela } from '../../../src/vela';
 import { closeModal } from '../../../src/modal-motion';
@@ -48,7 +49,7 @@ export default function ScreenPage() {
   const actions = useAppScreenActions({ host, back, setParams });
   useFocusEffect(useCallback(() => {
     if (landing) return;
-    if (Platform.isTV && Platform.OS === 'ios') return holdBack(() => { back(); return true; }, { fallback: true });
+    if (systemTvFocus()) return holdBack(() => { back(); return true; }, { fallback: true });
     if (Platform.OS !== 'web') {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
       return () => subscription.remove();

@@ -1,16 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { readRecent, rememberSearch } from '@vela/skin/src/blocks/listen/search-results';
 import { SearchHistory } from '@vela/skin/src/widgets/search/search-choices';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { preferences } from './data/preferences';
 
 export function SearchHistoryProvider({ children }: { children: ReactNode }) {
-  if (Platform.OS !== 'android' || !Platform.isTV) return children;
-  return <AndroidSearchHistory>{children}</AndroidSearchHistory>;
+  if (!guidedTvFocus()) return children;
+  return <TVSearchHistory>{children}</TVSearchHistory>;
 }
 
-function AndroidSearchHistory({ children }: { children: ReactNode }) {
+function TVSearchHistory({ children }: { children: ReactNode }) {
   const scope = useVelaState(state => JSON.stringify([state.servers.selectedId, state.auth.viewerId || state.auth.viewer]));
   const key = `search.recent.${scope}`;
   const [changed, setChanged] = useState<{ key: string; recent: string[] }>();

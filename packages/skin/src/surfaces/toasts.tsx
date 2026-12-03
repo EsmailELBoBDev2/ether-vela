@@ -1,3 +1,4 @@
+import { guidedTvFocus } from '../tv-focus';
 // The toast stack (docs/plugin-screens.md: Surfaces, toast): alerts pushed on the live stream
 // (`event: alert`) while the app is in the foreground, each drawn by the toast surface its plugin
 // contributes (the frame names it), at the top right over any page and over the player. At most
@@ -135,7 +136,7 @@ function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred 
   const box = toastBox(look.size, look.small, host.viewport.width, look.gutter);
   return (
     <View pointerEvents="box-none" testID="live-alerts"
-      nativeID={Platform.OS === 'android' && Platform.isTV && !inPlayer && keyed && app ? 'vela-alert-transport' : undefined}
+      nativeID={guidedTvFocus() && !inPlayer && keyed && app ? 'vela-alert-transport' : undefined}
       style={{ position: 'absolute', top, right: right ?? look.gutter, width: box.width, gap: look.size(10) }}>
       {shown.map(alert => (
         <Animated.View key={alert.id}

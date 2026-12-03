@@ -197,12 +197,12 @@ interface ScopeProps {
   returnFocus?: string;
   /** The scope's own view on TV (a focus guide): it takes focus when the scope opens. */
   guide?: { current: Focusable | null };
-  androidTVModal?: boolean;
+  guidedTVModal?: boolean;
   children: ReactNode;
 }
 
 /** Wraps a node that names `escape` flags: registers its scope and counts it for its descendants. */
-export function EscapeScope({ flags, returnFocus, guide, androidTVModal, children }: ScopeProps) {
+export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, children }: ScopeProps) {
   const host = useHost();
   const active = useContext(ScreenActive);
   const level = useContext(Level) + 1;
@@ -213,11 +213,11 @@ export function EscapeScope({ flags, returnFocus, guide, androidTVModal, childre
   // Open: Back closes it, and on TV focus moves into it once it is drawn (the guide hands focus
   // to its first item), so a menu over the page is never skipped for what lies behind it.
   useEffect(() => {
-    if (!open || androidTVModal) return;
+    if (!open || guidedTVModal) return;
     if (Platform.isTV && guide) requestAnimationFrame(() => guide.current && focusOn(guide.current));
     if (Platform.OS === 'web') return;
     return holdBack(escapeInnermost);
-  }, [open, guide, androidTVModal]);
+  }, [open, guide, guidedTVModal]);
 
   useEffect(() => {
     const openFlags = () => openScopeFlags(latest.current.flags, latest.current.host.env.flags, latest.current.active);
@@ -254,7 +254,7 @@ export function EscapeScope({ flags, returnFocus, guide, androidTVModal, childre
     });
   };
   const dismiss = () => { escapeInnermost(); };
-  const content = androidTVModal && open
+  const content = guidedTVModal && open
     ? createElement(Modal, {
         visible: true, transparent: true, statusBarTranslucent: true, navigationBarTranslucent: true,
         onShow: show, onRequestClose: dismiss,

@@ -7,15 +7,15 @@ import { forwardRef, useCallback, useEffect, useRef, useState, type ComponentRef
 import { Platform, TextInput, type TextInputProps } from 'react-native';
 
 import { useFocusStyles } from '../../focus';
+import { systemTvFocus } from '../../tv-focus';
 
 type Input = ComponentRef<typeof TextInput>;
 
-const REMAKE = Platform.OS === 'ios' && Platform.isTV;
-
-const NativeField = REMAKE ? forwardRef(RemadeField) : TextInput;
+const RemadeTextField = forwardRef(RemadeField);
 // The field's own box shows its focus (the skin's field look); on the web the shared ring backs it up.
 export const TextField = forwardRef<Input, TextInputProps>(function FocusField(props, ref) {
   useFocusStyles();
+  const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
   return <NativeField {...props} underlineColorAndroid={props.underlineColorAndroid ?? 'transparent'}
     style={[props.style, Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 }]} ref={ref} />;
 }) as unknown as typeof TextInput;

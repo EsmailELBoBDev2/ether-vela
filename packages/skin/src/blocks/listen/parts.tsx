@@ -8,6 +8,7 @@ import type { CardMenuAnchor, CardMenuOpenMode } from '../../widgets/card-contex
 import type { Focusable } from '../../escape';
 import { placeParam, type MusicPlace } from './place';
 import { useFocusedTVKeys } from '../../tv-keys';
+import { systemTvFocus } from '../../tv-focus';
 import { musicTV } from './layout';
 import { msg, releaseLabel, type Card } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
@@ -81,7 +82,7 @@ export function Surface({ onPress, onMenu, onDoubleClick, label, testID, style, 
     if (!focused.current || !onMenu) return;
     // Android TV's Menu key opens the card's menu; tvOS's Menu is Back (it reaches here while a page
     // holds Back), so there only a long select does.
-    if (event.eventType === 'longSelect' || (event.eventType === 'menu' && Platform.OS !== 'ios')) atCard('tv');
+    if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTvFocus())) atCard('tv');
   });
   const menu = onMenu ? {
     onLongPress: (event: GestureResponderEvent) => (Platform.isTV ? atCard('tv') : onMenu({ kind: 'point', point: { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY } }, 'touch', opener())),

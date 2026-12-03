@@ -9,6 +9,7 @@ import { router } from '../../src/router';
 import { Platform, View } from 'react-native';
 import { useVela } from '../../src/vela';
 import { backFromNavigation } from '@vela/skin/src/menu-key';
+import { systemTvFocus } from '@vela/skin/src/tv-focus';
 import { safeReturnTo } from '../../src/return-to';
 import { returnSearchQuery } from '../../src/search-address';
 
@@ -18,7 +19,7 @@ export default function SignIn() {
   const hasDownloads = useVelaState(s => s.downloads.items.some(isPlayableDownload));
   const servers = useVelaState(s => s.servers);
   const plexHome = auth.plex?.state === 'profiles' || servers.plex?.state === 'profiles';
-  usePreventRemove(Platform.OS === 'ios' && Platform.isTV && plexHome, backFromNavigation);
+  usePreventRemove(systemTvFocus() && plexHome, backFromNavigation);
   const app = useVela();
   const params = useLocalSearchParams<{ returnTo?: string | string[] }>();
   const returnTo = safeReturnTo(params.returnTo);

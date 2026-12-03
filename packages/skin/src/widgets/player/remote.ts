@@ -1,7 +1,8 @@
 // TV remote events (react-native-tvos): the Siri Remote and Android TV D-pad. Off TV the hook
 // does nothing, and the web build never reaches the TV module.
 import { useEffect, useRef } from 'react';
-import { DeviceEventEmitter, Platform, useTVEventHandler, type TVRemoteEvent } from 'react-native';
+import { capturesTvRemote, isTvFocus } from '../../tv-focus';
+import { DeviceEventEmitter, useTVEventHandler, type TVRemoteEvent } from 'react-native';
 
 /** Android TV adds what had native focus as the press arrived (android-tv-keys.js): a testID,
  * "" for a view without one, or "none". */
@@ -19,15 +20,17 @@ function useAndroidRemote(handler: (event: RemoteEvent) => void) {
 }
 
 /** Android activity capture survives native focus consumption; tvOS uses its navigation emitter. */
-export const useRemote: (handler: (event: RemoteEvent) => void) => void =
-  !Platform.isTV ? none : Platform.OS === 'android' ? useAndroidRemote : useTVEventHandler;
+export function useRemote(handler: (event: RemoteEvent) => void) {
+  const useHostRemote = capturesTvRemote() ? useAndroidRemote : isTvFocus() ? useTVEventHandler : none;
+  useHostRemote(handler);
+}
 
 /** Opt-in observation of a host's input quiet signal. Unsupported hosts never emit it. */
 export function useDirectionQuiet(active: boolean, handler: (sequence: number) => void) {
   const latest = useRef(handler);
   latest.current = handler;
   useEffect(() => {
-    if (!active) return;
+    if (!active || !capturesTvRemote()) return;
     const subscription = DeviceEventEmitter.addListener('velaAndroidTVDirectionQuiet', (event: { sequence: number }) => latest.current(event.sequence));
     return () => subscription.remove();
   }, [active]);

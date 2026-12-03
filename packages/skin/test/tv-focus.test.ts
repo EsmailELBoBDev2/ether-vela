@@ -1,0 +1,145 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import {
+  capturesTvRemote,
+  guidedTvFocus,
+  isTvFocus,
+  setTvHostFacts,
+  systemTvFocus,
+  tvFocus,
+  usesOwnTvKeyboard,
+  usesStaticDocumentMotion,
+} from '../src/tv-focus';
+
+const SKIN_SRC = join(import.meta.dir, '..', 'src');
+
+function walkTs(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...walkTs(full));
+    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
+  }
+  return out.sort();
+}
+
+describe('host-supplied TV focus and keyboard facts', () => {
+  afterEach(() => {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  });
+
+  test('defaults to non-TV with no built-in TV keyboard', () => {
+    expect(tvFocus()).toBe('none');
+    expect(guidedTvFocus()).toBe(false);
+    expect(systemTvFocus()).toBe(false);
+    expect(isTvFocus()).toBe(false);
+    expect(usesOwnTvKeyboard()).toBe(false);
+  });
+
+  test('reports guided TV mode (Android TV, Vega OS)', () => {
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true });
+    expect(tvFocus()).toBe('guided');
+    expect(guidedTvFocus()).toBe(true);
+    expect(systemTvFocus()).toBe(false);
+    expect(isTvFocus()).toBe(true);
+    expect(usesOwnTvKeyboard()).toBe(true);
+  });
+
+  test('distinguishes captured direction edges from guided focus', () => {
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true });
+    expect(capturesTvRemote()).toBe(false);
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, capturedRemote: true });
+    expect(capturesTvRemote()).toBe(true);
+  });
+
+  test('opts into static document motion by host capability', () => {
+    expect(usesStaticDocumentMotion()).toBe(false);
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, staticDocumentMotion: true });
+    expect(usesStaticDocumentMotion()).toBe(true);
+  });
+
+  test('reports system TV mode (tvOS)', () => {
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: false });
+    expect(tvFocus()).toBe('system');
+    expect(guidedTvFocus()).toBe(false);
+    expect(systemTvFocus()).toBe(true);
+    expect(isTvFocus()).toBe(true);
+    expect(usesOwnTvKeyboard()).toBe(false);
+  });
+});
+
+describe('packages/skin static guard against per-platform TV focus/keyboard branches', () => {
+  // Non-focus files that legitimately combine Platform.isTV with Platform.OS for pixel scaling,
+  // Android TV's native remote key module, or background playback policy.
+  const ALLOWED_TV_OS_FILES = new Set([
+    'blocks/look.ts',
+    'css.ts',
+    'screen/host.tsx',
+    'widgets/player/session.ts',
+  ]);
+
+  // TV focus and keyboard modules that must read host facts (tv-focus.ts), never Platform.OS.
+  const FACT_ONLY_FILES = [
+    'tv-reveal.ts',
+    'menu-key.ts',
+    'blocks/sections.tsx',
+    'blocks/listen/search.tsx',
+    'blocks/listen/parts.tsx',
+    'blocks/listen/rail.tsx',
+    'widgets/auth/layout.ts',
+    'widgets/common/tv-keyboard-model.ts',
+    'widgets/guide/guide-content.tsx',
+    'widgets/player/remote.ts',
+    'widgets/library/filters.tsx',
+    'widgets/media/now-playing-focus.ts',
+    'widgets/search/keyboard-capability.ts',
+    'widgets/search/system-search.ts',
+  ];
+
+  test('never names Vega or Kepler platforms inside shared skin source', () => {
+    const offenders: string[] = [];
+    for (const file of walkTs(SKIN_SRC)) {
+      const rel = relative(SKIN_SRC, file).replace(/\\/g, '/');
+      if (rel === 'tv-focus.ts') continue;
+      const src = readFileSync(file, 'utf8');
+      if (/\bPlatform\.OS\b[^;\n]*['"](kepler|vega)['"]/i.test(src) || /['"](kepler|vega)['"][^;\n]*\bPlatform\.OS\b/i.test(src)) {
+        offenders.push(rel);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test('has no TV-mode Platform.OS branches outside the non-focus allowlist', () => {
+    const offenders: string[] = [];
+    // Matches lines combining positive Platform.isTV (not !Platform.isTV) with a non-web Platform.OS comparison.
+    const positiveTv = /(?<!!)Platform\.isTV\b/;
+    const nonWebOs = /Platform\.OS\s*[!=]==?\s*['"](?!web['"])[^'"]+['"]/;
+
+    for (const file of walkTs(SKIN_SRC)) {
+      const rel = relative(SKIN_SRC, file).replace(/\\/g, '/');
+      if (ALLOWED_TV_OS_FILES.has(rel)) continue;
+      const lines = readFileSync(file, 'utf8').split('\n');
+      lines.forEach((line, idx) => {
+        if (positiveTv.test(line) && nonWebOs.test(line)) {
+          offenders.push(`${rel}:${idx + 1}: ${line.trim()}`);
+        }
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test('focus and keyboard modules do not branch on non-web Platform.OS', () => {
+    const offenders: string[] = [];
+    const nonWebOs = /Platform\.OS\s*[!=]==?\s*['"](?!web['"])[^'"]+['"]/;
+    for (const rel of FACT_ONLY_FILES) {
+      const lines = readFileSync(join(SKIN_SRC, rel), 'utf8').split('\n');
+      lines.forEach((line, idx) => {
+        if (nonWebOs.test(line)) {
+          offenders.push(`${rel}:${idx + 1}: ${line.trim()}`);
+        }
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
+});

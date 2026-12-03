@@ -49,6 +49,7 @@ import {
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
 import { aboutApp, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { documentPixelScale } from './document-viewport';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
@@ -557,7 +558,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // divides. Flat, the viewport is as on any phone or tablet.
   const fold = useFold();
   const viewport: Viewport = useMemo(
-    () => ({ width, height, insets, headerTop, sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
+    () => ({ width, height, insets, headerTop, pxScale: documentPixelScale(width, height), sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
     [width, height, insets, headerTop, safeArea.left, safeArea.right, fold],
   );
   // Ordinary content screens can have their system bars consumed by the navigator.

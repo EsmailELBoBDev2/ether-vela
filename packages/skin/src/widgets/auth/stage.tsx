@@ -7,6 +7,7 @@ import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { useEffect, useState, type ReactNode } from 'react';
 import { authLayout, keyboardAvoidanceEnabled } from './layout';
+import { tvFocus } from '../../tv-focus';
 import { AuthLayoutContext } from './layout-context';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TVFocusGuideView, View, Text } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -93,7 +94,7 @@ export function Stage({ children, branding, plexHome, fitCard = false }: {
   return (
     <KeyboardAvoidingView
       style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]}
-      enabled={keyboardAvoidanceEnabled(Platform.OS, Platform.isTV)}
+      enabled={keyboardAvoidanceEnabled(tvFocus(), Platform.OS === 'web')}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View

@@ -1,3 +1,4 @@
+import { rootBackLeavesApp } from '../../src/data/platform';
 import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -19,6 +20,7 @@ import { trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionRoute, sectionIsActive, type SectionRoute as Section } from '../../src/section-route';
 import { switchSection } from '../../src/browse/open';
 import { holdBack } from '@vela/skin/src/menu-key';
+import { guidedTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 
 export default function SectionsLayout() {
@@ -82,7 +84,7 @@ function SectionsContent() {
   // Playing, a music page going back a page): Menu on a page inside the section goes back, on the
   // section's root to Home, and on Home it leaves Vela.
   // A plugin section opened by a deep link may have no Home in its Android history.
-  const menuBack = focused && (Platform.isTV && Platform.OS === 'ios' || Platform.OS === 'android' && (section.current.route === 'screen' || section.current.route === 'calendar'))
+  const menuBack = focused && (systemTvFocus() || rootBackLeavesApp && (section.current.route === 'screen' || section.current.route === 'calendar'))
     ? sectionBack(state.routes, state.index) : null;
   useEffect(() => {
     if (!menuBack) return;
@@ -103,7 +105,7 @@ function SectionsContent() {
   if (!framedHost || !shell) return content;
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = <SectionShellHostContext.Provider value={publishShellHost}><ScreenActive.Provider value={focused}><SkipToContent /><SkinRoot host={framedHost} node={shell} /></ScreenActive.Provider></SectionShellHostContext.Provider>;
-  return Platform.isTV && Platform.OS === 'android'
+  return guidedTvFocus()
     ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
     : drawn;
 }
