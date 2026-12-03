@@ -109,11 +109,16 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
         if (serverOf(key) === serverId && read(entryKey(key)) === null && write(entryKey(key), '')) texts.set(key, '');
       }
     }
+    // The index is read once. One that cannot be read, or holds no list, is left as it is for the
+    // next forget; only the entries this run held were cleared.
+    const indexText = storage.keys ? null : read(serverIndex(serverId));
+    const indexList = parsed(indexText ?? null) ?? [];
+    const indexOk = indexText !== undefined && Array.isArray(indexList);
     let keys: unknown = [];
     try {
       keys = storage.keys
         ? storage.keys().filter(name => name.startsWith(`${LIBRARY_VIEWS}.`)).map(name => name.slice(LIBRARY_VIEWS.length + 1))
-        : parsed(read(serverIndex(serverId)) ?? null) ?? [];
+        : indexOk ? indexList : [];
     } catch { /* Not listed: the entries held were cleared. */ }
     const failed: string[] = [];
     for (const key of Array.isArray(keys) ? keys : []) {
@@ -123,7 +128,7 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
       if (text !== undefined && write(entryKey(key), '')) texts.set(key, '');
       else failed.push(key);
     }
-    if (!storage.keys && read(serverIndex(serverId))) write(serverIndex(serverId), failed.length ? JSON.stringify(failed) : '');
+    if (!storage.keys && indexOk && indexText) write(serverIndex(serverId), failed.length ? JSON.stringify(failed) : '');
   };
   const unsubscribe = store.subscribe(() => {
     const state = store.getState();

@@ -364,3 +364,26 @@ test('two tabs forgetting two servers at once over the older map: both servers\'
     expect(next.all()).toEqual({});
   }
 });
+
+test('on a native store, a forget whose index read throws leaves the index as it is, so the next forget clears another viewer\'s entry', () => {
+  const page = browser({}, { lists: false });
+  const earlier = page.tab();
+  earlier.signIn('srv-1', 'viewer-b');
+  earlier.press('movies', { sort: 'year', direction: 'desc' });
+  earlier.stop();
+  const index = `${V3}-server.srv-1`;
+  let throws = true;
+  const tab = page.tab('now', key => {
+    if (key === index && throws) { throws = false; throw new Error('storage unavailable'); }
+    return page.values.get(key) ?? null;
+  });
+  tab.forget('srv-1');
+  expect(page.stored()).toEqual({ [secondViewer]: { sort: 'year', direction: 'desc' } });
+  expect(JSON.parse(page.values.get(index)!)).toEqual([secondViewer]);
+  tab.forget('srv-1');
+  expect(page.stored()).toEqual({});
+  // An index that does not hold a list is left as it is too.
+  page.values.set(index, '{"not":"a list"}');
+  tab.forget('srv-1');
+  expect(page.values.get(index)).toBe('{"not":"a list"}');
+});
