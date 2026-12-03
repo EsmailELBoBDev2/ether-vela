@@ -454,6 +454,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
           onSubmitEditing={onSubmit}
           selectionColor={look.ui.accent}
           secureTextEntry={kind === 'password'}
+          disableFullscreenUI
           autoComplete={traits.autoComplete}
           textContentType={traits.content}
           keyboardType={traits.keyboard}
