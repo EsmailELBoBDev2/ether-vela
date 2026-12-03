@@ -27,6 +27,9 @@ async function touchScreen(browser: Browser, primary: 'coarse' | 'fine' = 'coars
       const list = matchMedia(query);
       const coarse = /\(pointer:\s*coarse\)/.test(query);
       if (coarse || /\(pointer:\s*fine\)/.test(query)) Object.defineProperty(list, 'matches', { value: coarse === (primary === 'coarse') });
+      if (/\(any-pointer:\s*coarse\)/.test(query) || (primary === 'fine' && /\(any-pointer:\s*fine\)/.test(query))) {
+        Object.defineProperty(list, 'matches', { value: true });
+      }
       return list;
     };
   });
@@ -214,6 +217,11 @@ describe('Player touch release gate', () => {
     const page = touch.page;
     try {
       await app.open('/vela/watch/' + FILM + '?positionSeconds=60');
+      expect(await page.evaluate(() => ({
+        fine: matchMedia('(hover: hover) and (pointer: fine)').matches
+          && matchMedia('(any-pointer: fine)').matches,
+        touch: matchMedia('(any-pointer: coarse)').matches && navigator.maxTouchPoints > 0,
+      }))).toEqual({ fine: true, touch: true });
       await waitForVideoPlayback(browser, screen);
       await expect(screen.getByTestId('vela-launch')).toBeHidden();
       const stage = await screen.getByTestId('player-stage-input').boundingBox();
@@ -223,11 +231,26 @@ describe('Player touch release gate', () => {
       const badge = screen.getByTestId('player-tap-skip');
       const toggle = screen.getByTestId('player-toggle');
 
-      // Two finger taps on the right half step forward ten.
+      // The badge expires after 800 ms. Observe it before input so a runner
+      // scheduling delay between the gesture and the assertion can't miss it.
+      const readBadges = await page.evaluateHandle(() => {
+        const badges = new Set<string>();
+        const observer = new MutationObserver(() => {
+          const text = document.querySelector('[data-testid="player-tap-skip"]')?.textContent;
+          if (text) badges.add(text);
+        });
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+        return { badges, observer };
+      });
       const from = (await videoState(browser)).position;
-      await touch.tap(x, y);
-      await touch.tap(x, y);
-      await expect(badge).toHaveText('+10 sec');
+      try {
+        await touch.tap(x, y);
+        await touch.tap(x, y);
+        await expect.poll(() => readBadges.evaluate(({ badges }) => [...badges])).toEqual(['+10 sec']);
+      } finally {
+        await readBadges.evaluate(({ observer }) => observer.disconnect());
+        await readBadges.dispose();
+      }
       await expect.poll(async () => {
         const video = await videoState(browser);
         return !video.seeking && video.position - from >= 9 && video.position - from < 18;
