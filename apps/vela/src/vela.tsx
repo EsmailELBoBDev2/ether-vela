@@ -153,6 +153,14 @@ function runtimeStore(): NonNullable<typeof runtime> {
   return runtime;
 }
 
+/** A host that has already hydrated its storage can overlap session recovery and Home with its first layout. */
+export function preloadVelaHome(): void {
+  const { store } = runtimeStore();
+  void store.auth.start().then(() => {
+    if (store.getState().auth.phase === 'signed-in') return store.home.ensure();
+  }).catch(() => {});
+}
+
 export function VelaProvider({ children }: { children: ReactNode }) {
   const [{ boot, store }] = useState(runtimeStore);
   // Development: probes (tools/perf/screen-record-push.ts) push records through the real store.

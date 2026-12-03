@@ -3,7 +3,7 @@ import { createVegaStack } from './stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { VelaProvider } from '../../vela/src/vela';
+import { preloadVelaHome, VelaProvider } from '../../vela/src/vela';
 import { SurfaceProvider, SurfaceToasts } from '../../vela/src/surfaces';
 import { appRenderTier } from '../../vela/src/render-tier';
 import SignIn from '../../vela/app/(auth)/sign-in';
@@ -22,7 +22,10 @@ export function App() {
   useEffect(() => {
     if (config.probeMedia) void reportMediaProbe().catch(() => console.info('Vela Vega media probe unavailable'));
     void Promise.all([loadPreferences(config.skin), loadSecrets()])
-      .then(() => setState('ready'), () => setState('error'));
+      .then(() => {
+        preloadVelaHome();
+        setState('ready');
+      }, () => setState('error'));
   }, []);
   if (state !== 'ready') return <View style={{ flex: 1, backgroundColor: '#111' }}>
     {state === 'error' && <Text style={{ color: '#fff' }}>Vela could not read device storage.</Text>}
