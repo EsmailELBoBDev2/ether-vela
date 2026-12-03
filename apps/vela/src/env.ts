@@ -60,7 +60,6 @@ export function environment({ state, view, live, route, entry, library, width, h
     small: width < 640,
     landscapePhone: isLandscapePhone(width, height ?? 0, Platform.isTV || (Platform.OS === 'ios' && Platform.isPad)),
     shortLandscape: !Platform.isTV && width < 1600 && height !== undefined && width > height && height < 500,
-    isTV: Platform.isTV,
     tv: width >= 1600 || Platform.isTV,
     isTV: Platform.isTV,
     still: view.still,

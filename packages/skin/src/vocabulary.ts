@@ -437,7 +437,6 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.query': (_, e) => e.query,
   'env.small': (_, e) => yes(e.small),
   'env.shortLandscape': (_, e) => yes(e.shortLandscape === true),
-  'env.isTV': (_, e) => yes(e.isTV === true),
   'env.tv': (_, e) => yes(e.tv),
   'env.isTV': (_, e) => yes(e.isTV === true),
   'env.still': (_, e) => yes(e.still),

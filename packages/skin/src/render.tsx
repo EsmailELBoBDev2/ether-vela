@@ -1,4 +1,5 @@
 import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
+import { rowCardAspect } from './resolve/row-presentation';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
@@ -198,7 +199,6 @@ const Measuring = createContext(false);
 /** Scroll views of row pagers, by row id, so pageNext/pagePrev can move them. */
 interface Scroller {
   scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
-  getScrollableNode?(): unknown;
   getNativeScrollRef?(): HostInstance | null;
 }
 const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
@@ -1000,16 +1000,37 @@ interface CardExpansion {
   artwork: RNode;
   artHeightPerWidth: number;
   aspect: number;
+  frame: React.RefObject<HostInstance | null>;
   expand(aspect: number): void;
 }
 
 function PreviewCardBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx }) {
   const [aspect, expand] = useState(0);
+  const frame = useRef<HostInstance>(null);
+  useLayoutEffect(() => {
+    if (!web || !aspect) return;
+    const card = frame.current as unknown as HTMLElement | null;
+    const shelf = card?.closest<HTMLElement>('[data-vela-row]');
+    if (!card || !shelf) return;
+    const reveal = () => {
+      const viewport = shelf.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      const delta = bounds.left < viewport.left ? bounds.left - viewport.left : bounds.right - viewport.right;
+      if (bounds.left < viewport.left - 0.5 || bounds.right > viewport.right + 0.5) shelf.scrollLeft += delta;
+    };
+    // Reanimated changes CSS width over time. Track the DOM box throughout the transition.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(card);
+    reveal();
+    return () => observer.disconnect();
+  }, [aspect]);
   for (const artwork of node.children) {
     if (artwork.kind !== 'box') continue;
     const preview = artwork.children.find(child => child.kind === 'widget' && child.widget === 'cardPreview');
-    const artHeightPerWidth = preview?.kind === 'widget' ? Number(preview.params.artHeightPerWidth) : 0;
-    if (artHeightPerWidth > 0) return <Box node={node} ctx={ctx} cardExpansion={{ artwork, artHeightPerWidth, aspect, expand }} />;
+    if (preview?.kind !== 'widget' || !preview.params.artHeightPerWidth) continue;
+    const [width, height] = rowCardAspect(ctx.row?.card)?.split('/').map(Number) ?? [];
+    const artHeightPerWidth = width && height ? height / width : Number(preview.params.artHeightPerWidth);
+    if (artHeightPerWidth > 0) return <Box node={node} ctx={ctx} cardExpansion={{ artwork, artHeightPerWidth, aspect, frame, expand }} />;
   }
   return <Box node={node} ctx={ctx} />;
 }
@@ -1082,8 +1103,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
-  const previewCardRef = useRef<HostInstance>(null);
-  const revealPreview = cardExpansion ? use(RevealPreview) : null;
+  const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
   const rowScrollRef = useRef<ScrollListeners | null>(null);
   const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
   const pagerMetrics = useRef({ x: 0, width: viewport.width, contentWidth: 0 });
@@ -1493,17 +1513,9 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         if (web && element) element.scrollTop = 0;
       } else trackScroll?.(e);
     } : trackScroll;
-    if (previewRow) content = <RevealPreview.Provider value={card => {
+    if (previewRow && !web) content = <RevealPreview.Provider value={card => {
       const scroller = scrollRef.current;
       if (!scroller) return;
-      if (web) {
-        const viewport = scroller.getScrollableNode?.() as HTMLElement | undefined;
-        const frame = card as unknown as HTMLElement;
-        if (!viewport || !frame.getBoundingClientRect) return;
-        const right = frame.getBoundingClientRect().right - viewport.getBoundingClientRect().right;
-        if (right > 0.5) viewport.scrollLeft += right;
-        return;
-      }
       const target = scroller.getNativeScrollRef?.();
       if (!target) return;
       target.measureInWindow?.((x, _y, width) => card.measureInWindow?.((left, _top, itemWidth) => {
@@ -1737,10 +1749,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     element = (
-      <Frame ref={guide ? (guideRef as never) : previewLayout ? (previewCardRef as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
-          if (previewCardRef.current) revealPreview(previewCardRef.current);
+          if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
         } } : {})} {...swipe} {...hoverProps}
         {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
         {...(press ? { nativeID: a11y.nativeID } : a11y)} {...stopProps}

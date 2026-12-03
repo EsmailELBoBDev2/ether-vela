@@ -9,7 +9,7 @@ internal class PreviewPlayback(
   private val context: Context,
   private val host: PlayerHost,
   private val report: PlayerReport,
-  private val showVideo: (Boolean) -> Unit,
+  private val showVideo: (Boolean, Float) -> Unit,
 ) {
   private val main = Handler(Looper.getMainLooper())
   private val expire = Runnable { expired() }
@@ -108,7 +108,10 @@ internal class PreviewPlayback(
     state = client.state
     client.onChange = {
       if (engine === client) {
-        showVideo(state.hasFrame)
+        val width = state.videoParams["w"] as? Long ?: 0L
+        val height = state.videoParams["h"] as? Long ?: 0L
+        val ratio = if (width > 0 && height > 0) width.toFloat() / height else 16f / 9f
+        showVideo(state.hasFrame, ratio)
         report.publish(state, null)
         if (state.finished) stop()
       }
@@ -142,7 +145,7 @@ internal class PreviewPlayback(
   }
 
   private fun stop() {
-    showVideo(false)
+    showVideo(false, 16f / 9f)
     main.removeCallbacks(expire)
     val client = engine ?: return
     engine = null
