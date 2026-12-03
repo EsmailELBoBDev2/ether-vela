@@ -70,7 +70,7 @@ export function createWebPreview(
   const report = (next: PreviewState) => {
     if (next === state) return;
     state = next;
-    props.onSnapshot?.(previewSnapshot(state));
+    props.onSnapshot?.(previewSnapshot(state, video.videoWidth, video.videoHeight));
   };
 
   const release = () => {

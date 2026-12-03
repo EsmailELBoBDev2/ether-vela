@@ -27,6 +27,7 @@ final class PreviewPlayback {
 
     /// The preview's state for its snapshots: loading, playing, ended or failed.
     var onState: ((String) -> Void)?
+    private(set) var videoSize: [String: Any]?
     var onFailure: ((String) -> Void)?
 
     private weak var host: PlaybackHost?
@@ -69,6 +70,7 @@ final class PreviewPlayback {
         expiry?.invalidate()
         expiry = nil
         playing = nil
+        videoSize = nil
         guard let client = player else {
             return
         }
@@ -100,6 +102,10 @@ final class PreviewPlayback {
                 self.offsetApplied = true
                 self.startPosition = min(source.startSeconds, duration / 4)
                 self.player?.command(["seek", String(self.startPosition), "absolute+exact"])
+            }
+            if name == "video-params", let params = value as? [String: Any],
+               let width = params["w"], let height = params["h"] {
+                self.videoSize = ["width": width, "height": height, "codec": "", "dynamicRange": NSNull()]
             }
             if name == "paused-for-cache", let waiting = value as? Bool, waiting { self.onState?("loading") }
             if name == "video-pts", let pts = value as? Double, self.offsetApplied,

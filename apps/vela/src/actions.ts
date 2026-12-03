@@ -131,6 +131,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
           else router.replace('/');
         });
       case 'toggle':
+        if (arg === 'trailer-previews') return store.playerSettings.setTrailerPreviews(!store.getState().playerSettings.trailerPreviews);
         return actions.toggleFlag(arg);
       case 'open':
         return actions.setFlag(arg, true);

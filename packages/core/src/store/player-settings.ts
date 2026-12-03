@@ -16,13 +16,14 @@ export interface PlayerSettingsState {
   metered: boolean;
   picture: PictureFit;
   autoplayNext: boolean;
+  trailerPreviews: boolean;
   stillWatchingAfter: number;
 }
 
-export const initialPlayerSettings: PlayerSettingsState = { streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, stillWatchingAfter: 3 };
+export const initialPlayerSettings: PlayerSettingsState = { streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: false, stillWatchingAfter: 3 };
 
 /** What is kept on the device: the choices, never the network. */
-export type StoredPlayerSettings = Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'stillWatchingAfter'>;
+export type StoredPlayerSettings = Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'stillWatchingAfter'>;
 
 /** Stored settings, read defensively: anything unknown is the default. */
 export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
@@ -31,6 +32,7 @@ export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
     streaming: streamingSettings(stored.streaming),
     picture: stored.picture === 'fill' ? 'fill' : 'fit',
     autoplayNext: stored.autoplayNext !== false,
+    trailerPreviews: stored.trailerPreviews === true,
     stillWatchingAfter: stored.stillWatchingAfter === 0 || stored.stillWatchingAfter === 5
       ? stored.stillWatchingAfter : 3,
   };
@@ -61,6 +63,10 @@ export class PlayerSettings {
 
   setAutoplayNext(autoplayNext: boolean): void {
     this.patch({ autoplayNext });
+  }
+
+  setTrailerPreviews(trailerPreviews: boolean): void {
+    this.box.update('playerSettings', settings => ({ ...settings, trailerPreviews }));
   }
 
   setStillWatchingAfter(stillWatchingAfter: 0 | 3 | 5): void {

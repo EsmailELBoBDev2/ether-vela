@@ -57,6 +57,7 @@ export interface Env {
   /** Renderer 22: this device keeps downloads (action downloads opens them). */
   canDownloads?: boolean;
   confirmExit?: boolean;
+  trailerPreviews?: boolean;
   width: number;
   /** Screen documents (env.canMultiview, env.canPlay): multiview is available here; playback is (default true). */
   canMultiview?: boolean;
@@ -436,6 +437,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.query': (_, e) => e.query,
   'env.small': (_, e) => yes(e.small),
   'env.shortLandscape': (_, e) => yes(e.shortLandscape === true),
+  'env.isTV': (_, e) => yes(e.isTV === true),
   'env.tv': (_, e) => yes(e.tv),
   'env.isTV': (_, e) => yes(e.isTV === true),
   'env.still': (_, e) => yes(e.still),
@@ -446,6 +448,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.canPlaylists': (_, e) => yes(e.canPlaylists),
   'env.canSwitchProfile': (_, e) => yes(e.canSwitchProfile),
   'env.canManageLibraries': (_, e) => yes(e.canManageLibraries),
+  'env.trailerPreviews': (_, e) => msg(e.trailerPreviews ? 'ui.on' : 'ui.off'),
   'env.exitConfirmation': (_, e) => e.confirmExit === undefined ? '' : msg(e.confirmExit ? 'ui.on' : 'ui.off'),
   'env.canDownloads': (_, e) => yes(e.canDownloads === true),
   /** The app supplies Live TV through the ordered destinations, alongside the content visibility flag. */
