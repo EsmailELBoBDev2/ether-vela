@@ -101,6 +101,8 @@ describe('Player touch release gate', () => {
     try {
       await app.open('/vela/watch/' + FILM + '?positionSeconds=0');
       await waitForVideoPlayback(browser, screen);
+      // The launch cover stands over the player until it has gone and would take the first tap.
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
       // Left alone, the controls rest after a few seconds.
       await expect.poll(() => controlsShown(browser), { timeout: 15_000 }).toBe(false);
       const stage = await screen.getByTestId('player-stage-input').boundingBox();
@@ -133,6 +135,7 @@ describe('Player touch release gate', () => {
     try {
       await app.open('/vela/watch/' + FILM + '?positionSeconds=60');
       await waitForVideoPlayback(browser, screen);
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
       await expect.poll(() => controlsShown(browser), { timeout: 15_000 }).toBe(false);
       const stage = await screen.getByTestId('player-stage-input').boundingBox();
       expect(stage).not.toBeNull();
@@ -212,6 +215,7 @@ describe('Player touch release gate', () => {
     try {
       await app.open('/vela/watch/' + FILM + '?positionSeconds=60');
       await waitForVideoPlayback(browser, screen);
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
       const stage = await screen.getByTestId('player-stage-input').boundingBox();
       expect(stage).not.toBeNull();
       const x = stage!.x + stage!.width * 0.75;
@@ -264,6 +268,7 @@ describe('Player touch release gate', () => {
     try {
       await app.open('/vela/watch/' + FILM + '?positionSeconds=60');
       await waitForVideoPlayback(browser, screen);
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
       const stage = await screen.getByTestId('player-stage-input').boundingBox();
       expect(stage).not.toBeNull();
       const badge = screen.getByTestId('player-tap-skip');
@@ -319,6 +324,7 @@ describe('Player touch release gate', () => {
       // WebKit can leave a loaded video paused when playback starts after navigation.
       if (await toggle.getAttribute('aria-label') === 'Play') await toggle.press('Enter');
       await expect.poll(() => toggle.getAttribute('aria-label'), { timeout: 30_000 }).toBe('Pause');
+      await expect.poll(() => page.getByTestId('vela-launch').isVisible()).toBe(false);
       const position = () => page.evaluate(() => {
         for (const element of document.querySelector('[data-testid="watch-stage"]')?.querySelectorAll('*') ?? []) {
           const video = element.shadowRoot?.querySelector('video');
