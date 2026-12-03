@@ -86,7 +86,7 @@ export class Session {
     const audio = Promise.resolve(platform.audio).catch(() => undefined);
     this.media = Promise.all([platform.media, audio]).then(([media, engine]) => {
       this.audioValue = engine;
-      this.setMedia(media);
+      if (!this.clientValue) this.setMedia(media);
     });
   }
 

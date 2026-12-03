@@ -79,7 +79,7 @@ function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeatur
   const session = {
     selected: () => connection, ready: async () => { await ready; return connection; },
     onReset: (listener: () => void) => { reset = listener; },
-    knowFeatures: async () => {}, features: { discMenus: advertised },
+    knowFeatures: async () => {}, negotiate: async () => {}, features: { discMenus: advertised },
     key: () => `key-${++key}`, tokens: () => credentials.get(),
   } as unknown as Session;
   const disc = new Disc(box, session);
@@ -201,6 +201,25 @@ test('a failed Stop says so, and pressing Stop again sends it again and ends the
       { action: 'playback', event: 'stopped', positionSeconds: 30 },
     ]);
     await eventually(() => f.state().status === 'idle' && f.closed.length === 1);
+  } finally { await f.disc.close(); }
+});
+
+test('disc creation waits for the current playback declaration', async () => {
+  const declared = gate<void>();
+  const sequence: string[] = [];
+  const f = fixture({ openDiscSession: async () => { sequence.push('open'); return value(1); } });
+  f.session.negotiate = async (api) => {
+    expect(api).toBe(f.connection.adapter);
+    sequence.push('declare');
+    await declared.promise;
+  };
+  try {
+    const opening = open(f.disc);
+    await eventually(() => sequence.length === 1);
+    expect(sequence).toEqual(['declare']);
+    declared.resolve();
+    await opening;
+    expect(sequence).toEqual(['declare', 'open']);
   } finally { await f.disc.close(); }
 });
 

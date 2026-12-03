@@ -85,6 +85,8 @@ export class Disc {
         this.fail('ui.discUnavailable');
         return;
       }
+      await this.session.negotiate(adapter);
+      if (this.run !== run) return;
       run.api = adapter;
       const request = {
         viewport: { width: 1920, height: 1080 }, pointer: false, ...options,
