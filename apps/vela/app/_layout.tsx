@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router';
+import { useMemo } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, processColor } from 'react-native';
 import { useSideInsets, useVela, VelaProvider } from '../src/vela';
@@ -32,8 +33,8 @@ export default function Layout() {
 const isIPad = Platform.OS === 'ios' && Platform.isPad;
 
 function usePageStatusBarStyle() {
-  const { doc } = useVela();
-  const colour = doc ? processColor(resolveUi(doc.document.ui).page) : undefined;
+  const block = useVela().doc?.document.ui;
+  const colour = useMemo(() => processColor(resolveUi(block).page), [block]);
   return systemBarStyle(typeof colour === 'number' ? colour : undefined);
 }
 

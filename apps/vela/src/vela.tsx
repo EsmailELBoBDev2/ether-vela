@@ -120,8 +120,8 @@ export function useVela(): Vela {
 export function useSideInsets(): { paddingLeft: number; paddingRight: number; backgroundColor: string } {
   const app = useContext(VelaContext);
   const { left, right } = app?.safeArea ?? NO_INSETS;
-  const doc = app?.doc;
-  const page = useMemo(() => resolveUi(doc?.document.ui).page, [doc]);
+  const block = app?.doc?.document.ui;
+  const page = useMemo(() => resolveUi(block).page, [block]);
   return useMemo(() => ({ paddingLeft: left, paddingRight: right, backgroundColor: page }), [left, right, page]);
 }
 

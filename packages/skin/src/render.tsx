@@ -799,6 +799,10 @@ function stableRadiusFor(node: RNode): boolean {
   return found;
 }
 
+const viewportWidth = (viewport: Viewport) => viewport.width;
+const viewportHeight = (viewport: Viewport) => viewport.height;
+const viewportHeaderTop = (viewport: Viewport) => viewport.headerTop;
+
 function boxTranslation(rows: Css, fontSize: number, stableRadius = false) {
   return cached(`box|${fontSize}|${stableRadius}|${JSON.stringify(rows)}`,
     () => memoizeViewportStyle(viewport => boxStyle(rows, measure(viewport, fontSize), stableRadius)));
@@ -1133,7 +1137,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
   const rowScrollRef = useRef<ScrollListeners | null>(null);
   const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
-  const pagerWidth = selectViewport(host, 'pager-width', v => node.pager ? v.width : 0);
+  const pagerWidth = node.pager ? selectViewport(host, 'pager-width', viewportWidth) : 0;
   const pagerMetrics = useRef({ x: 0, width: pagerWidth, contentWidth: 0 });
   const buttonRef = useRef<Focusable | null>(null);
   const suppressPress = useRef(false);
@@ -1201,7 +1205,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
   const revealing = isRevealing();
-  const revealHeight = selectViewport(host, 'reveal-height', v => route && revealing ? v.height : undefined);
+  const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
   const parentHomeFocus = useContext(HomeScrollFocus);
   const homePage = guidedTV && !!route && env.route === 'home';
@@ -1271,11 +1275,12 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
   const parentDirection = useContext(Direction);
-  const headerTop = selectViewport(host, 'header-top', v => mainHeader ? v.headerTop : undefined);
+  const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
-  const translated = selectViewport(host, 'box-style', v => translate(headerTop === undefined
-    ? pageViewport(v, pageBottom) : { ...v, insets: { ...v.insets, top: headerTop } }));
+  const translated = selectViewport(host, 'box-style', headerTop !== undefined
+    ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
+    : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   if (headerTop !== undefined) {
@@ -1287,7 +1292,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     }
   }
   style = usePreviewArtworkStyle(node, style);
-  const availableWidth = selectViewport(host, 'preview-width', v => cardExpansion ? v.width : 0);
+  const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
   if (previewLayout && cardExpansion && typeof style.width === 'number') {
@@ -1948,12 +1953,12 @@ function focusLook(node: RNode): boolean {
 }
 
 /** The document's ui block, resolved once per document. */
-const uis = new WeakMap<ResolvedDocument, ReturnType<typeof resolveUi>>();
+const uis = new WeakMap<ResolvedDocument['document'], ReturnType<typeof resolveUi>>();
 function uiOf(doc: ResolvedDocument) {
-  let ui = uis.get(doc);
+  let ui = uis.get(doc.document);
   if (!ui) {
     ui = resolveUi(doc.document.ui);
-    uis.set(doc, ui);
+    uis.set(doc.document, ui);
   }
   return ui;
 }
@@ -2434,7 +2439,7 @@ function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const parentDirection = useContext(Direction);
   const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
-  const { style, fx } = selectViewport(host, 'box-style', v => translate(pageViewport(v, pageBottom)));
+  const { style, fx } = selectViewport(host, 'box-style', pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   const instant = useContext(InstantContent);
   const motion = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true) : undefined;
   const change = useChangeMotion(node, env.still);
