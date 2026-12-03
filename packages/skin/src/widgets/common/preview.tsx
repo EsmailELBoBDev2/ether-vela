@@ -25,7 +25,7 @@ export interface PreviewSource {
   /** The hero's trailer ended or failed: the carousel may move on. */
   heroEnded?(heroId: string): void;
   /** Plays a preview URL, muted, filling its box; `onEnded` when it ends or fails. */
-  Surface: ComponentType<{ url: string; card?: CardPicture; onEnded?: () => void; onFadeIn?: (aspect: number) => void; leaving?: boolean; leaveDelay?: number }>;
+  Surface: ComponentType<{ url: string; card?: CardPicture; onEnded?: () => void; onAspectChange?: (aspect: number) => void; leaving?: boolean; leaveDelay?: number }>;
 }
 
 export const PreviewContext = createContext<PreviewSource | null>(null);
@@ -96,9 +96,9 @@ export function CardPreview({ ctx }: WidgetProps) {
   return <Playing key={shown.url} Surface={source.Surface} url={shown.url}
     card={layout ? { artworkHeight: layout.artworkHeight, maxWidth: layout.maxWidth, activePicture: shown.activePicture } : undefined}
     leaving={!playing} leaveDelay={expanded.current ? CARD_RESIZE_MS : leaveDelay.current} onEnded={() => { if (playing) setEnded(playing.url); }}
-    onFadeIn={aspect => {
+    onAspectChange={aspect => {
       if (!playing || !expand) return;
-      expanded.current = true;
+      expanded.current = aspect > 0;
       expand(aspect);
     }} />;
 }

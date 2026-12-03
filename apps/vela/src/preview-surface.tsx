@@ -10,12 +10,13 @@ import { cardPreviewPicture } from './card-preview-picture';
 const NO_EXPIRY = '9999-12-31T00:00:00.000Z';
 const PAUSE: Command = { id: 1, type: 'pause' };
 const EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
-export function PreviewSurface({ url, card, onEnded, onFadeIn, leaving = false, leaveDelay = 0 }: React.ComponentProps<PreviewSource['Surface']>) {
+export function PreviewSurface({ url, card, onEnded, onAspectChange, leaving = false, leaveDelay = 0 }: React.ComponentProps<PreviewSource['Surface']>) {
   const opacity = useRef(new Animated.Value(0)).current;
   const visible = useRef(false);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number }>();
-  const callbacks = useRef({ onEnded, onFadeIn, leaving, isCard: !!card });
-  callbacks.current = { onEnded, onFadeIn, leaving, isCard: !!card };
+  const [presenting, setPresenting] = useState(false);
+  const callbacks = useRef({ onEnded, onAspectChange, leaving, isCard: !!card });
+  callbacks.current = { onEnded, onAspectChange, leaving, isCard: !!card };
   const picture = card && naturalSize && cardPreviewPicture(naturalSize, card.artworkHeight, card.maxWidth, card.activePicture);
   const preview = useMemo(() => ({ url, mimeType: 'video/mp4', expiresAt: NO_EXPIRY, loop: false, startSeconds: 10 }), [url]);
   const show = useCallback((playing: boolean, aspect = 16 / 9) => {
@@ -23,13 +24,13 @@ export function PreviewSurface({ url, card, onEnded, onFadeIn, leaving = false, 
     visible.current = playing;
     Animated.timing(opacity, { toValue: playing ? 1 : 0, duration: playing ? 450 : CARD_FADE_OUT_MS, easing: EASE, useNativeDriver: true })
       .start(({ finished }) => {
-        if (finished && playing && !callbacks.current.leaving) callbacks.current.onFadeIn?.(aspect);
+        if (finished && !callbacks.current.leaving) callbacks.current.onAspectChange?.(playing ? aspect : 0);
       });
   }, [opacity]);
   const cardAspect = picture?.cardAspect;
   useEffect(() => {
-    if (cardAspect !== undefined) show(true, cardAspect);
-  }, [cardAspect, show]);
+    if (cardAspect !== undefined) show(presenting, cardAspect);
+  }, [cardAspect, presenting, show]);
   useEffect(() => {
     if (!leaving) return;
     opacity.stopAnimation();
@@ -41,24 +42,30 @@ export function PreviewSurface({ url, card, onEnded, onFadeIn, leaving = false, 
     const { width, height } = value.video ?? {};
     const playing = value.state === 'playing' && !value.waiting;
     if (!callbacks.current.isCard) show(playing);
-    else if (playing && !callbacks.current.leaving && width && height && width > 0 && height > 0) {
-      setNaturalSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+    else if (!callbacks.current.leaving) {
+      setPresenting(playing);
+      if (width && height && width > 0 && height > 0) {
+        setNaturalSize(previous => previous?.width === width && previous.height === height ? previous : { width, height });
+      }
     }
     if (value.state === 'ended' || value.state === 'failed') callbacks.current.onEnded?.();
   }, [show]);
   const failed = useCallback(() => {
-    if (!callbacks.current.onFadeIn) show(false);
+    if (!callbacks.current.isCard) show(false);
     callbacks.current.onEnded?.();
   }, [show]);
   const player = <VelaPlayerView preview={preview} command={leaving ? PAUSE : undefined}
     style={picture ? [styles.frame, picture.frame] : StyleSheet.absoluteFill} onSnapshot={snapshot} onError={failed} />;
-  return <Animated.View style={[StyleSheet.absoluteFill, card && styles.card, { opacity }]} pointerEvents="none">
-    {card ? <View style={picture ? [styles.clip, picture.viewport] : StyleSheet.absoluteFill}>{player}</View> : player}
+  const needsMatte = !!(card && picture && picture.viewport.height < card.artworkHeight - 0.5);
+  return <Animated.View style={[StyleSheet.absoluteFill, card && styles.card, needsMatte && styles.matte, { opacity }]} pointerEvents="none">
+    {/* Keep the same native parent across the geometry update so the presented texture survives it. */}
+    {card ? <View collapsable={false} style={[styles.clip, picture?.viewport ?? StyleSheet.absoluteFill]}>{player}</View> : player}
   </Animated.View>;
 }
 
 const styles = StyleSheet.create({
-  card: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#000' },
+  card: { alignItems: 'center', justifyContent: 'center' },
+  matte: { backgroundColor: '#000' },
   clip: { flexShrink: 0, overflow: 'hidden' },
   frame: { position: 'absolute' },
 });

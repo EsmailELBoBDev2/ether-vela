@@ -106,12 +106,13 @@ internal class PlayerReport(
   }
 
   /** Reports the state: a snapshot when due or when the phase changed, an observation when due. */
-  fun publish(state: PlayerState, seekTarget: Double?, force: Boolean = false) {
+  fun publish(state: PlayerState, seekTarget: Double?, force: Boolean = false, previewFramePresented: Boolean = true) {
     val plan = plan
     if (plan == null && !previewing) {
       return
     }
-    val phase = phase(state, seekTarget)
+    val playbackPhase = phase(state, seekTarget)
+    val phase = if (previewing && playbackPhase == "playing" && !previewFramePresented) "loading" else playbackPhase
     val now = SystemClock.elapsedRealtime()
     // During settled playback the clock displays whole seconds. Send phase changes, seeks and
     // explicit command results promptly without serializing the full track list four times a second.

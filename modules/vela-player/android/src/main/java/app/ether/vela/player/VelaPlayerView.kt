@@ -125,9 +125,10 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       }
 
       override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        if (previewHasPts) {
+        if (previewHasPts && !previewHasFrame) {
           previewHasFrame = true
           updatePreviewVisibility()
+          preview.framePresented()
         }
       }
     }

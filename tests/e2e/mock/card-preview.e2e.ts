@@ -12,6 +12,16 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   await page.addInitScript(() => {
     const match = window.matchMedia.bind(window);
     window.matchMedia = query => match(query === '(any-hover: hover)' ? '(min-width: 100000px)' : query);
+    const requestFrame = HTMLVideoElement.prototype.requestVideoFrameCallback;
+    if (requestFrame) {
+      HTMLVideoElement.prototype.requestVideoFrameCallback = function (callback) {
+        const deliver: VideoFrameRequestCallback = (time, metadata) => {
+          if (document.documentElement.dataset.holdPreviewFrames === 'true') requestFrame.call(this, deliver);
+          else callback(time, metadata);
+        };
+        return requestFrame.call(this, deliver);
+      };
+    }
   });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.reload();
@@ -71,7 +81,14 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   });
 
   const baseline = await geometry();
+  await page.evaluate(() => { document.documentElement.dataset.holdPreviewFrames = 'true'; });
   const start = await hover();
+  await expect.poll(() => target.evaluate(button => (button.parentElement!.querySelector('video')?.readyState ?? 0) >= 2),
+    { timeout: 15_000 }).toBe(true);
+  const beforeFrame = await geometry();
+  expect(beforeFrame.width).toBe(baseline.width);
+  expect(beforeFrame.opacity).toBe(0);
+  await page.evaluate(() => { delete document.documentElement.dataset.holdPreviewFrames; });
   await expect.poll(async () => {
     const { width, opacity, muted } = await geometry();
     return width === baseline.width && opacity > 0.02 && opacity < 0.98 && muted;

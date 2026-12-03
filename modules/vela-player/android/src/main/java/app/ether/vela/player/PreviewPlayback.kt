@@ -19,6 +19,17 @@ internal class PreviewPlayback(
   private var active = true
   private var onScreen = false
   private var paused = false
+  private var framePresented = false
+
+  fun framePresented() {
+    if (framePresented || engine == null || !state.hasFrame) return
+    framePresented = true
+    publish()
+  }
+
+  private fun publish(force: Boolean = false) {
+    report.publish(state, null, force = force, previewFramePresented = framePresented)
+  }
 
   /** A preview is set (the view plays previews, not plans). */
   val isSet: Boolean
@@ -72,7 +83,9 @@ internal class PreviewPlayback(
   }
 
   fun surfaceDestroyed() {
+    framePresented = false
     engine?.attach(null)
+    if (engine != null) publish()
   }
 
   fun release() {
@@ -112,7 +125,7 @@ internal class PreviewPlayback(
         val height = state.videoParams["h"] as? Long ?: 0L
         val ratio = if (width > 0 && height > 0) width.toFloat() / height else 16f / 9f
         showVideo(state.hasFrame, ratio)
-        report.publish(state, null)
+        publish()
         if (state.finished) stop()
       }
     }
@@ -122,7 +135,7 @@ internal class PreviewPlayback(
     client.load(url, null, preview.startSeconds, preview.loop)
     client.play(!paused)
     schedule(preview)
-    report.publish(state, null, force = true)
+    publish(force = true)
   }
 
   private fun schedule(preview: PreviewSource) {
@@ -134,17 +147,18 @@ internal class PreviewPlayback(
   private fun expired() {
     stop()
     state.finished = true
-    report.publish(state, null, force = true)
+    publish(force = true)
   }
 
   private fun fail(message: String) {
     stop()
     state.failure = message
     state.failureKind = "source"
-    report.publish(state, null, force = true)
+    publish(force = true)
   }
 
   private fun stop() {
+    framePresented = false
     showVideo(false, 16f / 9f)
     main.removeCallbacks(expire)
     val client = engine ?: return
