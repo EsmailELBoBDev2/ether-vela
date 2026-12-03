@@ -657,9 +657,12 @@ export class Servers {
   /** A server signed in from the server list becomes the selected one. */
   private async signedIn(connection: Connection, tokens: V.Tokens): Promise<void> {
     await this.session.beforeViewerChange?.();
+    const epoch = this.session.epoch;
+    const id = connection.record.id;
+    const wasSelected = this.session.servers.read().selectedId === id;
     await adoptViewer(connection.credentials, tokens);
-    if (this.session.selected().record.id === connection.record.id) this.session.resetSession();
-    else this.session.select(connection.record.id);
+    this.session.select(id);
+    if (wasSelected && epoch === this.session.epoch) this.session.resetSession();
     await this.session.onViewerSignedIn?.();
   }
 
