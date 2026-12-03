@@ -1,5 +1,5 @@
 import type { CalendarEvent, CalendarQuery } from '../wire';
-import { EtherAdapter } from '../adapter/ether';
+import { hasViewerCalendar } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { calendarEventTarget, offersCalendar } from '../calendar';
 import { card } from '../discovery/models';
@@ -46,7 +46,7 @@ export class Calendar {
     const previous = calendarPage(this.box.get(), key);
     publish(loading(previous));
     void this.session.ready().then(async connection => {
-      if (!current() || !(connection.adapter instanceof EtherAdapter)) return;
+      if (!current() || !hasViewerCalendar(connection.adapter)) return;
       const { events } = await connection.adapter.calendar(query, controller.signal);
       if (!current()) return;
       const images = await connection.images();

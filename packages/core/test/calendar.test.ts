@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { calendarEventTarget, calendarFirstDay, calendarRangeValid, calendarToday, calendarWindow, CALENDAR_FILTERS, offersCalendar, stepCalendar } from '../src/calendar';
 import { msg } from '../src/i18n';
+import type { ServerAdapter, ServerDescription } from '../src/adapter';
+import { advertise } from '../src/adapter/advertise';
 
 describe('Calendar date windows', () => {
   test('aligns a month to complete weeks and includes both endpoints', () => {
@@ -63,4 +65,16 @@ test('episodes open the series and a premiere with no episode opens its season',
   expect(calendarEventTarget({ kind: 'episode', title: { ...title, id: 'episode', kind: 'episode' }, show })).toBe('series|show');
   expect(calendarEventTarget({ kind: 'episode', title: { ...title, id: 'season', kind: 'season' }, show })).toBe('season|season||series');
   expect(calendarEventTarget({ kind: 'movie', title: { ...title, id: 'movie', kind: 'movie' } })).toBe('movie|movie');
+});
+
+test('advertisement preserves the Calendar offer only on an adapter implementing it', () => {
+  const ether = { calendar: async () => ({ events: [] }) } as unknown as ServerAdapter;
+  const other = {} as ServerAdapter;
+  const available = { available: true };
+  const disabled = { available: false, reason: 'disabled_by_owner' };
+  const features = (calendar?: typeof available) => ({ features: { calendar } } as ServerDescription);
+  expect(advertise(ether, features(available)).features.calendar).toEqual(available);
+  expect(advertise(ether, features(disabled)).features.calendar).toEqual(disabled);
+  expect(advertise(ether, features()).features.calendar).toBeUndefined();
+  expect(advertise(other, features(available)).features.calendar).toBeUndefined();
 });

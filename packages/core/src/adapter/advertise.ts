@@ -24,6 +24,7 @@ import {
   hasUnifiedSearch,
   hasTypeAheadSearch,
   hasVersions,
+  hasViewerCalendar,
   hasViewerPlaylists,
 } from './capabilities';
 
@@ -70,6 +71,7 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       ...(hasViewerPlaylists(adapter) && description.features.playlists
         ? { playlists: description.features.playlists }
         : {}),
+      ...(hasViewerCalendar(adapter) && description.features.calendar ? { calendar: description.features.calendar } : {}),
       ...(description.features.favorites ? { favorites: description.features.favorites } : {}),
       // Media classes (docs/media-kinds.md): stated by the server; reading also needs the adapter.
       ...(description.features.mediaClasses ? { mediaClasses: description.features.mediaClasses } : {}),
