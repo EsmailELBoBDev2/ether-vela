@@ -548,6 +548,15 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.PlaybackPlan>('POST', `/libraries/${segment(id)}/live/play`, request);
   }
 
+  async collectionPage(id: string, signal?: AbortSignal): Promise<V.CollectionPage | null> {
+    try {
+      return await this.http.request<V.CollectionPage>('GET', `/collections/${segment(id)}/page`, undefined, { ...CACHED, signal });
+    } catch (error) {
+      if (error instanceof VelaError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
   collection(id: string, cursor?: string, limit?: number) {
     const path = `/collections/${segment(id)}${query({ cursor, limit })}`;
     return this.http.request<V.CollectionContents>('GET', path, undefined, CACHED);

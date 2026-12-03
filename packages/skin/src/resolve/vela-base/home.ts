@@ -720,7 +720,7 @@ export const home: Node = {
         {
           type: 'repeat',
           over: 'home.rows',
-          item: { type: 'use', template: 'velaRow', motion: 'velaRowIn', stagger: { step: 90, cap: 4 } },
+          item: { type: 'use', template: 'velaBrowseRow', motion: 'velaRowIn', stagger: { step: 90, cap: 4 } },
         },
         // More rows load as the end of home comes near.
         {

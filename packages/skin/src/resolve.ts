@@ -1,3 +1,4 @@
+import { collectionRows } from './resolve/vela-base/collection';
 import { flagBinding } from './route-host';
 import { selectEnv } from './host-source';
 import { brandDocument } from './branding';
@@ -153,6 +154,7 @@ export interface ResolvedDocument {
   libraryViews?: RNode;
   /** Every route the document draws (home from slots.home or routes.home), resolved. */
   routes: Partial<Record<RouteName, RNode>>;
+  collectionRows?: RNode;
   /** The title page with the media page in its scroll region, for music, book and audiobook
    * titles (resolve/media-title.ts); none when the title page has no such region. */
   mediaTitle?: RNode;
@@ -899,6 +901,24 @@ function withTitleActions(tree: RNode, r: Context): RNode {
   return insert(tree);
 }
 
+function homeShelfItem(node: RNode | undefined): RNode | undefined {
+  if (node?.kind === 'repeat' && node.over === 'home.rows') return node.item;
+  if (node?.kind === 'box' || node?.kind === 'sections') {
+    for (const child of node.children) {
+      const item = homeShelfItem(child);
+      if (item) return item;
+    }
+  }
+}
+
+function useHomeShelf(node: RNode, item: RNode): RNode {
+  if (node.kind === 'repeat' && node.over === 'collection.rows') return { ...node, item };
+  if (node.kind === 'box' || node.kind === 'sections') {
+    return { ...node, children: node.children.map(child => useHomeShelf(child, item)) };
+  }
+  return node;
+}
+
 /** Resolve a document for a viewport width and locale. A document that needs a newer renderer
  * is refused on its version, never half-drawn.
  *
@@ -929,6 +949,11 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   const shell = doc.slots?.shell && convert(doc.slots.shell, 1, r);
   const libraryViews = doc.templates?.velaLibraryViews && convert({ type: 'use', template: 'velaLibraryViews' }, 1, r);
   const routes: Record<string, RNode> = home ? { home: convert(withHeroArtwork(home), 1, r) } : {};
+  const collectionShelves = () => {
+    const tree = convert(collectionRows, 1, { ...r, count: 0 });
+    const item = homeShelfItem(routes.home);
+    return item ? useHomeShelf(tree, item) : tree;
+  };
   const resolved: ResolvedDocument = {
     id: doc.id,
     name: doc.name,
@@ -945,6 +970,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   };
   if (!options.lazy) {
     for (const [name, tree] of others) routes[name] = route(name, tree);
+    resolved.collectionRows = collectionShelves();
     resolved.unsupported = [...r.unsupported];
     return resolved;
   }
@@ -962,6 +988,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
     });
     Object.defineProperty(routes, name, { enumerable: true, configurable: true, get: read });
   }
+  Object.defineProperty(resolved, 'collectionRows', { enumerable: true, get: once(collectionShelves) });
   const frames = once(media);
   Object.defineProperty(resolved, 'mediaTitle', { enumerable: true, get: () => frames().mediaTitle });
   Object.defineProperty(resolved, 'mediaTitleSlot', { enumerable: true, get: () => frames().mediaTitleSlot });

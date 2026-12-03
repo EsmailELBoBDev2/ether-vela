@@ -15,7 +15,7 @@ import { personDates } from '../discovery/person-date';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { detailModel, entry, feedRow, libraryLiveCard, withDateDisplay } from '../discovery/models';
 import { detailCard, detailWatched, recorded, type Watched } from '../discovery/progress';
-import type { Card, Choice, CollectionModel, DetailModel, LibraryJumpBucket, LibraryLiveModel, LibraryModel, Row } from '../models';
+import type { Card, Choice, CollectionModel, CollectionRowsModel, DetailModel, LibraryJumpBucket, LibraryLiveModel, LibraryModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
 import { msg } from '../i18n';
 import { Lane } from './lane';
@@ -611,6 +611,31 @@ export class Catalogue {
       if (this.libraryReads.get(key)?.promise === reading) this.libraryReads.delete(key);
     });
     return reading;
+  }
+
+  /** Open a shared collection layout, or read the ordinary grid when the server has none. */
+  async openCollection(id: string, signal?: AbortSignal): Promise<CollectionRowsModel | null> {
+    const epoch = this.session.epoch;
+    const connection = await this.session.ready();
+    signal?.throwIfAborted();
+    const page = await this.retrying(() => connection.adapter.collectionPage?.(id, signal) ?? Promise.resolve(null), signal);
+    signal?.throwIfAborted();
+    this.session.check?.(epoch, 'collection page');
+    if (!page) {
+      await this.collection(id);
+      return null;
+    }
+    const path = /^\/vela\/v0\/collections\/([^/?#]+)$/.exec(page.seeAll.href);
+    if (!path) throw new Error('Invalid collection grid link');
+    const images = await connection.images();
+    signal?.throwIfAborted();
+    this.session.check?.(epoch, 'collection page');
+    return {
+      name: page.collection.name,
+      summary: page.collection.summary,
+      rows: page.rows.map(row => feedRow({ ...row, purpose: row.purpose ?? 'collection' }, images, this.artWidth())),
+      gridId: decodeURIComponent(path[1]!),
+    };
   }
 
   /** A collection's first page, or with `more` its next one, continued from the server's cursor. */

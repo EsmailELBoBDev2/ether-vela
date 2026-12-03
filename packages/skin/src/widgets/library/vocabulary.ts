@@ -100,7 +100,8 @@ export const LIBRARY_VOCABULARY: Record<string, LibraryAccessor> = {
   'opt.of': option(o => o.of),
   'opt.on': (c, e) => (c.opt ? yes(chosen(c.opt, e.library?.model)) : ''),
 
-  'collection.name': collection(x => x.name),
+  'collection.name': (_, e) => e.collection?.rowsPage?.name ?? e.collection?.model?.name ?? '',
+  'collection.summary': (_, e) => e.collection?.rowsPage?.summary ?? '',
   'collection.kindLabel': (_, e) => e.collection?.kind === 'row' ? msg('ui.seeAll') : msg('ui.collection'),
   'collection.more': collection(x => yes(x.more)),
   'collection.complete': collection(x => yes(x.complete)),

@@ -611,8 +611,8 @@ export const heroRow: Node = { ...heroShelfRow, children: (heroShelfRow.children
 export const wideRow = shelfRow(true, 'velaCardWide');
 export const tileRow = shelfRow(true, 'velaCardTile');
 const layout = (value: string) => ({ test: 'row.layout', is: 'eq' as const, value });
-/** A library page's recommended row: its layout's row, else the standard shelf. */
-export const libraryRow: Node = {
+/** A shelf uses the row layout selected by the server. */
+export const browseRow: Node = {
   type: 'box',
   children: [
     { type: 'use', template: 'velaRowHero', when: [layout('hero')] },

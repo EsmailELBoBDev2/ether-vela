@@ -309,6 +309,13 @@ export interface LibraryExtras {
   failed: boolean;
 }
 
+export interface CollectionRowsModel {
+  name: string;
+  summary: string;
+  rows: Row[];
+  gridId: string;
+}
+
 export interface CollectionModel {
   id?: string;
   kind?: string;

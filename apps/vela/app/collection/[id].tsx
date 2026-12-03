@@ -1,17 +1,18 @@
-// A collection page (a box set, a folder, a playlist): the active document's routes.collection,
-// or the Vela base's when it draws none.
+// Shared collection shelves use the active Home row renderer. The collection route draws the grid.
 import { useLocalSearchParams } from 'expo-router';
 import type { SkinHost } from '@vela/skin';
 import { useCollectionPage } from '../../src/browse/collection-page';
 import { collectionHost } from '../../src/browse/page-host';
+import { useVela } from '../../src/vela';
 import { DocumentScreen } from '../../src/screen';
 import { PlaylistManager } from '../../src/playlists/playlist-manager';
 import { View } from 'react-native';
 
 export default function Collection() {
-  const { id = '', playlist } = useLocalSearchParams<{ id: string; playlist?: string }>();
-  const collection = useCollectionPage(id, playlist === '1');
+  const { id = '', playlist, grid } = useLocalSearchParams<{ id: string; playlist?: string; grid?: string }>();
+  const collection = useCollectionPage(id, playlist === '1', grid === '1');
+  const { doc } = useVela();
   const page = (host: SkinHost) => collectionHost(host, collection);
-  return <View style={{ flex: 1 }}><DocumentScreen route="collection" entry={id} page={page} />
+  return <View style={{ flex: 1 }}><DocumentScreen route="collection" entry={id} page={page} node={collection.page.rowsPage ? doc?.collectionRows : undefined} />
     {playlist === '1' ? <PlaylistManager playlistId={id} /> : null}</View>;
 }

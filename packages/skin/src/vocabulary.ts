@@ -583,8 +583,9 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
     case 'personPage.tv': return at((e.personPage?.items ?? []).filter(card => card.kind !== 'movie'), card => ({ card }));
     case 'detail.contextParts': return at(d?.title[0]?.contextParts ?? [], contextPart => ({ contextPart }));
     case 'card.contextParts': return at(c.card?.contextParts ?? [], contextPart => ({ contextPart }));
+    case 'collection.rows':
     case 'home.rows': {
-      const rows = e.home?.rows ?? [];
+      const rows = (over === 'collection.rows' ? e.collection?.rowsPage?.rows : e.home?.rows) ?? [];
       // A row re-read with a new id draws as it was (drawnAs): only what changed in it draws again.
       const keys = identityKeys(rows.map(drawnAs));
       return at(rows, (row, i) => ({ row, key: `row:${keys[i]}` }));
@@ -620,7 +621,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
 
 /** Shelves keyed by what they hold: a Continue row that moves a title to the front, or a progress
  * shelf added above others, moves the drawn cards and rows instead of redrawing them in place. */
-const IDENTITY = new Set(['home.rows', 'row.items', 'library.rows', 'search.titles', 'search.leadSources', 'search.afterSources', 'search.sourceCards', 'search.sections', 'search.sectionResults']);
+const IDENTITY = new Set(['home.rows', 'collection.rows', 'row.items', 'library.rows', 'search.titles', 'search.leadSources', 'search.afterSources', 'search.sourceCards', 'search.sections', 'search.sectionResults']);
 
 /** A stable key for a repeated item: its position and the id of the item it binds; for shelves and
  * their cards, their identity. */

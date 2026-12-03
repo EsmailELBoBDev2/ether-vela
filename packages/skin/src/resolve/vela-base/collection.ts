@@ -11,7 +11,6 @@ import {
   is,
   pulse,
   ready,
-  small,
 } from './look';
 
 // A collection page (compiled cinematic's Collection: BrowsePage under a Collection
@@ -19,8 +18,9 @@ import {
 // the end comes near.
 // The route paints its own page: a document whose shell leaves the ground to its home (Kids)
 // still reads its ink on its paper here.
-export const collection: Node = {
+const collectionView = (withRows: boolean): Node => ({
   type: 'box',
+  testId: withRows ? 'collection-shelves' : 'collection-grid',
   style: {
     position: 'relative',
     display: 'flex',
@@ -119,9 +119,35 @@ export const collection: Node = {
               style: { ...display, position: 'relative', 'font-size': '44px' } as Style,
               small: { 'font-size': '34px' },
             },
+            ...(withRows ? [{
+              type: 'text',
+              when: [{ test: 'collection.summary' }],
+              text: '{collection.summary}',
+              style: { color: '$ui.inkSecondary', 'font-size': '16px' },
+            } satisfies Node] : []),
           ],
         },
-        {
+        ...(withRows ? [
+          {
+            type: 'repeat',
+            over: 'collection.rows',
+            item: { type: 'use', template: 'velaBrowseRow', motion: 'velaRowIn', stagger: { step: 90, cap: 4 } },
+          },
+          {
+            type: 'box',
+            style: gutter,
+            small: gutterSmall,
+            children: [{
+              type: 'box',
+              press: { action: 'collectionSeeAll' },
+              label: '{t:ui.collectionSeeAll}',
+              style: { 'align-self': 'flex-start', padding: '12px 20px', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control' },
+              hover: { 'background-color': '$ui.controlHover' },
+              focus: { 'box-shadow': focusRing },
+              children: [{ type: 'text', text: '{t:ui.collectionSeeAll}', style: { color: '$ui.ink' } }],
+            }],
+          },
+        ] satisfies Node[] : [{
           ...titleGrid,
           children: [
             {
@@ -130,10 +156,10 @@ export const collection: Node = {
               item: { ...gridCard, motion: 'velaCard', stagger: { step: 30, cap: 18 } } as Node,
             },
           ],
-        } as Node,
+        } as Node]),
       ],
     },
-    {
+    ...(!withRows ? [{
       type: 'box',
       when: [ready, { test: 'collection.more' }],
       style: {
@@ -147,6 +173,9 @@ export const collection: Node = {
         { type: 'widget', widget: 'sentinel', params: { on: 'collection' } },
         { ...pulse, when: [{ test: 'env.collectionMoreLoading' }] } as Node,
       ],
-    },
+    }] satisfies Node[] : []),
   ],
-};
+});
+
+export const collection = collectionView(false);
+export const collectionRows = collectionView(true);
