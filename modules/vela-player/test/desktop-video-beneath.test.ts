@@ -42,6 +42,20 @@ test('video is beneath the page while the native host plays, and not after a bro
   unsubscribe();
 });
 
+test('the fact follows the latest native mount: the older one closing first leaves it true until the latest closes', () => {
+  const seen: boolean[] = [];
+  const unsubscribe = onVideoBeneathPage(on => seen.push(on));
+  const { node } = windowsPage();
+  const a = createWindowsPlayerHost(node, {});
+  const b = createWindowsPlayerHost(node, {});
+  expect(seen).toEqual([false, true]);
+  a.dispose();
+  expect(seen).toEqual([false, true]);
+  b.dispose();
+  expect(seen).toEqual([false, true, false]);
+  unsubscribe();
+});
+
 test('the fact follows the latest native mount: an earlier one closing afterwards changes nothing', () => {
   const seen: boolean[] = [];
   const unsubscribe = onVideoBeneathPage(on => seen.push(on));
