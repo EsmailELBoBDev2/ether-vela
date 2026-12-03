@@ -364,7 +364,8 @@ export const VOCABULARY: Record<string, Accessor> = {
   'nav.sectionName': (_, e) => {
     if (e.section === 'home') return t('ui.home');
     if (e.section === 'live') return t('ui.live');
-    return e.libraries.find(library => library.id === e.section)?.name.trim() || t('ui.library');
+    return e.libraries.find(library => library.id === e.section)?.name.trim()
+      || e.navigation?.find(destination => destination.id === e.section)?.name.trim() || t('ui.library');
   },
   'nav.more': (_, e) => yes(!!e.navMeasuring || (e.navOut?.length ?? 0) > 0),
   'nav.liveMore': (_, e) => yes(!e.navMeasuring && (e.navOut ?? []).includes('live')),
@@ -432,6 +433,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.small': (_, e) => yes(e.small),
   'env.shortLandscape': (_, e) => yes(e.shortLandscape === true),
   'env.tv': (_, e) => yes(e.tv),
+  'env.isTV': (_, e) => yes(e.isTV === true),
   'env.still': (_, e) => yes(e.still),
   'env.searching': (_, e) => yes(e.query !== ''),
   'env.searchFocused': (_, e) => yes(selectEnv(e, 'flags', 'flag:search-focused', flags => flags.includes('search-focused'))),
