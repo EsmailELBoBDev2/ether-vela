@@ -42,7 +42,8 @@ test('Ether reads the page with viewer credentials and maps shelves as Home does
   expect(await adapter.collectionPage(id, rowId)).toEqual(fixture);
   const { catalogue } = setup(adapter);
   const page = await catalogue.openCollection(id, rowId);
-  expect(page).toMatchObject({ name: 'A collection', summary: 'A shared layout', gridId: id });
+  expect(page?.collection).toEqual({ name: 'A collection', summary: 'A shared layout', gridId: id });
+  expect(catalogue.collectionRows(id, rowId)?.value).toBe(page);
   expect(page?.rows.map(row => row.id)).toEqual(['ranked', 'squares']);
   expect(page?.rows[0]).toMatchObject({
     presentation: 'ranked', layout: 'wide', card: 'landscape', role: 'show', personal: true,
@@ -101,7 +102,9 @@ test('reopening revalidates the private page, with independent ETags per Home ro
   const first = await catalogue.openCollection(id, rowId);
   expect(first?.rows).toHaveLength(2);
   expect((await catalogue.openCollection(id, otherRow))?.rows.map(row => row.id)).toEqual(['squares']);
-  expect(await catalogue.openCollection(id, rowId)).toEqual(first);
+  const reopened = await catalogue.openCollection(id, rowId);
+  expect(reopened).toEqual(first);
+  expect(reopened?.rows).toBe(first?.rows);
   expect(seen.map(call => [call.url.searchParams.get('row'), call.headers.get('if-none-match')]))
     .toEqual([[rowId, null], [otherRow, null], [rowId, '"collection-1"']]);
 });

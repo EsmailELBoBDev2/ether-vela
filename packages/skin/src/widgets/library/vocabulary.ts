@@ -122,7 +122,7 @@ export function libraryCollection<C extends LibraryCtx & { card?: LibraryModel['
   const cards = (list: LibraryModel['items']) => list.slice(0, limit).map((card, index) => ({ ...c, card, index }));
   switch (over) {
     case 'library.rows': {
-      const rows = (e.library?.extras?.rows ?? []).slice(0, limit);
+      const rows = (e.collection?.rowsPage?.rows ?? e.library?.extras?.rows ?? []).slice(0, limit);
       const keys = identityKeys(rows.map(drawnAs));
       return rows.map((row, index) => ({ ...c, row, key: `row:${keys[index]}`, index }));
     }

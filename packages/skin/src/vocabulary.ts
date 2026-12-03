@@ -301,7 +301,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.byline': from('card', x => x.media?.byline ?? ''),
   'card.hasProgress': from('card', x => yes(hasProgress(x))),
   'card.label': from('card', cardName),
-  'card.kindId': from('card', kindId),
+  'card.kindId': (c, e) => c.card ? kindId(c.card) + (
+    c.card.kind === 'collection' && c.row && e.route === 'home' && !e.query ? `||${c.row.key ?? c.row.id}` : ''
+  ) : '',
   'hero.kindId': from('hero', kindId),
   // A phone's narrow cards wrap their facts between facts; wider and TV layouts keep the one line.
   'card.facts': (c, e) => c.card ? e.small && !e.tv ? cardFacts([c.card.facts], c.card.rating) : joinMeta([c.card.facts]) : '',
@@ -585,9 +587,8 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
     case 'personPage.tv': return at((e.personPage?.items ?? []).filter(card => card.kind !== 'movie'), card => ({ card }));
     case 'detail.contextParts': return at(d?.title[0]?.contextParts ?? [], contextPart => ({ contextPart }));
     case 'card.contextParts': return at(c.card?.contextParts ?? [], contextPart => ({ contextPart }));
-    case 'collection.rows':
     case 'home.rows': {
-      const rows = (over === 'collection.rows' ? e.collection?.rowsPage?.rows : e.home?.rows) ?? [];
+      const rows = e.home?.rows ?? [];
       // A row re-read with a new id draws as it was (drawnAs): only what changed in it draws again.
       const keys = identityKeys(rows.map(drawnAs));
       return at(rows, (row, i) => ({ row, key: `row:${keys[i]}` }));
@@ -623,7 +624,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
 
 /** Shelves keyed by what they hold: a Continue row that moves a title to the front, or a progress
  * shelf added above others, moves the drawn cards and rows instead of redrawing them in place. */
-const IDENTITY = new Set(['home.rows', 'collection.rows', 'row.items', 'library.rows', 'search.titles', 'search.leadSources', 'search.afterSources', 'search.sourceCards', 'search.sections', 'search.sectionResults']);
+const IDENTITY = new Set(['home.rows', 'row.items', 'library.rows', 'search.titles', 'search.leadSources', 'search.afterSources', 'search.sourceCards', 'search.sections', 'search.sectionResults']);
 
 /** A stable key for a repeated item: its position and the id of the item it binds; for shelves and
  * their cards, their identity. */

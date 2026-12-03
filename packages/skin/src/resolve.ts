@@ -901,24 +901,6 @@ function withTitleActions(tree: RNode, r: Context): RNode {
   return insert(tree);
 }
 
-function homeShelfItem(node: RNode | undefined): RNode | undefined {
-  if (node?.kind === 'repeat' && node.over === 'home.rows') return node.item;
-  if (node?.kind === 'box' || node?.kind === 'sections') {
-    for (const child of node.children) {
-      const item = homeShelfItem(child);
-      if (item) return item;
-    }
-  }
-}
-
-function useHomeShelf(node: RNode, item: RNode): RNode {
-  if (node.kind === 'repeat' && node.over === 'collection.rows') return { ...node, item };
-  if (node.kind === 'box' || node.kind === 'sections') {
-    return { ...node, children: node.children.map(child => useHomeShelf(child, item)) };
-  }
-  return node;
-}
-
 /** Resolve a document for a viewport width and locale. A document that needs a newer renderer
  * is refused on its version, never half-drawn.
  *
@@ -949,11 +931,7 @@ export function resolveDocument(own: SkinDocument, width: number, locale = 'en',
   const shell = doc.slots?.shell && convert(doc.slots.shell, 1, r);
   const libraryViews = doc.templates?.velaLibraryViews && convert({ type: 'use', template: 'velaLibraryViews' }, 1, r);
   const routes: Record<string, RNode> = home ? { home: convert(withHeroArtwork(home), 1, r) } : {};
-  const collectionShelves = () => {
-    const tree = convert(collectionRows, 1, { ...r, count: 0 });
-    const item = homeShelfItem(routes.home);
-    return item ? useHomeShelf(tree, item) : tree;
-  };
+  const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
   const resolved: ResolvedDocument = {
     id: doc.id,
     name: doc.name,

@@ -130,8 +130,8 @@ const collectionView = (withRows: boolean): Node => ({
         ...(withRows ? [
           {
             type: 'repeat',
-            over: 'collection.rows',
-            item: { type: 'use', template: 'velaBrowseRow', motion: 'velaRowIn', stagger: { step: 90, cap: 4 } },
+            over: 'library.rows',
+            item: { type: 'use', template: 'velaLibraryRow' },
           },
           {
             type: 'box',

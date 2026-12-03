@@ -1,4 +1,4 @@
-// Home collection shelves use the active Home row renderer. The collection route draws the grid.
+// A designed collection uses the Recommended shelf renderer. The collection route also draws the grid.
 import { useLocalSearchParams } from 'expo-router';
 import { useVelaState } from '@vela/core/react';
 import type { SkinHost } from '@vela/skin';

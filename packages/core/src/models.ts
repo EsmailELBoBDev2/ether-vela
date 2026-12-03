@@ -311,7 +311,6 @@ export interface LibraryExtras {
 export interface CollectionRowsModel {
   name: string;
   summary: string;
-  rows: Row[];
   gridId: string;
 }
 
