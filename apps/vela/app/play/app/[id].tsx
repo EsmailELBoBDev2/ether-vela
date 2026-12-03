@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View, type LayoutRectangle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VelaError, type ClientLaunch, type ClientLaunchAction } from '@vela/core';
 import { canLaunchPluginApp, canListenForCompanions, VelaEmbedView } from '@vela/player';
 import { InteractiveAppControls } from '@vela/skin';
@@ -9,10 +10,12 @@ import { useScreenAwake } from '@vela/skin/src/widgets/player/wake-lock';
 import { clientLaunchParentOrigin } from '../../../src/data/platform';
 import { readCompanionBundle, useCompanions } from '../../../src/interactive/companions';
 import { readKeyboardHints } from '../../../src/interactive/keyboard';
+import { interactiveLayout } from '../../../src/interactive/layout';
 import { router } from '../../../src/router';
 import { useVela } from '../../../src/vela';
 
 const protocol = 'ether.clientLaunch';
+const emptyFrame = { x: 0, y: 0, width: 0, height: 0 };
 type Command = 'init' | 'pause' | 'resume' | 'invoke' | 'renew' | 'quit' | 'reserveController' | 'revokeController';
 type Pending = {
   id: string;
@@ -30,6 +33,14 @@ function InteractiveAppSurface({ id }: { id: string }) {
   const { host, store } = useVela();
   const navigation = useNavigation();
   const skin = host('watch', id);
+  const insets = useSafeAreaInsets();
+  const [surface, setSurface] = useState<LayoutRectangle>(emptyFrame);
+  const [frame, setFrame] = useState<LayoutRectangle>(emptyFrame);
+  const [toolbar, setToolbar] = useState<LayoutRectangle>();
+  const { key: layoutKey, reserved } = useMemo(() => {
+    const slot = frame.width > 0 && frame.height > 0 ? frame : { ...surface, x: 0, y: 0 };
+    return interactiveLayout(surface, slot, insets, toolbar);
+  }, [surface, frame, insets, toolbar]);
   const [launch, setLaunch] = useState<ClientLaunch>();
   const [revision, setRevision] = useState(0);
   const [command, setCommand] = useState<string>();
@@ -182,7 +193,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
     try { reply = JSON.parse(raw); } catch { return; }
     if (reply?.protocol !== protocol || reply.version !== 1) return;
     if (reply.type === 'hello') {
-      if (!didInit.current && send('init', { muted: quietPlayback() })) {
+      if (!didInit.current && send('init', { muted: quietPlayback(), reserved })) {
         didInit.current = true;
         setStartup('loading');
         setMessage('');
@@ -239,7 +250,7 @@ function InteractiveAppSurface({ id }: { id: string }) {
     if (request.type === 'revokeController' && request.payload?.slot) clearCompanion(request.payload.slot);
     if (request.payload?.confirmationToken) setConfirmation(undefined);
     request.after?.();
-  }, [clear, clearCompanion, nonce, companionMessage, ready, send]);
+  }, [clear, clearCompanion, nonce, companionMessage, ready, reserved, send]);
 
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -350,18 +361,21 @@ function InteractiveAppSurface({ id }: { id: string }) {
   const toggleMenu = () => setMenu(open => !open);
   const startupLabel = startup === 'starting' ? 'Starting the app…' : startup === 'loading' ? 'Downloading app assets…'
     : launch ? 'Connecting to the app player…' : 'Preparing the app…';
+  const layout = ready ? { key: layoutKey, message: JSON.stringify({ protocol, version: 1, type: 'layout', nonce, payload: { reserved } }) } : undefined;
 
   return (
-    <View style={styles.root} testID="interactive-surface">
+    <View style={styles.root} testID="interactive-surface" onLayout={event => setSurface(event.nativeEvent.layout)}>
       {launch && !failed && (
         <VelaEmbedView interactive playerUrl={launch.playerUrl} page="" pageOrigin=""
-          handshake="" command={command} companionBundle={companionBundle} onMessage={receive}
+          handshake="" command={command} layout={layout} companionBundle={companionBundle} onMessage={receive}
+          onLayout={event => setFrame(event.nativeEvent.layout)}
           inputActive={ready && !paused && !menu && !suspended} keyboardCodes={keyboardCodes} suspended={suspended}
           onMenuRequest={ready ? toggleMenu : undefined}
           onFailure={() => { clear(); setReady(false); setAwaitingStart(false); setFailed(true); setMessage('The app player closed.'); }}
           accessibilityLabel="Interactive app" style={StyleSheet.absoluteFill} testID="interactive-display" />
       )}
       {skin && <InteractiveAppControls host={skin} open={ready && menu}
+        onToolbarLayout={setToolbar}
         trigger={ready ? { label: 'App menu', onPress: toggleMenu } : { label: 'Back', onPress: () => finish(back) }}
         retry={failed && canLaunchPluginApp() ? { label: 'Retry', onPress: retry } : undefined}
         status={ready && menu ? message || (pairing && companionLoad === 'failed' ? 'The companion page could not be loaded.' : '')

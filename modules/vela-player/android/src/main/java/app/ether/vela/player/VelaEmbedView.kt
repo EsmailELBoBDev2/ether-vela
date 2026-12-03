@@ -40,6 +40,8 @@ class VelaEmbedModule : Module() {
       Prop("frameUrl") { view: VelaEmbedView, value: String? -> view.frameUrl = value.orEmpty() }
       Prop("interactiveUrl") { view: VelaEmbedView, value: String? -> view.interactiveUrl = value.orEmpty() }
       Prop("command") { view: VelaEmbedView, value: String? -> view.command = value.orEmpty() }
+      Prop("layoutKey") { view: VelaEmbedView, value: String? -> view.layoutKey = value.orEmpty() }
+      Prop("layoutMessage") { view: VelaEmbedView, value: String? -> view.layoutMessage = value.orEmpty() }
       Prop("companionBundle") { view: VelaEmbedView, value: String? -> view.companionBundle = value.orEmpty() }
       Prop("remoteOnly") { view: VelaEmbedView, value: Boolean? -> view.remoteOnly = value == true }
       Prop("inputActive") { view: VelaEmbedView, value: Boolean? -> view.inputActive = value == true }
@@ -48,6 +50,7 @@ class VelaEmbedModule : Module() {
       OnViewDidUpdateProps { view: VelaEmbedView ->
         view.load()
         view.deliverCommand()
+        view.deliverLayout()
         view.updateInput()
       }
       OnViewDestroys { view: VelaEmbedView -> view.destroy() }
@@ -82,6 +85,8 @@ internal class VelaEmbedView(context: Context, appContext: AppContext) : ExpoVie
   var frameUrl = ""
   var interactiveUrl = ""
   var command = ""
+  var layoutKey = ""
+  var layoutMessage = ""
   var remoteOnly = false
   var companionBundle = ""
   var bridgeScript = ""
@@ -90,6 +95,7 @@ internal class VelaEmbedView(context: Context, appContext: AppContext) : ExpoVie
   private var inputForwarder: StandardInputForwarder? = null
   private var companionServer: CompanionControllerServer? = null
   private var deliveredCommand = ""
+  private var deliveredLayoutKey = ""
   private var launchNonce = ""
   private var loaded: List<String>? = null
   private var player: EmbedFrameRule? = null
@@ -142,6 +148,7 @@ internal class VelaEmbedView(context: Context, appContext: AppContext) : ExpoVie
       loaded = next
       player = launchDocument
       deliveredCommand = ""
+      deliveredLayoutKey = ""
       launchNonce = ""
       failed = false
       val view = webView()
@@ -174,6 +181,12 @@ internal class VelaEmbedView(context: Context, appContext: AppContext) : ExpoVie
     deliveredCommand = command
     if (handleCompanionCommand(command)) return
     postToPlayer(command)
+  }
+
+  fun deliverLayout() {
+    if (interactiveUrl.isEmpty() || layoutMessage.isEmpty() || layoutKey == deliveredLayoutKey) return
+    deliveredLayoutKey = layoutKey
+    postToPlayer(layoutMessage)
   }
 
   private fun handleCompanionCommand(raw: String): Boolean {

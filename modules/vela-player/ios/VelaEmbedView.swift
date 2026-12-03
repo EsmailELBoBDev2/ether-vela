@@ -19,12 +19,15 @@ public final class VelaEmbedModule: Module {
             Prop("interactiveUrl") { (view: VelaEmbedView, value: String?) in view.interactiveUrl = value ?? "" }
             Prop("companionBundle") { (view: VelaEmbedView, value: String?) in view.companionBundle = value ?? "" }
             Prop("command") { (view: VelaEmbedView, value: String?) in view.command = value ?? "" }
+            Prop("layoutKey") { (view: VelaEmbedView, value: String?) in view.layoutKey = value ?? "" }
+            Prop("layoutMessage") { (view: VelaEmbedView, value: String?) in view.layoutMessage = value ?? "" }
             Prop("bridgeScript") { (view: VelaEmbedView, value: String?) in view.bridgeScript = value ?? "" }
             Prop("inputActive") { (view: VelaEmbedView, value: Bool?) in view.inputActive = value ?? false }
             Prop("suspended") { (view: VelaEmbedView, value: Bool?) in view.suspended = value ?? false }
             OnViewDidUpdateProps { (view: VelaEmbedView) in
                 view.load()
                 view.deliverCommand()
+                view.deliverLayout()
                 view.updateInput()
             }
         }
@@ -80,6 +83,8 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     var frameUrl = ""
     var interactiveUrl = ""
     var command = ""
+    var layoutKey = ""
+    var layoutMessage = ""
     var companionBundle = ""
     var bridgeScript = ""
     var inputActive = false
@@ -88,6 +93,7 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     private var phones: CompanionControllers?
     private var openingPhones = false
     private var deliveredCommand = ""
+    private var deliveredLayoutKey = ""
     private var launchNonce = ""
     private lazy var playbackHost = UIKitPlaybackHost(view: self)
     private var loaded: [String]?
@@ -146,6 +152,7 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
             loaded = next
             player = launchDocument
             deliveredCommand = ""
+            deliveredLayoutKey = ""
             launchNonce = ""
             if !bridgeScript.isEmpty {
                 web.configuration.userContentController.addUserScript(WKUserScript(
@@ -187,6 +194,12 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
         let raw = command
         let fallback = { [weak self] in self?.postToPlayer(raw) }
         if !handleCompanionCommand(raw, fallback: { fallback() }) { fallback() }
+    }
+
+    func deliverLayout() {
+        guard !interactiveUrl.isEmpty, !layoutMessage.isEmpty, layoutKey != deliveredLayoutKey else { return }
+        deliveredLayoutKey = layoutKey
+        postToPlayer(layoutMessage)
     }
 
     override func didMoveToWindow() {

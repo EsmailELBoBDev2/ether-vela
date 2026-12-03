@@ -4,6 +4,46 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  test('an app receives the reserved toolbar and updated frame measurements', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      await app.open('/vela/title/mock-interactive-counter');
+      await screen.getByTestId('detail-play').tap();
+      const menu = page.getByRole('button', { name: 'App menu', exact: true });
+      await menu.waitFor();
+      const player = page.getByTestId('interactive-display-frame');
+      const frame = player.contentFrame();
+      expect(Array.isArray(JSON.parse((await frame.locator('#initial-layout').textContent())!))).toBe(true);
+      const layout = async () => JSON.parse((await frame.locator('#layout').textContent()) || '{}') as {
+        count?: number; reserved?: { x: number; y: number; width: number; height: number }[];
+      };
+      const coversToolbar = async () => {
+        const button = await menu.boundingBox();
+        const slot = await player.boundingBox();
+        if (!button || !slot) return false;
+        const x = button.x - slot.x;
+        const y = button.y - slot.y;
+        return !!(await layout()).reserved?.some(rect => rect.x <= x && rect.y <= y &&
+          rect.x + rect.width >= x + button.width && rect.y + rect.height >= y + button.height);
+      };
+      await expect.poll(coversToolbar).toBe(true);
+      const initialCount = (await layout()).count!;
+      await page.setViewportSize({ width: 600, height: 900 });
+      await expect.poll(async () => (await layout()).count ?? 0).toBeGreaterThan(initialCount);
+      await expect.poll(coversToolbar).toBe(true);
+      await menu.click();
+      await page.getByRole('button', { name: 'Quit app', exact: true }).click();
+      await expect(screen.getByTestId('detail-play')).toBeVisible();
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   test('a counter receives controller input and a companion signal through the shared host', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;

@@ -4,7 +4,7 @@
 import { requireNativeViewManager } from 'expo-modules-core';
 import { createElement, type ComponentType } from 'react';
 import { Platform, View } from 'react-native';
-import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
+import type { LayoutChangeEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import type { VelaEmbedViewProps } from './types';
 
 export type { VelaEmbedViewProps } from './types';
@@ -15,6 +15,8 @@ interface NativeProps {
   frameUrl: string;
   interactiveUrl?: string;
   command?: string;
+  layoutKey?: string;
+  layoutMessage?: string;
   companionBundle?: string;
   remoteOnly?: boolean;
   inputActive?: boolean;
@@ -23,6 +25,7 @@ interface NativeProps {
   onMenuRequest?(): void;
   onEmbedMessage(event: NativeSyntheticEvent<{ data: string }>): void;
   onEmbedFailure(event: NativeSyntheticEvent<{ reason: string }>): void;
+  onLayout?(event: LayoutChangeEvent): void;
   accessibilityLabel?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
@@ -65,7 +68,7 @@ const bridgeScript = `(() => {
   });
 })();`;
 
-export function VelaEmbedView({ playerUrl, page, pageOrigin, interactive, command, companionBundle, inputActive, suspended, onMenuRequest, onMessage, onFailure, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
+export function VelaEmbedView({ playerUrl, page, pageOrigin, interactive, command, layout, companionBundle, inputActive, suspended, onMenuRequest, onMessage, onFailure, onLayout, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
   if (!(interactive ? canLaunchPluginApp() : canEmbed())) return <View style={style} testID={testID} />;
   return createElement(nativeView(), {
     page,
@@ -73,6 +76,8 @@ export function VelaEmbedView({ playerUrl, page, pageOrigin, interactive, comman
     frameUrl: frameOf(playerUrl),
     interactiveUrl: interactive ? playerUrl : undefined,
     command,
+    layoutKey: layout?.key,
+    layoutMessage: layout?.message,
     companionBundle,
     inputActive,
     suspended,
@@ -81,6 +86,7 @@ export function VelaEmbedView({ playerUrl, page, pageOrigin, interactive, comman
     remoteOnly: interactive && Platform.isTV,
     onEmbedMessage: event => onMessage(event.nativeEvent.data),
     onEmbedFailure: event => onFailure(event.nativeEvent.reason),
+    onLayout,
     accessibilityLabel,
     testID,
     style,

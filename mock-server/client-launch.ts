@@ -31,6 +31,9 @@ let count = 0;
 let paused = false;
 const number = document.getElementById('total');
 const state = document.getElementById('mode');
+const layout = document.getElementById('layout');
+const initialLayout = document.getElementById('initial-layout');
+let layoutCount = 0;
 const protocol = 'ether.clientLaunch';
 const send = (type, id, payload) => (parent === window ? window : parent).postMessage(
   JSON.stringify({protocol, version:1, nonce, type, id, payload}), parentOrigin || '*',
@@ -52,12 +55,17 @@ window.addEventListener('message', async event => {
   if (!nonce && type === 'init' && /^[a-f0-9]{32}$/.test(message.nonce)) {
     nonce = message.nonce;
     clearInterval(hello);
+    initialLayout.textContent = JSON.stringify(payload.reserved);
     send('startupProgress', undefined, {phase:'starting'});
     send('controls', undefined, {keyboard:[{code:'Space',key:'Space',label:'Increment'}]});
     draw();
     send('ack', id);
     send('ready');
   } else if (nonce && message.nonce === nonce) {
+    if (type === 'layout' && id === undefined) {
+      layout.textContent = JSON.stringify({count:++layoutCount,reserved:payload.reserved});
+      return;
+    }
     if (type === 'controllerInput' && id === undefined) {
       if (!paused && payload.slot === 1 && payload.down &&
           (payload.type === 'key' && payload.code === 'Space' || payload.type === 'standardButton')) count++;
@@ -120,7 +128,8 @@ export function mockCounterResource(req: Request, origin: string): Response | un
     const scope = origin + '/vela/v0/';
     const config = JSON.stringify({ parentOrigin: ticket.parent, countUrl: scope + 'launch/' + launch[1] + '/count',
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
-    return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div></main>
+    return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div>
+      <output id="initial-layout" hidden></output><output id="layout" hidden></output></main>
       <script nonce="${nonce}">window.COUNTER=${config}</script><script type="module" src="counter.js"></script>`, 'text/html', {
       'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}' ${origin}; connect-src ${scope}; frame-ancestors ${ticket.parent || "'none'"}`,
     });

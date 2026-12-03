@@ -328,6 +328,18 @@ before anything happens.
 | `back` | | Closes a page, or follows the section's ordinary Back |
 | `retry` | | Re-reads what failed |
 
+### Interactive player layout
+
+The `ether.clientLaunch` v1 host can include `reserved` in the `init` payload. It is a list of
+`{ x, y, width, height }` rectangles in CSS pixels relative to the player's top-left corner.
+Vela reports the parts of the safe area and host toolbar that intersect the frame. The player
+lays out its own interactive controls outside these rectangles.
+
+When the measured frame position or size, the toolbar, or the safe-area insets change, the
+host sends a nonce-bound `layout` message with `payload: { reserved }`. The new list replaces
+the previous list in full. An empty list clears the old reservation. The message has no
+request ID and needs no acknowledgement. The field and message are optional for v1 players.
+
 ## TV focus
 
 Focus follows the skin renderer's existing rules. Boxes with `press` are focusable. On TV a

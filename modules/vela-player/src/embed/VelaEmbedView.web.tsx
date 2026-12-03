@@ -30,8 +30,8 @@ const keyboardButtons: Record<string, number> = {
   ArrowUp: 12, ArrowDown: 13, ArrowLeft: 14, ArrowRight: 15, Enter: 9, Space: 0,
 };
 
-export function VelaEmbedView({ playerUrl, handshake, interactive, command, companionBundle, inputActive, keyboardCodes, suspended, onMenuRequest,
-  onMessage, onFailure, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
+export function VelaEmbedView({ playerUrl, handshake, interactive, command, layout, companionBundle, inputActive, keyboardCodes, suspended, onMenuRequest,
+  onMessage, onFailure, onLayout, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
   const frame = useRef<HTMLIFrameElement | null>(null);
   const inputTarget = useRef<HTMLDivElement | null>(null);
   const companionHost = desktopCompanions();
@@ -192,8 +192,13 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, comp
     }).catch(() => { if (!stopped) pass(); });
     return () => { stopped = true; };
   }, [command, companionBundle, interactive, companionHost]);
+  const layoutKey = layout?.key;
+  const layoutMessage = layout?.message;
+  useEffect(() => {
+    if (interactive && layoutMessage) frame.current?.contentWindow?.postMessage(layoutMessage, '*');
+  }, [interactive, layoutKey, layoutMessage, playerUrl]);
   return (
-    <View style={style} testID={testID}>
+    <View style={style} testID={testID} onLayout={onLayout}>
       {createElement('div', {
         ref: inputTarget,
         tabIndex: interactive ? -1 : undefined,

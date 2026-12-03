@@ -1,4 +1,5 @@
-import { ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
+import { useCallback, useLayoutEffect, useRef, type ComponentRef } from 'react';
+import { ScrollView, StyleSheet, Text, TVFocusGuideView, View, type LayoutRectangle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusPressable } from '../../focus';
 import { HostContext, useHost, type SkinHost } from '../../host';
@@ -32,6 +33,7 @@ interface Props {
   companions: readonly Companion[];
   keyboard?: readonly { key: string; label: string }[];
   quit?: Action;
+  onToolbarLayout?(rect: LayoutRectangle): void;
 }
 
 /** Controls for a plugin-served surface. The host supplies actions and pairing status. */
@@ -39,10 +41,21 @@ export function InteractiveAppControls({ host, ...props }: Props) {
   return <HostContext.Provider value={host}><Controls {...props} /></HostContext.Provider>;
 }
 
-function Controls({ trigger, retry, open, status, actions, companions, keyboard, quit }: Omit<Props, 'host'>) {
+function Controls({ trigger, retry, open, status, actions, companions, keyboard, quit, onToolbarLayout }: Omit<Props, 'host'>) {
   const host = useHost();
   const { ui, text } = useLook();
   const insets = useSafeAreaInsets();
+  const overlayRef = useRef<ComponentRef<typeof View>>(null);
+  const toolbarRef = useRef<ComponentRef<typeof View>>(null);
+  const reportToolbar = useCallback(() => {
+    const overlay = overlayRef.current;
+    if (!overlay || !onToolbarLayout) return;
+    toolbarRef.current?.measureLayout(overlay, (x, y, width, height) => onToolbarLayout({ x, y, width, height }));
+  }, [onToolbarLayout]);
+  // A right-anchored toolbar can move when the shell resizes without itself changing size.
+  useLayoutEffect(() => {
+    reportToolbar();
+  }, [reportToolbar, host.viewport.width, host.viewport.height, insets.top, insets.right]);
   const pairing = companions.find(item => item.url);
   const widePairing = !!pairing && host.viewport.width >= 720;
   const nav = <ScrollView style={styles.scroll} contentContainerStyle={styles.rows}>
@@ -61,8 +74,10 @@ function Controls({ trigger, retry, open, status, actions, companions, keyboard,
   </ScrollView>;
   const surface = { backgroundColor: cardMenuBackground(ui), borderColor: ui.glassEdgeStrong, borderRadius: ui.radiusPanel };
 
-  return <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-    <View style={[styles.toolbar, { top: insets.top + 12, right: insets.right + 12 }]}>
+  return <View ref={overlayRef} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill}
+    onLayout={onToolbarLayout ? reportToolbar : undefined}>
+    <View ref={toolbarRef} collapsable={false} style={[styles.toolbar, { top: insets.top + 12, right: insets.right + 12 }]}
+      onLayout={onToolbarLayout ? reportToolbar : undefined}>
       <Button {...trigger} preferred={!open} canFocus={!open} />
       {retry && <Button {...retry} />}
     </View>
