@@ -88,7 +88,7 @@ export class LiveController {
   private loadGeneration = 0;
   private guideIds: string[] = [];
   private guideIdsKey = "";
-  private guideRange: GuideRange | undefined;
+  private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: GuideRange | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
@@ -194,11 +194,11 @@ export class LiveController {
     if (near) {
       if (this.guideLookahead?.from === from && this.guideLookahead.to === to) return;
       if (this.guideRange?.from === from && this.guideRange.to === to) {
-        this.setRequestedGuideRange(from, to);
+        this.setRequestedGuideRange(from, to, true);
         return;
       }
       this.guideLookahead = { from, to };
-      this.setRequestedGuideRange(near.from, near.to);
+      this.setRequestedGuideRange(near.from, near.to, true);
       // Advancing to the full range needs a completion even if the near
       // request fits inside the current three-hour query boundaries.
       this.scheduleFetch();
@@ -208,10 +208,11 @@ export class LiveController {
     this.setRequestedGuideRange(from, to);
   }
 
-  private setRequestedGuideRange(from: number, to: number): void {
+  private setRequestedGuideRange(from: number, to: number, projectRequestedChannels = false): void {
     const previous = this.guideRange;
-    this.guideRange = { from, to };
-    if (!previous || Math.floor(previous.from / 180) !== Math.floor(from / 180) || Math.ceil(previous.to / 180) !== Math.ceil(to / 180)) this.scheduleFetch();
+    this.guideRange = { from, to, projectRequestedChannels };
+    if (!previous || previous.projectRequestedChannels !== projectRequestedChannels ||
+        Math.floor(previous.from / 180) !== Math.floor(from / 180) || Math.ceil(previous.to / 180) !== Math.ceil(to / 180)) this.scheduleFetch();
     if (!this.guide || !this.blocks.size) return;
     const loaded = [...this.blocks.keys()].sort((a, b) => a - b);
     let changed = false;
@@ -474,7 +475,9 @@ export class LiveController {
         return Promise.resolve(advanceGuideClock(block, this.now));
       }
       return loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
-        { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive, archiveDays: this.catchUpOffer.maxDays, initialLineup: this.surfaces.has('guide') && !base.length });
+        { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
+          archiveDays: this.catchUpOffer.maxDays, initialLineup: this.surfaces.has('guide') && !base.length,
+          projectRequestedChannels: this.surfaces.has('guide') && this.guideRange?.projectRequestedChannels });
     })).then(
       models => {
         if (generation !== this.loadGeneration) return;
@@ -503,7 +506,8 @@ export class LiveController {
         if (lookahead && this.guideLookahead === lookahead) {
           const added = prependOffset(previousGuide?.dayStarts ?? {}, guide.dayStarts,
             previousGuide?.startsAt, guide.startsAt);
-          this.setGuideRange(lookahead.from + added, lookahead.to + added);
+          this.guideLookahead = undefined;
+          this.setRequestedGuideRange(lookahead.from + added, lookahead.to + added, true);
         }
         this.prefetchClock();
         this.emit();
