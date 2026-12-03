@@ -1,13 +1,14 @@
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
-import { useRemote, pressed } from '../player/remote';
+import { useDirectionQuiet, useRemote, pressed } from '../player/remote';
+import { heldGuideDirection } from './held-direction';
 import { holdBack } from '../../menu-key';
 
-type Key = (key: string, prevent: () => void) => void;
-interface Entry { target: Focusable; key?: Key; toolbar?: boolean; nativeGrid?: boolean }
+type Key = (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
+interface Entry { target: Focusable; key?: Key; quiet?: (sequence: number) => void; toolbar?: boolean; nativeGrid?: boolean }
 interface Navigation {
   register(id: string, entry: Entry | null): void;
   focused(id: string): void;
@@ -27,13 +28,23 @@ export const GuideRegion = createContext<'header' | 'toolbar'>('header');
 export function GuideToolbar({ children }: { children: ReactNode }) { return <GuideRegion.Provider value="toolbar">{children}</GuideRegion.Provider>; }
 export const GuideNavigation = createContext<Navigation | null>(null);
 export const useGuideNavigation = () => useContext(GuideNavigation);
+const HeldDirection = createContext<ReturnType<typeof heldGuideDirection> | null>(null);
+export const useHeldGuideDirection = () => useContext(HeldDirection);
+const inactive = () => false;
+const unsubscribed = () => () => {};
+export function useGuideLightweight() {
+  const held = useHeldGuideDirection();
+  return useSyncExternalStore(held?.subscribe ?? unsubscribed, held?.snapshot ?? inactive, held?.snapshot ?? inactive);
+}
+
 
 /** Native and DOM targets share one pending destination. Mounting it fulfils the request. */
-export function GuideFocusScope({ children, enter, onHold, leave, escape, top, rewind, active = true }: { children: ReactNode; enter(): void; leave(): void; onHold(holding: boolean): void; escape(): void; top(): void; rewind(): void; active?: boolean }) {
+export function GuideFocusScope({ children, enter, leave, escape, top, rewind, active = true }: { children: ReactNode; enter(): void; leave(): void; escape(): void; top(): void; rewind(): void; active?: boolean }) {
+  const held = useMemo(heldGuideDirection, []);
+  useEffect(() => held.clear, [held]);
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const enabled = useRef(active); enabled.current = active;
   const latest = useRef(enter); latest.current = enter;
-  const holding = useRef(onHold); holding.current = onHold;
   const leaving = useRef(leave); leaving.current = leave;
   const escaping = useRef({ escape, top, rewind }); escaping.current = { escape, top, rewind };
   // On a TV, Back (Menu) is the guide's while the grid has focus: the first press goes to the top
@@ -54,7 +65,7 @@ export function GuideFocusScope({ children, enter, onHold, leave, escape, top, r
   };
   useEffect(() => () => holdGridBack(false), []);
   const repeating = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  const stopRepeat = () => { clearInterval(repeating.current); repeating.current = undefined; holding.current(false); };
+  const stopRepeat = () => { clearInterval(repeating.current); repeating.current = undefined; };
   useEffect(() => stopRepeat, []);
   const state = useMemo(() => {
     const entries = new Map<string, Entry>();
@@ -98,10 +109,10 @@ export function GuideFocusScope({ children, enter, onHold, leave, escape, top, r
     return { navigation, deactivate() { current = ''; blurredFrom = ''; pending = ''; gridOwned = false; holdGridBack(false); leaving.current(); }, externalFocus(target: EventTarget | null) {
       if (target === document.body || [...entries.values()].some(entry => entry.target === target)) return;
       if (gridOwned || current || blurredFrom) { pending = ''; leaving.current(); } current = ''; blurredFrom = ''; gridOwned = false;
-    }, key(key: string) {
+    }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number, repeat?: boolean) {
       const entry = entries.get(current);
       if (!entry) return;
-      if (entry.key) entry.key(key, () => {});
+      if (entry.key) entry.key(key, () => {}, sequence, repeat);
       else if (entry.toolbar && key === 'ArrowDown') latest.current();
     } };
   }, []);
@@ -112,6 +123,7 @@ export function GuideFocusScope({ children, enter, onHold, leave, escape, top, r
     document.addEventListener('focusin', focus);
     return () => document.removeEventListener('focusin', focus);
   }, [state]);
+  useDirectionQuiet(active && !nativeGuide, sequence => state.quiet(sequence));
   useRemote(event => {
     if (!enabled.current || nativeGuide) return;
     const key = remoteDirection(event.eventType);
@@ -119,21 +131,19 @@ export function GuideFocusScope({ children, enter, onHold, leave, escape, top, r
     if (Platform.OS === 'android') {
       const press = androidGuidePress(event);
       if (press === 'release') stopRepeat();
-      if (press === 'repeat') holding.current(true);
-      if (press === 'start' || press === 'repeat') state.key(key);
+      if (press === 'start' || press === 'repeat') state.key(key, event.directionSequence, press === 'repeat');
       return;
     }
     if (/^long/i.test(event.eventType)) {
       if (Number(event.eventKeyAction) === 0) {
         if (!repeating.current) {
-          holding.current(true);
-          state.key(key);
-          repeating.current = setInterval(() => state.key(key), 150);
+          state.key(key, undefined, true);
+          repeating.current = setInterval(() => state.key(key, undefined, true), 150);
         }
       } else stopRepeat();
       return;
     }
     if (pressed(event)) state.key(key);
   });
-  return <GuideNavigation.Provider value={state.navigation}>{children}</GuideNavigation.Provider>;
+  return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>{children}</GuideNavigation.Provider></HeldDirection.Provider>;
 }

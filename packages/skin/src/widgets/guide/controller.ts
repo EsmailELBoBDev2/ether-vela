@@ -9,7 +9,7 @@ import { Tile, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure } from './diagnostics';
 import { coversRange, timeWindow } from './navigation';
-import { requestedDays, timeline } from './timeline';
+import { guideDayOffset, requestedDays, timeline } from './timeline';
 
 /** Where Live TV is on screen. Multiview reads the lineup and listings but never tunes the preview tile. */
 export type Surface = 'guide' | 'home' | 'watch' | 'multiview';
@@ -437,7 +437,7 @@ export class LiveController {
     Promise.all(days.map(offset => {
       const block = this.blocks.get(offset);
       const range = this.surfaces.has('guide') && this.guideRange
-        ? timeWindow(this.guideRange.from, this.guideRange.to, this.guide?.dayStarts?.[offset] ?? offset * 1440, block?.minutes ?? 1440)
+        ? timeWindow(this.guideRange.from, this.guideRange.to, guideDayOffset(this.guide, offset), block?.minutes ?? 1440)
         : { from: -1, to: 0 };
       let loaded = block && this.loadedChannels.get(block);
       if (block && !loaded) {

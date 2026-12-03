@@ -4,10 +4,11 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { memo } from 'react';
+import { memo, useDeferredValue } from 'react';
 import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme } from '@vela/core';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
+import { useGuideLightweight } from './focus';
 
 interface HeroProps {
   look: GuideLook;
@@ -27,10 +28,13 @@ interface HeroProps {
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
 }
 
-export function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, spacious = false, copyTop = 0, compact = false, sidebar = false }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, spacious = false, copyTop = 0, compact = false, sidebar = false }: HeroProps) {
+  const lightweight = useGuideLightweight();
+  const deferArtwork = useDeferredValue(lightweight);
+  if (lightweight) return null;
   return (
     <View style={StyleSheet.absoluteFill}>
-      {programme ? (
+      {programme && !deferArtwork ? (
         <HeroArt key={still ? 'art-still' : `art-${programme.id}`} look={look} programme={programme} small={small} still={still} />
       ) : null}
       <LinearGradient
@@ -75,7 +79,7 @@ export function GuideHero({ look, channel, programme, small, still, inset, side,
       </View>
     </View>
   );
-}
+});
 
 const HeroArt = memo(function HeroArt({
   look,

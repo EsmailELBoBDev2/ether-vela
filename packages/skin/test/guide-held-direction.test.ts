@@ -1,0 +1,110 @@
+import { expect, test } from 'bun:test';
+import { heldGuideDirection } from '../src/widgets/guide/held-direction';
+import { latestFocusFrame } from '../src/focus-frame';
+import { guideAccessibilityLabel, guideDetailsProgramme, guideFocusSelection, guideProgrammeOutlined, guideTimeStep, missingGuideCoverage } from '../src/widgets/guide/focus-selection';
+import type { GuideChannel, GuideProgramme } from '@vela/core';
+
+test('ordinary taps do not change rendering, while repeated input extends reduced rendering', async () => {
+  const held = heldGuideDirection(40);
+  const states: boolean[] = [];
+  const unsubscribe = held.subscribe(() => states.push(held.snapshot()));
+  held.input(false);
+  expect(states).toEqual([]);
+  held.input(true);
+  await Bun.sleep(15);
+  held.input(true);
+  await Bun.sleep(15);
+  expect(states).toEqual([true]);
+  await Bun.sleep(40);
+  expect(states).toEqual([true, false]);
+  unsubscribe();
+});
+
+test('sequenced input rejects stale quiet and remains reduced until the last repeat settles', async () => {
+  const held = heldGuideDirection(30);
+  held.input(true, 10);
+  held.quiet(10);
+  held.input(true, 11);
+  held.quiet(10);
+  await Bun.sleep(45);
+  expect(held.snapshot()).toBe(true);
+  held.quiet(11);
+  await Bun.sleep(10);
+  expect(held.snapshot()).toBe(false);
+});
+
+test('leaving the guide clears the reduced state and invalidates an outstanding quiet signal', async () => {
+  const held = heldGuideDirection(30);
+  held.input(true, 1);
+  held.quiet(1);
+  held.clear();
+  held.input(true, 2);
+  await Bun.sleep(45);
+  expect(held.snapshot()).toBe(true);
+  held.clear();
+  expect(held.snapshot()).toBe(false);
+});
+
+test('held Right waits for the final loaded cell before restoring matching details and accessibility', async () => {
+  const programme = (id: string, name: string, at: number, startLabel: string): GuideProgramme => ({
+    id, name, at, span: 30, startLabel, endLabel: '', summary: '', airing: false, ended: false, startsInLabel: '',
+    leftId: '', rightId: '', upId: '', downId: '', progress: 0, remainingLabel: '', durationLabel: '',
+    startsLabel: '', episode: '', rating: '', genre: '', tone: -1, art: '', replay: '',
+  });
+  const first = programme('first', 'First programme', 0, '7:00 PM');
+  const next = programme('next', 'Next programme', 30, '7:30 PM');
+  const last = programme('last', 'Last programme', 60, '8:00 PM');
+  const tomorrow = programme('tomorrow', 'Tomorrow programme', 1440, '7:00 PM');
+  const channel: GuideChannel = {
+    id: 'channel', number: '5', name: 'Five', favorite: false, logo: '', group: '',
+    listed: true, listingsLoaded: true, guideIds: [], now: '', next: '', nowId: first.id,
+    nowProgress: 0, nowRemaining: '', nextLabel: '', nowArt: '', nowEpisode: '', nowGenre: '',
+    programmes: [first, next, tomorrow], archiveDays: 0, nowStartOver: false,
+  };
+  let ranges = [{ from: 0, to: 60 }, { from: 1440, to: 1470 }];
+  const held = heldGuideDirection(0);
+  const frames: Array<() => void> = [];
+  let outline = '';
+  let accessibility = '';
+  let details = '';
+  let logical = guideFocusSelection(channel, 0);
+  const right = latestFocusFrame<number>(run => frames.push(run), minute => {
+    // The last repeat lands outside the initial listings. A completed load hands
+    // the same intent back to presentation before the decorations can return.
+    if (missingGuideCoverage(logical.focus.minute, minute, ranges) !== undefined) return;
+    const selected = guideFocusSelection(channel, minute);
+    logical = selected;
+    outline = channel.programmes.find(p => guideProgrammeOutlined(selected.focus, channel.id, p))?.name ?? '';
+    accessibility = guideAccessibilityLabel(channel, selected.programme);
+    held.presented(() => {
+      const refreshed = { ...channel, programmes: [first, next] };
+      details = guideDetailsProgramme(refreshed, selected.focus.programme, selected.programme)?.name ?? '';
+    });
+  });
+
+  held.input(false, 1);
+  held.input(true, 2);
+  held.waitForPresentation();
+  right.request(guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 120)!.minute);
+  frames.shift()?.();
+  expect(outline).toBe(next.name);
+  held.input(true, 3);
+  held.waitForPresentation();
+  const boundary = guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 1470)!;
+  expect(boundary.programme?.name).toBe(tomorrow.name);
+  right.request(boundary.minute);
+  frames.shift()?.();
+  held.quiet(3);
+  await Bun.sleep(5);
+  expect(held.snapshot()).toBe(true);
+  expect(details).toBe('');
+
+  channel.programmes = [first, next, last, tomorrow];
+  ranges = [{ from: 0, to: 90 }, { from: 1440, to: 1470 }];
+  right.request(guideTimeStep(channel, logical.programme, logical.focus.minute, 1, 1470)!.minute);
+  frames.shift()?.();
+  expect(held.snapshot()).toBe(false);
+  expect(outline).toBe(last.name);
+  expect(details).toBe(last.name);
+  expect(accessibility).toBe('Five. Last programme. 8:00 PM');
+});

@@ -5,7 +5,7 @@ import { DeviceEventEmitter, Platform, useTVEventHandler, type TVRemoteEvent } f
 
 /** Android TV adds what had native focus as the press arrived (android-tv-keys.js): a testID,
  * "" for a view without one, or "none". */
-export type RemoteEvent = TVRemoteEvent & { focus?: string; repeatCount?: number };
+export type RemoteEvent = TVRemoteEvent & { focus?: string; repeatCount?: number; directionSequence?: number };
 
 const none = (_handler: (event: RemoteEvent) => void) => undefined;
 
@@ -21,6 +21,17 @@ function useAndroidRemote(handler: (event: RemoteEvent) => void) {
 /** Android activity capture survives native focus consumption; tvOS uses its navigation emitter. */
 export const useRemote: (handler: (event: RemoteEvent) => void) => void =
   !Platform.isTV ? none : Platform.OS === 'android' ? useAndroidRemote : useTVEventHandler;
+
+/** Opt-in observation of a host's input quiet signal. Unsupported hosts never emit it. */
+export function useDirectionQuiet(active: boolean, handler: (sequence: number) => void) {
+  const latest = useRef(handler);
+  latest.current = handler;
+  useEffect(() => {
+    if (!active) return;
+    const subscription = DeviceEventEmitter.addListener('velaAndroidTVDirectionQuiet', (event: { sequence: number }) => latest.current(event.sequence));
+    return () => subscription.remove();
+  }, [active]);
+}
 
 /** A completed press, counted once. tvOS reports a button tap when it ends (key-up, 1). Android
  * TV sends key-up, and key-down (0) as well only for a long press or when key-down events are
