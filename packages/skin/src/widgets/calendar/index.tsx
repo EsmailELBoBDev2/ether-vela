@@ -331,15 +331,20 @@ const MonthEvent = memo(function MonthEvent({ event, height, width, open, ...con
 }) {
   const { look, scale } = controls;
   const title = eventName(event);
+  const narrow = width < 55;
+  const art = event.artwork ? Math.min(width * (narrow ? 0.15 : 0.2), 23 * scale) : 0;
+  const gap = narrow ? 1 : 3 * scale;
+  const padding = narrow ? 1 : 2 * scale;
   return <Control {...controls} testID={`calendar-chip-${event.id}`} label={title} onPress={() => open(event.target)} style={{
-    height, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 3 * scale, paddingHorizontal: 2 * scale,
+    height, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap, paddingHorizontal: padding,
     borderWidth: 1, borderColor: look.edge, borderRadius: 5 * scale, backgroundColor: look.control,
   }}>
     {event.artwork ? <Image source={event.artwork} recyclingKey={event.id} style={{
-      width: '20%', maxWidth: 23 * scale, aspectRatio: 1.1, borderRadius: 3,
+      width: art, aspectRatio: 1.1, borderRadius: 3,
     }} /> : null}
     <View style={{ flex: 1, minWidth: 0 }}>
-      <TitleLines title={title} width={width * 0.8 - 6 * scale - 2} size={Math.max(8, 12 * scale)} limit={2} look={look} />
+      <TitleLines title={title} width={width - (art ? art + gap : 0) - 2 * padding - 2}
+        size={Math.max(8, 12 * scale)} limit={2} minimum={narrow ? 6 : undefined} look={look} />
     </View>
   </Control>;
 });
@@ -389,8 +394,10 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
   </Control>;
 });
 
-function TitleLines({ title, width, size, limit, look }: { title: string; width: number; size: number; limit: number; look: Look }) {
-  const { lines, fontSize } = titleLines(title, width, size, limit);
+function TitleLines({ title, width, size, limit, minimum, look }: {
+  title: string; width: number; size: number; limit: number; minimum?: number; look: Look;
+}) {
+  const { lines, fontSize } = titleLines(title, width, size, limit, minimum);
   return <View testID="calendar-title-lines">{lines.map((line, index) =>
     <Text key={index} numberOfLines={1} adjustsFontSizeToFit allowFontScaling={false}
       style={{ ...look.font(750), color: look.ink, fontSize, lineHeight: fontSize * 1.12 }}>{line}</Text>

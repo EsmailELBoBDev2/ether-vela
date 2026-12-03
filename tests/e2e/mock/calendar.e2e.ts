@@ -92,6 +92,8 @@ describe('Viewer Calendar', () => {
       await browser.setViewport({ width: 390, height: 844 });
       await app.open('/vela/calendar');
       await expect(month).toBeVisible();
+      const monthTitle = page.getByTestId('calendar-chip-release:episode-1-3').getByTestId('calendar-title-lines');
+      expect(await monthTitle.locator(':scope > div').allTextContents()).toEqual(['Meridian', 'Station']);
       await capture('phone-month');
       await screen.getByRole('button', 'Week').tap();
       await expect(week).toBeVisible();
