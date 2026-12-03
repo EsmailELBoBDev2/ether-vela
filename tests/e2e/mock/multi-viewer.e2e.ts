@@ -14,6 +14,7 @@ test("Who's watching keeps a second Ether account and switches without signing i
   await open();
   await expect(screen.getByRole('button', 'Demo Viewer · 1 profile ✓')).toBeVisible();
   await screen.getByTestId('viewer-add-ether').click();
+  await screen.getByRole('button', 'Sign in with a username instead').tap();
   await screen.getByRole('textbox', 'Username').fill('second-viewer');
   await screen.getByRole('textbox', 'Password').fill('vela');
   await screen.getByRole('button', 'Sign in').press('Enter');
