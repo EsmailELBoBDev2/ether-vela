@@ -22,6 +22,7 @@ export function pauseMedia(context: HostContext) {
   void transport(context).set(false);
 }
 export async function playMedia(context: HostContext) {
+  if (context.media.pipeline?.startupPositionPending) return;
   if (context.media.runtime) {
     context.media.runtime.resume();
     return;

@@ -1,5 +1,7 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import type { PlaybackPlan } from '../../../packages/protocol/types';
+import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
@@ -19,6 +21,7 @@ describe('Live TV catch-up release gate', () => {
     const seekPositions: number[] = [];
     const recoveryStarts: { channelId?: string; programmeId?: string; startAt?: string; durationSeconds?: number; from?: string }[] = [];
     const seeksBySession = new Map<string, number[]>();
+    const firstPlaying = new Map<string, number>();
     let observedSession = '';
     let observedPosition = 0;
     const playbackRoute = /\/vela\/v0\/playback$/;
@@ -31,7 +34,7 @@ describe('Live TV catch-up release gate', () => {
     let pausedReports = 0;
     const sessionRoute = /\/vela\/v0\/sessions\/[^/]+\/(commands|observations)$/;
     await browser.route(sessionRoute, route => {
-      const body = JSON.parse(route.request.postData ?? '{}') as { kind?: string; state?: string; positionSeconds?: number };
+      const body = JSON.parse(route.request.postData ?? '{}') as { kind?: string; state?: string; positionSeconds?: number; sourceGeneration?: number; seekGeneration?: number };
       if (body.kind) commands.push(body.kind);
       const sessionId = new URL(route.request.url).pathname.split('/').at(-2)!;
       if (body.kind === 'seek' && body.positionSeconds !== undefined) {
@@ -41,6 +44,10 @@ describe('Live TV catch-up release gate', () => {
       if (body.state === 'playing' || body.state === 'paused') {
         observedSession = sessionId;
         observedPosition = body.positionSeconds ?? 0;
+      }
+      if (body.state === 'playing' && body.positionSeconds !== undefined) {
+        const generation = `${sessionId}/${body.sourceGeneration}/${body.seekGeneration}`;
+        if (!firstPlaying.has(generation)) firstPlaying.set(generation, body.positionSeconds);
       }
       if (body.state === 'paused') pausedReports++;
       return route.continue();
@@ -97,20 +104,36 @@ describe('Live TV catch-up release gate', () => {
       const startsBefore = recoveryStarts.length;
       const expired = await browser.evaluate(async ({ id, captureFrame }) => {
         if (captureFrame) {
-          const stage = document.querySelector<HTMLElement>('[data-testid="watch-stage"]')!;
-          const findVideo = () => Array.from(stage.querySelectorAll('*'))
+          const stage = () => document.querySelector<HTMLElement>('[data-testid="watch-stage"]');
+          const findVideo = () => Array.from(stage()?.querySelectorAll('*') ?? [])
             .map(element => element.shadowRoot?.querySelector('video')).find(video => !!video);
           const previousVideo = findVideo();
-          const observer = new MutationObserver(() => {
+          const previousSource = previousVideo?.src;
+          const armed = new Set<string>();
+          const arm = () => {
             const video = findVideo();
-            if (!video || video === previousVideo) return;
-            observer.disconnect();
-            // currentTime can echo a requested seek before the decoder presents that position.
+            const source = video?.src;
+            if (!video || !source || source === previousSource || armed.has(source)) return;
+            armed.add(source);
+            // A recovery can replace the stage or retire an empty player before it presents.
+            // Keep watching until the current source presents a frame.
             video.requestVideoFrameCallback((_now, frame) => {
-              stage.dataset.recoveredFrame = String(frame.mediaTime);
+              const currentStage = stage();
+              if (!currentStage || video !== findVideo() || video.src !== source) return;
+              currentStage.dataset.recoveredFrame = String(frame.mediaTime);
+              observer.disconnect();
+              cancelAnimationFrame(frameScan);
             });
+          };
+          const observer = new MutationObserver(arm);
+          observer.observe(document.body, { childList: true, subtree: true });
+          // The host attaches its source inside a shadow root, outside the document observer.
+          const until = performance.now() + 25_000;
+          let frameScan = requestAnimationFrame(function scan() {
+            arm();
+            if (performance.now() < until) frameScan = requestAnimationFrame(scan);
+            else observer.disconnect();
           });
-          observer.observe(stage, { childList: true, subtree: true });
         }
         const response = await fetch(`/__admin/sessions/${id}/expire`, { method: 'POST' });
         return (await response.json()).expired;
@@ -185,10 +208,14 @@ describe('Live TV catch-up release gate', () => {
 
       await stage.press('k');
       await waitForVideoPlayback(browser, screen);
-      await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThanOrEqual(98);
+      // Expire during playback, after the picture has moved beyond the last seek target.
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.hasFrame && !video.paused && !video.seeking && video.position >= archivePosition + 2;
+      }).toBe(true);
       const playingArchivePosition = (await videoState(browser)).position;
       const archiveSeek = await recoverWatch(true, undefined, true);
-      const firstFrame = () => browser.evaluate(() => Number(document.querySelector<HTMLElement>('[data-testid="watch-stage"]')?.dataset.recoveredFrame));
+      const firstFrame = () => browser.evaluate(() => Number(document.querySelector<HTMLElement>('[data-testid="watch-stage"]')?.dataset.recoveredFrame ?? 0));
       await expect.poll(firstFrame).toBeGreaterThan(0);
       // The archive kept playing while the session was lost and reopened, so the recovered frame may
       // be a little ahead of the position read at the failure, never behind it.
@@ -230,12 +257,30 @@ describe('Live TV catch-up release gate', () => {
 
       await recoverWatch(true);
       await expect(goLive).toHaveAttribute('aria-label', 'Go live');
-      await goLive.tap();
+      const startOverSession = observedSession;
+      const startsBeforeGoLive = recoveryStarts.length;
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const [goLiveResponse] = await Promise.all([
+        page.waitForResponse(response => {
+          const request = response.request();
+          return new URL(response.url()).pathname === `/vela/v0/sessions/${startOverSession}/commands`
+            && request.method() === 'POST' && request.postDataJSON().kind === 'goLive';
+        }),
+        goLive.tap(),
+      ]);
+      expect(goLiveResponse.status()).toBe(200);
+      const livePlan = await goLiveResponse.json() as PlaybackPlan;
+      expect(livePlan.channelId).toBe('channel-1');
+      expect(livePlan.live?.liveEdgeSeconds).toBeDefined();
+      const liveGeneration = `${startOverSession}/${livePlan.sourceGeneration}/${livePlan.seekGeneration}`;
       await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 35_000 });
       await expect(screen.getByTestId('player-live-mark')).toBeVisible();
       await waitForVideoPlayback(browser, screen);
-      // Wait for the live player report before expiring the observed session.
-      await expect.poll(() => observedPosition).toBeGreaterThan(1100);
+      // Verify the retune plays already published media in this session, before any recovery.
+      await expect.poll(() => firstPlaying.get(liveGeneration) ?? 0).toBeGreaterThan(1100);
+      expect(firstPlaying.get(liveGeneration)!).toBeLessThan(livePlan.live!.liveEdgeSeconds!);
+      expect(recoveryStarts).toHaveLength(startsBeforeGoLive);
+      expect(observedSession).toBe(startOverSession);
       const recoveredLive = await recoverWatch(false);
       expect(recoveredLive.start.channelId).toBe('channel-1');
       expect(recoveredLive.start.programmeId).toBeUndefined();
