@@ -42,7 +42,7 @@ export function Steps({ id, direction, children }: { id: string; direction: Step
     const timer = setTimeout(() => setShown(s => ({ ...s, leaving: null })), STEP_EXIT_MS + 40);
     return () => clearTimeout(timer);
   }, [shown.leaving]);
-  const leaving = !still && !stage?.immersive ? shown.leaving : null;
+  const leaving = !still && !stage?.immersive && !stage?.layout.compact ? shown.leaving : null;
   const first = !!stage?.first && !shown.leaving;
   const entering = useRef(first);
   if (!first) entering.current = false;
@@ -72,6 +72,7 @@ function exit(direction: StepDirection): ViewStyle {
 /** A block of a step, rising into place `index` beats after the step begins. */
 export function Rise({ index, children, style }: { index: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const look = useLook();
+  const stage = useStage();
   const { direction, first, leaving, ready, since } = useContext(StepContext);
   const from = useContext(StepIndex);
   // The entrance is chosen once, when the stage first shows the block: re-renders never restart it.
@@ -80,7 +81,7 @@ export function Rise({ index, children, style }: { index: number; children: Reac
     const late = !first && since > 0 && Date.now() - since > LATE_MS;
     entrance.current = (leaving ? {} : animation(blockEntrance(late ? Math.max(0, index - from) : index, direction, first, late), {}, look.still, 0) ?? {}) as ViewStyle;
   }
-  return <Animated.View style={[style, entrance.current ?? { opacity: 0 }]}>{children}</Animated.View>;
+  return <Animated.View style={[style, !stage?.layout.compact && (entrance.current ?? { opacity: 0 })]}>{children}</Animated.View>;
 }
 
 /** Centred lines of even length (the web balances them; native copy breaks by hand). */

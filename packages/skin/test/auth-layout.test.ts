@@ -29,6 +29,20 @@ describe('auth layout', () => {
     expect(authLayout(viewport(402, 874), 874, false, true).minimal).toBe(false);
     expect(authLayout(viewport(1920, 1080), 320, true).minimal).toBe(false);
   });
+  test('a keyboard-resized portrait handset stays in one column', () => {
+    const resized = { ...viewport(360, 250, 24, 0), handsetLandscape: false };
+    expect(authLayout(resized, 250, false, true).landscape).toBe(false);
+    expect(horizonPlan({ viewport: resized, height: 250, keyboard: 0, content: 200, touch: true }).split).toBe(false);
+  });
+  test('an 844 by 390 viewport separates the scenery and keeps the action column within its insets', () => {
+    const v = viewport(844, 390, 0, 0);
+    v.insets.left = 32;
+    v.insets.right = 24;
+    const plan = horizonPlan({ viewport: v, height: 390, keyboard: 0, content: 240 });
+    expect(plan.split).toBe(true);
+    expect(plan.pane + authLayout(v).contentWidth + v.insets.right).toBeLessThan(v.width);
+    expect(plan.sail).toBeGreaterThan(0);
+  });
   test('tablets, desktops and TVs keep a reading measure', () => {
     expect(authLayout(viewport(768, 1024)).compact).toBe(false);
     expect(authLayout(viewport(1440, 900)).contentWidth).toBe(440);

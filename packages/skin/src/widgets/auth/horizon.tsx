@@ -48,7 +48,7 @@ const GLINTS = [
   { y: 76, width: 0.44, x: -0.03 },
 ];
 
-export function Horizon({ plan, width, height, maxSail, waiting, branding, draw, move }: {
+export function Horizon({ plan, width: stageWidth, height, maxSail, waiting, branding, draw, move }: {
   plan: HorizonPlan;
   width: number;
   height: number;
@@ -67,6 +67,7 @@ export function Horizon({ plan, width, height, maxSail, waiting, branding, draw,
   const palette = paper ? DAWN : DUSK;
   const still = look.still;
   const motion = (name: string, delay?: number): ViewStyle => {
+    if (plan.split) return {};
     const preset = host.doc.motion[name] ?? HORIZON_MOTION[name];
     const shifted = preset && delay !== undefined ? { ...preset, delay } : preset;
     return (animation(shifted, host.doc.keyframes, still, 0) ?? {}) as ViewStyle;
@@ -76,14 +77,16 @@ export function Horizon({ plan, width, height, maxSail, waiting, branding, draw,
     transitionDuration: ms,
     transitionTimingFunction: easing(ease),
   } as unknown as ViewStyle);
-  const centre = plan.split ? plan.pane / 2 : width / 2;
-  const sailWidth = maxSail * SAIL_ASPECT;
-  const scale = plan.sail / maxSail;
+  const width = plan.split ? Math.min(plan.pane, stageWidth) : stageWidth;
+  const centre = width / 2;
+  const sailHeight = plan.split ? Math.max(1, plan.sail) : maxSail;
+  const sailWidth = sailHeight * SAIL_ASPECT;
+  const scale = plan.split ? 1 : plan.sail / maxSail;
   const reflectionStrength = paper ? 0.12 : 0.16;
   const mark = branding?.wordmark ? host.image(branding.wordmark) : undefined;
   const backdrop = branding?.backdrop ? host.image(branding.backdrop) : undefined;
   return (
-    <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page, overflow: 'hidden' }]} pointerEvents="none"
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page, overflow: 'hidden' }, plan.split && { right: undefined, width }]} pointerEvents="none"
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {/* First appearance: the dusk comes up out of the dark as the sail draws. */}
       <Animated.View style={[StyleSheet.absoluteFill, draw && !still ? fadeIn(0, 1400) : null]}>
@@ -128,22 +131,20 @@ export function Horizon({ plan, width, height, maxSail, waiting, branding, draw,
           </Animated.View>
         ) : (
           <>
-            <Animated.View style={[styles.reflection, { left: centre - sailWidth / 2, width: sailWidth, height: maxSail, opacity: plan.sail > 0 ? 1 : 0, transform: [{ scaleX: scale }, { scaleY: scale * 0.7 }] }, glide(move)]}>
+            <Animated.View style={[styles.reflection, { left: centre - sailWidth / 2, width: sailWidth, height: sailHeight, opacity: plan.sail > 0 ? 1 : 0, transform: [{ scaleX: scale }, { scaleY: scale * 0.7 }] }, glide(move)]}>
               <Animated.View style={[{ transformOrigin: 'top' } as ViewStyle, motion('velaReflectionRipple'), draw && !still ? fadeIn(SAIL_DRAWN_MS - 500) : null]}>
-                <SailReflection height={maxSail} paper={paper} strength={reflectionStrength} />
+                <SailReflection height={sailHeight} paper={paper} strength={reflectionStrength} />
               </Animated.View>
             </Animated.View>
-            <Animated.View style={[styles.sail, { left: centre - sailWidth / 2, width: sailWidth, height: maxSail, opacity: plan.sail > 0 ? 1 : 0, transform: [{ scale }] }, glide(move)]}>
+            <Animated.View style={[styles.sail, { left: centre - sailWidth / 2, width: sailWidth, height: sailHeight, opacity: plan.sail > 0 ? 1 : 0, transform: [{ scale }] }, glide(move)]}>
               <Animated.View style={[{ transformOrigin: 'bottom' } as ViewStyle, motion('velaSailSway', draw ? SAIL_DRAWN_MS : 0)]}>
-                <SailMark height={maxSail} draw={draw && !still} paper={paper} />
+                <SailMark height={sailHeight} draw={draw && !still} paper={paper} />
               </Animated.View>
             </Animated.View>
           </>
         )}
       </Animated.View>
       </Animated.View>
-      {/* Split: a veil behind the step's column keeps its words legible over the sky. */}
-      {plan.split ? <View style={[StyleSheet.absoluteFill, { left: plan.pane * 0.7, backgroundImage: `linear-gradient(90deg, ${look.ui.page}00 0%, ${look.ui.page}b3 40%, ${look.ui.page}d9 100%)` } as ViewStyle]} /> : null}
       {/* The edges fall away. */}
       <View style={[StyleSheet.absoluteFill, { backgroundImage: `radial-gradient(ellipse 120% 90% at 50% 45%, #00000000 55%, ${paper ? '#00000014' : '#00000080'} 100%)` } as ViewStyle]} />
     </View>

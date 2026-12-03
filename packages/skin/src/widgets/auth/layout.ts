@@ -7,13 +7,16 @@ export function keyboardAvoidanceEnabled(tvFocusMode: TvFocusMode, isWeb: boolea
   return !isWeb && tvFocusMode !== 'guided';
 }
 
+const splitPhone = ({ width, height, handsetLandscape }: Viewport, tv: boolean) =>
+  !tv && height < 600 && width <= 950 && (handsetLandscape ?? width > height * 1.35);
+
 /** Sizes of the signed-out flow in the usable area (the stage less any keyboard). Height reduces
  * decoration; only a small touch viewport changes structure (the landscape split). Foldables,
  * tablets, desktops and TVs keep the centred column. */
 export function authLayout(viewport: Viewport, availableHeight = viewport.height, tv = false, touch = false) {
   const height = Math.max(0, availableHeight - viewport.insets.top - viewport.insets.bottom);
-  const compact = !tv && touch && Math.min(viewport.width, viewport.height) < 600;
-  const landscape = compact && viewport.width > viewport.height;
+  const landscape = splitPhone(viewport, tv);
+  const compact = landscape || (!tv && touch && Math.min(viewport.width, viewport.height) < 600);
   const shortTv = tv && height < 500;
   const tight = shortTv || (!tv && height < 700);
   const short = !tv && height < 420;
@@ -22,7 +25,7 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
   const gap = tv && !shortTv ? 24 : short || minimal ? 8 : tight ? 12 : 16;
   // The host already lays screens out between the side safe areas (viewport.width excludes them).
   const sides = viewport.insets.left + viewport.insets.right;
-  const room = landscape ? (viewport.width - sides) * 0.58 : viewport.width - sides;
+  const room = landscape ? viewport.width - viewport.insets.right - phonePane(viewport) : viewport.width - sides;
   const margin = compact ? 24 : 32;
   return {
     compact,
@@ -31,13 +34,16 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
     minimal,
     gap,
     /** The content column's width: a thumb's reach on phones, a reading measure elsewhere. */
-    contentWidth: Math.max(0, Math.min(tv ? 600 : 440, room - margin * 2)),
+    contentWidth: Math.max(0, Math.min(tv ? 600 : 440, room - (landscape ? 36 : margin * 2))),
     headingSize: shortTv ? 24 : tv ? 56 : short ? 28 : tight ? 34 : compact ? 38 : 44,
     /** Primary actions: sized for thumbs, smaller only where height is scarce. */
     controlHeight: shortTv ? 48 : tv ? 64 : short ? 46 : tight ? 52 : 56,
     inlineAlternatives: (short || shortTv) && !compact && viewport.width >= 520,
   };
 }
+
+const phonePane = ({ width, insets }: Viewport) =>
+  Math.round(insets.left + (width - insets.left - insets.right) * 0.42);
 
 export type AuthLayout = ReturnType<typeof authLayout>;
 
@@ -98,10 +104,9 @@ export function horizonPlan({ viewport, height, keyboard, content, tv = false, t
     const horizon = Math.round(top + (usable - top) * 0.62);
     return { horizon, sail: sailFor(horizon - top, maxSail), contentTop: top, contentBottom: bottom, split: true, pane };
   }
-  if (compact && viewport.width > viewport.height) {
-    const pane = Math.round(insets.left + (viewport.width - insets.left) * 0.42);
-    // Typing in landscape takes nearly all the height: the scene keeps its place behind the step.
-    const horizon = Math.round(top + (height - top - Math.max(insets.bottom, 12)) * 0.62);
+  if (splitPhone(viewport, tv)) {
+    const pane = phonePane(viewport);
+    const horizon = Math.round(top + (Math.max(0, height - top - insets.bottom)) * 0.57);
     return { horizon, sail: sailFor(horizon - top, 132), contentTop: top, contentBottom: bottom, split: true, pane };
   }
   // Table-top foldable: the sea is the lower half, the horizon on the fold.

@@ -42,6 +42,17 @@ function TracedSail({ d, length, colour, trace, fill, lift }: { d: string; lengt
 
 /** The symbol at `height` points, drawing itself once when `draw` is set. */
 export function SailMark({ height, draw, paper = false }: { height: number; draw: boolean; paper?: boolean }) {
+  if (draw) return <DrawingSail height={height} paper={paper} />;
+  const { x, y, width, height: h } = SAIL_VIEWBOX;
+  return (
+    <Svg width={height * SAIL_ASPECT} height={height} viewBox={`${x} ${y} ${width} ${h}`}>
+      {SAILS.map(sail => <Path key={sail.d} d={sail.d} fill={paper ? sail.paper : sail.light} />)}
+    </Svg>
+  );
+}
+
+function DrawingSail({ height, paper }: { height: number; paper: boolean }) {
+  const draw = true;
   const traces = [useProgress(draw, SAILS[0]!.delay, TRACE_MS), useProgress(draw, SAILS[1]!.delay, TRACE_MS)];
   const fill = useProgress(draw, FILL_DELAY, 680, Easing.out(Easing.cubic));
   const lift = useProgress(draw, FILL_DELAY + 420, 520, Easing.out(Easing.quad));
@@ -98,6 +109,16 @@ function Stroke({ d, length, progress, colour }: { d: string; length: number; pr
 
 /** "vela", written stroke by stroke after `delay` when `write` is set. */
 export function Wordmark({ height, write, delay = 0, colour = '#f5f1e9' }: { height: number; write: boolean; delay?: number; colour?: string }) {
+  if (write) return <WritingWordmark height={height} delay={delay} colour={colour} />;
+  return (
+    <Svg width={height * WORDMARK_ASPECT} height={height} viewBox={WORDMARK_VIEWBOX}>
+      {LETTERS.map(letter => <Path key={letter.d} d={letter.d} fill="none" stroke={colour} strokeWidth={12.5} strokeLinecap="round" strokeLinejoin="round" />)}
+    </Svg>
+  );
+}
+
+function WritingWordmark({ height, delay, colour }: { height: number; delay: number; colour: string }) {
+  const write = true;
   // Each stroke starts as the one before it is two thirds done: one continuous hand.
   const starts = [0, 260, 600, 760, 1080];
   const durations = [420, 520, 260, 480, 240];

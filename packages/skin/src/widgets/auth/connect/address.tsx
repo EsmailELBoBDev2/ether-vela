@@ -2,7 +2,7 @@ import { useAuthLayout } from '../layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../layout';
 // Connect's first step: an address, checked as it is typed (before any credential is sent);
 // the server it found, with its kind, name and version; and your servers, to switch or remove.
-import { useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { msg } from '@vela/core';
@@ -20,6 +20,8 @@ const FAILED = new Set(['invalid', 'unreachable', 'unsupported', 'insecure']);
 export const foundName = (probe: ServerProbe) => probe.name || probe.kindLabel;
 
 export function AddressStep({
+  address,
+  onAddress,
   servers,
   busy,
   probe,
@@ -29,6 +31,8 @@ export function AddressStep({
   onPlex,
   error,
 }: {
+  address: string;
+  onAddress(value: string): void;
   servers: ServerOption[];
   busy: boolean;
   probe(url: string): Promise<ServerProbe>;
@@ -41,14 +45,15 @@ export function AddressStep({
 }) {
   const layout = useAuthLayout();
   const look = useLook();
-  const [address, setAddress] = useState('');
-  const checked = useLatest(probe, PROBE_DELAY_MS);
+  const latestProbe = useRef(probe);
+  latestProbe.current = probe;
+  const checked = useLatest(useCallback((value: string) => latestProbe.current(value), []), PROBE_DELAY_MS);
   const found = checked.answer?.state === 'found' ? checked.answer : null;
-  const edit = (value: string) => {
-    setAddress(value);
-    const waiting: ServerProbe | null = value.trim()
+  const ask = checked.ask;
+  useEffect(() => {
+    const waiting: ServerProbe | null = address.trim()
       ? {
-          url: value,
+          url: address,
           state: 'checking',
           kind: '',
           kindLabel: '',
@@ -58,8 +63,8 @@ export function AddressStep({
           message: '',
         }
       : null;
-    checked.ask(value, waiting);
-  };
+    ask(address, waiting);
+  }, [address, ask]);
   const add = () => {
     if (found && !busy) onAdd(found);
   };
@@ -69,7 +74,7 @@ export function AddressStep({
       <Field
         label={msg('connect.address')}
         value={address}
-        onChangeText={edit}
+        onChangeText={onAddress}
         onSubmit={add}
         kind="url"
         placeholder={msg('connect.addressHint')}
