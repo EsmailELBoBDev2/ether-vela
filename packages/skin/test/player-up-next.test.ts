@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { PlaybackPlan } from '@vela/player-api';
-import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextStart } from '../src/widgets/player/up-next-model';
+import type { PlaybackPlan, Snapshot } from '@vela/player-api';
+import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextEnded, upNextStart, viewerPaused } from '../src/widgets/player/up-next-model';
 
 const frame = { now: 100, available: true, inCredits: true, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
@@ -58,4 +58,25 @@ test('three consecutive autoplays require confirmation unless the viewer interve
   expect(tickUpNext(confirm, { ...frame, streak, ended: true })).toBe(confirm);
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, streak, ended: true }).phase).toBe('advance');
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, streak: 12, ended: true, promptAfter: 0 }).phase).toBe('advance');
+});
+
+test('a session the server ends under a paused viewer is no end to advance from', () => {
+  const end = { server: false, player: false, paused: false, position: 60, duration: 180 };
+  expect(upNextEnded({ ...end, server: true })).toBe(true);
+  expect(upNextEnded({ ...end, server: true, paused: true })).toBe(false);
+  expect(upNextEnded({ ...end, player: true, position: 179 })).toBe(true);
+  // A multipart source can end before the plan's full episode timeline does.
+  expect(upNextEnded({ ...end, player: true, position: 90 })).toBe(false);
+  expect(upNextEnded({ ...end, player: true, duration: 0 })).toBe(true);
+  expect(upNextEnded(end)).toBe(false);
+});
+
+test('the pause before a server end outlasts the engine reporting its own end', () => {
+  const at = (states: Snapshot['state'][]) => states.reduce(viewerPaused, false);
+  const ended = (states: Snapshot['state'][]) => upNextEnded({ server: true, player: true, paused: at(states), position: 60, duration: 180 });
+  expect(ended(['playing', 'paused', 'ended'])).toBe(false);
+  expect(ended(['playing', 'paused', 'buffering', 'ended'])).toBe(false);
+  expect(ended(['paused', 'playing', 'ended'])).toBe(true);
+  // The player's own end of file still advances.
+  expect(upNextEnded({ server: false, player: true, paused: at(['playing', 'ended']), position: 179, duration: 180 })).toBe(true);
 });

@@ -30,7 +30,7 @@ import { Status, type Failed } from './status';
 import { SkipButton, skipHere } from './skip';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
-import { upNextStart } from './up-next-model';
+import { upNextEnded, upNextStart, viewerPaused } from './up-next-model';
 import { useVelaState } from '@vela/core/react';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
@@ -204,7 +204,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible }: ChromeProps & { sta
   // A multipart source can end before the plan's full episode timeline does.
   const duration = state.plan?.durationSeconds || view.duration;
   const start = upNextStart(state.plan?.markers, duration);
-  const ended = state.plan?.state === 'ended' || (view.ended && (!duration || view.position >= duration - 2));
+  const paused = useRef(false);
+  paused.current = viewerPaused(paused.current, view.state);
+  const ended = upNextEnded({ server: state.plan?.state === 'ended', player: view.ended, paused: paused.current,
+    position: view.position, duration });
   const upNext = useUpNext({
     titleId: state.target?.id ?? '',
     next: state.nextEpisode ?? null,
