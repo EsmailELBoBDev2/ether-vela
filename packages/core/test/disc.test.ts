@@ -373,3 +373,52 @@ test('a stream error remounts only after one fresh probe and the second error cl
     media.stop(true);
   }
 });
+
+test('a newer BD-J state poll hands the chapter plan to playback while the input reply is pending', async () => {
+  const media = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('#EXTM3U\n#EXTINF:1,\nsegment.m4s\n'),
+  });
+  const chapterPlan = {
+    titleId: 'title-id', sessionId: 'feature', revision: 1, sourceGeneration: 1, seekGeneration: 1,
+    positionSeconds: 522, selectedPathId: 'primary', state: 'ready',
+    audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [],
+    paths: [{ id: 'primary', kind: 'remux', transport: 'hls', readiness: 'ready',
+      url: '/sessions/media/feature/grant/chapter.m3u8', mimeType: 'application/vnd.apple.mpegurl', qualities: [], boundaries: [],
+      timelineOriginSeconds: 520 }],
+    fallback: { state: 'unsupported' },
+  } satisfies Parameters<typeof mediaPlan>[0];
+  const menu: DiscSession = {
+    ...value(1), format: 'bdj',
+    state: { mode: 'stream', stream: { width: 1920, height: 1080, pointer: false,
+      plan: { ...chapterPlan, sessionId: 'rendered-menu', positionSeconds: 0, live: { mode: 'low-delay' } } } },
+  };
+  const inputReply = gate<DiscSession>();
+  let received: DiscInput | undefined;
+  const f = fixture({
+    openDiscSession: async () => menu,
+    discSessionInput: async (_id, input) => { received = input; return inputReply.promise; },
+  }, { ...feature, formats: ['bdj'] }, undefined, media.url.origin);
+  try {
+    await open(f.disc);
+    await eventually(() => f.state().status === 'active');
+    const input = f.disc.key('ok');
+    await eventually(() => received !== undefined);
+    expect(received).toMatchObject({ action: 'key', key: 'ok', revision: 1 });
+    f.poll[0]!.reply.resolve({ ...menu, revision: 3, state: {
+      mode: 'play', plan: chapterPlan, menus: { top: true, popup: false },
+    } });
+    await eventually(() => f.state().session?.revision === 3);
+    inputReply.resolve({ ...menu, revision: 2 });
+    await input;
+    expect(f.state().streamAttempt).toBeUndefined();
+    expect(f.state().session?.state).toMatchObject({
+      mode: 'play', plan: { sessionId: 'feature', positionSeconds: 522, paths: [{ timelineOriginSeconds: 520 }] },
+    });
+  } finally {
+    inputReply.resolve(menu);
+    await f.disc.close();
+    media.stop(true);
+  }
+});

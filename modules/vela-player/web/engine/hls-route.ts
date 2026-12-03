@@ -18,6 +18,8 @@ export interface HlsRouteFacts {
   /** Recovery already moved this route off the packet runtime, or off the segment pipeline. */
   packetFailed: boolean;
   segmentsFailed: boolean;
+  /** A low-delay source can use partial segments through the MSE producer. */
+  lowDelay?: boolean;
   /** MediaSource (or ManagedMediaSource) exists. */
   mediaSource: boolean;
   /** The <video> element plays HLS itself. */
@@ -31,8 +33,9 @@ export interface HlsRouteFacts {
 
 /** The player for an HLS source, or null when this browser has none. */
 export function hlsBackend(facts: HlsRouteFacts): HlsBackend | null {
-  if (facts.packetOffered && facts.packetCapable && !facts.packetFailed) return 'packet';
   const segments = facts.mediaSource && !facts.segmentsFailed;
+  if (facts.lowDelay && segments && !facts.renditions.length) return 'mse';
+  if (facts.packetOffered && facts.packetCapable && !facts.packetFailed) return 'packet';
   if (!facts.renditions.length) {
     // No ladder: the pipeline reads the stream's own init. Safari's HLS plays such a stream as well.
     if (facts.nativeHls && (facts.apple || !segments)) return 'native';

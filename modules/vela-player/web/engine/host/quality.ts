@@ -44,6 +44,7 @@ export function hlsRouteFacts(context: HostContext, source: Source): HlsRouteFac
     packetCapable: canAttemptOriginal(),
     packetFailed: context.recovery.browserFallbacks.has(key),
     segmentsFailed: context.recovery.segmentFallbacks.has(key),
+    lowDelay: context.session.current?.lowDelay,
     mediaSource: !!MS,
     nativeHls: !!context.surface.video.canPlayType('application/vnd.apple.mpegurl'),
     apple: navigator.vendor === 'Apple Computer, Inc.',

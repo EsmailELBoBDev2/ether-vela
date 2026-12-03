@@ -12,6 +12,46 @@ export interface Playlist {
   segments: Segment[];
   ended: boolean;
   targetDuration: number;
+  lowLatency?: {
+    partTarget: number;
+    holdBack: number;
+    parts: LivePart[];
+  };
+}
+
+export interface LivePart extends Segment {
+  index: number;
+  independent: boolean;
+}
+
+export function partPlaylistURL(url: string, sequence: number, index: number): string {
+  const request = new URL(url);
+  request.searchParams.set('_HLS_msn', String(sequence));
+  request.searchParams.set('_HLS_part', String(index));
+  return request.href;
+}
+
+/** Use completed segments as anchors even if their part tags have aged off the playlist. */
+export function alignLivePlaylist(previous: Playlist, current: Playlist): boolean {
+  const anchor = current.segments.find(segment => previous.segments.some(old => old.sequence === segment.sequence));
+  if (!anchor) return false;
+  const offset = previous.segments.find(segment => segment.sequence === anchor.sequence)!.start - anchor.start;
+  shiftPlaylist(current, offset);
+  return true;
+}
+
+export function shiftPlaylist(list: Playlist, offset: number): void {
+  for (const segment of list.segments) segment.start += offset;
+  for (const part of list.lowLatency?.parts ?? []) part.start += offset;
+}
+
+export function nextPartCursor(list: Playlist, previous: LivePart): { sequence: number; index: number } {
+  const parts = list.lowLatency?.parts ?? [];
+  const index = previous.index + 1;
+  const sequence = previous.sequence;
+  if (parts.some(part => part.sequence === sequence && part.index === index) ||
+    !list.segments.some(segment => segment.sequence === sequence)) return { sequence, index };
+  return { sequence: sequence + 1, index: 0 };
 }
 export function playlistChanged(previous: Playlist, current: Playlist): boolean {
   if (previous.ended !== current.ended || previous.targetDuration !== current.targetDuration) return true;
@@ -55,11 +95,36 @@ export function parsePlaylist(text: string, base: string): Playlist {
     init = '',
     targetDuration = 6;
   const segments: Segment[] = [];
+  const parts: LivePart[] = [];
+  let partTarget = 0, holdBack = 0, blocking = false, partsSupported = true;
+  let partIndex = 0, partOffset = 0;
   let gap = false,
     discontinuity = false;
   for (const line of text.split(/\r?\n/).map((l) => l.trim())) {
     if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) sequence = Number(line.split(':')[1]);
     else if (line.startsWith('#EXT-X-TARGETDURATION:')) targetDuration = Number(line.split(':')[1]);
+    else if (line.startsWith('#EXT-X-SERVER-CONTROL:')) {
+      const attributes = hlsAttributes(line);
+      blocking = attributes.get('CAN-BLOCK-RELOAD') === 'YES';
+      holdBack = Number(attributes.get('PART-HOLD-BACK'));
+    } else if (line.startsWith('#EXT-X-PART-INF:')) {
+      partTarget = Number(hlsAttributes(line).get('PART-TARGET'));
+    } else if (line.startsWith('#EXT-X-PART:')) {
+      const attributes = hlsAttributes(line);
+      const uri = attributes.get('URI');
+      const partDuration = Number(attributes.get('DURATION'));
+      if (!uri || !init || attributes.has('BYTERANGE') || !Number.isFinite(partDuration) || partDuration <= 0) {
+        partsSupported = false;
+        continue;
+      }
+      parts.push({
+        sequence, index: partIndex, url: new URL(uri, base).href, start: start + partOffset,
+        duration: partDuration, init, independent: attributes.get('INDEPENDENT') === 'YES',
+        gap: attributes.get('GAP') === 'YES', discontinuity: discontinuity && partIndex === 0,
+      });
+      partIndex++;
+      partOffset += partDuration;
+    }
     else if (line === '#EXT-X-GAP') gap = true;
     else if (line === '#EXT-X-DISCONTINUITY') discontinuity = true;
     else if (line.startsWith('#EXT-X-MAP:')) {
@@ -75,6 +140,8 @@ export function parsePlaylist(text: string, base: string): Playlist {
       duration = 0;
       gap = false;
       discontinuity = false;
+      partIndex = 0;
+      partOffset = 0;
     }
   }
   if (
@@ -84,5 +151,17 @@ export function parsePlaylist(text: string, base: string): Playlist {
     !segments.length
   )
     throw new Error('Empty/invalid playlist');
-  return { segments, ended: text.includes('#EXT-X-ENDLIST'), targetDuration };
+  const ended = text.includes('#EXT-X-ENDLIST');
+  const lowLatency = !ended && blocking && partsSupported && parts.length > 0 &&
+    Number.isFinite(partTarget) && partTarget > 0 && Number.isFinite(holdBack) && holdBack >= 2 * partTarget
+    ? { partTarget, holdBack, parts } : undefined;
+  return { segments, ended, targetDuration, ...(lowLatency ? { lowLatency } : {}) };
+}
+
+function hlsAttributes(line: string): Map<string, string> {
+  const attributes = new Map<string, string>();
+  for (const [, key, quoted, plain] of line.slice(line.indexOf(':') + 1).matchAll(/(?:^|,)\s*([A-Z0-9-]+)=(?:"([^"]*)"|([^,]*))/g)) {
+    attributes.set(key, quoted ?? plain.trim());
+  }
+  return attributes;
 }
