@@ -103,10 +103,9 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
   let disposed = false;
   const bounds = () => {
     if (disposed || browser) return;
-    if (isDesktopNativeHost()) {
-      const rect = node.getBoundingClientRect();
-      send({ kind: 'bounds', id, bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scaleFactor: window.devicePixelRatio } });
-    }
+    // Both shells place the native video at the picture's rectangle (it moves into the Up Next inset).
+    const rect = node.getBoundingClientRect();
+    send({ kind: 'bounds', id, bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scaleFactor: window.devicePixelRatio } });
     if (mounted) publishCaptionInsets();
   };
   const observer = new ResizeObserver(bounds);
