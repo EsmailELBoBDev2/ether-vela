@@ -2,7 +2,7 @@ import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser, type WebRoute } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 
-const PREFERENCE = 'vela.pref.library-views';
+const PREFERENCE = 'vela.pref.library-views.v2';
 // The library page on show: its selected tab's name and the address's parameters, and with `sort`
 // the sort control's summary. A tab draws its label twice (a hidden copy keeps its width), so its
 // name is read from its accessible label, as the other library specs read controls.
@@ -216,6 +216,58 @@ describe('Library view memory release gate', () => {
       await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual(opening);
       expect(await moviesLinks(browser)).toEqual(['/vela/library/movies']);
     } finally {
+      await clearPreference(browser);
+    }
+  });
+
+  test('after a link to another tab, picking a tab keeps the saved sort', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    try {
+      await openMovies(app, screen);
+      await pickYear(browser, screen);
+      await openMovies(app, screen, '?view=collections');
+      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
+      await screen.getByRole('tab', 'Library').first().tap();
+      await expect.poll(() => shown(browser)).toEqual({ tab: 'Library', params: { view: 'library' } });
+      await expect.poll(() => saved(browser)).toEqual(entry);
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+    } finally {
+      await clearPreference(browser);
+    }
+  });
+
+  test('a second tab keeps an unrelated library\'s saved choice, and an entry cleared in one tab stays cleared', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    const first = browser.tabs().find(tab => tab.isActive())!;
+    const shows = { viewer: 'viewer-demo', library: 'shows' };
+    let second: Awaited<ReturnType<Browser['newTab']>> | undefined;
+    try {
+      // TV Shows open in a second tab; Movies saved in the first; then Library picked in TV Shows.
+      second = await browser.newTab();
+      await app.open('/vela/library/shows');
+      await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
+      await first.activate();
+      await openMovies(app, screen);
+      await pickYear(browser, screen);
+      await second.activate();
+      await screen.getByRole('tab', 'Library').first().tap();
+      await expect.poll(() => saved(browser)).toEqual([...entry, { ...shows, choice: { view: 'library' } }]);
+
+      // Movies picks its opening again in the first tab; then TV Shows picks Collections.
+      await first.activate();
+      await screen.getByTestId('library-sort').first().tap();
+      await screen.getByRole('radio', 'Recommended order').tap();
+      await screen.getByRole('button', 'Done').tap();
+      await screen.getByRole('tab', 'Recommendations').first().tap();
+      await expect.poll(() => saved(browser)).toEqual([{ ...shows, choice: { view: 'library' } }]);
+      await second.activate();
+      await screen.getByRole('tab', 'Collections').first().tap();
+      await expect.poll(() => saved(browser)).toEqual([{ ...shows, choice: { view: 'collections' } }]);
+    } finally {
+      if (second && !second.isClosed()) await second.close();
       await clearPreference(browser);
     }
   });

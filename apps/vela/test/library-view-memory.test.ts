@@ -176,10 +176,10 @@ test('a press that changes what is on show is kept', () => {
   library.dispatch('librarySortFlip', '');
   expect(library.saved()).toEqual({ view: 'library', sort: 'year', direction: 'asc' });
   library.dispatch('libraryView', 'recommended');
-  expect(library.saved()).toEqual({ sort: 'year', direction: 'desc' });
+  expect(library.saved()).toEqual({ sort: 'year', direction: 'asc' });
 });
 
-test('choosing a Live tab or Genres clears the saved tab and keeps the sort; Library after a first Live tab is kept', () => {
+test('choosing the opening\'s own Live tab clears the saved tab and keeps the sort; Library after a first Live tab is kept', () => {
   const liveFirst = destination({ tabs: [{ id: 'tv', label: 'Live', kind: 'live' }, { id: 'library', label: 'Library', kind: 'library' }, { id: 'collections', label: 'Collections', kind: 'collections' }] });
   // The opening is the first declared tab, Live, whether or not the server plays it now.
   expect(libraryOpening(opener({}, { libraries: [liveFirst] }).store, liveFirst).defaults).toEqual({ view: 'tv', sort: 'server', direction: 'asc' });
@@ -190,29 +190,58 @@ test('choosing a Live tab or Genres clears the saved tab and keeps the sort; Lib
   const onLibrary = page('library', year, { model: { tabs: liveFirst.tabs, ...year }, library: liveFirst });
   onLibrary.dispatch('libraryView', 'tv');
   expect(onLibrary.saved()).toEqual(year);
-  // A sort picked on the Live tab keeps no tab either.
+  // A sort picked on the Live tab leaves the saved tab as it is.
   onLive.dispatch('librarySortFlip', '');
-  expect(onLive.saved()).toEqual({ sort: 'year', direction: 'asc' });
-  // On a server without tabs, Genres is not kept.
+  expect(onLive.saved()).toEqual({ view: 'library', sort: 'year', direction: 'asc' });
+  // On a server without tabs, Genres is not kept and leaves the saved choice.
   const plain = page('', year, { model: { tabs: undefined, ...year }, view: 'library', library: destination({ tabs: undefined }) });
   plain.dispatch('libraryView', 'genres');
-  expect(plain.saved()).toEqual(year);
+  expect(plain.saved()).toEqual(kept);
 });
 
-test('choosing a Live tab from a route without a sort keeps the saved sort and clears the tab', () => {
-  const library = page('library', {}, { model: { tabs: destination().tabs } });
-  library.dispatch('libraryView', 'tv');
-  expect(library.saved()).toEqual({ sort: 'year', direction: 'desc' });
-});
-
-test('choosing Genres on a server without tabs from a route without a sort keeps the saved sort and clears the tab', () => {
-  const library = page('', {}, { model: { tabs: undefined }, view: 'library', library: destination({ tabs: undefined }) });
-  library.dispatch('libraryView', 'genres');
-  expect(library.saved()).toEqual({ sort: 'year', direction: 'desc' });
-});
-
-test('choosing a Live tab from a route with another sort leaves the saved sort as it is', () => {
+test('choosing a Live tab from a route with another sort leaves the saved choice as it is', () => {
   const library = page('library', { sort: 'title', direction: 'asc' }, { model: { tabs: destination().tabs, sort: 'title', direction: 'asc' } });
   library.dispatch('libraryView', 'tv');
+  expect(library.saved()).toEqual(kept);
+});
+
+test('after following a link with other values, a tab or sort the viewer picks changes only that field of the saved choice', () => {
+  const withCollections = destination({ tabs: [...destination().tabs!, { id: 'collections', label: 'Collections', kind: 'collections' }] });
+  const linked = () => page('collections', {}, { model: { tabs: withCollections.tabs }, library: withCollections });
+  // A link to Collections with the library's default sort; the viewer picks Library: the saved sort stays.
+  const tab = linked();
+  tab.dispatch('libraryView', 'library');
+  expect(tab.saved()).toEqual(kept);
+  // Picking the library's first tab clears only the saved tab.
+  const opening = linked();
+  opening.dispatch('libraryView', 'recommended');
+  expect(opening.saved()).toEqual({ sort: 'year', direction: 'desc' });
+  // A sort picked there keeps the saved tab.
+  const sorted = linked();
+  sorted.dispatch('librarySort', 'title');
+  expect(sorted.saved()).toEqual({ view: 'library', sort: 'title', direction: 'asc' });
+  // Picking the default sort clears only the saved sort.
+  const reset = page('collections', { sort: 'title', direction: 'asc' }, { model: { tabs: withCollections.tabs, sort: 'title', direction: 'asc' }, library: withCollections });
+  reset.dispatch('librarySort', 'server');
+  expect(reset.saved()).toEqual({ view: 'library' });
+});
+
+test('a Live tab or Genres the memory does not keep leaves the saved choice; only the opening\'s own tab clears the saved tab', () => {
+  const library = page('library', {}, { model: { tabs: destination().tabs } });
+  library.dispatch('libraryView', 'tv');
+  expect(library.saved()).toEqual(kept);
+  const plain = page('', {}, { model: { tabs: undefined }, view: 'library', library: destination({ tabs: undefined }) });
+  plain.dispatch('libraryView', 'genres');
+  expect(plain.saved()).toEqual(kept);
+  const liveFirst = destination({ tabs: [{ id: 'tv', label: 'Live', kind: 'live' }, { id: 'library', label: 'Library', kind: 'library' }] });
+  const opening = page('library', {}, { model: { tabs: liveFirst.tabs }, library: liveFirst });
+  opening.dispatch('libraryView', 'tv');
+  expect(opening.saved()).toEqual({ sort: 'year', direction: 'desc' });
+});
+
+test('a tab press leaves a saved sort the library does not offer right now exactly as stored', () => {
+  const withoutYear = destination({ browse: { sorts: [{ id: 'server', directions: ['asc'] }, { id: 'title', directions: ['asc', 'desc'] }], defaultSort: 'server', defaultDirection: 'asc' } });
+  const library = page('library', {}, { model: { tabs: destination().tabs }, library: withoutYear });
+  library.dispatch('libraryView', 'recommended');
   expect(library.saved()).toEqual({ sort: 'year', direction: 'desc' });
 });

@@ -7,16 +7,16 @@ import { facetCollectionQuery, watchStateFacet, type LibraryQuery, type LibraryV
 import type { SkinHost } from '@vela/skin';
 import type { CollectionState } from './collection-page';
 import type { LibraryState } from './library-page';
-import { collectionHref, collectionRoute, filteredBy, flipped, keptView, paramsOf, sortedBy } from './library-query';
+import { collectionHref, collectionRoute, filteredBy, flipped, paramsOf, sortedBy } from './library-query';
 import { webHref } from '../action-href';
 
 function view(query: LibraryQuery): void {
   router.setParams(paramsOf(query));
 }
 
-/** Keeps the tab and sort the viewer picked for this library; with no choice (a Live tab or legacy
- * Genres), clears only the saved tab. */
-export type RememberView = (choice?: LibraryViewChoice) => void;
+/** Keeps the field the viewer changed in this library (its tab, or its sort and direction), leaving
+ * the rest of the saved choice as stored. */
+export type RememberView = (change: LibraryViewChoice) => void;
 
 export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, library: LibraryState, remember?: RememberView): SkinHost {
   const { model: source } = library.page;
@@ -37,7 +37,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
     const sort = own?.sort ?? next.sort;
     const direction = own?.direction ?? next.direction;
     const changed = next !== query && (!model || sort !== model.sort || (!!direction && direction !== model.direction));
-    if (changed && !inCollection) remember?.({ view: keptView(model?.tabs, shown), sort: next.sort, direction: next.direction });
+    if (changed && !inCollection) remember?.({ sort: next.sort, direction: next.direction });
     view(next);
   };
   const collectionDestination = (arg: string) => {
@@ -76,7 +76,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
       case 'libraryView':
         if (model?.tabs ? model.tabs.some(tab => tab.id === arg && ['recommended', 'library', 'collections', 'people', 'live', 'view'].includes(tab.kind)) : ['recommended', 'library', 'collections', 'genres'].includes(arg)) {
           router.setParams({ ...(library.page.facetTitle ? paramsOf({}) : {}), view: arg, collectionId: undefined, facetTitle: undefined, start: undefined });
-          if (!inCollection && arg !== shown) remember?.(keptView(model?.tabs, arg) ? { view: arg, sort: query.sort, direction: query.direction } : undefined);
+          if (!inCollection && arg !== shown) remember?.({ view: arg });
         }
         return;
       case 'libraryMore':

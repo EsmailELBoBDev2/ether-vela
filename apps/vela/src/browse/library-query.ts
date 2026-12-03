@@ -53,13 +53,16 @@ export function libraryOpenParams(store: LibraryStore, id: string): Pick<Library
   return { ...(view ? { view } : {}), ...(sort ? { sort: sort.id, ...(saved.direction ? { dir: saved.direction } : {}) } : {}) };
 }
 
-/** What a Watch or Read library page hands its presses to: each choice kept against the library's
- * opening. No choice clears only the saved tab, keeping a saved sort the library still offers. */
-export function libraryRemember(store: LibraryStore & Pick<Vela, 'libraryViews'>, id: string, library: Destination | undefined): ((choice?: LibraryViewChoice) => void) | undefined {
+/** What a Watch or Read library page hands its presses to: only the field the viewer changed (the
+ * tab, or the sort and direction), applied to the saved choice as stored at that moment and kept
+ * against the library's opening, which clears a field set to the opening's own. A tab the memory
+ * does not keep (a Live tab or legacy Genres) changes nothing, unless it is the opening's. */
+export function libraryRemember(store: LibraryStore & Pick<Vela, 'libraryViews'>, id: string, library: Destination | undefined): ((change: LibraryViewChoice) => void) | undefined {
   if (!keepsLibraryView(library)) return undefined;
-  return choice => {
-    const { sort, dir } = choice ? {} : libraryOpenParams(store, id);
-    store.libraryViews.remember(id, choice ?? { sort, direction: dir } as LibraryViewChoice, libraryOpening(store, library).defaults);
+  return change => {
+    const { views, defaults } = libraryOpening(store, library);
+    if (change.view !== undefined && change.view !== defaults.view && !views.includes(change.view)) return;
+    store.libraryViews.remember(id, change, defaults);
   };
 }
 

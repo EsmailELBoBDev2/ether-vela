@@ -94,15 +94,31 @@ export class LibraryViews {
     this.box.update('libraryViews', current => ({ ...loaded, ...current }));
   }
 
-  /** Keep what the viewer chose for a library, for the active viewer; a choice equal to the
-   * library's `defaults` (its first tab, its default sort and direction) clears the entry. */
-  remember(libraryId: string, choice: LibraryViewChoice, defaults: LibraryViewChoice): void {
+  /** Take the stored entries as they are now, after another copy of the app (a second browser tab)
+   * wrote them. */
+  refresh(stored: unknown): void {
+    const next = storedLibraryViews(stored);
+    this.box.update('libraryViews', () => next);
+  }
+
+  /** Run before each change, so the change applies to the entries as stored at that moment (a
+   * second browser tab may have changed them). */
+  beforeChange?: () => void;
+
+  /** Keep the fields the viewer changed for a library (those `change` names: the tab, or the sort
+   * and direction), for the active viewer, leaving the others as held; a changed field equal to the
+   * library's `defaults` (its first tab, its default sort and direction) is cleared, and an entry
+   * left with nothing is removed. */
+  remember(libraryId: string, change: LibraryViewChoice, defaults: LibraryViewChoice): void {
     const { serverId, viewerId } = this.box.get().auth;
     if (!serverId || !viewerId || !libraryId) return;
     const key = libraryViewKey(serverId, viewerId, libraryId);
-    const next = libraryViewChoice(choice, defaults);
+    this.beforeChange?.();
+    const edited = libraryViewChoice(change, defaults) ?? {};
+    const sorted = 'sort' in change || 'direction' in change;
     this.box.update('libraryViews', current => {
       const held = current[key];
+      const next = entry('view' in change ? edited.view : held?.view, sorted ? edited.sort : held?.sort, sorted ? edited.direction : held?.direction);
       if (!next) {
         if (!held) return current;
         const { [key]: _removed, ...rest } = current;

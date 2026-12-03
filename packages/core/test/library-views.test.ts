@@ -117,4 +117,16 @@ describe('library views store', () => {
     forget('srv-2');
     expect(Object.keys(box.get().libraryViews).sort()).toEqual([libraryViewKey('srv-1', 'viewer-a', 'movies'), libraryViewKey('srv-1', 'viewer-a', 'shows')].sort());
   });
+
+  test('a change keeps the fields it does not name as stored, even one that has since become the default', () => {
+    const { box, store } = setup('srv-1', 'viewer-a');
+    store.remember('movies', { view: 'library', sort: 'year', direction: 'desc' }, defaults);
+    // The server's default sort is now Year, descending; only the tab is pressed.
+    const now = { view: 'recommended', sort: 'year', direction: 'desc' } as const;
+    store.remember('movies', { view: 'collections' }, now);
+    expect(viewerLibraryView(box.get(), 'movies')).toEqual({ view: 'collections', sort: 'year', direction: 'desc' });
+    // Picking that default explicitly clears it.
+    store.remember('movies', { sort: 'year', direction: 'desc' }, now);
+    expect(viewerLibraryView(box.get(), 'movies')).toEqual({ view: 'collections' });
+  });
 });
