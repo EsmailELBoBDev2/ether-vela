@@ -4,8 +4,9 @@
 import { startTransition } from 'react';
 import { router } from '../router';
 import type { Vela as Store } from '@vela/core';
+import { calendarOffered } from '@vela/core';
 import { screenOf } from '../plugin-screens';
-import { isLiveDestination } from '../navigation';
+import { CALENDAR_DESTINATION, isLiveDestination } from '../navigation';
 
 /** Row entries that open as a collection page rather than a title. */
 export const COLLECTION_KINDS = ['collection', 'directory', 'playlist'];
@@ -19,6 +20,10 @@ export function switchSection(go: (options: { inTransition: true }) => void): vo
 
 /** A library from the shell or home. Moving between libraries replaces the page, so Back is home. */
 export function openLibrary(store: Store, id: string, fromRoute: string): void {
+  if (id === CALENDAR_DESTINATION) {
+    if (fromRoute !== 'calendar' && calendarOffered(store.getState())) switchSection(options => router.push('/calendar', options));
+    return;
+  }
   const screen = screenOf(id);
   if (screen) {
     const target = { pathname: '/screen/[id]' as const, params: { id: screen } };

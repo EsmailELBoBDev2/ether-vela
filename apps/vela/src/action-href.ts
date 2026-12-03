@@ -1,5 +1,6 @@
 import type { Action } from '../../../packages/protocol/skin';
 import type { Place } from './actions';
+import { CALENDAR_DESTINATION } from './navigation';
 import { playParams } from './play-action';
 
 const TITLE_KINDS = ['', 'movie', 'show', 'season', 'episode'];
@@ -18,7 +19,7 @@ export function actionHref(place: Place, action: Action, arg: string): string | 
   switch (action) {
     case 'home': return '/';
     case 'live': return '/live';
-    case 'library': return arg ? `/library/${encodeURIComponent(arg)}` : undefined;
+    case 'library': return arg === CALENDAR_DESTINATION ? '/calendar' : arg ? `/library/${encodeURIComponent(arg)}` : undefined;
     case 'playlists': return '/playlists';
     case 'manageLibraries': return '/libraries';
     case 'downloads': return '/downloads';

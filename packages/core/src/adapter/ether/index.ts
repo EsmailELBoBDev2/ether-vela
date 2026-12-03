@@ -608,6 +608,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     }
   }
 
+  calendar(window: V.CalendarQuery, signal?: AbortSignal): Promise<V.CalendarResponse> {
+    return this.http.request('GET', `/calendar${query(window)}`, undefined, { ...CACHED, signal });
+  }
+
   playlists(cursor?: string, limit?: number) {
     return this.http.request<V.Page<V.PlaylistCard>>('GET', `/playlists${query({ cursor, limit })}`, undefined, CACHED);
   }

@@ -8,7 +8,7 @@ import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela
 import type { LiveEnv } from '@vela/skin/src/widgets/guide';
 import { waitForResumeSeason, detailSeason, selectedDetailSeason } from './detail-season';
 import { screenDestinationId, withScreens } from './plugin-screens';
-import { canManageLibraries, homeForNavigation, navigationOf } from './navigation';
+import { CALENDAR_DESTINATION, canManageLibraries, homeForNavigation, navigationOf } from './navigation';
 import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
 import { appRenderTier } from './render-tier';
@@ -55,7 +55,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     canVisualize: canVisualize === true,
     viewer: state.auth.viewer,
     viewerAvatar: home.value?.viewerAvatar ?? '',
-    section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'screen' ? screenDestinationId(entry) : 'home',
+    section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'calendar' ? CALENDAR_DESTINATION : route === 'screen' ? screenDestinationId(entry) : 'home',
     query: state.search.query,
     small: width < 640,
     landscapePhone: isLandscapePhone(width, height ?? 0, Platform.isTV || (Platform.OS === 'ios' && Platform.isPad)),

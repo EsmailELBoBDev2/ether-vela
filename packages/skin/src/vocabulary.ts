@@ -362,7 +362,8 @@ export const VOCABULARY: Record<string, Accessor> = {
   'nav.sectionName': (_, e) => {
     if (e.section === 'home') return t('ui.home');
     if (e.section === 'live') return t('ui.live');
-    return e.libraries.find(library => library.id === e.section)?.name.trim() || t('ui.library');
+    return e.navigation.find(destination => destination.id === e.section)?.name.trim()
+      || e.libraries.find(library => library.id === e.section)?.name.trim() || t('ui.library');
   },
   'nav.more': (_, e) => yes(!!e.navMeasuring || (e.navOut?.length ?? 0) > 0),
   'nav.liveMore': (_, e) => yes(!e.navMeasuring && (e.navOut ?? []).includes('live')),
