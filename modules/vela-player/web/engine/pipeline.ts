@@ -281,6 +281,9 @@ export class SegmentPipeline {
   async run(ladder: Rendition[], position: number, live: boolean, signal: AbortSignal, streamUrl?: string, positioned?: () => void) {
     const MS = mediaSourceClass();
     if (!MS) throw new PlaybackFault('MediaSource unavailable', 'source');
+    // WebKit can cross a small leading gap by starting playback at zero.
+    // Forcing a seek during preroll can stall its media pipeline.
+    const browserStartsAtZero = !live && position === 0 && this.startupPositionPending;
     if (!ladder.length && streamUrl) {
       this.stream = { id: STREAM_RENDITION, url: streamUrl, bandwidth: 0, mime: 'video/mp4', codecStatus: 'pending' };
       ladder = [this.stream];
@@ -429,7 +432,7 @@ export class SegmentPipeline {
         : playableBufferAhead(this.video.currentTime, timeRanges(this.video.buffered));
       const target = live ? this.liveTargetSeconds + this.nominalSegmentSeconds * 2 : 30;
       if (seekingTo === null && (ahead >= target || !this.streamingAllowed)) {
-        if (!live && !first) this.jumpPlaybackGap(false);
+        if (!live && !first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
         await delay(250, signal);
         continue;
       }
@@ -617,6 +620,8 @@ export class SegmentPipeline {
             continue;
           }
           start = landing;
+        } else if (browserStartsAtZero) {
+          start = gapJump(start, timeRanges(this.video.buffered), false, true) ?? start;
         }
         // Assigning currentTime at zero still starts a media seek. Start-over media is
         // already at zero, and a flush while its first frames are arriving can stall WebKit.
@@ -638,7 +643,7 @@ export class SegmentPipeline {
       }
       await this.audio?.evict(this.video.currentTime - retain, signal);
       if (this.video.readyState >= 3 && !this.video.paused) played = true;
-      this.jumpPlaybackGap(live && !played);
+      this.jumpPlaybackGap(live && !played, browserStartsAtZero && !played);
       if (live && this.video.buffered.length) {
         this.video.playbackRate = this.livePlaybackRate;
       }
@@ -756,10 +761,10 @@ export class SegmentPipeline {
     }
   }
 
-  private jumpPlaybackGap(liveStarting: boolean) {
+  private jumpPlaybackGap(liveStarting: boolean, browserStartsAtZero = false) {
     // Live startup can also jump a large hole before its first media.
     if (this.video.seeking || this.video.readyState >= 3) return;
-    const to = gapJump(this.video.currentTime, timeRanges(this.video.buffered), liveStarting);
+    const to = gapJump(this.video.currentTime, timeRanges(this.video.buffered), liveStarting, browserStartsAtZero);
     if (to !== null) this.video.currentTime = to;
   }
 }

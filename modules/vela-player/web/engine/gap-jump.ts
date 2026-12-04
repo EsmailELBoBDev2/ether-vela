@@ -12,6 +12,8 @@ export const TINY_GAP_SECONDS = 0.25;
 const NEAR_SECONDS = 0.02;
 /** Land just inside the range, past any rounding at its edge. */
 const LAND_SECONDS = 0.01;
+// WebKit's PlatformTimeRanges::timeFudgeFactor for media around the playhead.
+const WEBKIT_START_TOLERANCE_SECONDS = 2002 / 24000;
 
 export interface MediaRange {
   start: number;
@@ -39,10 +41,11 @@ export function playableBufferAhead(currentTime: number, ranges: readonly MediaR
  * over even from inside the range before it: a playhead a few frames short of a range's end stalls
  * there, in front of the next one.
  */
-export function gapJump(currentTime: number, ranges: readonly MediaRange[], liveStarting: boolean): number | null {
+export function gapJump(currentTime: number, ranges: readonly MediaRange[], liveStarting: boolean, browserStartsAtZero = false): number | null {
   const ahead = ranges.filter((r) => r.start > currentTime).sort((a, b) => a.start - b.start)[0];
   if (!ahead) return null;
   const gap = ahead.start - currentTime;
+  if (browserStartsAtZero && currentTime === 0 && gap <= WEBKIT_START_TOLERANCE_SECONDS) return null;
   if (gap > NEAR_SECONDS && gap <= TINY_GAP_SECONDS) return ahead.start + LAND_SECONDS;
   const buffered = ranges.some((r) => currentTime >= r.start - NEAR_SECONDS && currentTime < r.end);
   return liveStarting && !buffered && gap > TINY_GAP_SECONDS ? ahead.start + LAND_SECONDS : null;

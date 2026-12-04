@@ -152,7 +152,8 @@ export async function activateSource(
       pipeline.maxLiveDrift = context.session.current?.liveMaxDrift ?? 45;
       pipeline.abr.manual = context.quality.manual;
       const live = !!context.session.current?.live;
-      pipeline.startupPositionPending = live && !!context.session.pendingSeek && 'ManagedMediaSource' in globalThis;
+      pipeline.startupPositionPending = 'ManagedMediaSource' in globalThis &&
+        (live ? !!context.session.pendingSeek : position === 0);
       const run = (positioned?: () => void) => pipeline.run(source.renditions ?? [], position, live, token.signal, source.url, positioned);
       if (pipeline.startupPositionPending) {
         initialPosition = new Promise<void>((resolve, reject) => {
@@ -219,8 +220,8 @@ export async function activateSource(
     await Promise.all([metadata(context, token), initialPosition]);
     cancelled(token.signal);
     if (context.media.pipeline?.startupPositionPending) {
-      // A fresh live source may expose metadata before MSE places its first seek.
-      // Let the seek settle before playback starts so WebKit does not park its media clock.
+      // WebKit can expose metadata before the first buffered range. Start
+      // playback once startup media has arrived and any initial seek has settled.
       await mediaReady(context, token, 'seeked');
       cancelled(token.signal);
       context.media.pipeline.startupPositionPending = false;
@@ -266,7 +267,7 @@ function mediaReady(context: HostContext, token: Generation, event: 'loadedmetad
       : context.watchdog.startupDeadlineMs;
     const timer = setTimeout(() => {
       clean();
-      reject(new PlaybackFault(event === 'seeked' ? 'Initial live seek deadline exceeded' : 'Metadata deadline exceeded', 'network', true));
+      reject(new PlaybackFault(event === 'seeked' ? 'Initial seek deadline exceeded' : 'Metadata deadline exceeded', 'network', true));
     }, remaining);
     const clean = () => {
       clearTimeout(timer);
