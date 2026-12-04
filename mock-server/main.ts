@@ -1618,6 +1618,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
           s.plan.state = 'ended';
           fail('playback', 'version_switch_failed', 'Replacement failed after the previous stream closed', {}, 409);
         }
+        if (faults.keepVersionOnSwitchOnce) {
+          faults.keepVersionOnSwitchOnce = false;
+          return json(s.plan);
+        }
         const prepareKey = `${s.plan.sessionId}:${version.id}`;
         if (version.availability === 'fetch' && !preparedVersions.has(prepareKey)) {
           preparedVersions.add(prepareKey);

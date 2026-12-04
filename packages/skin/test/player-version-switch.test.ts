@@ -1,10 +1,44 @@
 import { expect, test } from 'bun:test';
 import { present } from '../src/widgets/player/present';
-import { failedVersionSwitch, versionSwitchOrigin } from '../src/widgets/player/version-switch';
+import { failedVersionSwitch, versionSwitchOrigin, versionSwitchOutcome } from '../src/widgets/player/version-switch';
 
 const plan = { sessionId: 'watch', sourceGeneration: 3, seekGeneration: 3, positionSeconds: 240,
   selectedVersionId: 'auto', playingVersionId: '1080p-release' };
 const playing = { ...plan, seekTarget: null, waiting: false, position: 242, state: 'playing' } as const;
+
+test('an accepted request settles only after the selected release is ready on the current generations', () => {
+  const replacement = { ...plan, selectedVersionId: '4k', sourceGeneration: 4, seekGeneration: 4 };
+  const ready = { ...playing, sourceGeneration: 4, seekGeneration: 4 };
+  expect(versionSwitchOutcome(replacement, playing, '4k', true).kind).toBe('waiting');
+  expect(versionSwitchOutcome(replacement, { ...ready, videoPresented: false }, '4k', true).kind).toBe('waiting');
+  expect(versionSwitchOutcome(replacement, ready, '4k', false).kind).toBe('waiting');
+  expect(versionSwitchOutcome(replacement, { ...ready, videoPresented: true }, '4k', true).kind).toBe('ready');
+  expect(versionSwitchOutcome(replacement, { ...ready, state: 'paused' }, '4k', true).kind).toBe('ready');
+});
+
+test('an acknowledged switch returning the old release is visible without restarting a healthy player', () => {
+  const origin = versionSwitchOrigin(plan, playing, false);
+  expect(versionSwitchOutcome(plan, playing, '4k', false).kind).toBe('waiting');
+  expect(versionSwitchOutcome(plan, playing, '4k', true).kind).toBe('different');
+  expect(failedVersionSwitch(origin, plan, playing, false, 'different_release', '4k')).toEqual({ kind: 'keep' });
+});
+
+test('an unavailable outgoing release can still be replaced', () => {
+  const unavailable = { ...plan, sourceFailure: 'version_unavailable' } as const;
+  expect(versionSwitchOutcome(unavailable, playing, '4k', false).kind).toBe('waiting');
+  expect(versionSwitchOutcome({ ...unavailable, selectedVersionId: '4k' }, playing, '4k', true).kind).toBe('unavailable');
+});
+
+test('a failed replacement restores the outgoing seek and pause, ignoring the new source clock', () => {
+  const origin = versionSwitchOrigin(plan, playing, false);
+  const replacement = { ...plan, selectedVersionId: '4k', playingVersionId: '4k', sourceGeneration: 4, seekGeneration: 5 };
+  const failure = { kind: 'decoder', message: 'Decoder unavailable', recoverable: false } as const;
+  const failed = { ...playing, state: 'failed', failure, position: 0, sourceGeneration: 4, seekGeneration: 5 } as const;
+  expect(versionSwitchOutcome(replacement, failed, '4k', true)).toEqual({ kind: 'failed', failure });
+  expect(failedVersionSwitch(origin, replacement, failed, true, undefined, '4k', { ...playing, seekTarget: 300 })).toEqual({
+    kind: 'restart', position: 300, versionId: '1080p-release', paused: true,
+  });
+});
 
 test('a refused switch restarts the actual release at the last position if playback stalls', () => {
   const origin = versionSwitchOrigin(plan, playing, false);
