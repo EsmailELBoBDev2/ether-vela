@@ -33,7 +33,7 @@ import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
-import { guidedTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { guidedTvFocus, isTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
@@ -47,7 +47,7 @@ import { itemKey, items } from './screen/items';
 import { luminance } from './screen/colour';
 import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
 import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } from './scroll-styles';
-import { boxPointerPolicy } from './pointer-policy';
+import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
 import { fitKey, measureCopy, navOverflow, type FitItem } from './nav-fit';
@@ -291,8 +291,17 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   return { own, text, fx, style, parentDirection };
 }
 
-function useBoxPointer(style: ViewStyle) {
-  return boxPointerPolicy(style.pointerEvents, useContext(PointerInheritance), web);
+function useBoxPointer(node: Extract<RNode, { kind: 'box' }>, style: ViewStyle) {
+  const inherited = useContext(PointerInheritance);
+  const own = style.pointerEvents;
+  // Keep native focus regions and their ancestors interactive for directional navigation.
+  const preserveTvFocus = isTvFocus() && (own === 'none' || own === 'box-none' || inherited === 'none')
+    && (node.role === 'navigation' || !!node.escape?.length || focusableWithin(node));
+  const policy = boxPointerPolicy(own, inherited, web, preserveTvFocus);
+  const limit = systemTvFocus() && own === 'none' && !preserveTvFocus
+    ? use(ShellHeader)?.decorationLimits.get(node) : undefined;
+  if (limit === undefined || typeof style.zIndex !== 'number' || style.zIndex <= limit) return policy;
+  return { ...policy, style: { ...policy.style, zIndex: limit } };
 }
 
 function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
@@ -324,7 +333,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   wrapActionRow(node, rows);
   if (resume) fitHeroResumePart(node, rows);
   const { text, fx, style } = useBoxLayout(node, rows, host);
-  const pointer = useBoxPointer(style);
+  const pointer = useBoxPointer(node, style);
   if (fx.hidden) return null;
   const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
   const Frame = frameFor(node) as typeof AView;
@@ -566,7 +575,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
       transitionTimingFunction: ['ease-in-out'] };
   }
-  const pointer = useBoxPointer(style);
+  const pointer = useBoxPointer(node, style);
   const instant = useContext(InstantContent);
   const leaving = useContext(Leaving) && !!node.escape?.length;
   // Only a node with endless motion reads the screen's activity (use() may be conditional): a
@@ -948,7 +957,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     const button = press ? (
       <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}
-        pointerEvents={web ? undefined : pointer.content === 'none' ? 'none' : 'auto'}
+        pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
         {...(web ? { dataSet: { velaFocus: 'frame', ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;

@@ -602,7 +602,7 @@ test.each([
   const overlays = new Set(['cinematic', 'kids', 'latenight', 'lounge']);
   for (const [name, doc] of documents) {
     const resolved = resolveDocument(doc, width);
-    const headers = shellHeader(resolved.shell!, { index: 0 }, { small: width < 600, flags: [] } as unknown as Env);
+    const { headers } = shellHeader(resolved.shell!, { index: 0 }, { small: width < 600, flags: [] } as unknown as Env);
     if (name === 'index' && width > 390) {
       expect(headers, name).toHaveLength(0);
       continue;
@@ -617,6 +617,24 @@ test.each([
         .toBe(name !== 'mochi' && name !== 'index');
     }
   }
+});
+
+test('system TV focus keeps pointer-transparent shell decoration below the navigation', () => {
+  const document = documents.find(([id]) => id === 'latenight')![1];
+  const root = resolveDocument(document, 1920).shell!;
+  const ctx = { index: 0 };
+  const env = { small: false, flags: [] } as unknown as Env;
+  const { headers, decorationLimits } = shellHeader(root, ctx, env, true);
+  const [navigation] = headers;
+  const level = Number(navigation.base.style['z-index']);
+  expect(decorationLimits.size).toBeGreaterThan(0);
+  for (const [overlay, limit] of decorationLimits) {
+    expect(overlay.base.style['pointer-events']).toBe('none');
+    expect(Number(overlay.base.style['z-index'])).toBeGreaterThan(level);
+    expect(limit).toBe(level - 1);
+  }
+  expect(decorationLimits.has(navigation)).toBe(false);
+  expect(shellHeader(root, ctx, env).decorationLimits.size).toBe(0);
 });
 
 test('Home header paint follows hero visibility and row focus', () => {

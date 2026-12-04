@@ -119,6 +119,7 @@ export const NavFit = createContext<((out: string[] | undefined) => void) | null
 
 export const ShellHeader = createContext<{
   headers: RNode[];
+  decorationLimits: ReadonlyMap<RNode, number>;
   height: number;
   bottom: number;
   flowHeight: number;
