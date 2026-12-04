@@ -30,11 +30,20 @@ const TINY_MEMORY_MIB = 1536;
 const LOW_RES_PIXELS = 1280;
 const SLOW_CPU_MHZ = 1500;
 
+function smallMemory(facts: DeviceFacts): boolean {
+  const memory = facts.totalMemoryMiB ?? 0;
+  return facts.lowRam === true || (memory > 0 && memory <= TINY_MEMORY_MIB);
+}
+
+/** Keep decoded artwork within the memory budget of small TV devices. */
+export function artworkWidthForDevice(width: number, facts: DeviceFacts): number {
+  return facts.tv && smallMemory(facts) ? Math.min(width, 1280) : width;
+}
+
 export function renderTier(facts: DeviceFacts): RenderTier {
   if (!facts.tv) return 'full';
-  if (facts.lowRam) return 'lite';
+  if (smallMemory(facts)) return 'lite';
   const memory = facts.totalMemoryMiB ?? 0;
-  if (memory > 0 && memory <= TINY_MEMORY_MIB) return 'lite';
   const small = memory > 0 && memory <= SMALL_MEMORY_MIB;
   const slowCpu = facts.littleCoresOnly === true || ((facts.maxCpuMHz ?? 0) > 0 && (facts.maxCpuMHz ?? 0) <= SLOW_CPU_MHZ);
   const screen = facts.screenPixels;

@@ -1,8 +1,8 @@
 import { getRandomValues } from 'expo-crypto';
-import { Dimensions } from 'react-native';
 import type { VelaPlatform } from '@vela/core';
 import { VelaPlayer } from '@vela/player';
 import { setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { screenArtWidth } from '../../vela/src/render-tier';
 import { config } from './config';
 import { secrets } from './storage';
 
@@ -19,10 +19,7 @@ export function aboutApp() {
   return { version: config.appVersion, build: String(config.buildNumber), platform: 'Vega OS' };
 }
 
-export function screenArtWidth() {
-  const { width, height, scale } = Dimensions.get('screen');
-  return Math.min(3840, Math.ceil(Math.max(width, height, 960) * Math.min(2, scale)));
-}
+export { screenArtWidth };
 
 export function platform(): VelaPlatform {
   VelaPlayer.setBrokerOrigin(config.server);
