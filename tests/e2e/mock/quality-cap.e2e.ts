@@ -4,6 +4,11 @@ import { waitForVideoPlayback } from './player-ready';
 
 describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap' }, () => {
   test('a widescreen 720p film starts within the Wi-Fi cap', async ({ app, browser, screen }) => {
+    const wifiCap = () => browser.evaluate(() => {
+      const key = 'vela.pref.player-settings.' + JSON.stringify(['ether', 'viewer-demo']);
+      const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+      return saved?.streaming?.wifi;
+    });
     // Exercise the WebKit resume path independently of the film suite's saved position.
     await app.open('/vela/watch/title-1-1?positionSeconds=99');
     await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
@@ -11,9 +16,8 @@ describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap'
     await screen.getByTestId('player-quality-button').tap();
     const wifi = screen.getByRole('radiogroup', 'On Wi-Fi');
     await expect(wifi).toBeVisible();
-    const capped = wifi.getByRole('radio', '720p');
-    await capped.press('Enter');
-    await expect(capped).toHaveAttribute('aria-checked', 'true');
+    await wifi.getByRole('radio', '720p').press('Enter');
+    await expect.poll(wifiCap).toBe('720p');
     await screen.getByTestId('player-quality-button').tap();
     await screen.getByTestId('player-close').tap();
 
@@ -42,9 +46,8 @@ describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap'
     await waitForVideoPlayback(browser, screen, 720);
     await expect(screen.getByTestId('player-quality')).toHaveText(/^720p(?:$| ·)/);
     await screen.getByTestId('player-quality-button').tap();
-    const original = wifi.getByRole('radio', 'Original');
-    await original.press('Enter');
-    await expect(original).toHaveAttribute('aria-checked', 'true');
+    await wifi.getByRole('radio', 'Original').press('Enter');
+    await expect.poll(wifiCap).toBe('original');
     await screen.getByTestId('player-close').tap();
   });
 });
