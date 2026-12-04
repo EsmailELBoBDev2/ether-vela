@@ -48,6 +48,7 @@ import type { SubtitleSearch } from '../media-actions';
 import { VelaError } from '../errors';
 import { EtherTransport } from './transport';
 import { randomId } from '../../protocol/id';
+import { readGuidePages } from '../../live/pages';
 import { localeContext } from '../../i18n';
 import type { ScreenTarget } from '../../screens/keys';
 import { streamSearch, type ScreenStreamQuery } from '../../screens/stream';
@@ -73,6 +74,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   Multiview, TileReplan, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
+  private lineupBatchLimit: number | undefined;
   private readonly credentials: Credentials;
   readonly independentHomeBootstrap = true;
   supportsPersonFilmography = false;
@@ -86,6 +88,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   resetOptionalCapabilities(): void {
     this.guideWindowLimits = undefined;
+    this.lineupBatchLimit = undefined;
     this.personSupport = this.librarySupport = 'unknown';
     this.personProbe = undefined;
     this.missingPeople.clear();
@@ -283,6 +286,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   // The server and its look
 
+  private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
+    this.guideWindowLimits = capabilities.liveGuideWindow;
+    const batch = capabilities.features?.liveLineupBatch;
+    this.lineupBatchLimit = batch?.available === true && Number.isInteger(batch.maxLimit) && batch.maxLimit > 100
+      ? Math.min(batch.maxLimit, 2048) : undefined;
+  }
+
   /** Concurrent and back-to-back reads (sign-in, the server list and the catalogue all ask while a
    * page loads) share one request; a read a few seconds later asks the server again. */
   private description?: { at: number; answer: Promise<V.ServerCapabilities> };
@@ -296,7 +306,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       answer.catch(() => { if (this.description === entry) this.description = undefined; });
     }
     const answer = await this.description.answer;
-    this.guideWindowLimits = answer.liveGuideWindow;
+    this.applyLiveCapabilities(answer);
     return answer;
   }
 
@@ -306,13 +316,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
-    this.guideWindowLimits = answer.liveGuideWindow;
+    this.applyLiveCapabilities(answer);
     return answer;
   }
 
   async declareClient(request: V.NegotiateRequest): Promise<void> {
     const answer = await this.http.request<V.NegotiateResponse>('POST', '/negotiate', request);
-    if (answer.capabilities) this.guideWindowLimits = answer.capabilities.liveGuideWindow;
+    if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
   }
 
   async appearance(signal?: AbortSignal) {
@@ -432,13 +442,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async home(fresh = false, signal?: AbortSignal): Promise<Home> {
     try {
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...BOOTSTRAP_CACHED, fresh, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.guideWindowLimits = answer.capabilities.liveGuideWindow;
+      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
       return answer;
     } catch (error) {
       const expired = error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired';
       if (!expired) throw error;
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...FRESH, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.guideWindowLimits = answer.capabilities.liveGuideWindow;
+      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
       return answer;
     }
   }
@@ -953,6 +963,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   channels(cursor?: string, limit?: number, signal?: AbortSignal) {
     return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal });
+  }
+
+  async guideLineup(): Promise<V.Channel[] | null> {
+    const limit = this.lineupBatchLimit;
+    if (!limit) return null;
+    return readGuidePages(cursor => this.http.request<V.Page<V.Channel>>(
+      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED));
   }
 
   guide(guideQuery: V.GuideQuery) {

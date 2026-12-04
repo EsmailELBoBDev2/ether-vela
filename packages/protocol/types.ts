@@ -78,6 +78,8 @@ export interface ServerCapabilities {
   /** Ether can enroll another Plex Home viewer without revoking the initiating grant. */
   plexHomeProfileEnroll?: boolean;
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
+    /** Opt-in larger pages for the full viewer channel lineup. */
+    liveLineupBatch?: Feature & { maxLimit: number };
     descriptiveSearch: Feature; aiSearch: Feature;
     /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */
     unifiedSearch?: Feature; typeAheadSearch?: TypeAheadSearchFeature; proactiveFallback: Feature; liveTV: Feature; livePreview?: LivePreviewFeature; libraryLive?: Feature; removeFromContinue?: Feature; extras: Feature; trailerPreview?: Feature; themeMusic?: Feature; audioFallback?: Feature; initialTrackSelection?: Feature; sessionTrackChanges?: Feature; extraPlayback?: Feature; versions?: Feature;

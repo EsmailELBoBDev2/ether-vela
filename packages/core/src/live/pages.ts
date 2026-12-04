@@ -1,0 +1,27 @@
+import { VelaError } from '../adapter/errors';
+import type { Page } from '../wire';
+
+async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>): Promise<T[]> {
+  const items: T[] = [];
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await read(cursor);
+    items.push(...page.items);
+    if (page.continuation === 'exhausted') break;
+    if (page.continuation === 'unknown') throw new Error('Guide pagination is incomplete');
+    if (!page.nextCursor || cursors.has(page.nextCursor)) throw new Error('Invalid guide continuation');
+    cursor = page.nextCursor;
+    cursors.add(cursor);
+  } while (true);
+  return items;
+}
+
+export async function readGuidePages<T>(read: (cursor?: string) => Promise<Page<T>>): Promise<T[]> {
+  try { return await readPages(read); }
+  catch (error) {
+    if (error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired') return readPages(read);
+    throw error;
+  }
+}
+
