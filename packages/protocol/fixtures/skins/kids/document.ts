@@ -75,20 +75,22 @@ const navMore: Node = { type: 'box', when: [{ test: 'nav.more' }], style: { posi
     children: [{ type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }, { test: 'dest.more' }], item: moreRow }] },
 ] };
 
-// The phone dock: the same three ways in, as big thumb targets along the bottom.
-const dockItem: Style = { position: 'relative', display: 'flex', 'flex-direction': 'column', 'border-radius': '22px', 'align-items': 'center', gap: '4px', flex: '1', 'min-width': '0px', 'padding-top': '10px', 'font-size': '12px', 'font-weight': '800' };
+// The compact dock scrolls when the viewer has more libraries than will fit.
+const dockItem: Style = { position: 'relative', display: 'flex', 'flex-direction': 'column', 'border-radius': '22px', 'align-items': 'center', gap: '4px', flex: '1', 'min-width': '70px', 'padding-top': '10px', 'font-size': '12px', 'font-weight': '800' };
 const dockBubble: Style = { position: 'absolute', top: '4px', left: '50%', width: '60px', height: '52px', 'margin-left': '-30px', 'border-radius': '20px' };
 const dockText: Style = { position: 'relative', 'line-clamp': '1', 'max-width': '100%', 'text-align': 'center' };
-const dock: Node = { type: 'box', role: 'navigation', label: '{s:mainNav}', when: [{ test: 'env.viewer' }, { test: 'env.small' }], style: { color: '$ink', position: 'absolute', left: '10px', right: '10px', bottom: 'calc(10px + env(safe-area-inset-bottom))', 'z-index': '20', display: 'flex', 'flex-direction': 'row', height: '76px', 'box-sizing': 'border-box', padding: '0px 6px',
+const dock: Node = { type: 'box', role: 'navigation', label: '{s:mainNav}', when: [{ test: 'env.viewer' }, { test: 'env.small' }], style: { color: '$ink', position: 'relative', 'margin-left': '10px', 'margin-right': '10px', 'margin-bottom': 'calc(10px + env(safe-area-inset-bottom))', 'z-index': '20', display: 'flex', 'flex-direction': 'column', height: '76px', 'flex-shrink': '0', 'box-sizing': 'border-box',
   'border-radius': '30px', 'background-color': '$card', 'box-shadow': '0px 6px 0px rgba(27, 37, 80, 0.08), 0px 18px 40px -12px rgba(27, 37, 80, 0.4)' }, children: [
-  { type: 'box', group: true, press: { action: 'home' }, label: '{s:watch}', a11y: { current: [{ test: 'env.section', is: 'eq', value: 'home' }] }, style: dockItem, focus: navFocus, children: [
-    { type: 'box', when: [{ test: 'env.section', is: 'eq', value: 'home' }], groupFocus: { opacity: '0' }, style: { ...dockBubble, 'background-color': '$sun' } },
-    { type: 'image', src: art('watch.svg'), alt: '', style: { width: '34px', height: '34px', position: 'relative' } },
-    { type: 'text', text: '{s:watch}', style: dockText },
+  { type: 'box', style: { display: 'flex', 'flex-direction': 'row', flex: '1', 'min-height': '0px', padding: '0px 6px', 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none', 'border-radius': '30px' }, children: [
+    { type: 'box', group: true, press: { action: 'home' }, label: '{s:watch}', a11y: { current: [{ test: 'env.section', is: 'eq', value: 'home' }] }, style: dockItem, focus: navFocus, children: [
+      { type: 'box', when: [{ test: 'env.section', is: 'eq', value: 'home' }], groupFocus: { opacity: '0' }, style: { ...dockBubble, 'background-color': '$sun' } },
+      { type: 'image', src: art('watch.svg'), alt: '', style: { width: '34px', height: '34px', position: 'relative' } },
+      { type: 'text', text: '{s:watch}', style: dockText },
+    ] },
+    { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }], item: { type: 'box', group: true, press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, style: dockItem, focus: navFocus, children: [
+      ...kindFill(dockBubble), ...kindIcon(34), { type: 'text', text: '{dest.name}', style: dockText },
+    ] } },
   ] },
-  { type: 'repeat', over: 'nav.destinations', when: [{ test: 'dest.kind', is: 'ne', value: 'live' }], item: { type: 'box', group: true, press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}', a11y: { current: [{ test: 'dest.on' }] }, style: dockItem, focus: navFocus, children: [
-    ...kindFill(dockBubble), ...kindIcon(34), { type: 'text', text: '{dest.name}', style: dockText },
-  ] } },
 ] };
 
 const roundButton = (size: number): Style => ({ position: 'relative', display: 'flex', 'align-items': 'center', 'justify-content': 'center', width: `${size}px`, height: `${size}px`, 'border-radius': '999px', 'flex-shrink': '0',
@@ -188,10 +190,10 @@ const gate: Node = { type: 'box', when: [{ test: 'env.viewer' }, { test: 'flag:g
 // The shell sets no ground or ink of its own: routes this document does not draw yet
 // (sign-in, title, libraries) keep their built-in look, and Home draws the daylight.
 const shell: Node = { type: 'box', style: { display: 'flex', 'flex-direction': 'column', height: '100%', 'min-height': '0px', 'font-family': rounded }, children: [
-  bar, dock,
+  bar,
   { type: 'slot', slot: 'children', style: { display: 'flex', 'flex-direction': 'column', flex: '1', 'min-height': '0px' },
     inner: { display: 'flex', 'flex-direction': 'column', 'flex-grow': '1', 'min-height': '0px', height: '100%', width: '100%' } as Style },
-  gate,
+  dock, gate,
 ] };
 
 // ---------------------------------------------------------------- home
@@ -316,8 +318,7 @@ const row: Node = { type: 'box', style: { position: 'relative', display: 'flex',
 ] };
 
 const home: Node = { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'min-height': '100%', 'padding-bottom': '56px', 'background-color': '$page', color: '$ink' },
-  // Room under the last row for the phone dock.
-  small: { 'padding-bottom': 'calc(110px + env(safe-area-inset-bottom))' }, children: [
+  small: { 'padding-bottom': '24px' }, children: [
   sky,
   hero,
   dots,

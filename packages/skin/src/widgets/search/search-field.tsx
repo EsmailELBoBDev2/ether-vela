@@ -26,6 +26,7 @@ import { fontSizeOf, textStyle } from '../../translate';
 import { placeholderRows } from './placeholder-text';
 import { openSystemSearch, systemSearch } from './system-search';
 import { liteRender, liteShadow } from '../../device-tier';
+import { luminance } from '../../screen/colour';
 
 function Glyph({ symbol, size, color }: { symbol: 'search' | 'close'; size: number; color: string }) {
   return (
@@ -43,6 +44,7 @@ export function SearchField({ ctx }: WidgetProps) {
   const host = useHost();
   const query = useQueryText();
   const ui = useMemo(() => resolveUi(host.doc.document.ui), [host.doc.document]);
+  const lightGlass = luminance(ui.ink) < 0.5;
   const [focused, setFocused] = useState(false);
   const [clearHover, setClearHover] = useState(false);
   // On TV the focused clear button fills with the ink, as the player's controls do.
@@ -180,7 +182,7 @@ export function SearchField({ ctx }: WidgetProps) {
     <>
     <View style={[styles.field, field, ring]}>
       {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
-      {Platform.OS !== 'android' && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
+      {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
       <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
         {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <View style={styles.edit}>
@@ -206,7 +208,7 @@ export function SearchField({ ctx }: WidgetProps) {
           {query.text === '' && (
             <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
               style={styles.placeholder}>
-              <Text numberOfLines={1} style={[quiet, { color: ui.inkQuiet }]}>{placeholder}</Text>
+              <Text numberOfLines={1} style={[quiet, { color: lightGlass ? ui.inkSecondary : ui.inkQuiet }]}>{placeholder}</Text>
             </View>
           )}
         </View>}
