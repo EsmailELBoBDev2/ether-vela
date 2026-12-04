@@ -86,6 +86,43 @@ describe('Disc menus deterministic release gate', () => {
     }
   });
 
+  test('desktop disc exit accepts a mouse and a window close waits for session deletion', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/title/disc-dvd');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+    await page.evaluate(() => {
+      Reflect.set(window, '__VELA_DESKTOP__', { platform: 'windows', version: 1 });
+      const matchMedia = window.matchMedia.bind(window);
+      window.matchMedia = query => query === '(any-pointer: none)'
+        ? new Proxy(matchMedia(query), { get: (target, key) => key === 'matches' ? true : Reflect.get(target, key, target) })
+        : matchMedia(query);
+    });
+    const menu = screen.getByTestId('detail-disc-menu');
+    await menu.tap();
+    const exit = screen.getByTestId('disc-exit');
+    await expect(exit).toBeVisible();
+    const deleted = discResponse(page, 'DELETE');
+    await exit.tap();
+    expect((await deleted).status()).toBe(204);
+
+    await menu.tap();
+    await expect(exit).toBeVisible();
+    const [closed, sent] = await Promise.all([
+      discResponse(page, 'DELETE'),
+      page.evaluate(async () => {
+        const requests: Promise<void>[] = [];
+        window.dispatchEvent(new CustomEvent('vela-window-closing', {
+          detail: { waitUntil: (request: Promise<void>) => requests.push(request) },
+        }));
+        await Promise.all(requests);
+        return requests.length;
+      }),
+    ]);
+    expect(sent).toBe(1);
+    expect(closed.status()).toBe(204);
+  });
+
   test('title actions put Versions after Disc menu and the sheet dismisses from backdrop or Escape', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/disc-dvd');

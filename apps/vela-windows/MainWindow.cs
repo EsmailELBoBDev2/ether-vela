@@ -26,6 +26,8 @@ internal sealed class MainWindow : Form
     private string? mediaPrefix;
     private Dictionary<string, string> mediaHeaders = new();
     private bool fullscreen;
+    private bool closePrepared;
+    private TaskCompletionSource<bool>? preparingClose;
     private Rectangle previousBounds;
     private FormWindowState previousState;
 
@@ -49,7 +51,7 @@ internal sealed class MainWindow : Form
         status.Text = "Starting Vela…";
         timer.Tick += (_, _) => playback?.Tick();
         Shown += async (_, _) => await InitializeAsync(smokeOutput);
-        FormClosing += (_, _) => SaveWindow();
+        FormClosing += PrepareWindowClose;
         FormClosed += (_, _) =>
         {
             timer.Stop();
@@ -59,6 +61,38 @@ internal sealed class MainWindow : Form
             browser.Dispose();
             mediaHeaders.Clear();
         };
+    }
+
+    private async void PrepareWindowClose(object? sender, FormClosingEventArgs e)
+    {
+        if (closePrepared || browser.CoreWebView2 is not { } page || e.CloseReason != CloseReason.UserClosing)
+        {
+            SaveWindow();
+            return;
+        }
+        // Disposing WebView2 does not reliably deliver pagehide or keep its
+        // requests alive. Wait briefly while the bundled UI closes its sessions.
+        e.Cancel = true;
+        if (preparingClose != null) return;
+        preparingClose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var dispatched = page.ExecuteScriptAsync("""
+                (async () => {
+                  const work = [];
+                  window.dispatchEvent(new CustomEvent('vela-window-closing', {
+                    detail: { waitUntil: promise => work.push(promise) }
+                  }));
+                  await Promise.allSettled(work);
+                  window.chrome.webview.postMessage({ kind: 'window-close-prepared' });
+                })();
+                """);
+            await Task.WhenAll(dispatched, preparingClose.Task).WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch { /* An unresponsive WebView must not prevent closing. */ }
+        if (IsDisposed) return;
+        closePrepared = true;
+        Close();
     }
 
     private async Task InitializeAsync(string? smokeOutput)
@@ -216,6 +250,11 @@ internal sealed class MainWindow : Form
             using var document = JsonDocument.Parse(e.WebMessageAsJson);
             var message = document.RootElement;
             string? kind = TextOf(message, "kind");
+            if (kind == "window-close-prepared")
+            {
+                preparingClose?.TrySetResult(true);
+                return;
+            }
             if (kind == "window-key")
             {
                 SetFullscreen(TextOf(message, "key") == "F11" && !fullscreen);

@@ -10,7 +10,7 @@ import { usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform } from 'react-native';
-import { createVela, stopSessionsOnPageHide, type Vela as Store, type VelaState } from '@vela/core';
+import { createVela, sendKeepalive, stopSessionsOnPageHide, type UnloadRequest, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
 import { VelaPlayer, VelaPlayerView } from '@vela/player';
 import { useFold } from '@vela/fold';
@@ -151,11 +151,15 @@ function runtimeStore(): NonNullable<typeof runtime> {
     // A closed or reloaded tab, or a page navigated away, stops its playback at the server.
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const { disc, playback } = runtime.store;
-      stopSessionsOnPageHide(window, {
-        stopOnUnload(send) {
-          disc.closeOnUnload(send);
-          return playback.stopOnUnload(send);
-        },
+      const stopOnUnload = (send: (request: UnloadRequest) => void) => {
+        disc.closeOnUnload(send);
+        return playback.stopOnUnload(send);
+      };
+      stopSessionsOnPageHide(window, { stopOnUnload });
+      // Desktop shells can wait for the requests before disposing their WebView.
+      window.addEventListener('vela-window-closing', event => {
+        const waitUntil = (event as CustomEvent<{ waitUntil(work: Promise<void>): void }>).detail?.waitUntil;
+        if (typeof waitUntil === 'function') stopOnUnload(request => waitUntil(sendKeepalive(request)));
       });
     }
   }
