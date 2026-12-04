@@ -8,7 +8,7 @@ namespace Vela.Windows;
 
 internal sealed class MainWindow : Form
 {
-    private readonly WebView2 browser = new() { Dock = DockStyle.Fill };
+    private WebView2 browser = new() { Dock = DockStyle.Fill };
     // libmpv draws here, behind the transparent WebView, so the page's player chrome lies over the picture.
     private readonly Panel video = new() { Dock = DockStyle.Fill, BackColor = Color.Black, Visible = false };
     private readonly Label status = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
@@ -17,6 +17,10 @@ internal sealed class MainWindow : Form
     // reach plain-HTTP servers on the LAN; every server the viewer adds is cross-origin to it.
     internal const string AppOrigin = "http://vela.localhost";
     private static readonly Uri AppStart = new(AppOrigin + "/vela/");
+    private Uri recoveryPage = AppStart;
+    private bool recoveringWebView;
+    private DateTimeOffset lastWebViewRecovery;
+    private DateTimeOffset noticeUntil;
     private readonly string dataPath;
     private readonly string windowPath;
     private Playback? playback;
@@ -49,7 +53,11 @@ internal sealed class MainWindow : Form
         Controls.Add(video);
         Controls.Add(status);
         status.Text = "Starting Vela…";
-        timer.Tick += (_, _) => playback?.Tick();
+        timer.Tick += (_, _) =>
+        {
+            playback?.Tick();
+            if (status.Dock == DockStyle.Top && DateTimeOffset.Now >= noticeUntil) status.Visible = false;
+        };
         Shown += async (_, _) => await InitializeAsync(smokeOutput);
         FormClosing += (_, _) => SaveWindow();
         FormClosed += (_, _) =>
@@ -64,7 +72,7 @@ internal sealed class MainWindow : Form
         };
     }
 
-    private async Task InitializeAsync(string? smokeOutput)
+    private async Task InitializeAsync(string? smokeOutput, Uri? restore = null)
     {
         try
         {
@@ -106,19 +114,44 @@ internal sealed class MainWindow : Form
                     scheme + "://*/vela/v0/titles/*/launch", CoreWebView2WebResourceContext.Fetch,
                     CoreWebView2WebResourceRequestSourceKinds.Document);
             // Offline downloads live beside the WebView profile (%LOCALAPPDATA%\Vela\vela-downloads, or VELA_DATA_DIR's).
-            downloads = new Downloads(Path.Combine(dataPath, "vela-downloads"), PostDownloadEvent, PickSaveTarget);
+            downloads ??= new Downloads(Path.Combine(dataPath, "vela-downloads"), PostDownloadEvent, PickSaveTarget);
             browser.CoreWebView2.WebResourceRequested += (_, e) =>
             {
                 SetClientLaunchOrigin(e.Request);
                 if (downloads?.TryServe(environment, e) != true) BundledUi.Serve(environment, e);
             };
-            browser.CoreWebView2.ContainsFullScreenElementChanged += (_, _) =>
-                SetFullscreen(browser.CoreWebView2.ContainsFullScreenElement);
-            browser.CoreWebView2.ProcessFailed += (_, _) => ShowError("The app stopped. Close and reopen Vela.");
+            var installedView = browser;
+            browser.CoreWebView2.ContainsFullScreenElementChanged += (sender, _) =>
+            {
+                if (ReferenceEquals(browser, installedView) && sender is CoreWebView2 view)
+                    SetFullscreen(view.ContainsFullScreenElement);
+            };
+            var browserExited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            environment.BrowserProcessExited += (_, _) => browserExited.TrySetResult();
+            browser.CoreWebView2.SourceChanged += (sender, _) =>
+            {
+                if (ReferenceEquals(browser, installedView) && sender is CoreWebView2 view)
+                    recoveryPage = WebViewRecovery.Destination(AppStart, view.Source);
+            };
+            browser.CoreWebView2.ProcessFailed += (_, e) =>
+            {
+                if (ReferenceEquals(browser, installedView)) HandleWebViewFailure(e, browserExited.Task);
+            };
             browser.CoreWebView2.NavigationCompleted += (_, e) =>
             {
-                if (!e.IsSuccess) ShowError("Vela could not load. Reinstall it if this keeps happening.");
+                if (!ReferenceEquals(browser, installedView) || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+                if (!e.IsSuccess) ShowError("Vela could not load. Close and reopen it.");
+                else if (recoveringWebView)
+                {
+                    status.Text = "The web player stopped. Vela returned to the previous page.";
+                    status.Height = 36;
+                    status.Dock = DockStyle.Top;
+                    status.Visible = true;
+                    status.BringToFront();
+                    noticeUntil = DateTimeOffset.Now.AddSeconds(8);
+                }
                 else status.Visible = false;
+                recoveringWebView = false;
             };
             // The bundled page learns it is the standalone Windows app (no implied server) with native playback.
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
@@ -141,20 +174,79 @@ internal sealed class MainWindow : Form
                     finally { Close(); }
                 };
             }
-            browser.Source = AppStart;
+            browser.Source = restore ?? AppStart;
             timer.Start();
-            _ = Updates.CheckAsync(this);
+            if (restore == null) _ = Updates.CheckAsync(this);
         }
         catch (Exception error)
         {
+            recoveringWebView = false;
             if (smokeOutput == null)
-                ShowError($"Could not start Vela ({error.GetType().Name}). Check that WebView2 is installed.");
+                ShowError(restore == null
+                    ? $"Could not start Vela ({error.GetType().Name}). Check that WebView2 is installed."
+                    : "Vela could not recover its web player. Close and reopen Vela.");
             else
             {
                 UiSmoke.Fail(smokeOutput, error);
                 Close();
             }
         }
+    }
+
+    private void HandleWebViewFailure(CoreWebView2ProcessFailedEventArgs failure, Task browserExited)
+    {
+        try
+        {
+            var log = Path.Combine(dataPath, "webview-failures.log");
+            if (File.Exists(log) && new FileInfo(log).Length > 64 * 1024) File.WriteAllText(log, "");
+            File.AppendAllText(log, $"{DateTimeOffset.Now:O} {failure.ProcessFailedKind} {failure.Reason} {failure.ExitCode}\n");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        if (failure.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or
+            CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
+        if (recoveringWebView || IsDisposed || Disposing) return;
+        if (DateTimeOffset.Now - lastWebViewRecovery < TimeSpan.FromSeconds(15))
+        {
+            ShowError("Vela could not recover its web player. Close and reopen Vela.");
+            return;
+        }
+
+        var destination = recoveryPage;
+        bool recreate = failure.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+        lastWebViewRecovery = DateTimeOffset.Now;
+        recoveringWebView = true;
+        ShowError("Recovering Vela…");
+        // Leave the WebView2 event before closing its controller or navigating its replacement.
+        BeginInvoke(async () =>
+        {
+            if (IsDisposed || Disposing) return;
+            try
+            {
+                DisposePlayback(clearWebLayer: false);
+                companionControllers?.Dispose();
+                companionControllers = null;
+                if (recreate)
+                {
+                    Controls.Remove(browser);
+                    browser.Dispose();
+                    // The environment signals when the failed process has released its profile.
+                    await Task.WhenAny(browserExited, Task.Delay(TimeSpan.FromSeconds(3)));
+                    if (IsDisposed || Disposing) return;
+                    browser = new WebView2 { Dock = DockStyle.Fill };
+                    Controls.Add(browser);
+                    status.BringToFront();
+                    await InitializeAsync(null, destination);
+                }
+                else browser.CoreWebView2.Navigate(destination.AbsoluteUri);
+            }
+            catch (Exception)
+            {
+                recoveringWebView = false;
+                ShowError("Vela could not recover its web player. Close and reopen Vela.");
+            }
+        });
     }
 
     // WebView2 omits Origin with web security disabled. Only authenticated launch fetches
@@ -465,13 +557,13 @@ internal sealed class MainWindow : Form
         video.Visible = video.Width > 0 && video.Height > 0;
     }
 
-    private void DisposePlayback()
+    private void DisposePlayback(bool clearWebLayer = true)
     {
         playback?.Dispose();
         playback = null;
         playerId = "";
         video.Visible = false;
-        SetNativeVideoLayer(false);
+        if (clearWebLayer) SetNativeVideoLayer(false);
     }
 
     private void SetNativeVideoLayer(bool active)
@@ -595,6 +687,7 @@ internal sealed class MainWindow : Form
     private void ShowError(string message)
     {
         status.Text = message;
+        status.Dock = DockStyle.Fill;
         status.Visible = true;
         status.BringToFront();
     }
