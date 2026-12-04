@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Security.Cryptography.X509Certificates;
 using Vela.Windows;
 
@@ -151,4 +152,46 @@ if (OperatingSystem.IsWindows())
     }
 }
 
-Console.WriteLine("Windows security checks passed.");
+using (var entered = new ManualResetEventSlim())
+using (var resumeWorker = new ManualResetEventSlim())
+using (var ticked = new ManualResetEventSlim())
+using (var closed = new ManualResetEventSlim())
+{
+    long clock = 0;
+    int ticks = 0;
+    using var worker = new PlaybackLane(closed.Set, () => Interlocked.Read(ref clock));
+    worker.Post(() => { entered.Set(); resumeWorker.Wait(TimeSpan.FromSeconds(5)); });
+    try
+    {
+        Expect(entered.Wait(TimeSpan.FromSeconds(5)), "Playback ran on its worker");
+        for (int i = 0; i < 100; i++) worker.Tick(() => { ticks++; ticked.Set(); });
+        Expect(!worker.Unresponsive(TimeSpan.FromSeconds(10)), "Only a prolonged native call is unresponsive");
+        Interlocked.Exchange(ref clock, 10_000);
+        Expect(worker.Unresponsive(TimeSpan.FromSeconds(10)), "A blocked native call is detectable without waiting for it");
+        Expect(ticks == 0, "Polling waits behind the command");
+    }
+    finally { resumeWorker.Set(); }
+    Expect(ticked.Wait(TimeSpan.FromSeconds(5)), "Polling resumes after the command");
+    worker.Post(() => throw new InvalidOperationException("Test worker failure"));
+    Expect(closed.Wait(TimeSpan.FromSeconds(5)), "A fault closes the native player");
+    Expect(ticks == 1, "Only one poll was queued while the worker was blocked");
+    Expect(worker.Unresponsive(TimeSpan.FromSeconds(10)), "The window can see a failed worker");
+}
+
+using (var vod = JsonDocument.Parse("{}"))
+using (var channel = JsonDocument.Parse("""{"live":{}}"""))
+using (var startOver = JsonDocument.Parse("""{"live":{"mode":"startOver"}}"""))
+{
+    Expect(LiveTimeline.PendingSeek(vod.RootElement, 90, 90, opening: true) == null,
+        "A newly opened stream starts at its own timeline origin without seeking");
+    Expect(LiveTimeline.PendingSeek(vod.RootElement, 90, 90, opening: false) == 0,
+        "Seeking back to zero on an open stream still works");
+    Expect(LiveTimeline.PendingSeek(vod.RootElement, 100, 90, opening: true) == 10,
+        "A new stream resumes at the requested relative position");
+    Expect(LiveTimeline.PendingSeek(channel.RootElement, 90, 0, opening: true) == null,
+        "A live channel starts at the edge");
+    Expect(LiveTimeline.PendingSeek(startOver.RootElement, 90, 0, opening: true) == 90,
+        "Start over keeps its requested position");
+}
+
+Console.WriteLine("Windows security and playback checks passed.");

@@ -38,7 +38,7 @@ internal sealed class Playback : IDisposable
     static string Format(double n) => n.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>libmpv's video and audio outputs for a home-theatre PC. gpu-next over Direct3D 11 with
-    /// D3D11VA decoding; HDR goes to the display as HDR10 when Windows HDR is on (target-colorspace-hint)
+    /// hardware decoding with copied frames; HDR goes to the display as HDR10 when Windows HDR is on (target-colorspace-hint)
     /// and is tone-mapped by libplacebo otherwise; Dolby Vision RPUs are applied by libplacebo. Audio is
     /// WASAPI: bitstreams the receiver accepts pass through (exclusive, IEC 61937), PCM is shared or, when
     /// asked, exclusive at the source's own rate and bit depth.</summary>
@@ -47,7 +47,10 @@ internal sealed class Playback : IDisposable
         var options = new Dictionary<string, string>
         {
             ["vo"] = "gpu-next", ["gpu-api"] = "d3d11", ["gpu-context"] = "d3d11",
-            ["hwdec"] = HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-safe",
+            // Keep decoder surfaces out of the D3D11 renderer. Sharing them can hang the device.
+            ["hwdec"] = HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-copy",
+            // Use the stream's HDR metadata without dispatching a peak detection shader per frame.
+            ["hdr-compute-peak"] = "no",
             ["target-colorspace-hint"] = "auto", ["deinterlace"] = "auto",
             ["ao"] = "wasapi", ["audio-spdif"] = Spdif(settings, endpoint),
             ["audio-exclusive"] = settings.Exclusive ? "yes" : "no",
@@ -128,7 +131,8 @@ internal sealed class Playback : IDisposable
             var path = SelectedPath();
             string key = $"{Str(plan,"sessionId")}:{Str(path,"id")}:{Num(plan,"sourceGeneration")}";
             string seekKey = $"{key}:{Num(plan,"seekGeneration")}";
-            if (source != key)
+            bool opening = source != key;
+            if (opening)
             {
                 CloseMediaProxy();
                 if (!(Str(path,"transport") == "hls" || Str(path,"transport") == "file" && Get(path,"original").ValueKind == JsonValueKind.True)) throw new InvalidOperationException();
@@ -150,9 +154,7 @@ internal sealed class Playback : IDisposable
             }
             if (seek != seekKey)
             {
-                double target = Math.Max(0, Num(plan, "positionSeconds") - offset);
-                // A channel joins at its edge: its plan position is not on mpv's timeline. Start over starts at its position.
-                pendingSeek = !LiveTimeline.IsLive(plan) ? target : LiveTimeline.IsStartOver(plan) && target > 0 ? target : null;
+                pendingSeek = LiveTimeline.PendingSeek(plan, Num(plan, "positionSeconds"), offset, opening);
                 seek = seekKey;
             }
 
@@ -424,7 +426,7 @@ internal sealed class Playback : IDisposable
         Stop(); emit("snapshot",new {state="failed",failure=new {message="Native playback failed",kind="source",recoverable=false}}); }
     public void Stop() { if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";seek="";phase="idle";matchedSource="";facts=null;display.Restore();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
-    // paused, ended or stopped. Called on the UI thread, which holds the execution state.
+    // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
     const uint EsContinuous = 0x80000000, EsSystemRequired = 0x00000001, EsDisplayRequired = 0x00000002;
     bool awake;

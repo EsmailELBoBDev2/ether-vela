@@ -23,7 +23,10 @@ internal sealed class MainWindow : Form
     private readonly string dataPath;
     private readonly WebViewPolicy webPolicy = new(AppOrigin);
     private readonly string windowPath;
+    private readonly PlaybackLane playbackLane;
+    // Owned by playbackLane. The window tracks the active player with playerId.
     private Playback? playback;
+    private bool playbackUnavailable;
     private Downloads? downloads;
     private CompanionControllers? companionControllers;
     private PlaybackSettings playbackSettings = new();
@@ -47,6 +50,7 @@ internal sealed class MainWindow : Form
         dataPath = smokeOutput == null ? HostConfiguration.DataPath : Path.GetFullPath(smokeOutput) + "-profile";
         windowPath = Path.Combine(dataPath, "window.txt");
         playbackSettings = PlaybackSettings.Load(dataPath);
+        playbackLane = new(DisposeNativePlayback);
         PlaceWindow();
         Controls.Add(browser);
         Controls.Add(video);
@@ -54,7 +58,13 @@ internal sealed class MainWindow : Form
         status.Text = "Starting Vela…";
         timer.Tick += (_, _) =>
         {
-            playback?.Tick();
+            if (!playbackUnavailable && playbackLane.Unresponsive(TimeSpan.FromSeconds(10)))
+            {
+                playbackUnavailable = true;
+                playbackLane.Dispose();
+                if (playerId.Length != 0) ReportPlaybackUnavailable();
+            }
+            if (!playbackUnavailable && playerId.Length != 0) playbackLane.Tick(() => playback?.Tick());
             if (status.Dock == DockStyle.Top && DateTimeOffset.Now >= noticeUntil) status.Visible = false;
         };
         Shown += async (_, _) => await InitializeAsync(smokeOutput);
@@ -63,11 +73,10 @@ internal sealed class MainWindow : Form
         {
             timer.Stop();
             timer.Dispose();
-            playback?.Dispose();
+            playbackLane.Dispose();
             downloads?.Dispose();
             companionControllers?.Dispose();
             browser.Dispose();
-            mediaHeaders.Clear();
         };
     }
 
@@ -397,7 +406,9 @@ internal sealed class MainWindow : Form
                 mediaPrefix = TextOf(message, "pathPrefix");
                 mediaHeaders = message.TryGetProperty("headers", out var headers)
                     ? JsonSerializer.Deserialize<Dictionary<string, string>>(headers.GetRawText()) ?? new() : new();
-                playback?.SetAccess(mediaOrigin, mediaPrefix, mediaHeaders);
+                var prefix = mediaPrefix;
+                var accessHeaders = mediaHeaders;
+                playbackLane.Post(() => playback?.SetAccess(origin, prefix, accessHeaders));
                 return;
             }
             string? id = TextOf(message, "id");
@@ -406,12 +417,16 @@ internal sealed class MainWindow : Form
                 DisposePlayback();
                 return;
             }
-            if (kind == "caption-insets" && id == playerId)
+            if (kind == "caption-insets" && id == playerId && playerId.Length != 0 && !playbackUnavailable)
             {
-                if (message.TryGetProperty("mpv", out var layout)) playback?.SetCaptionInsets(layout);
+                if (message.TryGetProperty("mpv", out var layout))
+                {
+                    var insets = layout.Clone();
+                    playbackLane.Post(() => playback?.SetCaptionInsets(insets));
+                }
                 return;
             }
-            if (kind == "bounds" && id == playerId && playback != null)
+            if (kind == "bounds" && id == playerId && playerId.Length != 0 && !playbackUnavailable)
             {
                 if (message.TryGetProperty("bounds", out var rect)) PlaceVideo(rect);
                 return;
@@ -421,6 +436,11 @@ internal sealed class MainWindow : Form
             {
                 DisposePlayback();
                 playerId = id;
+                if (playbackUnavailable)
+                {
+                    ReportPlaybackUnavailable();
+                    return;
+                }
                 SetNativeVideoLayer(true);
                 // The whole window until the page sends the picture's bounds.
                 video.Dock = DockStyle.Fill;
@@ -428,11 +448,31 @@ internal sealed class MainWindow : Form
                 browser.BringToFront();
                 // Re-read so an edited playback.json applies from the next title on.
                 playbackSettings = PlaybackSettings.Load(dataPath);
-                playback = new Playback(video.Handle, Emit, playbackSettings, downloads) { Fullscreen = fullscreen };
-                playback.SetAccess(mediaOrigin, mediaPrefix, mediaHeaders);
+                var handle = video.Handle;
+                var settings = playbackSettings;
+                var localDownloads = downloads;
+                var isFullscreen = fullscreen;
+                var origin = mediaOrigin;
+                var prefix = mediaPrefix;
+                var headers = mediaHeaders;
+                playbackLane.Post(() =>
+                {
+                    try
+                    {
+                        playback = new Playback(handle, (eventName, value) => PostPlaybackEvent(id, eventName, value), settings, localDownloads)
+                            { Fullscreen = isFullscreen };
+                        playback.SetAccess(origin, prefix, headers);
+                    }
+                    catch (Exception error)
+                    {
+                        PostPlaybackEvent(id, "error", new { kind = "source",
+                            message = $"Native player could not start ({error.GetType().Name}).", recoverable = false });
+                    }
+                });
             }
-            if (id != playerId || playback == null) return;
-            playback.Update(message.GetProperty("props"));
+            if (id != playerId || playbackUnavailable) return;
+            var props = message.GetProperty("props").Clone();
+            playbackLane.Post(() => playback?.Update(props));
         }
         catch (Exception error)
         {
@@ -568,6 +608,26 @@ internal sealed class MainWindow : Form
         Post(new { kind = "event", id = playerId, @event = kind, value });
     }
 
+    private void PostPlaybackEvent(string id, string kind, object value)
+    {
+        if (!IsHandleCreated || IsDisposed || Disposing) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed && !Disposing && !playbackUnavailable && playerId == id) Emit(kind, value);
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void ReportPlaybackUnavailable()
+    {
+        video.Visible = false;
+        SetNativeVideoLayer(false);
+        Emit("error", new { kind = "action", message = "The native player stopped responding. Close and reopen Vela to play again.", recoverable = false });
+    }
+
     private void Post(object value)
     {
         if (browser.CoreWebView2 != null && Trusted(browser.Source?.ToString() ?? ""))
@@ -591,11 +651,17 @@ internal sealed class MainWindow : Form
 
     private void DisposePlayback(bool clearWebLayer = true)
     {
-        playback?.Dispose();
-        playback = null;
+        playbackLane.Post(DisposeNativePlayback);
         playerId = "";
         video.Visible = false;
         if (clearWebLayer) SetNativeVideoLayer(false);
+    }
+
+    private void DisposeNativePlayback()
+    {
+        var current = playback;
+        playback = null;
+        current?.Dispose();
     }
 
     private void SetNativeVideoLayer(bool active)
@@ -725,7 +791,7 @@ internal sealed class MainWindow : Form
             WindowState = previousState;
         }
         fullscreen = on;
-        if (playback != null) playback.Fullscreen = on;
+        playbackLane.Post(() => { if (playback != null) playback.Fullscreen = on; });
         Post(new { kind = "window-fullscreen", value = on });
     }
 

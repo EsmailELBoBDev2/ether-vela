@@ -22,6 +22,16 @@ internal static class LiveTimeline
     internal static bool IsStartOver(JsonElement plan) =>
         Get(Get(plan, "live"), "mode") is { ValueKind: JsonValueKind.String } mode && mode.GetString() == "startOver";
 
+    internal static double? PendingSeek(JsonElement plan, double position, double origin, bool opening)
+    {
+        double target = Math.Max(0, position - origin);
+        // A live channel joins at its edge. Start over opens at the first segment.
+        if (IsLive(plan)) return IsStartOver(plan) && target > 0 ? target : null;
+        // A new file starts at zero on its own. An exact seek there flushes the decoder
+        // while its first frames are still being configured.
+        return !opening || target > 0 ? target : null;
+    }
+
     /// <summary>mpv's demuxer cache for a plan, set before its loadfile. On-demand keeps 400 MiB ahead and
     /// 100 MiB behind. Live has a smaller budget of 320 MiB in all: 192 MiB ahead and 128 MiB behind. At the
     /// edge little is ahead, and mpv's buffer donation lets the back buffer use the unused forward part, so the

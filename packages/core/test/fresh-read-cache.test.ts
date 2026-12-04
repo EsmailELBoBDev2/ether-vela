@@ -98,3 +98,25 @@ test('an ordinary Home read still revalidates with its own ETag and no cache dir
   expect(server.seen[1]!.headers.get('if-none-match')).toBe('"home-1"');
   expect(server.seen[1]!.headers.has('cache-control')).toBe(false);
 });
+
+test('a standalone browser can follow playback on an Ether origin that disallows cache request headers', async () => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {} });
+  try {
+    const snapshot = { revision: 2, cursor: 'after-2' };
+    globalThis.fetch = Object.assign(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe(ORIGIN + '/vela/v0/sessions/current');
+      expect(init?.cache).toBe('no-store');
+      const headers = new Headers(init?.headers);
+      expect(headers.has('authorization')).toBe(true);
+      expect(headers.has('if-none-match')).toBe(false);
+      if (headers.has('pragma') || headers.has('cache-control')) throw new TypeError('CORS preflight rejected cache request headers');
+      return Response.json(snapshot);
+    }, { preconnect: () => {} }) as typeof fetch;
+    const adapter = new EtherAdapter(ORIGIN, new FakeCredentials(), 'web-1');
+    expect(await adapter.sessionSnapshot('current')).toMatchObject(snapshot);
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
