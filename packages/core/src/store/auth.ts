@@ -243,6 +243,7 @@ export class Auth {
   /** Each server's version as it last stated it, by server id. */
   private readonly versions = new Map<string, string>();
   private linkGeneration = 0;
+  private viewerOptionsRevision = 0;
   private quick: { secret: string; serverId: string; timer?: ReturnType<typeof setTimeout> } | undefined;
   private redemption: { code: string; idempotencyKey: string; consumed: boolean } | undefined;
   /** Retry session restoration offline, or discover options for an unreachable signed-out server. */
@@ -469,6 +470,7 @@ export class Auth {
 
   /** Re-read the selected server's sign-in options and session into state. */
   async refresh(error = '', phase?: AuthPhase, signal?: AbortSignal, signInUnavailable = false): Promise<void> {
+    const viewerOptionsRevision = ++this.viewerOptionsRevision;
     error ||= this.linkError;
     if (!this.session.hasServer()) return this.noServer();
     const connection = this.session.selected();
@@ -476,21 +478,22 @@ export class Auth {
     const generation = this.linkGeneration;
     const tokens = await this.session.tokens(connection);
     const previous = this.box.get().auth;
-    const sameViewer = !!tokens && previous.viewerId === tokens.viewer.id;
+    const sameViewer = !!tokens && previous.serverId === connection.record.id && previous.viewerId === tokens.viewer.id;
     let options = previous.serverId === connection.record.id ? {
       passwordAvailable: previous.passwordAvailable,
       quickAvailable: previous.quickAvailable,
       plexAvailable: previous.plexAvailable,
+      plexHomeSignIn: false,
       plexHomeAvailable: sameViewer && previous.plexHomeAvailable,
       plexHomeProfileEnroll: sameViewer && previous.plexHomeProfileEnroll === true,
       crossServerSearch: previous.crossServerSearch,
       secureOrigin: previous.secureOrigin,
-    } : { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeAvailable: false,
+    } : { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeSignIn: false, plexHomeAvailable: false,
       plexHomeProfileEnroll: false, crossServerSearch: false, secureOrigin: '' };
     let reachable = true;
     let optionsError: unknown;
     try {
-      options = await this.options(connection, !!tokens);
+      options = await this.options(connection);
     } catch (cause) {
       reachable = false;
       optionsError = cause;
@@ -511,6 +514,8 @@ export class Auth {
     this.cancelReconnect();
     const reconnecting = settled === 'offline' || ((!reachable || signInUnavailable) && !tokens && settled === 'signed-out');
     if (reconnecting) error ||= msg('server.unreachable');
+    const viewerAdapter = settled === 'signed-in' && tokens && options.plexHomeSignIn && connection.adapter instanceof EtherAdapter
+      ? connection.adapter : undefined;
     this.patch({
       phase: settled,
       serverId: connection.record.id,
@@ -521,6 +526,10 @@ export class Auth {
       viewer: tokens?.viewer.name ?? '',
       viewerId: tokens?.viewer.id ?? '',
       ...options,
+      ...(viewerAdapter ? {
+        plexHomeAvailable: sameViewer && previous.plexHomeAvailable,
+        plexHomeProfileEnroll: sameViewer && previous.plexHomeProfileEnroll === true,
+      } : {}),
       crossServerSearch: settled === 'signed-in' && options.crossServerSearch,
       error,
       retryAt: 0,
@@ -529,9 +538,23 @@ export class Auth {
       pollSeconds: hasEventStream(connection.adapter) ? 0 : SNAPSHOT_POLL_SECONDS,
     });
     if (reconnecting) this.scheduleReconnect(attempt);
+    if (viewerAdapter) {
+      // Profile controls need the viewer's policy, but restoring Home only needs valid credentials.
+      void this.refreshViewerOptions(viewerAdapter, () => viewerOptionsRevision === this.viewerOptionsRevision
+        && epoch === this.session.epoch && generation === this.linkGeneration);
+    }
   }
 
-  private async options(connection: Connection, signedIn = false) {
+  private async refreshViewerOptions(adapter: EtherAdapter, current: () => boolean): Promise<void> {
+    const capabilities = await adapter.viewerCapabilities().catch(() => undefined);
+    if (!current()) return;
+    const plexHomeAvailable = capabilities?.plexHomeProfiles === true;
+    const plexHomeProfileEnroll = plexHomeAvailable && capabilities?.plexHomeProfileEnroll === true;
+    this.box.update('auth', auth => auth.plexHomeAvailable === plexHomeAvailable && auth.plexHomeProfileEnroll === plexHomeProfileEnroll
+      ? auth : { ...auth, plexHomeAvailable, plexHomeProfileEnroll });
+  }
+
+  private async options(connection: Connection) {
     const capabilities = await capabilitiesOf(connection.adapter);
     if (capabilities.server.name) this.session.names.set(connection.record.id, capabilities.server.name);
     if (capabilities.server.version) this.versions.set(connection.record.id, capabilities.server.version);
@@ -540,15 +563,13 @@ export class Auth {
     const secure = hasWebCodeSignIn(connection.adapter) && !this.session.servers.standalone
       ? secureOriginFor(this.platform, capabilities.secureOrigins) : '';
     const home = connection.record.kind === 'plex' ? await this.plexHomePolicy(connection) : undefined;
-    const viewerCaps = signedIn && capabilities.plexHomeProfiles && connection.adapter instanceof EtherAdapter
-      ? await connection.adapter.viewerCapabilities().catch(() => undefined) : undefined;
     return {
       crossServerSearch: connection.record.kind === 'ether' ? !capabilities.plexHomeProfiles
         : !!home?.viewerId,
       plexAvailable: connection.record.kind === 'ether' && capabilities.plexAccountSignIn === true,
       plexHomeSignIn: connection.record.kind === 'ether' && capabilities.plexHomeProfiles === true,
-      plexHomeAvailable: connection.record.kind === 'ether' ? viewerCaps?.plexHomeProfiles === true : home?.offered ?? false,
-      plexHomeProfileEnroll: viewerCaps?.plexHomeProfiles === true && viewerCaps.plexHomeProfileEnroll === true,
+      plexHomeAvailable: home?.offered ?? false,
+      plexHomeProfileEnroll: false,
       passwordAvailable: capabilities.features.passwordSignIn.available,
       quickAvailable: capabilities.features.quickConnect.available || (connection.record.kind === 'silo' && capabilities.features.deviceGrant.available),
       secureOrigin: secure,
