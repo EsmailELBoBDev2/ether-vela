@@ -61,6 +61,29 @@ test('TV sign-in gives the remote focus after the address keyboard and across au
     await remote('down');
     await focus('connect-password');
 
+    if (target === 'android-tv') {
+      await remote('up');
+      for (const [field, value] of [
+        ['connect-username', 'demo'],
+        ['connect-password', 'incorrect'],
+      ] as const) {
+        await focus(field);
+        await remote('right');
+        await focus(`${field}-open-keyboard`);
+        await remote('select');
+        await screen.getByTestId(`${field}-keyboard-line`).fill(value);
+        await device.dismissKeyboard();
+        await screen.getByTestId(`${field}-keyboard-done`).tap();
+      }
+      await expect(screen.getByTestId('auth-alert')).toBeVisible();
+      await expect(screen.getByTestId('connect-password-keyboard')).not.toBeVisible();
+      await focus('connect-password');
+      await remote('right');
+      await focus('connect-password-open-keyboard');
+      await remote('select');
+      await expect(screen.getByTestId('connect-password-keyboard')).toBeVisible();
+    }
+
     for (const state of ['signin-password', 'signin-jellyfin']) {
       await preview(state);
       await focus('connect-username');

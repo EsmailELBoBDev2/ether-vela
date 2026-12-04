@@ -5,13 +5,13 @@
 import { FocusPressable as Pressable } from '../../focus';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
-import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref, type ComponentRef } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type ComponentRef } from 'react';
 import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import { useAuthLayout } from '../auth/layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
 import { TextField } from './text-field';
 import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
-import { isTvFocus, usesOwnTvKeyboard } from '../../tv-focus';
+import { isTvFocus, systemTvFocus, usesOwnTvKeyboard } from '../../tv-focus';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { display, eyebrow, filledPillFocus, focusRing, pill } from '../../resolve/vela-base/look';
@@ -334,12 +334,17 @@ export function Pill({
   );
 }
 
+export interface FieldHandle {
+  focus(): void;
+  restoreFocus(): void;
+}
+
 interface FieldProps {
   label: string;
   value: string;
   onChangeText(value: string): void;
   onSubmit?(): void;
-  inputRef?: Ref<ComponentRef<typeof TextField>>;
+  inputRef?: Ref<FieldHandle>;
   secure?: boolean;
   kind?: 'url' | 'username' | 'password';
   placeholder?: string;
@@ -364,15 +369,10 @@ export function Field(props: FieldProps) {
 }
 
 /** Keep a real editor in the form while offering a D-pad keyboard beside it. */
-function KeyboardField({ inputRef, onSubmit, ...props }: FieldProps) {
+function KeyboardField({ onSubmit, ...props }: FieldProps) {
   const [typing, setTyping] = useState(false);
   const field = useRef<ComponentRef<typeof TextField>>(null);
   const move = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const attach = useCallback((input: ComponentRef<typeof TextField> | null) => {
-    field.current = input;
-    if (typeof inputRef === 'function') inputRef(input);
-    else if (inputRef) inputRef.current = input;
-  }, [inputRef]);
   const { preferred, label, kind = 'username', value, onChangeText, placeholder: hint, testID, doneLabel, bare } = props;
   const placeholder = hint ?? (bare ? label : undefined);
   useEffect(() => {
@@ -383,7 +383,7 @@ function KeyboardField({ inputRef, onSubmit, ...props }: FieldProps) {
   useEffect(() => () => clearTimeout(move.current), []);
 
   return <>
-    <SystemField {...props} inputRef={attach} onSubmit={onSubmit} openKeyboard={() => setTyping(true)} />
+    <SystemField {...props} editorRef={field} onSubmit={onSubmit} openKeyboard={() => setTyping(true)} />
     {typing ? (
       <TvKeyboard
         kind={kind}
@@ -406,7 +406,10 @@ function KeyboardField({ inputRef, onSubmit, ...props }: FieldProps) {
 }
 
 function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', placeholder: hint, testID, inputRef,
-  preferred, bare, openKeyboard }: FieldProps & { openKeyboard?: () => void }) {
+  preferred, bare, openKeyboard, editorRef }: FieldProps & {
+  openKeyboard?: () => void;
+  editorRef?: { current: ComponentRef<typeof TextField> | null };
+}) {
   const placeholder = hint ?? (bare ? label : undefined);
   const look = useLook();
   const { state, handlers } = useInteraction();
@@ -418,13 +421,27 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   const box = look.box(rows);
   const ink = look.text({ 'font-size': rows['font-size'] ?? '16px', color: rows.color ?? '$ui.ink' });
   const traits = KINDS[kind];
-  const claim = useFocusClaim(preferred);
+  const ownEditor = useRef<ComponentRef<typeof TextField>>(null);
+  const editor = editorRef ?? ownEditor;
+  const [restore, setRestore] = useState(false);
+  const claim = useFocusClaim(preferred || restore);
+  useEffect(() => {
+    if (restore) setRestore(false);
+  }, [restore]);
+  useImperativeHandle(inputRef, () => ({
+    focus: () => editor.current?.focus(),
+    restoreFocus: () => {
+      // Native TV editors enter text mode on imperative focus. Request D-pad focus instead.
+      if (systemTvFocus()) setRestore(true);
+      else editor.current?.focus();
+    },
+  }), [editor]);
   return (
     <View style={{ gap: layout?.tight ? 4 : 8 }}>
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
       <Animated.View style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         <TextField
-          ref={inputRef}
+          ref={editor}
           hasTVPreferredFocus={claim}
           focusable={openKeyboard ? true : undefined}
           showSoftInputOnFocus={openKeyboard ? false : undefined}
