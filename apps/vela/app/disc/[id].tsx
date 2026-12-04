@@ -2,7 +2,7 @@ import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-route
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { discTerminalReport, msg, sendKeepalive, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
+import { discTerminalReport, msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -130,12 +130,9 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
         setForeground(false);
       } else if (next === 'active') setForeground(true);
     });
-    const unloading = () => disc.closeOnUnload(sendKeepalive);
-    if (Platform.OS === 'web') window.addEventListener('pagehide', unloading);
     return () => {
       release();
       subscription.remove();
-      if (Platform.OS === 'web') window.removeEventListener('pagehide', unloading);
     };
   }, [disc, focused]);
   useEffect(() => {

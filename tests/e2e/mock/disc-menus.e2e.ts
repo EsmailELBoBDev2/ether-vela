@@ -53,7 +53,7 @@ function discResponse(page: ReturnType<typeof runningBrowserPage>, method: strin
 }
 
 describe('Disc menus deterministic release gate', () => {
-  test('capacity retry respects Retry-After and reload deletes the live disc session', async ({ app, browser, screen }) => {
+  test('capacity retry respects Retry-After and pagehide deletes the live disc session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const faults = (data: { discViewerLimit?: boolean; discCapacityFailures?: number }) =>
@@ -76,9 +76,11 @@ describe('Disc menus deterministic release gate', () => {
       expect((await full).headers()['retry-after']).toBe('5');
       const session = await (await admitted).json();
       await expect(screen.getByTestId('disc-scene')).toBeVisible();
-      const deleted = discResponse(page, 'DELETE', '/' + session.id);
-      await page.goto('/vela/');
-      expect((await deleted).status()).toBe(204);
+      const [deleted] = await Promise.all([
+        discResponse(page, 'DELETE', '/' + session.id),
+        page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide'))),
+      ]);
+      expect(deleted.status()).toBe(204);
     } finally {
       await faults({ discViewerLimit: false, discCapacityFailures: 0 });
     }

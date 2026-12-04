@@ -149,7 +149,15 @@ function runtimeStore(): NonNullable<typeof runtime> {
     // Vela's own pages: bundled documents and the device settings their vela.* sources read.
     wireLocalSources(runtime.store);
     // A closed or reloaded tab, or a page navigated away, stops its playback at the server.
-    if (Platform.OS === 'web' && typeof window !== 'undefined') stopSessionsOnPageHide(window, runtime.store.playback);
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const { disc, playback } = runtime.store;
+      stopSessionsOnPageHide(window, {
+        stopOnUnload(send) {
+          disc.closeOnUnload(send);
+          return playback.stopOnUnload(send);
+        },
+      });
+    }
   }
   return runtime;
 }
