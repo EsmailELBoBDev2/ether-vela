@@ -87,7 +87,7 @@ asset distribution includes JASSUB-COPYRIGHT.txt, font licences, exact matching
 source archives/build scripts and SOURCE-OFFER.txt. The pinned revisions, hashes
 and source URLs are in modules/vela-player/web/engine/universal/subtitles/assets.json.
 
-Native playback (libmpv)
+Native playback
 ------------------------
 Apple platforms (tvOS, iOS and the macOS desktop host) play through AetherEngine 7.70.0
 (LGPL-3.0 with an App Store exception, unmodified), its dynamic LGPL FFmpeg frameworks from
@@ -96,8 +96,9 @@ rendering, LibTrueHD 3.2.0 (MIT) with the truehdd `truehd` and `oamd` crates (Ap
 DTS:X heights are decoded by FFmpeg itself. The texts and notices ship in the app's
 VelaPlayerLicenses bundle (modules/vela-player/ios/Licenses); see
 modules/vela-player/ios/AETHER.md for the optional components and their licensing.
-Android builds libmpv with -Dgpl=false and FFmpeg without --enable-gpl (LGPLv3 because
-of --enable-version3) from libmpv-android, pinned in modules/vela-player/android/libmpv/pin.sh.
+Android uses AndroidX Media3 (Apache-2.0). Its FFmpeg audio extension uses FFmpeg
+6.0.1 (LGPL-2.1-or-later, GPL and nonfree components disabled), pinned in
+modules/vela-player/android/ffmpeg/build.sh.
 The Windows host loads libmpv-2.dll at runtime. It is the LGPL build of mpv-winbuild-cmake
 (mpv -Dgpl=false; FFmpeg without --enable-gpl/--enable-nonfree, LGPLv3 through
 --enable-version3), pinned by SHA-256 in apps/vela-windows/build.ps1, which refuses a GPL
@@ -115,12 +116,6 @@ Fribidi.framework, all from pinned, checksummed upstream sources by
 modules/vela-player/ios/ass/build.sh. The licence texts, SOURCES.txt and fribidi.NOTICE.txt
 (LGPL obligations: dynamic linking, source location and offer, how to replace it) ship in
 the tvOS/iOS VelaPlayerLicenses bundle and the Mac app's native-mac/Licenses folder.
-
-Apple TV media framework (FFmpeg)
----------------------------------
-native/apple/media/build-ffmpeg.sh builds VelaMedia.framework from FFmpeg 7.1.2
-(LGPL-2.1-or-later, no GPL or nonfree components) as a separately linked, replaceable
-library, and keeps the pinned source archive and licence beside it.
 
 Web audio decoder (FFmpeg WebAssembly)
 --------------------------------------
