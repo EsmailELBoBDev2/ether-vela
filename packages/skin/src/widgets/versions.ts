@@ -1,5 +1,17 @@
 import { msg, versionUnavailableReason, type VersionItem } from '@vela/core';
 
+/** Keep rounded choice cards clear of their outline even when extra lines make them taller. */
+export function versionControlLayout(radius: number) {
+  const minHeight = 44;
+  const borderWidth = 3;
+  // Use the corner of a single-line control, even when a skin supplies a pill radius.
+  const borderRadius = Math.min(radius, minHeight / 2);
+  // Inside the stroke, the 45-degree point of the corner bounds a safe content rectangle.
+  const innerRadius = Math.max(0, borderRadius - borderWidth);
+  const inset = Math.ceil(innerRadius * (1 - Math.SQRT1_2)) + 4;
+  return { minHeight, borderWidth, borderRadius, paddingHorizontal: Math.max(12, inset), paddingVertical: Math.max(7, inset) };
+}
+
 export function versionBadge(version: VersionItem): string {
   return version.remembered ? 'Your choice' : version.pinned ? 'Pinned by owner' : version.recommended ? 'Recommended' : '';
 }
