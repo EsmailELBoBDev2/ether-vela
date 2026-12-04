@@ -17,7 +17,7 @@ beforeAll(async () => {
   await mkdir(scratch, { recursive: true });
   const ios = join(import.meta.dir, '..', 'ios');
   const compiler = Bun.spawn(['xcrun', 'swiftc', '-swift-version', '5', '-module-cache-path', join(scratch, 'modules'),
-    join(ios, 'MediaAccess.swift'), join(ios, 'ScopedMediaHTTP.swift'), join(ios, 'SubtitleWindow.swift'), join(ios, 'MediaRedirects.swift'),
+    join(ios, 'MediaAccess.swift'), join(ios, 'ScopedMediaHTTP.swift'), join(ios, 'ScopedAudioAsset.swift'), join(ios, 'SubtitleWindow.swift'), join(ios, 'MediaRedirects.swift'),
     join(import.meta.dir, 'fixtures/scoped-http-probe.swift'), '-o', binary], {
     env: { ...process.env, DEVELOPER_DIR: process.env.DEVELOPER_DIR || '/Applications/Xcode.app/Contents/Developer' }, stdout: 'pipe', stderr: 'pipe',
   });
@@ -36,6 +36,33 @@ beforeAll(async () => {
       '/grant/return': `${crossHost}/return`,
       '/return': `${origin}/grant/target`,
     };
+    if (url.pathname === '/grant/audio.wav') return Response.redirect(crossHost + '/audio/sample.wav');
+    if (url.pathname === '/audio/sample.wav') {
+      const samples = Buffer.alloc(44 + 48_000 * 2);
+      samples.write('RIFF', 0);
+      samples.writeUInt32LE(samples.length - 8, 4);
+      samples.write('WAVEfmt ', 8);
+      samples.writeUInt32LE(16, 16);
+      samples.writeUInt16LE(1, 20);
+      samples.writeUInt16LE(1, 22);
+      samples.writeUInt32LE(48_000, 24);
+      samples.writeUInt32LE(96_000, 28);
+      samples.writeUInt16LE(2, 32);
+      samples.writeUInt16LE(16, 34);
+      samples.write('data', 36);
+      samples.writeUInt32LE(samples.length - 44, 40);
+      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('range') ?? '');
+      if (!range) return new Response(null, { status: 400 });
+      const start = Number(range[1]);
+      const end = Math.min(samples.length - 1, Number(range[2]));
+      if (start > end) return new Response(null, {
+        status: 416, headers: { 'Content-Range': `bytes */${samples.length}` },
+      });
+      return new Response(samples.subarray(start, end + 1), {
+        status: 206,
+        headers: { 'Content-Type': 'audio/wav', 'Content-Range': `bytes ${start}-${end}/${samples.length}` },
+      });
+    }
     if (url.pathname === '/auxiliary/leave') return Response.redirect(crossHost + '/auxiliary/return');
     if (url.pathname === '/auxiliary/return') return Response.redirect(origin + '/auxiliary/small');
     if (url.pathname === '/auxiliary/small') return new Response('artwork');
@@ -190,3 +217,11 @@ for (const path of ['/auxiliary/oversized', '/auxiliary/chunked']) {
     expect(await request(path, 'auxiliary')).toEqual({ output: 'auxiliary_oversized\n', status: 0 });
   });
 }
+
+appleTest('AVFoundation loads authenticated progressive audio through the scoped range loader', async () => {
+  expect(await request('/grant/audio.wav', 'audio')).toEqual({ output: 'audio_ok\n', status: 0 });
+  expect(seen.find(hit => hit.path === '/grant/audio.wav')?.headers.get('x-plex-token')).toBe('test-plex');
+  const cdn = seen.filter(hit => hit.path === '/audio/sample.wav');
+  expect(cdn.length).toBeGreaterThan(0);
+  for (const hit of cdn) expect(hit.headers.get('x-plex-token')).toBeNull();
+});

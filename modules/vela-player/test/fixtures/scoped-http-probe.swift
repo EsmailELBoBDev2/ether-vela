@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 
@@ -19,6 +20,16 @@ import Foundation
                 return
             }
             if args.count > 3 {
+                if args[3] == "audio" {
+                    let url = URL(string: args[2])!
+                    let asset = await ScopedAudioAsset.make(url: url, access: access)
+                    async let loadedDuration = asset.load(.duration)
+                    async let loadedTracks = asset.loadTracks(withMediaType: .audio)
+                    let (duration, tracks) = try await (loadedDuration, loadedTracks)
+                    precondition(CMTimeGetSeconds(duration) == 1 && tracks.count == 1)
+                    print("audio_ok")
+                    return
+                }
                 if args[3] == "reuse" {
                     let url = URL(string: args[2])!
                     let transport = ScopedMediaHTTP()
