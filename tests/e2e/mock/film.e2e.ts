@@ -189,8 +189,13 @@ describe('Film deterministic release gate', () => {
     try {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=0');
       await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
       const scrubber = screen.getByTestId('player-scrub');
       await waitForVideoPlayback(browser, screen);
+      const seekToMarker = async (seconds: number) => {
+        await browser.mouse.move(720, 350 + seconds);
+        await seekFraction(scrubber, seconds / 180);
+      };
       const waitForSkip = async (seconds: number) => {
         await expect.poll(async () => {
           const video = await videoState(browser);
@@ -198,23 +203,43 @@ describe('Film deterministic release gate', () => {
         }, { timeout: 30_000 }).toBe(true);
       };
 
-      await seekFraction(scrubber, 10 / 180);
-      await expect(screen.getByTestId('player-skip-intro')).toBeVisible({ timeout: 30_000 });
+      await seekToMarker(10);
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const intro = page.getByTestId('player-skip-intro');
+      // The control floats lower when the rest of the chrome goes idle.
+      await expect.poll(() => page.getByTestId('player-toggle').evaluate(control => {
+        for (let node: Element | null = control; node; node = node.parentElement) {
+          if (getComputedStyle(node).opacity === '0') return true;
+        }
+        return false;
+      })).toBe(true);
+      const movement = await intro.evaluate(async button => {
+        const before = button.getBoundingClientRect().y;
+        button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', buttons: 1, bubbles: true }));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const after = button.getBoundingClientRect().y;
+        button.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }));
+        return Math.abs(after - before);
+      });
+      expect(movement).toBeLessThan(1);
       await app.screenshot('film-skip-intro');
       await screen.getByTestId('player-skip-intro').tap();
       await waitForSkip(25);
       await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
 
-      await seekFraction(scrubber, 145 / 180);
+      await seekToMarker(145);
       await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 30_000 });
       await screen.getByTestId('player-skip-credits').tap();
       await waitForSkip(155);
       await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
 
-      await seekFraction(scrubber, 170 / 180);
+      await seekToMarker(170);
       await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
       await screen.getByRole('button', 'Play now').tap();
       await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 30_000 });
+    } catch (error) {
+      await app.screenshot('film-skip-before-cleanup');
+      throw error;
     } finally {
       const close = screen.getByRole('button', 'Close player');
       try {
