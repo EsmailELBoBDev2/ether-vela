@@ -208,21 +208,18 @@ export const titleActions: Node = {
       children: [
         playButton('{detail.playLabel}', '{detail.playLabel}', '{detail.id}', false, [set('detail.canPlay')]),
         {
-          type: 'repeat',
-          over: 'detail.trailers',
-          when: [set('extra.ready')],
-          item: {
-            type: 'box',
-            press: { action: 'playExtra', arg: '{extra.id}' },
-            label: '{s:watchTrailer}',
-            style: { ...Puffy, height: '62px', 'padding-left': '22px', 'padding-right': '26px', gap: '10px' },
-            small: { height: '56px' },
-            ...puffy,
-            children: [
-              icon('star', 14),
-              { type: 'text', text: '{s:watchTrailer}', style: { 'font-size': '16px' } },
-            ],
-          },
+          type: 'box',
+          when: [set('detail.trailerReady')],
+          press: { action: 'playExtra', arg: '{detail.trailerId}' },
+          label: '{s:watchTrailer}',
+          testId: 'detail-trailer',
+          style: { ...Puffy, height: '62px', 'padding-left': '22px', 'padding-right': '26px', gap: '10px' },
+          small: { height: '56px' },
+          ...puffy,
+          children: [
+            icon('star', 14),
+            { type: 'text', text: '{s:watchTrailer}', style: { 'font-size': '16px' } },
+          ],
         },
         { type: 'widget', widget: 'titleActions' },
       ],
@@ -250,7 +247,7 @@ export const titleHead: Node = {
             ...col,
             position: 'relative',
             margin: '22px 22px 0px',
-            height: 'calc(clamp(300px, 46vh, 480px) + 6px)',
+            height: 'calc(clamp(190px, 46vh, 480px) + 6px)',
             'box-sizing': 'border-box',
             border: '3px solid $ink',
             'border-radius': '30px',
@@ -323,7 +320,7 @@ export const titleHead: Node = {
         gap: '36px',
         ...side,
         'margin-top': '-130px',
-        'align-items': 'flex-end',
+        'align-items': 'flex-start',
       },
       small: {
         'flex-direction': 'column',
@@ -355,8 +352,9 @@ export const titleHead: Node = {
         {
           type: 'box',
           motion: 'hop160',
-          style: { ...col, gap: '14px', flex: '1', 'min-width': '0px', 'padding-bottom': '6px' },
-          small: { gap: '12px', 'padding-bottom': '0px' },
+          // Only the poster straddles the artwork. Dark title ink stays on the paper below it.
+          style: { ...col, gap: '14px', flex: '1', 'min-width': '0px', 'padding-top': '146px', 'padding-bottom': '6px' },
+          small: { gap: '12px', 'padding-top': '0px', 'padding-bottom': '0px' },
           children: [
             {
               type: 'box',

@@ -7,17 +7,16 @@ import { block, art } from './cards';
 const heroCopy: Node = {
   type: 'box',
   style: {
-    position: 'absolute',
-    left: '0px',
-    bottom: '0px',
+    position: 'relative',
     'box-sizing': 'border-box',
     width: 'min(620px, 62%)',
     padding: '0px 36px 32px',
+    'padding-top': 'calc(env(vela-page-header-bottom) + 16px)',
     display: 'flex',
     'flex-direction': 'column',
     gap: '10px',
   },
-  small: { position: 'relative', width: '100%', padding: '0px 16px 16px', gap: '8px' },
+  small: { width: '100%', padding: '0px 16px 16px', 'padding-top': '0px', gap: '8px' },
   children: [
     {
       type: 'text',
@@ -177,11 +176,11 @@ const spotlight: Node = {
       position: 'relative',
       display: 'flex',
       'flex-direction': 'column',
+      'justify-content': 'flex-end',
       'margin-left': '40px',
       'margin-right': '40px',
       'margin-bottom': '30px',
-      height: 'clamp(280px, 30vw, 380px)',
-      'min-height': '280px',
+      'min-height': 'clamp(280px, 30vw, 380px)',
       'border-radius': '6px',
       'overflow-x': 'hidden',
       'overflow-y': 'hidden',
@@ -191,7 +190,6 @@ const spotlight: Node = {
       'margin-left': '14px',
       'margin-right': '14px',
       'margin-bottom': '20px',
-      height: 'auto',
       'min-height': '0px',
     },
     children: [

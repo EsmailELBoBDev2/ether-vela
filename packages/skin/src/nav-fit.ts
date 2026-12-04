@@ -38,6 +38,17 @@ export function sameOverflow(a: readonly string[], b: readonly string[]): boolea
   return a.length === b.length && a.every((key, i) => key === b[i]);
 }
 
+/** A fitted menu is drawn in a viewport-sized overlay, aligned under the More control. */
+export function navMenuFrame(viewport: { width: number; height: number; insets: { left: number; right: number; bottom: number } },
+  anchor: { right: number; bottom: number }, menuWidth: number) {
+  const { width, height, insets } = viewport;
+  const left = insets.left + 8;
+  const right = Math.max(insets.right + 8, Math.min(width - left - menuWidth, width - anchor.right));
+  const bottom = insets.bottom + 8;
+  const top = Math.min(anchor.bottom, Math.max(0, height - bottom - 44));
+  return { left, right, top, bottom };
+}
+
 /** Rows that tie a row's width to its parent's, or clip or scroll it: the measuring copy drops them,
  * so it lays out at its natural width (every item side by side) wherever it is drawn. */
 const ROOMY = ['flex', 'flex-grow', 'flex-basis', 'width', 'min-width', 'max-width', 'overflow', 'overflow-x', 'overflow-y', 'mask-image', 'position', 'top', 'right', 'bottom', 'left', 'inset'];
