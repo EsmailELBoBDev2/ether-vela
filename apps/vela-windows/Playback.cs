@@ -154,7 +154,8 @@ internal sealed class Playback : IDisposable
                     ? new(live, Num(plan, "seekGeneration") > 0 ? Num(plan, "positionSeconds") : null) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
-                mpv.Command("loadfile",Url(Str(path,"url") ?? throw new InvalidOperationException(), liveStartup),"replace");
+                var url = Url(Str(path, "url") ?? throw new InvalidOperationException(), liveStartup);
+                mpv.Command(LiveTimeline.LoadCommand(url, plan, Num(plan, "positionSeconds"), offset));
             }
             if (opening || seek != seekKey)
             {

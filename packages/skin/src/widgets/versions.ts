@@ -122,7 +122,8 @@ export function versionAvailability(version: VersionItem): string {
 export const VERSION_SWITCH_LIMIT_MS = 8_000;
 
 export function preparingRetry(code: string | undefined, retry: { allowed?: boolean; afterSeconds?: number; maxAttempts?: number } | undefined, attempt: number, remainingMs: number): number | null {
-  if (code !== 'version_preparing' || retry?.allowed === false || attempt >= Math.min(2, retry?.maxAttempts ?? 2)) return null;
+  const allowed = retry?.allowed ?? (code === 'version_preparing');
+  if (!allowed || attempt >= Math.min(2, retry?.maxAttempts ?? 2)) return null;
   const seconds = Math.max(1, Math.ceil(retry?.afterSeconds ?? 1));
   return (seconds + 1) * 1000 <= remainingMs ? seconds : null;
 }

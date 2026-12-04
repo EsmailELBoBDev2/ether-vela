@@ -40,6 +40,16 @@ test('version preparation gives the server one retry inside the total time budge
   expect(preparingRetry('version_unavailable', { afterSeconds: 2 }, 1, 8_000)).toBeNull();
 });
 
+test('a capacity refusal retries only with permission and time for another attempt', () => {
+  const retry = { allowed: true, afterSeconds: 5 };
+  expect(preparingRetry('playback_capacity', retry, 1, 8_000)).toBe(5);
+  expect(preparingRetry('playback_capacity', { afterSeconds: 5 }, 1, 8_000)).toBeNull();
+  expect(preparingRetry('playback_capacity', { ...retry, allowed: false }, 1, 8_000)).toBeNull();
+  expect(preparingRetry('playback_capacity', retry, 2, 8_000)).toBeNull();
+  expect(preparingRetry('playback_capacity', { ...retry, maxAttempts: 1 }, 1, 8_000)).toBeNull();
+  expect(preparingRetry('playback_capacity', retry, 1, 5_999)).toBeNull();
+});
+
 const auto: VersionItem = { id: 'auto-id', label: 'Auto', recommended: true, availability: 'instant' };
 const top: VersionItem = { ...version, id: 'v4k', label: '4K Dolby Vision Remux · TrueHD Atmos 7.1', availability: 'instant' };
 const web: VersionItem = { id: 'v1080', label: '1080p WEB-DL · DD+ 5.1', recommended: false, availability: 'cached' };
