@@ -417,7 +417,7 @@ internal sealed class MainWindow : Form
                 DisposePlayback();
                 return;
             }
-            if (kind == "caption-insets" && id == playerId)
+            if (kind == "caption-insets" && id == playerId && playerId.Length != 0 && !playbackUnavailable)
             {
                 if (message.TryGetProperty("mpv", out var layout))
                 {
@@ -426,7 +426,7 @@ internal sealed class MainWindow : Form
                 }
                 return;
             }
-            if (kind == "bounds" && id == playerId)
+            if (kind == "bounds" && id == playerId && playerId.Length != 0 && !playbackUnavailable)
             {
                 if (message.TryGetProperty("bounds", out var rect)) PlaceVideo(rect);
                 return;
