@@ -131,7 +131,7 @@ function SharedGuideGrid(props: GridProps) {
   const openingOffset = useRef<{ x: number; y: number } | undefined>(undefined);
   if (body.width > 0 && !openingOffset.current) openingOffset.current = { x: openingMinute * scale, y: 0 };
 
-  const openingX = openingOffset.current?.x ?? 0;
+  const openingX = scrollable ? 0 : openingOffset.current?.x ?? 0;
   const scrollX = useSharedValue(openingX);
   const scrollY = useSharedValue(0);
   const position = useRef({ x: openingX, y: 0 });
@@ -273,8 +273,11 @@ function SharedGuideGrid(props: GridProps) {
   useAnimatedReaction(() => nativeLayout && scrollLayoutReady ? nativeScroll.value : null, request => {
     if (!request) return;
     scrollNative(timeline, request.x, 0, request.animated);
-    if (!request.animated) scrollX.value = request.x;
-    runOnJS(appliedScroll)(request.serial);
+    // A move to the reported offset does not produce another scroll event.
+    if (request.animated || Math.abs(scrollX.value - request.x) <= 1) {
+      nativeScroll.value = null;
+      runOnJS(appliedScroll)(request.serial);
+    }
   }, [nativeLayout, scrollLayoutReady, appliedScroll]);
   useAnimatedReaction(() => guideColumn(scrollX.value, scale), (next, previous) => {
     if (previous !== null && next !== previous) runOnJS(syncColumn)();
@@ -290,10 +293,13 @@ function SharedGuideGrid(props: GridProps) {
         // An event from before an instant jump must not pull the render window back.
         if (request && !request.animated && Math.abs(e.contentOffset.x - request.x) > 1) return;
         scrollX.value = e.contentOffset.x;
-        if (request && !request.animated && positioned) nativeScroll.value = null;
+        if (request && !request.animated) {
+          nativeScroll.value = null;
+          runOnJS(appliedScroll)(request.serial);
+        }
       },
     },
-    [nativeReady, scrollable, positioned, props.active],
+    [nativeReady, scrollable, appliedScroll, props.active],
   );
   const onRows = useAnimatedScrollHandler(
     {
