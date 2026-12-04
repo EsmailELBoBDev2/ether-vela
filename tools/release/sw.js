@@ -99,9 +99,12 @@ self.addEventListener('fetch', event => {
     const cached = await cache.match(request) || await (await completeOffline())?.match(request);
     if (cached) return cached;
     const response = await fetch(request, { redirect: 'error', credentials: 'omit' });
-    if (response.ok && await hash(await response.clone().arrayBuffer()) === assets.get(url.href).sha256) {
-      await cache.put(request, response.clone());
+    if (!response.ok) return Response.error();
+    if (await hash(await response.clone().arrayBuffer()) !== assets.get(url.href).sha256) {
+      console.error('Vela rejected a release asset with a digest mismatch', url.pathname);
+      return Response.error();
     }
+    await cache.put(request, response.clone());
     return response;
   })());
 });
