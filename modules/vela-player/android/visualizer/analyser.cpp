@@ -44,10 +44,12 @@ Analyser::Analyser()
     for (int b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b);
     rev_[i] = r;
   }
-  setRate(48000);
 }
 
-void Analyser::setRate(int rate) { bandBins(rate, BANDS, BINS, binOf_.data()); }
+void Analyser::setRate(int rate) {
+  bandBins(rate, BANDS, BINS, binOf_.data());
+  std::fill(smooth_.begin(), smooth_.end(), 0.f);
+}
 
 void Analyser::transform(const float* time, int length) {
   const int stride = N / length;

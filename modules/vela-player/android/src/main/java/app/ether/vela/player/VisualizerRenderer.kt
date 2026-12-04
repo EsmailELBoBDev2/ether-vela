@@ -121,14 +121,15 @@ internal class VisualizerRenderer private constructor(private var texture: Surfa
           currentAccent = accent
         }
         pcm.fill(0f)
-        for (deck in decks) deck.mix(pcm)
+        val rate = decks.firstNotNullOfOrNull { it.audio.sampleRate.takeIf { rate -> rate > 0 } } ?: VisualizerAudio.SILENT_RATE
+        for (deck in decks) deck.mix(pcm, rate)
         // Log each newly observed output configuration once for the native performance probe.
         if (decks.size > loggedDecks && pcm.any { it > 0.001f || it < -0.001f }) {
           loggedDecks = decks.size
-          Log.i("VelaVisualizer", "heardPcm scene=$id decks=$loggedDecks rate=${VisualizerAudio.RATE}")
+          Log.i("VelaVisualizer", "heardPcm scene=$id decks=$loggedDecks rate=$rate")
         }
         val drawStart = if (first) SystemClock.uptimeMillis() else 0L
-        check(VisualizerNative.frame(handle, pcm))
+        check(VisualizerNative.frame(handle, pcm, rate))
         val submittedAt = if (first) SystemClock.uptimeMillis() else 0L
         if (first || presentedTicket != presentationTicket) {
           val stamp = System.nanoTime()

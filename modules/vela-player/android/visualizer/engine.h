@@ -27,7 +27,7 @@ class Engine {
   Engine(std::string bundle, int width, int height, const std::string& scene, const std::string& artwork, const std::string& accent);
   void tint(const std::string& artwork, const std::string& accent);
   void resize(int width, int height);
-  void frame();
+  void frame(int rate);
   float* samples() { return reinterpret_cast<float*>(time_->data()); }
   void abandonGl() { ex_->abandon(); }
 
@@ -36,6 +36,7 @@ class Engine {
   std::unique_ptr<facebook::hermes::HermesRuntime> rt_;
   std::unique_ptr<GlesExecutor> ex_;
   Analyser an_;
+  int sampleRate_ = 0;
   double linkMs_ = 0;
   std::shared_ptr<NativeBuffer> cmd_, band_, wave_, freq_, fastFreq_, time_;
   std::optional<jsi::Object> viz_;

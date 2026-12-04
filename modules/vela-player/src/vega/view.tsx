@@ -1,13 +1,14 @@
 import { KeplerVideoView, VideoPlayer } from '@amazon-devices/react-native-w3cmedia';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
-import type { Command, Failure, PlaybackPlan, SessionCommand, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
+import type { Command, Failure, PlaybackPlan, PlaybackSound, SessionCommand, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { defaultSubtitlePreferences } from '../../web/engine/universal/subtitles/types';
 import { observation } from '../../web/engine/protocol';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
 import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
+import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
 
@@ -24,7 +25,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const path = props.plan?.paths.find(path => path.id === props.plan?.selectedPathId);
   const url = appActive && props.active !== false && !props.serverError && path?.readiness === 'ready' ? path.url : undefined;
   const [surface, setSurface] = useState<VideoPlayer | null>(null);
-  const engine = useRef<{ command(command: Command): void } | null>(null);
+  const engine = useRef<{ command(command: Command): void; updateSound(): void } | null>(null);
   const commandId = useRef(-1);
   const sequence = useRef(0);
   const pauseIntent = useRef<{ session: string; paused: boolean } | null>(null);
@@ -55,12 +56,27 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       pauseIntent.current = { session: initial.sessionId, paused: initial.state === 'paused' };
     }
     const pause = pauseIntent.current;
-    const origin = path.transport === 'hls' ? path.timelineOriginSeconds ?? 0 : 0;
+    const hls = path.transport === 'hls';
+    const origin = hls ? path.timelineOriginSeconds ?? 0 : 0;
     const video = new VideoPlayer();
     let player: AdaptivePlayer | undefined;
     let initialized = false;
     let disposed = false;
     let ready = false;
+    let inputSound = latest.current.sound;
+    let sound = inputSound;
+    const updateSound = (override?: PlaybackSound) => {
+      const current = latest.current;
+      if (inputSound !== current.sound) {
+        inputSound = current.sound;
+        sound = inputSound;
+      }
+      if (override) sound = { ...sound, ...override };
+      if (!initialized || disposed) return;
+      const settings = vegaSound(sound, !!current.ambient || (!ready && !hls));
+      video.muted = settings.muted;
+      video.volume = settings.volume;
+    };
     let wasBehindLive = false;
     let initialization: Promise<void> | undefined;
     let attachment: Promise<void> | undefined;
@@ -128,7 +144,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         bufferAheadSeconds: bufferedEnd === undefined ? null : bufferedEnd - at,
         throughputHistory: [], speed: 1, speeds: [1], pendingSubtitleTrackId: null, chapters: plan.chapters,
         subtitleError: subtitleError.current, subtitleStyle: defaultSubtitlePreferences, subtitleStyleAvailable: false, live,
-        seekTarget, waiting: state === 'buffering' || state === 'loading', volume: video.volume, muted: video.muted,
+        // Startup suppression is temporary and must not become the watch's saved sound.
+        seekTarget, waiting: state === 'buffering' || state === 'loading', ...vegaSound(sound, !!latest.current.ambient),
         preparation: state === 'loading' ? 'media-metadata' : null, position: at,
         duration: plan.live ? null : (plan.durationSeconds ?? (Number.isFinite(video.duration) ? titleTime(video.duration, origin) : null)),
         playable, throughputBps: bandwidth !== undefined && bandwidth > 0 ? bandwidth : null, droppedFrames: null, totalFrames: null,
@@ -249,6 +266,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     }
 
     engine.current = {
+      updateSound,
       command(command) {
         void (async () => {
           try {
@@ -311,7 +329,14 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 break;
               }
               case 'retry': retry(); break;
-              case 'mute': if (command.muted !== false) break;
+              case 'mute':
+                updateSound({ muted: command.muted ?? !vegaSound(sound, false).muted });
+                emit();
+                break;
+              case 'volume':
+                updateSound({ volume: command.value });
+                emit();
+                break;
               default: throw new Error('This control is unavailable on Vega');
             }
             if (!disposed) latest.current.onCommand?.({ id: command.id, ok: true });
@@ -345,15 +370,14 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       initialization = video.initialize().then(() => { initialized = true; });
       await initialization;
       if (disposed) return;
-      video.muted = true;
-      video.volume = 0;
+      updateSound();
       for (const [event, listener] of Object.entries(listeners)) video.addEventListener(event, listener);
       setSurface(video);
       emit();
       const begin = mediaTime(startingPosition, origin);
       const loadStart = shakaStartTime(initial, startingPosition, origin);
       let progressivePlay: Promise<void> | undefined;
-      if (path.transport === 'hls') {
+      if (hls) {
         const audio = initial.audioTracks.find(track => track.id === initial.selectedAudioTrackId);
         const liveOptions = initial.live ? {
           lowDelay: initial.live.mode === 'low-delay' || initial.livePolicy?.latencyProfile === 'low',
@@ -385,13 +409,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       }
       if (disposed) return;
       ready = true;
-      if (!latest.current.ambient && latest.current.sound) {
-        video.volume = latest.current.sound.volume ?? 1;
-        video.muted = latest.current.sound.muted ?? false;
-      }
+      if (pause.paused) video.pause();
+      updateSound();
       if (queuedSeek) seek(queuedSeek.seconds, queuedSeek.id);
       if (pause.paused) {
-        video.pause();
         emit('paused');
       } else {
         emit('buffering');
@@ -431,10 +452,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   }, [surface, props.command]);
 
   useEffect(() => {
-    if (!surface || props.ambient || !props.sound) return;
-    surface.volume = props.sound.volume ?? 1;
-    surface.muted = props.sound.muted ?? false;
-  }, [surface, props.ambient, props.sound]);
+    engine.current?.updateSound();
+  }, [props.ambient, props.sound]);
 
   return <View style={props.style}>{surface && (
     <>

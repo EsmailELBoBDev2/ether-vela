@@ -8,7 +8,7 @@ import kotlin.math.roundToLong
  * The playback thread never waits for the visualizer. A skipped buffer contributes silence. */
 internal class VisualizerAudio {
   companion object {
-    const val RATE = 48_000
+    const val SILENT_RATE = 48_000
     const val WINDOW = 4096
   }
   private val lock = ReentrantLock()
@@ -17,6 +17,9 @@ internal class VisualizerAudio {
   private var end = 0L
   @Volatile private var generation = 0
   private var writtenGeneration = 0
+  @Volatile private var writtenRate = 0
+  val sampleRate: Int get() = writtenRate
+
   private var skipped = false // playback thread only
 
   /** Sink seeks/resets invalidate the previous route immediately, including before the next write. */
@@ -28,9 +31,9 @@ internal class VisualizerAudio {
       return
     }
     try {
-      val start = (itemFrame * RATE / rate + offsetUs * (RATE / 1e6)).roundToLong()
-      val stop = ((itemFrame + frames) * RATE / rate + offsetUs * (RATE / 1e6)).roundToLong()
-      if (writtenGeneration != generation) {
+      val start = (itemFrame + offsetUs * (rate / 1e6)).roundToLong()
+      val stop = start + frames
+      if (writtenGeneration != generation || writtenRate != rate) {
         writtenGeneration = generation
         first = start
         end = start
@@ -43,7 +46,7 @@ internal class VisualizerAudio {
       skipped = false
       val bytes = if (float) 4 else 2
       for (frame in start until stop) {
-        val source = (((frame - start) * rate / RATE).toInt().coerceAtMost(frames - 1)) * channels * bytes
+        val source = (frame - start).toInt() * channels * bytes
         var sum = 0f
         for (ch in 0 until channels) {
           val at = source + ch * bytes
@@ -53,16 +56,28 @@ internal class VisualizerAudio {
       }
       first = maxOf(first, stop - mono.size)
       end = stop
+      writtenRate = rate
     } finally { lock.unlock() }
   }
 
-  fun add(heardUs: Long, dest: FloatArray) {
+  fun add(heardUs: Long, dest: FloatArray, outputRate: Int) {
     lock.lock() // Only the renderer waits for an in-progress write.
     try {
-      if (writtenGeneration != generation) return
-      val pos = (heardUs * (RATE / 1e6)).roundToLong() - dest.size
-      for (i in maxOf(first - pos, 0L) until minOf(end - pos, dest.size.toLong())) {
-        dest[i.toInt()] += mono[(pos + i).toInt() and (mono.size - 1)]
+      val rate = writtenRate
+      if (writtenGeneration != generation || rate == 0) return
+      val heard = (heardUs * (rate / 1e6)).roundToLong()
+      if (rate == outputRate) {
+        val pos = heard - dest.size
+        for (i in maxOf(first - pos, 0L) until minOf(end - pos, dest.size.toLong())) {
+          dest[i.toInt()] += mono[(pos + i).toInt() and (mono.size - 1)]
+        }
+      } else {
+        // Crossfading decks can differ. Align both windows at the heard position.
+        for (i in dest.indices) {
+          val behind = (dest.size - i) * rate.toLong()
+          val frame = heard - (behind + outputRate - 1) / outputRate
+          if (frame >= first && frame < end) dest[i] += mono[frame.toInt() and (mono.size - 1)]
+        }
       }
     } finally { lock.unlock() }
   }

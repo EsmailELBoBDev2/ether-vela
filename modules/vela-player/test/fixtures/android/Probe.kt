@@ -226,6 +226,12 @@ fun main() {
       request.responseBody.write("01234".toByteArray())
       // HttpServer can buffer headers and body until a successful close.
       request.responseBody.flush()
+    } else if (request.requestURI.path == "/media/attachment") {
+      val bounded = request.requestHeaders.getFirst("Range") == "bytes=6-13"
+      val bytes = "6789".toByteArray()
+      if (bounded) request.responseHeaders.add("Content-Range", "bytes 6-9/10")
+      request.sendResponseHeaders(if (bounded) 206 else 400, bytes.size.toLong())
+      request.responseBody.write(bytes)
     } else if (request.requestURI.path == "/media/range") {
       val bytes = "3456".toByteArray()
       request.responseHeaders.add("Content-Range", "bytes 3-6/10")
@@ -257,6 +263,8 @@ fun main() {
         return String(bytes, 0, count)
       } finally { source.close() }
     }
+    val attachment = readAttachmentRange(ScopedMediaDataSource.Factory(null), Uri.parse("$origin/media/attachment"), 6, 8)
+    check(attachment.decodeToString() == "6789")
     val capturedFactory = ScopedMediaDataSource.Factory(grant)
     MediaAccessStore.current = MediaAccess.from(mapOf("origin" to origin, "pathPrefix" to "/outside", "headers" to mapOf("Authorization" to "replacement")))
     val captured = capturedFactory.createDataSource()
