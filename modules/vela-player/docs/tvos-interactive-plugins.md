@@ -1,7 +1,9 @@
 # Game playback on tvOS
 
-Vela can browse game titles on tvOS. The host reports game playback unavailable
-because tvOS has no supported WebView, so the shared title page hides Play.
+Vela can browse interactive plugin titles on tvOS. The host reports
+`clientLaunch: false` because tvOS has no supported WebView. The shared title
+page replaces Play with a note directing viewers to a phone, tablet, computer
+or Android TV. This follows the same capability rule on every host.
 [Apple Web Views guidance](https://developer.apple.com/design/human-interface-guidelines/web-views)
 
 A future native player could bundle selected libretro cores and host them with

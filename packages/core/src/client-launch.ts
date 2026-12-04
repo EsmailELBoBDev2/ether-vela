@@ -23,6 +23,11 @@ export function clientLaunchEligible(value: { version?: number } | undefined, ho
   return hostAvailable && value?.version === 1;
 }
 
+export function clientLaunchTitleAction(value: { version?: number } | undefined, hostAvailable?: boolean): 'play' | 'unavailable' | undefined {
+  if (clientLaunchEligible(value, hostAvailable === true)) return 'play';
+  if (hostAvailable === false && clientLaunchEligible(value, true)) return 'unavailable';
+}
+
 /** Holds one unconsumed launch ticket from an explicitly opened title. */
 export class ClientLaunchPreparation {
   private pending?: { key: string; controller: AbortController; result: Promise<ClientLaunch | undefined>; claimed: boolean };

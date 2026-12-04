@@ -5,7 +5,7 @@ import type * as V from '../wire';
 import { mediaClass } from '../media';
 import { libraryBrowseFacets, libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
-import { ClientLaunchPreparation, clientLaunchEligible } from '../client-launch';
+import { ClientLaunchPreparation, clientLaunchTitleAction } from '../client-launch';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
 import { hasClientAppLaunch, hasSeasonEpisodes, hasLibraryLevels, type LibraryLevels } from '../adapter/capabilities';
@@ -349,7 +349,7 @@ export class Catalogue {
     private readonly refreshHome: () => void = () => {},
     /** This device plays YouTube trailers in the privacy-enhanced embed (VelaPlatform.trailerEmbed). */
     private readonly platformEmbedsTrailers = false,
-    private readonly platformLaunchesApps = false,
+    private readonly platformLaunchesApps?: boolean,
   ) {
     session.onReset(() => {
       this.launchPreparation.clear();
@@ -470,8 +470,12 @@ export class Catalogue {
     if (answer.title.disc && answer.title.disc.menus !== 'none' &&
       hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
     if (answer.title.clientLaunch !== undefined) {
-      model.canPlay = clientLaunchEligible(answer.title.clientLaunch, this.platformLaunchesApps && hasClientAppLaunch(connection.adapter));
+      const action = hasClientAppLaunch(connection.adapter)
+        ? clientLaunchTitleAction(answer.title.clientLaunch, this.platformLaunchesApps)
+        : undefined;
+      model.canPlay = action === 'play';
       model.playTarget = model.canPlay ? `${id}|app` : '';
+      if (action === 'unavailable') model.clientLaunchUnavailable = true;
     }
     if (hasLibraryLevels(connection.adapter) && answer.title.libraryId && answer.title.level) {
       try {
