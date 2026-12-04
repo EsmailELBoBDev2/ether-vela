@@ -23,6 +23,8 @@ test('a decoder failure leaves the session open for the host to recover', async 
     const video = { parentElement: new Div() };
     const host = createHostContext(video as never, event => events.push(event), video as never,
       true, undefined, { create: async (options: OriginalRuntimeOptions) => runtime(options) } as never);
+    clearInterval(host.lifecycle.timer);
+    host.lifecycle.timer = undefined;
     host.session.controller.start('live', 1, 1);
     host.playback.status = 'loading';
     host.telemetry.lastObservation = -Infinity;
