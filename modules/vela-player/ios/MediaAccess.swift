@@ -2,9 +2,18 @@
 // modules/vela-player/web/engine/media-auth.ts applies them. Held in native memory only; never logged or reported.
 import Foundation
 
-struct VelaMediaAuth {
+/// Scheme, host and port as a connection uses them; two URLs share credentials only when equal.
+func mediaHTTPOrigin(_ url: URL?) -> String? {
+    guard let url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+          let host = url.host?.lowercased(), !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+    let port = url.port ?? (scheme == "https" ? 443 : 80)
+    return "\(scheme)://\(host):\(port)"
+}
+
+struct VelaMediaAuth: Sendable {
     let origin: String
     let pathPrefix: String
+    private let canonicalOrigin: String?
     let fields: [String: String]
 
     private static let allowedHeader = try! NSRegularExpression(
@@ -25,8 +34,18 @@ struct VelaMediaAuth {
             throw MediaAccessError.invalid
         }
         self.origin = origin
+        canonicalOrigin = mediaHTTPOrigin(URL(string: origin))
         pathPrefix = prefix
         fields = headers
+    }
+
+    /// Legacy offline transfers store headers for the resolved download origin.
+    init?(downloadURL: URL?, fields: [String: String]) {
+        guard let origin = mediaHTTPOrigin(downloadURL) else { return nil }
+        self.origin = origin
+        canonicalOrigin = origin
+        pathPrefix = "/"
+        self.fields = fields
     }
 
     private static func isAllowed(_ name: String) -> Bool {
@@ -35,8 +54,7 @@ struct VelaMediaAuth {
 
     /// The headers for `url`, only when it is inside the authorized origin and path.
     func headers(for url: URL) -> [String: String] {
-        guard let scheme = url.scheme, let host = url.host,
-              url.user == nil, url.password == nil,
+        guard let targetOrigin = mediaHTTPOrigin(url),
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return [:]
         }
@@ -48,8 +66,7 @@ struct VelaMediaAuth {
         guard !traversal, !encoded.contains("%2f"), !encoded.contains("%5c"), !encoded.contains("%25") else {
             return [:]
         }
-        let port = url.port.map { ":\($0)" } ?? ""
-        guard "\(scheme)://\(host)\(port)" == origin else {
+        guard targetOrigin == canonicalOrigin else {
             return [:]
         }
         let directory = pathPrefix.hasSuffix("/") ? pathPrefix : pathPrefix + "/"

@@ -150,14 +150,10 @@ final class SystemMediaControls {
     }
 
     private func loadArtwork(_ url: URL) {
-        var request = URLRequest(url: url)
-        for (name, value) in VelaMediaAccessStore.headers(for: url) {
-            request.setValue(value, forHTTPHeaderField: name)
-        }
-        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
-            guard let data, let image = UIImage(data: data) else {
-                return
-            }
+        let request = ScopedMediaRequest(url: url, access: VelaMediaAccessStore.snapshot,
+                                         offset: nil, count: 8 * 1024 * 1024, auxiliary: true)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let response = try? request.run(), let image = UIImage(data: response.data) else { return }
             DispatchQueue.main.async {
                 let center = MPNowPlayingInfoCenter.default()
                 guard let self, self.artworkFor == url, var info = center.nowPlayingInfo else {
@@ -166,7 +162,7 @@ final class SystemMediaControls {
                 info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 center.nowPlayingInfo = info
             }
-        }.resume()
+        }
     }
 
     /// The remote's play/pause button arrives as toggle, or as play or pause by the state Now Playing shows.

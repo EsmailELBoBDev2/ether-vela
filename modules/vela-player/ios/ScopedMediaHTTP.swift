@@ -41,6 +41,7 @@ struct ScopedMediaResponse {
     let data: Data
     let totalSize: Int64?
     let subtitleComplete: Bool
+    let http: HTTPURLResponse
 }
 
 func originalResponseTruncated(expectedLength: Int?, receivedLength: Int) -> Bool {
@@ -59,34 +60,13 @@ final class ReceivedBytes: @unchecked Sendable {
     var originalLost: Bool { lock.lock(); defer { lock.unlock() }; return lost }
 }
 
-final class ScopedMediaRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    private let url: URL
-    private let access: VelaMediaAuth?
-    private let offset: Int64?
-    private let count: Int
-    private let received: ReceivedBytes?
-    private let lock = NSLock()
-    private let finished = DispatchSemaphore(value: 0)
-    private var session: URLSession?
-    private var task: URLSessionDataTask?
-    private var cancelled = false
-    private var droppedHeaders = false
-    private var body = Data()
-    private var totalSize: Int64?
-    private var subtitleComplete = false
-    private var expectedLength: Int?
-    private var failure: Error?
+/// Owns the connection pool for a media reader. Delegate state belongs to each task.
+final class ScopedMediaHTTP: @unchecked Sendable {
+    static let auxiliary = ScopedMediaHTTP()
+    private let delegate = Delegate()
+    private let session: URLSession
 
-    init(url: URL, access: VelaMediaAuth?, offset: Int64?, count: Int, received: ReceivedBytes? = nil) {
-        self.url = url
-        self.access = access
-        self.offset = offset
-        self.count = count
-        self.received = received
-    }
-
-    func run() throws -> ScopedMediaResponse {
-        guard (offset ?? 0) >= 0, count > 0, (offset ?? 0) <= Int64.max - Int64(count) else { throw URLError(.badURL) }
+    init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
@@ -95,23 +75,99 @@ final class ScopedMediaRequest: NSObject, URLSessionDataDelegate, @unchecked Sen
         configuration.timeoutIntervalForResource = 20
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
-        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
+        session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    fileprivate func task(for request: URLRequest, operation: ScopedMediaRequest) -> URLSessionDataTask {
+        let task = session.dataTask(with: request)
+        delegate.lock.lock()
+        delegate.operations[task.taskIdentifier] = operation
+        delegate.lock.unlock()
+        return task
+    }
+
+    private final class Delegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        let lock = NSLock()
+        var operations: [Int: ScopedMediaRequest] = [:]
+
+        private func operation(for task: URLSessionTask, remove: Bool = false) -> ScopedMediaRequest? {
+            lock.lock()
+            defer { lock.unlock() }
+            return remove ? operations.removeValue(forKey: task.taskIdentifier) : operations[task.taskIdentifier]
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(operation(for: task)?.redirect(to: request))
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            guard let operation = operation(for: dataTask) else { completionHandler(.cancel); return }
+            operation.receive(response, completionHandler: completionHandler)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            operation(for: dataTask)?.receive(data, task: dataTask)
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            operation(for: task, remove: true)?.complete(error)
+        }
+    }
+}
+
+final class ScopedMediaRequest: @unchecked Sendable {
+    private let url: URL
+    private let access: VelaMediaAuth?
+    private let offset: Int64?
+    private let count: Int
+    private let received: ReceivedBytes?
+    private let lock = NSLock()
+    private let finished = DispatchSemaphore(value: 0)
+    private var task: URLSessionDataTask?
+    private var cancelled = false
+    private var droppedHeaders: Bool
+    private let auxiliary: Bool
+    private let followsCrossOriginRedirects: Bool
+    private var http: HTTPURLResponse?
+    private var body = Data()
+    private var totalSize: Int64?
+    private var subtitleComplete = false
+    private var expectedLength: Int?
+    private var failure: Error?
+
+    init(url: URL, access: VelaMediaAuth?, offset: Int64?, count: Int, received: ReceivedBytes? = nil,
+         auxiliary: Bool = false, followsCrossOriginRedirects: Bool = true) {
+        self.auxiliary = auxiliary
+        self.followsCrossOriginRedirects = followsCrossOriginRedirects
+        droppedHeaders = access?.headers(for: url).isEmpty != false
+        self.url = url
+        self.access = access
+        self.offset = offset
+        self.count = count
+        self.received = received
+    }
+
+    func run(in transport: ScopedMediaHTTP = .auxiliary) throws -> ScopedMediaResponse {
+        guard mediaHTTPOrigin(url) != nil, (offset ?? 0) >= 0, count > 0, (offset ?? 0) <= Int64.max - Int64(count) else { throw URLError(.badURL) }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         for (name, value) in access?.headers(for: url) ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
         if let offset { request.setValue("bytes=\(offset)-\(offset + Int64(count) - 1)", forHTTPHeaderField: "Range") }
-        let task = session.dataTask(with: request)
+        let task = transport.task(for: request, operation: self)
         lock.lock()
-        self.session = session
         self.task = task
         let stopped = cancelled
         lock.unlock()
-        if stopped { session.invalidateAndCancel(); throw URLError(.cancelled) }
+        if stopped { task.cancel(); throw URLError(.cancelled) }
         task.resume()
         if finished.wait(timeout: .now() + 21) == .timedOut {
             cancel()
             throw URLError(.timedOut)
         }
-        session.finishTasksAndInvalidate()
         lock.lock()
         defer { lock.unlock() }
         if let failure { throw failure }
@@ -120,25 +176,21 @@ final class ScopedMediaRequest: NSObject, URLSessionDataDelegate, @unchecked Sen
             received?.markOriginalLost()
             throw NSError(domain: "VelaOriginalLost", code: 1)
         }
-        return ScopedMediaResponse(data: body, totalSize: totalSize, subtitleComplete: subtitleComplete)
+        guard let http else { throw URLError(.badServerResponse) }
+        return ScopedMediaResponse(data: body, totalSize: totalSize, subtitleComplete: subtitleComplete, http: http)
     }
 
     func cancel() {
         lock.lock()
         cancelled = true
-        let session = session
+        let task = task
         lock.unlock()
-        session?.invalidateAndCancel()
+        task?.cancel()
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        guard let target = request.url, target.user == nil, target.password == nil,
-              ["http", "https"].contains(target.scheme?.lowercased() ?? "") else {
-            completionHandler(nil)
-            return
-        }
+    fileprivate func redirect(to request: URLRequest) -> URLRequest? {
+        guard let target = request.url, let targetOrigin = mediaHTTPOrigin(target),
+              followsCrossOriginRedirects || targetOrigin == mediaHTTPOrigin(url) else { return nil }
         var next = request
         // URLSession copies custom headers on redirect. Strip ALL grant fields, not a list
         // of token spellings, and never restore them after the chain has left its scope.
@@ -149,13 +201,22 @@ final class ScopedMediaRequest: NSObject, URLSessionDataDelegate, @unchecked Sen
             for (name, value) in scoped { next.setValue(value, forHTTPHeaderField: name) }
         }
         if let offset { next.setValue("bytes=\(offset)-\(offset + Int64(count) - 1)", forHTTPHeaderField: "Range") }
-        completionHandler(next)
+        return next
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+    fileprivate func receive(_ response: URLResponse,
+                             completionHandler: (URLSession.ResponseDisposition) -> Void) {
         guard let http = response as? HTTPURLResponse else {
             reject(URLError(.badServerResponse), completionHandler)
+            return
+        }
+        self.http = http
+        if auxiliary {
+            guard (200..<300).contains(http.statusCode) else {
+                reject(URLError(.badServerResponse), completionHandler)
+                return
+            }
+            checkResponseLimit(response, completionHandler)
             return
         }
         let range = http.value(forHTTPHeaderField: "Content-Range") ?? ""
@@ -187,6 +248,10 @@ final class ScopedMediaRequest: NSObject, URLSessionDataDelegate, @unchecked Sen
             totalSize = response.expectedContentLength
             expectedLength = Int(response.expectedContentLength)
         }
+        checkResponseLimit(response, completionHandler)
+    }
+
+    private func checkResponseLimit(_ response: URLResponse, _ completionHandler: (URLSession.ResponseDisposition) -> Void) {
         guard response.expectedContentLength <= Int64(count) else {
             reject(URLError(.dataLengthExceedsMaximum), completionHandler)
             return
@@ -199,16 +264,16 @@ final class ScopedMediaRequest: NSObject, URLSessionDataDelegate, @unchecked Sen
         completion(.cancel)
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    fileprivate func receive(_ data: Data, task: URLSessionDataTask) {
         lock.lock()
-        let oversized = body.count + data.count > count
+        let oversized = failure != nil || data.count > count - body.count
         if oversized { failure = URLError(.dataLengthExceedsMaximum) }
         else { body.append(data) }
         lock.unlock()
-        if oversized { dataTask.cancel() } else { received?.add(data.count) }
+        if oversized { task.cancel() } else { received?.add(data.count) }
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    fileprivate func complete(_ error: Error?) {
         lock.lock()
         if failure == nil, originalResponseTruncated(expectedLength: expectedLength, receivedLength: body.count) {
             received?.markOriginalLost()
@@ -235,9 +300,12 @@ final class ScopedMediaByteReader: @unchecked Sendable {
     private var cache = Data()
     private var cacheStart: Int64 = 0
     private let live: Bool
+    private let transport: ScopedMediaHTTP
     var discImageProbeEnabled: Bool { false }
 
-    init(url: URL, access: VelaMediaAuth, received: ReceivedBytes? = nil, live: Bool = false) {
+    init(url: URL, access: VelaMediaAuth, received: ReceivedBytes? = nil, live: Bool = false,
+         transport: ScopedMediaHTTP = ScopedMediaHTTP()) {
+        self.transport = transport
         self.url = url
         self.access = access
         self.received = received
@@ -277,7 +345,7 @@ final class ScopedMediaByteReader: @unchecked Sendable {
         operation = request
         lock.unlock()
         defer { lock.lock(); operation = nil; lock.unlock() }
-        return try request.run()
+        return try request.run(in: transport)
     }
 
     func read(_ buffer: UnsafeMutablePointer<UInt8>?, size: Int32) -> Int32 {
@@ -357,5 +425,5 @@ final class ScopedMediaByteReader: @unchecked Sendable {
         request?.cancel()
     }
 
-    func makeSiblingReader() -> ScopedMediaByteReader { ScopedMediaByteReader(url: url, access: access, received: received, live: live) }
+    func makeSiblingReader() -> ScopedMediaByteReader { ScopedMediaByteReader(url: url, access: access, received: received, live: live, transport: transport) }
 }

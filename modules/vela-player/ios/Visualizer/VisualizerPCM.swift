@@ -5,13 +5,17 @@ import Foundation
 final class VisualizerPCMFeed {
     private let lock = NSLock()
     private var supported: Bool?
-    private weak var subscription: VisualizerPCMBuffer?
+    private weak var subscription: VisualizerPCMSubscription?
+    private var backing: VisualizerPCMBuffer?
+    private var generation = 0
 
     func reset() {
         // Main-thread seek/load: a previously queued render may finish with its own history.
         // Every subsequent subscription and tap write uses a fresh item timeline.
         lock.lock()
         subscription = nil
+        backing = nil
+        generation &+= 1
         lock.unlock()
     }
 
@@ -27,28 +31,60 @@ final class VisualizerPCMFeed {
         return supported == false
     }
 
-    func subscribe() -> VisualizerPCMBuffer {
+    func subscribe() -> VisualizerPCMSubscription {
         lock.lock()
         defer { lock.unlock() }
         if let subscription { return subscription }
+        generation &+= 1
+        let id = generation
         let buffer = VisualizerPCMBuffer()
-        subscription = buffer
-        return buffer
+        let lease = VisualizerPCMSubscription(buffer: buffer) { [weak self] in self?.unsubscribe(id) }
+        backing = buffer
+        subscription = lease
+        return lease
+    }
+
+    private func unsubscribe(_ id: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        if generation == id { backing = nil }
     }
 
     /// The sound callback never waits on a reader or changes the supplied audio.
     func append(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, channels: Int, interleaved: Bool,
                 rate: Double, start: Double, id: Int, split: Int, nextID: Int, streamOffset: Int? = nil) {
         guard lock.try() else { return }
-        let buffer = subscription
-        lock.unlock()
-        buffer?.append(buffers, frames: frames, channels: channels, interleaved: interleaved,
+        // The feed owns the ring through this write. Only the control side
+        // touches subscriptions or can drop the ring's last reference.
+        defer { lock.unlock() }
+        backing?.append(buffers, frames: frames, channels: channels, interleaved: interleaved,
                        rate: rate, start: start, id: id, split: split, nextID: nextID, streamOffset: streamOffset)
     }
 }
 
+final class VisualizerPCMSubscription {
+    private let buffer: VisualizerPCMBuffer
+    private let release: () -> Void
+
+    fileprivate init(buffer: VisualizerPCMBuffer, release: @escaping () -> Void) {
+        self.buffer = buffer
+        self.release = release
+    }
+
+    deinit { release() }
+
+    func mix(id: Int, endingAt end: Double, speed: Double, into output: UnsafeMutableBufferPointer<Float>) {
+        buffer.mix(id: id, endingAt: end, speed: speed, into: output)
+    }
+}
+
+/// Mixed-rate and speed-adjusted lanes share one analysis clock.
+enum VisualizerAnalysis {
+    static let sampleRate = 48_000.0
+}
+
 struct VisualizerHeardLane {
-    let buffer: VisualizerPCMBuffer
+    let buffer: VisualizerPCMSubscription
     let id: Int
     let seconds: Double
     let speed: Double
@@ -129,7 +165,7 @@ final class VisualizerPCMBuffer {
 
     func mix(id: Int, endingAt end: Double, speed: Double, into output: UnsafeMutableBufferPointer<Float>) {
         guard end.isFinite, speed.isFinite, speed > 0, !output.isEmpty else { return }
-        let step = speed / 48_000
+        let step = speed / VisualizerAnalysis.sampleRate
         let start = end - Double(output.count) * step
         lock.lock()
         defer { lock.unlock() }

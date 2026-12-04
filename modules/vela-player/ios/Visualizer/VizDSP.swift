@@ -21,7 +21,7 @@ final class VizDSP {
         setup = vDSP_DFT_zrop_CreateSetup(nil, 4096, .FORWARD)!
         shortSetup = vDSP_DFT_zrop_CreateSetup(nil, 1024, .FORWARD)!
         for i in 0..<n { let x = Double(i) / Double(n); window[i] = Float(0.42 - 0.5 * cos(2 * .pi * x) + 0.08 * cos(4 * .pi * x)) }
-        setRate(48000)
+        setRate(VisualizerAnalysis.sampleRate)
     }
     deinit {
         vDSP_DFT_DestroySetup(setup)
