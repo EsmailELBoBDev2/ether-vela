@@ -82,7 +82,7 @@ import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
 import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
 import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } from './scroll-styles';
-import { pointerPolicy, type PointerMode } from './pointer-policy';
+import { boxPointerPolicy, pointerPolicy, type PointerMode } from './pointer-policy';
 import { plainBox } from './plain-box';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
@@ -1017,6 +1017,34 @@ const plainBoxes = Platform.OS === 'android';
 const lazyRepeats = () => plainBoxes || liteRender();
 
 /** The artwork fits the card's width while its height stays tied to the original poster. */
+function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, headerTop?: number) {
+  const parentText = useContext(Inherited);
+  const { own, inherited } = split(rows);
+  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
+  const parentDirection = useContext(Direction);
+  const pageBottom = usePageTopForRows(own, host);
+  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
+  const translated = selectViewport(host, 'box-style', headerTop !== undefined
+    ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
+    : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
+  const fx = translated.fx;
+  let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  if (headerTop !== undefined) {
+    const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
+    const clearance = headerTopClearance(headerTop, style.top, padding);
+    if (clearance > 0) {
+      style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
+        ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
+    }
+  }
+  style = usePreviewArtworkStyle(node, style);
+  return { own, text, fx, style, parentDirection };
+}
+
+function useBoxPointer(style: ViewStyle) {
+  return boxPointerPolicy(style.pointerEvents, useContext(PointerInheritance), web);
+}
+
 function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
   const layout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
     ? use(CardPreviewLayout) : null;
@@ -1032,11 +1060,8 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const measuring = useContext(Measuring);
   const readingStop = useContext(ReadingStop);
   const unfocusable = useContext(Unfocusable);
-  const parentText = useContext(Inherited);
   const parentGroup = useGroupLook(node);
   const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
-  const parentDirection = useContext(Direction);
-  const parentPointer = useContext(PointerInheritance);
   const band = useContext(Band);
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
@@ -1046,23 +1071,20 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
   wrapActionRow(node, rows);
-  const { own, inherited } = split(rows);
-  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
-  const pageBottom = usePageTopForRows(own, host);
-  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
-  const translated = selectViewport(host, 'box-style', pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
-  if (translated.fx.hidden) return null;
-  const style = usePreviewArtworkStyle(node, shrinkFor(translated.style, own, parentDirection) as typeof translated.style);
-  const pointer = pointerPolicy(style.pointerEvents, parentPointer);
+  const { text, fx, style } = useBoxLayout(node, rows, host);
+  const pointer = useBoxPointer(style);
+  if (fx.hidden) return null;
   const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
-  const Frame = (paint ? FocusPaintFrame : frameFor(node)) as typeof AView;
+  const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
-  let element: ReactNode = (
-    <Frame style={{ ...style, pointerEvents: pointer.box } as ViewStyle} {...(paint ? { paint } : {})} {...a11yProps(node, ctx, env)}>
-      {paintBackground(style.backgroundImage, style as ViewStyle)}
-      {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
-    </Frame>
-  );
+  const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env) };
+  const children = <>
+    {paintBackground(style.backgroundImage, style)}
+    {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
+  </>;
+  let element: ReactNode = paint
+    ? <FocusPaintFrame {...frame} paint={paint}>{children}</FocusPaintFrame>
+    : <Frame {...frame}>{children}</Frame>;
   element = <Direction.Provider value={direction}>{element}</Direction.Provider>;
   // Inside a band the box is no band of its own (Box's Band provider).
   if (band) element = <Band.Provider value={false}>{element}</Band.Provider>;
@@ -1171,12 +1193,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       buttons[move.focus]?.requestTVFocus?.();
     }
   });
-  const parentText = useContext(Inherited);
   const parentGroup = useGroupLook(node);
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
   const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press);
   const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
-  const parentFocusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
@@ -1309,8 +1329,8 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
   if (anchoredNavMenu) rows.top = rows.top!.replace('100%', '0px');
   const sharesHero = mainHeader && headerSharesHero(node, { position: rows.position, zIndex: rows['z-index'] });
-  const paint = sharesHero && header.hero ? header.paint : null;
-  const headerMode = useSyncExternalStore(paint?.subscribe ?? subscribeNothing, paint?.snapshot ?? skinHeaderMode, skinHeaderMode);
+  const headerPaint = sharesHero && header.hero ? header.paint : null;
+  const headerMode = useSyncExternalStore(headerPaint?.subscribe ?? subscribeNothing, headerPaint?.snapshot ?? skinHeaderMode, skinHeaderMode);
   const overHero = headerMode !== 'skin';
   const drawScrim = headerMode === 'scrim';
   const drawSolid = headerMode === 'solid';
@@ -1326,26 +1346,9 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     rows['min-width'] = `max(44, 44px, ${rows['min-width'] ?? '0px'})`;
     rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
   }
-  const { own, inherited } = split(rows);
-  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
-  const parentDirection = useContext(Direction);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
-  const pageBottom = usePageTopForRows(own, host);
-  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
-  const translated = selectViewport(host, 'box-style', headerTop !== undefined
-    ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
-    : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
-  const fx = translated.fx;
-  let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
-  if (headerTop !== undefined) {
-    const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
-    const clearance = headerTopClearance(headerTop, style.top, padding);
-    if (clearance > 0) {
-      style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
-        ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
-    }
-  }
-  style = usePreviewArtworkStyle(node, style);
+  const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
+  let style = baseStyle;
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
@@ -1355,7 +1358,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
       transitionTimingFunction: ['ease-in-out'] };
   }
-  const pointer = pointerPolicy(style.pointerEvents, useContext(PointerInheritance));
+  const pointer = useBoxPointer(style);
   const instant = useContext(InstantContent);
   const leaving = useContext(Leaving) && !!node.escape?.length;
   // Only a node with endless motion reads the screen's activity (use() may be conditional): a
@@ -1513,7 +1516,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     </>
   );
   const drawn: Record<string, unknown> = { ...style, ...(web && swipe ? { touchAction: 'pan-y pinch-zoom' } : {}), ...(fx.backdropBlur ? { overflow: 'hidden' } : {}), ...motion, ...focusRing };
-  if (!web) drawn.pointerEvents = pointer.box;
+  Object.assign(drawn, pointer.style);
   // Sticky keeps the document's stacking order: CSS on web, our ScrollView wrapper natively.
   if (web && fx.sticky) {
     drawn.position = 'sticky';
@@ -1853,7 +1856,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     element = (
-      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(paint ? { paint } : {})} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
           if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
@@ -1920,7 +1923,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   );
   const drawnBox = (
     <Inherited.Provider value={text}>
-      <PointerInheritance.Provider value={web ? 'auto' : pointer.content}>{provided}</PointerInheritance.Provider>
+      <PointerInheritance.Provider value={pointer.content}>{provided}</PointerInheritance.Provider>
     </Inherited.Provider>
   );
   // A navigation row measures a hidden copy of itself in its parent's box (the room it has).
