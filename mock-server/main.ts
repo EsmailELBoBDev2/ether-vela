@@ -2,6 +2,7 @@ import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
+import { pluginLibraryEntries, pluginLibrarySearch } from './plugin-library-search';
 import { renderArtwork } from './artwork';
 import { previewSessions, stopPreview, trailerPreview } from './previews';
 import { libraries as fixtureLibraries, libraryEntries as fixtureLibraryEntries } from '@vela/protocol/fixtures/libraries';
@@ -190,7 +191,8 @@ if (mediaEnabled && process.env.VELA_MOCK_GALLERY_PARITY === '1') {
 } else if (mediaEnabled && process.env.VELA_MOCK_GALLERY_FEATURES !== '0') {
   enableGalleryFixtures(Number(process.env.VELA_MOCK_GALLERY_SCALE));
 }
-const libraries: V.Library[] = [...videoLibraries.map(library => experiencesEnabled ? { ...library, experience: library.kind === 'live' ? 'live' : 'watch' } : library),
+const gamesFixtureEnabled = process.env.VELA_MOCK_PLUGIN_LIBRARY_SEARCH === '1';
+const libraries: V.Library[] = [...(gamesFixtureEnabled ? [pluginLibrarySearch] : []), ...videoLibraries.map(library => experiencesEnabled ? { ...library, experience: library.kind === 'live' ? 'live' : 'watch' } : library),
   ...(mediaEnabled ? mediaLibraries.map(({ experience, ...library }) => experiencesEnabled ? { ...library, experience } : library).map(library => levelsEnabled ? library
     : { ...library, tabs: library.tabs?.filter(tab => !(tab.kind === 'recommended' && tab.card)) }) : [])];
 let counterEnabled = false;
@@ -200,11 +202,14 @@ let prepareCounterLaunch = false;
 let counterSource: CounterSource = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
-const libraryEntries = (id: string, level?: string): V.RowEntry[] => isMedia(id) ? mediaLibraryEntries(id, level) ?? []
-  : [
+const libraryEntries = (id: string, level?: string): V.RowEntry[] => {
+  if (gamesFixtureEnabled && id === pluginLibrarySearch.id) return pluginLibraryEntries(level);
+  if (isMedia(id)) return mediaLibraryEntries(id, level) ?? [];
+  return [
     ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
     ...((labPreset ? id === '1' : id === 'movies') ? discEntries : []),
   ];
+};
 const findMediaTitle = (id: string) => mediaEnabled ? mediaTitle(id) : undefined;
 const findTitle = (id: string): V.Title | undefined => allTitles.find(title => title.id === id) ?? findMediaTitle(id);
 const libraryLiveItems = Array.from({ length: 75 }, (_, index): V.LibraryLiveItem => ({
