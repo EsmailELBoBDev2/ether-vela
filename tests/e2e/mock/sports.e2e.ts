@@ -211,9 +211,16 @@ describe('Sports deterministic release gate', () => {
         .every(layer => getComputedStyle(layer).opacity === '1'))).toBe(true);
       return { frame: await frame.boundingBox(), close: await close.boundingBox() };
     };
-    // Sample the visible Home navigation through the scrim, above the detail frame.
+    // Keep sampling the same link after the modal removes it from the accessibility tree.
+    await expect(screen.getByTestId('sports-hero-details')).toBeVisible();
+    const homeLink = page.getByRole('navigation').getByRole('link', { name: 'Home', exact: true });
+    await homeLink.waitFor({ state: 'visible' });
+    const homeBounds = (await homeLink.boundingBox())!;
+    const x = Math.floor(homeBounds.x);
+    const y = Math.floor(homeBounds.y);
+    const clip = { x, y, width: Math.ceil(homeBounds.x + homeBounds.width) - x, height: Math.ceil(homeBounds.y + homeBounds.height) - y };
     const navPixels = async () => {
-      const screenshot = await page.screenshot({ clip: { x: 161, y: 15, width: 52, height: 28 } });
+      const screenshot = await page.screenshot({ clip });
       return page.evaluate(async encoded => {
         const picture = new Image();
         picture.src = 'data:image/png;base64,' + encoded;
@@ -227,8 +234,12 @@ describe('Sports deterministic release gate', () => {
       }, screenshot.toString('base64'));
     };
     const peak = (pixels: number[]) => Math.max(...pixels.filter((_, position) => position % 4 !== 3));
-    await expect(screen.getByTestId('sports-hero-details')).toBeVisible();
-    const naked = await navPixels();
+    // The section can be ready while WebKit is still painting the navigation after reload.
+    let naked: number[] = [];
+    await expect.poll(async () => {
+      naked = await navPixels();
+      return peak(naked);
+    }).toBeGreaterThan(96);
     const dismissOutside = async (remaining: number) => {
       const bounds = await frame.boundingBox();
       expect(bounds?.x).toBeGreaterThan(2);
