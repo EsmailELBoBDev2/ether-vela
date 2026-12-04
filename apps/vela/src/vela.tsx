@@ -734,6 +734,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         {viewerPickerOpen && overlayHost ? <HostContext.Provider value={overlayHost}>
           <ViewerPicker store={store} activeServer={state.auth.serverId} avatar={state.home.value?.viewerAvatar}
             canBrowse={state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'}
+            addingViewer={state.auth.addingViewer === true}
             prompted={viewerPrompted} settings={viewerPromptSettings} onSettings={setViewerPromptSettings}
             onClose={closeViewerPicker}
             onBrowse={async () => {

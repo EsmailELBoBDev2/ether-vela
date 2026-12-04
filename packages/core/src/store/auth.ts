@@ -175,6 +175,7 @@ export class Auth {
       if (epoch !== this.session.epoch || !roster.updateSession(selection, { tokens: renewed })) throw new Error('The active viewer changed.');
       await this.session.selectViewer(serverId, selection);
       await this.resetRefresh;
+      this.cancelAddViewer();
       return 'selected';
     }
     let tokens = previous.tokens;
@@ -204,6 +205,7 @@ export class Auth {
     if (tokens !== previous.tokens && !roster.updateSession(selection, { tokens, plexAccount })) throw new Error('This profile was removed.');
     await this.session.selectViewer(serverId, selection);
     await this.resetRefresh;
+    this.cancelAddViewer();
     return 'selected';
   }
 

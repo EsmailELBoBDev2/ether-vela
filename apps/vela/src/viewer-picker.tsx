@@ -13,11 +13,12 @@ import { VIEWER_AWAY_HOURS, type ViewerPromptSettings } from './viewer-prompt-se
 type Server = ReturnType<Vela['auth']['savedViewers']>[number];
 type Choice = { serverId: string; selection: ViewerSelection; profile: SavedProfile };
 
-export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
+export function ViewerPicker({ store, activeServer, avatar, canBrowse, addingViewer, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
   store: Vela;
   activeServer: string;
   avatar?: string;
   canBrowse: boolean;
+  addingViewer: boolean;
   prompted: boolean;
   settings: ViewerPromptSettings;
   onSettings(settings: ViewerPromptSettings): void;
@@ -37,6 +38,7 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted,
   const look = useLook();
   const { height } = useWindowDimensions();
   const labelSize = Math.round(isTvFocus() ? 18 * tvControlScale(height) : 15);
+  const canDismissOnActive = !prompted && !addingViewer;
 
   useEffect(() => {
     try { setServers(store.auth.savedViewers()); }
@@ -109,7 +111,7 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted,
           return <View key={profile.id} style={{ flexDirection: 'row', gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Pill label={`${profile.name}${active ? ' ✓' : ''}`} labelContent={<ProfileName name={`${profile.name}${active ? ' ✓' : ''}`} size={labelSize} centered={false} />}
-                preferFocus={active} disabled={busy} onPress={() => active && !prompted ? onClose() : activate(choice)}>
+                preferFocus={active} disabled={busy} onPress={() => active && canDismissOnActive ? onClose() : activate(choice)}>
                 {icon(profile.name, profile.avatar ?? (active ? avatar : undefined))}
               </Pill>
             </View>
@@ -130,7 +132,7 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted,
                 <Pill label={accountLabel(item.name, item.profiles.length, active)}
                   labelContent={<ProfileName name={accountLabel(item.name, item.profiles.length, active)} size={labelSize} centered={false} />}
                   preferFocus={active} disabled={busy}
-                  onPress={() => drillIn ? setOpened({ serverId: row.id, accountId: item.id }) : active && !prompted ? onClose() :
+                  onPress={() => drillIn ? setOpened({ serverId: row.id, accountId: item.id }) : active && canDismissOnActive ? onClose() :
                     activate({ serverId: row.id, selection: { accountId: item.id, profileId: profile.id }, profile })}>
                   {icon(item.name, item.avatar ?? (active ? avatar : profile?.avatar))}
                 </Pill>
