@@ -379,6 +379,7 @@ export const band: Node = {
       },
       small: { gap: '14px', 'padding-top': '96px', 'padding-bottom': '8px', ...sideSmall },
       states: [
+        { when: [compactTitle, { test: 'env.isTV' }], style: { gap: '8px' } },
         { when: [compactTitle], style: { gap: '10px' } },
         { when: [compactTitle, { ...small, not: true }], style: { 'padding-top': '20px' } },
       ],
@@ -462,8 +463,7 @@ export const band: Node = {
           motion: enter(260),
           style: { 'font-size': '14px', color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
         },
-        // Wrapped ratings and metadata must grow below the controls so they can't
-        // push the action rows out of the initial modal viewport.
+        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), { ...compactTitle, not: true }] })),
         {
           type: 'box',
           motion: enter(400),
@@ -500,7 +500,7 @@ export const band: Node = {
           ],
         },
         clientResume,
-        ...titleSupplement,
+        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), compactTitle] })),
       ],
     },
   ],
