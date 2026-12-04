@@ -35,6 +35,7 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
     tight,
     compressed,
     minimal,
+    inlineCredentials: landscape && minimal,
     gap,
     /** The content column's width: a thumb's reach on phones, a reading measure elsewhere. */
     contentWidth: Math.max(0, Math.min(tv ? 600 : 440, room - (landscape ? 36 : margin * 2))),

@@ -26,6 +26,9 @@ describe('auth layout', () => {
   });
   test('a landscape phone typing keeps only its fields', () => {
     expect(authLayout(viewport(874, 402, 0, 21), 230, false, true).minimal).toBe(true);
+    expect(authLayout(viewport(874, 402, 0, 21), 230, false, true).inlineCredentials).toBe(true);
+    expect(authLayout(viewport(874, 402, 0, 21), 402, false, true).inlineCredentials).toBe(false);
+    expect(authLayout({ ...viewport(360, 240), handsetLandscape: false }, 240, false, true).inlineCredentials).toBe(false);
     expect(authLayout(viewport(402, 874), 874, false, true).minimal).toBe(false);
     expect(authLayout(viewport(1920, 1080), 320, true).minimal).toBe(false);
   });
