@@ -25,13 +25,22 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
   const [password, setPassword] = useState('');
   const ready = canPassword && !busy && credentialsReady(username, password, allowsEmptyPassword);
   const submit = () => { if (ready) onSignIn(username.trim(), password); };
+  const inline = layout?.inlineCredentials;
+  const field = inline ? { flex: 1, minWidth: 0 } : undefined;
+  const formGap = layout?.minimal ? 6 : 8;
   return (
     <View style={{ gap: layout?.tight ? 8 : 14 }}>
-      {canPassword ? <View style={{ gap: layout?.minimal ? 6 : 8 }}>
-        <Field label={msg('ui.username')} value={username} onChangeText={setUsername}
-          onSubmit={() => passwordInput.current?.focus()} kind="username" testID="connect-username" preferred bare />
-        <Field label={msg('ui.password')} value={password} onChangeText={setPassword} onSubmit={submit}
-          inputRef={passwordInput} kind="password" testID="connect-password" doneLabel={msg('ui.signIn')} bare />
+      {canPassword ? <View style={{ gap: formGap }}>
+        <View style={{ flexDirection: inline ? 'row' : 'column', gap: formGap }}>
+          <View style={field}>
+            <Field label={msg('ui.username')} value={username} onChangeText={setUsername}
+              onSubmit={() => passwordInput.current?.focus()} kind="username" testID="connect-username" preferred bare />
+          </View>
+          <View style={field}>
+            <Field label={msg('ui.password')} value={password} onChangeText={setPassword} onSubmit={submit}
+              inputRef={passwordInput} kind="password" testID="connect-password" doneLabel={msg('ui.signIn')} bare />
+          </View>
+        </View>
         <Pill primary height={layout?.controlHeight ?? 56} label={msg('ui.signIn')} onPress={submit}
           disabled={!ready} busy={busy} testID="connect-sign-in" />
         {error ? <Alert>{error}</Alert> : null}

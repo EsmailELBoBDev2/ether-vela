@@ -26,6 +26,9 @@ describe('auth layout', () => {
   });
   test('a landscape phone typing keeps only its fields', () => {
     expect(authLayout(viewport(874, 402, 0, 21), 230, false, true).minimal).toBe(true);
+    expect(authLayout(viewport(874, 402, 0, 21), 230, false, true).inlineCredentials).toBe(true);
+    expect(authLayout(viewport(874, 402, 0, 21), 402, false, true).inlineCredentials).toBe(false);
+    expect(authLayout({ ...viewport(360, 240), handsetLandscape: false }, 240, false, true).inlineCredentials).toBe(false);
     expect(authLayout(viewport(402, 874), 874, false, true).minimal).toBe(false);
     expect(authLayout(viewport(1920, 1080), 320, true).minimal).toBe(false);
   });
@@ -108,6 +111,14 @@ describe('horizon plan', () => {
   });
   test('the keyboard hides the sail when it leaves no sky for it', () => {
     expect(horizonPlan({ ...phone(375, 667), keyboard: 260, content: 330 }).sail).toBe(0);
+  });
+  test('a resized portrait stage gives its top band to the sign-in controls', () => {
+    const input = { ...phone(360, 805), deep: true, content: 330 };
+    const typing = horizonPlan({ ...input, height: 460 });
+    expect(typing.contentTop + input.content + typing.contentBottom).toBeLessThanOrEqual(460);
+    expect(typing.sail).toBe(0);
+    expect(authLayout(input.viewport, 460, false, true).compressed).toBe(true);
+    expect(authLayout(input.viewport, 805, false, true).compressed).toBe(false);
   });
   test('a landscape phone splits: the scene on the left, the step on the right', () => {
     const plan = horizonPlan({ viewport: viewport(874, 402, 0, 21), height: 402, keyboard: 0, content: 300, touch: true });

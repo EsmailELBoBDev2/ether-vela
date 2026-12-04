@@ -110,7 +110,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   if (ready) placed.current = true;
   const reportContent = useCallback((h: number) => setContent(previous => (Math.abs(previous - h) < 1 ? previous : h)), []);
   const api = useMemo<StageApi>(() => ({ layout, plan, first, ready, immersive, setProfileMode, reportContent, setWaiting, setBack, setDeep }),
-    [layout.contentWidth, layout.headingSize, layout.gap, layout.compact, layout.minimal, layout.tight, layout.controlHeight, plan.horizon, plan.sail, plan.contentTop, plan.contentBottom, plan.split, plan.pane, first, ready, immersive, reportContent]);
+    [layout.contentWidth, layout.headingSize, layout.gap, layout.compact, layout.compressed, layout.minimal, layout.inlineCredentials, layout.tight, layout.controlHeight, plan.horizon, plan.sail, plan.contentTop, plan.contentBottom, plan.split, plan.pane, first, ready, immersive, reportContent]);
   // The backdrop fills the window. Keep interactive controls within its safe areas.
   const sideLeft = viewport.insets.left;
   const sideRight = viewport.insets.right;
@@ -119,8 +119,11 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
     transitionDuration: move.ms,
     transitionTimingFunction: easing(move.ease),
   } as unknown as ViewStyle : null;
+  const minimalSplit = plan.split && layout.minimal;
+  const splitPadding = plan.split && !minimalSplit ? 6 : 0;
   const column: ViewStyle = plan.split
-    ? { position: 'absolute', left: plan.pane, right: sideRight, top: viewport.insets.top + 12, bottom: Math.max(plan.contentBottom, viewport.insets.bottom + 12) }
+    ? { position: 'absolute', left: plan.pane, right: sideRight, top: viewport.insets.top + (minimalSplit ? 4 : 12),
+      bottom: minimalSplit && keyboard.height === 0 ? viewport.insets.bottom + 4 : Math.max(plan.contentBottom, viewport.insets.bottom + 12) }
     : { position: 'absolute', left: sideLeft, right: sideRight, top: plan.contentTop, bottom: plan.contentBottom };
   const Frame = tv ? (TVFocusGuideView ?? View) : View;
   const stage = (
@@ -135,7 +138,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
           testID="auth-stage-scroll"
           style={{ flex: 1 }}
           scrollEnabled={!immersive}
-          contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', justifyContent: plan.split ? 'center' : undefined, paddingVertical: plan.split ? 6 : 0, paddingBottom: plan.split ? 6 : 4 }}
+          contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', justifyContent: plan.split ? 'center' : undefined, paddingVertical: splitPadding, paddingBottom: plan.split ? splitPadding : 4 }}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
