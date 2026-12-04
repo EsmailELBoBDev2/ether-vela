@@ -25,6 +25,8 @@ test('title actions stay inside the modal when its viewport gets shorter', async
     const viewports = [
       { width: 1440, height: 900 },
       { width: 810, height: 600 },
+      { width: 1024, height: 640 },
+      { width: 1280, height: 720 },
       { width: 1024, height: 560 },
       { width: 760, height: 360 },
       { width: 390, height: 600 },
@@ -38,10 +40,13 @@ test('title actions stay inside the modal when its viewport gets shorter', async
           return ['The title is not at the top of the expected viewport'];
         }
         const bounds = scroll.getBoundingClientRect();
+        const clip = frame.getBoundingClientRect();
+        const bottom = Math.min(bounds.bottom, clip.bottom, innerHeight);
         return ids.filter(id => {
           const action = frame.querySelector('[data-testid="' + id + '"]')?.getBoundingClientRect();
+          if (id === 'detail-play' && action && action.bottom > clip.bottom) return true;
           return !action?.height || action.top < Math.max(bounds.top, 0) - 1
-            || action.bottom > Math.min(bounds.bottom, innerHeight) + 1
+            || action.bottom > bottom + 1
             || action.left < Math.max(bounds.left, 0) - 1
             || action.right > Math.min(bounds.right, innerWidth) + 1;
         });
