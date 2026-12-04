@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
+
+test('a scroll command waits for its own rows and a superseded command cannot run', () => {
+  const jump = { serial: 4, animated: false };
+  expect(guideScrollCommandReady(jump, 4, 3, true)).toBe(false);
+  expect(guideScrollCommandReady(jump, 5, 4, true)).toBe(false);
+  expect(guideScrollCommandReady(jump, undefined, 4, true)).toBe(false);
+  expect(guideScrollCommandReady(jump, 4, 4, true)).toBe(true);
+  expect(guideScrollCommandReady(jump, 4, 0, false)).toBe(true);
+  expect(guideScrollCommandReady({ ...jump, animated: true }, 4, 0, true)).toBe(true);
+});
 
 test('Android timeline commands wait for both the viewport and the expanded canvas', () => {
   const day = 1440 * 6;

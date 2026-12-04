@@ -51,6 +51,16 @@ export function guideScrollLayoutReady(content: number, expected: number, viewpo
   return viewport > 0 && content > 0 && Math.abs(content - expected) <= 1;
 }
 
+export function guideScrollCommandReady(
+  command: { serial: number; animated: boolean } | null,
+  pendingSerial: number | undefined,
+  paintedSerial: number,
+  hasRows: boolean,
+): boolean {
+  return !!command && command.serial === pendingSerial &&
+    (command.animated || !hasRows || command.serial === paintedSerial);
+}
+
 export interface GuidePaintWindow {
   from: number;
   to: number;

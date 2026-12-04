@@ -58,6 +58,15 @@ for (const minute of [30, 92]) {
       await nowButton.focus();
       await page.keyboard.press('ArrowDown');
       await expect.poll(() => onScreenAndFocused(2)).toBe(true);
+
+      await cell(2).press('Enter');
+      const closePlayer = screen.getByTestId('player-close');
+      await expect(closePlayer).toBeVisible({ timeout: 30_000 });
+      await closePlayer.tap();
+      await expect(closePlayer).not.toBeVisible();
+      await expect.poll(anchorError).toBeLessThanOrEqual(1);
+      await expect.poll(() => onScreenAndFocused(2)).toBe(true);
+      await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
     } finally {
       expect(await setFixture(0)).toBe(true);
     }
