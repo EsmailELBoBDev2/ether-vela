@@ -140,6 +140,176 @@ test('permanent refusals do not schedule a transient retry', async () => {
   } finally { s.controller.dispose(); }
 });
 
+test('retries an unavailable row when its window expires without rereading ready neighbors', async () => {
+  const time = clock();
+  const requestIds: string[][] = [];
+  let unavailableRow = true;
+  const retryAt = time.timing.now() + 5000;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-partial-retry-${++sequence}`,
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({
+        items: ['one', 'two'].map(id => ({ id, name: id, number: id, kind: 'tv', favorite: false, artwork: [] })),
+        continuation: 'exhausted',
+      }),
+      guide: async () => { throw new Error('Unexpected legacy request'); },
+      guideWindow: async request => {
+        requestIds.push(request.channelIds);
+        return {
+          from: request.from, until: request.until, revision: 'window', validUntil: new Date(retryAt).toISOString(),
+          channels: request.channelIds.map(channelId => ({
+            channelId, state: channelId === 'two' && unavailableRow ? 'unavailable' : 'ready', programmes: [],
+          })),
+        };
+      },
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  controller.setGuideChannels(['one', 'two']);
+  controller.setGuideRange(720, 760);
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(4999);
+    expect(controller.view().guide?.channels).toMatchObject([
+      { id: 'one', listingsLoaded: true }, { id: 'two', listingsLoaded: false, listingsUnavailable: true },
+    ]);
+    expect(requestIds).toEqual([['one', 'two']]);
+    unavailableRow = false;
+    await time.advance(1);
+    expect(requestIds).toEqual([['one', 'two'], ['two']]);
+    expect(controller.view().guide?.channels[1]).toMatchObject({ id: 'two', listingsLoaded: true, listingsUnavailable: false });
+  } finally { close(); controller.dispose(); }
+});
+
+test('a freshly opened guide stays loading through a preparing response and recovers automatically', async () => {
+  const time = clock();
+  let guideReads = 0;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-preparing-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {},
+    source: {
+      channels: async () => ({
+        items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }],
+        continuation: 'exhausted',
+      }),
+      guide: async q => {
+        if (++guideReads === 1) throw new VelaError({
+          class: 'source', code: 'preparing', message: 'Finding a source…',
+          retry: { allowed: true, afterSeconds: 2, maxAttempts: 40 },
+        }, 503, '2');
+        return { ...q, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected tune'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.settle();
+    const initialReads = guideReads;
+    expect(initialReads).toBeGreaterThan(0);
+    await time.advance(1999);
+    expect(guideReads).toBe(initialReads);
+    expect(controller.view().load).toBe('loading');
+    await time.advance(1);
+    expect(guideReads).toBeGreaterThan(initialReads);
+    expect(controller.view().load).toBe('ready');
+  } finally { close(); controller.dispose(); }
+});
+
+test('entering Live TV makes a fresh read after the Home preview could not load listings', async () => {
+  const s = setup();
+  s.permanent();
+  const closeHome = s.controller.open('home');
+  try {
+    await s.time.settle();
+    expect(s.controller.view().load).toBe('failed');
+    s.fail(false);
+    const closeGuide = s.open();
+    try {
+      await s.time.settle();
+      expect(s.reads()).toBe(2);
+      expect(s.controller.view().load).toBe('ready');
+    } finally { closeGuide(); }
+  } finally { closeHome(); s.controller.dispose(); }
+});
+
+test('a bare 503 with Retry-After stays loading on the first guide open for a bounded period', async () => {
+  const time = clock();
+  let attempts = 0;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-gateway-retry-${++sequence}`,
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => {
+        attempts++;
+        if (attempts <= 4) throw new VelaError({ class: 'transient', code: 'http_error', message: 'Unavailable',
+          retry: { allowed: false } }, 503, '5');
+        return { items: [], continuation: 'exhausted' };
+      },
+      guide: async q => ({ ...q, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.settle();
+    await time.advance(14999);
+    expect(attempts).toBe(3);
+    expect(controller.view().load).toBe('loading');
+    await time.advance(1);
+    expect(attempts).toBe(4);
+    expect(controller.view().load).toBe('failed');
+    await time.advance(5000);
+    expect(attempts).toBe(5);
+    expect(controller.view().load).toBe('ready');
+  } finally { close(); controller.dispose(); }
+});
+
+test('entering Live TV preserves Retry-After from a failed Home read', async () => {
+  const s = setup('60');
+  const closeHome = s.controller.open('home');
+  try {
+    await s.time.settle();
+    s.fail(false);
+    const closeGuide = s.open();
+    try {
+      await s.time.advance(59999);
+      expect(s.reads()).toBe(1);
+      await s.time.advance(1);
+      expect(s.reads()).toBe(2);
+      expect(s.controller.view().load).toBe('ready');
+    } finally { closeGuide(); }
+  } finally { closeHome(); s.controller.dispose(); }
+});
+
+test('Live TV replaces a failing Home read that was still in flight during navigation', async () => {
+  const time = clock();
+  let reads = 0;
+  let rejectHome!: (error: Error) => void;
+  const homeRead = new Promise<never>((_, reject) => { rejectHome = reject; });
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-home-handoff-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {},
+    source: {
+      channels: async () => ++reads === 1 ? homeRead : { items: [], continuation: 'exhausted' },
+      guide: async q => ({ ...q, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); },
+      stop: async () => {},
+    },
+  });
+  const closeHome = controller.open('home');
+  const closeGuide = controller.open('guide');
+  try {
+    expect(reads).toBe(1);
+    rejectHome(new VelaError({ class: 'policy', code: 'forbidden', message: 'Forbidden', retry: { allowed: false } }, 403));
+    await time.settle();
+    expect(reads).toBe(2);
+    expect(controller.view().load).toBe('ready');
+  } finally { closeGuide(); closeHome(); controller.dispose(); }
+});
+
 test('a failure from an obsolete viewport still gates the next viewport request', async () => {
   const time = clock(); let reads = 0, reject!: (error: unknown) => void;
   const pending = new Promise<never>((_, fail) => { reject = fail; });

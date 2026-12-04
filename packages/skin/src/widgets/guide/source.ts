@@ -26,6 +26,7 @@ const key = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.ran
 export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): LiveSource {
   return {
     channels: (cursor, limit) => adapter.channels(cursor, limit),
+    guideLineup: adapter.guideLineup?.bind(adapter),
     guide: query => adapter.guide(query),
     guideWindow: adapter.guideWindow?.bind(adapter),
     async tune(channelId) {

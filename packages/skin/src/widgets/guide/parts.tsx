@@ -6,8 +6,8 @@ import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
 import Animated, { useAnimatedStyle, useSharedValue, useReducedMotion, withSpring, ReduceMotion, type SharedValue } from 'react-native-reanimated';
-import { useState, useEffect, useRef, useId, useContext, type ReactNode } from 'react';
-import { findNodeHandle, Platform, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { useCallback, useState, useEffect, useRef, useId, useContext, type ReactNode } from 'react';
+import { findNodeHandle, Platform, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { msg } from '@vela/core';
 import { SYMBOLS, viewBoxAspect } from '../../icons';
@@ -99,6 +99,7 @@ interface PressProps {
   };
   onPress?: () => void;
   onFocus?: () => void;
+  onLayout?(event: LayoutChangeEvent): void;
   label: string;
   style: (state: Interaction) => StyleProp<ViewStyle>;
   children: ReactNode | ((state: Interaction) => ReactNode);
@@ -127,14 +128,29 @@ export function Press(props: PressProps) {
   const region = useContext(GuideRegion);
   const generatedId = useId();
   const id = nativeID ?? generatedId;
-  const target = useRef<Focusable | null>(null);
   const [node, setNode] = useState<number | undefined>();
-  useEffect(() => {
-    if (target.current) navigation?.register(id, { target: target.current, key: onKey, quiet: onDirectionQuiet, toolbar: region === 'toolbar' });
-    return () => navigation?.register(id, null);
-  }, [navigation, id, onKey, onDirectionQuiet, region]);
-  const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const callbacks = useRef({ onKey, onDirectionQuiet, onFocus });
+  callbacks.current = { onKey, onDirectionQuiet, onFocus };
+  const focusChanged = useCallback((focused: boolean) => {
+    setFocused(focused);
+    if (focused) callbacks.current.onFocus?.();
+  }, []);
+  const handlesKeys = Boolean(onKey);
+  const handlesQuiet = Boolean(onDirectionQuiet);
+  const { focusable } = props;
+  const attachTarget = useCallback((target: Focusable | null) => {
+    if (!navigation) return;
+    navigation.register(id, target ? {
+      target,
+      key: handlesKeys ? (...args) => callbacks.current.onKey?.(...args) : undefined,
+      quiet: handlesQuiet ? sequence => callbacks.current.onDirectionQuiet?.(sequence) : undefined,
+      toolbar: region === 'toolbar',
+      focusChanged,
+    } : null);
+    if (target && Platform.isTV && focusable !== false) setNode(findNodeHandle(target) ?? undefined);
+  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged]);
+  const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
   const state = { hovered, focused, pressed };
   const still = useReducedMotion();
@@ -165,26 +181,23 @@ export function Press(props: PressProps) {
       : {};
   return (
     <AnimatedPressable
-      ref={(value: Focusable | null) => {
-        target.current = value;
-        if (value && Platform.isTV && navigation && props.focusable !== false) setNode(findNodeHandle(value) ?? undefined);
-      }}
+      ref={attachTarget}
       nextFocusDown={!nativeGuide && !props.containedFocus && navigation && (onKey || region === 'toolbar') ? node : undefined}
       nextFocusUp={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusLeft={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusRight={!props.containedFocus && navigation && onKey ? node : undefined}
       tvParallaxProperties={onKey ? { enabled: false } : undefined}
       onPress={onPress}
+      onLayout={props.onLayout}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
       onFocus={() => {
         navigation?.focused(id);
-        setFocused(true);
-        onFocus?.();
+        focusChanged(true);
       }}
-      onBlur={() => { navigation?.blurred(id); setFocused(false); }}
+      onBlur={() => { navigation?.blurred(id); focusChanged(false); }}
       accessibilityRole={role === 'tab' ? 'tab' : 'button'}
       accessibilityLabel={label}
       accessibilityState={selected === undefined && toggled === undefined ? undefined : { selected }}

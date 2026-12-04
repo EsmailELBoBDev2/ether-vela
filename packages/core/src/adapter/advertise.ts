@@ -56,6 +56,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       proactiveFallback: operation('proactiveFallback', hasProactiveFallback(adapter)),
       liveTV: operation('liveTV', hasLiveTv(adapter)),
       ...(hasLiveTv(adapter) && description.features.liveCatchUp ? { liveCatchUp: description.features.liveCatchUp } : {}),
+      ...(hasLiveTv(adapter) && adapter.guideLineup && description.features.liveLineupBatch
+        ? { liveLineupBatch: description.features.liveLineupBatch } : {}),
       ...(description.features.livePreview ? { livePreview: description.features.livePreview } : {}),
       libraryLive: operation('libraryLive', hasLibraryLive(adapter)),
       trailerPreview: operation('trailerPreview', hasTrailerPreviews(adapter)),

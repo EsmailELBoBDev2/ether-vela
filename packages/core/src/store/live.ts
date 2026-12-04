@@ -78,6 +78,7 @@ export class Live {
     return {
       api: {
         channels: (cursor, limit) => adapter.channels(cursor, limit),
+        guideLineup: adapter.guideLineup?.bind(adapter),
         guide: query => adapter.guide(query),
         guideWindow: adapter.guideWindow?.bind(adapter),
         startPlayback: request => server.startPlayback(request),
