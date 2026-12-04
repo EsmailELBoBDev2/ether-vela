@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
 import { createCompanionControllers } from '../companion-controllers';
 
+const BunWebSocket = WebSocket as unknown as {
+  new (url: URL, options: { headers: Record<string, string> }): WebSocket;
+};
+
 test('serves a plugin-supplied companion and forwards assigned inputs without interpreting its labels', async () => {
   const received: unknown[] = [];
   const sent = Promise.withResolvers<void>();
@@ -8,7 +12,7 @@ test('serves a plugin-supplied companion and forwards assigned inputs without in
   const server = await createCompanionControllers({
     firstSlot: 4, lastSlot: 4, configuration,
     assets: { 'index.html': '<button>Count</button><script src="counter.js"></script>', 'counter.js': 'document.title="Counter"' },
-  }, input => {
+  }, (input: { type: string }) => {
     received.push(input);
     if (input.type === 'axis') sent.resolve();
   }, '127.0.0.1');
@@ -23,7 +27,7 @@ test('serves a plugin-supplied companion and forwards assigned inputs without in
     const socketUrl = new URL('socket', url);
     socketUrl.protocol = 'ws:';
     const origin = new URL(url).origin;
-    const client = new WebSocket(socketUrl, { headers: { Origin: origin } });
+    const client = new BunWebSocket(socketUrl, { headers: { Origin: origin } });
     socket = client;
     const greeting = await new Promise((resolve, reject) => {
       client.addEventListener('message', event => resolve(JSON.parse(String(event.data))), { once: true });

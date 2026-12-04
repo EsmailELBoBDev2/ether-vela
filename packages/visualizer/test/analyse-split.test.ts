@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-// @ts-expect-error plain JS runtime module
 import { vizReduce, vizInterpret } from '../runtime/analyse-split.js';
 
 // Loads framework/10_audio.js on its own and returns its analysis state and analyse().

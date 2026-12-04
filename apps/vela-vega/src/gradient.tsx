@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { Image, processColor, StyleSheet, View, type ImageURISource, type ViewStyle } from 'react-native';
+import { Image, processColor, StyleSheet, View, type ImageStyle, type ImageURISource, type ViewStyle } from 'react-native';
 export { LinearGradient } from '@amazon-devices/expo-linear-gradient';
 import { gradientPixels } from './gradient-pixels';
 import { gradientPng } from './gradient-png';
@@ -69,11 +69,13 @@ const GradientSurface = memo(function GradientSurface({ cacheKey, gradients }: {
   const [failed, setFailed] = useState<string>();
   if (!gradients.length) return null;
   if (failed === cacheKey) return <VectorGradient gradients={gradients} />;
-  return <Image pointerEvents="none" style={[StyleSheet.absoluteFill, stretch]} resizeMode="stretch"
+  return <Image {...imageInteraction} style={[StyleSheet.absoluteFill, stretch]} resizeMode="stretch"
     accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     source={texture(cacheKey, gradients)} onError={() => setFailed(cacheKey)} />;
 });
-const stretch: ViewStyle = { width: '100%', height: '100%' };
+// Kepler implements pointerEvents on its Image host view.
+const imageInteraction = { pointerEvents: 'none' } as const;
+const stretch: ImageStyle = { width: '100%', height: '100%' };
 
 const CssGradient = memo(function CssGradient({ image }: { image: string }) {
   // CSS lists the frontmost layer first. SVG paints in the opposite order.

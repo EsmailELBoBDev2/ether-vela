@@ -1,7 +1,14 @@
 import { expect, test } from 'bun:test';
 const { attachNativePlayer } = require('../native-player.js');
 
-function fixture(create?: Function) {
+type TestHost = {
+  setAccess(value: unknown): Promise<void>;
+  update(value: unknown): Promise<void>;
+  setBounds(): Promise<void>;
+  destroy(): Promise<void>;
+};
+
+function fixture(create?: (host: TestHost) => TestHost | Promise<TestHost>) {
   const events: unknown[] = [];
   const calls: unknown[] = [];
   const window = { isDestroyed: () => false, setBackgroundColor: (color: string) => calls.push(color), webContents: { send: (...args: unknown[]) => events.push(args) } };
@@ -28,7 +35,7 @@ test('grant precedes props, stale mounts cannot update or emit after dispose', a
 test('close during asynchronous creation destroys the eventual host', async () => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const f = fixture(async (host: unknown) => { await gate; return host; });
+  const f = fixture(async (host) => { await gate; return host; });
   const mounting = f.bridge.receive({ kind: 'mount', id: 'a', props: {} });
   await Promise.resolve();
   const closing = f.bridge.dispose();

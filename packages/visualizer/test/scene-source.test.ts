@@ -80,8 +80,7 @@ test('compiled shader tables retain entry points and reflection without embeddin
   const stage = { msl: 'vertex float4 example() {}', compiledEntry: 'example', uboSize: 16 };
   const table = [{ stages: { vs: stage }, uniforms: ['uColor'] }];
   expect(metalLibrary(table)).toContain('host_name("example")');
-  expect(compiledShaderTable(table)).toEqual([
-    { stages: { vs: { compiledEntry: 'example', uboSize: 16 } }, uniforms: ['uColor'] },
-  ]);
+  const reflected = [{ stages: { vs: { compiledEntry: 'example', uboSize: 16 } }, uniforms: ['uColor'] }];
+  expect(compiledShaderTable(table)).toEqual(reflected);
   expect(stage.msl).toContain('vertex');
 });

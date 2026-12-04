@@ -5,7 +5,7 @@ test('only publishes the latest complete viewport sample in a frame', () => {
   const callbacks = new Map<number, () => void>();
   let id = 0;
   const samples: { width: number; left: number }[] = [];
-  const frame = frameCoalescer(callback => {
+  const frame = frameCoalescer<{ width: number; left: number }>(callback => {
     callbacks.set(++id, callback);
     return id;
   }, handle => { callbacks.delete(handle); }, sample => samples.push(sample));

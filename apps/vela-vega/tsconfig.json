@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.test.json",
+  "compilerOptions": {
+    "paths": {
+      "@react-navigation/native": ["./node_modules/@amazon-devices/react-navigation__native/lib/typescript/src/index.d.ts"],
+      "@amazon-devices/react-native-w3cmedia": ["./node_modules/@amazon-devices/react-native-w3cmedia/dist/index.d.ts"],
+      "@vela/player": ["../../modules/vela-player/src/vega/index.ts"],
+      "mediabunny": ["../../node_modules/mediabunny/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"]
+}
