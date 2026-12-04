@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { join } from 'node:path';
 
-function fixture(bundleAvailable = true, userData = '/fixture/user') {
+function fixture(bundleAvailable = true, userData = '/fixture/user', isPackaged = false) {
+  const loaded: string[] = [];
   const calls: any[] = [];
   let tick: () => void = () => {};
   let cleared = false;
@@ -24,12 +25,14 @@ function fixture(bundleAvailable = true, userData = '/fixture/user') {
   runInNewContext(readFileSync(join(import.meta.dir, '../../../apps/vela-desktop/mac/host.js'), 'utf8'), {
     exports, require: (name: string) => name === 'node:path' ? require('node:path') : name === 'node:fs' ? { existsSync: () => bundleAvailable }
       : name === '../downloads-paths' ? require('../../../apps/vela-desktop/downloads-paths.js')
-      : name === 'electron' ? { app: { getPath: (key: string) => { expect(key).toBe('userData'); return userData; } } } : binary,
-    process: { platform: 'darwin', arch: 'arm64', getSystemVersion: () => '15.0', env: {}, resourcesPath: '/fixture/resources' },
+      : name === '../security' ? require('../../../apps/vela-desktop/security.js')
+      : name === 'electron' ? { app: { isPackaged, getPath: (key: string) => { expect(key).toBe('userData'); return userData; } } }
+      : (loaded.push(name), binary),
+    process: { platform: 'darwin', arch: 'arm64', getSystemVersion: () => '15.0', env: { VELA_NATIVE_MAC_DIR: '/fixture/override' }, resourcesPath: '/fixture/resources' },
     setInterval: (callback: () => void) => { tick = callback; return 7; },
     clearInterval: (id: number) => { expect(id).toBe(7); cleared = true; },
   });
-  return { exports, calls, failPoll: () => { failPoll = true; }, tick: () => tick(), cleared: () => cleared };
+  return { exports, calls, loaded, failPoll: () => { failPoll = true; }, tick: () => tick(), cleared: () => cleared };
 }
 
 test('Mac host forwards grants and props and stops polling/events after idempotent disposal', async () => {
@@ -63,6 +66,15 @@ test('Mac poll failures dispose once and emit a sanitized browser fallback', asy
 
 test('Mac host is unavailable when the engine resource bundle is missing', () => {
   expect(fixture(false).exports.available()).toBe(false);
+});
+
+test('Mac host loads the bundled native module in packaged releases', () => {
+  const packaged = fixture(true, '/fixture/user', true);
+  expect(packaged.exports.available()).toBe(true);
+  expect(packaged.loaded).toEqual(['/fixture/resources/native-mac/vela-native.node']);
+  const development = fixture();
+  expect(development.exports.available()).toBe(true);
+  expect(development.loaded).toEqual(['/fixture/override/vela-native.node']);
 });
 
 test('Mac host plays a download from its validated file, refuses page-supplied files, and holds grant changes while it plays', async () => {
