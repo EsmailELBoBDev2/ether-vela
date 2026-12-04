@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { interactiveMenuAction } from '../src/interactive/menu';
+import { canPauseInteractiveApp, interactiveMenuAction } from '../src/interactive/menu';
 
 describe('interactive menu dismissal', () => {
   const playing = { open: true, paused: false, pausing: false, busy: false, suspended: false };
@@ -17,5 +17,13 @@ describe('interactive menu dismissal', () => {
   test('keeps the controls available while playback is pausing or suspended', () => {
     expect(interactiveMenuAction({ ...playing, pausing: true, busy: true })).toBe('wait');
     expect(interactiveMenuAction({ ...playing, paused: true, suspended: true })).toBe('wait');
+  });
+
+  test('tracks commands that can pause a player without closing it', () => {
+    expect(canPauseInteractiveApp('pause')).toBe(true);
+    expect(canPauseInteractiveApp('suspend', false)).toBe(true);
+    expect(canPauseInteractiveApp('suspend', true)).toBe(false);
+    expect(canPauseInteractiveApp('suspend')).toBe(false);
+    expect(canPauseInteractiveApp('resume')).toBe(false);
   });
 });

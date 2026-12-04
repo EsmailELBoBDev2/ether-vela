@@ -44,6 +44,8 @@ describe('Interactive plugin apps', () => {
       await screen.getByRole('button', 'Pause').tap();
       const resume = screen.getByRole('button', 'Resume');
       await expect(resume).toBeVisible();
+      const resumeButton = page.getByRole('button', { name: 'Resume', exact: true });
+      await expect.poll(() => resumeButton.evaluate(element => element === document.activeElement)).toBe(true);
       const pausedFrame = await frameNumber();
       expect(await frames.evaluate(async element => {
         await new Promise(requestAnimationFrame);
@@ -78,6 +80,44 @@ describe('Interactive plugin apps', () => {
       await page.goBack();
       await expect(play).toBeVisible();
       await expect(surface).toHaveCount(0);
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
+  test('keeps Resume focused if saving fails after the player pauses', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      await app.open('/vela/screen/counter');
+      const page = runningBrowserPage(origin);
+      await page.getByRole('button', { name: 'Play counter directly', exact: true }).click();
+      const menu = page.getByRole('button', { name: 'App menu', exact: true });
+      const panel = screen.getByTestId('interactive-menu');
+      const frame = page.getByTestId('interactive-display-frame').contentFrame();
+      const frames = frame.locator('#frames');
+      const frameNumber = async () => Number(await frames.textContent());
+      await expect.poll(frameNumber).toBeGreaterThan(0);
+      await frames.evaluate(element => { element.ownerDocument.documentElement.dataset.pauseSaveFailed = 'true'; });
+
+      for (const dismiss of [
+        () => page.getByRole('button', { name: 'Close menu', exact: true }).click(),
+        () => page.keyboard.press('Escape'),
+      ]) {
+        await menu.click();
+        await page.getByRole('button', { name: 'Pause', exact: true }).click();
+        await expect(screen.getByTestId('interactive-status')).toHaveText('Could not save the game.');
+        await expect(screen.getByRole('button', 'Resume')).toBeVisible();
+        const resume = page.getByRole('button', { name: 'Resume', exact: true });
+        await expect.poll(() => resume.evaluate(element => element === document.activeElement)).toBe(true);
+        const frozenFrame = await frameNumber();
+        await dismiss();
+        await expect(panel).toHaveCount(0);
+        await expect.poll(frameNumber).toBeGreaterThan(frozenFrame);
+      }
     } finally {
       await fetch(fixture, { method: 'DELETE' });
     }
