@@ -159,9 +159,9 @@ function LibrarySearch({ grow = false, expanded = false }: { grow?: boolean; exp
   }, [search, model?.query, host.dispatch]);
   if (!model?.canSearch) return null;
   return <TextField accessibilityLabel={msg('library.search')} placeholder={msg('library.search')} placeholderTextColor={look.ui.inkSecondary} value={search} onChangeText={setSearch} autoFocus={expanded}
-    style={[look.text(controlText), look.box({ ...control, width: grow || expanded ? 'auto' : host.viewport.width >= 1200 || Platform.isTV ? '220px' : '180px' }),
-      expanded ? { height: 'auto', minHeight: 44, paddingVertical: 8 } : grow ? { flexGrow: 1, flexShrink: 1, minWidth: 84 } : { flexShrink: 1, minWidth: 140 },
-      Platform.OS === 'web' && { fontSize: 16 }]} />;
+    frameStyle={[look.box({ ...control, width: grow || expanded ? 'auto' : host.viewport.width >= 1200 || Platform.isTV ? '220px' : '180px' }),
+      expanded ? { height: 'auto', minHeight: 44, paddingVertical: 8 } : grow ? { flexGrow: 1, flexShrink: 1, minWidth: 84 } : { flexShrink: 1, minWidth: 140 }]}
+    style={[look.text(controlText), Platform.OS === 'web' && { fontSize: 16 }]} />;
 }
 
 type Open = { panel: 'filters' | 'sort' | 'jump'; anchor?: Anchor } | undefined;
@@ -304,7 +304,8 @@ function TabSearch({ grow = false }: { grow?: boolean }) {
   if (!allowed) return null;
   const placeholder = tab?.searchPlaceholder || `Search ${tab?.label}`;
   return <TextField accessibilityLabel={placeholder} placeholder={placeholder} value={text} maxLength={100} onChangeText={setText} placeholderTextColor={look.ui.inkSecondary}
-    style={[look.text(controlText), look.box({ ...control, width: grow ? 'auto' : '220px' }), grow && { flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0 }, Platform.OS === 'web' && { fontSize: 16 }]} />;
+    frameStyle={[look.box({ ...control, width: grow ? 'auto' : '220px' }), grow && { flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0 }]}
+    style={[look.text(controlText), Platform.OS === 'web' && { fontSize: 16 }]} />;
 }
 
 /** Widget `libraryFacets`, for documents placing browse controls themselves: search, Filters
