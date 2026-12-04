@@ -7,7 +7,9 @@ import { config } from './config';
 import { secrets } from './storage';
 
 // Vega OS drives D-pad focus in app code and uses Vela's built-in TV keyboard.
-setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, staticDocumentMotion: true });
+setTvHostFacts({
+  tvFocus: 'guided', tvKeyboard: true, staticDocumentMotion: true, imperativeNativeProps: false,
+});
 
 if (!globalThis.crypto?.getRandomValues) {
   Object.defineProperty(globalThis, 'crypto', { value: { ...globalThis.crypto, getRandomValues }, configurable: true });

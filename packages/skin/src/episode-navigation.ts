@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import { findNodeHandle, Platform } from 'react-native';
 import type { Focusable } from './escape';
+import { supportsImperativeNativeProps } from './tv-focus';
 type Target = Focusable & { setNativeProps?(props: object): void; scrollIntoView?(options: object): void };
 type Entry = { target: Target; kind: 'season' | 'episode' | 'extra'; index: number };
 export const EpisodeNavigation = createContext<ReturnType<typeof episodeNavigation> | null>(null);
@@ -18,7 +19,7 @@ export function episodeNavigation() {
     return down ? rows[i+1] ?? ordered('extra')[0] : rows[i-1] ?? ordered('season').find(s => s.index === seasonIndex) ?? ordered('season')[0];
   };
   const wire = () => {
-    if (!Platform.isTV) return;
+    if (!Platform.isTV || !supportsImperativeNativeProps()) return;
     for (const e of entries) e.target.setNativeProps?.({
       nextFocusUp: next(e, false) ? findNodeHandle(next(e, false)!.target as never) : undefined,
       nextFocusDown: next(e, true) ? findNodeHandle(next(e, true)!.target as never) : undefined,
