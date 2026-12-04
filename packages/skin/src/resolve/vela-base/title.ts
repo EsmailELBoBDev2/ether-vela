@@ -1206,7 +1206,7 @@ margin: '4vh 4%',
     'padding-bottom': '72px',
   },
   small: { gap: '36px', position: 'relative' },
-  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '24px' } }],
+  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '16px' } }],
   children: [
     titleLoading,
     failure('{env.loadMessage}'),

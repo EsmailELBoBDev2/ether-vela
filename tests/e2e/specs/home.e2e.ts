@@ -22,7 +22,22 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByRole('button', 'Mark watched')).toBeVisible();
   }
 
-  let originalSettings: { key: string; before: string | null } | undefined;
+  const quality = screen.getByTestId('player-quality-button');
+  const autoplay = screen.getByRole('radiogroup', 'Autoplay next episode');
+  const autoplayOn = autoplay.getByRole('radio', 'On');
+  const autoplayOff = autoplay.getByRole('radio', 'Off');
+  let restoreAutoplay = false;
+  const restorePlayerSettings = async () => {
+    if (!restoreAutoplay) return;
+    if (!(await autoplay.isVisible())) {
+      await browser.mouse.move(720, 440);
+      await quality.tap();
+    }
+    await autoplayOn.press('Enter');
+    await expect(autoplayOn).toHaveAttribute('aria-checked', 'true');
+    restoreAutoplay = false;
+    await quality.tap();
+  };
   try {
     await app.open('/vela/');
     const rowHeadings = screen.getByRole('heading', /^See all /);
@@ -54,27 +69,18 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
       ...Array.from(document.querySelectorAll<HTMLElement>('[data-testid="detail-frame"] *'), element => element.scrollTop),
     ))).toBe(0);
 
-    // This test inspects the completed episode's controls and Home state.
-    originalSettings = await browser.evaluate(() => {
-      const prefix = 'vela.viewer-roster.';
-      for (const rosterKey of Object.keys(localStorage).filter(key => key.startsWith(prefix))) {
-        const roster = JSON.parse(localStorage.getItem(rosterKey) ?? 'null');
-        const active = roster?.active;
-        if (!active) continue;
-        const profile = roster.accounts.find((account: { id: string }) => account.id === active.accountId)
-          ?.profiles.find((profile: { id: string }) => profile.id === active.profileId);
-        if (!profile) continue;
-        const key = 'vela.pref.player-settings.' + JSON.stringify([rosterKey.slice(prefix.length), profile.providerId]);
-        const before = localStorage.getItem(key);
-        localStorage.setItem(key, JSON.stringify({ ...JSON.parse(before ?? '{}'), autoplayNext: false }));
-        return { key, before };
-      }
-      throw new Error('The fresh lab sign-in did not create an active viewer');
-    });
     await app.open('/vela/watch/0000000000000001000e38bc2766e111');
     await expect(screen.getByText('S1 · E1 · Heartbreak')).toBeVisible({ timeout: 30_000 });
     const scrubber = screen.getByTestId('player-scrub');
     await expect(scrubber).toBeEnabled({ timeout: 30_000 });
+    // Use the signed-in player's settings so the test works with any credential store.
+    await browser.mouse.move(720, 440);
+    await quality.tap();
+    await expect(autoplay).toBeVisible();
+    restoreAutoplay = await autoplayOn.getAttribute('aria-checked') === 'true';
+    if (restoreAutoplay) await autoplayOff.press('Enter');
+    await expect(autoplayOff).toHaveAttribute('aria-checked', 'true');
+    await quality.tap();
     await scrubber.press('End');
     await expect(screen.getByText('46:02')).toBeVisible({ timeout: 30_000 });
     // Seeking to the end may already finish the episode (playback was running); otherwise start it.
@@ -82,6 +88,7 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     const play = screen.getByRole('button', 'Play');
     if (!(await finished.isVisible()) && (await play.isVisible())) await play.tap().catch(() => {});
     await expect(finished).toBeVisible({ timeout: 45_000 });
+    await restorePlayerSettings();
     await screen.getByRole('button', 'Close player').tap();
     await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByRole('heading', 'Up Next')).toHaveCount(1, { timeout: 30_000 });
@@ -91,18 +98,17 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await screen.getByRole('link', 'See all Trending Now').last().tap();
     await expect(screen.getByRole('heading', 'Trending Now')).toBeVisible({ timeout: 30_000 });
   } finally {
-    const close = screen.getByRole('button', 'Close player');
-    if (await close.isVisible()) await close.tap();
-    if (originalSettings !== undefined) await browser.evaluate(({ key, before }) => {
-      if (before === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, before);
-      return null;
-    }, originalSettings);
-    await app.open(campus);
-    const cleanupWatchAction = screen.getByTestId('detail-watch-played');
-    await expect(cleanupWatchAction).toBeVisible({ timeout: 30_000 });
-    if (await cleanupWatchAction.getAttribute('aria-label') === 'Mark unwatched') await cleanupWatchAction.tap();
-    await expect(cleanupWatchAction).toHaveAttribute('aria-label', 'Mark watched', { timeout: 30_000 });
+    try {
+      await restorePlayerSettings();
+    } finally {
+      const close = screen.getByRole('button', 'Close player');
+      if (await close.isVisible()) await close.tap();
+      await app.open(campus);
+      const cleanupWatchAction = screen.getByTestId('detail-watch-played');
+      await expect(cleanupWatchAction).toBeVisible({ timeout: 30_000 });
+      if (await cleanupWatchAction.getAttribute('aria-label') === 'Mark unwatched') await cleanupWatchAction.tap();
+      await expect(cleanupWatchAction).toHaveAttribute('aria-label', 'Mark watched', { timeout: 30_000 });
+    }
   }
 
   await session.save('lab-viewer');
