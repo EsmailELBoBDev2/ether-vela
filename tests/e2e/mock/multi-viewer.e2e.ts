@@ -41,7 +41,7 @@ test('selecting the checked viewer abandons a failed add-account sign-in', async
   await screen.getByRole('textbox', 'Username').fill('demo');
   await screen.getByRole('textbox', 'Password').fill('wrong-password');
   await screen.getByRole('button', 'Sign in').press('Enter');
-  await expect(screen.getByRole('alert', 'Invalid sign-in')).toBeVisible();
+  await expect(screen.getByTestId('auth-alert')).toHaveText('Invalid sign-in');
 
   await screen.getByTestId('auth-viewer-picker').click();
   const picker = screen.getByRole('dialog', "Who's watching?");
