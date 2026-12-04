@@ -12,6 +12,7 @@ import { readCompanionBundle, useCompanions } from '../../../src/interactive/com
 import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { interactiveLayout } from '../../../src/interactive/layout';
 import { clientLaunchFailure, clientLaunchRetryDelay } from '../../../src/interactive/launch-failure';
+import { interactiveMenuAction } from '../../../src/interactive/menu';
 import { startClientAppRenewal } from '../../../src/interactive/renewal';
 import { clientLaunchStartupPhase, type ClientLaunchStartupPhase } from '../../../src/interactive/startup';
 import { backToOrigin } from '../../../src/router';
@@ -134,6 +135,21 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     }, type === 'init' ? initDeadlineMs : close ? exitDeadlineMs : 15_000);
     return true;
   }, [clear, nonce]);
+
+  const toggleMenu = useCallback(() => {
+    const request = pending.current;
+    const action = interactiveMenuAction({
+      open: menu,
+      paused,
+      pausing: pauseInBackground.current !== undefined || request?.type === 'pause' || request?.type === 'suspend',
+      busy: !!request,
+      suspended: visibilityState.current,
+    });
+    if (action === 'open') setMenu(true);
+    if (action === 'close') setMenu(false);
+    // Keep the resume control reachable until the runtime confirms it is running.
+    if (action === 'resume') send('resume', undefined, () => setMenu(false));
+  }, [menu, paused, send]);
 
   useEffect(() => {
     if (!canLaunchPluginApp()) {
@@ -269,7 +285,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       return;
     }
     if (reply.type === 'menu' && ready) {
-      setMenu(open => !open);
+      toggleMenu();
       return;
     }
     if (reply.type === 'quit' && ready) {
@@ -349,7 +365,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     if (request.type === 'revokeController' && request.payload?.slot) clearCompanion(request.payload.slot);
     if (request.payload?.confirmationToken) setConfirmation(undefined);
     request.after?.();
-  }, [back, clear, clearCompanion, close, id, nonce, companionMessage, parentOrigin, ready, reserved, restart, send]);
+  }, [back, clear, clearCompanion, close, id, nonce, companionMessage, parentOrigin, ready, reserved, restart, send, toggleMenu]);
   const finish = useCallback((navigate: () => void, reason: LeaveReason, history = false) => {
     if (!launch) { navigate(); return; }
     const leave = () => close(navigate);
@@ -466,7 +482,6 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
         },
       };
     }) : [];
-  const toggleMenu = () => setMenu(open => !open);
   const startupLabel = startup === 'downloading' ? msg('ui.clientLaunchDownloading') : restoring ? msg('ui.resumingApp')
     : startup === 'starting' ? 'Starting the app…' : startup === 'loading' ? 'Downloading app assets…'
     : launch ? 'Connecting to the app player…' : 'Preparing the app…';

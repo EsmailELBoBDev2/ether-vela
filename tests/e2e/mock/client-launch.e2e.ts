@@ -4,6 +4,72 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  test('keeps the app surface mounted through App menu, Pause and Resume', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      await app.open('/vela/screen/counter');
+      const play = screen.getByRole('button', 'Play counter directly');
+      await play.tap();
+      const page = runningBrowserPage(origin);
+      const surface = screen.getByTestId('interactive-display-frame');
+      const frame = page.getByTestId('interactive-display-frame').contentFrame();
+      const panel = screen.getByTestId('interactive-menu');
+      const frames = frame.locator('#frames');
+      const frameNumber = async () => Number(await frames.textContent());
+
+      await expect.poll(frameNumber).toBeGreaterThan(0);
+      await frame.locator('body').evaluate(body => { body.dataset.menuTest = 'original'; });
+      await screen.getByRole('button', 'App menu').tap();
+      await expect(panel).toBeVisible();
+      await expect(surface).toBeVisible();
+      expect(await frame.locator('body').getAttribute('data-menu-test')).toBe('original');
+      const menuFrame = await frameNumber();
+      await expect.poll(frameNumber).toBeGreaterThan(menuFrame);
+
+      await screen.getByRole('button', 'Pause').tap();
+      const resume = screen.getByRole('button', 'Resume');
+      await expect(resume).toBeVisible();
+      const pausedFrame = await frameNumber();
+      expect(await frames.evaluate(async element => {
+        await new Promise(requestAnimationFrame);
+        return Number(element.textContent);
+      })).toBe(pausedFrame);
+      await resume.tap();
+      await expect.poll(frameNumber).toBeGreaterThan(pausedFrame);
+      await screen.getByRole('button', 'Close menu').tap();
+      await expect(panel).toHaveCount(0);
+      await expect(surface).toBeVisible();
+      expect(await frame.locator('body').getAttribute('data-menu-test')).toBe('original');
+
+      for (const dismiss of [
+        () => screen.getByRole('button', 'Close menu').tap(),
+        () => page.keyboard.press('Escape'),
+      ]) {
+        await screen.getByRole('button', 'App menu').tap();
+        await screen.getByRole('button', 'Pause').tap();
+        await expect(resume).toBeVisible();
+        const frozenFrame = await frameNumber();
+        await dismiss();
+        await expect(panel).toHaveCount(0);
+        await expect.poll(frameNumber).toBeGreaterThan(frozenFrame);
+      }
+
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await page.goBack();
+      await expect(play).toBeVisible();
+      await expect(surface).toHaveCount(0);
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   test('a plugin download reports progress and Back closes the pending player', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;
