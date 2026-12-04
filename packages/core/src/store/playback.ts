@@ -9,6 +9,7 @@ import type * as V from '../wire';
 import type { SubtitleSearchResult } from '../adapter/media-actions';
 import type { SubtitleLanguage } from '../subtitle-languages';
 import { PlaybackSubtitles } from './playback/subtitles';
+import type { SessionLifecycle } from './playback/session-lifecycle';
 import { reopenedOther, showsKind, withoutKinds, type Before, type Echo, type TrackPick, type SentOn, type TracksCommand } from './playback/track-pick';
 import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
@@ -153,10 +154,10 @@ export class Playback {
 
   /** The current playback's own token: work for an older one stops when this changes. */
   private run: object | undefined;
-  private abandoned: V.PlaybackPlan | null = null;
-  private recovering = false;
-  /** The current playback reached a session: a later drop is recovered patiently. */
-  private established = false;
+  private lifecycle: SessionLifecycle = { phase: 'unestablished', abandoned: null };
+
+  private get abandoned(): V.PlaybackPlan | null { return this.lifecycle.abandoned; }
+  private get recovering(): boolean { return this.lifecycle.phase === 'recovering'; }
   /** Backoff for asking the server again while a recovery's start requests fail. */
   private recoveryAttempt = 0;
   /**
@@ -355,7 +356,7 @@ export class Playback {
     const connection = await this.session.ready();
     if (this.run !== run) return;
     const plan = connection.plan(existing);
-    this.established = true;
+    this.lifecycle = { phase: 'established', abandoned: null };
     this.begin(plan);
     // The session this watch's own restart started (the owner handing it back) goes on counting.
     const watch = this.watch;
@@ -625,9 +626,7 @@ export class Playback {
         ? { ...this.sessionContext, sessionId: plan.sessionId, connection }
         : { sessionId: plan.sessionId, serverId: connection.record.id, viewerId, titleId: target.id, showId: initialShowId, connection };
     }
-    this.abandoned = null;
-    this.recovering = false;
-    this.established = true;
+    this.lifecycle = { phase: 'established', abandoned: null };
     this.recoveryAttempt = 0;
     this.resetTrackNumbers();
     const watchTarget = this.box.get().playback.target ?? target;
@@ -665,9 +664,8 @@ export class Playback {
    * recovery too, and the session is no longer recovered, so a late engine report cannot ask again.
    */
   private failed(intent: Intent, error: unknown, attempt: number, preparation: number): void {
-    if (this.recovering && this.established && !finalRefusal(error) && !serverRefused(error)) { this.scheduleRecovery(intent); return; }
-    if (this.recovering) this.established = false;
-    this.recovering = false;
+    if (this.recovering && !finalRefusal(error) && !serverRefused(error)) { this.scheduleRecovery(intent); return; }
+    if (this.recovering) this.lifecycle = { phase: 'unestablished', abandoned: this.abandoned };
     const target = intent.target;
     const refusal = startRefusal(error, 'Playback failed', target.kind === 'title' ? target.airDate : undefined);
     const seconds = startRetry(error, attempt);
@@ -708,9 +706,7 @@ export class Playback {
       void this.request({ ...intent, key: `${intent.key}-fresh`, fresh: true }, attempt, preparation);
       return;
     }
-    this.recovering = false;
-    this.established = false;
-    this.abandoned = null;
+    this.lifecycle = { phase: 'unestablished', abandoned: null };
     this.stall = undefined;
     this.watch = undefined;
     this.patch({ phase: 'failed', plan: null, sessionId: '', error: 'The server answered with a session that had already ended',
@@ -977,7 +973,7 @@ export class Playback {
     }
     // Only an established session is recovered: a start that never reached one (no session id)
     // already ended in its own failed or retrying state.
-    if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return;
+    if (!run || this.lifecycle.phase !== 'established' || !sessionId || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return;
     // Only the disc program can issue a new playback plan for this part of the disc.
     if (this.discOwned) {
       this.giveUp(true);
@@ -992,7 +988,7 @@ export class Playback {
     console.warn(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
     this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1 };
     this.stall = undefined;
-    this.recovering = true;
+    this.lifecycle = { phase: 'recovering', abandoned: current.plan };
     this.switches = [];
     this.versionTaken = undefined;
     this.follow?.abort();
@@ -1017,7 +1013,6 @@ export class Playback {
     const target = current.target.kind === 'title'
       ? { ...current.target, positionSeconds: this.restartAt(), audioTrackId: this.audio ?? current.plan?.selectedAudioTrackId }
       : restart?.target ?? current.target;
-    this.abandoned = current.plan;
     this.patch({ phase: 'preparing', plan: null, error: '', errorClass: '', retryAfterSeconds: 1, versions: null });
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
       resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: current.target.kind === 'title' });
@@ -2139,7 +2134,7 @@ export class Playback {
     this.end();
     const run = {};
     this.run = run;
-    this.established = true;
+    this.lifecycle = { phase: 'established', abandoned: null };
     this.watch = { target: watchOf(target), session: plan.sessionId, restarts: 0 };
     this.begin(plan);
     this.patch({ ...initialPlayback, phase: 'playing', target, plan, sessionId: plan.sessionId });
@@ -2220,9 +2215,7 @@ export class Playback {
     this.timer = undefined;
     this.stall = undefined;
     this.watch = undefined;
-    this.recovering = false;
-    this.established = false;
-    this.abandoned = null;
+    this.lifecycle = { phase: 'unestablished', abandoned: null };
     this.patch({ phase: 'failed', plan: null, sessionId: this.discOwned ? current.sessionId : '', error: '', errorCode: 'playback_stalled', errorClass: 'transient',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
     if (plan && (plan.state === 'ended' || serverEnded)) this.held.delete(plan.sessionId);
@@ -2301,9 +2294,7 @@ export class Playback {
   private end(): void {
     this.trickplay.clear();
     this.trickplayOffer = undefined;
-    this.abandoned = null;
-    this.recovering = false;
-    this.established = false;
+    this.lifecycle = { phase: 'unestablished', abandoned: null };
     this.recoveryAttempt = 0;
     this.stall = undefined;
     this.begin(undefined);

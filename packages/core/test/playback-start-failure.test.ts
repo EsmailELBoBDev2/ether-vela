@@ -205,17 +205,21 @@ function manualTimers() {
 
 function recoveryHarness(refusal: () => unknown) {
   const requests: unknown[] = [];
+  const stopped: string[] = [];
   const plan = { sessionId: 's1', state: 'playing', positionSeconds: 0, audioTracks: [], subtitleTracks: [], sourceGeneration: 0, seekGeneration: 0 } as unknown as PlaybackPlan;
   const adapter = {
     startPlayback: async (request: unknown) => { requests.push(request); if (requests.length > 1) throw refusal(); return plan; },
     // The session is followed by snapshot reads that never answer: only recover() starts recovery here.
     sessionSnapshot: () => new Promise<never>(() => {}),
-    command: async () => plan,
+    command: async (id: string, command: { kind: string }) => {
+      if (command.kind === 'stop') stopped.push(id);
+      return plan;
+    },
   };
   const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
   const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
   const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-  return { box, playback, requests };
+  return { box, playback, requests, stopped };
 }
 
 test('a terminal refusal while recovering a session ends recovery in the failed state; it is not asked again', async () => {
@@ -238,6 +242,22 @@ test('a terminal refusal while recovering a session ends recovery in the failed 
     expect(clock.pending(1000)).toBe(false);
     expect(requests).toHaveLength(2);
     await playback.stop();
+  } finally { clock.restore(); }
+});
+
+test('Stop during the recovery wait releases the prior session and cancels its replacement', async () => {
+  const clock = manualTimers();
+  try {
+    const { box, playback, requests, stopped } = recoveryHarness(notAvailable);
+    await playback.start({ kind: 'title', id: 'movie' });
+    playback.recover('s1');
+    expect(clock.pending(1000)).toBe(true);
+
+    await playback.stop();
+    expect(stopped).toEqual(['s1']);
+    expect(box.get().playback).toMatchObject({ phase: 'idle', plan: null });
+    expect(clock.pending(1000)).toBe(false);
+    expect(requests).toHaveLength(1);
   } finally { clock.restore(); }
 });
 
