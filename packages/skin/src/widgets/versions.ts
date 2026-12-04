@@ -128,9 +128,9 @@ export function versionSwitchRequestBudget(remainingMs: number): number {
 
 export function preparingRetry(code: string | undefined, retry: { allowed?: boolean; afterSeconds?: number; maxAttempts?: number } | undefined, attempt: number, remainingMs: number): number | null {
   const allowed = retry?.allowed ?? (code === 'version_preparing');
-  if (!allowed || attempt >= Math.min(2, retry?.maxAttempts ?? 2)) return null;
+  if (!allowed || (retry?.maxAttempts !== undefined && attempt >= retry.maxAttempts)) return null;
   const seconds = Math.max(1, Math.ceil(retry?.afterSeconds ?? 1));
-  return (seconds + 1) * 1000 <= remainingMs ? seconds : null;
+  return seconds * 1000 < remainingMs ? seconds : null;
 }
 
 export function isAutomaticVersion(version: VersionItem): boolean {
