@@ -304,6 +304,8 @@ export interface ClientLaunchAction {
 export interface ClientLaunchRequest {
   parentOrigin?: string;
   intent?: 'play' | 'prefetch';
+  /** One alternative source attempt after the previous launch's scoped download timed out. */
+  retry?: { ticket: string; reason: 'source_download_timeout' };
 }
 /** Scoped client-launch grant. The runtime payload belongs exclusively to the plugin. */
 export interface ClientLaunch {

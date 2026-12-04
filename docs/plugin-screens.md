@@ -340,6 +340,21 @@ host sends a nonce-bound `layout` message with `payload: { reserved }`. The new 
 the previous list in full. An empty list clears the old reservation. The message has no
 request ID and needs no acknowledgement. The field and message are optional for v1 players.
 
+### Interactive player startup
+
+During `init`, a player can send a nonce-bound `startupProgress` event with `payload.phase`
+set to `loading`, `starting`, or `downloading`. The optional `downloading` phase signals that
+scoped content is pending on the server. Vela shows “Downloading…” and keeps Back available
+while the player is starting. Missing or unknown phases keep the current status.
+
+On an `init` error with the matching ID, nonce and code `source_download_timeout`, Vela can
+try one alternative source. It sends a fresh launch POST for the same title with `intent: "play"`,
+the same `parentOrigin`, and `retry: { ticket, reason: "source_download_timeout" }`. The ticket
+is the 48 lowercase hex characters from the previously validated player URL. Vela keeps the
+same retry object when polling a `503 preparing` response with `Retry-After`. It shows a final
+refusal or a second timeout and lets the viewer retry manually or go Back. Older players and
+servers can keep using the ordinary launch flow.
+
 ### Automatic resume for client launches
 
 Ether's Client launch contract defines the optional `Title.clientLaunch.resume` checkpoint and

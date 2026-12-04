@@ -26,7 +26,7 @@ import { archivePlan, archiveRange, catchUpFeature, checkTimeshiftCommand, event
 import { admitTile, createGroup, endGroup, initSports, liveEventOnChannel, placeTile, capTileHeight, replanTile, setWatchProgramme, sportsAdmin, sportsEnabled, sportsLogo } from './sports';
 import { screensAdmin, screensApi, screensBootstrap } from './screens';
 import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedFeature } from './trailer-embed';
-import { counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter } from './client-launch';
+import { counterRetryRefusal, counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter, type CounterSource } from './client-launch';
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
 const channels = scaleFixture?.channels ?? defaultChannels;
@@ -177,7 +177,7 @@ let counterEnabled = false;
 let counterResume = false;
 let refuseCounterLaunch = false;
 let prepareCounterLaunch = false;
-let counterSource: 'local' | 'warmup' | 'raced' = 'local';
+let counterSource: CounterSource = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
 const libraryEntries = (id: string, level?: string): V.RowEntry[] => isMedia(id) ? mediaLibraryEntries(id, level) ?? []
@@ -779,7 +779,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       refuseCounterLaunch = false;
       fail('source', 'asset_unavailable', 'The selected file could not be read. Choose another source.');
     }
-    return json(launchCounter(origin, body ?? {}, g.viewer.id, counterResume, counterSource));
+    return counterRetryRefusal(body ?? {}, g.viewer.id) ?? json(launchCounter(origin, body ?? {}, g.viewer.id, counterResume, counterSource));
   }
   if (method === 'GET' && path === '/calendar') {
     if (!calendarFeature()?.available) fail('not-found', 'feature_unavailable', 'Calendar is unavailable');
@@ -1632,7 +1632,7 @@ async function dispatch(req: Request): Promise<Response> {
     refuseCounterLaunch = counterEnabled && url.searchParams.get('refuseLaunch') === '1';
     prepareCounterLaunch = counterEnabled && url.searchParams.get('prepareLaunch') === '1';
     const mode = url.searchParams.get('source');
-    counterSource = counterEnabled && (mode === 'warmup' || mode === 'raced') ? mode : 'local';
+    counterSource = counterEnabled && (mode === 'warmup' || mode === 'raced' || mode === 'downloading' || mode === 'timeout' || mode === 'timeout-exhausted') ? mode : 'local';
     if (!counterEnabled) resetCounter();
     return new Response(null, { status: 204 });
   }
