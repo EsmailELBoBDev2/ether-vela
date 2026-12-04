@@ -256,6 +256,7 @@
   "ui.episode": "Episode",
   "ui.watchProgress": "Watch progress",
   "ui.watchTrailer": "Watch trailer",
+  "ui.clientLaunchUnavailable": "This app can’t run on this device. Use a phone, tablet, computer or Android TV.",
   "ui.episodes": "Episodes",
   "detail.labelledFact": "{label}: {value}",
   "ui.continueWatching": "CONTINUE WATCHING",

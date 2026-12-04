@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ClientLaunchPreparation, clientLaunchEligible, clientLaunchOrigin, parseClientLaunch } from '../src/client-launch';
+import { ClientLaunchPreparation, clientLaunchEligible, clientLaunchOrigin, clientLaunchTitleAction, parseClientLaunch } from '../src/client-launch';
 import type { ClientLaunch } from '../src/wire';
 
 const origin = 'https://ether.test/proxy';
@@ -28,6 +28,14 @@ test('a launch opts into suspend explicitly', () => {
   expect(parseClientLaunch(launch, origin, launch.titleId, now).supportsSuspend).toBeUndefined();
   expect(parseClientLaunch({ ...launch, supportsSuspend: true }, origin, launch.titleId, now).supportsSuspend).toBe(true);
   expect(() => parseClientLaunch({ ...launch, supportsSuspend: 'true' }, origin, launch.titleId, now)).toThrow('Invalid client launch');
+});
+
+test('a supported launch declaration explains an explicitly unavailable host in place of Play', () => {
+  expect(clientLaunchTitleAction({ version: 1 }, false)).toBe('unavailable');
+  expect(clientLaunchTitleAction({ version: 1 }, true)).toBe('play');
+  expect(clientLaunchTitleAction({ version: 1 })).toBeUndefined();
+  expect(clientLaunchTitleAction({ version: 2 }, false)).toBeUndefined();
+  expect(clientLaunchTitleAction(undefined, false)).toBeUndefined();
 });
 
 test('only the registered desktop scheme and exact HTTP(S) origins may embed', () => {

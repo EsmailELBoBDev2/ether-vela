@@ -175,6 +175,15 @@ export const versionsAction: BoxNode = {
   ],
 };
 
+const clientLaunchUnavailable: Node = {
+  type: 'text',
+  role: 'status',
+  testId: 'detail-client-launch-unavailable',
+  when: [{ test: 'detail.clientLaunchUnavailable' }],
+  text: '{t:ui.clientLaunchUnavailable}',
+  style: { 'flex-basis': '100%', 'font-size': '15px', color: '$ui.inkSecondary', 'line-height': '1.5' },
+};
+
 const detailPlay: Node = {
   type: 'box',
   when: [{ test: 'detail.canPlay' }],
@@ -470,6 +479,7 @@ export const band: Node = {
           states: [{ when: [compactTitle], style: { 'margin-top': '0px' } }],
           children: [
             detailPlay,
+            clientLaunchUnavailable,
             clientRestart,
             discMenuAction,
             versionsAction,
@@ -740,6 +750,7 @@ const seasonHeader: Node = {
           style: { ...summary.style, color: '$ui.inkSecondary', 'font-size': '15px', 'line-height': '1.55', 'max-width': '46rem' },
         },
         { ...detailPlay, style: { ...detailPlay.style, 'align-self': 'flex-start' } },
+        clientLaunchUnavailable,
         clientRestart,
         clientResume,
       ],

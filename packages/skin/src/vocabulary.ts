@@ -245,7 +245,7 @@ export function seasonDisplayName(card: Card): string {
 
 /** A series' primary action targets the server's Next Up episode, or the first unwatched episode. */
 function detailPlaybackCard(d: DetailModel): Card | undefined {
-  if (isUnreleased(d.title[0]?.airDate)) return;
+  if (d.clientLaunchUnavailable || isUnreleased(d.title[0]?.airDate)) return;
   const target = d.canPlay ? d.title[0] : d.nextUp?.[0] ?? d.episodes.find(card => !card.played);
   if (!isUnreleased(target?.airDate)) return target;
 }
@@ -551,6 +551,7 @@ export const VOCABULARY: Record<string, Accessor> = {
     return card ? d.playTarget ?? card.id : '';
   }),
   'detail.canPlay': detail(d => yes(!!detailPlaybackCard(d)), 'false'),
+  'detail.clientLaunchUnavailable': detail(d => yes(d.clientLaunchUnavailable === true), 'false'),
   'detail.clientResumeLabel': detail(d => d.canPlay ? d.clientResume?.label ?? '' : ''),
   'detail.clientResumeThumbnail': detail(d => d.canPlay ? d.clientResume?.thumbnail ?? '' : ''),
   'detail.playLabel': detail(d => {
