@@ -157,6 +157,7 @@ if (levelsEnabled) capabilities.features.pluginLevels = { available: true, tabRo
 const subtitleSearchEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_NO_SUBTITLE_SEARCH !== '1';
 if (subtitleSearchEnabled) capabilities.features.subtitleSearch = { available: true, languages: subtitleLanguages };
 if (process.env.VELA_MOCK_GUIDE_WINDOW === '1') capabilities.liveGuideWindow = { maxChannels: 128, maxWindowMinutes: 180 };
+if (process.env.VELA_MOCK_LIVE_LINEUP_BATCH === '1') capabilities.features.liveLineupBatch = { available: true, maxLimit: 2048 };
 const labPreset = process.env.VELA_MOCK_LAB === '1';
 const videoLibraries: V.Library[] = labPreset ? [
   { ...fixtureLibraries[0]!, id: '1', browse: { ...fixtureLibraries[0]!.browse, filters: { ...fixtureLibraries[0]!.browse.filters, genres: undefined } } },
@@ -299,8 +300,8 @@ function boundRow(g: Grant, row: V.Row): V.Row {
   const items = row.items.filter(item => item.kind !== 'title' || !notInterested(g, item.title.id));
   return { ...row, receiptToken: receipt(g, row.id), items: items.map(item => ({ ...presentEntry(g, item), receiptToken: receipt(g, item.id) })) };
 }
-function page<T>(items: T[], url: URL, g: Grant, scope: string, defaultLimit = 50): V.Page<T> {
-  const n = Number(url.searchParams.get('limit') ?? defaultLimit); if (!Number.isInteger(n) || n < 1 || n > 100) fail('request', 'invalid_limit', 'Limit must be 1–100');
+function page<T>(items: T[], url: URL, g: Grant, scope: string, defaultLimit = 50, maxLimit = 100): V.Page<T> {
+  const n = Number(url.searchParams.get('limit') ?? defaultLimit); if (!Number.isInteger(n) || n < 1 || n > maxLimit) fail('request', 'invalid_limit', `Limit must be 1–${maxLimit}`);
   let offset = 0, expires = Date.now() + 3600000; const cursor = url.searchParams.get('cursor');
   if (cursor) {
     const [p, signature] = cursor.split('.');
@@ -1407,7 +1408,18 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     endGroup(g.id, decodeURIComponent(multiviewMatch[1]!), fail, id => { const s = sessions.get(id); if (s && s.plan.state !== 'ended') applyCommand(s, { kind: 'stop', idempotencyKey: 'multiview-end', sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration }); });
     return json({ accepted: true });
   }
-  if (method === 'GET' && path === '/live/channels') return cached(req, page(faults.noLiveChannels ? [] : channels, url, g, `channels:${faults.noLiveChannels}`), g.id);
+  if (method === 'GET' && path === '/live/channels') {
+    const lineup = faults.noLiveChannels ? [] : channels;
+    const batch = capabilities.features.liveLineupBatch;
+    if (url.searchParams.get('compact') === '1' && batch?.available) {
+      const input = Number(url.searchParams.get('limit'));
+      const limit = Number.isInteger(input) && input > 0 ? Math.min(input, batch.maxLimit) : 50;
+      const query = new URL(url);
+      query.searchParams.set('limit', String(limit));
+      return cached(req, page(lineup, query, g, `channels:compact:${limit}:${faults.noLiveChannels}`, 50, batch.maxLimit), g.id);
+    }
+    return cached(req, page(lineup, url, g, `channels:${faults.noLiveChannels}`), g.id);
+  }
   if (method === 'GET' && path === '/live/guide') {
     const from = Date.parse(url.searchParams.get('from') ?? ''), until = Date.parse(url.searchParams.get('until') ?? '');
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from || until - from > 86400000) fail('request', 'invalid_window', 'Guide window must be positive and <=24h');
