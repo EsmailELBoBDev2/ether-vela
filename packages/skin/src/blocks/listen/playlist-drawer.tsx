@@ -7,6 +7,7 @@ import { msg } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { FocusPressable as Pressable } from '../../focus';
 import { DismissScope } from '../../escape';
+import { sheetInsets } from '../../widgets/common/sheet-layout';
 import { BottomSheet, SheetModal } from '../../widgets/common/sheet-modal';
 import { useHost } from '../../host';
 import { NO_RING } from '../../widgets/common/controls';
@@ -39,7 +40,7 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
   }, [request]);
   const compact = compactMusic(m);
   const bottom = compact && !Platform.isTV;
-  const { insets } = useHost().viewport;
+  const insets = sheetInsets(useHost().viewport);
   const save = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);

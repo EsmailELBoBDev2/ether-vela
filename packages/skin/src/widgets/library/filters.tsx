@@ -15,6 +15,7 @@ import { Glyph } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
 import { ContentLoader } from '../common/loading';
 import { useLook } from '../common/look';
+import { sheetInsets } from '../common/sheet-layout';
 import { BottomSheet, SheetModal } from '../common/sheet-modal';
 import { TextField } from '../common/text-field';
 import { activeJumpBucket, JUMP_TILE_GAP, jumpGridColumns, jumpGridRows } from './jump';
@@ -76,7 +77,7 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, placement === 'centre' ? { alignItems: 'center', justifyContent: 'center', padding: 20 } : null]}>
       <FocusPressable style={StyleSheet.absoluteFill} focusable={false} accessibilityLabel={msg('ui.close')} onPress={onClose} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})} />
       {placement === 'sheet'
-        ? <BottomSheet {...accessibility} insets={host.viewport.insets} style={chrome} contentContainerStyle={contentStyle}>
+        ? <BottomSheet {...accessibility} insets={sheetInsets(host.viewport)} style={chrome} contentContainerStyle={contentStyle}>
             <InBottomSheet.Provider value>{children}</InBottomSheet.Provider>
           </BottomSheet>
         : <View {...accessibility} style={[chrome, frame, contentStyle]}>{children}</View>}
