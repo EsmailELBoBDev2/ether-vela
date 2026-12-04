@@ -2,6 +2,7 @@
 import { paintBackground } from './background-paint';
 import { controlHeight } from './control-height';
 import { FittedTitle } from './fitted-title';
+import { LargeProfileMenuText } from './profile-menu/text-layout';
 import { compactHeroText } from './title-text';
 import { heroResumeDetail } from './restart-action';
 import { ScreenActive } from './screen-active';
@@ -67,7 +68,10 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const labelContent = useContext(PressLabelContent);
   const resumeDetail = labelContent === 'resume' && heroResumeDetail(node);
   const versionsLabel = labelContent === 'versions';
-  const multilineLabel = resumeDetail || versionsLabel || labelContent === 'title-action';
+  const menuLabel = useContext(LargeProfileMenuText) && !node.avatar;
+  // Section headings and a picker's uppercase label have the same role in the layout.
+  const menuHeading = menuLabel && (node.role === 'heading' || node.base.style['text-transform'] === 'uppercase');
+  const multilineLabel = resumeDetail || versionsLabel || labelContent === 'title-action' || menuLabel;
   const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !node.titleText && !resumeDetail;
   const compactHero = useContext(CompactHeroCopy) && !!ctx.hero;
   const compactText = compactHero ? compactHeroText(node.text) : undefined;
@@ -113,8 +117,9 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
       {value}{spans}
     </Line>
   );
-  if (!node.titleText || avatar || actionLabel || multilineLabel || spans?.length) return placed;
-  return <FittedTitle kind={node.titleText} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
+  const fittedKind = menuHeading ? 'menuHeading' : node.titleText;
+  if (!fittedKind || avatar || actionLabel || (multilineLabel && !menuHeading) || spans?.length) return placed;
+  return <FittedTitle kind={fittedKind} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
     height={ctx.hero && env.route === 'home' && env.small ? Math.max(60, host.viewport.height * 0.2) : undefined}
     wrap={content => <Frame style={[style as ViewStyle, parentDirection === 'column'
       ? { alignSelf: 'stretch', minWidth: 0, flexShrink: 1 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>

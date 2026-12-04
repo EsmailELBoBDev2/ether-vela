@@ -3,6 +3,7 @@ import { KeyboardScrollRegion } from './keyboard-viewport';
 import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
 import { rowCardAspect } from './resolve/row-presentation';
 import { paintBackground } from './background-paint';
+import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { HomeSecondaryContent } from './home-secondary-content';
@@ -358,10 +359,11 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const Frame = frameFor(node) as typeof AView;
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env) };
-  const children = <>
+  let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
     {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
   </>;
+  if (node.profileMenu) children = <ProfileMenuTextLayout>{children}</ProfileMenuTextLayout>;
   let element: ReactNode = paint
     ? <FocusPaintFrame {...frame} paint={paint}>{children}</FocusPaintFrame>
     : <Frame {...frame}>{children}</Frame>;
@@ -420,6 +422,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const reportNav = useContext(NavFit);
   const labelContent = useContext(PressLabelContent);
   const reflowTitle = useContext(ReflowTitleActions);
+  const largeMenuText = useContext(LargeProfileMenuText);
   const lead = useContext(RouteLead);
   const { env } = host;
   const reflowAction = reflowTitle && titleAction(node, ctx, env);
@@ -592,6 +595,11 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
   let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
   if (reflowAction) style = reflowTitleActionStyle(style as ViewStyle);
+  if (largeMenuText && node.press) {
+    style = { ...style, minHeight: Math.max(Number(style.height) || 0, Number(style.minHeight) || 0), height: undefined,
+      paddingLeft: Math.max(8, Number(style.paddingLeft) || 0), paddingRight: Math.max(8, Number(style.paddingRight) || 0),
+      paddingTop: Math.max(6, Number(style.paddingTop) || 0), paddingBottom: Math.max(6, Number(style.paddingBottom) || 0) };
+  }
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
@@ -746,6 +754,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     );
   }
   if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
+  if (node.profileMenu) content = <ProfileMenuTextLayout>{content}</ProfileMenuTextLayout>;
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
   const scrimTail = 32;
   const scrimBarHeight = header?.height || 80;

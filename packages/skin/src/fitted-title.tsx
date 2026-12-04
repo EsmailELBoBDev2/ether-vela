@@ -1,10 +1,10 @@
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
-import { fitTitle, HERO_TEXT_SCALE_LIMIT, LARGE_CARD_TEXT_SCALE, TITLE_SCALE_FLOOR, titleGraphemes, titleWords } from './title-text';
+import { fitTitle, HERO_TEXT_SCALE_LIMIT, LARGE_CARD_TEXT_SCALE, MENU_HEADING_TEXT_SCALE_LIMIT, menuHeadingScale, TITLE_SCALE_FLOOR, titleGraphemes, titleWords } from './title-text';
 
 type FitProps = {
   value: string;
-  kind: 'hero' | 'card';
+  kind: 'hero' | 'card' | 'menuHeading';
   type: TextStyle;
   fontRevision?: number;
   height?: number;
@@ -16,19 +16,19 @@ type FitProps = {
 export function FittedTitle({ value, kind, type, fontRevision, height, frame, wrap, render }: FitProps) {
   const { fontScale } = useWindowDimensions();
   if (!value.trim() || (kind === 'card' && fontScale < LARGE_CARD_TEXT_SCALE)) return frame;
-  const ceiling = kind === 'hero' ? HERO_TEXT_SCALE_LIMIT : Infinity;
+  const ceiling = kind === 'hero' ? HERO_TEXT_SCALE_LIMIT : kind === 'menuHeading' ? MENU_HEADING_TEXT_SCALE_LIMIT : Infinity;
   const scale = Math.min(fontScale, ceiling);
   const fontSize = (type.fontSize ?? 14) * scale;
   const letterSpacing = type.letterSpacing === undefined ? undefined : type.letterSpacing * scale;
-  const lineHeight = Math.max(fontSize * 1.1, (type.lineHeight ?? 0) * scale);
+  const lineHeight = Math.max(fontSize * (kind === 'menuHeading' ? 1.25 : 1.1), (type.lineHeight ?? 0) * scale);
   const metrics = { fontFamily: type.fontFamily, fontStyle: type.fontStyle, fontWeight: type.fontWeight,
     fontVariant: type.fontVariant, textTransform: type.textTransform, fontSize, letterSpacing };
   return wrap(<MeasuredTitle key={JSON.stringify([value, metrics, fontRevision])} value={value} metrics={metrics} lineHeight={lineHeight}
-    lines={kind === 'hero' ? 2 : 3} height={fontScale >= LARGE_CARD_TEXT_SCALE ? height : undefined} ceiling={ceiling} render={render} />);
+    lines={kind === 'hero' ? 2 : kind === 'card' ? 3 : undefined} height={fontScale >= LARGE_CARD_TEXT_SCALE ? height : undefined} ceiling={ceiling} render={render} />);
 }
 
 function MeasuredTitle({ value, metrics, lineHeight, lines, height, ceiling, render }: {
-  value: string; metrics: TextStyle & { fontSize: number }; lineHeight: number; lines: number; height?: number;
+  value: string; metrics: TextStyle & { fontSize: number }; lineHeight: number; lines?: number; height?: number;
   ceiling: number; render: FitProps['render'];
 }) {
   const [width, setWidth] = useState(0);
@@ -36,15 +36,15 @@ function MeasuredTitle({ value, metrics, lineHeight, lines, height, ceiling, ren
   const { words, adjoining } = useMemo(() => titleWords(value), [value]);
   const room = Math.max(1, width - 1);
   const firstWord = words[0]!;
-  const needsCharacters = width > 0 && sizes[firstWord]! * TITLE_SCALE_FLOOR > room;
+  const needsCharacters = lines !== undefined && width > 0 && sizes[firstWord]! * TITLE_SCALE_FLOOR > room;
   const characters = useMemo(() => needsCharacters ? titleGraphemes(firstWord) : [], [firstWord, needsCharacters]);
-  const tokens = useMemo(() => [...new Set([...words, ...characters, '0 0', '00', '…'])], [words, characters]);
+  const tokens = useMemo(() => [...new Set(lines === undefined ? words : [...words, ...characters, '0 0', '00', '…'])], [words, characters, lines]);
   const measured = tokens.every(token => Object.hasOwn(sizes, token));
-  const fit = measured && width > 0 ? fitTitle({ words, adjoining, widths: words.map(word => sizes[word]!),
+  const fit = lines !== undefined && measured && width > 0 ? fitTitle({ words, adjoining, widths: words.map(word => sizes[word]!),
     firstWordWidths: needsCharacters ? characters.map(character => sizes[character]!) : undefined,
     space: Math.max(0, sizes['0 0']! - sizes['00']!), ellipsis: sizes['…']!, width: room,
     lines, lineHeight, height }) : undefined;
-  const scale = fit?.scale ?? 1;
+  const scale = lines === undefined && measured && width > 0 ? menuHeadingScale(room, words.map(word => sizes[word]!)) : fit?.scale ?? 1;
   const style: TextStyle = { fontSize: metrics.fontSize * scale, lineHeight: lineHeight * scale,
     letterSpacing: metrics.letterSpacing === undefined ? undefined : metrics.letterSpacing * scale };
   return (
@@ -55,7 +55,7 @@ function MeasuredTitle({ value, metrics, lineHeight, lines, height, ceiling, ren
         <Text allowFontScaling={false} style={metrics}>{value}</Text>
       </View>
       {render({ allowFontScaling: false, maxFontSizeMultiplier: Number.isFinite(ceiling) ? ceiling : undefined,
-        style, numberOfLines: lines, ellipsizeMode: 'tail', accessibilityLabel: value }, fit?.text ?? value)}
+        style, numberOfLines: lines, ellipsizeMode: lines ? 'tail' : undefined, accessibilityLabel: value }, fit?.text ?? value)}
       <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
         pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
         style={[StyleSheet.absoluteFill, { overflow: 'hidden', opacity: 0 }]}>

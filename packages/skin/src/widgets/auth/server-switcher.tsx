@@ -9,6 +9,7 @@ import { ActivityIndicator, Platform, View } from 'react-native';
 import { msg } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { eyebrow } from '../../resolve/vela-base/look';
+import { LargeProfileMenuText } from '../../profile-menu/text-layout';
 import { InheritedContext, useHost, useInheritedText, type WidgetProps } from '../../host';
 import { serverDetail } from './connect/server-row';
 import type { ServerOption } from './connect/model';
@@ -195,6 +196,7 @@ function Row({
   const face = useInheritedText().style.fontFamily;
   const { state, handlers } = useInteraction();
   const labelRows = useContext(LabelRows);
+  const largeMenuText = useContext(LargeProfileMenuText);
   const button = useRef<ComponentRef<typeof APressable>>(null);
   useEffect(() => {
     if (Platform.OS === 'web' && preferFocus && !disabled) button.current?.focus();
@@ -220,11 +222,11 @@ function Row({
     >
       {icon ? <Glyph symbol={icon} size={17} color={look.ui.ink} /> : null}
       {iconOnly ? null : <View style={[look.box({ gap: '2px' }), { flex: compact ? undefined : 1, minWidth: 0 }]}>
-        <Words rows={{ 'font-size': '14px', ...labelRows, ...(destructive ? { color: '#ffffff' } : {}) }} style={face ? { fontFamily: face } : undefined} lines={1}>
+        <Words rows={{ 'font-size': '14px', ...labelRows, ...(destructive ? { color: '#ffffff' } : {}) }} style={face ? { fontFamily: face } : undefined} lines={largeMenuText ? undefined : 1}>
           {label}
         </Words>
         {detail ? (
-          <Words rows={{ 'font-size': '12px', color: ready ? '$ui.inkQuiet' : '$ui.accent' }} lines={1}>
+          <Words rows={{ 'font-size': '12px', color: ready ? '$ui.inkQuiet' : '$ui.accent' }} lines={largeMenuText ? undefined : 1}>
             {detail}
           </Words>
         ) : null}

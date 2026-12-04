@@ -5,6 +5,12 @@ import { accessor } from './vocabulary';
 export const TITLE_SCALE_FLOOR = 2 / 3;
 export const HERO_TEXT_SCALE_LIMIT = 1.5;
 export const LARGE_CARD_TEXT_SCALE = 1.5;
+export const MENU_HEADING_TEXT_SCALE_LIMIT = 1.5;
+
+/** A menu heading can take more lines. Reduce its size only for a word wider than the panel. */
+export function menuHeadingScale(width: number, wordWidths: readonly number[]): number {
+  return Math.min(1, width / Math.max(1, ...wordWidths));
+}
 
 /** Limit supporting copy in compact heroes while preserving its system text scale. */
 export function compactHeroText(binding: Template): { lines?: number; badge?: true } | undefined {

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { versionsAction } from '../src/resolve/vela-base/title';
-import { compactHeroText, fitTitle, titleGridColumns, titleTextKind, TITLE_SCALE_FLOOR } from '../src/title-text';
+import { compactHeroText, fitTitle, menuHeadingScale, titleGridColumns, titleTextKind, TITLE_SCALE_FLOOR } from '../src/title-text';
 import { accessor } from '../src/vocabulary';
 
 const fit = (value: string, width: number, lines = 2, height?: number) => {
@@ -26,6 +26,11 @@ test('a leading zero stays with the rest of a wrapped heading', () => {
 test('a long multi-word heading keeps its prefix on every available line', () => {
   expect(fit('One two three four five six seven eight nine ten eleven twelve', 90, 3))
     .toEqual({ text: 'One two three\nfour five six\nseven eight…', scale: TITLE_SCALE_FLOOR });
+});
+
+test('menu headings fit the longest word and use multiple lines when words fit individually', () => {
+  expect(menuHeadingScale(190, [200])).toBe(0.95);
+  expect(menuHeadingScale(190, [95, 100])).toBe(1);
 });
 
 test('a title uses the common floor before truncating at a whole word', () => {
