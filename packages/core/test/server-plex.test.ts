@@ -66,3 +66,60 @@ test('browser Plex sign-in opens strong PIN authorization and hides the device c
   }
   expect(closed).toBe(true);
 });
+
+for (const approved of [false, true]) {
+  test(approved ? 'accepts approval when the Plex window closes' : 'a closed Plex window stops polling and allows retry', async () => {
+    const original = globalThis.fetch;
+    const issued = tokens('vela-only');
+    let popupClosed = false;
+    let polls = 0;
+    let saved: unknown;
+    const connection = {
+      record: { id: 'target', kind: 'ether', origin: 'https://selected.test' },
+      adapter: { describe: async () => ({ server: {}, plexAccountSignIn: true, features: {} }) },
+      credentials: { set: async (value: unknown) => { saved = value; } },
+    };
+    const session = {
+      onReset() {}, selected: () => connection, epoch: 0, device: { id: 'browser' },
+      names: new Map(), key: () => 'once', servers: { standalone: true }, resetSession() {},
+    };
+    const platform: Pick<VelaPlatform, 'beginExternalAuth'> = {
+      beginExternalAuth: () => {
+        popupClosed = false;
+        return { navigate() {}, close() {}, isClosed: () => popupClosed };
+      },
+    };
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith('/auth/plex')) return Response.json(issued);
+      const pin = { id: 1, code: 'STRONG-CODE', expiresAt: new Date(Date.now() + 60_000).toISOString() };
+      if (init?.method === 'POST') return Response.json(pin);
+      polls++;
+      return Response.json({ ...pin, ...(approved ? { authToken: 'plex-approved' } : {}) });
+    }) as typeof fetch;
+    const box = new StateBox({ auth: initialAuth } as VelaState);
+    const auth = new Auth(box, session as unknown as Session, platform as VelaPlatform);
+    try {
+      await auth.startPlex();
+      expect(box.get().auth.plex?.state).toBe('waiting');
+      popupClosed = true;
+      await Bun.sleep(2100);
+      expect(polls).toBe(1);
+      expect(box.get().auth.plex).toBeNull();
+      if (approved) {
+        expect(saved).toEqual(issued);
+        expect(box.get().auth.error).toBe('');
+      } else {
+        expect(saved).toBeUndefined();
+        expect(box.get().auth.error).toBe('The Plex window was closed.');
+        await Bun.sleep(2000);
+        expect(polls).toBe(1);
+        await auth.startPlex();
+        expect(box.get().auth.plex?.state).toBe('waiting');
+        expect(box.get().auth.error).toBe('');
+      }
+    } finally {
+      auth.cancelPlex();
+      globalThis.fetch = original;
+    }
+  }, 8000);
+}
