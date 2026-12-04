@@ -55,6 +55,7 @@ interface StreamAttempt {
 }
 
 const menuReturnMs = 5000;
+const streamedMenuReturnMs = 25_000;
 
 export const initialDisc: DiscStoreState = { status: 'idle' };
 
@@ -291,7 +292,8 @@ export class Disc {
       const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
       const reopened = this.run;
       await opening;
-      if (!reopened || !await this.waitForMenu(reopened)) return false;
+      // BD-J may publish a scene before its real menu stream has even started.
+      if (!reopened || !await this.waitForMenu(reopened, undefined, true)) return false;
       // The BD-J VM owns the rendered page and focus. Repeat only the accepted input
       // that led to the chapter, stopping if the VM leaves its interactive stream.
       for (const input of steps) {
@@ -331,7 +333,7 @@ export class Disc {
     return accepted && this.waitForMenu(run);
   }
 
-  private waitForMenu(run: Run, scene?: string): Promise<boolean> {
+  private waitForMenu(run: Run, scene?: string, streamOnly = false): Promise<boolean> {
     return new Promise(resolve => {
       const finish = (returned: boolean) => {
         unsubscribe();
@@ -343,11 +345,11 @@ export class Disc {
         const next = disc.session?.state;
         if (this.run !== run || disc.status === 'error') finish(false);
         else if (disc.status === 'active' && next && !next.preparing &&
-          (next.mode === 'scene' && (scene === undefined || next.scene.id === scene) ||
+          (next.mode === 'scene' && !streamOnly && (scene === undefined || next.scene.id === scene) ||
            next.mode === 'stream' && scene === undefined)) finish(true);
       };
       const unsubscribe = this.box.subscribe(check);
-      const timer = setTimeout(() => finish(false), menuReturnMs);
+      const timer = setTimeout(() => finish(false), streamOnly ? streamedMenuReturnMs : menuReturnMs);
       check();
     });
   }

@@ -452,8 +452,9 @@ test('Back restores a streamed menu even when a BD-J poll published the chapter 
   };
   const inputReply = gate<DiscSession>();
   const received: DiscInput[] = [];
+  let opens = 0;
   const f = fixture({
-    openDiscSession: async () => menu,
+    openDiscSession: async () => ++opens === 1 ? menu : { ...value(1), format: 'bdj' },
     discSessionInput: async (_id, input) => {
       received.push(input);
       return input.action === 'key' && input.key === 'ok' ? inputReply.promise : { ...menu, revision: input.revision + 1 };
@@ -476,7 +477,11 @@ test('Back restores a streamed menu even when a BD-J poll published the chapter 
     expect(f.state().session?.state).toMatchObject({
       mode: 'play', plan: { sessionId: 'feature', positionSeconds: 522, paths: [{ timelineOriginSeconds: 520 }] },
     });
-    expect(await f.disc.returnToMenu()).toBe(true);
+    const back = f.disc.returnToMenu();
+    await eventually(() => f.poll.length >= 3 && f.state().session?.state.mode === 'scene');
+    expect(received).toHaveLength(2);
+    f.poll.at(-1)!.reply.resolve({ ...menu, revision: 2 });
+    expect(await back).toBe(true);
     expect(f.state().session?.state.mode).toBe('stream');
     expect(received).toMatchObject([
       { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },
