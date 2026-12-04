@@ -10,6 +10,12 @@ function rowWidth(controls: number): number {
   return PHONE_PLAY_WIDTH + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
 }
 
+/** Fit the full set of controls first, with the volume slider yielding before the other actions. */
+export function fitChromeRow(available: number, controlsWidth: number, sliderWidth: number) {
+  if (available < controlsWidth) return 'overflow';
+  return available < controlsWidth + sliderWidth ? 'volume-menu' : 'full';
+}
+
 /** Use the measured controls row, after safe areas and gutters. */
 export function compactChromeRow(available: number) {
   const showSteps = available >= rowWidth(BASE_CONTROLS + STEP_CONTROLS);
