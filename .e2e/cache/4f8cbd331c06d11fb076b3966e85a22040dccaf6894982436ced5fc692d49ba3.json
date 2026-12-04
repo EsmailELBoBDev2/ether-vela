@@ -1,0 +1,101 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-04T15:10:11.860Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"Archive\"",
+        "target": {
+          "role": "link",
+          "name": "Archive",
+          "testId": "nav-Archive"
+        }
+      }
+    ],
+    "executor": {
+      "name": "codex",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/e2e/mock/plugin-search.e2e.ts::plugin%20search%20keeps%20its%20query%20and%20results%20when%20returning%20from%20a%20title",
+      "targetId": "mock-chromium",
+      "instructionDigest": "7b91ab944d6fff2e88cbf3959b484426663c9abea3766121376590215d751f61",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Archive using the Archive navigation link. The app is now at /vela/screen/archive and shows the Archive screen section.",
+    "startPath": "/vela/",
+    "endPath": "/vela/screen/archive",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Archive"
+      },
+      {
+        "role": "textbox",
+        "name": "Search archive",
+        "testId": "param-q",
+        "placeholder": "Search archive"
+      },
+      {
+        "role": "document",
+        "name": "Archive – Demo Server"
+      },
+      {
+        "testId": "section-screen:archive"
+      },
+      {
+        "testId": "archive-screen"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "Continue watching"
+      },
+      {
+        "role": "heading",
+        "name": "The Last Observatory"
+      },
+      {
+        "text": "A remote research crew follows a faint transmission that challenges everything they know about the journey home."
+      },
+      {
+        "role": "link",
+        "name": "Resume",
+        "testId": "hero-primary"
+      },
+      {
+        "role": "link",
+        "name": "Restart"
+      },
+      {
+        "role": "link",
+        "name": "More info",
+        "testId": "hero-more"
+      },
+      {
+        "role": "button",
+        "name": "Slide 1 of 6: The Last Observatory (Continue watching)",
+        "testId": "hero-segment-0"
+      },
+      {
+        "role": "button",
+        "name": "Slide 2 of 6: Pressure Drop (S1 · E3 · New episode)",
+        "testId": "hero-segment-1"
+      }
+    ],
+    "endWaitMs": 14057,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "26fb6770c8280c6d28c8f8232098810e8c3b4ca9439215c2df078ba88bec31b9",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "eb48d90d8c3a69852045634cc62fe781a2f811e919bf83a343d1058f321d61bf",
+      "agentContextDigest": "fe12f68898c70ce8213569931d2a8fe8bf01ef51ff55d5655b85c9dd5f22c44c"
+    }
+  }
+}

@@ -25,6 +25,7 @@ import { sectionsContentPadding, sectionsPagePadding } from './sections-padding'
 import { boxStyle } from '../translate';
 import { PageContentWidth, useBlockLook, type BlockLook } from './look';
 import { ScopedRecordNode } from './record-scope';
+import { paramInputFocusDestination } from './param-input-focus';
 import { useScreenBlockRuntime, type BlockRNodeCommon, type SectionsBlockNode } from './types';
 
 const HIDDEN_H1: TextStyle = {
@@ -213,9 +214,29 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const scrollKey = runtime?.scrollKey;
   const resume = useRef(scrollKey ? pageScrollMemory.resume(scrollKey) : 0);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || embedded) return;
+    const scroll = scroller.current?.getScrollableNode() as HTMLElement | undefined;
+    if (!scroll) return;
+    const navigate = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
+        || !scroll.querySelector('[data-vela-param-input]')) return;
+      const controls = Array.from(scroll.querySelectorAll<HTMLElement>(
+        'input:not(:disabled), button:not(:disabled), a[href], [tabindex="0"]',
+      )).filter(control => control.getClientRects().length && !control.closest('[aria-hidden="true"]'));
+      const fields = controls.map(control => control.matches('[data-vela-param-input] input'));
+      const index = paramInputFocusDestination(controls.indexOf(event.target as HTMLElement), fields, event.key);
+      if (index < 0) return;
+      event.preventDefault();
+      controls[index]!.focus();
+    };
+    scroll.addEventListener('keydown', navigate);
+    return () => scroll.removeEventListener('keydown', navigate);
+  }, [embedded, !!runtime]);
+
   const keep = (event: NativeSyntheticEvent<NativeScrollEvent>) => { if (scrollKey) pageScrollMemory.keep(scrollKey, event.nativeEvent.contentOffset.y); };
   const memory = scrollKey ? {
-    ref: scroller,
     onScrollBeginDrag: () => { resume.current = 0; },
     onScrollEndDrag: keep,
     onMomentumScrollEnd: keep,
@@ -237,6 +258,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
     <InheritedContext.Provider value={text}>
       <PageContentWidth.Provider value={contentWidth}>
       <ScrollView
+        ref={scroller}
         testID={testID}
         style={{ flex: 1, marginTop: viewportTop }}
         contentContainerStyle={{

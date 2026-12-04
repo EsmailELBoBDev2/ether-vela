@@ -17,6 +17,9 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type * as V from '@vela/protocol/types';
 import { faults } from './media';
+import { titles } from '@vela/protocol/fixtures/catalogue';
+import { matchesLibrarySearch } from './library-search';
+import archiveDocument from './fixtures/plugin-search.json';
 import { mediaChildren, mediaTitle } from '@vela/protocol/fixtures/media';
 import { entityKey, sportsEnabled, sportsGate, sportsKnobs, sportsModel, sportsNow, type SportsSim } from './sports';
 
@@ -40,9 +43,11 @@ const PAGES: Page[] = [
   { screen: 'sports', page: 'detail-return', file: 'sports/detail-return.json' },
   { screen: 'counter', page: 'index', file: 'counter/index.json' },
 ];
+const archiveEnabled = process.env.VELA_MOCK_PLUGIN_SEARCH === '1';
+if (archiveEnabled) PAGES.push({ screen: 'archive', page: 'index', file: 'mock:plugin-search' });
 const newsEnabled = process.env.VELA_MOCK_NEWS === '1';
 if (newsEnabled) PAGES.push({ screen: 'news', page: 'index', file: 'news/index.json' });
-const NAVIGATION = [{ id: 'sports', title: 'Sports', icon: 'sports', page: 'index' }, ...(newsEnabled ? [{ id: 'news', title: 'News', icon: 'news', page: 'index' }] : [])];
+const NAVIGATION = [{ id: 'sports', title: 'Sports', icon: 'sports', page: 'index' }, ...(archiveEnabled ? [{ id: 'archive', title: 'Archive', icon: '', page: 'index' }] : []), ...(newsEnabled ? [{ id: 'news', title: 'News', icon: 'news', page: 'index' }] : [])];
 const SURFACES: SurfaceSpec[] = [
   { id: 'sports.scorebug', file: 'sports/surfaces/scorebug.json', contribution: { presentation: 'playerOverlay', anchor: 'topLeft', when: { event: { feed: 'sports' } }, visibility: 'always',
     setting: { id: 'scorebug', label: 'Score', default: true } } },
@@ -80,6 +85,10 @@ function previewOf(req: Request, fail: Fail): boolean {
 }
 
 function load(file: string, draft = false): Compiled | undefined {
+  if (file === 'mock:plugin-search') {
+    const document = { ...archiveDocument, sources: { results: { ...archiveDocument.sources.results, deps: ['q'] } } } as V.ScreenDocument;
+    return { document, hash: createHash('sha256').update(JSON.stringify(document)).digest('hex').slice(0, 16), mtime: 0 };
+  }
   const drafted = draft && DRAFTS ? join(DRAFTS, file) : '';
   let path = drafted || join(FIXTURES, file);
   let mtime: number;
@@ -482,6 +491,17 @@ function resolveSource(spec: V.SourceSpec, args: Json, read: Read): unknown {
       if (!sim) throw new SourceFailure('not_found');
       return watchOf(sportsModel.event(sim, read.viewerId));
     }
+    case 'items': {
+      if (args.kind !== 'archive' || args.level !== 'film') throw new SourceFailure('unsupported');
+      const query = typeof args.q === 'string' ? args.q.trim() : '';
+      const archive = [titles[0]!, titles[3]!, titles[12]!, titles[15]!];
+      const items = query ? archive.filter(title => matchesLibrarySearch(title.name, query)).map(title => {
+        const key = `item:${title.id}`;
+        putRecord(read, key, { ...title, artwork: title.artwork.filter(art => art.kind === 'backdrop') });
+        return ref(key);
+      }) : [];
+      return { items };
+    }
     case 'plugin': {
       const plugin = read.plugin;
       const route = typeof args.route === 'string' ? plugin?.routes[args.route] : undefined;
@@ -491,7 +511,7 @@ function resolveSource(spec: V.SourceSpec, args: Json, read: Read): unknown {
       return rewritePlugin(answer.value, answer.records ?? [], plugin, read);
     }
     default:
-      // items, liveItems and channels are not in Ether E1/E2.
+      // liveItems and channels are not in Ether E1/E2.
       throw new SourceFailure('unsupported');
   }
 }
