@@ -13,6 +13,7 @@ import { useLaunchSettled } from '../../launch-signal';
 import { easing } from '../../motion';
 import { isTvFocus, tvFocus } from '../../tv-focus';
 import { APressable, Glyph, NO_RING, overlaid, useInteraction } from '../common/controls';
+import { useFocusClaim } from '../common/focus-claim';
 import { useLook } from '../common/look';
 import { Horizon, type SceneBranding } from './horizon';
 import { HORIZON_EASE, HORIZON_MS, KEYBOARD_EASE, type Move } from './horizon-motion';
@@ -146,8 +147,11 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
           </View>
         </ScrollView>
       </Animated.View>
+      {/* Align Back with the control column so the remote can move between them vertically. */}
+      {back && !immersive ? <BackButton label={back.label} onPress={back.onPress} preferred={waiting}
+        top={viewport.insets.top + (layout.compact ? 6 : 16)}
+        left={tv ? (width + sideLeft - sideRight - layout.contentWidth) / 2 : sideLeft + (layout.compact ? 12 : 24)} /> : null}
       </Frame>
-      {back && !immersive ? <BackButton label={back.label} onPress={back.onPress} top={viewport.insets.top + (layout.compact ? 6 : 16)} left={sideLeft + (layout.compact ? 12 : 24)} /> : null}
     </View>
   );
   if (Platform.OS === 'android') {
@@ -161,15 +165,16 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
 }
 
 /** The corner control: a round glass chevron, labelled for assistive technology. */
-function BackButton({ label, onPress, top, left }: { label: string; onPress(): void; top: number; left: number }) {
+function BackButton({ label, onPress, top, left, preferred }: { label: string; onPress(): void; top: number; left: number; preferred: boolean }) {
   const look = useLook();
+  const claim = useFocusClaim(preferred);
   const { state, handlers } = useInteraction();
   const rows = overlaid({
     width: '44px', height: '44px', 'border-radius': '22px', 'align-items': 'center', 'justify-content': 'center',
     'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'backdrop-filter': 'blur(20px) saturate(1.3)',
   }, state, { hover: { 'background-color': '$ui.controlHover' }, focus: { 'box-shadow': '0px 0px 0px 2px $ui.page, 0px 0px 0px 4px $ui.accent' } });
   return (
-    <APressable accessibilityRole="button" accessibilityLabel={label} testID="auth-back" onPress={onPress} {...handlers}
+    <APressable focusable hasTVPreferredFocus={claim} accessibilityRole="button" accessibilityLabel={label} testID="auth-back" onPress={onPress} {...handlers}
       hitSlop={8} style={[look.box(rows), { position: 'absolute', top, left }, state.pressed && { opacity: 0.6 }, NO_RING]}>
       <Glyph symbol={label === 'Cancel' ? 'close' : 'back'} size={20} color={look.ui.ink} />
     </APressable>

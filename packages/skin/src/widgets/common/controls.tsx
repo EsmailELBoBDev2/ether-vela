@@ -214,6 +214,7 @@ export function Waiting({ children }: { children: string }) {
  * centrepiece, readable at arm's length. */
 export function CodeTiles({ code, testID, large = false }: { code: string; testID?: string; large?: boolean }) {
   const look = useLook();
+  const layout = useAuthLayout();
   const tile = look.box({
     flex: '1',
     'max-width': large ? '64px' : '44px',
@@ -239,7 +240,7 @@ export function CodeTiles({ code, testID, large = false }: { code: string; testI
       testID={testID}
     >
       {[...code].map((char, i) => (
-        <Animated.View key={i} style={[tile, look.motion('velaCodeIn', i, { step: large ? 90 : 45, cap: 12 })]}>
+        <Animated.View key={i} style={[tile, !layout?.compact && look.motion('velaCodeIn', i, { step: large ? 90 : 45, cap: 12 })]}>
           <Text style={ink} maxFontSizeMultiplier={1.2}>{char}</Text>
         </Animated.View>
       ))}
@@ -431,11 +432,12 @@ function KeyboardField({ label, value, onChangeText, onSubmit, kind = 'username'
   );
 }
 
-function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', placeholder: hint, testID, inputRef, bare }: FieldProps) {
+function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', placeholder: hint, testID, inputRef, preferred, bare }: FieldProps) {
   const placeholder = hint ?? (bare ? label : undefined);
   const look = useLook();
   const { state, handlers } = useInteraction();
   const layout = useAuthLayout();
+  const claim = useFocusClaim(preferred);
   const rows = overlaid({ ...fieldRows, ...(layout?.tight ? { height: '44px' } : {}) } as Css, state, {
     hover: { 'border-color': '$ui.glassEdgeStrong' },
     focus: { 'border-color': '$ui.accent', 'box-shadow': '0px 0px 0px 4px $ui.focusHalo' },
@@ -449,6 +451,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
       <Animated.View style={[box, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         <TextField
           ref={inputRef}
+          hasTVPreferredFocus={claim}
           value={value}
           onChangeText={onChangeText}
           onSubmitEditing={onSubmit}
