@@ -358,7 +358,12 @@ describe('Player touch release gate', () => {
       });
       const stage = await page.getByTestId('player-stage-input').boundingBox();
       expect(stage).not.toBeNull();
-      const from = await position();
+      // The player chrome can be ready while WebKit is still seeking to the resume point.
+      let from = Number.NaN;
+      await expect.poll(async () => {
+        from = await position();
+        return Number.isFinite(from);
+      }, { message: 'WebKit settles at a readable position before the double tap' }).toBe(true);
       await page.touchscreen.tap(stage!.x + stage!.width * 0.75, stage!.y + stage!.height * 0.4);
       await page.touchscreen.tap(stage!.x + stage!.width * 0.75, stage!.y + stage!.height * 0.4);
       await expect.poll(() => page.getByTestId('player-tap-skip').textContent()).toBe('+10 sec');
