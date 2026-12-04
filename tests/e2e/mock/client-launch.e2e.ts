@@ -467,8 +467,13 @@ describe('Interactive plugin apps', () => {
         if (!button || !slot) return false;
         const x = button.x - slot.x;
         const y = button.y - slot.y;
-        return !!(await layout()).reserved?.some(rect => rect.x <= x && rect.y <= y &&
-          rect.x + rect.width >= x + button.width && rect.y + rect.height >= y + button.height);
+        // React Native Web reports layout in integer CSS pixels, while the DOM keeps fractional edges.
+        const left = Math.round(x);
+        const top = Math.round(y);
+        const right = Math.round(x + button.width);
+        const bottom = Math.round(y + button.height);
+        return !!(await layout()).reserved?.some(rect => rect.x <= left && rect.y <= top &&
+          rect.x + rect.width >= right && rect.y + rect.height >= bottom);
       };
       await expect.poll(coversToolbar).toBe(true);
       const initialCount = (await layout()).count!;
