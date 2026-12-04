@@ -14,7 +14,7 @@ import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { useFocusStyles } from './focus';
 import { RouteFocusContext, useRouteFocus } from './route-focus';
-import { guidedTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { guidedTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { TitleVersionsScope } from './widgets/title-actions';
 import { Arrive, MOTION } from './presence';
 import { fill, holds, type RNode, type RPress } from './resolve';
@@ -61,7 +61,8 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
     if (!out) return old?.shell === node ? undefined : old;
     return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
   }), [node]);
-  const headers = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env) : [], [host.doc.shell, node, ctx, host.env]);
+  const shell = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env, systemTvFocus()) : null,
+    [host.doc.shell, node, ctx, host.env]);
   const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0, overlayBottom: 0 });
   const reportHeader = useCallback((y: number, height: number, overlapsHome: boolean, overlay: boolean) => {
     const bottom = y + height;
@@ -74,9 +75,9 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
     && host.env.query === '' && !host.env.flags.includes('search-focused');
   const [paint] = useState(createHeaderPaint);
-  const header = useMemo(() => headers.length
-    ? { headers, ...layout, setLayout: reportHeader, hero, paint } : null,
-  [headers, layout, reportHeader, hero, paint]);
+  const header = useMemo(() => shell?.headers.length
+    ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,
+  [shell, layout, reportHeader, hero, paint]);
   const drawn = useMemo(() => (navOut === undefined ? host : { ...host, env: { ...host.env, navOut } }), [host, navOut]);
   return (
     <TrackedHost host={drawn}>

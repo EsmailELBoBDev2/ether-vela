@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { boxPointerPolicy, pointerPolicy, type PointerMode } from '../src/pointer-policy';
+import { boxPointerPolicy, pointerPolicy, pressPointerEvents, type PointerMode } from '../src/pointer-policy';
 import lateNightDoc from '@vela/protocol/fixtures/skins/latenight/document';
 import { resolveDocument, type RNode } from '../src/resolve';
 
@@ -34,4 +34,14 @@ test('plain and interactive box frames preserve CSS inheritance on web and carry
   expect(boxPointerPolicy('none', 'auto', true)).toEqual({ style: {}, content: 'auto' });
   expect(boxPointerPolicy('none', 'auto', false)).toEqual({ style: { pointerEvents: 'box-none' }, content: 'none' });
   expect(boxPointerPolicy('auto', 'none', false)).toEqual({ style: { pointerEvents: 'auto' }, content: 'auto' });
+});
+
+test('TV focus regions and buttons stay interactive under a pointer-disabled box', () => {
+  const region = boxPointerPolicy('none', 'auto', false, true);
+  expect(region).toEqual({ style: { pointerEvents: 'auto' }, content: 'none' });
+  expect(boxPointerPolicy(undefined, region.content, false, true)).toEqual(region);
+  expect(boxPointerPolicy(undefined, region.content, false).style.pointerEvents).toBe('box-none');
+  expect(pressPointerEvents(region.content, false, true)).toBe('auto');
+  expect(pressPointerEvents(region.content, false, false)).toBe('none');
+  expect(pressPointerEvents(region.content, true, false)).toBeUndefined();
 });

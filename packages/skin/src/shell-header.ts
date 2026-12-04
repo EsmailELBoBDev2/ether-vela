@@ -7,23 +7,37 @@ type Box = Extract<RNode, { kind: 'box' }>;
 // The first top navigation landmark before the route slot is the shell's header.
 // A horizontal region beside the route contains a rail, and a bottom-anchored
 // overlay is a dock. Neither is the top bar.
-export function shellHeader(root: RNode, ctx: Ctx, env: Env): Box[] {
+export function shellHeader(root: RNode, ctx: Ctx, env: Env, protectFocus = false) {
   const headers: Box[] = [];
-  function visit(node: RNode, besideRoute = false): boolean {
+  const decorationLimits = new Map<RNode, number>();
+  const styleOf = (node: RNode) => (node.states.find(state => holds(state.when, ctx, env))?.layer ?? node.base).style;
+  function visit(node: RNode, besideRoute = false, siblings: readonly RNode[] = []): boolean {
     if (node.kind === 'slot') return node.slot === 'children';
     if (node.kind !== 'box') return false;
-    const style = (node.states.find(state => holds(state.when, ctx, env))?.layer ?? node.base).style;
+    const style = styleOf(node);
     if (style.display === 'none') return false;
     if (node.role === 'navigation' && !besideRoute && isTopHeader(style)) {
       headers.push(node);
+      const level = Number(style['z-index']);
+      if (protectFocus && style.position === 'absolute' && level > 0) {
+        // UIKit's directional focus accounts for overlapping views even when they pass
+        // pointer input through. Leave decoration above the route and below the controls.
+        for (const sibling of siblings) {
+          if (sibling.kind !== 'box' || sibling.role === 'navigation') continue;
+          const overlay = styleOf(sibling);
+          if (overlay.position === 'absolute' && overlay['pointer-events'] === 'none' && Number(overlay['z-index']) >= level) {
+            decorationLimits.set(sibling, Math.min(decorationLimits.get(sibling) ?? Infinity, level - 1));
+          }
+        }
+      }
       // Continue past an overlay to support breakpoint-specific alternative bars.
       return style.position !== 'absolute';
     }
     const horizontal = besideRoute || String(style['flex-direction']).startsWith('row');
-    return node.children.some(child => visit(child, horizontal));
+    return node.children.some(child => visit(child, horizontal, node.children));
   }
   visit(root);
-  return headers;
+  return { headers, decorationLimits };
 }
 
 function isTopHeader(style: Box['base']['style']): boolean {
