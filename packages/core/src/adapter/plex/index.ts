@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import { watchStateFacet } from '../../library-presentation';
 import { facetPage, facetValue, yearRangeFacet } from '../library-facets';
 import { plexFacetQuery, plexFacets, plexFacetValues, plexRecentlyAdded, plexRecentValues, plexWatchPredicate, type PlexFacet } from './facets';
@@ -698,7 +699,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
         codec: sidecar.format === 'ass' ? String(t.codec).toLowerCase() : 'webvtt', delivery: { kind: 'external', format: sidecar.format, url: sidecar.url } });
     }
     s.plan.revision++;
-    return structuredClone(s.plan);
+    return cloneJson(s.plan);
   }
   /** A movie's or episode's files, when it has several: Plex has no remembered or pinned choice. */
   private versions(n: Node): V.VersionItem[] {
@@ -845,11 +846,11 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
       ...(r.extraId ? { extraId: id } : { titleId: id }), ...(markers ? { markers } : {}), state: 'ready', positionSeconds: start, durationSeconds: duration, ...source.plan, chapters: this.chapters(n),
       fallback: { state: 'unsupported', reason: 'Plex does not expose proactive preparation; select the HLS path to start transcoding' },
       selectedVersionId: mediaId(media, versionIndex), versions };
-    this.sessions.set(sessionId, { plan, part: source.part, metadata: n, sequence: -1, pending: Promise.resolve(), sessionWork: new AbortController(), mutations: new Map([[r.idempotencyKey, structuredClone(plan)]]),
+    this.sessions.set(sessionId, { plan, part: source.part, metadata: n, sequence: -1, pending: Promise.resolve(), sessionWork: new AbortController(), mutations: new Map([[r.idempotencyKey, cloneJson(plan)]]),
       request: { client: r.client, allowTranscode: r.allowTranscode }, ...(source.stack ? { stack: source.stack } : {}), ...(source.deferred ? { deferred: source.deferred } : {}),
       ...(source.partAudio ? { partAudio: source.partAudio } : {}),
       ...(source.transcodeId ? { transcodeId: source.transcodeId } : {}), ...(markers || r.extraId ? {} : { markers: { at: Date.now(), asked: 0, reading: false } }) });
-    return structuredClone(plan);
+    return cloneJson(plan);
   }
   /**
    * The paths and tracks for one of a video title's files from a title position: the original
@@ -985,8 +986,8 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     const plan: V.PlaybackPlan = { sessionId, revision: 1, sourceGeneration: 0, seekGeneration: 0, titleId: id, media: 'audio', state: 'ready',
       positionSeconds: r.positionSeconds ?? seconds(n.viewOffset), durationSeconds: seconds(n.duration), paths, selectedPathId: paths[0]!.id,
       audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: this.chapters(n), fallback: { state: 'unsupported' } };
-    this.sessions.set(sessionId, { plan, part, metadata: n, sequence: -1, pending: Promise.resolve(), sessionWork: new AbortController(), mutations: new Map([[r.idempotencyKey, structuredClone(plan)]]) });
-    return structuredClone(plan);
+    this.sessions.set(sessionId, { plan, part, metadata: n, sequence: -1, pending: Promise.resolve(), sessionWork: new AbortController(), mutations: new Map([[r.idempotencyKey, cloneJson(plan)]]) });
+    return cloneJson(plan);
   }
   /** Point a multi-part session at one part, from a place inside it: a new transcode on the title's timeline. */
   private async playPart(s: PlexSession, index: number, inPart: number, overrides: Record<string, string> = {}) {
@@ -1380,7 +1381,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
       try { await apply(s, signal); } finally { delete s.carry; }
       signal.throwIfAborted();
       s.plan.revision++;
-      const result = structuredClone(s.plan);
+      const result = cloneJson(s.plan);
       s.mutations.set(r.idempotencyKey, result);
       return result;
     });
@@ -1408,7 +1409,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     return {
       cursor: String(s.plan.revision),
       revision: s.plan.revision,
-      plan: structuredClone(s.plan),
+      plan: cloneJson(s.plan),
       publishedRanges: [],
       lastObservationSequence: s.sequence < 0 ? undefined : s.sequence,
     };
@@ -1424,7 +1425,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     const s = this.session(sessionId);
     if (s.plan.channelId || s.plan.media === 'audio' || s.stack || s.part.id == null) return null;
     // An index read whole came from a server without byte ranges: a finished file, not read again.
-    if (s.thumbnails?.whole) return structuredClone(s.thumbnails.offer);
+    if (s.thumbnails?.whole) return cloneJson(s.thumbnails.offer);
     const path = `/library/parts/${enc(String(s.part.id))}/indexes/sd`;
     const head = await this.indexBytes(path, 0, BIF_HEADER_BYTES);
     if (!head) return null;
@@ -1448,7 +1449,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     const offer = bifOffer(frames, size, s.plan.durationSeconds ? Math.round(s.plan.durationSeconds * 1000) : undefined, changed ? (held?.offer.revision ?? 0) + 1 : held!.offer.revision);
     if (!offer) return null;
     s.thumbnails = { frames, offer, ...(whole ? { whole } : {}) };
-    return structuredClone(offer);
+    return cloneJson(offer);
   }
 
   /** One slot's thumbnail (the offer's sheets are single images), read by its byte range. */
@@ -1551,8 +1552,8 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     const plan: V.PlaybackPlan = { sessionId, channelId: r.channelId, revision: 1, sourceGeneration: 0, seekGeneration: 0, state: 'ready', positionSeconds: 0,
       paths: [{ id: 'live-hls', kind: 'direct', transport: 'hls', mimeType: 'application/vnd.apple.mpegurl', readiness: 'ready', url: this.mediaURL(part.key), qualities: [], boundaries: [] }],
       selectedPathId: 'live-hls', audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'unsupported' }, live: { mode: 'adaptive' } };
-    this.sessions.set(sessionId, { plan, part, metadata: { ...n, subscriptionId: String(sub.key) }, sequence: -1, pending: Promise.resolve(), sessionWork: new AbortController(), mutations: new Map([[r.idempotencyKey, structuredClone(plan)]]) });
-    return structuredClone(plan);
+    this.sessions.set(sessionId, { plan, part, metadata: { ...n, subscriptionId: String(sub.key) }, sequence: -1, pending: Promise.resolve(), sessionWork: new AbortController(), mutations: new Map([[r.idempotencyKey, cloneJson(plan)]]) });
+    return cloneJson(plan);
   }
 }
 

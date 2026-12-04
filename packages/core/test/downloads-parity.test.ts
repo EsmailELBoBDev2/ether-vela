@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 // Downloads on every client (docs/downloads.md): platform traits, reserve and quota admission,
 // what a title offers, desktop download routes, interrupted-transfer resume with fresh
 // credentials, the browser's persistence gate, Save file, and per-viewer isolation.
@@ -169,8 +170,8 @@ class Port implements DownloadsPort {
   saved: DownloadSaveRequest[] = [];
   fileUrls: string[] = [];
   baseDirectoryUrl() { return 'file:///data/vela-downloads/'; }
-  async readSnapshot() { return structuredClone(this.snapshot); }
-  async writeSnapshot(snapshot: DownloadsSnapshot) { this.snapshot = structuredClone(snapshot); }
+  async readSnapshot() { return cloneJson(this.snapshot); }
+  async writeSnapshot(snapshot: DownloadsSnapshot) { this.snapshot = cloneJson(snapshot); }
   async freeBytes() { return this.free; }
   async startTransfer(request: DownloadTransferRequest) { this.started.push(request); }
   async pauseTransfer() {}
