@@ -2,8 +2,8 @@
 // on a desktop web page, a sheet from the bottom of a phone, a centred panel on TV (a modal focus
 // scope the D-pad walks from its first control). Every facet, kind, watched, favourite, genre
 // and year control lives in Filters; a facet's values open in the same panel, with a way back.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
+import { Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { msg, number, type LibraryJumpBucket } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import type { FacetValue, LibraryFacet } from '@vela/protocol/types';
@@ -15,7 +15,8 @@ import { Glyph } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
 import { ContentLoader } from '../common/loading';
 import { useLook } from '../common/look';
-import { SheetModal } from '../common/sheet-modal';
+import { sheetInsets } from '../common/sheet-layout';
+import { BottomSheet, SheetModal } from '../common/sheet-modal';
 import { TextField } from '../common/text-field';
 import { activeJumpBucket, JUMP_TILE_GAP, jumpGridColumns, jumpGridRows } from './jump';
 import { Button, CENTRED, ToolbarField } from './toolbar-controls';
@@ -66,20 +67,31 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
   const panelWidth = Math.min(width, vw - 32);
   const frame = placement === 'popover' && anchor
     ? { position: 'absolute' as const, top: anchor.y + anchor.height + 8, left: Math.max(16, Math.min(anchor.x + anchor.width - panelWidth, vw - panelWidth - 16)), width: panelWidth, maxHeight: Math.max(240, vh - anchor.y - anchor.height - 24) }
-    : placement === 'sheet'
-      ? { position: 'absolute' as const, left: 0, right: 0, bottom: 0, maxHeight: vh * 0.82 }
-      : { width: Platform.isTV ? Math.min(560, vw - 64) : panelWidth, maxHeight: vh * 0.8 };
-  const surface = look.box({ padding: '16px', gap: '14px', 'background-color': '$ui.popover', border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 24px 80px $ui.shadow',
+    : { width: Platform.isTV ? Math.min(560, vw - 64) : panelWidth, maxHeight: vh * 0.8 };
+  const surface = look.box({ 'background-color': '$ui.popover', border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 24px 80px $ui.shadow',
     'border-radius': '$ui.radiusPanel' });
+  const chrome = [surface, Platform.OS === 'web' ? { backdropFilter: 'blur(28px) saturate(1.4)', WebkitBackdropFilter: 'blur(28px) saturate(1.4)' } as never : null];
+  const contentStyle = { padding: 16, gap: 14 };
+  const accessibility = { accessibilityViewIsModal: true, accessibilityRole: Platform.OS === 'web' ? 'dialog' as never : undefined, accessibilityLabel: label };
   return <SheetModal open scrim={placement === 'popover' ? 'rgba(0, 0, 0, 0.16)' : look.ui.scrim} still={look.still} onRequestClose={systemTvFocus() ? () => close.current() : goBack}>
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, placement === 'centre' ? { alignItems: 'center', justifyContent: 'center', padding: 20 } : null]}>
       <FocusPressable style={StyleSheet.absoluteFill} focusable={false} accessibilityLabel={msg('ui.close')} onPress={onClose} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})} />
-      <View accessibilityViewIsModal accessibilityRole={Platform.OS === 'web' ? 'dialog' as never : undefined} accessibilityLabel={label}
-        style={[surface, frame, Platform.OS === 'web' ? { backdropFilter: 'blur(28px) saturate(1.4)', WebkitBackdropFilter: 'blur(28px) saturate(1.4)' } as never : null, placement === 'sheet' ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: 16 + host.viewport.insets.bottom } : null]}>
-        {children}
-      </View>
+      {placement === 'sheet'
+        ? <BottomSheet {...accessibility} insets={sheetInsets(host.viewport)} style={chrome} contentContainerStyle={contentStyle}>
+            <InBottomSheet.Provider value>{children}</InBottomSheet.Provider>
+          </BottomSheet>
+        : <View {...accessibility} style={[chrome, frame, contentStyle]}>{children}</View>}
     </View>
   </SheetModal>;
+}
+
+const InBottomSheet = createContext(false);
+
+/** Bottom sheets scroll as one surface. Other placements keep the header and footer fixed. */
+function PanelList({ children, contentStyle }: { children: ReactNode; contentStyle: ViewStyle }) {
+  return useContext(InBottomSheet)
+    ? <View style={contentStyle}>{children}</View>
+    : <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }} contentContainerStyle={contentStyle}>{children}</ScrollView>;
 }
 
 function PanelHeader({ title, onDone, back }: { title: string; onDone(): void; back?: { label: string; onPress(): void } }) {
@@ -124,7 +136,7 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
   }
   return <Panel label={msg('library.filters')} anchor={anchor} onClose={onClose}>
     <PanelHeader title={msg('library.filters')} onDone={onClose} />
-    <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 18, paddingVertical: 2 }}>
+    <PanelList contentStyle={{ gap: 18, paddingVertical: 2 }}>
       {!!facets.length && <View style={{ gap: 8 }}>{facets.map(candidate => {
         const chosen = model.facetFilters?.[candidate.id] ?? [];
         const summary = chosen.length === 1 ? facetLabel(candidate, chosen[0]!, labels, msg('library.facetSelected', { count: 1 })) : chosen.length ? msg('library.facetSelected', { count: chosen.length }) : msg('library.facetAny');
@@ -149,7 +161,7 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
       {model.canYear && !offers('year') && <Section title={msg('library.year')}>
         <ToolbarField width={120}><YearInput ctx={ctx} params={{ placeholder: 'YYYY', label: msg('library.year'), placeholderColor: look.ui.inkSecondary }} /></ToolbarField>
       </Section>}
-    </ScrollView>
+    </PanelList>
     {!!active.length && <View style={{ flexDirection: 'row', justifyContent: 'flex-start' }}>
       <Button label={msg('library.clearFilters')} quiet onPress={() => filter(clearFiltersArg(model, locked))} />
     </View>}
@@ -258,7 +270,7 @@ function FacetValues({ facet, selected, onBack, onClose, onLabels }: {
       style={[look.text({}), look.box({ height: '$ui.controlHeight', padding: '0px 12px', border: '1px solid $ui.glassEdge', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control' }), { flexShrink: 0 }, Platform.OS === 'web' && { fontSize: 16 }]} />
     {loading && !values.length ? <ContentLoader inline={false} /> : failed ? <View style={{ flexDirection: 'row' }}><Button label={msg('ui.tryAgain')} onPress={() => retry(v => v + 1)} /></View> : <>
       {!values.length && <Text style={look.text({ color: '$ui.inkSecondary' })}>{msg('library.facetNone')}</Text>}
-      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 2 }}>
+      <PanelList contentStyle={{ gap: 2 }}>
         {values.map(value => <ValueRow key={value.id} label={value.label} count={value.count} multi={!!facet.multi} selected={selected.includes(value.id)} onPress={() => choose(value.id)} />)}
         {loading && <ContentLoader inline />}
         {cursor && !loading && <Button label={msg('library.facetMore')} quiet onPress={() => {
@@ -270,7 +282,7 @@ function FacetValues({ facet, selected, onBack, onClose, onLabels }: {
             labels.current(Object.fromEntries(page.items.map(v => [v.id, v.label])));
           }).catch(() => { if (request === generation.current) setFailed(true); }).finally(() => { if (request === generation.current) setLoading(false); });
         }} />}
-      </ScrollView>
+      </PanelList>
     </>}
   </>;
 }
@@ -331,7 +343,7 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
   };
   return <Panel label={msg('library.jumpTitle')} anchor={anchor} onClose={onClose} width={JUMP_PANEL_WIDTH}>
     <PanelHeader title={msg('library.jumpTitle')} onDone={onClose} />
-    <ScrollView style={{ flexShrink: 1, width: '100%' }} contentContainerStyle={{ gap: JUMP_TILE_GAP, paddingVertical: 2 }}>
+    <PanelList contentStyle={{ gap: JUMP_TILE_GAP, paddingVertical: 2 }}>
       {rows.map((row, rowIndex) => <View key={rowIndex} style={{ flexDirection: 'row', gap: JUMP_TILE_GAP, width: '100%' }}>
         {row.map(bucket => <JumpTile key={bucket.key} bucket={bucket}
           selected={active ? active.key === bucket.key : bucket.startOffset === 0}
@@ -339,7 +351,7 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
           onPress={() => choose(bucket.startOffset)} />)}
         {Array.from({ length: columns - row.length }, (_, index) => <View key={`spacer-${index}`} pointerEvents="none" style={{ flex: 1 }} />)}
       </View>)}
-    </ScrollView>
+    </PanelList>
     {!!page?.jumpStart && <View style={{ flexDirection: 'row', justifyContent: 'flex-start' }}>
       <Button testID="library-jump-top" label={msg('library.jumpTop')} quiet onPress={() => choose(0)} />
     </View>}
@@ -354,7 +366,7 @@ export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): voi
   const current = model.sorts.find(sort => sort.id === model.sort);
   return <Panel label={msg('library.sort')} anchor={anchor} onClose={onClose} width={320}>
     <PanelHeader title={msg('library.sort')} onDone={onClose} />
-    <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 18 }}>
+    <PanelList contentStyle={{ gap: 18 }}>
       <Section title={msg('library.sortBy')}>
         {model.sorts.map(sort => <Button key={sort.id} role="radio" label={sort.label} selected={model.sort === sort.id} onPress={() => host.dispatch('librarySort', sort.id)} />)}
       </Section>
@@ -362,6 +374,6 @@ export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): voi
         <Button role="radio" label={msg('library.ascending')} selected={model.direction === 'asc'} onPress={() => host.dispatch('librarySortFlip', 'asc')} />
         <Button role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => host.dispatch('librarySortFlip', 'desc')} />
       </Section>}
-    </ScrollView>
+    </PanelList>
   </Panel>;
 }

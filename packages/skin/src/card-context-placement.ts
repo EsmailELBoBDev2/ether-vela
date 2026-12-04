@@ -10,6 +10,11 @@ export interface PopoverPlacement extends Point {
 const DEFAULT_MARGIN = 12;
 const DEFAULT_GAP = 8;
 
+/** The mini player occupies the safe area as well as its own floating height. */
+export function cardMenuViewport(viewport: Size, bottomInset: number, dockHeight: number): Size {
+  return { width: viewport.width, height: Math.max(0, viewport.height - Math.max(bottomInset, dockHeight)) };
+}
+
 function clamp(value: number, low: number, high: number): number {
   return Math.min(Math.max(value, low), Math.max(low, high));
 }
