@@ -7,7 +7,7 @@ import { useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
 import { minuteWidth, railWidth, rowHeight, programmeOverlapping } from './geometry';
-import { guideDayAtMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
+import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
 
 export interface NativeGuideProps {
@@ -78,7 +78,11 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   useEffect(() => { applyTime(); }, [model.dayStarts, model.nowMinute]);
   useImperativeHandle(props.handle, () => ({
     focusGrid: channel => enter(channel),
-    restoreAfterPlayback: () => enter(),
+    restoreAfterPlayback(place) {
+      const programme = rows.find(channel => channel.id === place.channel)?.programmes.find(candidate => candidate.id === place.programme);
+      enter(place.channel, programme ? programmeMinute(programme, time.current) : undefined);
+      return true;
+    },
     leaveGrid() {},
     selectChannel(channel) { if (!rows.some(c => c.id === channel)) return false; enter(channel); return true; },
     jumpNow() { waiting.current = { kind: 'now', offset: 0 }; return applyTime(); },

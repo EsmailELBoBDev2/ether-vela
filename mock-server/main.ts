@@ -75,6 +75,7 @@ const fixtureGuide = (from: number, until: number, ids: string[]) => {
       }
     }
   }
+  if (faults.guideFirstChannelGap) programmes = programmes.filter(p => p.channelId !== 'channel-1');
   return programmes.map(p => flagProgramme(faults.guideProgrammeArtwork
     ? { ...p, artwork: [artwork('guide-preview', 'still')] }
     : p, channelById.get(p.channelId)));
@@ -1444,7 +1445,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const from = Date.parse(url.searchParams.get('from') ?? ''), until = Date.parse(url.searchParams.get('until') ?? '');
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from || until - from > 86400000) fail('request', 'invalid_window', 'Guide window must be positive and <=24h');
     const ids = (url.searchParams.get('channelIds') ?? '').split(',').filter(Boolean);
-    return cached(req, { ...page(faults.noLiveChannels ? [] : guide(from, until, ids), url, g, `guide:${from}:${until}:${ids.join(',')}:${faults.guideProgrammeArtwork}`), from: new Date(from).toISOString(), until: new Date(until).toISOString() }, g.id);
+    return cached(req, { ...page(faults.noLiveChannels ? [] : guide(from, until, ids), url, g, `guide:${from}:${until}:${ids.join(',')}:${faults.guideProgrammeArtwork}:${faults.guideMidnightEpochMinute}:${faults.guideFirstChannelGap}`), from: new Date(from).toISOString(), until: new Date(until).toISOString() }, g.id);
   }
   if (method === 'POST' && path === '/live/guide/window' && capabilities.liveGuideWindow) {
     const from = Date.parse(body.from), until = Date.parse(body.until);

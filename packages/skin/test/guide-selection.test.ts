@@ -27,3 +27,17 @@ test('an opening or Now can use another airing row when the preferred row has a 
   expect(airingGuideRow(rows, 0, 1600)).toBe(0);
   expect(airingGuideRow([{ ...rows[0]!, listingsLoaded: false }, rows[1]!], 0, 1470)).toBe(0);
 });
+
+test('returning from playback restores the saved programme on a non-first channel', async () => {
+  const { playbackGuideSelection } = await import('../src/widgets/guide/focus-selection');
+  const opener = { id: 'farscape', at: 180, span: 60 };
+  const rows = [
+    { id: 'chroma', programmes: [{ id: 'matlock', at: 180, span: 60 }] },
+    { id: 'riot', programmes: [opener, { id: 'next', at: 240, span: 60 }] },
+  ] as unknown as import('@vela/core').GuideChannel[];
+  const place = { channel: 'riot', programme: opener.id };
+  expect(playbackGuideSelection(rows, place, 223)).toMatchObject({ index: 1, programme: opener, minute: 223 });
+  expect(playbackGuideSelection(rows, place, 260)).toMatchObject({ index: 1, programme: opener });
+  expect(playbackGuideSelection(rows, { ...place, programme: 'expired' }, 260)?.programme?.id).toBe('next');
+  expect(playbackGuideSelection(rows, { ...place, channel: 'missing' }, 260)).toBeUndefined();
+});

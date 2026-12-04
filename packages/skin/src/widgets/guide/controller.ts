@@ -264,9 +264,12 @@ export class LiveController {
     this.remember(channelId);
   }
 
-  /** Seed the guide once; subsequent focus changes never call preview. */
-  initializePreview(channelId: string): void {
-    if (channelId && !this.options.memory.get(this.rememberKey)) this.preview(channelId);
+  /** Let the guide selection settle before moving the preview to its channel. */
+  followGuideSelection(channelId: string): () => void {
+    const timer = this.timing.set(() => {
+      if (!this.disposed && this.surfaces.get('guide')?.previews) this.tile.followSelection(channelId);
+    }, HOME_ZAP_WAIT);
+    return () => this.timing.clear(timer);
   }
 
   /** Show the owned live session full screen. */
