@@ -9,7 +9,7 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
@@ -591,10 +591,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
   let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
-  if (reflowAction) style = { ...style, width: '100%', maxWidth: '100%', minWidth: 0,
-    height: undefined, minHeight: Math.max(44, Number(style.height) || 0, Number(style.minHeight) || 0),
-    flexBasis: 'auto', flexGrow: 0, flexShrink: 0, marginLeft: 0, marginRight: 0,
-    paddingTop: Math.max(8, Number(style.paddingTop) || 0), paddingBottom: Math.max(8, Number(style.paddingBottom) || 0) };
+  if (reflowAction) style = reflowTitleActionStyle(style as ViewStyle);
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;

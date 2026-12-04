@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction, shouldReflowTitleActions } from '../src/restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction, shouldReflowTitleActions } from '../src/restart-action';
 import type { RNode } from '../src/resolve';
 import type { Css } from '../src/translate';
 import { accessor } from '../src/vocabulary';
@@ -86,4 +86,10 @@ test('a Resume sublabel can grow inside the original pill minimum and the progre
   fitHeroResumePart(track, trackRows);
   expect(labelRows).toMatchObject({ 'flex-shrink': '1', 'min-width': '0px' });
   expect(trackRows).toMatchObject({ 'flex-shrink': '2', 'min-width': '0px', width: '32px' });
+});
+
+test('wrapped title actions keep the corners of a single-line pill', () => {
+  const pill = reflowTitleActionStyle({ height: 48, borderRadius: 999, borderTopLeftRadius: 12, borderTopRightRadius: 999 });
+  expect(pill).toMatchObject({ minHeight: 48, borderRadius: 24, borderTopLeftRadius: 12, borderTopRightRadius: 24 });
+  expect(pill.height).toBeUndefined();
 });

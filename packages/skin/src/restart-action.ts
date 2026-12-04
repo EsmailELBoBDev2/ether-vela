@@ -9,6 +9,23 @@ export function shouldReflowTitleActions(width: number, fontScale: number): bool
   return width < 600 && fontScale >= 1.5;
 }
 
+/** Keep the single-line corner size as an action grows to hold wrapped labels. */
+export function reflowTitleActionStyle(style: ViewStyle): ViewStyle {
+  const minHeight = Math.max(44, Number(style.height) || 0, Number(style.minHeight) || 0);
+  const result = {
+    ...style, width: '100%', maxWidth: '100%', minWidth: 0, height: undefined, minHeight,
+    flexBasis: 'auto', flexGrow: 0, flexShrink: 0, marginLeft: 0, marginRight: 0,
+    paddingTop: Math.max(8, Number(style.paddingTop) || 0),
+    paddingBottom: Math.max(8, Number(style.paddingBottom) || 0),
+  } satisfies ViewStyle;
+  const corners = ['borderRadius', 'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius'] as const;
+  for (const corner of corners) {
+    const radius = style[corner];
+    if (typeof radius === 'number') result[corner] = Math.min(radius, minHeight / 2);
+  }
+  return result;
+}
+
 const actionDetail = accessor('heroAct.actionDetail');
 const hasProgress = accessor('heroAct.hasProgress');
 
