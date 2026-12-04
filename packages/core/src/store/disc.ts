@@ -36,6 +36,7 @@ interface Run {
   streamInputs: StreamInput[];
   lastStreamInput?: StreamInput;
   streamReturn?: StreamInput[];
+  menuExitRequested?: boolean;
   abort: AbortController;
   api?: DiscMenus;
   id?: string;
@@ -151,11 +152,14 @@ export class Disc {
     const current = this.box.get().disc.session;
     if (answer.id !== run.id || (current && answer.revision <= current.revision)) return;
     if (answer.state.mode === 'ended') {
+      const unexpected = current?.state.mode === 'stream' && !run.menuExitRequested;
       void this.close();
+      const message = answer.state.message?.trim();
       if (answer.state.reason === 'error') {
         const reason = discProblemKey(answer.state.error);
-        this.fail(reason === 'ui.discOpenFailed' ? 'ui.discMenuServerEnded' : reason);
-      }
+        if (reason !== 'ui.discOpenFailed') this.fail(reason);
+        else this.failSessionEnd(message);
+      } else if (unexpected) this.failSessionEnd(message);
       return;
     }
     if (answer.state.preparing || answer.state.mode !== 'stream') {
@@ -170,10 +174,15 @@ export class Disc {
     const scene = state.mode === 'scene' ? state.scene : undefined;
     if (state.mode === 'play') {
       run.playbackId = state.plan.sessionId;
-      if (run.lastStreamInput) {
+      if (current?.state.mode === 'stream') {
         // The last key or press started playback, possibly via a later VM poll.
-        const recorded = run.streamInputs.at(-1) === run.lastStreamInput;
+        const recorded = !!run.lastStreamInput && run.streamInputs.at(-1) === run.lastStreamInput;
         run.streamReturn = recorded ? run.streamInputs.slice(0, -1) : run.streamInputs.slice();
+        // Touch can activate a chapter without a separate focus event. Restore the
+        // hotspot with a move so replay never starts the chapter a second time.
+        if (run.lastStreamInput?.action === 'pointer') {
+          run.streamReturn.push({ ...run.lastStreamInput, kind: 'move' });
+        }
         run.lastStreamInput = undefined;
       }
     }
@@ -208,6 +217,10 @@ export class Disc {
       && scene.buttons.some(button => button.id === pendingFocus.button && !button.disabled)
       ? pendingFocus.button : scene?.focus;
     this.box.update('disc', () => ({ status: 'active', session: { ...answer, state }, focus }));
+  }
+
+  private failSessionEnd(message?: string): void {
+    this.box.update('disc', () => ({ status: 'error', error: message || msg('ui.discMenuServerEnded') }));
   }
 
   private prepareStream(run: Run, session: DiscSession, url: string, key: string, retried: boolean): void {
@@ -282,13 +295,19 @@ export class Disc {
 
   /** Restore a feature's originating scene. A disc's Top Menu key may be masked during playback
    * or may take the VM to the root, so reopen at the root and replay confirmed menu navigation. */
+  get canReturnToMenu(): boolean { return !!this.run?.playbackId; }
+
+  menuReturnFailed(): void {
+    if (this.box.get().disc.status !== 'error') this.failStream('ui.discMenuServerEnded');
+  }
+
   async returnToMenu(): Promise<boolean> {
     const run = this.run;
     const session = this.box.get().disc.session;
     const state = session?.state;
-    if (!run || !session || state?.mode !== 'play' || state.preparing) return false;
-    if (run.streamReturn?.length && run.streamReturn.length <= 64) {
-      const steps = run.streamReturn;
+    if (!run?.playbackId || !session || !state || state.preparing) return false;
+    if (run.streamReturn) {
+      const steps = run.streamReturn.length <= 64 ? run.streamReturn : [];
       const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
       const reopened = this.run;
       await opening;
@@ -297,7 +316,7 @@ export class Disc {
       // The BD-J VM owns the rendered page and focus. Repeat only the accepted input
       // that led to the chapter, stopping if the VM leaves its interactive stream.
       for (const input of steps) {
-        if (this.run !== reopened || !reopened.stream?.ready || !await this.send(input)) break;
+        if (this.run !== reopened || !reopened.stream?.ready || !await this.send(input)) return false;
       }
       return this.run === reopened && this.box.get().disc.session?.state.mode === 'stream' && !!reopened.stream?.ready;
     }
@@ -327,6 +346,8 @@ export class Disc {
       return restored.mode === 'scene' || restored.mode === 'stream';
     }
 
+    if (state.mode === 'scene' && state.scene.overlay) return true;
+    if (state.mode !== 'play') return false;
     const key = state.menus.top ? 'topMenu' : state.menus.popup ? 'popupMenu' : undefined;
     if (!key) return false;
     const accepted = await this.send({ action: 'key', key }, undefined, state);
@@ -387,6 +408,7 @@ export class Disc {
             const streamInput = current.state.mode === 'stream' &&
               (intent.action === 'key' || (intent.action === 'pointer' && intent.kind === 'press')) ? intent : undefined;
             if (streamInput) run.lastStreamInput = streamInput;
+            run.menuExitRequested = streamInput?.action === 'key' && ['back', 'stop'].includes(streamInput.key);
             const answer = await timed(signal => api.discSessionInput(id, {
               ...intent, revision: current.revision, idempotencyKey: this.session.key(),
             }, signal), 10_000, run.abort.signal);

@@ -97,18 +97,18 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const close = useCallback(() => leave('back'), [leave]);
   const back = useCallback(() => {
     if (closed.current || menuReturnPending.current) return;
-    if (store.getState().disc.session?.state.mode !== 'play') {
+    if (!disc.canReturnToMenu) {
       close();
       return;
     }
     menuReturnPending.current = true;
     setReturningToMenu(true);
-    void store.playback.flushObservation().then(() => !closed.current && disc.returnToMenu()).then(returned => {
+    const finish = (returned: boolean) => {
+      if (!closed.current && !returned) disc.menuReturnFailed();
       menuReturnPending.current = false;
-      if (closed.current) return;
-      if (returned) setReturningToMenu(false);
-      else close();
-    });
+      if (!closed.current) setReturningToMenu(false);
+    };
+    void store.playback.flushObservation().then(() => !closed.current && disc.returnToMenu()).then(finish, () => finish(false));
   }, [close, disc, store]);
 
   useLayoutEffect(() => focused && !closing ? holdBack(() => { back(); return true; }) : undefined, [back, focused, closing]);

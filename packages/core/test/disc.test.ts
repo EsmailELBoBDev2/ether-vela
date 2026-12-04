@@ -430,7 +430,7 @@ test('a stream error remounts only after one fresh probe and the second error cl
   }
 });
 
-test('Back restores a streamed menu even when a BD-J poll published the chapter before its input reply', async () => {
+test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu after %s playback published before the input reply', async entry => {
   const media = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
@@ -463,10 +463,10 @@ test('Back restores a streamed menu even when a BD-J poll published the chapter 
   try {
     await open(f.disc);
     await eventually(() => f.state().status === 'active');
-    await f.disc.key('right');
+    if (entry === 'chapter') await f.disc.key('right');
     const input = f.disc.key('ok');
-    await eventually(() => received.length === 2);
-    expect(received[1]).toMatchObject({ action: 'key', key: 'ok', revision: 2 });
+    await eventually(() => received.length === (entry === 'chapter' ? 2 : 1));
+    expect(received.at(-1)).toMatchObject({ action: 'key', key: 'ok' });
     f.poll[0]!.reply.resolve({ ...menu, revision: 4, state: {
       mode: 'play', plan: chapterPlan, menus: { top: true, popup: false },
     } });
@@ -479,13 +479,18 @@ test('Back restores a streamed menu even when a BD-J poll published the chapter 
     });
     const back = f.disc.returnToMenu();
     await eventually(() => f.poll.length >= 3 && f.state().session?.state.mode === 'scene');
-    expect(received).toHaveLength(2);
-    f.poll.at(-1)!.reply.resolve({ ...menu, revision: 2 });
+    expect(received).toHaveLength(entry === 'chapter' ? 2 : 1);
+    const openingPoll = f.poll.at(-1)!;
+    openingPoll.reply.resolve({ ...menu, revision: 2 });
     expect(await back).toBe(true);
     expect(f.state().session?.state.mode).toBe('stream');
-    expect(received).toMatchObject([
+    expect(received).toMatchObject(entry === 'chapter' ? [
       { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },
-    ]);
+    ] : [{ action: 'key', key: 'ok' }]);
+    await eventually(() => f.poll.at(-1) !== openingPoll);
+    f.poll.at(-1)!.reply.resolve({ ...menu, revision: 5, state: { mode: 'ended', reason: 'stopped', message: 'The disc runtime stopped.' } });
+    await eventually(() => f.state().status === 'error');
+    expect(f.state().error).toBe('The disc runtime stopped.');
   } finally {
     inputReply.resolve(menu);
     await f.disc.close();
