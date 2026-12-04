@@ -9,6 +9,7 @@ import type * as V from '../wire';
 import type { SubtitleSearchResult } from '../adapter/media-actions';
 import type { SubtitleLanguage } from '../subtitle-languages';
 import { PlaybackSubtitles } from './playback/subtitles';
+import { reopenedOther, showsKind, withoutKinds, type Before, type Echo, type TrackPick, type SentOn, type TracksCommand } from './playback/track-pick';
 import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
 import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
@@ -109,43 +110,7 @@ export interface MediaAccessGrant {
 /** The last position the player reported for a session, and whether it said the item ended. */
 interface LastPosition { sessionId: string; seconds: number; ended: boolean }
 
-/** What a track command was sent on: the session, its source generation, version (not one the plan shows unavailable) and file
- * (track-match.ts `fileOf`), the versions taken in by then, the plan and the tracks it asked for. */
-interface SentOn { sessionId: string; sourceGeneration: number | undefined; version: string | undefined; file: string | undefined; versions: number;
-  plan: V.PlaybackPlan | undefined; tracks: TracksCommand | undefined }
-
-type TracksCommand = Extract<V.SessionCommand, { kind: 'tracks' }>;
 type TrackCursor = import('../adapter/capabilities').TrackCursor;
-
-/** What each kind showed before a track command: the choice then, what the plan showed and (subtitles) what the player last reported,
- * on the source generation it was sent from; and whether the player has reported the command's choice of a kind since. */
-interface Before { audio: (string | undefined)[]; subtitle: (string | null | undefined)[]; sourceGeneration: number | undefined; reported: { audio: boolean; subtitle: boolean } }
-
-/** A selection the player showed, on the source generation it showed it on. */
-interface Shown { id: string | null; sourceGeneration: number }
-
-/** A track command not yet answered: a plan the session publishes after it that shows it confirms it, kind by kind (`takePick`).
- * It stays while its request awaits the answer (`inFlight`), and after it timed out or was lost while a kind of it is still to
- * be confirmed; a reply or a refusal ends it. `confirmed`: the source generation of the plan that confirmed a kind. */
-/** `left`: the kinds the player showed this command's choice for (`recorded`, or `confirmed` on a later source) and then the viewer's
- * newer choice: for `recorded`, another selection on that source, or on a later source one other than the first it showed there
- * (`first`); for `confirmed`, another selection on that source or a later one. Neither a plan nor its reply records those, and a
- * stale retry does not send them again. `recorded`: for the kinds a playing or paused report of this command's choice recorded, the
- * source generation of the last such report. `first`: for those kinds, the first selection a playing or paused report showed on the
- * newest source later than that (a reopen of the same file), with its generation: that file's own selection, not a choice, so the
- * pick is still the viewer's (`passed`); a still later source has its own. `waiting`: it awaits the session (`session.ready()`);
- * until it is sent, it holds back an older stale retry only for the kinds recorded. `passed`: for the kinds the player showed its
- * choice for, also while buffering, and after it left reported another selection for while playing or paused on a plan newer than
- * it was sent on, the newest such plan: a reply older than that plan does not record those (the player's selection there is newer),
- * a reply as new does, and a stale retry still sends them again (the viewer's pick is still owed). */
-interface Pick { at: V.PlaybackPlan; sent: SentOn; command: TracksCommand; origin: CommandOrigin; number: number; before: Before; left: { audio: boolean; subtitle: boolean };
-  recorded: { audio?: number; subtitle?: number }; first: { audio?: Shown; subtitle?: Shown }; waiting: boolean; inFlight: boolean; confirmed: { audio?: number; subtitle?: number };
-  passed: { audio?: V.PlaybackPlan; subtitle?: V.PlaybackPlan } }
-
-/** After a track command's choice (`to`) was recorded for a kind: what the player showed before it, at the source generation and
- * on the file (track-match.ts `fileOf`) it was recorded on. A report there that still shows one of those is from before the
- * command, not a newer choice (`snapshot`). */
-interface Echo { from: Set<string | null>; to: string | null; sourceGeneration: number; file: string | undefined }
 
 interface Intent {
   run: object;
@@ -261,7 +226,7 @@ export class Playback {
    * the plan it was taken on; a new session, a recovery and the end of the session clear it. */
   private versionTaken: { sessionId: string; versionId?: string; sourceGeneration: number; file?: string; plan: V.PlaybackPlan } | undefined;
   /** The track commands not yet answered, with the plan and what they were sent on (`takePick`). */
-  private picks: Pick[] = [];
+  private picks: TrackPick[] = [];
   /** The session's track commands are numbered as sent; for each kind, the number of the newest command or player confirmation
    * whose choice was recorded. A reply records its choice for a kind unless a newer one was (`takeTracks`). */
   private tracksSent = 0;
@@ -1245,9 +1210,9 @@ export class Playback {
     if (tracks?.subtitleTrackId !== undefined) chosen.subtitle.add(number);
     const before: Before = { audio: [this.audio, at?.selectedAudioTrackId], subtitle: [this.subtitle, at && (at.selectedSubtitleTrackId ?? null), this.subtitleReported],
       sourceGeneration: at?.sourceGeneration, reported: { audio: false, subtitle: false } };
-    const pick: Pick | undefined = command.kind === 'tracks' && at
+    const pick: TrackPick | undefined = command.kind === 'tracks' && at
       ? { at, sent, command, origin, number, before, left: { audio: false, subtitle: false }, recorded: {}, first: {},
-        waiting: true, inFlight: true, confirmed: {}, passed: {} } : undefined;
+        lifecycle: { phase: 'waiting-for-session' }, confirmed: {}, passed: {} } : undefined;
     const retry = command.kind === 'tracks' ? (read: V.PlaybackPlan): V.SessionCommand | undefined => {
       if (this.recovering || this.switches.some(s => s.sessionId === sessionId && s.number > this.appliedSwitch && s.inFlight)
         || !this.stillOn(sent, this.box.get().playback.plan) || !this.stillOn(sent, read)) return undefined;
@@ -1281,14 +1246,14 @@ export class Playback {
         if (tracks && pick?.recorded.subtitle === undefined) chosen.subtitle.delete(number);
         throw error;
       }
-      if (pick) pick.waiting = false;
+      if (pick) pick.lifecycle = { phase: 'awaiting-reply' };
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
       const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, trackCursor })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
-            pick.inFlight = false;
+            pick.lifecycle = { phase: 'awaiting-publication' };
             if (serverRefused(error) || !this.eligible(pick).length) this.dropPick(pick);
           }
           throw error;
@@ -1324,13 +1289,13 @@ export class Playback {
             && olderThanShown(nextPlan, this.newestShown()) && !showsKind(shown, pick.command, kind)
             && this.picks.some(other => other.number > number && showsKind(other.at, other.command, kind) && showsKind(shown, other.command, kind));
           const left = pick && { audio: pick.left.audio || passed('audio') || later('audio'), subtitle: pick.left.subtitle || passed('subtitle') || later('subtitle') };
-          const asked = left ? without(pick!.command, left) : tracks ?? command;
+          const asked = left ? withoutKinds(pick!.command, left) : tracks ?? command;
           // A reply for an older source than the plan shown does not replace it. Its choice stands while the
           // session plays the same file (a reopen); after a version switch or on another file it does not.
           // Nor, from behind a further reopen, the kinds the player showed another selection for first after a reopen (that file's own).
           if (shown?.sessionId === sessionId && nextPlan.sourceGeneration < shown.sourceGeneration) {
             const reopened = { audio: !!pick && reopenedOther(pick, 'audio'), subtitle: !!pick && reopenedOther(pick, 'subtitle') };
-            if (this.stillOn(sent, shown)) this.takeTracks(without(asked, reopened), nextPlan, origin, number, before);
+            if (this.stillOn(sent, shown)) this.takeTracks(withoutKinds(asked, reopened), nextPlan, origin, number, before);
             return false;
           }
           // A reply that brings the version a switch still waits for, not behind the newest plan heard, is that version's first
@@ -1506,10 +1471,10 @@ export class Playback {
         this.confirmedBy[kind] = plan;
         pick.confirmed[kind] = plan.sourceGeneration;
       }
-      if (kinds.length) this.takeTracks(without(pick.command, { audio: !kinds.includes('audio'), subtitle: !kinds.includes('subtitle') }),
+      if (kinds.length) this.takeTracks(withoutKinds(pick.command, { audio: !kinds.includes('audio'), subtitle: !kinds.includes('subtitle') }),
         plan, pick.origin, pick.number, pick.before);
       // Awaiting its reply, it stays: the player may still show its choice and leave it.
-      if (!pick.inFlight && !this.eligible(pick).length) this.dropPick(pick);
+      if (pick.lifecycle.phase === 'awaiting-publication' && !this.eligible(pick).length) this.dropPick(pick);
     }
   }
 
@@ -1517,7 +1482,7 @@ export class Playback {
    * recorded, nor those the player showed and then left, nor those a report recorded and the player then followed with another
    * selection on a later source (`passed`, `first`, also while it awaits the session): only an answer as new as that source records
    * those. */
-  private eligible(pick: Pick): ('audio' | 'subtitle')[] {
+  private eligible(pick: TrackPick): ('audio' | 'subtitle')[] {
     return (['audio', 'subtitle'] as const).filter(kind => (kind === 'audio' ? pick.command.audioTrackId : pick.command.subtitleTrackId) !== undefined
       && pick.number > this.applied[kind] && !pick.left[kind] && !reopenedOther(pick, kind)
       && !(pick.recorded[kind] !== undefined && (pick.passed[kind]?.sourceGeneration ?? -1) > pick.recorded[kind]!));
@@ -1526,11 +1491,11 @@ export class Playback {
   /** The newest number of `kind` sent or confirmed that the server has not refused, or recorded: a refusal does not undo a
    * confirmation. For a stale retry (`retry`), not that of a pick still awaiting the session whose choice no report recorded. */
   private latest(kind: 'audio' | 'subtitle', retry = false): number {
-    const waiting = (number: number) => retry && this.picks.some(pick => pick.number === number && pick.waiting && pick.recorded[kind] === undefined);
+    const waiting = (number: number) => retry && this.picks.some(pick => pick.number === number && pick.lifecycle.phase === 'waiting-for-session' && pick.recorded[kind] === undefined);
     return Math.max(this.applied[kind], ...[...this.chosen[kind]].filter(number => !waiting(number)));
   }
 
-  private dropPick(pick: Pick): void {
+  private dropPick(pick: TrackPick): void {
     this.picks = this.picks.filter(other => other !== pick);
   }
 
@@ -2054,7 +2019,7 @@ export class Playback {
         if (shown && asked !== undefined && asked !== id) pick.left[kind] = true;
         // Shown, also while buffering, and then another selection on a plan newer than it was sent on (a reopen, a seek): that plan.
         const newer = !!current.plan && (current.plan.sourceGeneration > pick.at.sourceGeneration || current.plan.seekGeneration > pick.at.seekGeneration);
-        if (pick.before.reported[kind] && !pick.waiting && newer && asked !== undefined && asked !== id) pick.passed[kind] = current.plan!;
+        if (pick.before.reported[kind] && pick.lifecycle.phase !== 'waiting-for-session' && newer && asked !== undefined && asked !== id) pick.passed[kind] = current.plan!;
       }
     };
     // A playing or paused report of a pick's choice records it for that pick, on the report's source (a buffering one only shows it).
@@ -2585,24 +2550,6 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
     }, ms);
     signal.addEventListener('abort', abort, { once: true });
   });
-}
-
-/** The plan shows what a track command asked for of `kind`. */
-function showsKind(plan: V.PlaybackPlan, command: TracksCommand, kind: 'audio' | 'subtitle'): boolean {
-  return kind === 'audio' ? command.audioTrackId !== undefined && plan.selectedAudioTrackId === command.audioTrackId
-    : command.subtitleTrackId !== undefined && (plan.selectedSubtitleTrackId ?? null) === command.subtitleTrackId;
-}
-
-/** A report recorded `pick`'s choice of `kind`, and on a later source (a reopen) the player first showed another selection (`first`). */
-function reopenedOther(pick: Pick, kind: 'audio' | 'subtitle'): boolean {
-  const first = pick.first[kind], recorded = pick.recorded[kind];
-  return !!first && recorded !== undefined && first.sourceGeneration > recorded
-    && first.id !== (kind === 'audio' ? pick.command.audioTrackId : pick.command.subtitleTrackId);
-}
-
-/** The track command without the kinds `drop` names. */
-function without(command: TracksCommand, drop: { audio?: boolean; subtitle?: boolean }): TracksCommand {
-  return { ...command, ...(drop.audio ? { audioTrackId: undefined } : {}), ...(drop.subtitle ? { subtitleTrackId: undefined } : {}) };
 }
 
 /**
