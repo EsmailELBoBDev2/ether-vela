@@ -143,6 +143,35 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('the failure screen can start another version after a terminal playback failure', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const version = `${title}-0000-4000-8000-000000000001`;
+    const restore = await preserveWatchState(browser, [title]);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const playback = /\/vela\/v0\/playback$/;
+    try {
+      await page.route(playback, route => route.request().method() === 'POST'
+        ? route.fulfill({ status: 422, json: { error: { class: 'source', code: 'version_unavailable', message: 'This version could not open', retry: { allowed: false } } } })
+        : route.continue(), { times: 1 });
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${version}`);
+      await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 20_000 });
+      await screen.getByRole('button', 'Play another version').tap();
+      await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
+      const replacement = page.waitForResponse(response => {
+        const request = response.request();
+        return request.method() === 'POST' && playback.test(new URL(request.url()).pathname)
+          && request.postDataJSON().versionId === `${title}-0000-4000-8000-000000000002`;
+      });
+      await screen.getByRole('radio', /1080p WEB-DL/).tap();
+      expect((await replacement).ok()).toBe(true);
+    } finally {
+      await page.unroute(playback);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');

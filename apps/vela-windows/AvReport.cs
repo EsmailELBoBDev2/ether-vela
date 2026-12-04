@@ -6,6 +6,14 @@ namespace Vela.Windows;
 /// was built with, for support and hardware verification. It contains no server, account or media data.</summary>
 internal static class AvReport
 {
+    const string DecoderFallbackMarker = "hardware-first-frame-timeout";
+
+    internal static void RecordDecoderFallback(string dataPath) => _ = Task.Run(() =>
+    {
+        try { File.WriteAllText(Path.Combine(dataPath, DecoderFallbackMarker), ""); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    });
+
     internal static void Write(string path)
     {
         string dataPath = HostConfiguration.DataPath;
@@ -17,6 +25,9 @@ internal static class AvReport
             ["audioEndpoint"] = AudioEndpointInfo.Probe(settings.AudioDevice),
             ["display"] = DisplayMatch.Current(GetDesktopWindow()),
             ["anyHdrDisplay"] = DisplayMatch.AnyHdrDisplay(),
+            ["lastDecoderFallback"] = File.Exists(Path.Combine(dataPath, DecoderFallbackMarker))
+                ? new { reason = FirstFrameWatchdog.Reason, atUtc = File.GetLastWriteTimeUtc(Path.Combine(dataPath, DecoderFallbackMarker)) }
+                : null,
         };
         try
         {

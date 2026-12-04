@@ -130,6 +130,15 @@ describe('format helpers', () => {
 });
 
 describe('mpvCapabilities', () => {
+  test('a host can suppress unreliable original-file containers and retain HLS and lossless audio', () => {
+    const caps = mpvCapabilities({ hdrDisplay: false, passthrough: [],
+      containers: ['mpegts', 'ts'], excludedFileContainers: ['mpegts', 'm2ts', 'ts'] });
+    expect(caps.containers).toEqual(['mp4']);
+    expect(caps.originalPlayback?.demuxContainers).toContain('mkv');
+    expect(caps.originalPlayback?.demuxContainers?.filter(container => /^(mpegts|m2ts|ts)$/.test(container))).toEqual([]);
+    expect(caps.originalPlayback?.audioDecoders).toEqual(expect.arrayContaining(['dts', 'truehd']));
+    expect(caps.hls).toBe(true);
+  });
   test('an HDR display and a TrueHD/DTS-HD receiver', () => {
     const caps = mpvCapabilities({ hdrDisplay: true, passthrough: ['ac3', 'eac3', 'dts', 'dts-hd', 'truehd', 'bogus'], maxChannels: 8, maxSampleRate: 192000, hardwareVideo: ['hevc'] });
     expect(caps.hdr).toEqual(['hdr10', 'hdr10+', 'hlg']);

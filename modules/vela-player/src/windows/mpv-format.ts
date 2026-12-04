@@ -245,6 +245,8 @@ export interface MpvProbe {
   hardwareVideo?: string[];
   /** Container families the libmpv build opens (libbluray adds iso-bluray). */
   containers?: string[];
+  /** Raw-file containers the host cannot reliably open and seek over HTTP. */
+  excludedFileContainers?: string[];
 }
 
 // Software decoders that keep up at 4K60 on a current desktop CPU; mpv falls back to them when the GPU lacks the codec.
@@ -260,6 +262,7 @@ const SUBTITLES = ['webvtt', 'srt', 'ass', 'ssa', 'pgs', 'vobsub', 'dvbsub', 'tx
 
 /** Negotiation capabilities for a libmpv desktop host. HLS is the server's fallback, kept to what it emits. */
 export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
+  const excluded = new Set(probe.excludedFileContainers);
   const passthrough = [...new Set(probe.passthrough)].filter((token) =>
     ['ac3', 'eac3', 'eac3-joc', 'truehd', 'dts', 'dts-hd'].includes(token));
   // E-AC-3 JOC is ordinary E-AC-3 on the wire; a receiver that takes E-AC-3 decodes its Atmos itself.
@@ -271,7 +274,7 @@ export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
   ];
   const hdr = probe.hdrDisplay ? ['hdr10', 'hdr10+', 'hlg'] : [];
   return {
-    containers: ['mp4', 'mpegts'],
+    containers: ['mp4', 'mpegts'].filter(container => !excluded.has(container)),
     videoCodecs: ['h264', 'hevc', 'av1', 'vp9'],
     audioCodecs: ['aac', 'ac3', 'eac3', 'flac', 'opus', 'mp3'],
     subtitleFormats: SUBTITLES,
@@ -287,7 +290,7 @@ export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
     },
     originalPlayback: {
       version: 1, range: true, webgpu: false,
-      demuxContainers: [...new Set([...CONTAINERS, ...(probe.containers ?? [])])],
+      demuxContainers: [...new Set([...CONTAINERS, ...(probe.containers ?? [])])].filter(container => !excluded.has(container)),
       videoDecoders: [...new Set([...SOFTWARE_VIDEO, ...(probe.hardwareVideo ?? [])])],
       audioDecoders: AUDIO,
     },

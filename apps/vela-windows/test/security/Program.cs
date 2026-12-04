@@ -77,12 +77,18 @@ using (var fixture = new HttpListener())
     fixture.Start();
     var serverLoop = Task.Run(async () =>
     {
-        foreach (string path in new[] { "/stream/live.m3u8", "/stream/live.m3u8", "/stream/foreign.m3u8", "/stream/redirect" })
+        foreach (string path in new[] { "/stream/live.m3u8", "/stream/live.m3u8", "/stream/segment.ts", "/stream/foreign.m3u8", "/stream/redirect" })
         {
             var request = await fixture.GetContextAsync();
             using var response = request.Response;
             Expect(request.Request.Url?.AbsolutePath == path, "Expected only the granted upstream requests");
             Expect(request.Request.Headers["X-Vela-Test"] == "fixture", "Apply scoped headers");
+            if (path.EndsWith("/segment.ts"))
+            {
+                response.ContentType = "video/mp2t";
+                await response.OutputStream.WriteAsync(new byte[FirstFrameWatchdog.ReadyBytes]);
+                continue;
+            }
             if (path.EndsWith("/redirect"))
             {
                 response.Redirect("http://localhost:" + port + "/stream/elsewhere");
@@ -93,11 +99,17 @@ using (var fixture = new HttpListener())
             await response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes($"#EXTM3U\n#EXT-X-TARGETDURATION:6\n{segment}\n"));
         }
     });
-    using var proxy = new MediaProxy(upstream, "/stream", new() { ["X-Vela-Test"] = "fixture" });
+    int written = 0;
+    using var proxy = new MediaProxy(upstream, "/stream", new() { ["X-Vela-Test"] = "fixture" },
+        count => Interlocked.Add(ref written, count));
     using var browser = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-    var live = proxy.Register("/stream/live.m3u8");
+    var live = proxy.Register("/stream/live.m3u8", null, media: true);
     string first = await browser.GetStringAsync(live);
     Expect(first.Contains("127.0.0.1") && first == await browser.GetStringAsync(live), "Reload the same rewritten HLS routes");
+    Expect(written == 0, "Manifests never start the first-frame deadline");
+    var segmentUrl = first.Split('\n').Single(line => line.StartsWith("http://"));
+    Expect((await browser.GetByteArrayAsync(segmentUrl)).Length == FirstFrameWatchdog.ReadyBytes &&
+        written == FirstFrameWatchdog.ReadyBytes, "Count the successfully proxied media payload");
     using var foreign = await browser.GetAsync(proxy.Register("/stream/foreign.m3u8"));
     Expect(foreign.StatusCode == HttpStatusCode.BadGateway, "Refuse a foreign playlist URL");
     using var redirect = await browser.GetAsync(proxy.Register("/stream/redirect"));
@@ -201,6 +213,26 @@ using (var startOver = JsonDocument.Parse("""{"live":{"mode":"startOver"}}"""))
         "Start over keeps its requested position");
     Expect(LiveTimeline.LoadCommand("live", startOver.RootElement, 90, 0).Length == 3,
         "Start over waits for its live media before seeking");
+}
+
+{
+    long clock = 0;
+    var watchdog = new FirstFrameWatchdog(() => clock);
+    watchdog.MediaWritten(FirstFrameWatchdog.ReadyBytes - 1);
+    clock = 70_000;
+    Expect(!watchdog.TryFallback(), "Slow delivery does not start the hardware deadline");
+    watchdog.MediaWritten(1);
+    clock += FirstFrameWatchdog.TimeoutMs - 1;
+    watchdog.MediaWritten(100);
+    Expect(!watchdog.TryFallback(), "Give the hardware decoder the full time from the first media bytes");
+    clock++;
+    Expect(watchdog.TryFallback() && !watchdog.TryFallback(), "Replace the timed-out decoder exactly once");
+
+    var presented = new FirstFrameWatchdog(() => clock);
+    presented.MediaWritten(FirstFrameWatchdog.ReadyBytes);
+    presented.Finished();
+    clock += FirstFrameWatchdog.TimeoutMs * 2;
+    Expect(!presented.TryFallback(), "A presented or superseded load never falls back");
 }
 
 Console.WriteLine("Windows security and playback checks passed.");

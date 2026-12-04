@@ -244,7 +244,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         : { attempt: startAttempt, message: msg('player.start.versionsUnavailable') });
     });
   };
-  const chooseStartVersion = !failed?.slowStart ? undefined : (state.plan?.versions?.length ?? 0) > 1 ? () => {
+  const chooseStartVersion = !failed || failed.capacity || failed.unreleased ? undefined : (state.plan?.versions?.length ?? 0) > 1 ? () => {
     state.refreshVersions?.();
     setOpened('quality');
     idle.wake();
@@ -631,13 +631,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts look={look} top={chromeUp ? top : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
-      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && !failed && styles.menuAboveStatus]}
+      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
         <BottomBar
           look={look}
           state={controlsState}
           view={view}
-          visible={idle.visible && !failed}
+          visible={idle.visible && (!failed || opened === 'quality')}
           reveal={reveal}
           stepFrom={steady.stepFrom}
           blocked={blocked}
