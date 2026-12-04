@@ -221,11 +221,11 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
   const tileHeight = cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const headerHeight = cinematic ? band.height : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
-  const landing = useMemo(() => ({
-    minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.landing,
+  const landing = {
+    minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
     channelId: handOff?.channelId || view.tunedId || rows[0]?.id || '',
     explicit: !!handOff && handOff.minute >= 0,
-  }), [handOff?.channelId, handOff?.minute, handOffOffset]);
+  };
   const zoomOptions = ([0, 1, 2] as Zoom[]).map(z => {
     const hours = z === 0 ? '4½' : z === 1 ? '3' : '2';
     return { value: z, label: msg('live.hours', { hours }), name: msg('live.hoursAcross', { hours }) };

@@ -1,0 +1,65 @@
+import { expect } from 'e2e';
+import { test } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
+import { signInMockViewer } from './sign-in';
+
+for (const minute of [30, 92]) {
+  test(`the guide lands on airing programmes at ${minute} minutes after midnight`, async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    const midnight = await page.evaluate(() => new Date(2026, 11, 4).getTime());
+    const setFixture = (epochMinute: number) => browser.evaluate(value => fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guideMidnightEpochMinute: value }),
+    }).then(response => response.ok), epochMinute);
+    expect(await setFixture(midnight / 60_000)).toBe(true);
+    await page.clock.setFixedTime(midnight + minute * 60_000);
+
+    const cell = (row: number, start = midnight) => {
+      const channel = `channel-${row}`;
+      return page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(`${channel}:${start}`)}`);
+    };
+    const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+    const nowButton = page.getByRole('button', { name: 'Jump to now', exact: true });
+    const anchorError = () => cell(1).evaluate((tile, minute) => {
+      let scroller = tile.parentElement;
+      while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
+        scroller = scroller.parentElement;
+      // Yesterday must have been prepended before we check the scroll offset.
+      if (!scroller || scroller.scrollWidth < 2880 * 6) return Infinity;
+      return Math.abs(scroller.scrollLeft - ((1440 + minute) * 6 - scroller.clientWidth / 3));
+    }, minute);
+    const onScreenAndFocused = (row: number) => cell(row).evaluate(tile => {
+      let scroller = tile.parentElement;
+      while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
+        scroller = scroller.parentElement;
+      if (!scroller || document.activeElement !== tile) return false;
+      const bounds = tile.getBoundingClientRect();
+      const clip = scroller.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 && bounds.left >= clip.left - 1 &&
+        bounds.right <= clip.right + 1 && bounds.top >= clip.top - 1 && bounds.bottom <= clip.bottom + 1;
+    });
+    try {
+      await app.open('/vela/live');
+      await expect.poll(anchorError).toBeLessThanOrEqual(1);
+      await expect.poll(() => onScreenAndFocused(1)).toBe(true);
+      await expect.poll(() => heading.innerText()).toBe('Midnight programme 1');
+
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => onScreenAndFocused(2)).toBe(true);
+      await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
+
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(() => heading.innerText()).toBe('Late programme 2');
+      await nowButton.click();
+      await expect.poll(anchorError).toBeLessThanOrEqual(1);
+      await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
+      await nowButton.focus();
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => onScreenAndFocused(2)).toBe(true);
+    } finally {
+      expect(await setFixture(0)).toBe(true);
+    }
+  });
+}
