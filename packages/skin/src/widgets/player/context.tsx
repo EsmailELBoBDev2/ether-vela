@@ -14,6 +14,7 @@ export type CommandInput = WithoutId<Command>;
 export interface StartFailure {
   streamingCap?: boolean;
   unreleased?: boolean;
+  versionUnavailable?: boolean;
   capacity: boolean;
   message: string;
 }
@@ -79,6 +80,7 @@ export interface PlayerChromeState {
   latestSnapshot?(): Snapshot | null;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
+  useAutomaticVersion?(): void;
   /** A title still waiting for a playback plan can start a new request with a different version. */
   startVersion?: { selected?: string; choose(versionId: string): void };
   /** The quality menu opened: re-read the session's versions (the plan prop shows the result). */

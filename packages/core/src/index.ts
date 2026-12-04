@@ -2,7 +2,7 @@
 // live TV, telemetry, appearance and the string catalogs. No React, no DOM, no React Native;
 // the React bindings are `@vela/core/react`.
 export { artworkURL, type Images } from './discovery/artwork';
-export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, withDateDisplay } from './discovery/models';
+export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, withDateDisplay, withPlaybackDuration } from './discovery/models';
 export { adoptRows, drawnAs } from './discovery/progress';
 export { clock, duration, localeContext, minute, msg, number, percent, plural, relativeTime, second, setLocale, time, withLocale } from './i18n';
 export { calendarDay, dateText } from './i18n/date';
@@ -40,7 +40,7 @@ export { coldVersion, hasColdVersion, withSessionVersions, type SessionVersions 
 export { playingRelease, withPlaying } from './store/playing-release';
 export { commandOrigin, type CommandOrigin } from './store/command-failure';
 export { isUnreleased, releaseLabel, unreleasedMessage } from './release-date';
-export { startRefusal, startRetry, type StartRefusal } from './store/start-retry';
+export { startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
 export type { WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
 export type { LiveState, LiveTvAccess } from './store/live';
 export { backoffMs } from './live/events';

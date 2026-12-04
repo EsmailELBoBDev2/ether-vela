@@ -55,6 +55,40 @@ async function preserveWatchState(browser: Browser, titles: string[]) {
 
 describe('Film deterministic release gate', () => {
   // Every case signs in afresh: an earlier case can rotate the server-side grant.
+  test('the title keeps the played runtime and remaining time after Back', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      await app.open(`/vela/title/${title}`);
+      await expect(screen.getByText(/90\s+min/).first()).toBeVisible();
+      await screen.getByTestId('detail-play').tap();
+      await waitForVideoPlayback(browser, screen);
+      const scrubber = screen.getByTestId('player-scrub');
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const observed = page.waitForResponse(response => {
+        const request = response.request();
+        if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/observations')) return false;
+        const sample = request.postDataJSON();
+        return response.ok() && sample.state === 'playing' && sample.positionSeconds >= 65;
+      });
+      await browser.mouse.move(720, 440);
+      await seekFraction(scrubber, 0.4);
+      await expect.poll(() => position(scrubber)).toBeGreaterThan(65);
+      await observed;
+      await screen.getByRole('button', 'Close player').tap();
+      await expect(screen.getByTestId('detail-play')).toHaveAttribute('aria-label', 'Resume · 2 min left');
+      await expect(screen.getByText(/\b3\s+min\b/).first()).toBeVisible();
+      await app.screenshot('film-title-played-runtime');
+    } catch (error) {
+      await app.screenshot('film-title-runtime-failure');
+      throw error;
+    } finally {
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('a slow first picture offers Retry and a different version', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
@@ -159,6 +193,68 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
     } finally {
       expect(await admin(browser, 'faults', { failVersionSwitchOnce: false })).toBe(200);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
+  test('an ineligible cached version shows its delivery reason and can play with Auto', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const reason = 'This server has no way to play this version on this device.';
+    try {
+      await app.open(`/vela/title/${title}`);
+      await screen.getByRole('button', 'Versions').tap();
+      await expect(screen.getByRole('radio', /Director’s Cut.*no way to play/)).toBeDisabled();
+      await expect(screen.getByText(reason, { exact: true })).toBeVisible();
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000004`);
+      await expect(screen.getByText(reason, { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('player-retry')).toBeHidden();
+      await app.screenshot('film-version-ineligible-reason');
+      await screen.getByTestId('player-use-automatic').tap();
+      await waitForVideoPlayback(browser, screen);
+    } finally {
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
+  test('an unresponsive version switch offers Auto from the current position', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const versionId = `${title}-0000-4000-8000-000000000002`;
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${versionId}`);
+      await waitForVideoPlayback(browser, screen);
+      const scrubber = screen.getByTestId('player-scrub');
+      await expect.poll(() => position(scrubber)).toBeGreaterThanOrEqual(65);
+      expect(await admin(browser, 'faults', { versionSwitchStallMs: 18_000 })).toBe(200);
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-quality-button').tap();
+      const cursor = await position(scrubber);
+      await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+      await expect(screen.getByTestId('player-version-notice')).toHaveText(
+        'This version didn’t start. Use Auto to let the server choose a version.', { timeout: 11_000 });
+      const useAuto = screen.getByTestId('player-use-automatic-version');
+      if (!await useAuto.isVisible()) {
+        await browser.mouse.move(720, 440);
+        await screen.getByTestId('player-quality-button').tap();
+      }
+      await expect(useAuto).toBeVisible();
+      await expect(useAuto).toBeEnabled({ timeout: 15_000 });
+      await app.screenshot('film-version-use-auto');
+      await useAuto.tap();
+      await expect.poll(() => browser.evaluate(async () => {
+        const response = await fetch('/__e2e/last-playback');
+        if (!response.ok) return null;
+        const request = await response.json();
+        return { titleId: request.titleId, pinned: !!request.versionId };
+      })).toEqual({ titleId: title, pinned: false });
+      await expect.poll(() => position(scrubber)).toBeGreaterThanOrEqual(cursor);
+    } finally {
+      expect(await admin(browser, 'faults', { versionSwitchStallMs: 0 })).toBe(200);
       await app.open('/vela/');
       await restore();
     }

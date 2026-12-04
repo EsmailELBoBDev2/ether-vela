@@ -53,6 +53,32 @@ function discResponse(page: ReturnType<typeof runningBrowserPage>, method: strin
     (!suffix || new URL(response.url()).pathname.endsWith(suffix)));
 }
 
+async function captureChapterStart(page: Page) {
+  await page.evaluate(() => {
+    const stage = document.querySelector<HTMLElement>('[data-testid="disc-stage"]');
+    if (!stage) throw new Error('The disc stage is missing');
+    const observer = new MutationObserver(() => {
+      const feature = stage.querySelector('[data-testid="disc-play"]');
+      const playing = feature?.querySelector('[data-testid="player-toggle"][aria-label="Pause"]');
+      const position = feature?.querySelector('[data-testid="player-scrub"]')?.getAttribute('aria-valuenow');
+      if (!playing || position == null) return;
+      stage.dataset.chapterStart = position;
+      observer.disconnect();
+      clearTimeout(timeout);
+    });
+    const timeout = setTimeout(() => observer.disconnect(), 25_000);
+    observer.observe(stage, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'aria-valuenow'] });
+  });
+}
+
+async function expectChapterStart(page: Page) {
+  const captured = await page.waitForFunction(() =>
+    document.querySelector<HTMLElement>('[data-testid="disc-stage"]')?.dataset.chapterStart,
+  undefined, { polling: 100, timeout: 25_000 });
+  // The scrubber rounds to seconds. Its first playing snapshot should still show the chapter start.
+  expect(Number(await captured.jsonValue())).toBe(24);
+}
+
 describe('Disc menus deterministic release gate', () => {
   test('capacity retry respects Retry-After and pagehide deletes the live disc session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
@@ -137,7 +163,7 @@ describe('Disc menus deterministic release gate', () => {
     await expect(screen.getByTestId('title-ratings')).toBeVisible();
     await versions.tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
-    await expect(screen.getByRole('radio', 'Auto. Ready')).toBeVisible();
+    await expect(screen.getByRole('radio', 'Auto. Source available')).toBeVisible();
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     expect(await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
     await page.getByTestId('versions-sheet').getByText('Versions', { exact: true }).click();
@@ -401,6 +427,7 @@ describe('Disc menus deterministic release gate', () => {
       const scene = screen.getByRole('menu', 'Disc menu');
       await scene.press('ArrowDown');
       await expect(screen.getByRole('button', 'Chapter 2')).toBeVisible();
+      await captureChapterStart(page);
       const firstPlaying = page.waitForRequest(request => request.method() === 'POST'
         && new URL(request.url()).pathname.endsWith('/observations')
         && request.postDataJSON().state === 'playing');
@@ -417,7 +444,7 @@ describe('Disc menus deterministic release gate', () => {
       });
       const reported = (await firstPlaying).postDataJSON().positionSeconds;
       expect(reported).toBeGreaterThanOrEqual(24);
-      expect(reported).toBeLessThanOrEqual(25);
+      await expectChapterStart(page);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
       await app.screenshot('disc-chapter-playing');
       const retired = discResponse(page, 'DELETE');
@@ -631,14 +658,17 @@ describe('Disc menus deterministic release gate', () => {
         if (method === 'd-pad') {
           for (const key of ['ArrowRight', 'Enter', 'ArrowRight']) await send(() => stage.press(key));
         } else await send(press);
+        await captureChapterStart(page);
         const firstPlaying = page.waitForRequest(request => request.method() === 'POST' &&
           new URL(request.url()).pathname.endsWith('/observations') && request.postDataJSON().state === 'playing');
         const chapter = await send(method === 'd-pad' ? () => stage.press('Enter') : press);
-        expect(chapter).toMatchObject({ state: { mode: 'play', plan: { positionSeconds: 24 } } });
+        expect(chapter).toMatchObject({ state: { mode: 'play', plan: {
+          positionSeconds: 24, paths: [{ transport: 'hls', timelineOriginSeconds: 24 }],
+        } } });
         await expect(screen.getByTestId('disc-play')).toBeVisible();
         const position = (await firstPlaying).postDataJSON().positionSeconds;
         expect(position).toBeGreaterThanOrEqual(24);
-        expect(position).toBeLessThanOrEqual(25);
+        await expectChapterStart(page);
         const resumed = await send(() => stage.press('Escape'));
         expect(resumed).toMatchObject({ id: chapter.id, state: { mode: 'stream' } });
         await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
