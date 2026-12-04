@@ -1,12 +1,12 @@
 import { createNavigationContainerRef, StackActions, useRoute } from '@react-navigation/native';
-import { createElement, useEffect, useMemo, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import { createElement, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import Calendar from '../../vela/app/(sections)/calendar';
 import Live from '../../vela/app/(sections)/live';
 import PluginScreen from '../../vela/app/(sections)/screen/[id]';
 import { formatVegaPathname, resolveVegaHref, vegaRoutes, type VegaHref, type VegaRouteParams } from './route-path';
 
 export { useFocusEffect, useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
-export { formatVegaPathname, resolveVegaHref };
+export { formatVegaPathname, resolveVegaHref, useRoute };
 
 export type Href = VegaHref;
 export const navigation = createNavigationContainerRef<Record<string, VegaRouteParams | undefined>>();
@@ -58,6 +58,21 @@ function subscribe(update: () => void) {
   const ready = navigation.addListener('ready', update);
   const state = navigation.addListener('state', update);
   return () => { ready(); state(); };
+}
+
+function rootState() {
+  return navigation.isReady() ? navigation.getRootState() : undefined;
+}
+
+export function useRootNavigationState() {
+  const [state, setState] = useState(rootState);
+  useLayoutEffect(() => {
+    const update = () => setState(rootState());
+    const unsubscribe = subscribe(update);
+    update();
+    return unsubscribe;
+  }, []);
+  return state;
 }
 
 export function useLocalSearchParams<T>() {
