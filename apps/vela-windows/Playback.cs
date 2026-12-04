@@ -47,7 +47,7 @@ internal sealed class Playback : IDisposable
         var options = new Dictionary<string, string>
         {
             ["vo"] = "gpu-next", ["gpu-api"] = "d3d11", ["gpu-context"] = "d3d11",
-            ["hwdec"] = Environment.GetEnvironmentVariable("VELA_HWDEC") ?? "auto-safe",
+            ["hwdec"] = HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-safe",
             ["target-colorspace-hint"] = "auto", ["deinterlace"] = "auto",
             ["ao"] = "wasapi", ["audio-spdif"] = Spdif(settings, endpoint),
             ["audio-exclusive"] = settings.Exclusive ? "yes" : "no",

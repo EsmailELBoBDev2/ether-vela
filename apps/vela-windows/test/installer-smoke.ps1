@@ -41,16 +41,13 @@ try {
   if ($setup.ExitCode -ne 0) { throw "Setup exited with $($setup.ExitCode)" }
   Assert-VelaPayloadMachine $app $expected | Tee-Object -FilePath (Join-Path $evidence.FullName 'pe-machines.txt')
 
-  # Setup uses Explorer to reopen the app. Relaunch from this shell so Vela and
-  # WebView2 inherit the temporary user profile and muted smoke configuration.
+  # Setup uses Explorer to reopen Vela. Relaunch in smoke mode for a separate
+  # WebView profile and muted browser audio.
   Get-Process -Name Vela -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | ForEach-Object {
     $null = $_.CloseMainWindow()
     if (-not $_.WaitForExit(5000)) { $_.Kill($true) }
     $_.Dispose()
   }
-  $env:VELA_DATA_DIR = Join-Path $env:RUNNER_TEMP 'vela-smoke-profile'
-  $env:VELA_NO_UPDATE_CHECK = '1'
-
   $reportPath = Join-Path $evidence.FullName 'av-report.json'
   $probe = Start-Process $exe -ArgumentList '--av-report', "`"$reportPath`"" -PassThru
   try {
@@ -66,7 +63,6 @@ try {
     $probe.Dispose()
   }
 
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio'
   $vela = Start-Process $exe -ArgumentList '--ui-smoke', "`"$($evidence.FullName)`"" -PassThru
   if (-not $vela.WaitForExit(90000)) { throw 'WebView2 smoke timed out' }
   $uiReport = Get-Content -Raw (Join-Path $evidence.FullName 'webview.json') | ConvertFrom-Json
