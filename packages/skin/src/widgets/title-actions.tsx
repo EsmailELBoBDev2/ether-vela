@@ -15,7 +15,7 @@ import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionIsUnavailable, versionSheetFacts, versionSummary } from './versions';
+import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -171,8 +171,7 @@ function VersionControl({ label, selected, disabled, run, testID, children, cont
     aria-checked={selected} disabled={disabled} onPress={run} testID={testID}
     onFocus={() => { setFocused(true); onEntryFocus?.(); }} onBlur={() => setFocused(false)}
     style={{
-      minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 7, gap: 2,
-      borderRadius: look.ui.radiusControl, borderWidth: 3,
+      ...versionControlLayout(look.ui.radiusControl), justifyContent: 'center', gap: 2,
       borderColor: focused ? look.ui.accent : 'transparent',
       backgroundColor: focused ? look.ui.focusFill : look.ui.raised,
       opacity: disabled ? 0.55 : 1,

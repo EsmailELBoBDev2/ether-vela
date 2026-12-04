@@ -1,6 +1,18 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
+
+test('a tall version card keeps its content clear of the rounded focus stroke', () => {
+  const square = versionControlLayout(4);
+  expect(square).toMatchObject({ borderRadius: 4, paddingHorizontal: 12, paddingVertical: 7 });
+
+  const { borderRadius, borderWidth, paddingHorizontal, paddingVertical } = versionControlLayout(999);
+  expect(borderRadius).toBe(22);
+  const innerRadius = borderRadius - borderWidth;
+  const dx = Math.max(0, innerRadius - paddingHorizontal);
+  const dy = Math.max(0, innerRadius - paddingVertical);
+  expect(Math.hypot(dx, dy)).toBeLessThan(innerRadius);
+});
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
