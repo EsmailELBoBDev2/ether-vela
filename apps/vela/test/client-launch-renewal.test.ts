@@ -54,3 +54,36 @@ test('renewal retries stop when the acknowledged ticket expires or the player le
   closed.stop();
   expect(closed.nextDelay()).toBeUndefined();
 });
+
+test('default renewal timers preserve the browser receiver when scheduling and cancelling', async () => {
+  const originalSchedule = globalThis.setTimeout;
+  const originalCancel = globalThis.clearTimeout;
+  let scheduled = false;
+  let cancelled = false;
+  const id = 42 as unknown as ReturnType<typeof setTimeout>;
+  // Browser timer methods reject being called as a method of an unrelated clock object.
+  const checkReceiver = (receiver: unknown) => {
+    if (receiver !== undefined && receiver !== globalThis) throw new TypeError('Illegal invocation');
+  };
+  globalThis.setTimeout = function (this: unknown) {
+    checkReceiver(this);
+    scheduled = true;
+    return id;
+  } as unknown as typeof setTimeout;
+  globalThis.clearTimeout = function (this: unknown, handle: unknown) {
+    checkReceiver(this);
+    if (handle === id) cancelled = true;
+  } as typeof clearTimeout;
+  try {
+    // Load a fresh copy so even a clock that caches timer methods is tested.
+    const source = '../src/interactive/renewal.ts?browser-timers';
+    const { startClientAppRenewal: withBrowserTimers } = await import(source) as typeof import('../src/interactive/renewal');
+    const stop = withBrowserTimers(new Date(Date.now() + 90_000).toISOString(), () => {});
+    expect(scheduled).toBe(true);
+    stop();
+    expect(cancelled).toBe(true);
+  } finally {
+    globalThis.setTimeout = originalSchedule;
+    globalThis.clearTimeout = originalCancel;
+  }
+});
