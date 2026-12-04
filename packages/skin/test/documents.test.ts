@@ -264,6 +264,9 @@ test('every detail header is field-driven for movies, episodes and plugin media,
   type Env = import('../src/vocabulary').Env;
   type Ctx = import('../src/vocabulary').Ctx;
   type Title = import('../../core/src/wire').Title;
+  const headers = documents.flatMap(([, doc]) => [390, 1440].map(width => ({
+    width, header: resolveDocument(doc, width, 'en').routes.title!,
+  })));
   for (const kind of ['movie', 'episode', 'plugin-audiobook']) {
     for (const logo of [false, true]) {
       for (const context of [false, true]) {
@@ -276,8 +279,7 @@ test('every detail header is field-driven for movies, episodes and plugin media,
         expect(model.title[0]?.name).toBe(name);
         expect(model.title[0]?.logo).toBe(logo ? 'https://media.example/logo.svg' : '');
         expect(model.title[0]?.episodeContext).toBe(context ? 'A series · Season 2, Episode 3' : '');
-        for (const [, doc] of documents) for (const width of [390, 1440]) {
-          const resolved = resolveDocument(doc, width, 'en');
+        for (const { width, header } of headers) {
           const env = { detail: model, load: 'ready', route: 'title', entry: 'probe', small: width < 640, tv: false, still: true, flags: [], season: '' } as unknown as Env;
           const headings: RNode[] = [], contexts: string[] = [];
           const walk = (n: RNode, c: Ctx) => {
@@ -287,7 +289,7 @@ test('every detail header is field-driven for movies, episodes and plugin media,
             if (n.kind === 'box') n.children.forEach(child => walk(child, c));
             if (n.kind === 'repeat') collection(n.over, c, env, n.limit).forEach(item => walk(n.item, item));
           };
-          walk(resolved.routes.title!, { index: 0 });
+          walk(header, { index: 0 });
           expect(headings.length).toBeGreaterThan(0);
           expect(contexts.length > 0).toBe(context);
           if (context) expect(contexts).toEqual(expect.arrayContaining(['show|', 'season|season||show', 'probe|']));
@@ -301,7 +303,7 @@ test('every detail header is field-driven for movies, episodes and plugin media,
       }
     }
   }
-}, 30_000); // Resolves every detail header; slow on a loaded machine.
+}, 30_000);
 
 test('every skin receives only the selected season episodes from the shared collection', async () => {
   const { collection, accessor } = await import('../src/vocabulary');

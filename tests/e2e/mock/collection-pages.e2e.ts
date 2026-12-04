@@ -1,5 +1,6 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { reachHomeCollection } from './home-pagination';
 import { signInMockViewer } from './sign-in';
 
 describe('Home collection pages', () => {
@@ -7,12 +8,7 @@ describe('Home collection pages', () => {
     await signInMockViewer(app, screen);
     try {
       const collection = screen.getByTestId('title-row-2');
-      await browser.mouse.move(720, 700);
-      await expect.poll(async () => {
-        if (await collection.isVisible()) return true;
-        await browser.mouse.wheel(0, 1_200);
-        return false;
-      }, { timeout: 30_000 }).toBe(true);
+      await reachHomeCollection(browser, collection);
       const href = await collection.getAttribute('href');
       const target = new URL(href ?? '', 'http://mock.invalid');
       expect(target.pathname).toBe('/vela/collection/row-2');
