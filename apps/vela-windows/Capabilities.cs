@@ -21,7 +21,7 @@ internal static class Capabilities
                 version = 1,
                 range = true,
                 webgpu = false,
-                demuxContainers = new[] { "mkv", "webm", "mp4", "mpegts" },
+                demuxContainers = new[] { "mkv", "webm", "mp4" },
                 videoDecoders = new[] { "h264", "hevc", "vp9", "av1" },
                 audioDecoders = new[] { "aac", "ac3", "eac3", "dts", "truehd", "flac", "alac", "opus",
                     "vorbis", "mp3", "mp2", "pcm_s16le", "pcm_s24le", "pcm_s32le" }
@@ -29,6 +29,9 @@ internal static class Capabilities
             mpv = new
             {
                 hdrDisplay = DisplayMatch.AnyHdrDisplay(),
+                // Raw transport streams can open at zero but fail nonzero HTTP starts.
+                // Ether can still serve the release through its seekable HLS path.
+                excludedFileContainers = new[] { "mpegts", "m2ts", "ts" },
                 passthrough = audio.Passthrough.Where(wanted.Contains).ToArray(),
                 maxChannels = audio.MaxChannels,
                 // Shared mode resamples to the mixer's rate; exclusive mode opens the device at the source's own.

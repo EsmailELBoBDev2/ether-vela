@@ -62,6 +62,11 @@ internal sealed class Playback : IDisposable
             ["network-timeout"] = "20",
         };
         if (settings.AudioDevice.Length > 0) options["audio-device"] = settings.AudioDevice;
+        if (HostConfiguration.DevelopmentOverride("VELA_MPV_LOG") is { Length: > 0 } log)
+        {
+            options["log-file"] = log;
+            options["msg-level"] = "all=v";
+        }
         return options;
     }
 
