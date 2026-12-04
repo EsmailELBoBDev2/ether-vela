@@ -37,6 +37,7 @@ interface SurfaceSpec { id: string; file: string; contribution: Omit<V.SurfaceCo
 const PAGES: Page[] = [
   { screen: 'sports', page: 'index', file: 'sports/index.json' },
   { screen: 'sports', page: 'game', file: 'sports/game.json' },
+  { screen: 'sports', page: 'detail-return', file: 'sports/detail-return.json' },
   { screen: 'counter', page: 'index', file: 'counter/index.json' },
 ];
 const newsEnabled = process.env.VELA_MOCK_NEWS === '1';
