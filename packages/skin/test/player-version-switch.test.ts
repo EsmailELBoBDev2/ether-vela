@@ -35,16 +35,29 @@ test('a strict refusal keeps a release still advancing and restores a stalled on
   expect(failedVersionSwitch(origin, plan, playing, false, 'version_unavailable')).toMatchObject({ kind: 'restart', position: 242 });
 });
 
-test('an opaque Auto selection is never used to reopen the previous release', () => {
+test('an unknown origin keeps an advancing stream even if the switch times out', () => {
   const auto = { id: 'auto', label: 'Auto · now 1080p', recommended: true, availability: 'instant' } as const;
   const missing = { ...plan, playingVersionId: null, versions: [auto] };
   const origin = versionSwitchOrigin(missing, playing, false);
   expect(origin.versionId).toBeUndefined();
-  expect(failedVersionSwitch(origin, missing, { ...playing, state: 'buffering' }))
-    .toEqual({ kind: 'unavailable', position: 242 });
+  expect(failedVersionSwitch(origin, missing, { ...playing, position: 244 })).toEqual({ kind: 'keep' });
   expect(versionSwitchOrigin({ ...missing, playingVersionId: auto.id }, playing, false).versionId).toBeUndefined();
 });
 
+test('an unknown origin restarts on Auto at the held clock when the outgoing stream stalls', () => {
+  const missing = { ...plan, playingVersionId: null };
+  const origin = versionSwitchOrigin(missing, playing, false);
+  expect(failedVersionSwitch(origin, missing, { ...playing, state: 'buffering', waiting: true, position: 243 }))
+    .toEqual({ kind: 'restart', versionId: null, position: 243, paused: false });
+});
+
+test('an unknown origin preserves an in-flight seek and pause when the replacement fails at zero', () => {
+  const missing = { ...plan, playingVersionId: null };
+  const origin = versionSwitchOrigin(missing, { ...playing, seekTarget: 300, state: 'paused' }, true);
+  const refused = { ...missing, sourceGeneration: 4, sourceFailure: 'version_unavailable' } as const;
+  expect(failedVersionSwitch(origin, refused, { ...playing, sourceGeneration: 4, position: 0, state: 'buffering' }))
+    .toEqual({ kind: 'restart', versionId: null, position: 300, paused: true });
+});
 test('an exact handle needs no picker row, and a legacy explicit row can still be reopened', () => {
   const row = { id: 'explicit', label: 'HDR10 Blu-ray', recommended: false, availability: 'cached' } as const;
   expect(versionSwitchOrigin({ ...plan, versions: [] }, playing, false).versionId).toBe('1080p-release');

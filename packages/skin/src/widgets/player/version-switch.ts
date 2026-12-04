@@ -36,7 +36,8 @@ export function failedVersionSwitch(origin: Origin, plan: Plan | null, sample: S
 
   const current = sample?.sessionId === plan.sessionId && sample.sourceGeneration === plan.sourceGeneration
     && sample.seekGeneration === plan.seekGeneration ? sample : null;
-  const keptPlaying = refusalCode === 'version_unavailable' && !viewerPaused && current && current.position > origin.position;
+  const keptPlaying = (!origin.versionId || refusalCode === 'version_unavailable')
+    && !viewerPaused && current && current.position > origin.position;
   if ((refusalCode === 'feature_unavailable' || keptPlaying) && !plan.sourceFailure && current && !current.waiting
       && current.state === (viewerPaused ? 'paused' : 'playing')) {
     return { kind: 'keep' } as const;
@@ -47,6 +48,5 @@ export function failedVersionSwitch(origin: Origin, plan: Plan | null, sample: S
   const outgoing = current?.sourceGeneration === origin.sourceGeneration ? current : null;
   const moved = outgoing && (outgoing.seekGeneration !== origin.seekGeneration || outgoing.position >= origin.position);
   const position = outgoing?.seekTarget ?? (moved ? outgoing.position : origin.position);
-  if (!origin.versionId) return { kind: 'unavailable', position } as const;
-  return { kind: 'restart', position, versionId: origin.versionId, paused: viewerPaused } as const;
+  return { kind: 'restart', position, versionId: origin.versionId ?? null, paused: viewerPaused } as const;
 }
