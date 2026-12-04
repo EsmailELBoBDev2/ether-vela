@@ -361,7 +361,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
   const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
     && host.env.route === 'home' && host.env.load === 'ready'
-    && !host.env.query && !host.env.still && !!host.env.home?.hero.length && hasHomeHero(node);
+    && !host.env.query && !!host.env.home?.hero.length && hasHomeHero(node);
   const showHomeSecondary = !stageHome || homeSecondaryReady;
   if (section && host.env.load === 'loading') loading.current = host;
   const layout = useMemo<RouteLayoutValue>(() => ({
@@ -379,7 +379,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   }), []);
   useEffect(() => {
     if (showHomeSecondary) return;
-    // A custom hero may have no measurable box. Its absence must not leave the shelves hidden.
+    // A custom hero may have no primary action, or the viewer may move focus elsewhere.
     const fallback = setTimeout(layout.revealHomeSecondary, 2000);
     return () => clearTimeout(fallback);
   }, [showHomeSecondary, layout]);
@@ -1630,6 +1630,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     const press = node.press;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    const openingHero = heroButton && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
     // A static Home hero is already in its final position at the first native layout.
     const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
       && press?.action === 'play' && node.testId === 'hero-primary' && !env.query
@@ -1759,7 +1760,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
               parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
             } else leaveHomeCard();
           }
-          if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, true);
+          if (heroButton && buttonRef.current) {
+            buttonCarry?.focused(buttonRef.current, true);
+            openingHero?.revealHomeSecondary();
+          }
           if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
@@ -1801,8 +1805,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       accessibilityRole: 'summary' as const,
       accessibilityLabel: a11y.accessibilityLabel ?? sectionText(node, ctx, env),
     } : {};
-    const openingHero = hero && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
-    const barLayout = mainHeader || (hero && homeLayout) || openingHero || (revealing && node.role === 'navigation')
+    const barLayout = mainHeader || (hero && homeLayout) || (revealing && node.role === 'navigation')
       ? { onLayout: (e: LayoutChangeEvent) => {
         const { y, height } = e.nativeEvent.layout;
         // A raised in-flow bar can cover the route. An unpositioned navigation
@@ -1812,7 +1815,6 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();
         }
-        if (height > 0) openingHero?.revealHomeSecondary();
         if (revealing && node.role === 'navigation') noteTopBar(height, style.position === 'absolute');
       } }
       : {};
