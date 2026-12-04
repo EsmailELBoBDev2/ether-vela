@@ -45,6 +45,7 @@ export function AddressStep({
 }) {
   const layout = useAuthLayout();
   const look = useLook();
+  const compact = layout?.compact ?? false;
   const latestProbe = useRef(probe);
   latestProbe.current = probe;
   const checked = useLatest(useCallback((value: string) => latestProbe.current(value), []), PROBE_DELAY_MS);
@@ -88,18 +89,18 @@ export function AddressStep({
           accessibilityLiveRegion="polite"
           style={[
             look.box({
-              gap: '14px',
-              padding: '18px',
+              gap: compact ? '8px' : '14px',
+              padding: compact ? '12px' : '18px',
               'border-radius': '18px',
               'background-color': '$ui.raised',
               border: '1px solid $ui.glassEdge',
             }),
-            look.motion('velaEnter0'),
+            !compact && look.motion('velaEnter0'),
           ]}
         >
           <View style={{ gap: 2, alignItems: 'center' }}>
             <Words rows={{ ...eyebrow, 'font-size': '12px', color: '$ui.accent' }}>{found.kindLabel}</Words>
-            <Words rows={{ ...display, 'font-size': '30px', 'line-height': String(DISPLAY_LINE_HEIGHT) }} lines={2} style={{ textAlign: 'center' }}>
+            <Words rows={{ ...display, 'font-size': compact ? '24px' : '30px', 'line-height': String(DISPLAY_LINE_HEIGHT) }} lines={2} style={{ textAlign: 'center' }}>
               {foundName(found)}
             </Words>
             {found.version ? (
