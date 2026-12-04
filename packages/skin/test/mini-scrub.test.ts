@@ -31,11 +31,11 @@ test('DOM bounds and pointer pageX agree within a horizontally scrolled viewport
     ownerDocument: { defaultView: { scrollX: 180 } },
     measureInWindow() { throw new Error('The DOM track is available synchronously'); },
   };
-  let seeks: number | null = null;
+  const seeks: (number | null)[] = [];
   measureScrubTrack(track, bounds => {
-    seeks = scrubResult({ pageX: 320.5, released: true, bounds }, 1000).seek;
+    seeks.push(scrubResult({ pageX: 320.5, released: true, bounds }, 1000).seek);
   });
-  expect(seeks).toBe(100);
+  expect(seeks).toEqual([100]);
 });
 
 test('native measurement keeps the latest release coordinate while layout is pending', () => {
