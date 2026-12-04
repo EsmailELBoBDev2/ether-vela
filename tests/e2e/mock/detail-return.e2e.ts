@@ -74,11 +74,19 @@ for (const origin of cases) {
       await episode.scrollIntoViewIfNeeded();
       await episode.focus();
       await episode.press('Enter');
+      await expect.poll(locationPath).toMatch(/^\/vela\/title\/episode-2-1(?:\?|$)/);
+      await page.keyboard.press('Escape');
+      await expect.poll(locationPath).toMatch(/^\/vela\/title\/season-meridian-2(?:\?|$)/);
+      await expect.poll(() => episode.evaluate(node => node === document.activeElement)).toBe(true);
+
+      const playEpisode = page.getByTestId('play-episode-episode-2-1').filter({ visible: true });
+      await playEpisode.focus();
+      await playEpisode.press('Enter');
       await expect.poll(locationPath).toMatch(/^\/vela\/watch\/episode-2-1(?:\?|$)/);
 
       await screen.getByTestId('player-failure-close').tap();
       await expect.poll(locationPath).toMatch(/^\/vela\/title\/season-meridian-2(?:\?|$)/);
-      await expect.poll(() => episode.evaluate(node => node === document.activeElement)).toBe(true);
+      await expect.poll(() => playEpisode.evaluate(node => node === document.activeElement)).toBe(true);
       await page.keyboard.press('Escape');
       await expect.poll(locationPath).toMatch(/^\/vela\/title\/show-meridian(?:\?|$)/);
       await expect.poll(() => season.evaluate(node => node === document.activeElement)).toBe(true);
