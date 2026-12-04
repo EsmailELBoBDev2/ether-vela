@@ -4,7 +4,7 @@
 // empty rather than estimated.
 import { languageLabel, msg, number, playingRelease, second } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
-import type { Command, PlaybackPlan, Snapshot } from '@vela/player-api';
+import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { selectedVersion, sizeChip } from '../versions';
 import { formatLines, type FormatLines } from './format';
 
@@ -736,7 +736,7 @@ const subtitleLookOf = lastFor((available: boolean | undefined, style: Snapshot[
 const serverStreamOf = lastFor((choice: string, selected: boolean) => ({ choice, selected }));
 const NO_TRACKS: AnyTrack[] = [];
 
-export function present(plan: PlaybackPlan | null, own: Snapshot | null): PlayerView {
+export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?: PlaybackSound): PlayerView {
   const snapshot = belongs(own, plan) ? own : null;
   const position = snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
   const duration = snapshot?.duration ?? plan?.durationSeconds ?? 0;
@@ -796,8 +796,8 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
             end: Math.min(1, r.end / duration),
           }))
         : [],
-    volume: snapshot?.volume ?? 1,
-    muted: snapshot?.muted ?? false,
+    volume: sound?.volume ?? snapshot?.volume ?? 1,
+    muted: sound?.muted ?? snapshot?.muted ?? false,
     speed: snapshot?.speed ?? 1,
     speeds: snapshot?.speeds ?? [],
     audio: audioOptions(plan?.audioTracks ?? NO_TRACKS, snapshot?.audioTracks ?? NO_TRACKS),

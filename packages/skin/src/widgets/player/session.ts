@@ -561,6 +561,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,
+      sound,
       snapshot: playback.phase === 'preparing' ? null
         : snapshot && plan?.sourceFailure === 'version_unavailable'
           ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }

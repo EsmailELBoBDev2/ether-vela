@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Command } from '@vela/player-api';
+import { present } from '../src/widgets/player/present';
 import { playbackSound, watchViewControls } from '../src/widgets/player/sound';
 
 const handoffs: { label: string; command: Command; session: string }[] = [
@@ -20,6 +21,7 @@ for (const { label, command, session } of handoffs) {
       expect(watchViewControls(sound, { command, on: 'retired' }, id))
         .toEqual({ command: undefined, sound: { muted: true, volume: 0.35 } });
     }
+    expect(present(null, null, sound)).toMatchObject({ muted: true, volume: 0.35 });
     expect(playbackSound(sound, { type: 'mute', muted: false }, true)).toEqual({ muted: false, volume: 0.35 });
   });
 }
