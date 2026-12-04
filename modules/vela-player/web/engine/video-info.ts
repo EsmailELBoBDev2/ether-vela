@@ -1,10 +1,6 @@
-export type DynamicRange = 'sdr' | 'hdr10' | 'hlg' | 'dv';
-export interface VideoInfo {
-  width: number;
-  height: number;
-  codec: string;
-  dynamicRange: DynamicRange | null;
-}
+import type { VideoInfo } from '@vela/player-api/video-info';
+export type { DynamicRange, VideoInfo } from '@vela/player-api/video-info';
+
 /** Actual decode/probe facts; absence remains unknown rather than guessing HDR. */
 export function videoInfo(facts: {
   width?: number;
