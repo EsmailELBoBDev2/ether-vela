@@ -6,11 +6,20 @@ import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-re
 import { signInMockViewer } from './sign-in';
 
 describe('Live TV catch-up release gate', () => {
-  test('a muted guide preview stays muted when Watch live opens fullscreen', async ({ app, browser, screen }) => {
+  test('a muted guide preview plays through Watch live and Back on one session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const starts: string[] = [];
+    page.on('request', request => {
+      if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
+      const channel = request.postDataJSON()?.channelId;
+      if (typeof channel === 'string') starts.push(channel);
+    });
     await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    const picture = screen.getByTestId('live-preview-playing');
+    await expect(picture).toBeVisible({ timeout: 25_000 });
+    expect(starts).toHaveLength(1);
     const previewMute = screen.getByRole('button', 'Unmute preview');
     await expect(previewMute).toBeVisible({ timeout: 25_000 });
     await previewMute.tap();
@@ -41,6 +50,11 @@ describe('Live TV catch-up release gate', () => {
     await browser.mouse.move(720, 440);
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
     await app.screenshot('guide-preview-muted-fullscreen');
+    await screen.getByTestId('player-close').tap();
+    await expect(screen.getByTestId('watch-stage')).toBeHidden();
+    await expect(picture).toBeVisible({ timeout: 25_000 });
+    await expect(previewMute).toBeVisible();
+    expect(starts).toHaveLength(1);
     await app.open('/vela/');
   });
 

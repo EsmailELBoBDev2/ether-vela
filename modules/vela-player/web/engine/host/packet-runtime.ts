@@ -58,14 +58,11 @@ export async function activatePacketRuntime(
       if (event.type === 'waiting') context.playback.status = 'buffering';
       else if (event.type === 'playing' || event.type === 'statechange') {
         const state = context.media.runtime.readout.state;
-        // A server command can retire its old producer before the reply
-        // reaches Contract. Its typed failure callback decides whether
-        // this is expected retirement or a real recovery.
-        context.playback.status =
-          state === 'failed' && awaitingReplacement(context, context.media.runtimeGeneration!)
-            ? 'loading'
-            : state;
-        if (context.playback.status === 'playing') {
+        // The runtime reports its decoder state before delivering the typed
+        // failure. The host still has recovery paths and decides when to fail.
+        if (state === 'failed') return;
+        context.playback.status = state;
+        if (state === 'playing') {
           context.playback.failure = null;
           if (context.session.pendingSeek?.authorized) context.session.pendingSeek = undefined;
         }
@@ -156,7 +153,9 @@ export async function activatePacketRuntime(
         }
       });
   cancelled(token.signal);
-  context.playback.status = original.readout.state;
+  const state = original.readout.state;
+  if (state === 'failed') return;
+  context.playback.status = state;
   if (context.session.pendingSeek?.authorized && context.playback.status === 'paused')
     context.session.pendingSeek = undefined;
   publishHostState(context);

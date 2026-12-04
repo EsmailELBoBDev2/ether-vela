@@ -1,5 +1,5 @@
-// Keep the outgoing decoder paused on its last frame until the incoming picture is ready.
-// The controller still owns/stops server sessions; these layers own only presentation.
+// Keep the outgoing channel's last frame during a retune. Watch takes the same
+// session, so unmount its preview to release the media reader and decoder.
 import { memo, useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import type { PlaybackPlan, Command } from '@vela/player-api';
@@ -12,6 +12,11 @@ type Picture = { key: number; plan: PlaybackPlan };
 const freeze: Command = { id: Number.MAX_SAFE_INTEGER, type: 'pause' };
 
 export const TilePicture = memo(function TilePicture() {
+  const tile = useLiveTile();
+  return tile.fullscreen ? null : <PreviewPictures />;
+});
+
+function PreviewPictures() {
   const live = useLiveContext();
   const tile = useLiveTile();
   const { env } = useHost();
@@ -19,32 +24,26 @@ export const TilePicture = memo(function TilePicture() {
   const displayed = useRef<number | undefined>(undefined);
   const [readyKey, setReadyKey] = useState<number>();
   const [pictures, setPictures] = useState<Picture[]>([]);
-  const [wasFullscreen, setWasFullscreen] = useState(tile.fullscreen);
   const incoming = pictures.at(-1);
-  // Preserve the mounted outgoing view through the plan-less tune interval and full screen.
-  // A fresh view on return cannot inherit a paused decoder/consumed command id.
-  if (wasFullscreen !== tile.fullscreen) {
-    setWasFullscreen(tile.fullscreen);
-    if (!tile.fullscreen && tile.plan) setPictures(old => [...old.filter(p => p.key === displayed.current).slice(-1), { key: ++sequence.current, plan: tile.plan! }]);
-  } else if (!tile.fullscreen && tile.plan && incoming?.plan.sessionId !== tile.plan.sessionId) {
+  if (tile.plan && incoming?.plan.sessionId !== tile.plan.sessionId) {
     setPictures(old => [...old.filter(p => p.key === displayed.current).slice(-1), { key: ++sequence.current, plan: tile.plan! }]);
   }
   const commands = useRef(new PreviewMuteCommands()).current;
   const command = commands.next(tile.command?.id, tile.muted, false);
   const Player = live?.Player;
-  const showing = tile.state === 'connecting' || tile.state === 'playing' || tile.fullscreen;
+  const showing = tile.state === 'connecting' || tile.state === 'playing';
   if (!live || !Player || !showing) return null;
   return (
     <View testID="live-preview-picture" style={styles.picture} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {pictures.map((picture, index) => {
-        const active = !tile.fullscreen && picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
+        const active = picture.plan.sessionId === tile.plan?.sessionId && index === pictures.length - 1;
         return <PictureLayer key={picture.key} ready={active && readyKey === picture.key} still={env.still}
           onRevealed={() => { if (sequence.current !== picture.key) return; displayed.current = picture.key; setPictures(old => old.at(-1)?.key === picture.key ? [old[old.length - 1]!] : old); }}>
           <Player plan={active ? tile.plan! : picture.plan} command={active ? command : freeze} ambient
             onSnapshot={active ? snapshot => {
               if (snapshot.sessionId !== picture.plan.sessionId) return;
               if (snapshot.state === 'playing' && !snapshot.waiting && snapshot.totalFrames !== 0) setReadyKey(picture.key);
-              live.controller.tileSnapshot(snapshot);
+              live.controller.tileSnapshot(snapshot, 'preview');
             } : undefined}
             onError={active ? () => live.controller.tileFailed(picture.plan.sessionId) : undefined}
             style={StyleSheet.absoluteFill} />
@@ -52,7 +51,7 @@ export const TilePicture = memo(function TilePicture() {
       })}
     </View>
   );
-});
+}
 
 function PictureLayer({ ready, still, onRevealed, children }: {
   ready: boolean; still: boolean; onRevealed(): void; children: React.ReactNode;
@@ -67,7 +66,7 @@ function PictureLayer({ ready, still, onRevealed, children }: {
     const animation = Animated.timing(opacity, { toValue: 1, duration: still ? 0 : 200, useNativeDriver: true });
     animation.start(({ finished }) => { if (finished) done.current(); });
   }, [ready, still, opacity]);
-  return <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>{children}</Animated.View>;
+  return <Animated.View testID={ready ? 'live-preview-playing' : undefined} style={[StyleSheet.absoluteFill, { opacity }]}>{children}</Animated.View>;
 }
 
 const styles = StyleSheet.create({

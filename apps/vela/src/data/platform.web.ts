@@ -91,6 +91,7 @@ export function platform(): VelaPlatform {
       : { name: 'Vela browser', platform: 'web' },
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
+    embeddedMedia: VelaPlayer.embeddedCapabilities,
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
     page: { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },

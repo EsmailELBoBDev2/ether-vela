@@ -10,7 +10,7 @@ import {
 import { cancelled, delay } from './session';
 import { codecKnown, type LiveSnapshot, type Rendition } from './model';
 import { livePlaylistReloadDelayMs } from './core/source/reload';
-import { gapJump, liveSeekLanding, playableBufferAhead, timeRanges } from './gap-jump';
+import { gapJump, liveSeekLanding, liveStartupPosition, playableBufferAhead, timeRanges } from './gap-jump';
 import { fragmentStart, initFacts } from './init-codecs';
 import type { MediaFetch } from './media-auth';
 import { MediaHttpError, transientMediaHttpStatus } from './read-retry';
@@ -609,10 +609,9 @@ export class SegmentPipeline {
       }
       if (first) {
         let start = live ? Math.max(next.start, position) : position;
-        if (live && !this.startLiveAtEdge) {
-          // An authorized starting position can fall between advertised and playable media.
-          const buffered = timeRanges(this.video.buffered);
-          const landing = liveSeekLanding(start, buffered)?.position ?? gapJump(start, buffered, true);
+        if (live) {
+          // The playlist clock can precede the first playable frames, including at the live edge.
+          const landing = liveStartupPosition(start, timeRanges(this.video.buffered));
           if (landing === null) {
             sequence++;
             continue;

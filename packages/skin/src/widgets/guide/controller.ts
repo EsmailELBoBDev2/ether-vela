@@ -5,7 +5,7 @@
 import type { Snapshot } from '@vela/player-api';
 import { advanceGuideClock, loadGuide, time, guideRetry, VelaError, type Images, type GuideChannel, type GuideModel } from '@vela/core';
 import type { LiveSource } from './source';
-import { Tile, type TileView } from './tile';
+import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure } from './diagnostics';
 import { coversRange, timeWindow } from './navigation';
@@ -326,8 +326,8 @@ export class LiveController {
     this.tile.tuneIn();
   }
 
-  tileSnapshot(snapshot: Snapshot): void {
-    this.tile.snapshot(snapshot);
+  tileSnapshot(snapshot: Snapshot, surface: TileSurface): void {
+    this.tile.snapshot(snapshot, surface);
     if (this.tile.view().state === 'playing') this.remember(this.tile.target);
   }
 
@@ -338,8 +338,8 @@ export class LiveController {
     this.tile.restart(channelId);
   }
 
-  tileFailed(sessionId?: string): void {
-    if (!sessionId || this.tile.view().plan?.sessionId === sessionId) this.tile.fail();
+  tileFailed(sessionId: string): void {
+    if (this.tile.ownsSurface('preview', sessionId)) this.tile.fail();
   }
 
   // ---- Flicking ----

@@ -101,7 +101,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     initialSound: tile && (tile.plan || tile.command) ? { muted: tile.muted } : undefined,
     failure: tile?.failure ?? null,
     retrying: tile?.retrying ?? null,
-    snapshot: (value: Parameters<typeof live.controller.tileSnapshot>[0]) => live.controller.tileSnapshot(value),
+    snapshot: (value: Parameters<typeof live.controller.tileSnapshot>[0]) => live.controller.tileSnapshot(value, 'watch'),
     retry: () => live.controller.retryWatch(id),
     updatePlan: (plan: Parameters<typeof live.controller.updateWatchPlan>[0]) => live.controller.updateWatchPlan(plan),
   } : undefined;

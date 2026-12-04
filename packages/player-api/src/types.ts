@@ -138,6 +138,8 @@ export interface VelaPlayerModule {
   setMediaAccess(access: MediaAccess | null): void;
   /** The host's current playback capabilities. The controller adds the device and protocol versions. */
   capabilities(): Promise<PlayerCapabilities>;
+  /** What in-page playback surfaces play, when their engine differs from Watch. */
+  embeddedCapabilities?(): Promise<PlayerCapabilities>;
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
   /** What the app's audio engine plays (music, audiobooks, podcasts), for their playback requests: the

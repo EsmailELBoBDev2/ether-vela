@@ -30,6 +30,8 @@ export interface VelaPlatform {
   appVersion: string;
   /** What the player plays (`VelaPlayer.capabilities()`); sign-in does not wait for it. */
   media: MediaCapabilities | Promise<MediaCapabilities>;
+  /** Probe the engine used by in-page video when it differs from the main player. */
+  embeddedMedia?: () => Promise<MediaCapabilities>;
   /** What the app's audio engine plays (`VelaPlayer.audioCapabilities()`): music, audiobooks and
    * podcasts are declared with this, never with the video player's list (a desktop's native video host
    * decodes far less audio than the page's own engine that plays them). Absent, or failing: `media`. */
