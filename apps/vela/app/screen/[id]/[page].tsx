@@ -1,16 +1,20 @@
 // A page of a plugin screen (the Sports game page), drawn from its document. Like a title page it
 // opens over the page it came from: framed on desktop, web and tablets, the whole screen on a TV and
 // a phone. Back, Menu and Escape close it; on the web so does a click on the dimmed page around it.
-import { Redirect, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { Redirect, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { router } from '../../../src/router';
 import { useCallback, useMemo } from 'react';
-import { View } from 'react-native';
+import { BackHandler, Platform, View } from 'react-native';
 import { screenDocumentHref } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
-import { SkinRoute, useReturnFocus } from '@vela/skin';
+import { ScreenActive } from '@vela/skin';
+import { HostContext } from '@vela/skin/src/host';
+import { holdBack } from '@vela/skin/src/menu-key';
+import { systemTvFocus } from '@vela/skin/src/tv-focus';
 import { ScreenView } from '@vela/skin/src/screen/host';
 import { useVela } from '../../../src/vela';
-import { DetailSystemBars, ModalRouteFrame, useModalRoute } from '../../../src/modal-route';
+import { closeModal } from '../../../src/modal-motion';
+import { PageFrame } from '../../../src/page-frame';
 import { useAppScreenActions } from '../../../src/screen-actions';
 import { previewDocUrl, previewToken } from '../../../src/screen-preview';
 import { screenLandingHref } from '../../../src/plugin-screens';
@@ -20,7 +24,7 @@ const PREVIEW_QUERY_KEYS = new Set(['screenPreview', 'previewDoc', 'previewFrame
 export default function ScreenPage() {
   const { id = '', page = '', ...rest } = useLocalSearchParams<{ id: string; page: string } & Record<string, string>>();
   const vela = useVela();
-  const host = vela.host('screen', id, undefined, { modal: true });
+  const host = vela.host('screen', id);
   const focused = useIsFocused();
   const entry = useVelaState(state => state.home.value?.screens.find(screen => screen.id === id));
   const previewing = Boolean(previewToken() || previewDocUrl());
@@ -34,27 +38,37 @@ export default function ScreenPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [JSON.stringify(rest)]);
   const landing = screenLandingHref(entry, page, rest);
-  const back = useModalRoute(useCallback(() => {
+  const back = useCallback(() => closeModal(() => {
     if (router.canGoBack()) router.back();
     else if (entry) router.replace({ pathname: '/screen/[id]', params: { id: entry.id } });
     else router.replace('/');
-  }, [entry]), !landing);
+  }), [entry]);
   const setParams = useCallback((next: Record<string, string>) => {
     router.setParams({ ...Object.fromEntries(Object.keys(params).map(name => [name, undefined])), ...next });
   }, [params]);
   const actions = useAppScreenActions({ host, back, setParams });
-  useReturnFocus(focused && !landing);
+  useFocusEffect(useCallback(() => {
+    if (landing) return;
+    if (systemTvFocus()) return holdBack(() => { back(); return true; }, { fallback: true });
+    if (Platform.OS !== 'web') {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
+      return () => subscription.remove();
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); back(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [back, !!landing]));
   if (landing) return <Redirect href={landing} />;
   if (!host || !id || !page || !href) return <View style={{ flex: 1 }} />;
   return (
-    <DetailSystemBars>
-      <ModalRouteFrame active={focused} still={host.env.still} entry={href} ready>
-        <SkinRoute node={host.doc.pluginPage} host={{
-          ...host,
-          dispatch: (action, arg) => action === 'back' || (action === 'close' && !arg) ? back() : host.dispatch(action, arg),
-          children: <ScreenView target={{ kind: 'screen', id, page }} href={href} params={params} host={host} active={focused} actions={actions} />,
-        }} />
-      </ModalRouteFrame>
-    </DetailSystemBars>
+    <ScreenActive.Provider value={focused}>
+      <HostContext.Provider value={host}>
+        <PageFrame host={host} close={back} active={focused}>
+          <ScreenView target={{ kind: 'screen', id, page }} href={href} params={params} host={host} active={focused} actions={actions} />
+        </PageFrame>
+      </HostContext.Provider>
+    </ScreenActive.Provider>
   );
 }
