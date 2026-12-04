@@ -8,6 +8,7 @@ import { hasMediaDownloads, hasOfflineProgress, type DownloadResolution, type Do
 import { detailModel } from '../discovery/models';
 import type { DetailModel } from '../models';
 import { randomId } from '../protocol/id';
+import { isOfflinePlayback, offlinePlaybackSessionId } from './playback/offline';
 import type { AuthPhase } from './auth';
 import type { VelaPlatform } from './platform';
 import type { Session } from './session';
@@ -596,7 +597,7 @@ export function localPlaybackPlan(
   const rawPosition = options?.positionSeconds ?? item.title.watch?.positionSeconds ?? 0;
   const positionSeconds = duration > 0 ? Math.min(Math.max(0, rawPosition), duration) : Math.max(0, rawPosition);
   return {
-    sessionId: options?.sessionId ?? `local-${item.titleId}-${randomId()}`,
+    sessionId: options?.sessionId ?? offlinePlaybackSessionId(item.titleId),
     revision: 1,
     sourceGeneration: 0,
     seekGeneration: 0,
@@ -1437,7 +1438,7 @@ export class Downloads {
   /** Replay only entries belonging to the authenticated viewer, retaining failed writes for retry. */
   replayProgress(): Promise<void> {
     const { auth, playback } = this.box.get();
-    if (!this.port || auth.phase !== 'signed-in' || !this.state.outbox.length || playback?.sessionId.startsWith('local-')) return Promise.resolve();
+    if (!this.port || auth.phase !== 'signed-in' || !this.state.outbox.length || isOfflinePlayback(playback?.sessionId)) return Promise.resolve();
     return this.replaying ??= this.flushProgress().catch(() => {}).finally(() => { this.replaying = undefined; });
   }
 

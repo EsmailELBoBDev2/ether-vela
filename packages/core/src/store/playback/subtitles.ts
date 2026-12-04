@@ -1,6 +1,7 @@
 import { hasSubtitleSearch, type SubtitleLanguages, type SubtitleSearchResult } from '../../adapter/media-actions';
 import { deviceLanguages, type SubtitleLanguage } from '../../subtitle-languages';
 import type { PlaybackState } from '../playback';
+import { isOfflinePlayback } from './offline';
 import type { Session } from '../session';
 import type { PlaybackPlan } from '../../wire';
 
@@ -9,7 +10,7 @@ export class PlaybackSubtitles {
   constructor(private readonly session: Session, private readonly current: () => PlaybackState) {}
 
   get available(): boolean {
-    if (this.current().sessionId.startsWith('local-')) return false;
+    if (isOfflinePlayback(this.current().sessionId)) return false;
     try { return hasSubtitleSearch(this.session.selected().adapter); } catch { return false; }
   }
 

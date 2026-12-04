@@ -9,6 +9,7 @@ import type * as V from '../wire';
 import type { SubtitleSearchResult } from '../adapter/media-actions';
 import type { SubtitleLanguage } from '../subtitle-languages';
 import { PlaybackSubtitles } from './playback/subtitles';
+import { isOfflinePlayback, offlineCheckpoint, offlineTrackPlan } from './playback/offline';
 import type { SessionLifecycle } from './playback/session-lifecycle';
 import { reopenedOther, showsKind, withoutKinds, type Before, type Echo, type TrackPick, type SentOn, type TracksCommand } from './playback/track-pick';
 import type { Connection } from '../adapter/connection';
@@ -967,7 +968,7 @@ export class Playback {
       });
       return;
     }
-    if (sessionId.startsWith('local-') && current.sessionId === sessionId) {
+    if (isOfflinePlayback(sessionId) && current.sessionId === sessionId) {
       this.patch({ phase: 'failed', error: 'Could not play this download' });
       return;
     }
@@ -1158,20 +1159,12 @@ export class Playback {
    */
   async command(sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer', trackCursor?: TrackCursor): Promise<boolean> {
     const current = this.box.get().playback;
-    if (sessionId.startsWith('local-')) {
+    if (isOfflinePlayback(sessionId)) {
       const plan = current.sessionId === sessionId ? current.plan : null;
       if (!plan) return false;
       if (command.kind === 'stop') await this.stop();
       if (command.kind === 'pause') await this.checkpointDownload()?.catch(() => {});
-      if (command.kind === 'tracks') {
-        const { audioTrackId, subtitleTrackId } = command;
-        this.patch({ plan: {
-          ...plan,
-          revision: plan.revision + 1,
-          ...(plan.audioTracks.some(t => t.id === audioTrackId) ? { selectedAudioTrackId: audioTrackId } : {}),
-          ...(subtitleTrackId === null || plan.subtitleTracks.some(t => t.id === subtitleTrackId) ? { selectedSubtitleTrackId: subtitleTrackId } : {}),
-        } });
-      }
+      if (command.kind === 'tracks') this.patch({ plan: offlineTrackPlan(plan, command) });
       // File seeks and pause/resume happen in the native player.
       return true;
     }
@@ -1767,7 +1760,7 @@ export class Playback {
    * False when the session is gone (the server ended it, or it cannot be read): the caller starts over. `ended` is
    * called when the read says the session ended or is no longer known. */
   async refresh(sessionId: string, ended?: () => void): Promise<boolean> {
-    if (sessionId.startsWith('local-')) return this.box.get().playback.sessionId === sessionId;
+    if (isOfflinePlayback(sessionId)) return this.box.get().playback.sessionId === sessionId;
     try {
       const connection = await this.session.ready();
       const snapshot = await connection.adapter.sessionSnapshot(sessionId);
@@ -1803,7 +1796,7 @@ export class Playback {
    * reopens in the existing session; an explicit version remains pinned and lets the chrome offer
    * another version at the held position. */
   async originalLost(sessionId: string, positionSeconds: number, failedSourceGeneration?: number): Promise<OriginalLostResult> {
-    if (sessionId.startsWith('local-')) {
+    if (isOfflinePlayback(sessionId)) {
       this.recover(sessionId);
       return 'superseded';
     }
@@ -1884,7 +1877,7 @@ export class Playback {
 
   /** The player's progress report. */
   async observe(sessionId: string, observation: V.PlayerObservation): Promise<V.Ack> {
-    if (sessionId.startsWith('local-')) {
+    if (isOfflinePlayback(sessionId)) {
       const { playback } = this.box.get();
       if (playback.sessionId === sessionId && !observation.error && observation.state !== 'buffering') {
         const ended = observation.state === 'ended';
@@ -2150,14 +2143,8 @@ export class Playback {
   /** Persist the latest local position before the app is suspended or the view closes. */
   checkpointDownload(observedAt?: string): Promise<void> | undefined {
     const { sessionId, plan } = this.box.get().playback;
-    if (!sessionId.startsWith('local-') || !plan?.titleId || this.lastPosition?.sessionId !== sessionId) return;
-    return this.downloads?.recordProgress({
-      titleId: plan.titleId,
-      positionSeconds: this.restartAt(),
-      durationSeconds: plan.durationSeconds,
-      completed: this.lastPosition.ended,
-      observedAt,
-    });
+    const checkpoint = offlineCheckpoint(sessionId, plan, this.lastPosition, observedAt);
+    if (checkpoint) return this.downloads?.recordProgress({ ...checkpoint, positionSeconds: this.restartAt() });
   }
 
   /** Stop playing: the server releases the session at the plan's generations. */
@@ -2169,7 +2156,7 @@ export class Playback {
     this.end();
     this.watch = undefined;
     this.box.update('playback', () => initialPlayback);
-    if (plan?.sessionId.startsWith('local-')) {
+    if (isOfflinePlayback(plan?.sessionId)) {
       await checkpoint;
       void this.downloads?.replayProgress();
       return;
@@ -2343,7 +2330,7 @@ export class Playback {
    */
   trickplayFrame(sessionId: string, seconds: number): TrickplayFrame | null {
     const { plan } = this.box.get().playback;
-    if (!plan || sessionId.startsWith('local-') || plan.sessionId !== sessionId || plan.live || plan.channelId) return null;
+    if (!plan || isOfflinePlayback(sessionId) || plan.sessionId !== sessionId || plan.live || plan.channelId) return null;
     const offer = plan.trickplay ?? this.readTrickplayOffer(sessionId, plan.sourceGeneration);
     if (!offer) return null;
     return this.trickplay.frame(sessionId, plan.sourceGeneration, offer, seconds, async (index, etag, signal) => {
