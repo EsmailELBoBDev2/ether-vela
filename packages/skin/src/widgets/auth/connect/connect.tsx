@@ -53,6 +53,7 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
     : plexLink ? { step: { page: 'plex' }, history: [initialAuthFlow(count).step] } : initialAuthFlow(count));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
   // The viewer chose to sign in with a username and password rather than Plex.
   const [typing, setTyping] = useState(false);
@@ -158,6 +159,8 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
   const controlHeight = layout?.controlHeight ?? 56;
   const failure = error || (step.page === 'signin' && auth?.phase !== 'offline' && auth?.error) || '';
   const extras = <>
+    {step.page === 'signin' && target === auth?.serverId && auth.phase === 'signed-out' && !!auth.retryAt && authActions?.retry
+      ? <Pill label="Retry" testID="auth-retry" disabled={busy} onPress={() => void run(() => authActions.retry!())} /> : null}
     {onDownloads && step.page === 'signin' ? <Pill label="Open Downloads" testID="signin-downloads" height={48} onPress={onDownloads} /> : null}
     {auth?.secureOrigin && step.page === 'signin' ? <Pill label="Use secure connection" height={48} onPress={() => void run(async () => { const result = await authActions?.secureSwitch(); if (result?.error) return result; if (result?.url) { if (Platform.OS === 'web') window.location.assign(result.url); else await Linking.openURL(result.url); } })} /> : null}
     {note && step.page === 'signin' ? <Words rows={{ 'font-size': '14px', color: '$ui.inkSecondary' }} style={{ textAlign: 'center' }}>{note}</Words> : null}
@@ -180,7 +183,7 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
     />;
   } else if (step.page === 'address') {
     page = <StepFrame title={copy.title} subtitle={copy.subtitle}
-      body={<AddressStep servers={[]} busy={busy} probe={url => actions.probe(url)} onAdd={add} onSelect={select} onRemove={id => void run(() => actions.remove(id))} error={error} />} />;
+      body={<AddressStep address={address} onAddress={setAddress} servers={[]} busy={busy} probe={url => actions.probe(url)} onAdd={add} onSelect={select} onRemove={id => void run(() => actions.remove(id))} error={error} />} />;
   } else if (step.page === 'choose') {
     page = <StepFrame title={copy.title} subtitle={copy.subtitle}
       body={<><ServerList servers={servers} brandingName={brandingName} canRemoveSelected={auth?.phase !== 'signed-in'} busy={busy} onSelect={select} onRemove={id => void run(() => actions.remove(id))} />{alert}</>}
@@ -228,7 +231,7 @@ function WelcomeMark() {
   const look = useLook();
   const height = stage?.layout.compact ? 44 : 52;
   return <View accessible accessibilityRole="header" accessibilityLabel="Vela" style={{ height, width: height * WORDMARK_ASPECT }}>
-    {stage?.ready !== false ? <Wordmark height={height} write={!look.still} delay={stage?.first ? SAIL_DRAWN_MS - 700 : 120} colour={look.ui.ink} /> : null}
+    {stage?.ready !== false ? <Wordmark height={height} write={!look.still && !stage?.plan.split} delay={stage?.first ? SAIL_DRAWN_MS - 700 : 120} colour={look.ui.ink} /> : null}
   </View>;
 }
 

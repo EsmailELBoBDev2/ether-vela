@@ -587,9 +587,11 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   );
   // Auth draws its backdrop across the whole window. Its stage positions the controls
   // using the physical insets because the navigator gives these routes zero padding.
+  const screen = Dimensions.get('screen');
+  const handsetLandscape = navigatorPadsSystemBars ? screen.width > screen.height : undefined;
   const authViewport: Viewport = useMemo(
-    () => ({ ...viewport, width: windowWidth, insets: safeArea, sides: undefined }),
-    [viewport, windowWidth, safeArea],
+    () => ({ ...viewport, width: windowWidth, insets: safeArea, sides: undefined, handsetLandscape }),
+    [viewport, windowWidth, safeArea, handsetLandscape],
   );
   // Ordinary content screens can have their system bars consumed by the navigator.
   const contentViewport: Viewport = useMemo(() => navigatorPadsSystemBars

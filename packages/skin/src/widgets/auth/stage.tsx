@@ -113,18 +113,18 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   // The backdrop fills the window. Keep interactive controls within its safe areas.
   const sideLeft = viewport.insets.left;
   const sideRight = viewport.insets.right;
-  const glide = move.ms > 0 && !look.still ? {
+  const glide = move.ms > 0 && !look.still && !layout.compact && !plan.split ? {
     transitionProperty: ['top', 'bottom'],
     transitionDuration: move.ms,
     transitionTimingFunction: easing(move.ease),
   } as unknown as ViewStyle : null;
   const column: ViewStyle = plan.split
-    ? { position: 'absolute', left: plan.pane, right: sideRight, top: viewport.insets.top + 12, bottom: plan.contentBottom }
+    ? { position: 'absolute', left: plan.pane, right: sideRight, top: viewport.insets.top + 12, bottom: Math.max(plan.contentBottom, viewport.insets.bottom + 12) }
     : { position: 'absolute', left: sideLeft, right: sideRight, top: plan.contentTop, bottom: plan.contentBottom };
   const Frame = tv ? (TVFocusGuideView ?? View) : View;
   const stage = (
     <View style={StyleSheet.absoluteFill} onLayout={event => { setHeight(event.nativeEvent.layout.height); setWidth(event.nativeEvent.layout.width); }}>
-      {ready ? <Horizon plan={plan} width={width} height={height} maxSail={maxSail} waiting={waiting} branding={branding} draw={first} move={move} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]} />}
+      {ready ? <Horizon plan={plan} width={width} height={height} maxSail={maxSail} waiting={waiting} branding={branding} draw={first && !plan.split} move={layout.compact ? { ms: 0, ease: HORIZON_EASE } : move} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]} />}
       <Frame
         {...(immersive ? { trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : {})}
         style={StyleSheet.absoluteFill} pointerEvents="box-none"
@@ -134,7 +134,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
           testID="auth-stage-scroll"
           style={{ flex: 1 }}
           scrollEnabled={!immersive}
-          contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', justifyContent: plan.split ? 'center' : undefined, paddingBottom: 4 }}
+          contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', justifyContent: plan.split ? 'center' : undefined, paddingVertical: plan.split ? 6 : 0, paddingBottom: plan.split ? 6 : 4 }}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
