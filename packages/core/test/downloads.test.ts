@@ -6,6 +6,7 @@ import {
   checkDownloadSpace,
   Downloads,
   downloadedDetailModel,
+  downloadFilePaths,
   downloadNeedsReplacement,
   downloadPercent,
   FREE_SPACE_RESERVE_BYTES,
@@ -430,6 +431,7 @@ describe('Downloads slice isolation, lifecycle & replacement', () => {
     const queued = await h.downloads.enqueue('101');
     expect(queued?.status).toBe('queued');
     expect(queued?.previousCompleted?.mediaPath).toBe('srv-plex/viewer-1/101/media-old.mkv');
+    expect(downloadFilePaths(queued!)).toContain('srv-plex/viewer-1/101/media-old.mkv');
     // Still playable via the previous completed copy while downloading the replacement:
     expect(h.downloads.isPlayable('101')).toBe(true);
     const planDuringReplace = await h.downloads.planFor('101');
