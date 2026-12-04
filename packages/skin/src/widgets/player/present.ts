@@ -581,9 +581,12 @@ function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, s
   const decoderLimit = (limit?.reason && DECODER_LIMITS.has(limit.reason)) || (!limit && decision
     && /exceeds \d+p limit|exceeds \d+px width limit|video codec \S+ not supported|client lacks/i.test(decision));
   if (decoderLimit) return msg('player.quality.playingDeviceLimit', sizes);
-  const reason = (limit && qualityLimitReason(limit.reason, '')) ||
-    (decision && /\s/.test(decision) && !/^transcode;/i.test(decision) ? decision : '');
-  return reason ? msg('player.quality.playingBecause', { resolution: delivered, reason })
+  const reason = limit?.reason === 'output_profile_unavailable'
+    ? msg('player.qualityReason.higher_output_unavailable')
+    : (limit && qualityLimitReason(limit.reason, '')) ||
+      (decision && /\s/.test(decision) && !/^transcode;/i.test(decision) ? decision : '');
+  return reason && !/^not available[.!]?$/i.test(reason.trim())
+    ? msg('player.quality.playingBecause', { resolution: delivered, reason })
     : msg('player.quality.playingLowerOutput', sizes);
 }
 

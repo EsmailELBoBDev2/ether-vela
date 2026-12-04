@@ -2,7 +2,7 @@ import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import type { Request } from 'playwright';
 import { runningBrowserPage } from '../muted-browser';
-import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
+import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 type Page = ReturnType<typeof runningBrowserPage>;
@@ -535,10 +535,14 @@ describe('Disc menus deterministic release gate', () => {
         if (method === 'd-pad') {
           for (const key of ['ArrowRight', 'Enter', 'ArrowRight']) await send(() => stage.press(key));
         } else await send(press);
+        const firstPlaying = page.waitForRequest(request => request.method() === 'POST' &&
+          new URL(request.url()).pathname.endsWith('/observations') && request.postDataJSON().state === 'playing');
         const chapter = await send(method === 'd-pad' ? () => stage.press('Enter') : press);
         expect(chapter).toMatchObject({ state: { mode: 'play', plan: { positionSeconds: 24 } } });
         await expect(screen.getByTestId('disc-play')).toBeVisible();
-        await waitForVideoReady(browser, screen);
+        const position = (await firstPlaying).postDataJSON().positionSeconds;
+        expect(position).toBeGreaterThanOrEqual(24);
+        expect(position).toBeLessThanOrEqual(25);
         const requests: unknown[] = [];
         const record = (request: Request) => {
           if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/input')) requests.push(request.postDataJSON());

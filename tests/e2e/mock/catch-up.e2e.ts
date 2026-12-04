@@ -8,16 +8,14 @@ import { signInMockViewer } from './sign-in';
 describe('Live TV catch-up release gate', () => {
   test('a muted guide preview stays muted when Watch live opens fullscreen', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
-    await app.open('/vela/live');
-    const tune = screen.getByRole('button', /^Tune in to /);
-    await expect(tune).toBeVisible();
-    await tune.tap();
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
     const previewMute = screen.getByRole('button', 'Unmute preview');
     await expect(previewMute).toBeVisible({ timeout: 25_000 });
     await previewMute.tap();
     await screen.getByRole('button', 'Mute preview').tap();
     await expect(previewMute).toBeVisible();
-    const page = runningBrowserPage(new URL(await browser.url()).origin);
     const firstMuteLabel = await page.evaluateHandle(() => ({ label: new Promise<string>(resolve => {
       const observer = new MutationObserver(() => {
         const label = document.querySelector('[data-testid="player-mute"]')?.getAttribute('aria-label');
