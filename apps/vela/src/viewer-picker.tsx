@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, View } from 'react-native';
+import { Image, ScrollView, View, useWindowDimensions } from 'react-native';
 import type { SavedProfile, Vela, ViewerSelection } from '@vela/core';
 import { Alert, Field, Label, Pill, Words } from '@vela/skin/src/widgets/common/controls';
 import { Dialog } from '@vela/skin/src/widgets/common/dialog';
 import { useLook } from '@vela/skin/src/widgets/common/look';
+import { ProfileName } from '@vela/skin/src/widgets/auth/profile-name';
+import { tvControlScale } from '@vela/skin/src/tv-scale';
+import { isTvFocus } from '@vela/skin/src/tv-focus';
 import { DismissScope } from '@vela/skin/src/escape';
 import { VIEWER_AWAY_HOURS, type ViewerPromptSettings } from './viewer-prompt-settings';
 
@@ -32,6 +35,8 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const look = useLook();
+  const { height } = useWindowDimensions();
+  const labelSize = Math.round(isTvFocus() ? 18 * tvControlScale(height) : 15);
 
   useEffect(() => {
     try { setServers(store.auth.savedViewers()); }
@@ -103,7 +108,8 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted,
           const active = activeServer === server.id && server.active?.accountId === account.id && server.active.profileId === profile.id;
           return <View key={profile.id} style={{ flexDirection: 'row', gap: 8 }}>
             <View style={{ flex: 1 }}>
-              <Pill label={`${profile.name}${active ? ' ✓' : ''}`} preferFocus={active} disabled={busy} onPress={() => active && !prompted ? onClose() : activate(choice)}>
+              <Pill label={`${profile.name}${active ? ' ✓' : ''}`} labelContent={<ProfileName name={`${profile.name}${active ? ' ✓' : ''}`} size={labelSize} centered={false} />}
+                preferFocus={active} disabled={busy} onPress={() => active && !prompted ? onClose() : activate(choice)}>
                 {icon(profile.name, profile.avatar ?? (active ? avatar : undefined))}
               </Pill>
             </View>
@@ -121,7 +127,9 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted,
             const drillIn = item.profiles.length !== 1 || (active && canBrowse);
             return <View key={item.id} style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1 }}>
-                <Pill label={`${item.name} · ${item.profiles.length} ${item.profiles.length === 1 ? 'profile' : 'profiles'}${active ? ' ✓' : ''}`} preferFocus={active} disabled={busy}
+                <Pill label={accountLabel(item.name, item.profiles.length, active)}
+                  labelContent={<ProfileName name={accountLabel(item.name, item.profiles.length, active)} size={labelSize} centered={false} />}
+                  preferFocus={active} disabled={busy}
                   onPress={() => drillIn ? setOpened({ serverId: row.id, accountId: item.id }) : active && !prompted ? onClose() :
                     activate({ serverId: row.id, selection: { accountId: item.id, profileId: profile.id }, profile })}>
                   {icon(item.name, item.avatar ?? (active ? avatar : profile?.avatar))}
@@ -142,4 +150,8 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted,
       <Pill label={challenge || opened || removing || editingSettings ? 'Back' : 'Close'} onPress={back} disabled={busy} testID="viewer-picker-close" />}
     </Dialog>
   </DismissScope>;
+}
+
+function accountLabel(name: string, count: number, active: boolean): string {
+  return `${name} · ${count} ${count === 1 ? 'profile' : 'profiles'}${active ? ' ✓' : ''}`;
 }
