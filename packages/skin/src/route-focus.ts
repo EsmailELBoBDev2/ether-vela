@@ -10,7 +10,7 @@
 import { createContext, useContext, useMemo } from 'react';
 import { Dimensions, Platform, TVEventHandler } from 'react-native';
 import type { Focusable } from './escape';
-import { isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus } from './route-focus-policy';
+import { interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus } from './route-focus-policy';
 import { viewerScrolledSince } from './opening-scroll';
 
 export interface RouteFocus {
@@ -25,6 +25,7 @@ export const RouteFocusContext = createContext<RouteFocus | null>(null);
 /** When the viewer last pressed or swiped on the remote (focus changes are not theirs). */
 let lastViewerPress = 0;
 let lastViewerDirection = 0;
+let lastReturnInterrupt = 0;
 let listening = false;
 function listen(): void {
   if (listening || typeof TVEventHandler?.addListener !== 'function') return;
@@ -32,6 +33,7 @@ function listen(): void {
   TVEventHandler.addListener(event => {
     if (event.eventType === 'focus' || event.eventType === 'blur') return;
     lastViewerPress = Date.now();
+    if (interruptsReturnFocus(event.eventType)) lastReturnInterrupt = lastViewerPress;
     if (isOpeningDirection(event.eventType)) lastViewerDirection = lastViewerPress;
   });
 }
@@ -76,6 +78,11 @@ function onFirstScreen(target: Focusable, answer: (visible: boolean) => void): v
 export function viewerPressedSince(time: number): boolean {
   if (Platform.isTV) listen();
   return lastViewerPress > time;
+}
+
+export function viewerInterruptedReturnSince(time: number): boolean {
+  if (Platform.isTV) listen();
+  return lastReturnInterrupt > time;
 }
 
 /** A fresh direction counts immediately. The select that opened the route may still send its key-up. */

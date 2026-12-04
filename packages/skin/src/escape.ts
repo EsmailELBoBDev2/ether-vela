@@ -13,7 +13,7 @@ import { useHost } from './host';
 import { selectEnv } from './host-source';
 import { holdBack } from './menu-key';
 import { restoreRouteFocus, returnFocusTarget } from './route-focus-policy';
-import { viewerPressedSince } from './route-focus';
+import { viewerInterruptedReturnSince } from './route-focus';
 import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
 
 /** A press button that can take focus: a DOM element on the web, a native view on TV. */
@@ -136,6 +136,7 @@ export function leaveButton(target: Focusable): void {
 
 /** When focus is asked back again after the first frame (ms after the route comes back). */
 const RETURN_RETRY_MS = [150, 400];
+const TV_RETURN_RETRY_MS = [...RETURN_RETRY_MS, 900, 1600];
 
 /** On TV, a route that comes back to the top (Back from a title over home) puts focus back on the
  * button that left it, which is still drawn underneath; without this nothing on it shows focus. */
@@ -157,7 +158,7 @@ export function useReturnFocus(focused: boolean): void {
     const seasonReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|season|');
     let revealed = false;
     const apply = () => {
-      if (viewerPressedSince(returned) || seasonReturn && (revealed || viewerScrolledSince(returned))) return;
+      if (viewerInterruptedReturnSince(returned) || seasonReturn && (revealed || viewerScrolledSince(returned))) return;
       const target = returnFocusTarget(pressed, mounted);
       if (!target) return;
       focusOn(target);
@@ -173,7 +174,8 @@ export function useReturnFocus(focused: boolean): void {
       }
     };
     const frame = requestAnimationFrame(apply);
-    const timers = Platform.isTV || seasonReturn ? RETURN_RETRY_MS.map(ms => setTimeout(apply, ms)) : [];
+    const retries = Platform.isTV ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
+    const timers = retries.map(ms => setTimeout(apply, ms));
     return () => {
       cancelAnimationFrame(frame);
       timers.forEach(clearTimeout);
