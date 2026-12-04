@@ -143,7 +143,7 @@ describe('Film deterministic release gate', () => {
     }
   });
 
-  test('Quality can choose another version after a terminal playback failure', async ({ app, browser, screen }) => {
+  test('the failure screen can start another version after a terminal playback failure', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const version = `${title}-0000-4000-8000-000000000001`;
@@ -156,7 +156,7 @@ describe('Film deterministic release gate', () => {
         : route.continue(), { times: 1 });
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${version}`);
       await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 20_000 });
-      await screen.getByTestId('player-quality-button').tap();
+      await screen.getByRole('button', 'Play another version').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
       await screen.getByRole('radio', /1080p WEB-DL/).tap();
       await waitForVideoReady(browser, screen);

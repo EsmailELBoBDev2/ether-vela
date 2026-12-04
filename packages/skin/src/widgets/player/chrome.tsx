@@ -368,10 +368,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     duration: view.duration, ...stepTarget(delta),
   });
   const toggle = (menu: Exclude<Opened, null>) => {
-    if (menu === 'quality' && !state.plan && chooseStartVersion) {
-      chooseStartVersion();
-      return;
-    }
     // One version read per opening of the quality menu, never a poll while it stands open.
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
     setOpened(current => (current === menu ? null : menu));
@@ -635,13 +631,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts look={look} top={chromeUp ? top : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
-      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && !failed && styles.menuAboveStatus]}
+      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
         <BottomBar
           look={look}
           state={controlsState}
           view={view}
-          visible={idle.visible && !failed}
+          visible={idle.visible && (!failed || opened === 'quality')}
           reveal={reveal}
           stepFrom={steady.stepFrom}
           blocked={blocked}
