@@ -85,6 +85,7 @@ test('Gallery actions share the close row without changing other media frames', 
     expect(actionRows.length, name).toBeGreaterThan(0);
     for (const row of actionRows) {
       expect(row.base.style['flex-direction'], name).toBe('row');
+      expect(row.base.style['pointer-events'], name).toBe('auto');
       expect(row.kind === 'box' && row.children.some(child => ['detail-close', 'detail-back'].includes(testId(child))), name).toBe(true);
     }
     expect(inlineMediaTitleCloseTargets(augmented), name).toEqual(inlineMediaTitleCloseTargets(frame));

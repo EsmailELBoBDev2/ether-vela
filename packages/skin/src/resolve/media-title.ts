@@ -97,10 +97,11 @@ export function withInlineMediaTitleActions(node: RNode): RNode {
   const pinned = position === 'absolute';
   const slot: RNode = { kind: 'slot', slot: 'mediaTitleActions', base: { style: {} }, when: [], states: [], group: false, order: 0 };
   const close = pinned ? { ...node, base: { ...node.base, style } } : node;
+  // The title's structural close strip is click-through. Both controls own this compact row.
   return {
     kind: 'box', group: false, order: node.order, states: [], controlStates: false, when: node.when,
     base: { style: {
-      'flex-direction': 'row', 'align-items': 'center', gap: '8px',
+      'flex-direction': 'row', 'align-items': 'center', gap: '8px', 'pointer-events': 'auto',
       ...(pinned ? { position, ...(top ? { top } : {}), ...(left ? { left } : {}), ...(right ? { right } : {}),
         ...(bottom ? { bottom } : {}), ...(zIndex ? { 'z-index': zIndex } : {}) } : {}),
     } },
