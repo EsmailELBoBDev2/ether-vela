@@ -11,8 +11,8 @@
     "skipLibCheck": true,
     "jsx": "react-jsx",
     "allowJs": true,
-    "types": ["bun"],
-    "typeRoots": ["./node_modules/@types"],
+    "types": ["bun", "@webgpu/types"],
+    "typeRoots": ["./node_modules/@types", "./node_modules"],
     "paths": { "mediabunny": ["./node_modules/mediabunny/src/index.ts"] }
   },
   "include": [
@@ -20,7 +20,7 @@
     "modules/*/test/**/*.ts",
     "apps/vela/test/**/*.ts",
     "apps/vela-desktop/**/*.ts",
-    "tests/e2e/*.ts",
+    "tests/e2e/**/*.ts",
     "e2e*.config.ts",
     "tools/**/*.ts"
   ],

@@ -96,6 +96,7 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     if (originalSettings !== undefined) await browser.evaluate(({ key, before }) => {
       if (before === null) localStorage.removeItem(key);
       else localStorage.setItem(key, before);
+      return null;
     }, originalSettings);
     await app.open(campus);
     const cleanupWatchAction = screen.getByTestId('detail-watch-played');

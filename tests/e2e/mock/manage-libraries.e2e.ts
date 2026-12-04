@@ -14,12 +14,13 @@ const openManager = async (screen: Screen) => {
   await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 30_000 });
 };
 const clearPreference = (browser: Browser) =>
-  browser.evaluate(key => { try { localStorage.removeItem(key); } catch { /* No page to clear. */ } }, PREFERENCE).catch(() => {});
+  browser.evaluate(key => { try { localStorage.removeItem(key); } catch { /* No page to clear. */ } return null; }, PREFERENCE).catch(() => {});
 // The mock's libraries after its first three, in the server's order.
 const later = ['live', 'videos', 'all', 'music', 'books', 'audiobooks', 'podcasts', 'photos'];
 // The skin a viewer picked is kept per server and viewer (vela.pref.skin.<origin>.<viewer>).
 const clearSkin = (browser: Browser) => browser.evaluate(() => {
   try { for (const key of Object.keys(localStorage)) if (key.startsWith('vela.pref.skin')) localStorage.removeItem(key); } catch { /* No page to clear. */ }
+  return null;
 }).catch(() => {});
 const pickSkin = async (screen: Screen, name: string) => {
   await expect(screen.getByRole('heading', 'Appearance')).toBeVisible();

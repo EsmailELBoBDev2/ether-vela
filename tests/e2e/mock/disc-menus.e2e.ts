@@ -1,3 +1,4 @@
+import type { JsonValue } from '@e2e-dev/core/engine';
 import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
@@ -32,7 +33,7 @@ async function withWatchState(browser: Browser, id: string, run: () => Promise<v
   const previous = await browser.evaluate(async path => {
     const response = await fetch(path);
     if (!response.ok) throw new Error(`Mock watch state: ${response.status}`);
-    return await response.json() as unknown;
+    return await response.json() as JsonValue;
   }, path);
   try {
     await run();
@@ -40,7 +41,7 @@ async function withWatchState(browser: Browser, id: string, run: () => Promise<v
     const response = await browser.evaluate(async ({ path, previous }) => {
       const result = await fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(previous) });
-      return { status: result.status, watch: await result.json() as unknown };
+      return { status: result.status, watch: await result.json() as JsonValue };
     }, { path, previous });
     expect(response).toEqual({ status: 200, watch: previous });
   }
@@ -323,7 +324,7 @@ describe('Disc menus deterministic release gate', () => {
         await expect.poll(async () => {
           const fraction = await fill();
           return fraction > 0.02 && fraction < 0.23;
-        }, { intervals: [40], timeout: 4000 }).toBe(true);
+        }, { interval: 40, timeout: 4000 }).toBe(true);
         await expect(progress).toHaveAttribute('aria-valuenow', '50');
         await expect.poll(fill, { timeout: 1500 }).toBeCloseTo(0.5, 2);
         await app.screenshot('disc-indexing-progress');

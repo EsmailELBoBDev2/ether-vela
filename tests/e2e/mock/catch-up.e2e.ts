@@ -523,6 +523,7 @@ describe('Live TV catch-up release gate', () => {
           await fetch('/__admin/faults', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ catchUpFixture: false }),
           });
+          return null;
         });
       }
     }

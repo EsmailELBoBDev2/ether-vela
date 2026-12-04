@@ -75,7 +75,7 @@ describe('Playlists layout release gate', () => {
 
       // A draft name: the field must stay the same element, text and all, when the header goes to one row.
       await screen.getByRole('textbox', 'New playlist name').fill('Draft');
-      await browser.evaluate(() => { (globalThis as { phoneField?: Element }).phoneField = document.querySelector('[aria-label="New playlist name"]') ?? undefined; });
+      await browser.evaluate(() => { (globalThis as { phoneField?: Element }).phoneField = document.querySelector('[aria-label="New playlist name"]') ?? undefined; return null; });
 
       for (const [width, height] of [[844, 390], [820, 1180]] as const) {
         await browser.setViewport({ width, height });

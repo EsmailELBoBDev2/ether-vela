@@ -58,8 +58,8 @@ export function mutedBrowser(browser: 'chromium' | 'webkit', options: {
         configurable: true,
         writable: true,
         value(this: HTMLCanvasElement, id: string, attributes?: WebGLContextAttributes) {
-          return getContext.call(this, id, id === 'webgl2'
-            ? { ...attributes, failIfMajorPerformanceCaveat: false } : attributes);
+          return Reflect.apply(getContext, this, [id, id === 'webgl2'
+            ? { ...attributes, failIfMajorPerformanceCaveat: false } : attributes]);
         },
       });
       const context = globalThis.WebGL2RenderingContext;
