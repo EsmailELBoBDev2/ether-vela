@@ -710,7 +710,7 @@ test('built-in title actions offer at most one trailer, even with several ready 
     const env = {
       width, small: width < 600, flags: [], route: 'title', load: 'ready',
       detail: { ...model, extras, trailerId: 'primary', trailerReady: true, canPlay: true },
-    } as Env;
+    } as unknown as Env;
     const actions = trailers(title, { index: 0 }, env);
     expect(actions.length, `${name} at ${width}px`).toBeLessThanOrEqual(1);
     for (const id of actions) expect(id, name).toBe('primary');
