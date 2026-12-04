@@ -2,7 +2,7 @@
 // on a desktop web page, a sheet from the bottom of a phone, a centred panel on TV (a modal focus
 // scope the D-pad walks from its first control). Every facet, kind, watched, favourite, genre
 // and year control lives in Filters; a facet's values open in the same panel, with a way back.
-import { useEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { msg, number, type LibraryJumpBucket } from '@vela/core';
 import { useVela } from '@vela/core/react';
@@ -57,7 +57,8 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
     back.current();
   }).current;
   useEffect(() => holdBack(() => { goBack(); return true; }), []);
-  useEffect(() => {
+  // Attach before the panel paints: a dialog on screen must already answer Escape.
+  useLayoutEffect(() => {
     if (Platform.OS !== 'web') return;
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); goBack(); } };
     document.addEventListener('keydown', escape, true);
