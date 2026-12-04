@@ -125,14 +125,20 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !view.tile.fullscreen;
   const wasVisible = useRef(visible);
+  const returnFromPlayback = useRef(false);
   useEffect(() => {
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
     if (!visible) { grid.current?.leaveGrid(); return; }
-    if (!returning) return;
-    const frame = requestAnimationFrame(() => grid.current?.focusGrid(selected.channel));
+    // Detail routes return focus to their opener. Entering the grid here would
+    // reveal a programme and change the retained guide's scroll position.
+    if (!returning || !returnFromPlayback.current) return;
+    const frame = requestAnimationFrame(() => {
+      returnFromPlayback.current = false;
+      grid.current?.focusGrid();
+    });
     return () => cancelAnimationFrame(frame);
-  }, [visible, selected.channel]);
+  }, [visible]);
 
   const tabOn = model.guides.some(g => g.id === tab) ? tab : '';
   // A hand-off shows its channel whatever the filter, on its own day.
@@ -160,17 +166,22 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     const channel = model.channels.find(channel => channel.id === view.tunedId);
     if (channel) select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
   }, [view.zapping, view.tunedId, selected.channel, model.channels, model.nowMinute, select]);
+  const watch = useCallback((channelId: string) => {
+    returnFromPlayback.current = true;
+    controller.watch(channelId);
+  }, [controller]);
+  const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
+    returnFromPlayback.current = true;
+    controller.playProgramme(channelId, programmeId, kind);
+  }, [controller]);
   // Select opens airing programmes in full screen; focus changes only update details.
   const press = useCallback((channel: GuideChannel, programme: GuideProgramme) => {
     select(channel, programme);
     const current = controller.view().guide?.channels.find(c => c.id === channel.id)?.programmes.find(p => p.id === programme.id);
     const action = programmeSelection(currentlyAiring(controller.view().guide, channel.id, programme.id), current?.replay ?? programme.replay);
-    if (action === 'watch') controller.watch(channel.id);
-    else if (action === 'replay') controller.playProgramme(channel.id, programme.id, 'catchUp');
-  }, [controller, select]);
-  const watch = useCallback((channelId: string) => controller.watch(channelId), [controller]);
-  const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') =>
-    controller.playProgramme(channelId, programmeId, kind), [controller]);
+    if (action === 'watch') watch(channel.id);
+    else if (action === 'replay') replay(channel.id, programme.id, 'catchUp');
+  }, [controller, select, watch, replay]);
   const archive = controller.catchUpOffer.archive;
   useEffect(() => {
     controller.setRetainedChannels([selected.channel, handOff?.channelId ?? "", view.tunedId]);
@@ -263,6 +274,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
             small={small}
             still={still}
             controller={controller}
+            onWatch={watch}
           />
           </GuidePreviewPicture>
         </View>
