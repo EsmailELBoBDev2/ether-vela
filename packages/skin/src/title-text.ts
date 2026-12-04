@@ -36,6 +36,7 @@ interface TitleFit {
   words: readonly string[];
   widths: readonly number[];
   adjoining?: readonly boolean[];
+  firstWordWidths?: readonly number[];
   space: number;
   ellipsis: number;
   width: number;
@@ -46,6 +47,12 @@ interface TitleFit {
 
 const eastAsian = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const closingPunctuation = /^\p{P}+$/u;
+
+export function titleGraphemes(word: string): string[] {
+  return typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter().segment(word), part => part.segment)
+    : Array.from(word);
+}
 
 /** CJK titles can break at word boundaries without inserting spaces into the title. */
 export function titleWords(value: string) {
@@ -67,8 +74,9 @@ export function titleWords(value: string) {
 }
 
 /** Fit whole words at the requested size, then try smaller sizes up to the common floor. */
-export function fitTitle({ words, widths, adjoining, space, ellipsis, width, lines, lineHeight, height = Infinity }: TitleFit) {
-  const arrange = (scale: number, truncate: boolean) => {
+export function fitTitle({ words, widths, adjoining, firstWordWidths, space, ellipsis, width, lines, lineHeight, height = Infinity }: TitleFit) {
+  const arrange = (scale: number, truncate: boolean, parts = { words, widths, adjoining }) => {
+    const { words, widths, adjoining } = parts;
     if (height < lineHeight * scale && !truncate) return undefined;
     const room = width / scale;
     const limit = Math.max(1, Math.min(lines, Math.floor(height / (lineHeight * scale))));
@@ -104,7 +112,20 @@ export function fitTitle({ words, widths, adjoining, space, ellipsis, width, lin
   const atSize = arrange(1, false);
   if (atSize !== undefined) return { text: atSize, scale: 1 };
   let text = arrange(TITLE_SCALE_FLOOR, false);
-  if (text === undefined) return { text: arrange(TITLE_SCALE_FLOOR, true)!, scale: TITLE_SCALE_FLOOR };
+  if (text === undefined) {
+    if (widths[0]! * TITLE_SCALE_FLOOR > width) {
+      // Keep word boundaries unless the first word would leave only an ellipsis.
+      const characters = titleGraphemes(words[0]!);
+      const characterWidths = firstWordWidths ?? characters.map(() => widths[0]! / characters.length);
+      const parts = {
+        words: [...characters, ...words.slice(1)],
+        widths: [...characterWidths, ...widths.slice(1)],
+        adjoining: [...characters.map((_, index) => index > 0), ...(adjoining?.slice(1) ?? [])],
+      };
+      return { text: arrange(TITLE_SCALE_FLOOR, true, parts)!, scale: TITLE_SCALE_FLOOR };
+    }
+    return { text: arrange(TITLE_SCALE_FLOOR, true)!, scale: TITLE_SCALE_FLOOR };
+  }
   let low = TITLE_SCALE_FLOOR;
   let high = 1;
   for (let step = 0; step < 6; step += 1) {

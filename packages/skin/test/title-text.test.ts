@@ -26,6 +26,20 @@ test('a title uses the common floor before truncating at a whole word', () => {
   expect(heading.scale).toBeGreaterThanOrEqual(TITLE_SCALE_FLOOR);
 });
 
+test('an oversized first word keeps a readable prefix across the available lines', () => {
+  const word = 'abcdefghijklmnopqrstuvwx';
+  expect(fit(word, 150, 3)).toEqual({
+    text: 'abcdefghijklmnopqrstuv\nwx', scale: TITLE_SCALE_FLOOR,
+  });
+  expect(fit(word, 50, 3)).toEqual({
+    text: 'abcdefg\nhijklmn\nopqrst…', scale: TITLE_SCALE_FLOOR,
+  });
+  expect(fitTitle({
+    words: ['WWiiii'], widths: [160], firstWordWidths: [60, 60, 10, 10, 10, 10],
+    space: 5, ellipsis: 10, width: 50, lines: 2, lineHeight: 20,
+  })).toEqual({ text: 'W\nW…', scale: TITLE_SCALE_FLOOR });
+});
+
 test('large card text gets more room and keeps identifying words', () => {
   expect(titleGridColumns(2, 1, 390, 14)).toBe(2);
   expect(titleGridColumns(2, 2, 390, 14)).toBe(1);

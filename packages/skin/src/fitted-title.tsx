@@ -1,6 +1,6 @@
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
-import { fitTitle, HERO_TEXT_SCALE_LIMIT, LARGE_CARD_TEXT_SCALE, titleWords } from './title-text';
+import { fitTitle, HERO_TEXT_SCALE_LIMIT, LARGE_CARD_TEXT_SCALE, TITLE_SCALE_FLOOR, titleGraphemes, titleWords } from './title-text';
 
 type FitProps = {
   value: string;
@@ -34,10 +34,15 @@ function MeasuredTitle({ value, metrics, lineHeight, lines, height, ceiling, ren
   const [width, setWidth] = useState(0);
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const { words, adjoining } = useMemo(() => titleWords(value), [value]);
-  const tokens = useMemo(() => [...new Set([...words, '0 0', '00', '…'])], [words]);
+  const room = Math.max(1, width - 1);
+  const firstWord = words[0]!;
+  const needsCharacters = width > 0 && sizes[firstWord]! * TITLE_SCALE_FLOOR > room;
+  const characters = useMemo(() => needsCharacters ? titleGraphemes(firstWord) : [], [firstWord, needsCharacters]);
+  const tokens = useMemo(() => [...new Set([...words, ...characters, '0 0', '00', '…'])], [words, characters]);
   const measured = tokens.every(token => Object.hasOwn(sizes, token));
   const fit = measured && width > 0 ? fitTitle({ words, adjoining, widths: words.map(word => sizes[word]!),
-    space: Math.max(0, sizes['0 0']! - sizes['00']!), ellipsis: sizes['…']!, width: Math.max(1, width - 1),
+    firstWordWidths: needsCharacters ? characters.map(character => sizes[character]!) : undefined,
+    space: Math.max(0, sizes['0 0']! - sizes['00']!), ellipsis: sizes['…']!, width: room,
     lines, lineHeight, height }) : undefined;
   const scale = fit?.scale ?? 1;
   const style: TextStyle = { fontSize: metrics.fontSize * scale, lineHeight: lineHeight * scale,
