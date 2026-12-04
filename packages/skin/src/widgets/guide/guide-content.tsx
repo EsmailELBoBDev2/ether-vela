@@ -284,6 +284,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
 
   return (
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
+      moveFromSelection={showGrid ? key => grid.current?.moveFromSelection?.(key) : undefined}
       escape={escape} top={toNavigation} rewind={rewind}>
     <View style={page}>
       {!landscape ? preview : null}

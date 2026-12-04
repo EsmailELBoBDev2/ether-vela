@@ -38,6 +38,7 @@ export interface GridHandle {
   focusGrid(channelId?: string): void;
   /** Restore the retained viewport before taking back focus from fullscreen playback. */
   restoreAfterPlayback(): void;
+  moveFromSelection?(key: string): void;
   leaveGrid(): void;
   selectChannel(channelId: string): boolean;
   /** Bring now into view; false when the shown day is not today. */
@@ -445,6 +446,13 @@ function SharedGuideGrid(props: GridProps) {
       if (scrollable && landed.current) scrollTo(currentX() / scale, false);
       enterGrid();
     },
+    moveFromSelection(key) {
+      if (!props.active || !positioned || pending.current) return;
+      const channel = rows.find(candidate => candidate.id === selected.channel);
+      if (!channel) return;
+      const programme = channel.programmes.find(candidate => candidate.id === selected.programme) ?? null;
+      onKey(channel, programme, key, () => {});
+    },
     jumpDay(day) {
       clearDirection();
       pending.current = null; initialFocus.current = true;
@@ -481,7 +489,7 @@ function SharedGuideGrid(props: GridProps) {
       scrollTo(left, true);
       return guideDayAtMinute(model.dayStarts ?? {}, toolbarMinute.current);
     },
-  }), [model, rows, selected, visibleMinutes, scale, scrollTo, scrollX, props.active, layout, body.width, canvasWidth]);
+  }), [model, rows, selected, visibleMinutes, scale, scrollTo, scrollX, props.active, layout, body.width, canvasWidth, positioned, scrollLayoutReady, scrollable]);
 
   const leftMinute = guideColumnMinute(column, openingMinute, originShift);
   const previousLeft = scrollCommand && !scrollCommand.animated && scrollCommand.serial !== appliedScrollSerial
@@ -855,8 +863,6 @@ function SharedGuideGrid(props: GridProps) {
   }, [rowFocus]);
   const keyHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null, key: string, prevent: () => void) => events.current.onKey(channel, programme, key, prevent), []);
   const focusHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
-    if (followsChildFocus && programme)
-      setFocusTarget(target => target?.channel === channel.id && target.programme === programme.id ? undefined : target);
     if (pending.current && !nativeReady) {
       // Keep the details on the actual focused cell while another destination loads.
       events.current.select(channel, programme);
@@ -866,7 +872,7 @@ function SharedGuideGrid(props: GridProps) {
       if (programme) focusMinute.current = programmeMinute(programme, focusMinute.current);
       events.current.select(channel, programme);
     }
-  }, [nativeReady, followsChildFocus]);
+  }, [nativeReady]);
   const onBody = (e: LayoutChangeEvent) => {
     const { width: w, height: h } = e.nativeEvent.layout;
     // A retained route reports zero size while the player covers it. Keep its
@@ -906,7 +912,6 @@ function SharedGuideGrid(props: GridProps) {
     selectedMinute={!nativeReady && item.id === selected.channel ? focusMinute.current : -1}
     selectedProgramme={!nativeReady && item.id === selected.channel ? selected.programme : ''}
     focusTarget={item.id === focusTarget?.channel ? focusTarget.programme : undefined}
-    preferFocus={followsChildFocus && props.active && positioned}
     scrollX={scrollX} onFocus={focusHandler} onPress={props.onPress} onKey={keyHandler} onWatch={props.onWatch}
   />;
   return (

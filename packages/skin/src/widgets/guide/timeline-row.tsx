@@ -35,7 +35,6 @@ interface RowProps {
   selectedChannel: boolean;
   selectedMinute: number;
   focusTarget?: string;
-  preferFocus: boolean;
   scrollX: SharedValue<number>;
   onFocus(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
@@ -90,7 +89,6 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
           scrollY={props.scrollY}
           focus={props.focus}
           selected={p.id === selectedProgramme}
-          preferFocus={props.preferFocus && p.id === props.focusTarget}
           scrollX={props.scrollX}
           onFocus={props.onFocus}
           onPress={props.onPress}
@@ -102,7 +100,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to && a.window.previous === b.window.previous
   && a.focus === b.focus && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
-  && a.focusTarget === b.focusTarget && a.preferFocus === b.preferFocus
+  && a.focusTarget === b.focusTarget
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch
   && rowContentKey(a.channel) === rowContentKey(b.channel));
 
