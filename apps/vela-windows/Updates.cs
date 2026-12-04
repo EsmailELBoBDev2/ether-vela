@@ -22,7 +22,7 @@ internal static class Updates
     internal static async Task CheckAsync(Form owner)
     {
         if (HostConfiguration.DevelopmentOverride("VELA_NO_UPDATE_CHECK") == "1") return;
-        bool accepted = false;
+        string? manualReleasePage = null;
         try
         {
             var current = CurrentVersion();
@@ -47,7 +47,7 @@ internal static class Updates
             var answer = MessageBox.Show(owner, $"Vela {latest} is available (you have {current}).\n\nInstall it now? Vela will close and reopen when the update is done.",
                 "Update Vela", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
             if (answer != DialogResult.Yes) return;
-            accepted = true;
+            manualReleasePage = "https://github.com/braedonsaunders/vela/releases/tag/" + Uri.EscapeDataString(tag);
 
             string name = UpdateAssets.InstallerName(installer.GetProperty("name").GetString()!, tag, architecture);
             var address = UpdateAssets.ReleaseAsset(installer.GetProperty("browser_download_url").GetString()!, tag, name);
@@ -67,9 +67,13 @@ internal static class Updates
         }
         catch (Exception error)
         {
-            if (accepted && !owner.IsDisposed)
-                MessageBox.Show(owner, error is InvalidDataException ? error.Message : "Vela could not download or verify the update.",
-                    "Update refused", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (manualReleasePage != null && !owner.IsDisposed)
+            {
+                string reason = error is InvalidDataException ? error.Message : "Vela could not download or verify the update.";
+                if (MessageBox.Show(owner, reason + "\n\nOpen the GitHub release page for manual download?",
+                    "Update refused", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    MainWindow.OpenExternal(manualReleasePage);
+            }
         }
     }
 

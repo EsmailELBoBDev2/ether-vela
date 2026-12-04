@@ -167,7 +167,10 @@ Emby or Plex server the viewer adds. They update from Vela's GitHub releases, no
 
 `<release folder>` is the extracted `vela-<version>.tar.gz`. Attach the installers to the same
 `v<version>` GitHub release after `publish.ts`, for example
-`gh release upload v<version> Vela-Setup-*.exe Vela-*.dmg Vela-*.zip Vela-*.AppImage Vela-*.deb`.
+`gh release upload v<version> Vela-*.dmg Vela-*.zip Vela-*.AppImage Vela-*.deb`.
+Stage each signed Windows installer and its adjacent `.exe.sha256` in the signed
+release directory before running `tools/release/publish.ts`. The publisher
+verifies each pair and attaches both files before making the release public.
 The Windows updater looks for `Vela-Setup-*-<process architecture>.exe` so an ARM64 install
 only receives ARM64 updates. The macOS and Linux apps use the release page.
 
