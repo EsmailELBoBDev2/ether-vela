@@ -11,7 +11,7 @@
     "skipLibCheck": true,
     "jsx": "react-jsx",
     "types": ["bun"],
-    "typeRoots": ["./mock-server/node_modules/@types"]
+    "typeRoots": ["./node_modules/@types"]
   },
   "include": ["packages/*/test/**/*.ts", "modules/*/test/**/*.ts", "tools/parity/**/*.ts", "tools/perf/**/*.ts", "tools/release/test/**/*.ts"]
 }

@@ -29,17 +29,11 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'mock-server/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
-
-      # The mock server is a standalone package with its own lockfile; it also supplies
-      # Bun's types to the test tsconfig.
-      - name: Install mock server dependencies
-        run: bun install --frozen-lockfile
-        working-directory: mock-server
 
       - name: Typecheck
         run: bun run typecheck
@@ -101,10 +95,6 @@ jobs:
 
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
-
-      - name: Install mock server dependencies
-        run: bun install --frozen-lockfile
-        working-directory: mock-server
 
       - name: Install pinned browsers
         run: npx --no-install e2e-web install chromium webkit --with-deps

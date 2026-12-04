@@ -9,9 +9,11 @@ Use the pinned Bun toolchain and frozen workspace dependencies:
 ```sh
 source tools/env.sh
 bun install --frozen-lockfile
-# The mock server is a standalone package; it also provides Bun's types to the tests.
-(cd mock-server && bun install --frozen-lockfile)
 ```
+
+The mock server shares the root Bun workspace and lockfile. Vega uses its own
+npm install and stock Metro, the Electron desktop uses its own builder install,
+and Windows uses the .NET project and the Expo web export.
 
 After a coherent source change, typecheck and run the tests:
 

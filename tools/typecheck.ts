@@ -13,7 +13,6 @@ import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
 const projects = ['apps/vela', 'mock-server', 'modules/vela-player/web', 'tsconfig.test.json'];
-// The mock server and the tests take Bun's types from the mock server's own install.
 const tsc = join(root, 'node_modules/typescript/bin/tsc');
 // Without the compiler there is nothing to check: say so rather than read its absence as a pass.
 if (!existsSync(tsc)) {

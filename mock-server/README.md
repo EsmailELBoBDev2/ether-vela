@@ -1,7 +1,7 @@
 # Vela mock Ether
 
 From repository root, put `.tools/bun-darwin-aarch64` first on PATH.
-Install once: `cd mock-server && bun install`. Start from root:
+Install once: `bun install --frozen-lockfile` from the repository root. Start from root:
 `bun run mock-server/main.ts` (127.0.0.1:7777). Override `PORT` and
 `DEV_ORIGIN` (default http://localhost:3000) as needed. Loopback by default; admin is unauthenticated dev tooling.
 
