@@ -6,17 +6,23 @@ import { signInMockViewer } from './sign-in';
 test('a searchable plugin level tab keeps its query and filtered results on Back', async ({ agent, app, browser, screen }) => {
   await signInMockViewer(app, screen);
   await app.open('/vela/library/games-fixture');
-  const input = screen.getByRole('textbox', 'Search games').first();
+  const input = screen.getByRole('textbox', 'Search this library').first();
   await expect(input).toBeVisible();
   await screen.getByRole('tab', 'Platforms').first().tap();
   await expect(screen.getByTestId('title-orbit-system').first()).toBeVisible();
-  await expect(input).toHaveCount(0);
+  await expect(input).toBeVisible();
   await agent.act('Switch the library from the Platforms tab to the Games tab.');
   await expect(input).toBeVisible();
   await expect(screen.getByTestId('title-title-1-1').first()).toBeVisible();
-  await input.fill('orbit');
-
   const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const searchResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/vela/v0/libraries/games-fixture/items' &&
+      url.searchParams.get('tab') === 'games' && url.searchParams.get('query') === 'orbit' && response.ok();
+  });
+  await input.fill('orbit');
+  await searchResponse;
+
   const first = screen.getByTestId('title-title-1-4').first();
   const second = screen.getByTestId('title-title-1-13').first();
   await expect(first).toBeVisible();

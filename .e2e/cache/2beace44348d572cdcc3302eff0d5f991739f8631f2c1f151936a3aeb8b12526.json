@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-04T15:26:35.177Z",
+  "createdAt": "2026-12-04T15:33:59.103Z",
   "payload": {
     "actions": [
       {
@@ -24,14 +24,12 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Switched the library from Platforms to Games. The Games tab is selected, the URL uses view=games, and the games list with the Search games field is visible.",
+    "summary": "Switched the library to the Games tab. The Games tab is selected and the library now shows 3 game titles.",
     "startPath": "/vela/library/games-fixture?view=platforms",
     "endPath": "/vela/library/games-fixture?view=games",
     "endAnchors": [
       {
-        "role": "textbox",
-        "name": "Search games",
-        "placeholder": "Search games"
+        "text": "3 titles"
       },
       {
         "role": "link",
@@ -40,8 +38,16 @@
       },
       {
         "role": "link",
+        "name": "Orbit System"
+      },
+      {
+        "role": "link",
         "name": "Open The Long Orbit, 2015",
         "testId": "title-title-1-4"
+      },
+      {
+        "role": "link",
+        "name": "Silence System"
       },
       {
         "role": "link",
@@ -62,11 +68,6 @@
     ],
     "goneAnchors": [
       {
-        "role": "textbox",
-        "name": "Search this library",
-        "placeholder": "Search this library"
-      },
-      {
         "text": "1 title"
       },
       {
@@ -86,7 +87,7 @@
         ]
       }
     ],
-    "endWaitMs": 13839,
+    "endWaitMs": 13699,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

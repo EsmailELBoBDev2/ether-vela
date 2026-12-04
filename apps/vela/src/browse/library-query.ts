@@ -248,6 +248,19 @@ export function filteredBy(query: LibraryQuery, arg: string): LibraryQuery {
   }
 }
 
+/** The browse toolbar updates the route query. Searchable Smart Views use their own tab query. */
+export function queryForLibraryTab(query: LibraryQuery, tab: NonNullable<LibraryModel['tabs']>[number] | undefined, tabQuery: string): LibraryQuery {
+  if (!tab) return query;
+  return {
+    ...query,
+    tab: tab.id,
+    sort: tab.sort ?? query.sort,
+    direction: tab.direction ?? query.direction,
+    query: tab.kind === 'view' ? (tab.search && tabQuery || undefined) : query.query,
+    start: undefined,
+  };
+}
+
 /** A model read for another view, shown while this one is read, with this view's sort and
  * filters in force, so the controls answer at once. */
 export function asQueried(model: LibraryModel, query: LibraryQuery): LibraryModel {

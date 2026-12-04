@@ -9,7 +9,7 @@ export const pluginLibrarySearch = {
   artwork: [],
   presentation: { card: 'landscape' },
   tabs: [
-    { id: 'games', label: 'Games', kind: 'view', level: 'game', layout: 'grid', search: true, searchPlaceholder: 'Search games' },
+    { id: 'games', label: 'Games', kind: 'library', level: 'game' },
     { id: 'platforms', label: 'Platforms', kind: 'library', level: 'system' },
   ],
   browse: { sorts: [{ id: 'title', directions: ['asc', 'desc'] }], defaultSort: 'title', defaultDirection: 'asc', filters: {} },

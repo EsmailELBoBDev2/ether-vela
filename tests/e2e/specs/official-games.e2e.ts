@@ -41,7 +41,7 @@ test('the installed Games plugin starts a licensed cartridge and saves through E
   await page.getByRole('navigation').waitFor();
   await page.goto(fixture.href);
   if (fixture.pathname.startsWith('/vela/library/')) {
-    await page.getByRole('textbox', { name: 'Search games', exact: true }).first().fill('2048gb');
+    await page.getByRole('textbox', { name: 'Search this library', exact: true }).first().fill('2048gb');
     await page.getByRole('link', { name: /^Open 2048gb(?:,|$)/ }).first().click();
   } else {
     await page.getByRole('button', { name: 'Game Boy', exact: true }).click();

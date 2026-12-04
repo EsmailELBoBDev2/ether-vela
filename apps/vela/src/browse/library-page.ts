@@ -7,7 +7,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
 import { useSectionFocus } from '../section-focus';
-import { asQueried, jumpIndexEligible } from './library-query';
+import { asQueried, jumpIndexEligible, queryForLibraryTab } from './library-query';
 import { libraryExtras, noPart, viewPart, type Part } from './library-parts';
 
 export interface LibraryState {
@@ -49,14 +49,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   const tabQuery = searchState.tab === searchKey ? searchState.value : '';
   const setSearch = useCallback((value: string) => setSearchState({ tab: searchKey, value: value.trim().slice(0, liveTab ? 256 : 100) }), [searchKey, liveTab]);
   useEffect(() => setSearchState({ tab: searchKey, value: '' }), [searchKey]);
-  const browseQuery = useMemo<LibraryQuery>(() => viewTab ? {
-    ...query,
-    tab: viewTab.id,
-    sort: viewTab.sort ?? query.sort,
-    direction: viewTab.direction ?? query.direction,
-    query: viewTab.search && tabQuery ? tabQuery : undefined,
-    start: undefined,
-  } : query, [query, viewTab, tabQuery]);
+  const browseQuery = useMemo(() => queryForLibraryTab(query, viewTab, tabQuery), [query, viewTab, tabQuery]);
   const key = libraryKey(id, browseQuery);
   const current = useVelaState(state => state.library[key]);
   const missing = current === undefined;
