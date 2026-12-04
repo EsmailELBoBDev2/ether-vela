@@ -373,13 +373,12 @@ export class Servers {
       } catch (error) {
         // Removed all the same (its downloads could not be saved as removed): the list follows.
         if (this.has(id)) {
-          // Put back after a duplicate drop listed it as gone: listed again as stored, without the
-          // drop running again (a later refresh drops it as usual).
-          if (!this.box.get().servers.list.some(row => row.id === id)) {
-            const run = ++this.refreshRun, selected = this.session.selected(), registry = this.session.servers.read();
-            const rows = await Promise.all(registry.servers.map(record => this.row(record, selected, registry.selectedId)));
-            if (run === this.refreshRun) this.patch({ list: rows, selectedId: registry.selectedId });
-          }
+          // Possibly put back after a duplicate drop listed it as gone, or a refresh still running is
+          // about to: listed as stored, as it now is, without the drop running again (a later refresh
+          // drops it as usual).
+          const run = ++this.refreshRun, selected = this.session.selected(), registry = this.session.servers.read();
+          const rows = await Promise.all(registry.servers.map(record => this.row(record, selected, registry.selectedId)));
+          if (run === this.refreshRun) this.patch({ list: rows, selectedId: registry.selectedId });
           throw error;
         }
         failed = { error };

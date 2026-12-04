@@ -622,6 +622,55 @@ describe('forgetting a server', () => {
     });
   }
 
+  test('Forget putting back a row that a duplicate drop removed from a listed picker shows it signed out, and the drop\'s refresh, still checking another server, publishes nothing over it', async () => {
+    routeFetch({});
+    try {
+      const THREE = '00000000-0000-4000-8000-000000000003';
+      const setup = removal({ 'vela.server-sessions': JSON.stringify({ [ONE]: tokens(), [TWO]: tokens(), [THREE]: tokens('token-3') }) });
+      const { secrets, vela, listed } = setup;
+      const store = (duplicate: boolean) => secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
+        { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/', machineIdentifier: 'machine-1' },
+        { id: TWO, kind: 'plex', name: 'One', origin: 'http://two.test', basePath: '/', ...(duplicate ? { machineIdentifier: 'machine-1' } : {}) },
+        { id: THREE, kind: 'plex', name: 'Three', origin: 'http://three.test', basePath: '/', machineIdentifier: 'machine-3' },
+      ] }));
+      store(false);
+      const session = (vela.servers as unknown as { session: Session }).session;
+      // Other servers' sessions check out as stored; THREE's next check waits once `holdThree` is set.
+      const check = gate();
+      let holdThree = false;
+      for (const id of [TWO, THREE]) {
+        const adapter = session.connection(id).adapter as unknown as { validateSession: () => Promise<unknown> };
+        adapter.validateSession = async () => {
+          if (id === THREE && holdThree) { holdThree = false; await check.pass(); }
+          return session.tokens(session.connection(id));
+        };
+      }
+      const picker = () => vela.getState().servers.list.map(row => `${row.id} ${row.status}`);
+      await vela.servers.refresh();
+      expect(picker()).toContain(`${TWO} ready`);
+      store(true);
+      vela.libraryViews.serverRemoved = () => { throw new Error(RESET); };
+      const drop = paused(vela);
+      const signOut = gate();
+      session.beforeEndSession = () => signOut.pass();
+      const forgetting = vela.servers.remove(TWO);
+      await signOut.reached;
+      holdThree = true;
+      const refreshing = vela.servers.refresh();
+      await drop.reached;
+      drop.release();
+      await check.reached;
+      signOut.open();
+      expect(await forgetting).toEqual({ id: '', error: RESET });
+      check.open();
+      await refreshing;
+      expect(listed()).toEqual([ONE, TWO, THREE]);
+      expect(picker().slice(1)).toEqual([`${TWO} signed-out`, `${THREE} ready`]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
   test('Forget whose sign-out fails while a Plex duplicate drop starts and ends ends as removed, with every cleanup the drop did kept done', async () => {
     routeFetch({});
     try {
