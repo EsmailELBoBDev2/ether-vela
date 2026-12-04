@@ -95,11 +95,19 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
     return () => { release(); window.removeEventListener('keydown', key); };
   }, [flow, kind, authActions, actions, onClose]);
   const run = async (work: () => Promise<unknown>) => {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true); setError('');
-    try { const result = await work() as {error?: string} | undefined; if (result?.error) setError(result.error); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not connect. Try again.'); }
-    finally { setBusy(false); }
+    try {
+      const result = await work() as { error?: string } | boolean | undefined;
+      const failure = typeof result === 'object' ? result?.error : undefined;
+      if (failure) setError(failure);
+      return result !== false && !failure;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not connect. Try again.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
   // Opened to link Plex again: ask for a code at once, as Sign in with Plex does.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -218,7 +226,7 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
       error={failure || (!plex && !password && !quickOffered ? 'No sign-in methods are available. Use a different server.' : '')}
       extras={extras}
       onPlex={() => { send({type: 'server-plex'}); void run(() => authActions!.startPlex()); }}
-      onSignIn={(username, secret) => void run(() => kind === 'ether' && authActions ? authActions.signIn(username, secret) : actions.jellyfinSignIn(target, username, secret))}
+      onSignIn={(username, secret) => run(() => kind === 'ether' && authActions ? authActions.signIn(username, secret) : actions.jellyfinSignIn(target, username, secret))}
       onQuick={() => void run(async () => { if (kind === 'ether' && authActions) await authActions.startQuick(); else await actions.jellyfinQuickStart(target); send({type: 'code'}); })}
       onChangeServer={chooseServer} />;
   }
