@@ -6,6 +6,7 @@ import { createElement, type ComponentType } from 'react';
 import { Platform, View } from 'react-native';
 import type { LayoutChangeEvent, NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 import type { VelaEmbedViewProps } from './types';
+import { nativeClientLaunchBridge } from './native-bridge';
 
 export type { VelaEmbedViewProps } from './types';
 
@@ -54,20 +55,6 @@ function frameOf(playerUrl: string): string {
   return `${url.origin}${url.pathname}`;
 }
 
-// Injected by the app into its dedicated top-level WebView. The player itself uses only postMessage.
-const bridgeScript = `(() => {
-  const outgoing = new Set(['hello', 'ready', 'startRequired', 'startupProgress', 'notice', 'ack', 'error', 'quit',
-    'controllerReserved', 'controllerJoined', 'controllerLeft']);
-  window.addEventListener('message', event => {
-    if (event.source !== window || typeof event.data !== 'string') return;
-    let message;
-    try { message = JSON.parse(event.data); } catch { return; }
-    if (message?.protocol !== 'ether.clientLaunch' || message.version !== 1 || !outgoing.has(message.type)) return;
-    if (window.VelaEmbed) window.VelaEmbed.postMessage(event.data);
-    else window.webkit?.messageHandlers?.velaEmbed?.postMessage(event.data);
-  });
-})();`;
-
 export function VelaEmbedView({ playerUrl, page, pageOrigin, interactive, command, layout, companionBundle, inputActive, suspended, onMenuRequest, onMessage, onFailure, onLayout, accessibilityLabel, testID, style }: VelaEmbedViewProps) {
   if (!(interactive ? canLaunchPluginApp() : canEmbed())) return <View style={style} testID={testID} />;
   return createElement(nativeView(), {
@@ -81,7 +68,7 @@ export function VelaEmbedView({ playerUrl, page, pageOrigin, interactive, comman
     companionBundle,
     inputActive,
     suspended,
-    bridgeScript: interactive ? bridgeScript : undefined,
+    bridgeScript: interactive ? nativeClientLaunchBridge : undefined,
     onMenuRequest,
     remoteOnly: interactive && Platform.isTV,
     onEmbedMessage: event => onMessage(event.nativeEvent.data),

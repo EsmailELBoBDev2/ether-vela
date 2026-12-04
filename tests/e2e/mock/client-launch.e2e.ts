@@ -181,6 +181,49 @@ describe('Interactive plugin apps', () => {
     }
   });
 
+  test('loading a desktop companion bundle does not replay the previous Reset', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      await app.open('/vela/title/mock-interactive-counter');
+      await page.evaluate(() => Object.assign(window, {
+        __VELA_COMPANION_CONTROLLERS__: {
+          canListen: true,
+          call: async () => null,
+          subscribe: () => () => {},
+        },
+      }));
+      const play = screen.getByTestId('detail-play');
+      await play.tap();
+      const menu = screen.getByRole('button', 'App menu');
+      const total = page.getByTestId('interactive-display-frame').contentFrame().locator('#total');
+      await menu.tap();
+      await screen.getByRole('button', 'Reset counter').tap();
+      await expect(screen.getByTestId('interactive-status')).toHaveText('Counter reset.');
+      await screen.getByRole('button', 'Close menu').tap();
+      await page.keyboard.press('Space');
+      await expect.poll(() => total.textContent()).toBe('1');
+
+      await menu.tap();
+      const asset = page.waitForResponse(response => response.url().endsWith('/companion/counter.js'));
+      await screen.getByRole('button', 'Companions').tap();
+      expect((await asset).status()).toBe(200);
+      await page.getByRole('button', { name: 'Pair companion 2', exact: true }).click({ trial: true });
+      expect(await total.evaluate(async element => {
+        await new Promise(requestAnimationFrame);
+        return element.textContent;
+      })).toBe('1');
+      await screen.getByRole('button', 'Quit app').tap();
+      await expect(play).toBeVisible();
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   test('a counter receives controller input and a companion signal through the shared host', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;

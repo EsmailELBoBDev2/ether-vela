@@ -1,8 +1,9 @@
 // VelaEmbedView on the web and the desktop apps (Electron, WebView2): an iframe of the player URL. The
 // sandbox lets the player run as its own origin but never navigate this page or open windows.
-import { createElement, useEffect, useRef } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import type { VelaEmbedViewProps } from './types';
+import { commandDelivery } from './command-delivery';
 
 export type { VelaEmbedViewProps } from './types';
 
@@ -37,6 +38,9 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
   const companionHost = desktopCompanions();
   const localCompanions = useRef(false);
   const nonce = useRef('');
+  const [deliverOnce] = useState(commandDelivery);
+  const bundle = useRef(companionBundle);
+  bundle.current = companionBundle;
   const handlers = useRef({ onMessage, onFailure, onMenuRequest });
   handlers.current = { onMessage, onFailure, onMenuRequest };
   useEffect(() => {
@@ -170,6 +174,7 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
     if (!interactive || !command) return;
     const pass = () => frame.current?.contentWindow?.postMessage(command, '*');
     const message = JSON.parse(command) as { type: string; nonce: string; id: string; payload?: { slot?: number; background?: boolean } };
+    if (!deliverOnce(message.nonce, message.id)) return;
     nonce.current = message.nonce;
     if (!companionHost?.canListen) { pass(); return; }
     if (message.type === 'quit' || message.type === 'suspend' || (message.type === 'pause' && message.payload?.background)) {
@@ -180,7 +185,7 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
     const slot = message.payload?.slot;
     const method = message.type === 'reserveController' ? 'reserve' : 'revoke';
     let stopped = false;
-    void companionHost.call(method, slot, companionBundle ? JSON.parse(companionBundle) : undefined).then(result => {
+    void companionHost.call(method, slot, bundle.current ? JSON.parse(bundle.current) : undefined).then(result => {
       if (stopped) return;
       if (!result) { pass(); return; }
       const reply = { protocol: 'ether.clientLaunch', version: 1, nonce: message.nonce };
@@ -191,7 +196,7 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
       handlers.current.onMessage(JSON.stringify({ ...reply, type: 'ack', id: message.id }));
     }).catch(() => { if (!stopped) pass(); });
     return () => { stopped = true; };
-  }, [command, companionBundle, interactive, companionHost]);
+  }, [command, companionHost, deliverOnce, interactive]);
   const layoutKey = layout?.key;
   const layoutMessage = layout?.message;
   useEffect(() => {

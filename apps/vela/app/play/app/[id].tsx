@@ -11,6 +11,7 @@ import { aboutApp, clientLaunchParentOrigin } from '../../../src/data/platform';
 import { readCompanionBundle, useCompanions } from '../../../src/interactive/companions';
 import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { interactiveLayout } from '../../../src/interactive/layout';
+import { startClientAppRenewal } from '../../../src/interactive/renewal';
 import { router } from '../../../src/router';
 import { useVela } from '../../../src/vela';
 
@@ -27,6 +28,7 @@ type Pending = {
   type: Command;
   payload?: { actionId?: string; value?: number; confirmationToken?: string; slot?: number; background?: boolean; close?: boolean };
   after?: () => void;
+  onError?: () => void;
 };
 
 export default function PluginApp() {
@@ -111,11 +113,11 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     return () => clearTimeout(timeout);
   }, [notice]);
 
-  const send = useCallback((type: Command, payload?: unknown, after?: () => void, onTimeout?: () => void) => {
+  const send = useCallback((type: Command, payload?: unknown, after?: () => void, onTimeout?: () => void, onError?: () => void) => {
     const close = type === 'quit' || type === 'suspend' && (payload as Pending['payload'])?.close === true;
     if (pending.current && !close) return false;
     const id = String(++sequence.current);
-    pending.current = { id, type, payload: payload as Pending['payload'], after };
+    pending.current = { id, type, payload: payload as Pending['payload'], after, onError };
     setBusy(type !== 'init');
     setCommand(JSON.stringify({ protocol, version: 1, type, nonce, id, payload }));
     clearTimeout(timer.current);
@@ -185,27 +187,23 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     if (!ready || !launch) return;
     const intent = launch.intent;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const plan = (descriptor: Launch) => {
-      timer = setTimeout(renew, Math.max(1000, Date.parse(descriptor.expiresAt) - Date.now() - 60_000));
-    };
-    async function renew() {
-      if (pending.current) {
-        timer = setTimeout(renew, 2000);
-        return;
-      }
+    const stop = startClientAppRenewal((current.current ?? launch).expiresAt, async (accepted, retry) => {
+      if (pending.current) { retry(); return; }
       try {
         const renewed = await store.catalogue.launchClientApp(id, parentOrigin, controller.signal, false, current.current?.intent ?? intent);
         if (controller.signal.aborted) return;
-        if (renewed.prefetchOnly === true) throw new Error('A warmup ticket cannot renew a running item');
-        if (send('renew', renewed.payload, () => { current.current = renewed; plan(renewed); })) return;
+        if (renewed.prefetchOnly === true) { retry(); return; }
+        const acknowledge = () => {
+          current.current = renewed;
+          accepted(renewed.expiresAt);
+        };
+        if (send('renew', renewed.payload, acknowledge, retry, retry)) return;
       } catch {
         if (controller.signal.aborted) return;
       }
-      timer = setTimeout(renew, 5000);
-    }
-    plan(current.current ?? launch);
-    return () => { controller.abort(); clearTimeout(timer); };
+      retry();
+    });
+    return () => { controller.abort(); stop(); };
   }, [id, launch, parentOrigin, ready, send, store]);
 
   const back = useCallback(() => {
@@ -300,7 +298,10 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
         if (!request.payload?.close) clear();
         return;
       }
-      if (request?.id === reply.id) clear();
+      if (request && request.id === reply.id) {
+        clear();
+        if (request.onError) { request.onError(); return; }
+      }
       if (request?.type === 'init') setFailed(true);
       if (request?.type === 'quit') setExitBlocked(true);
       const option = reply.payload?.confirmation;
