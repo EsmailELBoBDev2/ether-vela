@@ -1,4 +1,5 @@
 import type { PlaybackSession, Source } from '../model';
+import { mediaAttachmentKey } from '@vela/player-api';
 import type { HostContext } from './state';
 import { resetProgress } from './watchdog';
 import { applyServerState } from './session';
@@ -21,11 +22,10 @@ export function retainedSeekPosition(context: HostContext, session: PlaybackSess
     session.seekGeneration === context.session.controller.seek ||
     source.delivery !== current.delivery ||
     source.id !== current.id ||
-    source.url !== current.url ||
+    mediaAttachmentKey(source) !== mediaAttachmentKey(current) ||
     source.edition !== current.edition ||
     source.timeline !== current.timeline ||
     source.sourceRevision !== current.sourceRevision ||
-    source.timelineOriginSeconds !== current.timelineOriginSeconds ||
     (session.subtitleTrackId ?? null) !== context.tracks.subtitle
   )
     return null;

@@ -9,6 +9,7 @@ import { adaptLive } from './live';
 import { adaptCoreQuality, candidateSources } from './quality';
 import { publishHostState, emitHostEvent } from './events';
 import { retainedSeekPosition, seekRetainedSource } from './file-retention';
+import { mediaAttachmentKey } from '@vela/player-api';
 import { readPosition, readDuration, readFrameMetrics } from './position';
 import { failPlayback } from './recovery';
 import { requestSwitch, sendQueuedSeek } from './authorizations';
@@ -79,8 +80,8 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   const pipeline = context.media.pipeline;
   if (intentionalLiveSeek && retained && current && pipeline && session.seekGeneration !== undefined
     && previous?.sourceGeneration === session.sourceGeneration && retained.id === current.id
-    && retained.url === current.url && retained.timeline === current.timeline
-    && retained.sourceRevision === current.sourceRevision && retained.timelineOriginSeconds === current.timelineOriginSeconds
+    && mediaAttachmentKey(retained) === mediaAttachmentKey(current) && retained.timeline === current.timeline
+    && retained.sourceRevision === current.sourceRevision
     && retained.audioTrackId === current.audioTrackId && previous.audioTrackId === session.audioTrackId
     && previous.subtitleTrackId === session.subtitleTrackId) {
     const at = session.position ?? 0;
