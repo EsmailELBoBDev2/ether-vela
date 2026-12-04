@@ -100,12 +100,7 @@ describe('the extension target', () => {
 describe('the config plugin', () => {
   const config = () => ({ name: 'Vela', slug: 'vela', version: '0.2.63', ios: { bundleIdentifier: 'app.ether.vela' } });
   const saved = process.env.EXPO_TV;
-  const savedCurrentUser = process.env.VELA_TVOS_CURRENT_USER;
-  afterEach(() => {
-    if (saved === undefined) delete process.env.EXPO_TV; else process.env.EXPO_TV = saved;
-    if (savedCurrentUser === undefined) delete process.env.VELA_TVOS_CURRENT_USER;
-    else process.env.VELA_TVOS_CURRENT_USER = savedCurrentUser;
-  });
+  afterEach(() => { if (saved === undefined) delete process.env.EXPO_TV; else process.env.EXPO_TV = saved; });
 
   test('changes nothing for iPhone, iPad or Android', () => {
     delete process.env.EXPO_TV;
@@ -115,14 +110,11 @@ describe('the config plugin', () => {
 
   test('on Apple TV shares one App Group between the app and the extension', async () => {
     process.env.EXPO_TV = '1';
-    delete process.env.VELA_TVOS_CURRENT_USER;
     const result: any = withTopShelf(config());
     const entitlements = await result.mods.ios.entitlements({ ...result, modResults: {}, modRequest: { platform: 'ios', modName: 'entitlements' } });
     expect(entitlements.modResults['com.apple.security.application-groups']).toEqual(['group.app.ether.vela']);
-    expect(entitlements.modResults['com.apple.developer.user-management']).toEqual(['runs-as-current-user-with-user-independent-keychain']);
     const info = await result.mods.ios.infoPlist({ ...result, modResults: {}, modRequest: { platform: 'ios', modName: 'infoPlist' } });
     expect(info.modResults.VelaAppGroup).toBe('group.app.ether.vela');
-    expect(info.modResults.VelaRunsAsCurrentUser).toBe(true);
     dir = mkdtempSync(join(tmpdir(), 'top-shelf-'));
     await result.mods.ios.dangerous({ ...result, modResults: {}, modRequest: { platform: 'ios', modName: 'dangerous', platformProjectRoot: dir, projectRoot: dir } });
     const plist = readFileSync(join(dir, 'VelaTopShelfExtension/VelaTopShelfExtension-Info.plist'), 'utf8');
@@ -131,30 +123,7 @@ describe('the config plugin', () => {
     expect(plist).toContain('<string>0.2.63</string>');
     // App Store validation refuses an arm64 extension that does not require arm64 (as the app does).
     expect(require('@expo/plist').default.parse(plist).UIRequiredDeviceCapabilities).toEqual(['arm64']);
-    expect(require('@expo/plist').default.parse(plist).VelaRunsAsCurrentUser).toBe(true);
     expect(readFileSync(join(dir, 'VelaTopShelfExtension/VelaTopShelfExtension.entitlements'), 'utf8')).toContain('<string>group.app.ether.vela</string>');
-    expect(readFileSync(join(dir, 'VelaTopShelfExtension/VelaTopShelfExtension.entitlements'), 'utf8')).toContain('<string>runs-as-current-user-with-user-independent-keychain</string>');
     expect(readFileSync(join(dir, 'VelaTopShelfExtension/VelaTopShelfExtension.swift'), 'utf8')).toContain('class ContentProvider: TVTopShelfContentProvider');
-  });
-
-  test('a tvOS build can omit User Management and keep the shared Top Shelf group', async () => {
-    process.env.EXPO_TV = '1';
-    process.env.VELA_TVOS_CURRENT_USER = '0';
-    const result: any = withTopShelf(config());
-    const key = 'com.apple.developer.user-management';
-    const modResults = { [key]: ['runs-as-current-user-with-user-independent-keychain'] };
-    const entitlements = await result.mods.ios.entitlements({ ...result, modResults, modRequest: { platform: 'ios', modName: 'entitlements' } });
-    expect(entitlements.modResults[key]).toBeUndefined();
-    expect(entitlements.modResults['com.apple.security.application-groups']).toEqual(['group.app.ether.vela']);
-    const info = await result.mods.ios.infoPlist({ ...result, modResults: {}, modRequest: { platform: 'ios', modName: 'infoPlist' } });
-    expect(info.modResults.VelaRunsAsCurrentUser).toBe(false);
-    dir = mkdtempSync(join(tmpdir(), 'top-shelf-'));
-    await result.mods.ios.dangerous({ ...result, modResults: {}, modRequest: { platform: 'ios', modName: 'dangerous', platformProjectRoot: dir, projectRoot: dir } });
-    const plist = require('@expo/plist').default;
-    const extension = join(dir, 'VelaTopShelfExtension');
-    expect(plist.parse(readFileSync(join(extension, 'VelaTopShelfExtension-Info.plist'), 'utf8')).VelaRunsAsCurrentUser).toBe(false);
-    const signed = plist.parse(readFileSync(join(extension, 'VelaTopShelfExtension.entitlements'), 'utf8'));
-    expect(signed[key]).toBeUndefined();
-    expect(signed['com.apple.security.application-groups']).toEqual(['group.app.ether.vela']);
   });
 });

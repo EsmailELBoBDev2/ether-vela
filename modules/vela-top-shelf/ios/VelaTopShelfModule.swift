@@ -1,6 +1,5 @@
 import ExpoModulesCore
 import ImageIO
-import Security
 import TVServices
 import UIKit
 import os
@@ -59,33 +58,7 @@ actor TopShelfStore {
     static var folder: URL? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "VelaAppGroup") as? String, !group.isEmpty,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        let root = container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
-        if Bundle.main.object(forInfoDictionaryKey: "VelaRunsAsCurrentUser") as? Bool == false {
-            return root.appendingPathComponent("Shared", isDirectory: true)
-        }
-        return shelfUser(group: group).map { root.appendingPathComponent($0.uuidString, isDirectory: true) }
-    }
-
-    /// Only the current Apple TV user's keychain can name their folder in the App Group.
-    static func shelfUser(group: String) -> UUID? {
-        let key: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccessGroup as String: group,
-            kSecAttrService as String: "VelaTopShelf",
-            kSecAttrAccount as String: "current-user",
-        ]
-        let query = key.merging([kSecReturnData as String: true], uniquingKeysWith: { _, new in new })
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecSuccess, let data = result as? Data, let string = String(data: data, encoding: .utf8) {
-            return UUID(uuidString: string)
-        }
-        guard status == errSecItemNotFound else { return nil }
-        let user = UUID()
-        var item = key
-        item[kSecValueData as String] = Data(user.uuidString.utf8)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess ? user : nil
+        return container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
     }
 
     /// The model names pictures `<16 hex>.jpg`; anything else never reaches the file system.

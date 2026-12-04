@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import TVServices
 
 /// Vela's Top Shelf (the TV Services extension plugin/index.js adds at an Apple TV prebuild):
@@ -31,10 +30,7 @@ struct TopShelfSnapshot: Decodable {
     static func content() -> TVTopShelfContent? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "VelaAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        let root = container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
-        let shared = Bundle.main.object(forInfoDictionaryKey: "VelaRunsAsCurrentUser") as? Bool == false
-        guard let subfolder = shared ? "Shared" : shelfUser(group: group)?.uuidString else { return nil }
-        let folder = root.appendingPathComponent(subfolder, isDirectory: true)
+        let folder = container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("snapshot.json")),
               let snapshot = try? JSONDecoder().decode(TopShelfSnapshot.self, from: data),
               snapshot.version == version else { return nil }
@@ -57,19 +53,5 @@ struct TopShelfSnapshot: Decodable {
         let section = TVTopShelfItemCollection(items: items)
         section.title = snapshot.title
         return TVTopShelfSectionedContent(sections: [section])
-    }
-
-    static func shelfUser(group: String) -> UUID? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrAccessGroup as String: group,
-            kSecAttrService as String: "VelaTopShelf",
-            kSecAttrAccount as String: "current-user",
-            kSecReturnData as String: true,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let string = String(data: data, encoding: .utf8) else { return nil }
-        return UUID(uuidString: string)
     }
 }

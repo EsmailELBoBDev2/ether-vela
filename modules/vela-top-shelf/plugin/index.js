@@ -9,10 +9,7 @@ const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject
 // Not `VelaTopShelf`: that is the app-side pod's module, and a target of the same name would shadow it.
 const TARGET = 'VelaTopShelfExtension';
 const GROUP_KEY = 'VelaAppGroup';
-const CURRENT_USER_KEY = 'VelaRunsAsCurrentUser';
 const APP_GROUPS = 'com.apple.security.application-groups';
-const USER_MANAGEMENT = 'com.apple.developer.user-management';
-const CURRENT_USER = 'runs-as-current-user-with-user-independent-keychain';
 const DEPLOYMENT_TARGET = '18.0';
 const SOURCE = path.join(__dirname, '..', 'extension', `${TARGET}.swift`);
 
@@ -25,7 +22,7 @@ function identities(config) {
 }
 
 const xml = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-function infoPlist({ name, version, build, group, currentUser }) {
+function infoPlist({ name, version, build, group }) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -50,8 +47,6 @@ function infoPlist({ name, version, build, group, currentUser }) {
 	<string>${xml(build)}</string>
 	<key>${GROUP_KEY}</key>
 	<string>${xml(group)}</string>
-	<key>${CURRENT_USER_KEY}</key>
-	<${currentUser ? 'true' : 'false'}/>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>
@@ -67,12 +62,7 @@ function infoPlist({ name, version, build, group, currentUser }) {
 </plist>
 `;
 }
-function entitlements(group, currentUser) {
-  const userManagement = currentUser ? `
-	<key>${USER_MANAGEMENT}</key>
-	<array>
-		<string>${CURRENT_USER}</string>
-	</array>` : '';
+function entitlements(group) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -80,19 +70,19 @@ function entitlements(group, currentUser) {
 	<key>${APP_GROUPS}</key>
 	<array>
 		<string>${xml(group)}</string>
-	</array>${userManagement}
+	</array>
 </dict>
 </plist>
 `;
 }
 
 /** The extension's files under ios/VelaTopShelfExtension, written fresh at every prebuild. */
-function writeExtensionFiles(iosRoot, { name, version, build, group, currentUser }) {
+function writeExtensionFiles(iosRoot, { name, version, build, group }) {
   const folder = path.join(iosRoot, TARGET);
   fs.mkdirSync(folder, { recursive: true });
   fs.copyFileSync(SOURCE, path.join(folder, `${TARGET}.swift`));
-  fs.writeFileSync(path.join(folder, `${TARGET}-Info.plist`), infoPlist({ name, version, build, group, currentUser }));
-  fs.writeFileSync(path.join(folder, `${TARGET}.entitlements`), entitlements(group, currentUser));
+  fs.writeFileSync(path.join(folder, `${TARGET}-Info.plist`), infoPlist({ name, version, build, group }));
+  fs.writeFileSync(path.join(folder, `${TARGET}.entitlements`), entitlements(group));
 }
 
 const quoted = value => `"${value}"`;
@@ -191,26 +181,18 @@ function addExtensionTarget(project, { bundleId, deploymentTarget = DEPLOYMENT_T
 function withTopShelf(config) {
   if (!isTV()) return config;
   const { extension, group } = identities(config);
-  // Build profiles without the User Management capability can still use the Vela viewer picker.
-  const currentUser = process.env.VELA_TVOS_CURRENT_USER !== '0';
   config = withEntitlementsPlist(config, mod => {
     const groups = Array.isArray(mod.modResults[APP_GROUPS]) ? mod.modResults[APP_GROUPS] : [];
     if (!groups.includes(group)) mod.modResults[APP_GROUPS] = [...groups, group];
-    const existing = mod.modResults[USER_MANAGEMENT];
-    const privileges = Array.isArray(existing) ? existing.filter(value => value !== CURRENT_USER) : [];
-    if (currentUser) privileges.push(CURRENT_USER);
-    if (privileges.length) mod.modResults[USER_MANAGEMENT] = privileges;
-    else delete mod.modResults[USER_MANAGEMENT];
     return mod;
   });
   config = withInfoPlist(config, mod => {
     mod.modResults[GROUP_KEY] = group;
-    mod.modResults[CURRENT_USER_KEY] = currentUser;
     return mod;
   });
   config = withDangerousMod(config, ['ios', mod => {
     writeExtensionFiles(mod.modRequest.platformProjectRoot, {
-      name: config.name, version: config.version ?? '1.0.0', build: config.ios?.buildNumber ?? '1', group, currentUser,
+      name: config.name, version: config.version ?? '1.0.0', build: config.ios?.buildNumber ?? '1', group,
     });
     return mod;
   }]);
