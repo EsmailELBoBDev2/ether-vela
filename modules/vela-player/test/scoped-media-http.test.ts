@@ -8,7 +8,7 @@ const appleTest = process.platform === 'darwin' ? test : test.skip;
 const scratch = join(homedir(), '.scratch', 'tmp', `vela-scoped-http-${process.pid}`);
 const binary = join(scratch, 'probe');
 let server: ReturnType<typeof Bun.serve> | undefined;
-const seen: { host: string; path: string; headers: Headers }[] = [];
+const seen: { host: string; path: string; headers: Headers; port: number | undefined }[] = [];
 let origin = '';
 let transientReads = 0;
 
@@ -25,7 +25,7 @@ beforeAll(async () => {
   if (status !== 0) throw new Error(`Swift transport probe did not compile: ${output}${errors}`);
   server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
     const url = new URL(request.url);
-    seen.push({ host: url.host, path: url.pathname, headers: new Headers(request.headers) });
+    seen.push({ host: url.host, path: url.pathname, headers: new Headers(request.headers), port: server?.requestIP(request)?.port });
     const crossHost = origin.replace('127.0.0.1', 'localhost');
     const redirects: Record<string, string> = {
       '/grant/inside': `${origin}/grant/target`,
@@ -36,6 +36,17 @@ beforeAll(async () => {
       '/grant/return': `${crossHost}/return`,
       '/return': `${origin}/grant/target`,
     };
+    if (url.pathname === '/auxiliary/leave') return Response.redirect(crossHost + '/auxiliary/return');
+    if (url.pathname === '/auxiliary/return') return Response.redirect(origin + '/auxiliary/small');
+    if (url.pathname === '/auxiliary/small') return new Response('artwork');
+    if (url.pathname === '/auxiliary/oversized') return new Response('x'.repeat(2048));
+    if (url.pathname === '/auxiliary/chunked') return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(600));
+        controller.enqueue(new Uint8Array(600));
+        controller.close();
+      },
+    }));
     if (redirects[url.pathname]) return Response.redirect(redirects[url.pathname]!, 302);
     if (url.pathname === '/grant/stall') return new Promise<Response>(() => {});
     const transient = /^\/grant\/transient-(429|503)$/.exec(url.pathname);
@@ -59,9 +70,9 @@ afterAll(async () => {
   if (process.platform === 'darwin') await rm(scratch, { recursive: true, force: true });
 });
 
-async function request(path: string, mode?: string) {
+async function request(path: string, mode?: string, offOrigin = false) {
   seen.length = 0;
-  const child = Bun.spawn([binary, origin, `${origin}${path}`, ...(mode ? [mode] : [])], { stdout: 'pipe', stderr: 'pipe' });
+  const child = Bun.spawn([binary, origin, `${offOrigin ? origin.replace('127.0.0.1', 'localhost') : origin}${path}`, ...(mode ? [mode] : [])], { stdout: 'pipe', stderr: 'pipe' });
   const limit = setTimeout(() => child.kill(), 4_000);
   try {
     const [output, errors, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
@@ -157,3 +168,25 @@ appleTest('window requests retain the grant and rebase an overlapping cue to med
   expect(seen[0]?.headers.get('authorization')).toBe('Bearer test-authorization');
   expect(seen[0]?.headers.get('range')).toBeNull();
 });
+
+appleTest('sequential native range requests reuse their HTTP connection', async () => {
+  expect(await request('/grant/target', 'reuse')).toEqual({ output: 'reuse_ok\n', status: 0 });
+  expect(seen).toHaveLength(3);
+  expect(seen[0]?.port).toBeGreaterThan(0);
+  expect(new Set(seen.map(hit => hit.port)).size).toBe(1);
+});
+
+appleTest('offline auxiliary requests attach headers only on the download origin and never restore them', async () => {
+  expect(await request('/auxiliary/small', 'auxiliary')).toEqual({ output: 'auxiliary_ok\n', status: 0 });
+  expect(seen[0]?.headers.get('x-plex-token')).toBe('test-plex');
+  expect(await request('/auxiliary/small', 'auxiliary', true)).toEqual({ output: 'auxiliary_ok\n', status: 0 });
+  expect(seen[0]?.headers.get('x-plex-token')).toBeNull();
+  expect(await request('/auxiliary/leave', 'auxiliary')).toEqual({ output: 'auxiliary_ok\n', status: 0 });
+  expect(seen.map(hit => hit.headers.get('x-plex-token'))).toEqual(['test-plex', null, null]);
+});
+
+for (const path of ['/auxiliary/oversized', '/auxiliary/chunked']) {
+  appleTest(`auxiliary responses are bounded for ${path}`, async () => {
+    expect(await request(path, 'auxiliary')).toEqual({ output: 'auxiliary_oversized\n', status: 0 });
+  });
+}

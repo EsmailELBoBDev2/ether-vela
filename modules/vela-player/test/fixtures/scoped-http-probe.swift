@@ -19,6 +19,29 @@ import Foundation
                 return
             }
             if args.count > 3 {
+                if args[3] == "reuse" {
+                    let url = URL(string: args[2])!
+                    let transport = ScopedMediaHTTP()
+                    for _ in 0..<3 {
+                        let result = try ScopedMediaRequest(url: url, access: access, offset: 0, count: 1024).run(in: transport)
+                        precondition(result.data.count == 13)
+                    }
+                    print("reuse_ok")
+                    return
+                }
+                if args[3] == "auxiliary" {
+                    let originAccess = VelaMediaAuth(downloadURL: URL(string: args[1]), fields: access.fields)
+                    let operation = ScopedMediaRequest(url: URL(string: args[2])!, access: originAccess,
+                                                       offset: nil, count: 1024, auxiliary: true)
+                    do {
+                        let response = try operation.run()
+                        precondition(response.http.statusCode == 200 && response.data.count == 7)
+                        print("auxiliary_ok")
+                    } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
+                        print("auxiliary_oversized")
+                    }
+                    return
+                }
                 if args[3] == "avplayer-status" {
                     guard mediaHTTPStatus(code: 429, comment: nil) == 429,
                           mediaHTTPStatus(code: -16849, comment: "CoreMedia error -16849 - HTTP 503: Service Unavailable") == 503,

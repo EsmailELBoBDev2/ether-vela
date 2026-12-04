@@ -51,20 +51,12 @@ final class MemoryTransferCredentials: TransferCredentialStore {
     func remove(forKey key: String) { lock.lock(); values.removeValue(forKey: key); lock.unlock() }
 }
 
-/// Scheme, host and port as a connection uses them; two URLs share credentials only when equal.
-func downloadOrigin(_ url: URL?) -> String? {
-    guard let url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-          let host = url.host?.lowercased(), !host.isEmpty, url.user == nil, url.password == nil else { return nil }
-    let port = url.port ?? (scheme == "https" ? 443 : 80)
-    return "\(scheme)://\(host):\(port)"
-}
-
 /// Follows redirects only within the request's own origin; anything else ends the request unfollowed.
 final class SameOriginRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        let from = downloadOrigin(task.originalRequest?.url)
-        completionHandler(from != nil && downloadOrigin(request.url) == from ? request : nil)
+        let from = mediaHTTPOrigin(task.originalRequest?.url)
+        completionHandler(from != nil && mediaHTTPOrigin(request.url) == from ? request : nil)
     }
 }
 
@@ -427,7 +419,7 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
         let originalKey = "NSURLSessionResumeOriginalRequest"
         guard let url = request.url, let etag = previous.etag, etag.hasPrefix("\""), etag.hasSuffix("\""),
               let length = previous.byteLength,
-              downloadOrigin(url) == downloadOrigin(URL(string: previous.url)),
+              mediaHTTPOrigin(url) == mediaHTTPOrigin(URL(string: previous.url)),
               let decoder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
         decoder.requiresSecureCoding = true
         decoder.decodingFailurePolicy = .setErrorAndReturn
@@ -612,7 +604,7 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
         activeTasks.removeValue(forKey: key)
         lock.unlock()
 
-        if let ended = downloadTask.currentRequest?.url, downloadOrigin(ended) != downloadOrigin(URL(string: meta.url)) {
+        if let ended = downloadTask.currentRequest?.url, mediaHTTPOrigin(ended) != mediaHTTPOrigin(URL(string: meta.url)) {
             endTransfer(meta)
             failTransfer(meta, code: "forbidden", message: "The server sent the download to another address, which Vela doesn't follow.", bytesWritten: 0)
             return
@@ -778,11 +770,11 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
               ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
             return nil
         }
-        guard let (data, response) = fetchAuxiliaryResource(url: url, headers: meta.headers),
+        guard let (data, response) = fetchAuxiliaryResource(url: url, for: meta),
               !data.isEmpty else {
             return nil
         }
-        let mime = response?.mimeType?.lowercased() ?? ""
+        let mime = response.mimeType?.lowercased() ?? ""
         let ext = mime.contains("svg") ? "svg" : mime.contains("png") ? "png" : mime.contains("webp") ? "webp" : "jpg"
         let target = titleDir.appendingPathComponent("poster.\(ext)")
         do {
@@ -802,7 +794,7 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
         for sidecar in meta.sidecars {
             guard let url = URL(string: sidecar.url),
                   ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-                  let (data, _) = fetchAuxiliaryResource(url: url, headers: meta.headers),
+                  let (data, _) = fetchAuxiliaryResource(url: url, for: meta),
                   !data.isEmpty else {
                 continue
             }
@@ -816,25 +808,11 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
         return out
     }
 
-    private func fetchAuxiliaryResource(url: URL, headers: [String: String]) -> (Data, HTTPURLResponse?)? {
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        for (name, value) in headers {
-            req.setValue(value, forHTTPHeaderField: name)
-        }
-        let sem = DispatchSemaphore(value: 0)
-        var resultData: Data?
-        var resultHTTP: HTTPURLResponse?
-        let task = auxiliarySession.dataTask(with: req) { data, response, error in
-            if error == nil, let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                resultData = data
-                resultHTTP = http
-            }
-            sem.signal()
-        }
-        task.resume()
-        _ = sem.wait(timeout: .now() + 22)
-        guard let data = resultData else { return nil }
-        return (data, resultHTTP)
+    private func fetchAuxiliaryResource(url: URL, for meta: TransferMeta) -> (Data, HTTPURLResponse)? {
+        let access = VelaMediaAuth(downloadURL: URL(string: meta.url), fields: meta.headers)
+        let request = ScopedMediaRequest(url: url, access: access, offset: nil, count: 8 * 1024 * 1024, auxiliary: true)
+        guard let response = try? request.run() else { return nil }
+        return (response.data, response.http)
     }
 
     // MARK: Helpers
@@ -853,7 +831,7 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
     /// origin is refused before the background session (which follows redirects itself) takes it.
     /// Network failures here are not refusals; the transfer itself reports them.
     private func preflightRedirect(url: URL, headers: [String: String]) -> String? {
-        guard downloadOrigin(url) != nil else { return "Invalid download URL" }
+        guard mediaHTTPOrigin(url) != nil else { return "Invalid download URL" }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
         req.setValue("bytes=0-0", forHTTPHeaderField: "Range")
@@ -862,7 +840,7 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
         let task = auxiliarySession.dataTask(with: req) { _, response, _ in
             if let http = response as? HTTPURLResponse, (300..<400).contains(http.statusCode),
                let location = http.value(forHTTPHeaderField: "Location"),
-               downloadOrigin(URL(string: location, relativeTo: url)?.absoluteURL) != downloadOrigin(url) {
+               mediaHTTPOrigin(URL(string: location, relativeTo: url)?.absoluteURL) != mediaHTTPOrigin(url) {
                 refused = "The server sends this download to another address, which Vela doesn't follow."
             }
             sem.signal()

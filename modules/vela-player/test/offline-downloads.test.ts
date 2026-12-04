@@ -23,6 +23,8 @@ beforeAll(async () => {
     join(scratch, 'modules'),
     join(ios, 'PlaybackCacheBudget.swift'),
     join(ios, 'OfflineDownloads.swift'),
+    join(ios, 'MediaAccess.swift'),
+    join(ios, 'ScopedMediaHTTP.swift'),
     join(import.meta.dir, 'fixtures/offline-downloads-probe.swift'),
     '-o',
     binary,
