@@ -16,6 +16,7 @@ import type { PlayerChromeState } from './context';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
 import { bubbleLeft, scrubberReach, timecode, type PlayerView } from './present';
 import { pressed, useRemote } from './remote';
+import { measureScrubTrack, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
 
 const STEP_SECONDS = 10;
@@ -46,7 +47,7 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   const claim = useFocusClaim(preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
-  const frame = useRef({ left: 0, width: 1 });
+  const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   const [held, setHeld] = useState<{ seconds: number; at: number } | null>(null);
   const [focused, setFocused] = useState(false);
@@ -54,8 +55,7 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
   const [trackWidth, setTrackWidth] = useState(0);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const repeat = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  const targetRef = useRef<number | null>(null);
-  targetRef.current = target;
+  const stepTarget = useRef<number | null>(null);
   const duration = view.duration;
 
   // Let go of a released target once the engine is there (or has had its chance).
@@ -66,33 +66,63 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
     return () => clearTimeout(timer);
   }, [held, view.position]);
 
-  useEffect(() => () => { clearTimeout(settle.current); clearInterval(repeat.current); }, []);
+  useEffect(() => () => {
+    gesture.current = null;
+    clearTimeout(settle.current);
+    clearInterval(repeat.current);
+  }, []);
   useEffect(() => { if (!focused || disabled) { clearInterval(repeat.current); repeat.current = undefined; } }, [focused, disabled]);
 
   const commit = (seconds: number) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
+    clearTimeout(settle.current);
+    stepTarget.current = null;
     setTarget(null);
     setHeld({ seconds: clamped, at: Date.now() });
     onActive(false);
     onSeek(clamped);
   };
 
-  /** Where the timeline sits in the window, kept current so a quick click needs no measuring. */
-  const measure = () => {
-    box.current?.measureInWindow((left, _top, width) => {
-      frame.current = { left, width };
-    });
+  const cancelGesture = () => {
+    gesture.current = null;
+    setTarget(null);
+    onActive(false);
   };
 
-  const fromEvent = (event: GestureResponderEvent) => {
-    const { left, width } = frame.current;
-    return Math.max(0, Math.min(1, (event.nativeEvent.pageX - left) / Math.max(1, width))) * duration;
+  const updateGesture = (press: ScrubGesture) => {
+    const { preview, seek } = scrubResult(press, duration);
+    if (seek !== null) {
+      gesture.current = null;
+      commit(seek);
+    } else if (press.released && press.bounds) {
+      cancelGesture();
+    } else {
+      setTarget(preview);
+    }
   };
 
   const grant = (event: GestureResponderEvent) => {
+    const track = box.current;
+    if (!track) return;
+    clearTimeout(settle.current);
+    stepTarget.current = null;
+    const press: ScrubGesture = { pageX: event.nativeEvent.pageX, released: false };
+    gesture.current = press;
+    setTarget(null);
     onActive(true);
-    setTarget(fromEvent(event));
-    measure();
+    measureScrubTrack(track, bounds => {
+      if (gesture.current !== press) return;
+      press.bounds = bounds;
+      updateGesture(press);
+    });
+  };
+
+  const updatePointer = (event: GestureResponderEvent, released: boolean) => {
+    const press = gesture.current;
+    if (!press || press.released) return;
+    press.pageX = event.nativeEvent.pageX;
+    press.released = released;
+    updateGesture(press);
   };
 
   /** Web keys on the focused timeline; the arrows are the chrome's own shortcuts. */
@@ -121,9 +151,9 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
       : {};
 
   const step = (direction: -1 | 1) => {
-    const from = targetRef.current ?? held?.seconds ?? stepFrom?.() ?? view.position;
+    const from = stepTarget.current ?? held?.seconds ?? stepFrom?.() ?? view.position;
     const next = Math.max(0, Math.min(duration, from + direction * STEP_SECONDS));
-    targetRef.current = next;
+    stepTarget.current = next;
     onActive(true);
     setTarget(next);
     clearTimeout(settle.current);
@@ -173,10 +203,7 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
   return (
     <View
       ref={box}
-      onLayout={event => {
-        setTrackWidth(event.nativeEvent.layout.width);
-        measure();
-      }}
+      onLayout={event => setTrackWidth(event.nativeEvent.layout.width)}
       style={{
         height: height + reach.above + reach.below,
         justifyContent: 'center',
@@ -186,12 +213,9 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
       onMoveShouldSetResponderCapture={() => !disabled && duration > 0}
       onResponderTerminationRequest={() => false}
       onResponderGrant={grant}
-      onResponderMove={event => setTarget(fromEvent(event))}
-      onResponderRelease={event => commit(fromEvent(event))}
-      onResponderTerminate={() => {
-        setTarget(null);
-        onActive(false);
-      }}
+      onResponderMove={event => updatePointer(event, false)}
+      onResponderRelease={event => updatePointer(event, true)}
+      onResponderTerminate={cancelGesture}
     >
       <Pressable
         accessibilityRole="adjustable"
@@ -213,13 +237,10 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false);
-          if (target !== null) commit(target);
+          if (stepTarget.current !== null) commit(stepTarget.current);
         }}
         onPress={() => {
-          if (target !== null) {
-            clearTimeout(settle.current);
-            commit(target);
-          }
+          if (stepTarget.current !== null) commit(stepTarget.current);
         }}
         style={{ position: 'absolute', left: 0, right: 0, top: reach.above, bottom: reach.below, justifyContent: 'center' }}
         {...keys}
