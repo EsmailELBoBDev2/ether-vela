@@ -77,6 +77,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   private lineupBatchLimit: number | undefined;
   private readonly credentials: Credentials;
   readonly independentHomeBootstrap = true;
+  readonly publicDescription = true;
+  readonly independentCrossServerSearch = true;
+  readonly needsHomeChannelProbe = true;
   supportsPersonFilmography = false;
   supportsLibraryRecommendations = false;
   private personSupport: 'unknown' | 'yes' | 'no' = 'unknown';

@@ -27,3 +27,16 @@ test('loudness (levelling and AutoMix markers) reaches the app as the server sta
   expect(advertise({} as unknown as ServerAdapter, stated).features.loudness).toEqual(loudness);
   expect(advertise({} as unknown as ServerAdapter, description).features.loudness).toBeUndefined();
 });
+
+test('title feedback and subtitle search keep their advertised options only with adapter support', () => {
+  const notInterested = { available: true, thumbsUp: true };
+  const subtitleSearch = { available: true, languages: ['en', 'pt-BR'] };
+  const stated = { features: { notInterested, subtitleSearch } } as unknown as ServerDescription;
+  const adapter = {
+    titleActions() {}, setTitleWatch() {}, subtitleLanguages() {}, searchSubtitles() {}, downloadSubtitle() {},
+  } as unknown as ServerAdapter;
+  expect(advertise(adapter, stated).features).toMatchObject({ notInterested, subtitleSearch });
+  const unsupported = advertise({ searchSubtitles() {} } as unknown as ServerAdapter, stated).features;
+  expect(unsupported.notInterested).toBeUndefined();
+  expect(unsupported.subtitleSearch).toBeUndefined();
+});

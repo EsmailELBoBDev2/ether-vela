@@ -6,7 +6,7 @@ import type * as V from '../wire';
 import type { ServerAdapter } from '../adapter';
 import { advertise, capabilitiesOf } from '../adapter/advertise';
 import { ownerFeatures, type OwnerFeatures } from './owner-features';
-import { hasClientDeclaration, hasPasswordSignIn } from '../adapter/capabilities';
+import { hasClientDeclaration, hasPasswordSignIn, hasPublicDescription } from '../adapter/capabilities';
 import { etherConnection, nativeConnection, type Connection } from '../adapter/connection';
 import { EtherAdapter } from '../adapter/ether';
 import type { SiloTokens } from '../adapter/silo/client';
@@ -387,7 +387,7 @@ export class Session {
     const read = (async () => {
       try {
         const { adapter } = this.selected();
-        if (!(adapter instanceof EtherAdapter)) return;
+        if (!hasPublicDescription(adapter)) return;
         const capabilities = advertise(adapter, await adapter.describe(true));
         if (epoch === this.epoch) this.adoptCapabilities(capabilities, true);
       } catch {

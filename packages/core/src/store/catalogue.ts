@@ -8,7 +8,7 @@ import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
 import { ClientLaunchPreparation, clientLaunchEligible } from '../client-launch';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
-import { EtherAdapter } from '../adapter/ether';
+import { hasClientAppLaunch, hasSeasonEpisodes, hasLibraryLevels, type LibraryLevels } from '../adapter/capabilities';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
 import { hasDiscMenus } from '../adapter/capabilities';
@@ -26,7 +26,7 @@ import { PendingTitles } from './pending';
 import type { Session } from './session';
 import { failed, loading, ready, StateBox, type Loadable } from './state';
 import type { VelaState } from './index';
-import { optimisticWatchState, watchRow } from './watch-state';
+import { optimisticTitleWatch, optimisticWatchState, watchRow } from './watch-state';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
 
 /** A library view: sort, direction and filters; absent fields are the server's defaults. */
@@ -112,7 +112,7 @@ export class Catalogue {
     intent: NonNullable<V.ClientLaunchRequest['intent']> = 'play'): Promise<V.ClientLaunch & { intent: 'play' | 'prefetch' }> {
     const epoch = this.session.epoch;
     const { adapter } = await this.session.ready();
-    if (!this.platformLaunchesApps || !(adapter instanceof EtherAdapter)) throw new Error('Interactive apps are unavailable');
+    if (!this.platformLaunchesApps || !hasClientAppLaunch(adapter)) throw new Error('Interactive apps are unavailable');
     this.session.check(epoch, 'client launch');
     if (usePrepared) {
       const prepared = await this.launchPreparation.take(this.launchKey(id, parentOrigin), signal);
@@ -153,14 +153,7 @@ export class Catalogue {
         throw new Error(msg('cardMenu.actionFailed'));
       }
     }
-    const before = this.box.get();
-    const next = optimisticWatchState(before, id, change);
-    if (feedbackChange && before.titleFeedback) {
-      const hidden = new Set(before.titleFeedback.hidden);
-      if (change.notInterested === true) hidden.add(id);
-      else if (change.notInterested === false || change.thumbsUp === true) hidden.delete(id);
-      next.titleFeedback = { ...before.titleFeedback, hidden };
-    }
+    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, change);
     this.box.replace(next);
     try {
       const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
@@ -190,9 +183,7 @@ export class Catalogue {
         this.box.update('home', home => ({ ...home, progressRevision: home.progressRevision + 1 }));
       }
     } catch (error) {
-      // A removal has no card left to map back into the row, so restore the captured immutable
-      // snapshot rather than trying to synthesize an inverse mutation.
-      if (epoch === this.session.epoch) this.box.replace(before);
+      if (epoch === this.session.epoch) this.box.updateState(rollback);
       throw new Error(msg('cardMenu.actionFailed'), { cause: error });
     }
   }
@@ -347,6 +338,7 @@ export class Catalogue {
   /** What each collection has read so far, and where the server said to continue. */
   private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string }>();
   /** Titles on screen whose answer was partial, read again until complete. */
+  private readonly reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly pending = new PendingTitles(id => void this.refreshTitle(id));
 
   constructor(
@@ -368,6 +360,8 @@ export class Catalogue {
       this.collectionReads.clear();
       this.parts.update('held', () => new Map());
       this.pending.clear();
+      for (const timer of this.reconcileTimers) clearTimeout(timer);
+      this.reconcileTimers.clear();
       this.box.update('titleFeedback', () => ({ hidden: new Set(), revision: 0 }));
       this.box.update('titles', () => ({}));
       this.box.update('related', () => ({}));
@@ -382,7 +376,7 @@ export class Catalogue {
     const epoch = this.session.epoch;
     const connection = await this.session.ready().catch(() => undefined);
     const adapter = connection?.adapter;
-    if (!(adapter instanceof EtherAdapter)) return;
+    if (!adapter || !hasSeasonEpisodes(adapter)) return;
     const seasons = this.box.get().titles[showId]?.value?.seasons ?? [];
     for (const season of seasons) {
       if (signal.aborted || epoch !== this.session.epoch) return;
@@ -476,10 +470,10 @@ export class Catalogue {
     if (answer.title.disc && answer.title.disc.menus !== 'none' &&
       hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
     if (answer.title.clientLaunch !== undefined) {
-      model.canPlay = clientLaunchEligible(answer.title.clientLaunch, this.platformLaunchesApps && connection.adapter instanceof EtherAdapter);
+      model.canPlay = clientLaunchEligible(answer.title.clientLaunch, this.platformLaunchesApps && hasClientAppLaunch(connection.adapter));
       model.playTarget = model.canPlay ? `${id}|app` : '';
     }
-    if (connection.adapter instanceof EtherAdapter && answer.title.libraryId && answer.title.level) {
+    if (hasLibraryLevels(connection.adapter) && answer.title.libraryId && answer.title.level) {
       try {
         const levels = await connection.adapter.libraryLevels(answer.title.libraryId);
         const children = levels.filter(level => level.parent === answer.title.level);
@@ -499,7 +493,7 @@ export class Catalogue {
   }
 
   private async childRows(
-    adapter: EtherAdapter, id: string, library: string, levels: V.LibraryLevel[], images: Images, signal?: AbortSignal,
+    adapter: LibraryLevels, id: string, library: string, levels: V.LibraryLevel[], images: Images, signal?: AbortSignal,
   ): Promise<Row[]> {
     return (await Promise.all(levels.map(async level => {
       const items = new Map<string, V.RowEntry>();
@@ -548,18 +542,23 @@ export class Catalogue {
     for (const [id, known] of Object.entries(this.box.get().titles)) {
       const value = known.value;
       if (!value || !detailCard(value, watched.titleId)) continue;
-      void this.reconcileTitle(id, watched, attempt);
+      void this.reconcileTitle(id, watched, attempt, this.session.epoch);
     }
   }
 
-  private async reconcileTitle(id: string, watched: Watched, attempt: number): Promise<void> {
-    const epoch = this.session.epoch;
+  private async reconcileTitle(id: string, watched: Watched, attempt: number, epoch: number): Promise<void> {
+    if (epoch !== this.session.epoch) return;
     try {
       const connection = await this.session.ready();
+      if (epoch !== this.session.epoch) return;
       const { model } = await this.detail(connection, id);
       if (epoch !== this.session.epoch) return;
       if (!recorded(detailCard(model, watched.titleId), watched) && attempt < RECONCILE_ATTEMPTS) {
-        setTimeout(() => void this.reconcileTitle(id, watched, attempt + 1), 2000 * 2 ** attempt);
+        const timer = setTimeout(() => {
+          this.reconcileTimers.delete(timer);
+          void this.reconcileTitle(id, watched, attempt + 1, epoch);
+        }, 2000 * 2 ** attempt);
+        this.reconcileTimers.add(timer);
         return;
       }
       this.box.update('titles', titles => ({

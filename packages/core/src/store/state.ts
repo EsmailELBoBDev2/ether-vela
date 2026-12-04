@@ -60,6 +60,11 @@ export class StateBox<S extends object> {
     for (const listener of [...this.listeners]) listener();
   }
 
+  /** Update fields against the latest snapshot and announce the change once. */
+  updateState(change: (state: S) => S): void {
+    this.replace(change(this.state));
+  }
+
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
