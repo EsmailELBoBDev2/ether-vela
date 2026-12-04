@@ -605,6 +605,7 @@ describe('forgetting a server', () => {
         expect(await forgetting).toEqual({ id: '', error: RESET });
         await refreshing;
         expect(listed()).toEqual([ONE, TWO]);
+        expect(vela.getState().servers.list.map(row => row.id)).toEqual([ONE, TWO]);
         expect(kept()).toEqual({ orders: 2, tracks: 2 });
         expect(held(vela)).toEqual([ONE, TWO]);
         expect(state.removed).toEqual([]);

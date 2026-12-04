@@ -372,7 +372,16 @@ export class Servers {
         await this.forgetServer(id);
       } catch (error) {
         // Removed all the same (its downloads could not be saved as removed): the list follows.
-        if (this.has(id)) throw error;
+        if (this.has(id)) {
+          // Put back after a duplicate drop listed it as gone: listed again as stored, without the
+          // drop running again (a later refresh drops it as usual).
+          if (!this.box.get().servers.list.some(row => row.id === id)) {
+            const run = ++this.refreshRun, selected = this.session.selected(), registry = this.session.servers.read();
+            const rows = await Promise.all(registry.servers.map(record => this.row(record, selected, registry.selectedId)));
+            if (run === this.refreshRun) this.patch({ list: rows, selectedId: registry.selectedId });
+          }
+          throw error;
+        }
         failed = { error };
       }
       if (this.session.hasServer()) this.session.selected();
