@@ -2,21 +2,22 @@ import type { LinearGradient, RadialGradient } from '../../../packages/skin/src/
 
 type Gradient = LinearGradient | RadialGradient;
 type Colour = readonly [red: number, green: number, blue: number, alpha: number];
+type Sample = [red: number, green: number, blue: number, alpha: number];
 const CLEAR: Colour = [0, 0, 0, 0];
 
-function sampleStops(colours: Colour[], locations: number[], offset: number): Colour {
-  if (offset < locations[0]) return colours[0];
-  const next = locations.findIndex(location => location > offset);
-  if (next < 0) return colours[colours.length - 1];
+function sampleStops(colours: Colour[], locations: number[], offset: number, sample: Sample): Colour {
+  let next = 0;
+  while (next < locations.length && offset >= locations[next]) next++;
+  if (next === 0) return colours[0];
+  if (next === locations.length) return colours[next - 1];
   const from = colours[next - 1];
   const to = colours[next];
   const t = (offset - locations[next - 1]) / (locations[next] - locations[next - 1]);
-  return [
-    from[0] + (to[0] - from[0]) * t,
-    from[1] + (to[1] - from[1]) * t,
-    from[2] + (to[2] - from[2]) * t,
-    from[3] + (to[3] - from[3]) * t,
-  ];
+  sample[0] = from[0] + (to[0] - from[0]) * t;
+  sample[1] = from[1] + (to[1] - from[1]) * t;
+  sample[2] = from[2] + (to[2] - from[2]) * t;
+  sample[3] = from[3] + (to[3] - from[3]) * t;
+  return sample;
 }
 
 function prepare(gradient: Gradient, resolveColour: (color: string) => number | undefined) {
@@ -53,15 +54,24 @@ export function gradientPixels(layers: readonly Gradient[], resolveColour: (colo
   const height = constantY ? 1 : constantX ? 256 : 96;
   const data = new Uint8ClampedArray(width * height * 4);
   const prepared = layers.map(layer => prepare(layer, resolveColour));
+  // Reuse the interpolation buffer across pixels. These textures are first drawn on Home's
+  // opening frame, where allocating another colour tuple per pixel stalls the Vega JS thread.
+  const sample: Sample = [0, 0, 0, 0];
+  const lastColumn = Math.max(width - 1, 1);
+  const lastRow = Math.max(height - 1, 1);
   for (let y = 0; y < height; y++) {
+    const v = y / lastRow;
     for (let x = 0; x < width; x++) {
+      const u = x / lastColumn;
       let red = 0, green = 0, blue = 0, alpha = 0;
-      for (const { offset, colours, locations } of prepared) {
-        const [r, g, b, a] = sampleStops(colours, locations, offset(x / Math.max(width - 1, 1), y / Math.max(height - 1, 1)));
+      for (let layer = 0; layer < prepared.length; layer++) {
+        const { offset, colours, locations } = prepared[layer];
+        const colour = sampleStops(colours, locations, offset(u, v), sample);
+        const a = colour[3];
         const remaining = 1 - a;
-        red = r + red * remaining;
-        green = g + green * remaining;
-        blue = b + blue * remaining;
+        red = colour[0] + red * remaining;
+        green = colour[1] + green * remaining;
+        blue = colour[2] + blue * remaining;
         alpha = a + alpha * remaining;
       }
       const at = (y * width + x) * 4;

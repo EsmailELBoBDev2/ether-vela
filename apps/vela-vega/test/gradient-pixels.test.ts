@@ -28,6 +28,16 @@ test('composites a translucent front layer over a rear layer', () => {
   expect(rgba(pixels, 0, 120)).toEqual([127, 0, 128, 255]);
 });
 
+test('keeps coincident stops sharp when sampling neighboring pixels', () => {
+  const pixels = gradientPixels([{
+    ...vertical('red', 'blue'),
+    colors: ['red', 'red', 'blue', 'blue'],
+    locations: [0, 0.5, 0.5, 1],
+  }], colour);
+  expect(rgba(pixels, 0, 127)).toEqual([255, 0, 0, 255]);
+  expect(rgba(pixels, 0, 128)).toEqual([0, 0, 255, 255]);
+});
+
 test('horizontal and elliptical gradients preserve their direction and extent', () => {
   const horizontal = gradientPixels([{ ...vertical('red', 'blue'), start: { x: 1, y: 0.5 }, end: { x: 0, y: 0.5 } }], colour);
   expect([horizontal.width, horizontal.height]).toEqual([256, 1]);
