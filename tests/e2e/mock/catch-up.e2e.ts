@@ -17,9 +17,7 @@ describe('Live TV catch-up release gate', () => {
     }).then(reply => reply.ok), ms);
     const mute = screen.getByTestId('player-mute');
     await browser.mouse.move(720, 440);
-    if (await mute.getAttribute('aria-label') === 'Unmute') await mute.tap();
-    await expect(mute).toHaveAttribute('aria-label', 'Mute');
-    await mute.tap();
+    // The muted browser fixture starts muted without a viewer command.
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
     expect(await delayTune(8_000)).toBe(true);
     try {
@@ -27,6 +25,12 @@ describe('Live TV catch-up release gate', () => {
         ['player-channel-down', 'channel-2', 'next'],
         ['player-channel-up', 'channel-1', 'previous'],
       ] as const) {
+        if (name === 'previous') {
+          await mute.tap();
+          await expect(mute).toHaveAttribute('aria-label', 'Mute');
+          await mute.tap();
+          await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        }
         const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
           && request.method() === 'POST' && request.postDataJSON().channelId === channel);
         await browser.mouse.move(730, 450);

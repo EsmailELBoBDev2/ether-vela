@@ -15,7 +15,7 @@ import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from '
 import { nativeDeliveryObservation } from './session-delivery';
 import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
-import { playbackSound, watchViewControls } from './sound';
+import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry } from '../versions';
 
 export interface PlaybackSession {
@@ -465,6 +465,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (belongs(next, plan)) {
         presented.current = presentedAfter(presented.current, reported.current, next);
+        if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
+          setSound(previous => reportedPlaybackSound(previous, next));
+        }
         reported.current = next;
         if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
         paused.current = next.state === 'paused';
@@ -515,7 +518,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       // stale; the viewer's pending quality pick is sent again at the newer generations.
       if (event.sessionId !== sessionId) return;
       if (event.command.kind === 'seek') presented.current = false;
-      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current));
+      const current = latest.current;
+      const positionSeconds = belongs(current, plan) ? current.seekTarget ?? current.position : undefined;
+      const cursor = event.command.kind === 'tracks' && positionSeconds !== undefined && Number.isFinite(positionSeconds)
+        ? { positionSeconds, paused: viewerPaused.current || current?.state === 'paused' } : undefined;
+      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor);
     },
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.

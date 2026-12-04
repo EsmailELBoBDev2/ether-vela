@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Command } from '@vela/player-api';
 import { present } from '../src/widgets/player/present';
-import { playbackSound, watchViewControls } from '../src/widgets/player/sound';
+import { playbackSound, reportedPlaybackSound, watchViewControls } from '../src/widgets/player/sound';
 
 const handoffs: { label: string; command: Command; session: string }[] = [
   { label: 'Start over', command: { id: 1, type: 'play' }, session: 'archive' },
@@ -25,3 +25,9 @@ for (const { label, command, session } of handoffs) {
     expect(playbackSound(sound, { type: 'mute', muted: false }, true)).toEqual({ muted: false, volume: 0.35 });
   });
 }
+
+test('an already-muted player carries its reported sound into Starting before the viewer sends a command', () => {
+  const sound = reportedPlaybackSound(undefined, { muted: true, volume: 0.35 });
+  expect(present(null, null, sound)).toMatchObject({ muted: true, volume: 0.35 });
+  expect(reportedPlaybackSound({ muted: false }, { muted: true, volume: 0.35 })).toEqual({ muted: false, volume: 0.35 });
+});

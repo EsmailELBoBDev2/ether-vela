@@ -1,4 +1,4 @@
-import type { Command, PlaybackSound, VelaPlayerProps } from '@vela/player-api';
+import type { Command, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import { viewCommand } from './present';
 
 /** Sound belongs to the watch, including while there is no player view to receive a command. */
@@ -12,6 +12,12 @@ export function playbackSound(
   return { ...current, volume: command.value };
 }
 
+/** Adopt the presenting player's initial sound, without overwriting choices made by the viewer. */
+export function reportedPlaybackSound(current: PlaybackSound | undefined, report: Pick<Snapshot, 'muted' | 'volume'>): PlaybackSound | undefined {
+  const muted = current?.muted ?? report.muted;
+  const volume = current?.volume ?? (Number.isFinite(report.volume) && report.volume >= 0 && report.volume <= 1 ? report.volume : undefined);
+  return muted === current?.muted && volume === current?.volume ? current : { muted, volume };
+}
 
 // Keep sound present even while a watch is waiting for its next plan.
 export function watchViewControls(

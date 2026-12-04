@@ -878,7 +878,12 @@ final class PlaybackSession {
             return nil
         }
         report.chooseAudio(id)
-        player?.set("aid", String(trackId))
+        if !wantsPlay || pendingSeek != nil {
+            sidecar.forget()
+            player?.selectAudio(trackId, resumingAt: timeline.mediaTime(pendingSeek ?? state.position))
+        } else {
+            player?.set("aid", String(trackId))
+        }
         return nil
     }
 
