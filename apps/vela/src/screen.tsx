@@ -254,19 +254,20 @@ function LibraryScenes({ host, node, openingFocus, draw, active: routeActive }: 
     const timer = setTimeout(complete, SECTION_SLIDE_MS);
     return () => clearTimeout(timer);
   }, [request, still, complete]);
+  const pinNav = !!fixedNav.current && host.env.load !== 'failed' && transition.current.active && !still;
   const scene = (sceneHost: SkinHost, isCurrent: boolean) => {
     const active = transition.current.active && !still;
     // Keep the outgoing view mounted through its slide. A TV Series drill-in also resets focus.
     return <SectionScene key={JSON.stringify([isCurrent ? request : outgoing.current?.request, series])} current={isCurrent}
       animated={active} direction={transition.current.direction} offset={isCurrent ? incomingOffset : outgoingOffset}>
       {draw ? draw(sceneHost, routeActive && isCurrent)
-        : <SkinRoute host={sceneHost} node={node} openingFocus={series && sceneHost.env.library?.viewLoad !== 'ready' ? false : openingFocus} hideLibraryViews={!!fixedNav.current && active} />}
+        : <SkinRoute host={sceneHost} node={node} openingFocus={series && sceneHost.env.library?.viewLoad !== 'ready' ? false : openingFocus} hideLibraryViews={pinNav} />}
     </SectionScene>;
   };
   return <View ref={frame as never} style={{ flex: 1, overflow: 'hidden' }}>
     {outgoing.current && !still ? scene(outgoing.current.host, false) : null}
     {scene(host, true)}
-    {fixedNav.current && transition.current.active && !still ? <View style={[{ position: 'absolute', top: fixedNav.current.top, left: fixedNav.current.left,
+    {fixedNav.current && pinNav ? <View style={[{ position: 'absolute', top: fixedNav.current.top, left: fixedNav.current.left,
       width: fixedNav.current.width, zIndex: 20 }, fixedNav.current.surface as never]}><SkinLibraryViews host={host} /></View> : null}
   </View>;
 }

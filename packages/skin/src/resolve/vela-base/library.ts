@@ -216,6 +216,7 @@ const makeLibrary = (header: boolean): Node => ({
   children: [
     !header ? { ...libraryLoading, style: { ...libraryLoading.style, 'padding-top': '24px' }, small: { 'padding-top': '18px' } } : libraryLoading,
     { ...libraryFailure,
+      id: 'vela-library-failure',
       style: { ...libraryFailure.style, 'padding-top': header ? 'env(vela-page-header-bottom)' : '0px' },
       small: { 'padding-top': header ? 'env(vela-page-header-bottom)' : '0px', 'margin-top': '12px' } },
     {

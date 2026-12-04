@@ -1,6 +1,12 @@
 import type { LibraryFacet } from '@vela/protocol/types';
 import type { LibraryPage } from './model';
-import { libraryTabs, msg, type LibraryModel } from '@vela/core';
+import { libraryTabs, msg, type LibraryModel, type Load } from '@vela/core';
+
+/** The toolbar can keep an earlier model for its controls while a different view is read. */
+export function libraryTitleTotal(page: LibraryPage | undefined, load: Load): number | undefined {
+  if (load !== 'ready' || page?.loading || page?.viewLoad === 'failed' || page?.facetTitle) return undefined;
+  return page?.model?.total;
+}
 
 /** An explicit server list, including an empty list, always wins over legacy views. */
 export function toolbarTabs(page: LibraryPage | undefined) {

@@ -163,14 +163,22 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   // Once TV content is ready, keep its switch in the focus tree even while the cover fades.
   const floatingLibraryNav = loadingLibraryNav && !(Platform.isTV && host.env.load === 'ready');
   const navTop = hasFlowHeader(host.doc.document.slots?.shell) ? 0 : 56 + host.viewport.insets.top;
+  const failedLibrary = host.env.load === 'failed';
+  const libraryNav = floatingLibraryNav && host.doc.libraryViews && !hideLibraryViews ? (
+    <View style={failedLibrary ? { paddingTop: navTop, zIndex: 20 } : { position: 'absolute', top: navTop, left: 0, right: 0, zIndex: 20 }}>
+      <Host.Provider value={host}><LoadingLibraryNav.Provider value><SkinNode node={host.doc.libraryViews} ctx={ROOT_CONTEXT} /></LoadingLibraryNav.Provider></Host.Provider>
+    </View>
+  ) : null;
   const content = (
     <>
+      {/* The failure has no loading cover. Let the toolbar take up its full height, including chips. */}
+      {failedLibrary ? libraryNav : null}
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
           <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}><CompactHeroCopy.Provider value={compactHero}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
-                {floatingLibraryNav && host.env.load !== 'ready' ? (
+                {floatingLibraryNav && host.env.load === 'loading' ? (
                   <View style={{ flex: 1, paddingTop: navTop === 0 ? 48 : 16 }}><SkinNode node={node} ctx={rootCtx} route after={after} /></View>
                 ) : <SkinNode node={node} ctx={rootCtx} route after={after} />}
               </HiddenLibraryNav.Provider>
@@ -189,11 +197,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>
         </View>
       ) : null}
-      {floatingLibraryNav && host.doc.libraryViews && !hideLibraryViews ? (
-        <View style={{ position: 'absolute', top: navTop, left: 0, right: 0, zIndex: 20 }}>
-          <Host.Provider value={host}><LoadingLibraryNav.Provider value><SkinNode node={host.doc.libraryViews} ctx={ROOT_CONTEXT} /></LoadingLibraryNav.Provider></Host.Provider>
-        </View>
-      ) : null}
+      {failedLibrary ? null : libraryNav}
     </>
   );
   return detailRoute(host, node)
