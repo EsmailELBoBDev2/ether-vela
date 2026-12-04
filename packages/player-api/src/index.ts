@@ -3,6 +3,7 @@ import type { VelaPlayerProps } from './types';
 
 export * from './types';
 export * from './fullscreen';
+export * from './media-attachment';
 
 /** React Native styling belongs to the view, not the browser media host. */
 export interface VelaPlayerViewProps extends VelaPlayerProps {

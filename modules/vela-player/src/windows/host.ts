@@ -1,4 +1,4 @@
-import { fullscreenHost } from '@vela/player-api';
+import { earliestMediaEnd, fullscreenHost, mediaAttachmentKey } from '@vela/player-api';
 import type { VelaPlayerProps, WebPlayerHost } from '@vela/player-api';
 import { readSubtitlePreferences, updateSubtitlePreference } from '../../web/engine/universal/subtitles/preferences';
 import type { SubtitlePreferences } from '../../web/engine/universal/subtitles/types';
@@ -54,7 +54,10 @@ function seeThrough(node: HTMLElement): () => void {
 /** Subtitle appearance is the page's preference (shared with the browser engine); libmpv draws it. */
 function serializable(props: VelaPlayerProps, subtitles: SubtitlePreferences) {
   const command = props.command?.type === 'fullscreen' || props.command?.type === 'subtitleStyle' ? undefined : props.command;
-  return { plan: props.plan ?? null, command, active: props.active, metadata: props.metadata, serverError: props.serverError, subtitleAppearance: subtitles };
+  const plan = props.plan;
+  const path = plan?.paths.find(path => path.id === plan.selectedPathId);
+  return { plan: plan ?? null, attachmentKey: mediaAttachmentKey(path), earliestEnd: earliestMediaEnd(plan?.durationSeconds),
+    command, active: props.active, metadata: props.metadata, serverError: props.serverError, subtitleAppearance: subtitles };
 }
 export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerProps, fallback?: (props: VelaPlayerProps) => WebPlayerHost): WebPlayerHost {
   const id = `windows-player-${++sequence}`;

@@ -1,6 +1,7 @@
 // Both desktop shells place their native video at the picture's rectangle, which moves into the Up Next
 // inset and back; the Windows WebView2 bridge receives the same bounds the Electron one does.
 import { afterEach, expect, test } from 'bun:test';
+import type { PlaybackPlan } from '@vela/player-api';
 import { createWindowsPlayerHost } from '../src/windows/host';
 
 const saved = ['window', 'document', 'ResizeObserver'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -13,7 +14,7 @@ afterEach(() => {
 
 type Rect = { x: number; y: number; width: number; height: number };
 function page(shell: 'electron' | 'windows') {
-  const sent: { kind: string; bounds?: object }[] = [];
+  const sent: { kind: string; bounds?: object; props?: { attachmentKey?: string; earliestEnd?: number } }[] = [];
   const bridge = { version: 1, postMessage: (message: { kind: string }) => sent.push(message), addEventListener() {}, removeEventListener() {} };
   const doc = { head: { appendChild() {} }, createElement: () => ({ textContent: '', remove() {} }), addEventListener() {}, removeEventListener() {} };
   const host = shell === 'electron' ? { __VELA_NATIVE_PLAYER__: bridge } : { __VELA_WINDOWS__: { version: 1 }, chrome: { webview: bridge } };
@@ -28,6 +29,29 @@ function page(shell: 'electron' | 'windows') {
   const latest = () => sent.filter(message => message.kind === 'bounds').at(-1)?.bounds;
   return { node, sent, move, latest };
 }
+
+test('a native seek names the replacement HLS attachment and the title EOF boundary', () => {
+  const { node, sent } = page('windows');
+  const path = { id: 'remux', url: 'https://media.example/old.m3u8', timelineOriginSeconds: 0 };
+  const plan = { sessionId: 'one', sourceGeneration: 1, seekGeneration: 1, durationSeconds: 9300,
+    selectedPathId: path.id, paths: [path] } as PlaybackPlan;
+  const host = createWindowsPlayerHost(node, { plan });
+  try {
+    const first = sent.find(message => message.kind === 'mount')?.props;
+    expect(first?.attachmentKey).toBeDefined();
+    expect(first?.earliestEnd).toBe(9298);
+    host.update({ plan: { ...plan, seekGeneration: 2 } });
+    expect(sent.filter(message => message.kind === 'update').at(-1)?.props?.attachmentKey).toBe(first?.attachmentKey);
+    const restarted = { ...path, url: 'https://media.example/new.m3u8', timelineOriginSeconds: 28.11 };
+    host.update({ plan: { ...plan, seekGeneration: 3, paths: [restarted] as PlaybackPlan['paths'] } });
+    const replaced = sent.filter(message => message.kind === 'update').at(-1)?.props;
+    expect(replaced?.attachmentKey).toBeDefined();
+    expect(replaced?.attachmentKey).not.toBe(first?.attachmentKey);
+    expect(replaced?.earliestEnd).toBe(first?.earliestEnd);
+  } finally {
+    host.dispose();
+  }
+});
 
 for (const shell of ['electron', 'windows'] as const) {
   test(`the ${shell} bridge receives the picture's bounds at mount, through the inset animation and back, and none after dispose`, async () => {

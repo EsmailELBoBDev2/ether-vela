@@ -17,13 +17,14 @@ internal sealed class Playback : IDisposable
     Dictionary<string, string> mediaHeaders = new();
     JsonElement plan;
     string source = "", seek = "", phase = "idle", subtitleAppearance = "";
+    string? attachmentKey;
     long lastCommand = -1;
     double offset, captionLift;
     double subtitlePosition = 100;
     long sequence;
     DateTime observed, described;
     bool disposed, fullscreen;
-    double? pendingSeek;
+    double? pendingSeek, earliestEnd;
     string appliedAudio = "", appliedSubtitle = "", matchedSource = "";
     object? facts, output;
     // Live timeshift: when the plan arrived (a Start over edge grows from then), the behind-live verdict held
@@ -131,7 +132,10 @@ internal sealed class Playback : IDisposable
             var path = SelectedPath();
             string key = $"{Str(plan,"sessionId")}:{Str(path,"id")}:{Num(plan,"sourceGeneration")}";
             string seekKey = $"{key}:{Num(plan,"seekGeneration")}";
-            bool opening = source != key;
+            var nextAttachment = Str(props, "attachmentKey");
+            earliestEnd = Get(props, "earliestEnd") is { ValueKind: JsonValueKind.Number } boundary && boundary.TryGetDouble(out var minimum)
+                && double.IsFinite(minimum) && minimum > 0 ? minimum : null;
+            bool opening = source != key || attachmentKey != nextAttachment;
             if (opening)
             {
                 CloseMediaProxy();
@@ -140,7 +144,7 @@ internal sealed class Playback : IDisposable
                 // The receiver may have been switched or replaced since the last title.
                 endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
                 mpv.TrySet("audio-spdif", Spdif(settings, endpoint));
-                source = key; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = ""; facts = null;
+                source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = ""; facts = null;
                 // The server probed the original: switch the display before the first frame. A transcode's
                 // range may differ from the original's, so it waits for the decoded stream.
                 if (Get(path, "original").ValueKind == JsonValueKind.True) MatchDisplay(OriginalFrameRate(path), OriginalHdr(path));
@@ -152,7 +156,7 @@ internal sealed class Playback : IDisposable
                 liveBehind = false; liveSeekTarget = null;
                 mpv.Command("loadfile",Url(Str(path,"url") ?? throw new InvalidOperationException(), liveStartup),"replace");
             }
-            if (seek != seekKey)
+            if (opening || seek != seekKey)
             {
                 pendingSeek = LiveTimeline.PendingSeek(plan, Num(plan, "positionSeconds"), offset, opening);
                 seek = seekKey;
@@ -395,7 +399,13 @@ internal sealed class Playback : IDisposable
             ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
             Describe();
             double position=Read("time-pos")+offset, ahead=Read("demuxer-cache-duration");
-            string state=mpv.Property("eof-reached")=="yes" ? "ended" : mpv.Property("paused-for-cache")=="yes" ? "buffering" : mpv.Property("pause")=="yes" ? "paused" : "playing";
+            bool eof = mpv.Property("eof-reached") == "yes";
+            if (eof && earliestEnd is double minimum && position < minimum)
+            {
+                Fail("The stream ended before the title finished.", recoverable: true, position: position);
+                return;
+            }
+            string state=eof ? "ended" : mpv.Property("paused-for-cache")=="yes" ? "buffering" : mpv.Property("pause")=="yes" ? "paused" : "playing";
             Awake(state == "playing" || state == "buffering");
             Dictionary<string, object?>? live = null;
             if (LiveTimeline.IsLive(plan))
@@ -415,16 +425,21 @@ internal sealed class Playback : IDisposable
             }
         } catch { Fail(); }
     }
-    void Fail() {
+    void Fail(string message = "Native playback failed", bool recoverable = false, double? position = null) {
+        double at = position ?? Read("time-pos") + offset;
         emit("observation", new { sessionId = Str(plan, "sessionId"), observation = new {
             idempotencyKey = Guid.NewGuid().ToString(), sequence = ++sequence,
             sourceGeneration = Num(plan, "sourceGeneration"), seekGeneration = Num(plan, "seekGeneration"),
-            observedAt = DateTime.UtcNow.ToString("O"), positionSeconds = Read("time-pos") + offset,
+            observedAt = DateTime.UtcNow.ToString("O"), positionSeconds = at,
             state = "buffering", selectedPathId = Str(plan, "selectedPathId"), playableRanges = Array.Empty<object>(),
-            error = new { @class = "source", message = "Native playback failed" }
+            error = new { @class = "source", message }
         }});
-        Stop(); emit("snapshot",new {state="failed",failure=new {message="Native playback failed",kind="source",recoverable=false}}); }
-    public void Stop() { if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";seek="";phase="idle";matchedSource="";facts=null;display.Restore();Awake(false); }
+        Stop();
+        emit("snapshot", new { sessionId = Str(plan, "sessionId"), sourceGeneration = Num(plan, "sourceGeneration"),
+            seekGeneration = Num(plan, "seekGeneration"), state = "failed", position = at,
+            failure = new { message, kind = "source", recoverable } });
+    }
+    public void Stop() { if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";attachmentKey=null;seek="";phase="idle";matchedSource="";facts=null;display.Restore();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
     // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);

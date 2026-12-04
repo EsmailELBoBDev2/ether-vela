@@ -1,3 +1,5 @@
+import { earliestMediaEnd } from '@vela/player-api';
+
 export const ORIGINAL_LOST_MESSAGE = 'Original source was lost';
 
 export function originalLostResponse(response: Pick<Response, 'status' | 'headers'>): boolean {
@@ -7,8 +9,8 @@ export function originalLostResponse(response: Pick<Response, 'status' | 'header
 /** A finite VOD ending materially before the duration described by its plan is a truncated file,
  * not a completed watch. The two-second allowance covers container duration rounding. */
 export function originalEndedEarly(position: number, duration: number | null | undefined): boolean {
-  return typeof duration === 'number' && Number.isFinite(duration) && duration > 2 &&
-    Number.isFinite(position) && position < duration - 2;
+  const earliest = earliestMediaEnd(duration);
+  return earliest !== undefined && Number.isFinite(position) && position < earliest;
 }
 
 export function originalLostError(detail: 'refused' | 'truncated'): TypeError {
