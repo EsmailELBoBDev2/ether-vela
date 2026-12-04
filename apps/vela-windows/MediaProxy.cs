@@ -13,23 +13,26 @@ public sealed class MediaProxy : IDisposable
     private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     private readonly CancellationTokenSource stopping = new();
     private const int MaxRoutes = 16384;
-    private sealed record Resource(Uri Uri, LiveTimeline.Startup? Startup);
+    private sealed record Resource(Uri Uri, LiveTimeline.Startup? Startup, bool Media);
     private readonly MediaRoutes<Resource> resources = new(MaxRoutes);
     private readonly string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     private readonly Uri origin;
     private readonly string pathPrefix;
     private readonly Dictionary<string, string> headers;
     private readonly Uri endpoint;
+    private readonly Action<int>? mediaWritten;
     private double targetDuration;
+    private int disposed;
 
     /// <summary>The newest media playlist's EXT-X-TARGETDURATION (the live segment length), or null before one.</summary>
     public double? TargetDurationSeconds => Volatile.Read(ref targetDuration) is var value && value > 0 ? value : null;
 
-    public MediaProxy(Uri origin, string pathPrefix, Dictionary<string, string> headers)
+    public MediaProxy(Uri origin, string pathPrefix, Dictionary<string, string> headers, Action<int>? mediaWritten = null)
     {
         this.origin = origin;
         this.pathPrefix = pathPrefix;
         this.headers = new(headers, StringComparer.OrdinalIgnoreCase);
+        this.mediaWritten = mediaWritten;
         if (!pathPrefix.StartsWith('/') || !MediaScope.Contains(origin, "/", origin))
             throw new ArgumentException("Invalid media access grant.");
         // Reserve an ephemeral loopback port; HttpListener binds it immediately afterward.
@@ -45,14 +48,14 @@ public sealed class MediaProxy : IDisposable
 
     public Uri Register(string source) => Register(source, null);
 
-    internal Uri Register(string source, LiveTimeline.Startup? startup) =>
-        Register(new Uri(origin, source), startup);
+    internal Uri Register(string source, LiveTimeline.Startup? startup, bool media = false) =>
+        Register(new Uri(origin, source), startup, media);
 
-    private Uri Register(Uri source, LiveTimeline.Startup? startup)
+    private Uri Register(Uri source, LiveTimeline.Startup? startup, bool media)
     {
         if (!MediaScope.Contains(origin, pathPrefix, source))
             throw new HttpRequestException("Media is outside the session access grant.");
-        return new Uri(endpoint, resources.Register(new(source, startup)));
+        return new Uri(endpoint, resources.Register(new(source, startup, media)));
     }
 
     private async Task AcceptAsync()
@@ -117,7 +120,9 @@ public sealed class MediaProxy : IDisposable
                     string rewritten = Regex.Replace(text, @"(?m)^(?!#)([^\r\n]+)|URI=""([^""]+)""", match =>
                     {
                         string value = match.Groups[1].Success ? match.Groups[1].Value.Trim() : match.Groups[2].Value;
-                        string url = Register(new Uri(target, value), resource.Startup).ToString();
+                        // URI attributes point at init files, rendition manifests or keys. A media
+                        // playlist's segment lines, and any child manifests on those lines, inherit the watch.
+                        string url = Register(new Uri(target, value), resource.Startup, resource.Media && match.Groups[1].Success).ToString();
                         return match.Groups[1].Success ? url : "URI=\"" + url + "\"";
                     });
                     byte[] bytes = Encoding.UTF8.GetBytes(rewritten); response.ContentLength64 = bytes.Length;
@@ -126,7 +131,12 @@ public sealed class MediaProxy : IDisposable
                 else
                 {
                     if (upstream.Content.Headers.ContentLength is long length) response.ContentLength64 = length;
-                    if (request.HttpMethod != "HEAD") await upstream.Content.CopyToAsync(response.OutputStream, stopping.Token).ConfigureAwait(false);
+                    if (request.HttpMethod != "HEAD")
+                    {
+                        if (resource.Media && upstream.IsSuccessStatusCode && mediaWritten != null)
+                            await CopyMediaAsync(upstream.Content, response.OutputStream).ConfigureAwait(false);
+                        else await upstream.Content.CopyToAsync(response.OutputStream, stopping.Token).ConfigureAwait(false);
+                    }
                 }
             }
             finally { upstream?.Dispose(); }
@@ -135,8 +145,25 @@ public sealed class MediaProxy : IDisposable
         finally { try { context.Response.Close(); } catch { } }
     }
 
+    private async Task CopyMediaAsync(HttpContent content, Stream output)
+    {
+        using var input = await content.ReadAsStreamAsync(stopping.Token).ConfigureAwait(false);
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            int read;
+            while ((read = await input.ReadAsync(buffer.AsMemory(0, 64 * 1024), stopping.Token).ConfigureAwait(false)) > 0)
+            {
+                await output.WriteAsync(buffer.AsMemory(0, read), stopping.Token).ConfigureAwait(false);
+                mediaWritten!(read);
+            }
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stopping.Cancel(); resources.Close(); listener.Close(); client.Dispose(); stopping.Dispose();
     }
 }

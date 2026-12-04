@@ -10,7 +10,18 @@ internal sealed class Playback : IDisposable
     readonly IntPtr window;
     readonly PlaybackSettings settings;
     readonly Downloads? downloads;
-    readonly DisplayMatch display = new();
+    readonly DisplayMatch display;
+    readonly string? decoderFallback;
+    internal sealed record Continuation(long Command = -1, long Sequence = 0, bool Muted = false,
+        double Volume = 1, double Speed = 1, bool Paused = false);
+    volatile Continuation controls = new();
+    internal Continuation Controls => controls;
+    internal sealed record Opening(string Session, double SourceGeneration,
+        string Path, string? Attachment, FirstFrameWatchdog Watchdog);
+    internal Opening? FirstFrame => Volatile.Read(ref firstFrame);
+    Opening? firstFrame;
+    bool waitingForFrame;
+    volatile bool abandoned;
     AudioEndpointInfo endpoint;
     Uri? origin;
     string mediaPrefix = "/";
@@ -43,13 +54,13 @@ internal sealed class Playback : IDisposable
     /// and is tone-mapped by libplacebo otherwise; Dolby Vision RPUs are applied by libplacebo. Audio is
     /// WASAPI: bitstreams the receiver accepts pass through (exclusive, IEC 61937), PCM is shared or, when
     /// asked, exclusive at the source's own rate and bit depth.</summary>
-    internal static IEnumerable<KeyValuePair<string, string>> Options(PlaybackSettings settings, AudioEndpointInfo endpoint)
+    internal static IEnumerable<KeyValuePair<string, string>> Options(PlaybackSettings settings, AudioEndpointInfo endpoint, bool software = false)
     {
         var options = new Dictionary<string, string>
         {
             ["vo"] = "gpu-next", ["gpu-api"] = "d3d11", ["gpu-context"] = "d3d11",
             // Keep decoder surfaces out of the D3D11 renderer. Sharing them can hang the device.
-            ["hwdec"] = HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-copy",
+            ["hwdec"] = software ? "no" : HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-copy",
             // Use the stream's HDR metadata without dispatching a peak detection shader per frame.
             ["hdr-compute-peak"] = "no",
             ["target-colorspace-hint"] = "auto", ["deinterlace"] = "auto",
@@ -64,7 +75,7 @@ internal sealed class Playback : IDisposable
         if (settings.AudioDevice.Length > 0) options["audio-device"] = settings.AudioDevice;
         if (HostConfiguration.DevelopmentOverride("VELA_MPV_LOG") is { Length: > 0 } log)
         {
-            options["log-file"] = log;
+            options["log-file"] = software ? log + ".software" : log;
             options["msg-level"] = "all=v";
         }
         return options;
@@ -74,11 +85,22 @@ internal sealed class Playback : IDisposable
     static string Spdif(PlaybackSettings settings, AudioEndpointInfo endpoint) =>
         string.Join(',', settings.WantedPassthrough().Where(endpoint.Passthrough.Contains));
 
-    public Playback(IntPtr videoHandle, Action<string, object> emit, PlaybackSettings settings, Downloads? downloads = null)
+    public Playback(IntPtr videoHandle, Action<string, object> emit, PlaybackSettings settings, Downloads? downloads = null,
+        DisplayMatch? display = null, string? decoderFallback = null, Continuation? resume = null)
     {
         this.emit = emit; this.settings = settings; this.downloads = downloads; window = videoHandle;
+        this.display = display ?? new();
+        this.decoderFallback = decoderFallback;
+        controls = resume ?? new();
+        lastCommand = controls.Command;
+        sequence = controls.Sequence;
         endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
-        mpv = new(videoHandle, Options(settings, endpoint));
+        var options = Options(settings, endpoint, decoderFallback != null).ToDictionary();
+        options["mute"] = controls.Muted ? "yes" : "no";
+        options["volume"] = Format(controls.Volume * 100);
+        options["speed"] = Format(controls.Speed);
+        options["pause"] = controls.Paused ? "yes" : "no";
+        mpv = new(videoHandle, options);
     }
 
     /// <summary>Frame-rate and range matching apply only while the window fills the screen.</summary>
@@ -88,7 +110,7 @@ internal sealed class Playback : IDisposable
         {
             if (fullscreen == value) return;
             fullscreen = value; matchedSource = "";
-            if (!value) display.Restore();
+            if (!value) RestoreDisplay();
         }
     }
 
@@ -102,27 +124,42 @@ internal sealed class Playback : IDisposable
     /// <summary>What mpv opens: a downloaded file (the local plan's http://vela.localhost/vela-downloads/… original
     /// or sidecar) as its validated path, with no proxy and no credentials; every server URL through the
     /// origin-scoped proxy. A local URL that fails validation is refused, never proxied.</summary>
-    string Url(string url, LiveTimeline.Startup? startup = null)
+    string Url(string url, LiveTimeline.Startup? startup = null, FirstFrameWatchdog? watchdog = null)
     {
         if (url.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase))
             return downloads?.LocalFile(url) ?? throw new InvalidOperationException("The downloaded file is missing");
-        return ServerUrl(url, startup);
+        return ServerUrl(url, startup, watchdog);
     }
-    string ServerUrl(string url, LiveTimeline.Startup? startup)
+    string ServerUrl(string url, LiveTimeline.Startup? startup, FirstFrameWatchdog? watchdog)
     {
-        proxy ??= new MediaProxy(origin ?? throw new InvalidOperationException("Media access is unavailable."),
-            mediaPrefix, mediaHeaders);
-        return proxy.Register(url, startup).ToString();
+        if (proxy == null)
+        {
+            Action<int>? reportMedia = watchdog == null ? null : watchdog.MediaWritten;
+            var created = new MediaProxy(origin ?? throw new InvalidOperationException("Media access is unavailable."),
+                mediaPrefix, mediaHeaders, reportMedia);
+            Volatile.Write(ref proxy, created);
+            if (abandoned) CloseMediaProxy();
+        }
+        return Volatile.Read(ref proxy)?.Register(url, startup, watchdog != null).ToString()
+            ?? throw new InvalidOperationException("Media access was closed.");
     }
 
     void CloseMediaProxy()
     {
-        proxy?.Dispose();
-        proxy = null;
+        Interlocked.Exchange(ref proxy, null)?.Dispose();
+    }
+
+    internal void Abandon()
+    {
+        abandoned = true;
+        FirstFrame?.Watchdog.Finished();
+        // Cancellation can invoke HTTP continuations. Keep it off the window and the blocked mpv lane.
+        _ = Task.Run(CloseMediaProxy);
     }
 
     public void Update(JsonElement props)
     {
+        if (abandoned) return;
         try
         {
             if (Get(props,"active").ValueKind == JsonValueKind.False) { Stop(); return; }
@@ -131,7 +168,12 @@ internal sealed class Playback : IDisposable
             var next = Get(props,"plan"); if (next.ValueKind != JsonValueKind.Object) { Stop(); return; }
             if (Str(plan,"sessionId") == Str(next,"sessionId") && (Num(next,"sourceGeneration") < Num(plan,"sourceGeneration") || Num(next,"seekGeneration") < Num(plan,"seekGeneration"))) return;
             // Command ids keep rising across sessions; a session change must not replay the last one.
-            if (Str(plan,"sessionId") != Str(next,"sessionId")) { sequence = 0; liveBehind = false; liveSeekTarget = null; }
+            if (Str(plan,"sessionId") != Str(next,"sessionId"))
+            {
+                if (plan.ValueKind != JsonValueKind.Undefined) sequence = 0;
+                controls = controls with { Sequence = sequence };
+                liveBehind = false; liveSeekTarget = null;
+            }
             if (Str(plan,"sessionId") != Str(next,"sessionId") || Num(plan,"revision") != Num(next,"revision")) planReceivedAt = DateTime.UtcNow;
             plan = next.Clone();
             var path = SelectedPath();
@@ -143,6 +185,8 @@ internal sealed class Playback : IDisposable
             bool opening = source != key || attachmentKey != nextAttachment;
             if (opening)
             {
+                FirstFrame?.Watchdog.Finished();
+                Volatile.Write(ref firstFrame, null);
                 CloseMediaProxy();
                 if (!(Str(path,"transport") == "hls" || Str(path,"transport") == "file" && Get(path,"original").ValueKind == JsonValueKind.True)) throw new InvalidOperationException();
                 offset = Num(path,"timelineOriginSeconds");
@@ -159,7 +203,17 @@ internal sealed class Playback : IDisposable
                     ? new(live, Num(plan, "seekGeneration") > 0 ? Num(plan, "positionSeconds") : null) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
-                var url = Url(Str(path, "url") ?? throw new InvalidOperationException(), liveStartup);
+                var pathUrl = Str(path, "url") ?? throw new InvalidOperationException();
+                var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
+                    && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
+                if (watchdog != null)
+                {
+                    waitingForFrame = false;
+                    while (mpv.NextEvent() != 0) { }
+                    Volatile.Write(ref firstFrame, new Opening(Str(plan, "sessionId") ?? "", Num(plan, "sourceGeneration"),
+                        Str(path, "id") ?? "", nextAttachment, watchdog));
+                }
+                var url = Url(pathUrl, liveStartup, watchdog);
                 mpv.Command(LiveTimeline.LoadCommand(url, plan, Num(plan, "positionSeconds"), offset));
             }
             if (opening || seek != seekKey)
@@ -174,6 +228,14 @@ internal sealed class Playback : IDisposable
             {
                 lastCommand = (long)id;
                 string? type = Str(cmd, "type");
+                controls = type switch
+                {
+                    "mute" => controls with { Command = lastCommand, Muted = Get(cmd, "muted").ValueKind == JsonValueKind.True },
+                    "volume" => controls with { Command = lastCommand, Volume = Math.Clamp(Num(cmd, "value"), 0, 1) },
+                    "speed" => controls with { Command = lastCommand, Speed = RateLocked() ? 1 : Math.Clamp(Num(cmd, "value"), .25, 4) },
+                    "play" or "pause" => controls with { Command = lastCommand, Paused = type == "pause" },
+                    _ => controls with { Command = lastCommand },
+                };
                 string? refusal = null;
                 bool ok = LiveTimeline.IsLive(plan) && type is "play" or "pause" or "seek" or "seekBy" or "catchUp"
                     ? (refusal = LiveCommand(type!, cmd)) == null
@@ -212,8 +274,13 @@ internal sealed class Playback : IDisposable
     void MatchDisplay(double? fps, bool? hdr)
     {
         if (!fullscreen || source.Length == 0 || matchedSource == source || fps == null && hdr == null) return;
-        display.Apply(window, fps, hdr, settings);
+        lock (display) if (!abandoned) display.Apply(window, fps, hdr, settings);
         if (fps != null && hdr != null) matchedSource = source;
+    }
+
+    void RestoreDisplay()
+    {
+        lock (display) if (!abandoned) display.Restore();
     }
 
     void ApplyTrack(string kind,string? id)
@@ -368,13 +435,29 @@ internal sealed class Playback : IDisposable
             ["rangeMatch"] = rangeMatch,
             ["exclusive"] = passthrough || settings.Exclusive,
             ["route"] = endpoint.Route.Length > 0 ? endpoint.Route : null,
+            ["decoderFallback"] = decoderFallback,
         };
     }
 
     public void Tick()
     {
-        if (disposed || source.Length == 0) return;
+        if (disposed || abandoned || source.Length == 0) return;
         try {
+            var opening = FirstFrame;
+            for (int kind; (kind = mpv.NextEvent()) != 0;)
+            {
+                if (kind == Mpv.StartFile) waitingForFrame = true;
+                else if (waitingForFrame && kind is Mpv.PlaybackRestart or Mpv.EndFile)
+                {
+                    opening?.Watchdog.Finished();
+                    waitingForFrame = false;
+                }
+            }
+            if (opening?.Watchdog.Pending == true)
+            {
+                emit("snapshot", new { state = "loading", muted = controls.Muted, volume = controls.Volume });
+                return;
+            }
             string? time = mpv.Property("time-pos");
             if (time == null) { emit("snapshot", new { state = "loading" }); return; }
             if (liveStartup?.Selected is { } startupLanding)
@@ -427,11 +510,13 @@ internal sealed class Playback : IDisposable
                 speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
+                controls = controls with { Sequence = sequence };
                 emit("observation",new {sessionId=Str(plan,"sessionId"),observation=new {idempotencyKey=$"{seek}:{sequence}",sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),sequence,observedAt=observed.ToString("O"),positionSeconds=position,state,selectedPathId=Str(plan,"selectedPathId"),audioTrackId=Str(plan,"selectedAudioTrackId"),subtitleTrackId=Str(plan,"selectedSubtitleTrackId"),playableRanges=ahead>0 ? new[]{new {startSeconds=position,endSeconds=position+ahead}} : Array.Empty<object>(),throughputBps=Read("cache-speed")*8,droppedFrames=Read("frame-drop-count")}});
             }
         } catch { Fail(); }
     }
     void Fail(string message = "Native playback failed", bool recoverable = false, double? position = null) {
+        FirstFrame?.Watchdog.Finished();
         double at = position ?? Read("time-pos") + offset;
         emit("observation", new { sessionId = Str(plan, "sessionId"), observation = new {
             idempotencyKey = Guid.NewGuid().ToString(), sequence = ++sequence,
@@ -445,7 +530,7 @@ internal sealed class Playback : IDisposable
             seekGeneration = Num(plan, "seekGeneration"), state = "failed", position = at,
             failure = new { message, kind = "source", recoverable } });
     }
-    public void Stop() { if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";attachmentKey=null;seek="";phase="idle";matchedSource="";facts=null;display.Restore();Awake(false); }
+    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";attachmentKey=null;seek="";phase="idle";matchedSource="";facts=null;RestoreDisplay();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
     // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);

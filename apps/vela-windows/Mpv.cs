@@ -13,6 +13,7 @@ internal sealed class Mpv : IDisposable
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int mpv_command(IntPtr ctx, IntPtr args);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr mpv_get_property_string(IntPtr ctx, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern void mpv_free(IntPtr value);
+    [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr mpv_wait_event(IntPtr ctx, double timeout);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern void mpv_terminate_destroy(IntPtr ctx);
     /// <summary>Options are applied before initialization (the video and audio outputs are chosen then).
     /// One libmpv build may lack an option another has; those are skipped and listed in <see cref="Skipped"/>.</summary>
@@ -33,6 +34,9 @@ internal sealed class Mpv : IDisposable
         catch { Dispose(); throw; }
     }
     internal List<string> Skipped { get; } = new();
+    // mpv_event starts with mpv_event_id. These IDs are part of the stable client ABI.
+    internal const int StartFile = 6, EndFile = 7, PlaybackRestart = 21;
+    internal int NextEvent() => Marshal.ReadInt32(mpv_wait_event(handle, 0));
     /// <summary>Sets a property, reporting rather than throwing when this build refuses the value.</summary>
     internal bool TrySet(string name, string value)
     {
