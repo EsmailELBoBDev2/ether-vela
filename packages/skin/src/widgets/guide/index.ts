@@ -7,7 +7,7 @@ export { LiveProvider, useLiveBindings, useLiveContext, useLiveSurface, useLiveV
 export { MiniGuide } from './mini-guide';
 export { LiveTileWidget, TilePicture } from './picture';
 export { liveSource, type LiveAdapter, type LiveSource } from './source';
-export type { TileState, TileView } from './tile';
+export { initialWatchMute, type TileState, type TileView } from './tile';
 export { LIVE_VOCABULARY, liveCollection, type LiveCtx, type LiveEnv } from './vocabulary';
 export { liveBehind, liveNeedsAttention, liveNotices } from './live-notices';
 export { liveWatchKey, useLiveWatch } from './watch-controls';

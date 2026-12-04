@@ -12,7 +12,7 @@ import { msg, type PlaybackTarget } from '@vela/core';
 import { onVideoBeneathPage, pictureInPicture, VelaPlayerView } from '@vela/player';
 import type { DetailModel } from '@vela/skin';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
-import { useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
+import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
@@ -98,7 +98,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const tile = liveView.tile.channelId === id ? liveView.tile : null;
   const owned = target.kind === 'channel' && live ? {
     plan: tile?.plan ?? null,
-    initialSound: tile && (tile.plan || tile.command) ? { muted: tile.muted } : undefined,
+    initialSound: { muted: initialWatchMute(tile) },
     failure: tile?.failure ?? null,
     retrying: tile?.retrying ?? null,
     snapshot: (value: Parameters<typeof live.controller.tileSnapshot>[0]) => live.controller.tileSnapshot(value, 'watch'),

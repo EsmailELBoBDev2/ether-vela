@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan } from '@vela/protocol/types';
-import { Tile } from '../src/widgets/guide/tile';
+import { initialWatchMute, Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
 
 test('preview, fullscreen and back retain exactly one live session', async () => {
@@ -103,7 +103,7 @@ test('the picture is connecting until a decoded frame is reported; stale snapsho
   tile.dispose();
 });
 
-test('Select opens another channel immediately while its tune is pending', async () => {
+test.each([true, false])('Select carries mute=%s to another channel while its tune is pending', async (muted) => {
   const starts: string[] = [], stops: string[] = [], opened: string[] = [];
   let resolveTune!: (plan: PlaybackPlan) => void;
   const source = {
@@ -117,9 +117,11 @@ test('Select opens another channel immediately while its tune is pending', async
   const tile = new Tile(source, () => {}, id => opened.push(id));
   tile.update({ open: true, canPreview: true, quiet: false, order: ['a', 'b'], remembered: '' });
   await Promise.resolve();
+  if (!muted) tile.toggleMute();
   tile.watch('b');
   expect(opened).toEqual(['b']);
-  expect(tile.view()).toMatchObject({ channelId: 'b', fullscreen: true });
+  expect(tile.view()).toMatchObject({ channelId: 'b', fullscreen: true, plan: null });
+  expect(initialWatchMute(tile.view())).toBe(muted);
   await Promise.resolve();
   expect(starts).toEqual(['a', 'b']);
   resolveTune({ sessionId: 'b' } as PlaybackPlan);

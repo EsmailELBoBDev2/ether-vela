@@ -26,6 +26,11 @@ export interface TileView {
   retrying: { seconds: number; message: string } | null;
 }
 
+/** Fullscreen claims the tile before a fresh tune has a plan or an explicit mute command. */
+export function initialWatchMute(tile: TileView | null): boolean | undefined {
+  return tile && (tile.fullscreen || tile.plan || tile.command) ? tile.muted : undefined;
+}
+
 /** What the tile is allowed to want right now, decided by the controller. */
 export interface TileInputs {
   /** A surface that shows the tile is visible and its listings are loaded. */

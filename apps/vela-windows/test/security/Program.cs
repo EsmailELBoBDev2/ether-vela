@@ -186,12 +186,21 @@ using (var startOver = JsonDocument.Parse("""{"live":{"mode":"startOver"}}"""))
         "A newly opened stream starts at its own timeline origin without seeking");
     Expect(LiveTimeline.PendingSeek(vod.RootElement, 90, 90, opening: false) == 0,
         "Seeking back to zero on an open stream still works");
-    Expect(LiveTimeline.PendingSeek(vod.RootElement, 100, 90, opening: true) == 10,
-        "A new stream resumes at the requested relative position");
+    Expect(LiveTimeline.LoadCommand("video", vod.RootElement, 90.173411, 0)
+        .SequenceEqual(new[] { "loadfile", "video", "replace", "-1", "start=90.173411" }),
+        "Pinning the playing release attaches the held position to the replacement file");
+    Expect(LiveTimeline.LoadCommand("video", vod.RootElement, 100, 90).Last() == "start=10",
+        "An on-demand replacement starts at the requested position relative to its timeline origin");
+    Expect(LiveTimeline.LoadCommand("video", vod.RootElement, 90, 90).Length == 3,
+        "An on-demand replacement needs no start option at its timeline origin");
+    Expect(LiveTimeline.PendingSeek(vod.RootElement, 90, 0, opening: true) == null,
+        "The outgoing file cannot consume an on-demand replacement's pending seek");
     Expect(LiveTimeline.PendingSeek(channel.RootElement, 90, 0, opening: true) == null,
         "A live channel starts at the edge");
     Expect(LiveTimeline.PendingSeek(startOver.RootElement, 90, 0, opening: true) == 90,
         "Start over keeps its requested position");
+    Expect(LiveTimeline.LoadCommand("live", startOver.RootElement, 90, 0).Length == 3,
+        "Start over waits for its live media before seeking");
 }
 
 Console.WriteLine("Windows security and playback checks passed.");
