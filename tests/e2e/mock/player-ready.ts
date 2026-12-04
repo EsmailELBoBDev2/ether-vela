@@ -26,11 +26,17 @@ export async function waitForVideoReady(browser: Browser, screen: Screen) {
 
 export async function waitForVideoPlayback(browser: Browser, screen: Screen, height?: number) {
   await waitForVideoReady(browser, screen);
+  // The spinner changes labels while buffering. Wait until the player has settled
+  // before deciding whether WebKit needs a user gesture to start playback.
+  await expect(screen.getByTestId('player-status')).toBeHidden();
   const start = await videoState(browser);
-  // WebKit can leave a loaded video paused when playback starts after navigation.
-  if (start.paused) await screen.getByRole('button', 'Play').press('Enter');
-  await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
-  // The browser can resolve play() and show Pause before a startup seek has finished.
+  const toggle = screen.getByTestId('player-toggle');
+  if (start.paused) {
+    await expect(toggle).toHaveAttribute('aria-label', 'Play');
+    await expect(toggle).toBeEnabled();
+    await toggle.press('Enter');
+  }
+  await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
   await expect.poll(async () => {
     const video = await videoState(browser);
     return !video.paused && !video.seeking && video.position > start.position;
