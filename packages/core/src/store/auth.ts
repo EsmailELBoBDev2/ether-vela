@@ -414,8 +414,7 @@ export class Auth {
     const generation = ++this.linkGeneration;
     this.linkError = '';
     this.patch({ phase: 'redeeming', viewer: '', error: '' });
-    this.session.servers.select('ether');
-    const connection = this.session.selected();
+    this.session.select('ether');
     try {
       const redeemed = await this.redeem(code, generation);
       if (!redeemed || generation !== this.linkGeneration) return false;
@@ -424,7 +423,6 @@ export class Auth {
       return generation === this.linkGeneration;
     } catch {
       if (generation !== this.linkGeneration) return false;
-      await connection.credentials.set(null);
       this.linkError = msg('server.webLinkExpired');
       this.session.resetSession();
       await this.refresh(this.linkError, 'signed-out');
@@ -436,8 +434,10 @@ export class Auth {
   private async redeem(code: string, generation: number): Promise<boolean> {
     const ether = this.session.connection('ether');
     const adapter = ether.adapter;
-    // An explicit handoff replaces any old viewer, including a stored signed-out marker.
-    await ether.credentials.set(null);
+    // Leave the active viewer before redeeming, keeping any saved account available to the picker.
+    if (ether.credentials instanceof ServerCredentials && ether.credentials.viewerSelection !== undefined) {
+      this.session.viewers('ether').select(null);
+    } else await ether.credentials.set(null);
     if (generation !== this.linkGeneration) return false;
     this.session.resetSession();
     if (!hasWebCodeSignIn(adapter)) throw new Error('Sign-in links are not offered by this server');
