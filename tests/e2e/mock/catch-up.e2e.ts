@@ -86,7 +86,8 @@ describe('Live TV catch-up release gate', () => {
       await expect.poll(() => starts).toEqual(['channel-1', channel]);
       await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
       const mute = screen.getByTestId('player-mute');
-      await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+      // A retrying attribute assertion could pass after the muted browser reports its first frame.
+      expect(await page.getByTestId('player-mute').getAttribute('aria-label')).toBe('Unmute');
       await app.screenshot('guide-other-channel-muted-starting');
       const scrubber = page.getByTestId('player-scrub');
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
