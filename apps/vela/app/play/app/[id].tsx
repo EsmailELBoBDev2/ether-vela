@@ -13,6 +13,7 @@ import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { interactiveLayout } from '../../../src/interactive/layout';
 import { clientLaunchFailure, clientLaunchRetryDelay } from '../../../src/interactive/launch-failure';
 import { startClientAppRenewal } from '../../../src/interactive/renewal';
+import { clientLaunchStartupPhase, type ClientLaunchStartupPhase } from '../../../src/interactive/startup';
 import { backToOrigin } from '../../../src/router';
 import { useVela } from '../../../src/vela';
 
@@ -54,7 +55,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
   const [refreshTicket, setRefreshTicket] = useState(0);
   const [command, setCommand] = useState<string>();
   const [awaitingStart, setAwaitingStart] = useState(false);
-  const [startup, setStartup] = useState<'loading' | 'starting'>();
+  const [startup, setStartup] = useState<ClientLaunchStartupPhase>();
   const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState('');
   const [keyboard, setKeyboard] = useState<ReturnType<typeof readKeyboardHints>>();
@@ -257,8 +258,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       return;
     }
     if (reply.type === 'startupProgress' && pending.current?.type === 'init') {
-      const phase = reply.payload?.phase;
-      if (phase === 'loading' || phase === 'starting') setStartup(phase);
+      setStartup(previous => clientLaunchStartupPhase(reply.payload, previous));
       return;
     }
     if (reply.type === 'controls') {
@@ -458,7 +458,8 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       };
     }) : [];
   const toggleMenu = () => setMenu(open => !open);
-  const startupLabel = restoring ? msg('ui.resumingApp') : startup === 'starting' ? 'Starting the app…' : startup === 'loading' ? 'Downloading app assets…'
+  const startupLabel = startup === 'downloading' ? msg('ui.clientLaunchDownloading') : restoring ? msg('ui.resumingApp')
+    : startup === 'starting' ? 'Starting the app…' : startup === 'loading' ? 'Downloading app assets…'
     : launch ? 'Connecting to the app player…' : 'Preparing the app…';
   const layout = ready ? { key: layoutKey, message: JSON.stringify({ protocol, version: 1, type: 'layout', nonce, payload: { reserved } }) } : undefined;
   const pageHideMessage = ready && launch?.supportsSuspend === true ? JSON.stringify({

@@ -340,6 +340,13 @@ host sends a nonce-bound `layout` message with `payload: { reserved }`. The new 
 the previous list in full. An empty list clears the old reservation. The message has no
 request ID and needs no acknowledgement. The field and message are optional for v1 players.
 
+### Interactive player startup
+
+During `init`, a player can send a nonce-bound `startupProgress` event with `payload.phase`
+set to `loading`, `starting`, or `downloading`. The optional `downloading` phase signals that
+scoped content is pending on the server. Vela shows “Downloading…” and keeps Back available
+while the player is starting. Missing or unknown phases keep the current status.
+
 ### Automatic resume for client launches
 
 Ether's Client launch contract defines the optional `Title.clientLaunch.resume` checkpoint and

@@ -4,6 +4,25 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  test('a plugin download reports progress and Back closes the pending player', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter?source=downloading', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      await app.open('/vela/screen/counter');
+      await screen.getByRole('button', 'Play counter directly').tap();
+      await expect(screen.getByTestId('interactive-status')).toHaveText('Downloading…');
+      await screen.getByRole('button', 'Back').tap();
+      await expect(screen.getByRole('button', 'Play counter directly')).toBeVisible();
+      await expect(screen.getByTestId('interactive-display-frame')).toHaveCount(0);
+      expect(new URL(await browser.url()).pathname).toBe('/vela/screen/counter');
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   test('a failed launch backs out through the originating title and plugin screen', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;

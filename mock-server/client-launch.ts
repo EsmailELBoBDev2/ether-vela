@@ -6,7 +6,8 @@ export const counterTitle: Title = {
   artwork: [], genres: [], clientLaunch: { version: 1 },
 };
 
-type Ticket = { parent: string; viewer: string; resume: boolean; playRequired: boolean; pending: number; companion: string; available: boolean };
+export type CounterSource = 'local' | 'warmup' | 'raced' | 'downloading';
+type Ticket = { parent: string; viewer: string; resume: boolean; playRequired: boolean; downloading: boolean; pending: number; companion: string; available: boolean };
 const tickets = new Map<string, Ticket>();
 const checkpoints = new Map<string, { count: number; resume: NonNullable<Title['clientLaunch']>['resume'] }>();
 const manualStates = new Map<string, number>();
@@ -19,11 +20,12 @@ export function counterTitleFor(viewer: string): Title {
 }
 
 export function launchCounter(origin: string, request: ClientLaunchRequest, viewer: string,
-  resume: boolean, source: 'local' | 'warmup' | 'raced'): ClientLaunch {
+  resume: boolean, source: CounterSource): ClientLaunch {
   const key = crypto.randomUUID();
   const root = origin + '/vela/v0/launch/' + key;
-  const playRequired = request.intent === 'prefetch' && source !== 'local';
-  tickets.set(key, { parent: request.parentOrigin ?? '', viewer, resume, playRequired, pending: 0, companion: crypto.randomUUID(), available: false });
+  const playRequired = request.intent === 'prefetch' && (source === 'warmup' || source === 'raced');
+  tickets.set(key, { parent: request.parentOrigin ?? '', viewer, resume, playRequired, downloading: source === 'downloading',
+    pending: 0, companion: crypto.randomUUID(), available: false });
   return {
     version: 1, titleId: counterTitle.id, expiresAt: new Date(Date.now() + 300_000).toISOString(),
     playerUrl: root + '/player/',
@@ -74,9 +76,16 @@ window.addEventListener('message', async event => {
     stateUrl = window.COUNTER.stateUrl;
     clearInterval(hello);
     initialLayout.textContent = JSON.stringify(payload.reserved);
-    if (sourceUrl && (await fetch(sourceUrl, {credentials:'omit'})).status === 409) {
-      send('error', id, {code:'play_required',message:'Press Play to open this source.'});
-      return;
+    if (sourceUrl) {
+      const result = await fetch(sourceUrl, {credentials:'omit'});
+      if (result.status === 409) {
+        send('error', id, {code:'play_required',message:'Press Play to open this source.'});
+        return;
+      }
+      if (result.status === 503) {
+        send('startupProgress', undefined, {phase:'downloading'});
+        return;
+      }
     }
     if (resumeUrl) {
       deviceName = payload.deviceName;
@@ -180,7 +189,7 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
     const config = JSON.stringify({ parentOrigin: ticket.parent, countUrl: resource + '/count',
       stateUrl: resource + '/counter-manual-state',
       ...(ticket.resume ? { resumeUrl: resource + '/counter-checkpoint' } : {}),
-      ...(ticket.playRequired ? { sourceUrl: resource + '/counter-source' } : {}),
+      ...(ticket.playRequired || ticket.downloading ? { sourceUrl: resource + '/counter-source' } : {}),
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
     return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div>
       <output id="initial-layout" hidden></output><output id="layout" hidden></output></main>
@@ -189,6 +198,9 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
     });
   }
   if (launch?.[2] === 'player/counter.js') return respond(playerScript, 'text/javascript');
+  if (launch?.[2] === 'counter-source' && ticket.downloading) {
+    return Response.json({ code: 'preparing' }, { status: 503, headers: { ...headers, 'Retry-After': '1' } });
+  }
   if (launch?.[2] === 'counter-source' && ticket.playRequired) {
     return Response.json({ code: 'play_required' }, { status: 409, headers });
   }
