@@ -250,7 +250,7 @@ const heroInfo = (primary: boolean): Node => ({ type: 'box', press: { action: 's
 
 const lateNightHeroTitle: Node = { type: 'text', text: '{hero.name}', role: 'heading', level: 1, style: { 'font-family': print, 'font-size': 'clamp(32px, 6vw, 58px)', 'line-height': '1.04', 'letter-spacing': '0.01em', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, wide: { 'font-size': 'clamp(32px, 6vw, 66px)' }, small: { 'font-size': 'clamp(22px, 6.9vw, 32px)' } };
 
-const heroCopy: Node = { type: 'repeat', over: 'home.hero', when: [{ test: 'env.searching', not: true }], item: { type: 'box', style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '14px 14px', 'max-width': '50rem' }, small: { ...gutterSmall, gap: '12px 12px', 'max-width': 'none' }, children: [
+const heroCopy: Node = { type: 'repeat', over: 'home.hero', when: [{ test: 'env.searching', not: true }], item: { type: 'box', style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '14px 14px', 'max-width': '60rem' }, small: { ...gutterSmall, gap: '12px 12px', 'max-width': 'none' }, children: [
   { type: 'widget', widget: 'observe', params: { receipt: '{hero.receipt}' } },
   { type: 'box', motion: 'osd1', style: { display: 'flex', 'flex-direction': 'row', gap: '10px 10px', 'align-items': 'center' }, children: [
     { type: 'text', text: '▶ {s:play}', style: { ...osdText('22px'), padding: '3px 8px 1px', 'background-color': '$osd-plate', 'text-shadow': 'none', 'white-space': 'nowrap', 'flex-shrink': '0' }, small: { 'font-size': '18px' } },
