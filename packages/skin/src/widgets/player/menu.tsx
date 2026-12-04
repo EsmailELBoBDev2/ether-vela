@@ -4,7 +4,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { focusStyle } from '../../focus-style';
 import { BlurView } from 'expo-blur';
 import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type TextStyle } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { segmentColors } from './segment-colors';
@@ -12,6 +12,8 @@ import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
 import { useFocusClaim } from '../common/focus-claim';
+
+const LARGE_MENU_TEXT_SCALE = 1.5;
 
 /** Keeps focus inside on TV; a plain view elsewhere (react-native-web has no focus guide). */
 function FocusTrap({ children }: { children: ReactNode }) {
@@ -173,11 +175,30 @@ interface Choice {
 
 /** One choice: a check on the active item (a spinner while the engine switches), its name and one muted detail. */
 export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, focus: preferred }: Choice) {
+  const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
   const claim = useFocusClaim(enabled && (selected || preferred));
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const lit = look.tv && focus;
   const ink = lit ? look.inkInverse : look.ink;
+  const label = (
+    <Text numberOfLines={largeText ? undefined : 1}
+      style={[look.text(14, selected ? 650 : 500, ink), !largeText && { flex: 1, minWidth: 0 }]}>
+      {name}
+    </Text>
+  );
+  const description = detail ? (
+    <Text
+      numberOfLines={enabled && !largeText ? 1 : undefined}
+      style={[
+        look.text(12, 400, lit ? look.inkInverse : look.inkQuiet),
+        { fontVariant: ['tabular-nums'] },
+        !largeText && { flexShrink: 0, maxWidth: '55%' },
+      ]}
+    >
+      {detail}
+    </Text>
+  ) : null;
   return (
     <Pressable
       accessibilityRole="radio"
@@ -215,20 +236,12 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
           <PlayerIcon name="check" size={look.size(14)} color={lit ? look.inkInverse : look.accent} />
         ) : null}
       </View>
-      <Text numberOfLines={1} style={[look.text(14, selected ? 650 : 500, ink), { flex: 1, minWidth: 0 }]}>
-        {name}
-      </Text>
-      {detail ? (
-        <Text
-          numberOfLines={enabled ? 1 : undefined}
-          style={[
-            look.text(12, 400, lit ? look.inkInverse : look.inkQuiet),
-            { flexShrink: 0, maxWidth: '55%', fontVariant: ['tabular-nums'] },
-          ]}
-        >
-          {detail}
-        </Text>
-      ) : null}
+      {largeText ? (
+        <View style={{ flex: 1, minWidth: 0, gap: look.size(4) }}>
+          {label}
+          {description}
+        </View>
+      ) : <>{label}{description}</>}
     </Pressable>
   );
 }
@@ -275,7 +288,7 @@ export function VersionChoiceRow({ look, name, chips, status, selected, pending,
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: look.size(5) }}>
           {chips.map(chip => <Text key={chip} style={[look.text(10, 600, lit ? look.inkInverse : look.inkQuiet), {
             paddingHorizontal: look.size(6), paddingVertical: look.size(2), borderRadius: look.size(6),
-            backgroundColor: lit ? 'transparent' : look.control,
+            backgroundColor: lit ? 'transparent' : look.control, maxWidth: '100%',
           }]}>{chip}</Text>)}
           {status ? <Text style={[look.text(11, 400, lit ? look.inkInverse : look.inkQuiet), { flexShrink: 1 }]}>{status}</Text> : null}
         </View>
@@ -340,19 +353,21 @@ interface Segments {
 
 /** One setting as a row of segments, the current one filled. */
 export function SegmentRow({ look, name, options, current, enabled, onPick }: Segments) {
+  const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
   return (
     <View style={{ gap: look.size(6), paddingHorizontal: look.size(12), paddingVertical: look.size(6) }}>
       <Text style={look.text(12, 400, look.inkQuiet)}>{name}</Text>
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={name}
-        style={{ flexDirection: 'row', gap: 2, padding: 3, borderRadius: look.size(11), backgroundColor: look.control }}
+        style={{ flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: 2, padding: 3, borderRadius: look.size(11), backgroundColor: look.control }}
       >
         {options.map(option => (
           <Segment
             key={option.value}
             look={look}
             label={option.label}
+            largeText={largeText}
             on={option.value === current}
             enabled={enabled}
             onPress={() => onPick(option.value)}
@@ -366,12 +381,14 @@ export function SegmentRow({ look, name, options, current, enabled, onPick }: Se
 function Segment({
   look,
   label,
+  largeText,
   on,
   enabled,
   onPress,
 }: {
   look: PlayerLook;
   label: string;
+  largeText: boolean;
   on: boolean;
   enabled: boolean;
   onPress(): void;
@@ -391,9 +408,10 @@ function Segment({
       onFocus={() => setFocus(true)}
       onBlur={() => setFocus(false)}
       style={{
-        flex: 1,
+        ...(largeText
+          ? { maxWidth: '100%', minHeight: look.size(30), paddingHorizontal: look.size(8), paddingVertical: look.size(4) }
+          : { flex: 1, height: look.size(30) }),
         minWidth: 0,
-        height: look.size(30),
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: look.size(8),
@@ -404,7 +422,7 @@ function Segment({
         ...tvFocusRing(look, focus),
       }}
     >
-      <Text numberOfLines={1} style={look.text(12, 600, colors.label)}>
+      <Text numberOfLines={largeText ? undefined : 1} style={[look.text(12, 600, colors.label), largeText && { textAlign: 'center' }]}>
         {label}
       </Text>
     </Pressable>
