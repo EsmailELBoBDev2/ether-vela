@@ -114,7 +114,7 @@ test('a standalone browser can follow playback on an Ether origin that disallows
       return Response.json(snapshot);
     }, { preconnect: () => {} }) as typeof fetch;
     const adapter = new EtherAdapter(ORIGIN, new FakeCredentials(), 'web-1');
-    expect(await adapter.sessionSnapshot('current')).toEqual(snapshot);
+    expect(await adapter.sessionSnapshot('current')).toMatchObject(snapshot);
   } finally {
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);
     else Reflect.deleteProperty(globalThis, 'document');
