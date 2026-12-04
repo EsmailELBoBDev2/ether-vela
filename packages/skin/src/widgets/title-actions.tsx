@@ -29,11 +29,12 @@ export function TitleVersionsScope({ id, host, children }: {
   const focusFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
   useEffect(() => {
-    let live = true;
+    const controller = new AbortController();
     setData(null);
     setChoiceId(undefined);
-    if (id) void vela.catalogue.titleVersions(id).then(value => { if (live) setData(value); }).catch(() => {});
-    return () => { live = false; };
+    if (id) void vela.catalogue.titleVersions(id, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setData(value); }).catch(() => {});
+    return () => controller.abort();
   }, [vela, id]);
   const hasVersions = (data?.versions.length ?? 0) > 1;
   const choice = selectedVersion(data?.versions, choiceId);

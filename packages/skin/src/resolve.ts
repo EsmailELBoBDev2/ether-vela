@@ -1001,11 +1001,18 @@ function withTitleActions(tree: RNode, r: Context): RNode {
   };
   const contains = (node: RNode, test: (node: RNode) => boolean): boolean =>
     test(node) || childrenOf(node).some(child => contains(child, test));
+  // Responsive documents may keep both title headers in the tree. A branch that
+  // cannot display at this width is neither an authored Versions nor an insertion target.
+  const canDisplay = (node: RNode) => node.base.style.display !== 'none'
+    || node.states.some(state => state.layer.style.display !== 'none');
+  const containsVisibleVersions = (node: RNode): boolean =>
+    canDisplay(node) && (isVersions(node) || childrenOf(node).some(containsVisibleVersions));
   const hasDisc = contains(tree, isDisc);
-  const hasVersions = contains(tree, isVersions);
-  const insert = (node: RNode): RNode => {
+  const hasVersions = containsVisibleVersions(tree);
+  const insert = (node: RNode, parentCanDisplay: boolean): RNode => {
     if (node.kind !== 'box' && node.kind !== 'sections') return node;
-    const children = node.children.filter(child => !isVersions(child)).map(insert);
+    const visible = parentCanDisplay && canDisplay(node);
+    const children = node.children.filter(child => !isVersions(child)).map(child => insert(child, visible));
     const play = children.findLastIndex(isPlay);
     const disc = children.findLastIndex(isDisc);
     if (!hasDisc && play >= 0) children.splice(play + 1, 0, convert(discMenuAction, 1, r));
@@ -1014,11 +1021,11 @@ function withTitleActions(tree: RNode, r: Context): RNode {
     }
     // Versions arrives asynchronously. Existing controls must keep their positions as it appears.
     children.push(...node.children.filter(isVersions));
-    if (!hasVersions && (hasDisc ? disc >= 0 : play >= 0)) children.push(convert(versionsAction, 1, r));
+    if (visible && !hasVersions && (disc >= 0 || play >= 0)) children.push(convert(versionsAction, 1, r));
     return children.length === node.children.length && children.every((child, i) => child === node.children[i])
       ? node : { ...node, children };
   };
-  return insert(tree);
+  return insert(tree, true);
 }
 
 /** Upgrade full-row episode play targets in already-published skin documents. */
