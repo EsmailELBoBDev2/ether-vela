@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import source from '../review.json';
 import scenes from '../scenes.json';
-import { metalLibrary } from '../tools/metal-library';
+import { compiledShaderTable, metalLibrary } from '../tools/metal-library';
 import { rendererParts } from '../tools/renderer-parts';
 
 test('the release omits retired Cartography assets and packages only current picker previews', () => {
@@ -61,8 +61,24 @@ test('the packaged native bundle regenerates byte for byte and Metal covers ever
     const metal = JSON.parse(read(assets, 'apple-shaders.json'));
     expect(metal.map(pair).sort())
       .toEqual(JSON.parse(read(scratch, 'programs.json')).map(pair).sort());
-    expect(metalLibrary(metal) === read(assets, 'viz-shaders.metal')).toBe(true);
+    const entries = [...read(assets, 'viz-shaders.metal').matchAll(/host_name\("([^"]+)"\)/g)].map(match => match[1]);
+    const reflectedEntries = metal.flatMap((row: { stages: Record<string, { compiledEntry: string; msl?: string }> }) =>
+      Object.values(row.stages).map(stage => {
+        expect(stage.msl).toBeUndefined();
+        return stage.compiledEntry;
+      }));
+    expect(entries.sort()).toEqual(reflectedEntries.sort());
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+test('compiled shader tables retain entry points and reflection without embedding source', () => {
+  const stage = { msl: 'vertex float4 example() {}', compiledEntry: 'example', uboSize: 16 };
+  const table = [{ stages: { vs: stage }, uniforms: ['uColor'] }];
+  expect(metalLibrary(table)).toContain('host_name("example")');
+  expect(compiledShaderTable(table)).toEqual([
+    { stages: { vs: { compiledEntry: 'example', uboSize: 16 } }, uniforms: ['uColor'] },
+  ]);
+  expect(stage.msl).toContain('vertex');
 });
