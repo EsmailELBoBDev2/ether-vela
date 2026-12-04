@@ -123,7 +123,7 @@ function SharedGuideGrid(props: GridProps) {
   const [paintedScrollSerial, setPaintedScrollSerial] = useState(0);
   const [appliedScrollSerial, setAppliedScrollSerial] = useState(0);
   const nativeScroll = useSharedValue<ScrollRequest | null>(null);
-  const scrollLayoutReady = scrollable && guideScrollLayoutReady(canvasWidth, width, timelineWidth);
+  const scrollLayoutReady = scrollable && props.active && guideScrollLayoutReady(canvasWidth, width, timelineWidth);
   const visibleMinutes = Math.max(30, (body.width - rail) / scale);
   const openingMinute = leftFor(landing.minute, visibleMinutes, model.minutes);
   const openingOffset = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -240,13 +240,34 @@ function SharedGuideGrid(props: GridProps) {
   useLayoutEffect(() => {
     if (!scrollLayoutReady || !scrollCommand ||
         !guideScrollCommandReady(scrollCommand, requestedScroll.current?.serial, paintedScrollSerial, rows.length > 0)) return;
-    if (nativeLayout) nativeScroll.value = scrollCommand;
-    else {
-      timeline.current?.scrollTo({ x: scrollCommand.x, animated: scrollCommand.animated });
-      if (!scrollCommand.animated) scrollX.value = scrollCommand.x;
-      appliedScroll(scrollCommand.serial);
+    if (nativeLayout) {
+      nativeScroll.value = scrollCommand;
+      return;
     }
-  }, [scrollCommand, scrollLayoutReady, nativeLayout, paintedScrollSerial, rows.length, nativeScroll, timeline, scrollX, appliedScroll]);
+    let frame = 0;
+    const dispatch = () => {
+      if (requestedScroll.current !== scrollCommand) return;
+      const view = timeline.current;
+      const node = view?.getScrollableNode() as HTMLElement | null | undefined;
+      // A browser can report the retained canvas's last size while the route
+      // is still covered. A command to that DOM node is clamped to zero.
+      if (!node || !guideScrollLayoutReady(node.scrollWidth, width, node.clientWidth)) {
+        frame = requestAnimationFrame(dispatch);
+        return;
+      }
+      view?.scrollTo({ x: scrollCommand.x, animated: scrollCommand.animated });
+      if (!scrollCommand.animated) {
+        if (Math.abs(node.scrollLeft - scrollCommand.x) > 1) {
+          frame = requestAnimationFrame(dispatch);
+          return;
+        }
+        scrollX.value = node.scrollLeft;
+      }
+      appliedScroll(scrollCommand.serial);
+    };
+    dispatch();
+    return () => cancelAnimationFrame(frame);
+  }, [scrollCommand, scrollLayoutReady, width, nativeLayout, paintedScrollSerial, rows.length, nativeScroll, timeline, scrollX, appliedScroll]);
   useAnimatedReaction(() => nativeLayout && scrollLayoutReady ? nativeScroll.value : null, request => {
     if (!request) return;
     scrollNative(timeline, request.x, 0, request.animated);
@@ -925,17 +946,14 @@ function SharedGuideGrid(props: GridProps) {
             horizontal
             contentOffset={scrollable ? undefined : openingOffset.current}
             scrollsChildToFocus={followsChildFocus ? false : undefined}
-            onLayout={scrollable ? e => {
-              const measured = e.nativeEvent.layout.width;
-              if (measured > 0) setTimelineWidth(measured);
-            } : undefined}
+            onLayout={scrollable ? e => setTimelineWidth(e.nativeEvent.layout.width) : undefined}
             scrollEnabled={!Platform.isTV}
             // iOS scrolls to the top on a status-bar tap only when one scroller on screen asks to:
             // the channel list, not the sideways timeline.
             scrollsToTop={false}
             onScroll={onTimeline}
             onScrollBeginDrag={() => { followOpening.current = false; requestedScroll.current = null; }}
-            onContentSizeChange={measured => { if (measured > 0) setCanvasWidth(measured); }}
+            onContentSizeChange={setCanvasWidth}
             scrollEventThrottle={16}
             showsHorizontalScrollIndicator={false}
             style={{ flex: 1 }}
