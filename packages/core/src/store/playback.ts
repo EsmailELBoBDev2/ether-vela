@@ -6,8 +6,9 @@ import { discReachedEnd } from '../disc/playback-end';
 // commands and observations; and stopping. Media credentials never enter state: the trusted host
 // asks `mediaAccess()` and hands the result straight to the native player.
 import type * as V from '../wire';
-import { hasSubtitleSearch, type SubtitleLanguages, type SubtitleSearchResult } from '../adapter/media-actions';
-import { deviceLanguages, type SubtitleLanguage } from '../subtitle-languages';
+import type { SubtitleSearchResult } from '../adapter/media-actions';
+import type { SubtitleLanguage } from '../subtitle-languages';
+import { PlaybackSubtitles } from './playback/subtitles';
 import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
 import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
@@ -182,6 +183,7 @@ const COLD_VERSIONS_SECONDS = 4;
 const TRICKPLAY_OFFER_MS = 20_000;
 
 export class Playback {
+  private readonly subtitles: PlaybackSubtitles;
   get serverHandoff(): boolean { return this.session.features?.adaptiveHLS?.serverHandoff === true; }
 
   /** The current playback's own token: work for an older one stops when this changes. */
@@ -314,6 +316,7 @@ export class Playback {
     private readonly seriesTracks?: SeriesTracks,
     private readonly downloads?: Downloads,
   ) {
+    this.subtitles = new PlaybackSubtitles(session, () => box.get().playback);
     this.trickplay.subscribe(() => this.trickplayChanged());
     session.onReset(kind => {
       const plan = this.box.get().playback.plan ?? this.abandoned;
@@ -1113,50 +1116,24 @@ export class Playback {
   };
 
   get subtitleSearchAvailable(): boolean {
-    if (this.box.get().playback.sessionId.startsWith('local-')) return false;
-    try { return hasSubtitleSearch(this.session.selected().adapter); } catch { return false; }
+    return this.subtitles.available;
   }
 
-  /** Languages the viewer searched in this run, most recent first: they lead the picker next time. */
-  private searchedLanguages: string[] = [];
-  /** One session's answer, asked once: the menu asks every time it opens. */
-  private languageAnswer?: { sessionId: string; answer: Promise<SubtitleLanguages | null> };
-
-  /** The languages a search takes, the viewer's first (the server's preference, recent searches,
-   * the device's languages); null when this server has no subtitle search. */
-  async subtitleLanguages(serverPreferred: readonly string[] = []): Promise<{ languages: SubtitleLanguage[]; preferred: string[] } | null> {
-    const api = (await this.session.ready()).adapter;
-    if (!hasSubtitleSearch(api)) return null;
-    const sessionId = this.box.get().playback.sessionId;
-    if (this.languageAnswer?.sessionId !== sessionId) {
-      const answer = api.subtitleLanguages(sessionId);
-      const entry = { sessionId, answer };
-      this.languageAnswer = entry;
-      answer.catch(() => { if (this.languageAnswer === entry) this.languageAnswer = undefined; });
-    }
-    const found = await this.languageAnswer.answer;
-    if (!found?.languages.length) return null;
-    return { languages: found.languages, preferred: [...serverPreferred, ...found.preferred, ...this.searchedLanguages, ...deviceLanguages()] };
+  subtitleLanguages(serverPreferred: readonly string[] = []): Promise<{ languages: SubtitleLanguage[]; preferred: string[] } | null> {
+    return this.subtitles.subtitleLanguages(serverPreferred);
   }
 
-  /** Without a language, the server's (or the device's) most preferred one. */
-  async searchSubtitles(language?: string): Promise<SubtitleSearchResult> {
-    const api = (await this.session.ready()).adapter;
-    if (!hasSubtitleSearch(api)) throw new Error('Subtitle search is unavailable on this server');
-    const result = await api.searchSubtitles(this.box.get().playback.sessionId, language);
-    if (language) this.searchedLanguages = [language, ...this.searchedLanguages.filter(code => code !== language)].slice(0, 4);
-    return result;
+  searchSubtitles(language?: string): Promise<SubtitleSearchResult> {
+    return this.subtitles.searchSubtitles(language);
   }
 
   /** Adds a found subtitle to the running session; the new track's id, or null when the server
    * added none (it is still indexing), the session moved on meanwhile, or the plan shown does not list it. */
-  async downloadSubtitle(id: string): Promise<string | null> {
-    const connection = await this.session.ready();
-    const api = connection.adapter;
-    if (!hasSubtitleSearch(api)) throw new Error('Subtitle search is unavailable on this server');
-    const sessionId = this.box.get().playback.sessionId;
-    const previous = this.box.get().playback.plan;
-    const plan = connection.plan(await api.downloadSubtitle(sessionId, id, this.session.key()));
+  downloadSubtitle(id: string): Promise<string | null> {
+    return this.subtitles.download(id, (sessionId, previous, plan) => this.applySubtitleDownload(sessionId, previous, plan));
+  }
+
+  private async applySubtitleDownload(sessionId: string, previous: V.PlaybackPlan | null, plan: V.PlaybackPlan): Promise<string | null> {
     if (this.box.get().playback.sessionId !== sessionId || this.recovering) return null;
     // A new track, or (the same file chosen again) the one the server selected for it.
     const added = plan.subtitleTracks.find(t => !previous?.subtitleTracks.some(p => p.id === t.id))?.id;
