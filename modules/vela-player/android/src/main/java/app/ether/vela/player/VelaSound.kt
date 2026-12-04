@@ -527,7 +527,7 @@ internal object SoundCapture {
 }
 
 internal data class VisualizerDeck(val audio: VisualizerAudio, val sink: VelaSoundSink, val speed: Double) {
-  fun mix(pcm: FloatArray) {
-    sink.heardRendererUs(speed)?.let { audio.add(it, pcm) }
+  fun mix(pcm: FloatArray, rate: Int) {
+    sink.heardRendererUs(speed)?.let { audio.add(it, pcm, rate) }
   }
 }

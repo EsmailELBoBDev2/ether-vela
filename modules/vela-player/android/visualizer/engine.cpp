@@ -104,7 +104,6 @@ Engine::Engine(std::string bundle, int width, int height, const std::string& sce
     host.setProperty(rt, "width", width);
     host.setProperty(rt, "height", height);
     host.setProperty(rt, "dpr", 1);
-    host.setProperty(rt, "sampleRate", 48000);
     host.setProperty(rt, "scene", jsi::String::createFromUtf8(rt, scene));
     host.setProperty(rt, "maxSamples", samples);
     // glrec answers getExtension with null only for names marked false. The framework's HDR switch is
@@ -150,7 +149,12 @@ void Engine::resize(int width, int height) {
   resizeFn_->callWithThis(*rt_, *viz_, width, height, 1);
 }
 
-void Engine::frame() {
+void Engine::frame(int rate) {
+  if (rate != sampleRate_) {
+    an_.setRate(rate);
+    viz_->getPropertyAsFunction(*rt_, "audioFormat").callWithThis(*rt_, *viz_, rate);
+    sampleRate_ = rate;
+  }
   an_.process(samples(), reinterpret_cast<float*>(freq_->data()), reinterpret_cast<float*>(band_->data()), reinterpret_cast<float*>(wave_->data()));
   an_.fastSpectrum(samples(), reinterpret_cast<float*>(fastFreq_->data()));
   frameFn_->callWithThis(*rt_, *viz_, nowMs());

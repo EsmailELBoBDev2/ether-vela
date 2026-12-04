@@ -72,6 +72,6 @@ internal object VisualizerNative {
   external fun create(assets: AssetManager, width: Int, height: Int, id: String, artwork: String, accent: String): Long
   external fun tint(handle: Long, artwork: String, accent: String): Boolean
   external fun resize(handle: Long, width: Int, height: Int): Boolean
-  external fun frame(handle: Long, pcm: FloatArray): Boolean
+  external fun frame(handle: Long, pcm: FloatArray, rate: Int): Boolean
   external fun destroy(handle: Long, glValid: Boolean)
 }

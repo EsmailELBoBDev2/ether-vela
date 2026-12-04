@@ -57,11 +57,11 @@ JNIEXPORT jboolean JNICALL Java_app_ether_vela_player_VisualizerNative_resize(
 }
 
 JNIEXPORT jboolean JNICALL Java_app_ether_vela_player_VisualizerNative_frame(
-    JNIEnv* env, jobject, jlong handle, jfloatArray pcm) {
-  if (!handle || !pcm || env->GetArrayLength(pcm) < Analyser::N) return JNI_FALSE;
+    JNIEnv* env, jobject, jlong handle, jfloatArray pcm, jint rate) {
+  if (!handle || !pcm || rate <= 0 || env->GetArrayLength(pcm) < Analyser::N) return JNI_FALSE;
   auto& engine = *reinterpret_cast<Engine*>(handle);
   env->GetFloatArrayRegion(pcm, 0, Analyser::N, engine.samples());
-  return !velaClearJniException(env) && attempt([&] { engine.frame(); });
+  return !velaClearJniException(env) && attempt([&] { engine.frame(rate); });
 }
 
 JNIEXPORT void JNICALL Java_app_ether_vela_player_VisualizerNative_destroy(
