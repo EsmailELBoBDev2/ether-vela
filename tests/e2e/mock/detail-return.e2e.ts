@@ -24,14 +24,18 @@ function scrollPosition(opener: BrowserLocator) {
   });
 }
 
-function guideTimeline(guide: BrowserLocator, advance = false) {
+function guideScrollPosition(guide: BrowserLocator, advance = false) {
   return guide.evaluate((section, advance) => {
-    const timeline = Array.from(section.querySelectorAll<HTMLElement>('div'))
-      .filter(node => /auto|scroll/.test(getComputedStyle(node).overflowX))
-      .sort((a, b) => (b.scrollWidth - b.clientWidth) - (a.scrollWidth - a.clientWidth))[0];
-    if (!timeline || timeline.scrollWidth <= timeline.clientWidth) throw new Error('The guide timeline must be scrollable');
-    if (advance) timeline.scrollLeft += 120;
-    return timeline.scrollLeft;
+    const timeline = Array.from(section.querySelectorAll('div')).find(node =>
+      node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX));
+    const rows = Array.from(timeline?.querySelectorAll('div') ?? []).find(node =>
+      node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY));
+    if (!timeline || !rows) return null;
+    if (advance) {
+      timeline.scrollLeft += 120;
+      rows.scrollTop += 120;
+    }
+    return [timeline.scrollLeft, rows.scrollTop] as const;
   }, advance);
 }
 
@@ -50,7 +54,13 @@ for (const origin of cases) {
       expect(response.status()).toBe(200);
     };
     const live = origin.name === 'the Live TV guide';
-    if (live) await skin('detail-return-live', true);
+    if (live) {
+      await skin('detail-return-live', true);
+      await browser.setViewport({ width: 1440, height: 600 });
+      // Start away from midnight. At the day boundary the guide can prepend
+      // yesterday after its first paint, rebasing the timeline's pixel offset.
+      await page.clock.setFixedTime(await page.evaluate(() => new Date().setHours(12, 0, 0, 0)));
+    }
     try {
       if (origin.name === 'Calendar') await screen.getByRole('link', 'Calendar').tap();
       else await app.open(origin.path);
@@ -58,8 +68,16 @@ for (const origin of cases) {
       const opener = page.getByTestId(origin.opener).filter({ visible: true }).first();
       await opener.scrollIntoViewIfNeeded();
       await opener.focus();
-      const guide = page.getByTestId('section-live:live');
-      const timeline = live ? await guideTimeline(guide, true) : undefined;
+      const guide = page.getByLabel('Programme guide. Use arrow keys to move and Enter to watch.', { exact: true });
+      let guideScroll: Awaited<ReturnType<typeof guideScrollPosition>> = null;
+      if (live) {
+        // The shell opener can be visible before the guide has landed at noon.
+        await expect.poll(async () => (await guideScrollPosition(guide))?.[0] ?? 0).toBeGreaterThan(0);
+        const before = (await guideScrollPosition(guide))!;
+        guideScroll = (await guideScrollPosition(guide, true))!;
+        expect(guideScroll[0]).toBe(before[0] + 120);
+        expect(guideScroll[1]).toBeGreaterThan(before[1]);
+      }
       const address = await locationPath();
       const scroll = await scrollPosition(opener);
       if (origin.name === 'a Sports plugin page') expect(scroll.some(([, y]) => y > 0)).toBe(true);
@@ -95,7 +113,7 @@ for (const origin of cases) {
       await expect.poll(locationPath).toBe(address);
       await expect.poll(() => opener.evaluate(node => node === document.activeElement)).toBe(true);
       await expect.poll(() => scrollPosition(opener)).toEqual(scroll);
-      if (timeline !== undefined) await expect.poll(() => guideTimeline(guide)).toBe(timeline);
+      if (guideScroll) await expect.poll(() => guideScrollPosition(guide)).toEqual(guideScroll);
     } finally {
       if (live) await skin('cinematic', false);
     }
