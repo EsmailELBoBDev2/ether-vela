@@ -5,7 +5,7 @@ import { useVelaState } from '@vela/core/react';
 // the server's media authorization to the player.
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { router } from '../../src/router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type PlaybackTarget } from '@vela/core';
@@ -59,11 +59,22 @@ export default function Watch() {
   return <WatchPlayer />;
 }
 
+function useWatchLaunchReady(ready: boolean) {
+  const { setWatchReady } = useVela();
+  const focused = useIsFocused();
+  useLayoutEffect(() => {
+    if (!focused || !ready) return;
+    setWatchReady(true);
+    return () => setWatchReady(false);
+  }, [focused, ready, setWatchReady]);
+}
+
 /** An extra: in YouTube's privacy-enhanced embed when its title offers one on this device (never on a TV),
  * else, or once the embed fails, the server-played extra as before. */
 function ExtraWatch({ id }: { id: string }) {
   const extra = useVelaState(state => embeddedExtra(state.titles, id));
   const [served, setServed] = useState('');
+  useWatchLaunchReady(!!extra?.embed && served !== id);
   const close = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace('/');
@@ -103,6 +114,8 @@ function WatchPlayer() {
   const startVersion = target.kind === 'title' ? { selected: target.versionId, choose: selectVersion } : undefined;
   const useAutomatic = startVersion?.selected ? () => selectVersion() : undefined;
   const skin = host('watch', id);
+  // The chrome can show startup, Retry and Close before a media plan or frame arrives.
+  useWatchLaunchReady(!!skin);
   const sessionId = session.view.plan?.sessionId ?? '';
   const channels = liveView.guide?.channels;
   const focused = useIsFocused();

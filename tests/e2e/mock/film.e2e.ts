@@ -59,20 +59,22 @@ describe('Film deterministic release gate', () => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
-    expect(await admin(browser, 'faults', { stallMs: 24_000 })).toBe(200);
+    expect(await admin(browser, 'faults', { stallMs: 24_000, bootstrapDelayMs: 24_000 })).toBe(200);
     try {
       await app.open(`/vela/watch/${title}?positionSeconds=0`);
+      await expect(screen.getByTestId('watch-stage')).toBeVisible({ timeout: 10_000 });
+      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 10_000 });
       await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeVisible({ timeout: 25_000 });
       await expect(screen.getByText('Waiting for the first picture from this stream.')).toBeVisible();
       await expect(screen.getByRole('button', 'Try again')).toBeEnabled();
       await app.screenshot('film-slow-first-picture');
       await screen.getByRole('button', 'Play another version').tap();
       await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
-      expect(await admin(browser, 'faults', { stallMs: 0 })).toBe(200);
+      expect(await admin(browser, 'faults', { stallMs: 0, bootstrapDelayMs: 0 })).toBe(200);
       await waitForVideoReady(browser, screen);
       await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeHidden();
     } finally {
-      expect(await admin(browser, 'faults', { stallMs: 0 })).toBe(200);
+      expect(await admin(browser, 'faults', { stallMs: 0, bootstrapDelayMs: 0 })).toBe(200);
       await app.open('/vela/');
       await restore();
     }
