@@ -315,7 +315,7 @@ function useBoxPointer(node: Extract<RNode, { kind: 'box' }>, style: ViewStyle) 
   // Keep native focus regions and their ancestors interactive for directional navigation.
   const preserveTvFocus = isTvFocus() && (own === 'none' || own === 'box-none' || inherited === 'none')
     && (node.role === 'navigation' || !!node.escape?.length || focusableWithin(node));
-  const policy = boxPointerPolicy(own, inherited, web, preserveTvFocus);
+  const policy = boxPointerPolicy(own, inherited, web, preserveTvFocus, node);
   const limit = systemTvFocus() && own === 'none' && !preserveTvFocus
     ? use(ShellHeader)?.decorationLimits.get(node) : undefined;
   if (limit === undefined || typeof style.zIndex !== 'number' || style.zIndex <= limit) return policy;
