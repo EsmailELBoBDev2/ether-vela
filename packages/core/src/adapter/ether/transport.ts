@@ -347,14 +347,15 @@ export class EtherTransport {
 
 /**
  * Request headers that keep every HTTP cache between us and the server out of a fresh read. The
- * browser honours `cache: 'no-store'`; expo/fetch (the native global fetch) drops that option, so
- * the platform cache (OkHttp's on Android, URLCache on Apple) is told by header: no stored answer
- * used or revalidated (no-cache), none kept (no-store), and Pragma for HTTP/1.0 caches. No
- * validator of the caller's survives.
+ * browser honours `cache: 'no-store'` without adding author headers to its CORS preflight.
+ * Expo's native fetch drops that option, so its HTTP cache needs explicit request directives.
+ * Strip caller-supplied validators in either case.
  */
 function uncached(headers: Record<string, string> = {}): Record<string, string> {
   const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !/^(if-none-match|if-modified-since|if-match|if-unmodified-since|if-range|cache-control|pragma)$/i.test(name)));
-  return { ...kept, 'Cache-Control': 'no-cache, no-store', Pragma: 'no-cache' };
+  return typeof document === 'undefined'
+    ? { ...kept, 'Cache-Control': 'no-cache, no-store', Pragma: 'no-cache' }
+    : kept;
 }
 
 /** Whether a 401 is Ether refusing the preview token (problem code preview_expired). */
