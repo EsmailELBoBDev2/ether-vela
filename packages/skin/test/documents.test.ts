@@ -634,6 +634,10 @@ test('system TV focus keeps pointer-transparent shell decoration below the navig
     expect(limit).toBe(level - 1);
   }
   expect(decorationLimits.has(navigation)).toBe(false);
+  if (root.kind !== 'box') throw new Error('Expected the Late Night shell box');
+  const channelFlip = root.children.find(node => node.kind === 'repeat' && node.over === 'nav.destinations');
+  if (channelFlip?.kind !== 'repeat') throw new Error('Expected the per-library tuning overlay');
+  expect(decorationLimits.get(channelFlip.item)).toBe(level - 1);
   expect(shellHeader(root, ctx, env).decorationLimits.size).toBe(0);
 });
 

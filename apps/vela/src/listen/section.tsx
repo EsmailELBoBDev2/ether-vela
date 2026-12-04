@@ -80,7 +80,7 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   const home = place.kind === 'home';
   const searching = place.kind === 'search';
   useListenBack({
-    home, searching,
+    active: focused, home, searching,
     back: () => { if (!router.canGoBack()) return false; router.back(); return true; },
     toHome: () => router.replace({ pathname: '/library/[id]', params: { id: libraryId } }),
   });
@@ -148,7 +148,7 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
     <TrackedHost host={host}>
       <MusicContext.Provider value={app}>
         <View pointerEvents="box-none" style={{ flex: 1 }}>
-          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active actions={screenActions} shell={shell} />
+          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active={focused} actions={screenActions} shell={shell} />
           {playlistsAvailable !== false ? <PlaylistDrawer request={drawer} close={closeDrawer} /> : null}
           <ListenKeys store={store} app={keysApp} />
           {menu ? (

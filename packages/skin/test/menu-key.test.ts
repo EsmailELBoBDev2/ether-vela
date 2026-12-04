@@ -53,3 +53,12 @@ test("a section's fallback is not held for the screens pushed above it", () => {
   holds.fromNavigation();
   expect(taken).toEqual(['menu']);
 });
+
+test('a hold that declines Back lets the section fallback handle it', () => {
+  const { holds, press } = tvOS();
+  const taken: string[] = [];
+  holds.hold(() => { taken.push('closing menu'); return false; });
+  holds.hold(() => { taken.push('section'); return true; }, { fallback: true });
+  expect(press()).toBe(true);
+  expect(taken).toEqual(['closing menu', 'section']);
+});
