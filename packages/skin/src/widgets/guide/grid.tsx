@@ -26,7 +26,7 @@ import type { LiveController } from './controller';
 import { guideRender, startGuideFrames } from './diagnostics';
 import { latestFocusAfterPause, latestFocusFrame } from '../../focus-frame';
 import { guideRowFocus, type GuideRowFocus } from './row-focus';
-import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, type GuideSelection } from './focus-selection';
+import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
 import { guideScrollHost } from '../../tv-focus';
 
@@ -37,7 +37,7 @@ export interface GridHandle {
   /** Enter the grid at the selected channel and visible time. */
   focusGrid(channelId?: string): void;
   /** Restore the retained viewport before taking back focus from fullscreen playback. */
-  restoreAfterPlayback(): void;
+  restoreAfterPlayback(place: GuidePlaybackPlace): boolean;
   moveFromSelection?(key: string): void;
   leaveGrid(): void;
   selectChannel(channelId: string): boolean;
@@ -442,9 +442,16 @@ function SharedGuideGrid(props: GridProps) {
       return true;
     },
     focusGrid: enterGrid,
-    restoreAfterPlayback() {
-      if (scrollable && landed.current) scrollTo(currentX() / scale, false);
-      enterGrid();
+    restoreAfterPlayback(place) {
+      if (!props.active || !landed.current || nativeReady && !canvasWidth ||
+          scrollable && (!positioned || !scrollLayoutReady)) return false;
+      const target = playbackGuideSelection(rows, place, focusMinute.current >= 0 ? focusMinute.current : landing.minute);
+      if (!target) return true;
+      clearDirection();
+      if (scrollable) scrollTo(currentX() / scale, false);
+      focusMinute.current = target.minute;
+      reveal(target.index, target.programme, target.channel, true, false);
+      return !pending.current && (!nativeReady || navigation?.inGrid() === true);
     },
     moveFromSelection(key) {
       if (!props.active || !positioned || pending.current) return;

@@ -66,6 +66,32 @@ test('Home and detail are ready on the native release build', async ({ app, devi
   }
   await screen.getByRole('button', 'Sign in').tap();
   await expect(screen.getByTestId('section-home:home')).toBeVisible({ timeout: 45_000 });
+  if (process.env.VELA_E2E_NATIVE_TARGET === 'android-tv') {
+    const { client } = device.unstable_raw;
+    const focusedLabel = async () => (await client.capture.snapshot()).nodes.find(node => node.focused)?.label ?? '';
+    await client.command.tvRemote({ button: 'up' });
+    for (let step = 0; step < 15 && await focusedLabel() !== 'Live TV'; step++) {
+      await client.command.tvRemote({ button: 'right' });
+    }
+    await expect.poll(focusedLabel).toBe('Live TV');
+    await client.command.tvRemote({ button: 'select' });
+    await expect(screen.getByTestId('guide-watch')).toBeVisible();
+    if (await focusedLabel() === 'Live TV') await client.command.tvRemote({ button: 'down' });
+    await expect.poll(focusedLabel).toMatch(/^CHROMA 80\./);
+    await client.command.tvRemote({ button: 'down' });
+    await expect.poll(focusedLabel).toMatch(/^RIOT 90\..+/);
+    const programme = await focusedLabel();
+    await client.command.tvRemote({ button: 'select' });
+    const player = screen.getByTestId('watch-stage');
+    await expect(player).toBeVisible();
+    await expect(screen.getByRole('button', 'Unmute')).toBeVisible();
+    await device.back();
+    if (await player.isVisible()) await device.back();
+    await expect(player).toBeHidden();
+    await expect.poll(focusedLabel).toBe(programme);
+    await screen.getByTestId('nav-Home').tap();
+    await expect(screen.getByTestId('section-home:home')).toBeVisible();
+  }
   await expect(screen.getByTestId(/^title-/).first()).toBeVisible({ timeout: 45_000 });
   await screen.getByTestId(/^title-/).first().tap();
   await expect(screen.getByTestId('detail-frame')).toBeVisible({ timeout: 45_000 });

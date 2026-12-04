@@ -5,6 +5,18 @@ import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
+async function guideFixture(page: ReturnType<typeof runningBrowserPage>, gap: boolean) {
+  const programmeStart = Math.floor(Date.now() / 60_000) - 30;
+  const set = async (epoch: number, gap: boolean) => {
+    const ok = await page.evaluate(async fixture => (await fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fixture),
+    })).ok, { guideMidnightEpochMinute: epoch, guideFirstChannelGap: gap });
+    expect(ok).toBe(true);
+  };
+  await set(programmeStart, gap);
+  return async () => { await set(0, false); };
+}
+
 describe('Live TV catch-up release gate', () => {
   test('a muted guide preview plays through Watch live and Back on one session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
@@ -16,46 +28,76 @@ describe('Live TV catch-up release gate', () => {
       const channel = request.postDataJSON()?.channelId;
       if (typeof channel === 'string') starts.push(channel);
     });
-    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
-    const picture = screen.getByTestId('live-preview-playing');
-    await expect(picture).toBeVisible({ timeout: 25_000 });
-    expect(starts).toHaveLength(1);
-    const previewMute = screen.getByRole('button', 'Unmute preview');
-    await expect(previewMute).toBeVisible({ timeout: 25_000 });
-    await previewMute.tap();
-    await screen.getByRole('button', 'Mute preview').tap();
-    await expect(previewMute).toBeVisible();
-    const firstMuteLabel = await page.evaluateHandle(() => ({ label: new Promise<string>(resolve => {
-      const observer = new MutationObserver(() => {
-        const label = document.querySelector('[data-testid="player-mute"]')?.getAttribute('aria-label');
-        if (!label) return;
-        observer.disconnect();
-        resolve(label);
-      });
-      observer.observe(document.body, { subtree: true, attributes: true, childList: true });
-    }) }));
-    await screen.getByRole('button', /^Watch live$/).tap();
-    const mute = screen.getByTestId('player-mute');
-    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-    expect(await firstMuteLabel.evaluate(result => result.label)).toBe('Unmute');
-    await firstMuteLabel.dispose();
-    // Either the native video surface or the canvas renderer can present this
-    // stream. The watch chrome reports the engine's position for both.
-    const scrubber = page.getByTestId('player-scrub');
-    await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
-    await expect(screen.getByTestId('player-scrub')).toBeEnabled();
-    const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
-    const start = await position();
-    await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
-    await browser.mouse.move(720, 440);
-    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-    await app.screenshot('guide-preview-muted-fullscreen');
-    await screen.getByTestId('player-close').tap();
-    await expect(screen.getByTestId('watch-stage')).toBeHidden();
-    await expect(picture).toBeVisible({ timeout: 25_000 });
-    await expect(previewMute).toBeVisible();
-    expect(starts).toHaveLength(1);
-    await app.open('/vela/');
+    const reset = await guideFixture(page, false);
+    try {
+      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      const picture = screen.getByTestId('live-preview-playing');
+      await expect(picture).toBeVisible({ timeout: 25_000 });
+      expect(starts).toEqual(['channel-1']);
+      const previewMute = screen.getByRole('button', 'Unmute preview');
+      await expect(previewMute).toBeVisible({ timeout: 25_000 });
+      await previewMute.tap();
+      await screen.getByRole('button', 'Mute preview').tap();
+      await expect(previewMute).toBeVisible();
+      const firstMuteLabel = await page.evaluateHandle(() => ({ label: new Promise<string>(resolve => {
+        const observer = new MutationObserver(() => {
+          const label = document.querySelector('[data-testid="player-mute"]')?.getAttribute('aria-label');
+          if (!label) return;
+          observer.disconnect();
+          resolve(label);
+        });
+        observer.observe(document.body, { subtree: true, attributes: true, childList: true });
+      }) }));
+      await screen.getByTestId('guide-tile').tap();
+      const mute = screen.getByTestId('player-mute');
+      await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+      expect(starts).toEqual(['channel-1']);
+      expect(await firstMuteLabel.evaluate(result => result.label)).toBe('Unmute');
+      await firstMuteLabel.dispose();
+      // Either the native video surface or the canvas renderer can present this
+      // stream. The watch chrome reports the engine's position for both.
+      const scrubber = page.getByTestId('player-scrub');
+      await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
+      await expect(screen.getByTestId('player-scrub')).toBeEnabled();
+      const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
+      const start = await position();
+      await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
+      await browser.mouse.move(720, 440);
+      await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+      await app.screenshot('guide-preview-muted-fullscreen');
+      await screen.getByTestId('player-close').tap();
+      await expect(screen.getByTestId('watch-stage')).toBeHidden();
+      await expect(picture).toBeVisible({ timeout: 25_000 });
+      await expect(previewMute).toBeVisible();
+      expect(starts).toEqual(['channel-1']);
+      await app.open('/vela/');
+    } finally {
+      await reset();
+    }
+  });
+
+  test('a guide gap moves the hero and preview to the next airing channel', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const reset = await guideFixture(page, true);
+    try {
+      await app.open('/vela/live');
+      const hero = page.getByRole('region', { name: 'Selected programme' });
+      await expect.poll(() => hero.getByRole('heading').innerText()).toBe('Midnight programme 2');
+      const tile = screen.getByTestId('guide-tile');
+      await expect(tile).toHaveAttribute('aria-label', 'Watch Field & Forest');
+      await expect(screen.getByTestId('live-preview-playing')).toBeVisible();
+      await screen.getByTestId('guide-watch').tap();
+      await expect(screen.getByTestId('player-close')).toBeVisible();
+      expect(new URL(await browser.url()).pathname).toBe('/vela/watch/channel-2');
+      await screen.getByTestId('player-close').tap();
+      await expect.poll(() => hero.getByRole('heading').innerText()).toBe('Midnight programme 2');
+      await expect(tile).toHaveAttribute('aria-label', 'Watch Field & Forest');
+    } finally {
+      await app.open('/vela/');
+      await reset();
+    }
   });
 
   test('mute stays visible while Next and Previous channel are starting', async ({ app, browser, screen }) => {

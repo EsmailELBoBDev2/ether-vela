@@ -1,7 +1,7 @@
 import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
 import { programmeSelection } from './selection';
-import { guideDetailsProgramme } from './focus-selection';
+import { guideDetailsProgramme, type GuidePlaybackPlace } from './focus-selection';
 import { hasFlowHeader } from '../../resolve/inherit';
 import { PageHeaderBottom, usePageTop } from '../../page-header';
 // The channel guide as an app (widget `guide`, and the Live TV route): a half-height header with
@@ -26,6 +26,7 @@ import { NowList } from './now-list';
 import { GuideStatus } from './status';
 import { tvPixelScale } from '../../tv-pixel-scale';
 import { focusShellNavigation, useGuideTopRequest } from './top';
+import { notePress } from '../../escape';
 
 /** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
 export interface GuideFocus {
@@ -111,10 +112,6 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     const channel = model.channels.find(c => c.id === (focus?.channelId || view.tunedId)) ?? model.channels[0];
     return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
   });
-  const initialChannel = useRef(selected.channel);
-  useEffect(() => {
-    if (!landscape) controller.initializePreview(initialChannel.current);
-  }, [controller, landscape]);
   const [filter, setFilter] = useState<ChannelFilter>('all');
   const [tab, setTab] = useState('');
   const [mode, setMode] = useState<'now' | 'guide'>('now');
@@ -125,7 +122,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !view.tile.fullscreen;
   const wasVisible = useRef(visible);
-  const returnFromPlayback = useRef(false);
+  const returnFromPlayback = useRef<GuidePlaybackPlace | null>(null);
   useEffect(() => {
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
@@ -133,11 +130,16 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     // Detail routes return focus to their opener. Entering the grid here would
     // reveal a programme and change the retained guide's scroll position.
     if (!returning || !returnFromPlayback.current) return;
-    const frame = requestAnimationFrame(() => {
-      returnFromPlayback.current = false;
-      grid.current?.restoreAfterPlayback();
-    });
-    return () => cancelAnimationFrame(frame);
+    const place = returnFromPlayback.current;
+    const deadline = Date.now() + 2500;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const restore = () => {
+      if (grid.current?.restoreAfterPlayback(place) || Date.now() >= deadline) {
+        returnFromPlayback.current = null;
+      } else retry = setTimeout(restore, 50);
+    };
+    const frame = requestAnimationFrame(restore);
+    return () => { cancelAnimationFrame(frame); clearTimeout(retry); };
   }, [visible]);
 
   const tabOn = model.guides.some(g => g.id === tab) ? tab : '';
@@ -150,8 +152,14 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     () => model.channels.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
     [model.channels, filter, tabOn, handOff?.channelId],
   );
+  const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = !small || mode === 'guide';
   const picked = pickHero(model, selected, handOff);
+  const previewChannel = visible && !landscape && !expanded && (showGrid || cinematic)
+    ? picked?.channel.id : undefined;
+  useEffect(() => {
+    if (previewChannel) return controller.followGuideSelection(previewChannel);
+  }, [controller, previewChannel]);
   const tunedName = model.channels.find(c => c.id === view.tile.channelId)?.name ?? '';
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
@@ -166,12 +174,16 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     const channel = model.channels.find(channel => channel.id === view.tunedId);
     if (channel) select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
   }, [view.zapping, view.tunedId, selected.channel, model.channels, model.nowMinute, select]);
-  const watch = useCallback((channelId: string) => {
-    returnFromPlayback.current = true;
+  const watch = useCallback((channelId: string, programmeId?: string) => {
+    returnFromPlayback.current = { channel: channelId, programme: programmeId ??
+      (picked?.channel.id === channelId ? picked.programme?.id : undefined) ?? '' };
+    // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
+    if (grid.current) notePress(null, '');
     controller.watch(channelId);
-  }, [controller]);
+  }, [controller, picked?.channel.id, picked?.programme?.id]);
   const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
-    returnFromPlayback.current = true;
+    returnFromPlayback.current = { channel: channelId, programme: programmeId };
+    if (grid.current) notePress(null, '');
     controller.playProgramme(channelId, programmeId, kind);
   }, [controller]);
   // Select opens airing programmes in full screen; focus changes only update details.
@@ -179,7 +191,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     select(channel, programme);
     const current = controller.view().guide?.channels.find(c => c.id === channel.id)?.programmes.find(p => p.id === programme.id);
     const action = programmeSelection(currentlyAiring(controller.view().guide, channel.id, programme.id), current?.replay ?? programme.replay);
-    if (action === 'watch') watch(channel.id);
+    if (action === 'watch') watch(channel.id, programme.id);
     else if (action === 'replay') replay(channel.id, programme.id, 'catchUp');
   }, [controller, select, watch, replay]);
   const archive = controller.catchUpOffer.archive;
@@ -214,7 +226,6 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     if (day !== undefined && day !== model.day) controller.chooseDay(day);
   };
 
-  const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const flowHeader = hasFlowHeader(doc.document.slots?.shell);
   const top = flowHeader ? 0 : barBottom + (small ? 60 : 12);
   const band = guideBand(viewport.width, viewport.height, top, side);

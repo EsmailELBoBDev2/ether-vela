@@ -228,9 +228,14 @@ export class Tile {
     return !!this.held && this.held.sessionId === sessionId && this.fullscreen === (surface === 'watch');
   }
 
+  /** Follow the guide selection without enabling a preview that requires Tune in. */
+  followSelection(channelId: string): void {
+    if (this.inputs.open && !this.fullscreen && channelId !== this.target) this.retune(channelId, false);
+  }
+
   /** An explicit tune from Select, favourites or channel controls. */
-  retune(channelId: string): void {
-    this.manual = true;
+  retune(channelId: string, manual = true): void {
+    if (manual) this.manual = true;
     if (channelId === this.target && !this.givenUp) {
       // Focusing the automatic candidate is still an explicit choice. A later playback
       // failure must not silently switch the preview to another channel.

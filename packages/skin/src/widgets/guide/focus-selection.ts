@@ -72,3 +72,15 @@ export function guideDetailsProgramme(channel: GuideChannel, wanted: string, sna
   return wanted ? channel.programmes.find(p => p.id === wanted && (snapshot == null || p.at === snapshot.at))
     ?? (snapshot?.id === wanted ? snapshot : undefined) : undefined;
 }
+
+export type GuidePlaybackPlace = Pick<GuideSelection, 'channel' | 'programme'>;
+
+/** Restore on the tuned channel even when its original programme leaves the listings window. */
+export function playbackGuideSelection(rows: readonly GuideChannel[], place: GuidePlaybackPlace, minute: number) {
+  const index = rows.findIndex(channel => channel.id === place.channel);
+  const channel = rows[index];
+  if (!channel) return undefined;
+  const programme = channel.programmes.find(candidate => candidate.id === place.programme)
+    ?? programmeOverlapping(channel, minute) ?? null;
+  return { index, channel, programme, minute: programme ? programmeMinute(programme, minute) : minute };
+}

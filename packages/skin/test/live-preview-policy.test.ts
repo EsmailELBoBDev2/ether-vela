@@ -52,6 +52,20 @@ test('closing a preview surface reports off and releases the held session', asyn
   expect(current.stopped).toEqual(['session-1']);
 });
 
+test('guide selection follows on the tile and respects Tune in and fullscreen', async () => {
+  const clicked = await tile('on-click');
+  clicked.value.followSelection('two');
+  expect(clicked.value.view().channelId).toBe('two');
+  expect(clicked.value.view().state).toBe('tune-in');
+  expect(clicked.tuned).toEqual([]);
+  clicked.value.tuneIn();
+  expect(clicked.tuned).toEqual(['two']);
+  clicked.value.watch('two');
+  clicked.value.followSelection('one');
+  expect(clicked.value.view().channelId).toBe('two');
+  expect(clicked.tuned).toEqual(['two']);
+});
+
 test('a listings-only guide has no ambient tune and releases a preview or full watch when it takes over', async () => {
   const tuned: string[] = [], stopped: string[] = [];
   const controller = new LiveController({
@@ -69,7 +83,6 @@ test('a listings-only guide has no ambient tune and releases a preview or full w
     for (let i = 0; i < 20 && controller.view().load !== 'ready'; i++) await Bun.sleep(10);
     expect(controller.view().load).toBe('ready');
     expect(controller.view().guide?.channels.map(channel => channel.id)).toEqual(['one']);
-    controller.initializePreview('one');
     expect(tuned).toEqual([]);
     expect(controller.view().tile.state).toBe('off');
 
