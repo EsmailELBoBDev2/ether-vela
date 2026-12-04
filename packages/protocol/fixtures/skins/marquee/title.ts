@@ -186,17 +186,14 @@ const upNextButton: Node = {
   },
 };
 const trailerButton: Node = {
-  type: 'repeat',
-  over: 'detail.trailers',
-  limit: 1,
-  item: {
-    type: 'box',
-    press: { action: 'playExtra', arg: '{extra.id}' },
-    label: '{s:watchTrailer}',
-    ...secondary(48, '0px 20px'),
-    small: { height: '46px' },
-    children: [glyph('film', 18), { type: 'text', text: '{s:watchTrailer}', style: { 'font-size': '15px' } }],
-  } as Node,
+  type: 'box',
+  when: [set('detail.trailerReady')],
+  press: { action: 'playExtra', arg: '{detail.trailerId}' },
+  label: '{s:watchTrailer}',
+  testId: 'detail-trailer',
+  ...secondary(48, '0px 20px'),
+  small: { height: '46px' },
+  children: [glyph('film', 18), { type: 'text', text: '{s:watchTrailer}', style: { 'font-size': '15px' } }],
 };
 // Rating and running time (wide), and whether it has been watched.
 const factRow: Node = {

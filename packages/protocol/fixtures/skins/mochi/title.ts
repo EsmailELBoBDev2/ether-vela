@@ -208,21 +208,18 @@ export const titleActions: Node = {
       children: [
         playButton('{detail.playLabel}', '{detail.playLabel}', '{detail.id}', false, [set('detail.canPlay')]),
         {
-          type: 'repeat',
-          over: 'detail.trailers',
-          when: [set('extra.ready')],
-          item: {
-            type: 'box',
-            press: { action: 'playExtra', arg: '{extra.id}' },
-            label: '{s:watchTrailer}',
-            style: { ...Puffy, height: '62px', 'padding-left': '22px', 'padding-right': '26px', gap: '10px' },
-            small: { height: '56px' },
-            ...puffy,
-            children: [
-              icon('star', 14),
-              { type: 'text', text: '{s:watchTrailer}', style: { 'font-size': '16px' } },
-            ],
-          },
+          type: 'box',
+          when: [set('detail.trailerReady')],
+          press: { action: 'playExtra', arg: '{detail.trailerId}' },
+          label: '{s:watchTrailer}',
+          testId: 'detail-trailer',
+          style: { ...Puffy, height: '62px', 'padding-left': '22px', 'padding-right': '26px', gap: '10px' },
+          small: { height: '56px' },
+          ...puffy,
+          children: [
+            icon('star', 14),
+            { type: 'text', text: '{s:watchTrailer}', style: { 'font-size': '16px' } },
+          ],
         },
         { type: 'widget', widget: 'titleActions' },
       ],

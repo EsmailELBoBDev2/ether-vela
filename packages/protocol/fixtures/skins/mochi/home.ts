@@ -241,7 +241,7 @@ export const banner: Node = {
         'aspect-ratio': '2 / 3',
         rotate: '5',
       },
-      below: { 980: { display: 'none' } },
+      below: { 900: { display: 'none' } },
       children: [
         {
           type: 'box',
@@ -300,7 +300,7 @@ export const banner: Node = {
         color: '$butter',
         filter: 'drop-shadow(2px 2px 0px $ink)',
       },
-      below: { 980: { display: 'none' } },
+      below: { 900: { display: 'none' } },
       children: [twinkle('butter', 26)],
     },
   ],
