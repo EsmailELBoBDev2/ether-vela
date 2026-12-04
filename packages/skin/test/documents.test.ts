@@ -732,6 +732,23 @@ test('Vela base adds Versions after the trailer and all stable actions', () => {
   }
 });
 
+test('every built-in title action row explains why a plugin app cannot play', async () => {
+  const { holds } = await import('../src/resolve');
+  const check = (node: RNode, name: string): number => {
+    if (node.kind !== 'box' && node.kind !== 'sections') return 0;
+    const childRows = node.children.reduce((count, child) => count + check(child, name), 0);
+    if (!node.children.some(child => child.kind === 'box' && child.press?.action === 'openDiscMenu')) return childRows;
+    const notes = node.children.filter(child => child.testId === 'detail-client-launch-unavailable');
+    expect(notes, name).toHaveLength(1);
+    expect(holds(notes[0]!.when, { index: 0 }, { detail: {} } as Env), name).toBe(false);
+    expect(holds(notes[0]!.when, { index: 0 }, { detail: { clientLaunchUnavailable: true } } as Env), name).toBe(true);
+    return childRows + 1;
+  };
+  for (const [name, doc] of documents) for (const width of WIDTHS) {
+    expect(check(resolveDocument(doc, width, 'en', undefined, { tv: width === 1920 }).routes.title!, name), name).toBeGreaterThan(0);
+  }
+});
+
 test('built-in title actions offer at most one trailer, even with several ready extras', async () => {
   const { detailModel } = await import('../../core/src/discovery/models');
   const model = detailModel({

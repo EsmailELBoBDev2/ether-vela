@@ -18,7 +18,7 @@ import { RICH_BLOCKS, type RichBlockName, type RichBlockSpec } from '@vela/proto
 import { SCREEN_LIMITS, type ScreenSourcePaging } from '@vela/protocol/screen';
 import { kitDefaults } from './screen/kit';
 import { velaBase } from './resolve/base';
-import { discMenuAction, titleLoading, versionsAction } from './resolve/vela-base/title';
+import { clientLaunchUnavailable, discMenuAction, titleLoading, versionsAction } from './resolve/vela-base/title';
 import { withBase } from './resolve/inherit';
 import { resolveUi, withUi } from './resolve/ui';
 import { mixColours } from './resolve/colour-mix';
@@ -987,7 +987,7 @@ function withTitleLoading(tree: RNode, r: Context): RNode {
   return { ...tree, children: [...tree.children, skeleton] };
 }
 
-/** Keep authored title actions in place. Supply the shared pills to older documents. */
+/** Keep authored title actions in place and supply shared controls and status. */
 function withTitleActions(tree: RNode, r: Context): RNode {
   const childrenOf = (node: RNode) => node.kind === 'box' || node.kind === 'sections' ? node.children : [];
   const isDisc = (node: RNode) => node.kind === 'box' && node.press?.action === 'openDiscMenu';
@@ -1009,6 +1009,9 @@ function withTitleActions(tree: RNode, r: Context): RNode {
     const play = children.findLastIndex(isPlay);
     const disc = children.findLastIndex(isDisc);
     if (!hasDisc && play >= 0) children.splice(play + 1, 0, convert(discMenuAction, 1, r));
+    if (play >= 0 && !children.some(child => child.testId === 'detail-client-launch-unavailable')) {
+      children.splice(play + (!hasDisc ? 2 : 1), 0, convert(clientLaunchUnavailable, 1, r));
+    }
     // Versions arrives asynchronously. Existing controls must keep their positions as it appears.
     children.push(...node.children.filter(isVersions));
     if (!hasVersions && (hasDisc ? disc >= 0 : play >= 0)) children.push(convert(versionsAction, 1, r));

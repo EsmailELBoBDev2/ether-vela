@@ -49,6 +49,11 @@ function MeasuredTitle({ value, metrics, lineHeight, lines, height, ceiling, ren
     letterSpacing: metrics.letterSpacing === undefined ? undefined : metrics.letterSpacing * scale };
   return (
     <>
+      {/* Keep intrinsic width tied to the original title, even when the fitted text shrinks or wraps. */}
+      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
+        style={{ height: 0, overflow: 'hidden', opacity: 0 }}>
+        <Text allowFontScaling={false} style={metrics}>{value}</Text>
+      </View>
       {render({ allowFontScaling: false, maxFontSizeMultiplier: Number.isFinite(ceiling) ? ceiling : undefined,
         style, numberOfLines: lines, ellipsizeMode: 'tail', accessibilityLabel: value }, fit?.text ?? value)}
       <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
