@@ -161,6 +161,7 @@ describe('Live TV catch-up release gate', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
     }).then(reply => reply.ok), ms);
     const mute = screen.getByTestId('player-mute');
+    const status = screen.getByTestId('player-status');
     await browser.mouse.move(720, 440);
     // The muted browser fixture starts muted without a viewer command.
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
@@ -181,10 +182,13 @@ describe('Live TV catch-up release gate', () => {
         await browser.mouse.move(730, 450);
         await screen.getByTestId(button).tap();
         await starting;
-        await expect(screen.getByTestId('player-status')).toBeVisible();
+        await expect(status).toBeVisible();
         await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
         await expect(mute).toHaveAttribute('aria-label', 'Unmute');
         await app.screenshot(`live-mute-${name}-starting`);
+        // The spinner's accessible label changes during buffering. Wait for the
+        // status to clear before sampling the new channel's video.
+        await expect(status).toBeHidden();
         await waitForVideoPlayback(browser, screen);
         await browser.mouse.move(720, 440);
         await expect(mute).toHaveAttribute('aria-label', 'Unmute');
