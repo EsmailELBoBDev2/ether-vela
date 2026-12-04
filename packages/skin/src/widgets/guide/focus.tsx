@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
-import { capturesTvRemote } from '../../tv-focus';
+import { capturesTvRemote, remoteEventSource } from '../../tv-focus';
 import { useDirectionQuiet, useRemote, pressed } from '../player/remote';
 import { heldGuideDirection } from './held-direction';
 import { holdBack } from '../../menu-key';
@@ -48,12 +48,16 @@ export function useGuideLightweight() {
 
 
 /** Native and DOM targets share one pending destination. Mounting it fulfils the request. */
-export function GuideFocusScope({ children, enter, leave, escape, top, rewind, active = true }: { children: ReactNode; enter(): void; leave(): void; escape(): void; top(): void; rewind(): void; active?: boolean }) {
+export function GuideFocusScope({ children, enter, leave, moveFromSelection, escape, top, rewind, active = true }: {
+  children: ReactNode; enter(): void; leave(): void; moveFromSelection?(key: string): void;
+  escape(): void; top(): void; rewind(): void; active?: boolean;
+}) {
   const held = useMemo(heldGuideDirection, []);
   useEffect(() => held.clear, [held]);
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const enabled = useRef(active); enabled.current = active;
   const latest = useRef(enter); latest.current = enter;
+  const moveSelection = useRef(moveFromSelection); moveSelection.current = moveFromSelection;
   const leaving = useRef(leave); leaving.current = leave;
   const escaping = useRef({ escape, top, rewind }); escaping.current = { escape, top, rewind };
   // On a TV, Back (Menu) is the guide's while the grid has focus: the first press goes to the top
@@ -137,9 +141,10 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
       if (gridOwned || current || blurredFrom) { pending = ''; leaving.current(); } current = ''; blurredFrom = ''; gridOwned = false;
     }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number, repeat?: boolean) {
       const entry = entries.get(current);
-      if (!entry) return;
+      if (!entry) return false;
       if (entry.key) entry.key(key, () => {}, sequence, repeat);
       else if (entry.toolbar && key === 'ArrowDown') latest.current();
+      return true;
     } };
   }, []);
   useEffect(() => { if (!active) { stopRepeat(); state.deactivate(); } }, [active, state]);
@@ -169,7 +174,8 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
       } else stopRepeat();
       return;
     }
-    if (pressed(event)) state.key(key);
+    if (pressed(event) && !state.key(key) && remoteEventSource() === 'android' &&
+        (!event.focus || event.focus === 'none')) moveSelection.current?.(key);
   });
   return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>{children}</GuideNavigation.Provider></HeldDirection.Provider>;
 }

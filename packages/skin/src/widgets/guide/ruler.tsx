@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import type { GuideModel } from '@vela/core';
-import { RULER, nowPillOffset, rulerLabelVisible } from './geometry';
+import { RULER, guidePaints, nowPillOffset, rulerLabelVisible, type GuidePaintWindow } from './geometry';
 import type { GuideLook } from './look';
 import { Line } from './parts';
 import { useGuideMinute } from './clock';
@@ -18,7 +18,7 @@ interface RulerProps {
   viewportWidth: number;
   small: boolean;
   scrollX: SharedValue<number>;
-  window: { from: number; to: number };
+  window: GuidePaintWindow;
 }
 
 export function Ruler({ look, model, scale, rail, small, scrollX, window, viewportWidth }: RulerProps) {
@@ -67,7 +67,7 @@ export function Ruler({ look, model, scale, rail, small, scrollX, window, viewpo
         importantForAccessibility="no-hide-descendants"
       >
         <Animated.View style={[{ width, height: RULER }, follow]}>
-          {model.ticks.filter(tick => tick.minute + 30 > window.from && tick.minute < window.to).map(tick => {
+          {model.ticks.filter(tick => guidePaints(window, tick.minute, tick.minute + 30)).map(tick => {
             const x = tick.minute * scale;
             // A label the now pill would cover fades out rather than colliding with it.
 

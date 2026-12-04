@@ -30,24 +30,24 @@ for (const minute of [30, 92]) {
       if (!scroller || scroller.scrollWidth < 2880 * 6) return Infinity;
       return Math.abs(scroller.scrollLeft - ((1440 + minute) * 6 - scroller.clientWidth / 3));
     }, minute);
-    const onScreenAndFocused = (row: number) => cell(row).evaluate(tile => {
+    const onScreen = (row: number, requireFocus = false) => cell(row).evaluate((tile, requireFocus) => {
       let scroller = tile.parentElement;
       while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
         scroller = scroller.parentElement;
-      if (!scroller || document.activeElement !== tile) return false;
+      if (!scroller || requireFocus && document.activeElement !== tile) return false;
       const bounds = tile.getBoundingClientRect();
       const clip = scroller.getBoundingClientRect();
       return bounds.width > 0 && bounds.height > 0 && bounds.left >= clip.left - 1 &&
         bounds.right <= clip.right + 1 && bounds.top >= clip.top - 1 && bounds.bottom <= clip.bottom + 1;
-    });
+    }, requireFocus);
     try {
       await app.open('/vela/live');
       await expect.poll(anchorError).toBeLessThanOrEqual(1);
-      await expect.poll(() => onScreenAndFocused(1)).toBe(true);
+      await expect.poll(() => onScreen(1, true)).toBe(true);
       await expect.poll(() => heading.innerText()).toBe('Midnight programme 1');
 
       await page.keyboard.press('ArrowDown');
-      await expect.poll(() => onScreenAndFocused(2)).toBe(true);
+      await expect.poll(() => onScreen(2, true)).toBe(true);
       await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
 
       await page.keyboard.press('ArrowLeft');
@@ -57,7 +57,16 @@ for (const minute of [30, 92]) {
       await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
       await nowButton.focus();
       await page.keyboard.press('ArrowDown');
-      await expect.poll(() => onScreenAndFocused(2)).toBe(true);
+      await expect.poll(() => onScreen(2, true)).toBe(true);
+
+      await cell(2).press('Enter');
+      const closePlayer = screen.getByTestId('player-close');
+      await expect(closePlayer).toBeVisible({ timeout: 30_000 });
+      await closePlayer.tap();
+      await expect(closePlayer).not.toBeVisible();
+      await expect.poll(anchorError).toBeLessThanOrEqual(1);
+      await expect.poll(() => onScreen(2)).toBe(true);
+      await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
     } finally {
       expect(await setFixture(0)).toBe(true);
     }

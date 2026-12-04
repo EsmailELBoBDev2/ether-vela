@@ -23,6 +23,10 @@ export interface TvHostFacts {
   staticDocumentMotion?: boolean;
   /** The host can update mounted native views with setNativeProps. */
   imperativeNativeProps?: boolean;
+  /** Scroll commands in this host must run on the UI thread after native layout. */
+  nativeScrollLayout?: boolean;
+  /** Programmatic child focus can change a scroller's offset on this host. */
+  scrollFollowsChildFocus?: boolean;
 }
 
 let facts: TvHostFacts = { tvFocus: 'none', tvKeyboard: false };
@@ -73,4 +77,8 @@ export function usesStaticDocumentMotion(): boolean {
 
 export function supportsImperativeNativeProps(): boolean {
   return facts.imperativeNativeProps !== false;
+}
+
+export function guideScrollHost() {
+  return { nativeLayout: facts.nativeScrollLayout === true, followsChildFocus: facts.scrollFollowsChildFocus === true };
 }

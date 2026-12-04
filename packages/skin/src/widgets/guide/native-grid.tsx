@@ -77,7 +77,9 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   };
   useEffect(() => { applyTime(); }, [model.dayStarts, model.nowMinute]);
   useImperativeHandle(props.handle, () => ({
-    focusGrid: channel => enter(channel), leaveGrid() {},
+    focusGrid: channel => enter(channel),
+    restoreAfterPlayback: () => enter(),
+    leaveGrid() {},
     selectChannel(channel) { if (!rows.some(c => c.id === channel)) return false; enter(channel); return true; },
     jumpNow() { waiting.current = { kind: 'now', offset: 0 }; return applyTime(); },
     shift(hours) {

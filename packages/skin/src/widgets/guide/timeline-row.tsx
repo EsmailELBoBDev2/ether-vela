@@ -1,7 +1,7 @@
 // One channel's row on the timeline: the programmes near the visible time, or, for a channel
 // without listings, one wide "No listings · Watch live" button that stays in view.
 import { rowContentKey } from './content';
-import { programmeGap, gapId } from './geometry';
+import { programmeGap, gapId, guidePaints, type GuidePaintWindow } from './geometry';
 import { ProgrammeSlots } from './navigation';
 import { memo, useMemo, useRef } from 'react';
 import { useLiveContext } from './live';
@@ -24,7 +24,7 @@ interface RowProps {
   small: boolean;
   width: number;
   /** Minutes to draw programmes over. */
-  window: { from: number; to: number; left: number };
+  window: GuidePaintWindow & { left: number };
   visibleWidth: number;
   visibleHeight: number;
   rowTop: number;
@@ -55,8 +55,8 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const slots = useRef(new ProgrammeSlots()).current;
   // The focused press target must survive a paint-window change.
   const near = useMemo(() =>
-    channel.programmes.filter(p => p.id === props.selectedProgramme || p.id === props.focusTarget || p.at + p.span > window.from && p.at < window.to),
-  [channel, props.selectedProgramme, props.focusTarget, window.from, window.to]);
+    channel.programmes.filter(p => p.id === props.selectedProgramme || p.id === props.focusTarget || guidePaints(window, p.at, p.at + p.span)),
+  [channel, props.selectedProgramme, props.focusTarget, window]);
   const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
     [Drawing, channel, scale, row, window, look, props.small]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
@@ -98,7 +98,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
     </View>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
-  && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to
+  && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to && a.window.previous === b.window.previous
   && a.focus === b.focus && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
   && a.focusTarget === b.focusTarget
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch

@@ -46,6 +46,34 @@ export function guideColumn(offset: number, scale: number): number {
   return Math.max(0, Math.floor(offset / scale / 30));
 }
 
+/** Layout events can describe the previous canvas while Fabric mounts a new one. */
+export function guideScrollLayoutReady(content: number, expected: number, viewport: number): boolean {
+  return viewport > 0 && content > 0 && Math.abs(content - expected) <= 1;
+}
+
+export function guideScrollCommandReady(
+  command: { serial: number; animated: boolean } | null,
+  pendingSerial: number | undefined,
+  paintedSerial: number,
+  hasRows: boolean,
+): boolean {
+  return !!command && command.serial === pendingSerial &&
+    (command.animated || !hasRows || command.serial === paintedSerial);
+}
+
+export interface GuidePaintWindow {
+  from: number;
+  to: number;
+  previous?: { from: number; to: number };
+}
+
+/** An instant native jump draws both bounded windows while the old offset is still visible. */
+export function guidePaints(window: GuidePaintWindow, start: number, end: number): boolean {
+  const previous = window.previous;
+  return end > window.from && start < window.to ||
+    !!previous && end > previous.from && start < previous.to;
+}
+
 /** The mounted time window follows the landing or the current viewport across a timeline rebase. */
 export function guideColumnMinute(column: number, openingMinute: number, originShift: number): number {
   const minute = column < 0 ? openingMinute : column * 30 + originShift;

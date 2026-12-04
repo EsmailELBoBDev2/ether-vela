@@ -1,5 +1,26 @@
 import { expect, test } from 'bun:test';
-import { dayChipOffset, guideColumn, guideColumnMinute, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
+
+test('a scroll command waits for its own rows and a superseded command cannot run', () => {
+  const jump = { serial: 4, animated: false };
+  expect(guideScrollCommandReady(jump, 4, 3, true)).toBe(false);
+  expect(guideScrollCommandReady(jump, 5, 4, true)).toBe(false);
+  expect(guideScrollCommandReady(jump, undefined, 4, true)).toBe(false);
+  expect(guideScrollCommandReady(jump, 4, 4, true)).toBe(true);
+  expect(guideScrollCommandReady(jump, 4, 0, false)).toBe(true);
+  expect(guideScrollCommandReady({ ...jump, animated: true }, 4, 0, true)).toBe(true);
+});
+
+test('Android timeline commands wait for both the viewport and the expanded canvas', () => {
+  const day = 1440 * 6;
+  const expanded = day * 2;
+  expect(guideScrollLayoutReady(0, day, 496)).toBe(false);
+  expect(guideScrollLayoutReady(day, day, 0)).toBe(false);
+  expect(guideScrollLayoutReady(day, day, 496)).toBe(true);
+  expect(guideScrollLayoutReady(day, expanded, 496)).toBe(false);
+  expect(guideScrollLayoutReady(expanded, day, 496)).toBe(false);
+  expect(guideScrollLayoutReady(expanded - 0.5, expanded, 496)).toBe(true);
+});
 
 test('a day chip is brought fully into a narrow strip and stays put when already visible', () => {
   expect(dayChipOffset(216, 70, 0, 104, 880)).toBe(182);
@@ -141,4 +162,12 @@ test('partially scrolled boundary rows lift inside the vertical viewport', () =>
     expect(centre - frame.width * frame.scaleX / 2).toBeGreaterThanOrEqual(2.99999);
     expect(centre + frame.width * frame.scaleX / 2).toBeLessThanOrEqual(497.00001);
   }
+});
+
+test('a native jump retains the old and new programme windows without mounting the gap', () => {
+  const window = { from: 1580, to: 1700, previous: { from: 0, to: 120 } };
+  expect(guidePaints(window, 90, 135)).toBe(true);
+  expect(guidePaints(window, 1560, 1620)).toBe(true);
+  expect(guidePaints(window, 120, 1580)).toBe(false);
+  expect(guidePaints({ from: window.from, to: window.to }, 90, 135)).toBe(false);
 });
