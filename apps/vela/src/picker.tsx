@@ -3,7 +3,7 @@
 // this device. It is the app's own chrome, drawn the same under every document.
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { Image, type ImageSource } from 'expo-image';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BackHandler,
@@ -48,6 +48,22 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // The card that takes focus (the current one, first) scrolls into view: a TV focus engine
+  // focuses an offscreen card without moving the grid, which would leave no focus on screen.
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const view = useRef({ y: 0, height: 0 });
+  const cards = useRef<Record<number, { y: number; height: number }>>({});
+  // Focus can arrive before layout: keep the request until both sizes are known.
+  const pending = useRef<number | undefined>(undefined);
+  const reveal = (index: number) => {
+    const card = cards.current[index];
+    const { y, height } = view.current;
+    pending.current = !card || !height ? index : undefined;
+    if (pending.current !== undefined || !card) return;
+    if (card.y < y) scroller.current?.scrollTo({ y: Math.max(0, card.y - GRID_PADDING), animated: false });
+    else if (card.y + card.height > y + height) scroller.current?.scrollTo({ y: card.y + card.height - height + GRID_PADDING, animated: false });
+  };
+
   return (
     <View style={[styles.scrim, { paddingTop: insets.top, paddingRight: insets.right, paddingBottom: insets.bottom, paddingLeft: insets.left }]} accessibilityViewIsModal>
       <View style={[styles.panel, small && styles.panelSmall]}>
@@ -58,7 +74,9 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
           </Choice>
         </View>
         {locked ? <Text style={styles.tagline}>Appearance is set by the server owner.</Text> : null}
-        <ScrollView contentContainerStyle={styles.grid}>
+        <ScrollView ref={scroller} contentContainerStyle={styles.grid} scrollEventThrottle={16}
+          onLayout={event => { view.current.height = event.nativeEvent.layout.height; if (pending.current !== undefined) reveal(pending.current); }}
+          onScroll={event => { view.current.y = event.nativeEvent.contentOffset.y; }}>
           {documents.map((doc, index) => (
             <DocumentCard
               key={doc.id}
@@ -69,6 +87,8 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
               disabled={locked}
               small={small}
               onPress={() => { if (!locked) onPick(index); }}
+              onLayout={layout => { cards.current[index] = layout; if (pending.current === index) reveal(index); }}
+              onFocus={() => reveal(index)}
             />
           ))}
         </ScrollView>
@@ -85,10 +105,12 @@ interface DocumentCardProps {
   disabled?: boolean;
   small: boolean;
   onPress(): void;
+  onLayout(layout: { y: number; height: number }): void;
+  onFocus(): void;
 }
 
 /** One document: its preview, name, tagline and up to six swatches. */
-function DocumentCard({ doc, preview, branding, selected, disabled, small, onPress }: DocumentCardProps) {
+function DocumentCard({ doc, preview, branding, selected, disabled, small, onPress, onLayout, onFocus }: DocumentCardProps) {
   const ownerMark = branding?.wordmark?.dark || branding?.wordmark?.url;
   return (
     <Choice
@@ -97,6 +119,8 @@ function DocumentCard({ doc, preview, branding, selected, disabled, small, onPre
       disabled={disabled}
       preferred={selected}
       onPress={onPress}
+      onLayout={onLayout}
+      onFocus={onFocus}
       style={[styles.card, small && styles.cardSmall, selected && styles.cardSelected]}
       focusedStyle={styles.cardFocused}
     >
@@ -125,13 +149,15 @@ interface ChoiceProps {
   /** Takes the TV focus engine's first focus. */
   preferred?: boolean;
   onPress(): void;
+  onLayout?(layout: { y: number; height: number }): void;
+  onFocus?(): void;
   style: StyleProp<ViewStyle>;
   focusedStyle: ViewStyle;
   children: ReactNode;
 }
 
 /** A focusable choice: keyboard, pointer and the TV focus engine show the same focus look. */
-function Choice({ label, selected, disabled, preferred, onPress, style, focusedStyle, children }: ChoiceProps) {
+function Choice({ label, selected, disabled, preferred, onPress, onLayout, onFocus, style, focusedStyle, children }: ChoiceProps) {
   const claim = useFocusClaim(preferred);
   const [focused, setFocused] = useState(false);
   return (
@@ -142,7 +168,8 @@ function Choice({ label, selected, disabled, preferred, onPress, style, focusedS
       disabled={disabled}
       hasTVPreferredFocus={claim}
       onPress={onPress}
-      onFocus={() => setFocused(true)}
+      onLayout={onLayout ? event => onLayout(event.nativeEvent.layout) : undefined}
+      onFocus={() => { setFocused(true); onFocus?.(); }}
       onBlur={() => setFocused(false)}
       onHoverIn={() => setFocused(true)}
       onHoverOut={() => setFocused(false)}
@@ -152,6 +179,8 @@ function Choice({ label, selected, disabled, preferred, onPress, style, focusedS
     </Pressable>
   );
 }
+
+const GRID_PADDING = 10;
 
 const styles = StyleSheet.create({
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(5, 6, 8, 0.86)', alignItems: 'center', justifyContent: 'center', zIndex: 100 },
@@ -163,7 +192,7 @@ const styles = StyleSheet.create({
   closeFocused: { backgroundColor: '#ffffff33' },
   closeText: { color: '#f5f1e9', fontSize: 18 },
   // A focused card grows by 4% about its centre; the padding keeps its outline inside the scroll area.
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, padding: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, padding: GRID_PADDING },
   card: { width: 300, borderRadius: 18, backgroundColor: '#1b1f26', borderWidth: 2, borderColor: 'transparent', overflow: 'hidden' },
   cardSmall: { width: '100%' },
   cardSelected: { borderColor: '#dcb998' },
