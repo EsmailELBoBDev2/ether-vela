@@ -219,6 +219,10 @@ export function SearchField({ ctx }: WidgetProps) {
       {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
       {!system && query.text !== '' ? (
         <Pressable
+          // A browser click normally moves focus to the button before activating it.
+          {...(Platform.OS === 'web' ? { onMouseDown: (event: { preventDefault(): void }) => {
+            if (input.current?.isFocused()) event.preventDefault();
+          } } : {})}
           onPress={() => {
             query.change('');
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
