@@ -151,4 +151,30 @@ if (OperatingSystem.IsWindows())
     }
 }
 
-Console.WriteLine("Windows security checks passed.");
+using (var entered = new ManualResetEventSlim())
+using (var resumeWorker = new ManualResetEventSlim())
+using (var ticked = new ManualResetEventSlim())
+using (var closed = new ManualResetEventSlim())
+{
+    long clock = 0;
+    int ticks = 0;
+    using var worker = new PlaybackLane(closed.Set, () => Interlocked.Read(ref clock));
+    worker.Post(() => { entered.Set(); resumeWorker.Wait(TimeSpan.FromSeconds(5)); });
+    try
+    {
+        Expect(entered.Wait(TimeSpan.FromSeconds(5)), "Playback ran on its worker");
+        for (int i = 0; i < 100; i++) worker.Tick(() => { ticks++; ticked.Set(); });
+        Expect(!worker.Unresponsive(TimeSpan.FromSeconds(10)), "Only a prolonged native call is unresponsive");
+        Interlocked.Exchange(ref clock, 10_000);
+        Expect(worker.Unresponsive(TimeSpan.FromSeconds(10)), "A blocked native call is detectable without waiting for it");
+        Expect(ticks == 0, "Polling waits behind the command");
+    }
+    finally { resumeWorker.Set(); }
+    Expect(ticked.Wait(TimeSpan.FromSeconds(5)), "Polling resumes after the command");
+    worker.Post(() => throw new InvalidOperationException("Test worker failure"));
+    Expect(closed.Wait(TimeSpan.FromSeconds(5)), "A fault closes the native player");
+    Expect(ticks == 1, "Only one poll was queued while the worker was blocked");
+    Expect(worker.Unresponsive(TimeSpan.FromSeconds(10)), "The window can see a failed worker");
+}
+
+Console.WriteLine("Windows security and playback worker checks passed.");

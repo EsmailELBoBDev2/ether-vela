@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Vela.Windows;
 
-// All calls are serialized by the UI thread. JSON property reads avoid native struct ownership.
+// Player calls are serialized by PlaybackLane. JSON property reads avoid native struct ownership.
 internal sealed class Mpv : IDisposable
 {
     private IntPtr handle;

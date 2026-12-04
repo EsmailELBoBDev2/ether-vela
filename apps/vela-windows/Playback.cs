@@ -424,7 +424,7 @@ internal sealed class Playback : IDisposable
         Stop(); emit("snapshot",new {state="failed",failure=new {message="Native playback failed",kind="source",recoverable=false}}); }
     public void Stop() { if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";seek="";phase="idle";matchedSource="";facts=null;display.Restore();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
-    // paused, ended or stopped. Called on the UI thread, which holds the execution state.
+    // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
     const uint EsContinuous = 0x80000000, EsSystemRequired = 0x00000001, EsDisplayRequired = 0x00000002;
     bool awake;
