@@ -830,7 +830,7 @@ export class Home {
         for (const { id, name, kind, artwork, dateDisplay = 'year', media, presentation, tabs, experience, browse } of page.items) {
           const image = artwork.find(a => a.kind === 'backdrop');
           items.push({ id, name, kind, dateDisplay, ...(media ? { media: mediaClass(media) } : {}), ...(presentation ? { presentation } : {}), ...(tabs ? { tabs } : {}),
-            ...(browse ? { browse: { sorts: browse.sorts, defaultSort: browse.defaultSort, defaultDirection: browse.defaultDirection } } : {}),
+            ...(browse ? { browse } : {}),
             ...(experience ? { declaredExperience: experience } : {}),
             experience: libraryExperience({ media, kind, experience }, this.session.features?.libraryExperiences), backdrop: image ? artworkURL(image, 960, 540, images) ?? '' : '' });
         }

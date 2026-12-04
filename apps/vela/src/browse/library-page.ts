@@ -7,11 +7,12 @@ import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
 import { useSectionFocus } from '../section-focus';
-import { asQueried, jumpIndexEligible } from './library-query';
+import { asQueried, jumpIndexEligible, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
 import { libraryExtras, noPart, viewPart, type Part } from './library-parts';
 
 export interface LibraryState {
   page: LibraryPage;
+  query: LibraryQuery;
   setSearch(query: string): void;
   setLiveFilter(filter: string): void;
   load: Env['load'];
@@ -23,22 +24,23 @@ export interface LibraryState {
   retry(): void;
 }
 
-export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: string, facetTitle?: string, restoring = false): LibraryState {
+export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: string, facetTitle?: string, remembered = false): LibraryState {
   const store = useVela();
   // The library list is published again once a server without declared tabs has been probed.
-  useVelaState(state => state.libraries.value);
+  const destinations = useVelaState(state => state.libraries.value);
+  const declaredTabs = destinations?.find(library => library.id === id)?.tabs;
   const canRecommend = store.catalogue.libraryRecommendationsAvailable;
   const canJump = store.catalogue.libraryJumpIndexAvailable;
   const liveAvailable = useVelaState(state => state.home.value?.libraryLiveAvailable ?? false);
   const progressRevision = useVelaState(state => state.home.progressRevision);
   const revision = useVelaState(state => state.auth.revision);
   const feedback = useVelaState(state => state.titleFeedback);
-  const focused = (useSectionFocus() ?? true) && !restoring;
+  const focused = useSectionFocus() ?? true;
   const initialKey = libraryKey(id, query);
   const initial = useVelaState(state => state.library[initialKey]);
-  const earlier = useMemo(() => restoring ? undefined : Object.values(store.getState().library)
-    .find(view => view.value?.id === id)?.value, [store, id, initial, restoring]);
-  const tabs = libraryTabs((initial?.value ?? earlier)?.tabs)?.filter(tab => tab.kind !== 'live' || liveAvailable);
+  const earlier = useMemo(() => Object.values(store.getState().library)
+    .find(view => view.value?.id === id)?.value, [store, id, initial]);
+  const tabs = libraryTabs((initial?.value ?? earlier)?.tabs ?? (remembered ? declaredTabs : undefined))?.filter(tab => tab.kind !== 'live' || liveAvailable);
   const selectedTab = tabs?.find(tab => tab.id === requestedView) ?? tabs?.[0];
   const collectionTab = (selectedTab?.kind === 'collections' || selectedTab?.kind === 'people') ? selectedTab.id : undefined;
   const liveTab = selectedTab?.kind === 'live' ? selectedTab.id : undefined;
@@ -49,7 +51,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   const tabQuery = searchState.tab === searchKey ? searchState.value : '';
   const setSearch = useCallback((value: string) => setSearchState({ tab: searchKey, value: value.trim().slice(0, liveTab ? 256 : 100) }), [searchKey, liveTab]);
   useEffect(() => setSearchState({ tab: searchKey, value: '' }), [searchKey]);
-  const browseQuery = useMemo<LibraryQuery>(() => viewTab ? {
+  const requestedQuery = useMemo<LibraryQuery>(() => viewTab ? {
     ...query,
     tab: viewTab.id,
     sort: viewTab.sort ?? query.sort,
@@ -57,8 +59,12 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     query: viewTab.search && tabQuery ? tabQuery : undefined,
     start: undefined,
   } : query, [query, viewTab, tabQuery]);
+  const requestedKey = libraryKey(id, requestedQuery);
+  const fallback = useVelaState(state => remembered && rejectedSavedFilters(state.library[requestedKey]));
+  const browseQuery = useMemo(() => fallback ? withoutLibraryFilters(requestedQuery) : requestedQuery, [fallback, requestedQuery]);
+  const effectiveQuery = useMemo(() => fallback ? withoutLibraryFilters(query) : query, [fallback, query]);
   const key = libraryKey(id, browseQuery);
-  const current = useVelaState(state => restoring ? undefined : state.library[key]);
+  const current = useVelaState(state => state.library[key]);
   const missing = current === undefined;
   const kind = current?.value?.kind;
   const view = tabs ? selectedTab?.kind ?? 'library' : requestedView === 'library' || requestedView === 'recommended' || requestedView === 'collections' || requestedView === 'genres'
@@ -373,5 +379,5 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       .finally(() => setRowLoading(ids => ids.filter(value => value !== rowId)));
   }, [store, id, rowsKey, rowsPart, rowLoading]);
 
-  return useMemo(() => ({ page, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter }), [page, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter]);
+  return useMemo(() => ({ page, query: effectiveQuery, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter }), [page, effectiveQuery, load, more, rowLoading, moreRow, retry, setSearch, setLiveFilter]);
 }

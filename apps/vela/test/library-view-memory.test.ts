@@ -17,7 +17,7 @@ mock.module('../src/router', () => ({ router: {
   replace: (target: unknown) => navigated.push(target),
 } }));
 const { libraryHost } = await import('../src/browse/page-host');
-const { filtersToRestore, libraryOpening, libraryOpenParams, libraryRemember, queryOf } = await import('../src/browse/library-query');
+const { filtersToRestore, libraryOpening, libraryOpenParams, libraryRemember, libraryRouteQuery, queryOf, rejectedSavedFilters } = await import('../src/browse/library-query');
 const { openLibrary } = await import('../src/browse/open');
 const { prefetchLibrary } = await import('../src/browse/prefetch');
 
@@ -315,4 +315,26 @@ test('editing filters in an explicit browse view replaces the saved selection wi
   expect(linked.saved()).toEqual({ ...kept, filters: { favorite: true } });
   linked.dispatch('libraryFilter', 'played|false');
   expect(linked.saved()).toEqual({ ...kept, filters: { genre: 'Drama', played: false } });
+});
+
+test('read-ahead uses remembered filters in its first query and skips fields outside the declaration', async () => {
+  const { store, reads } = opener({ [key]: { view: 'library', filters: {
+    favorite: true, played: false, kind: 'show', year: 2020, facets: { studios: ['removed-studio'], removed: ['value'] },
+  } } }, { libraries: [destination({ browse: { ...destination().browse!, filters: {
+    favorite: true, kind: ['movie'], year: true, facets: [{ id: 'studios', label: 'Studios', type: 'strings', multi: true }],
+  } } })] });
+  const params = libraryOpenParams(store, 'movies');
+  const { query, remembered } = libraryRouteQuery(store.getState(), 'movies', params);
+  expect(remembered).toBe(true);
+  expect(query).toMatchObject({ favorite: true, year: 2020, facets: { studios: ['removed-studio'] }, played: undefined, kind: undefined });
+  await prefetchLibrary(store, 'movies');
+  expect(reads).toEqual([query]);
+});
+
+test('fallback is limited to a rejected query without a cached result', () => {
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Bad filter', status: 400 })).toBe(true);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Invalid filter', status: 422 })).toBe(true);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Network unavailable' })).toBe(false);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Try again later', failure: 'temporary', status: 400 })).toBe(false);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Unavailable', status: 503 })).toBe(false);
 });

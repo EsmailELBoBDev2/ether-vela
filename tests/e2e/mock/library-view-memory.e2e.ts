@@ -116,10 +116,24 @@ describe('Library view memory release gate', () => {
       await expect(filtered).toBeVisible();
       await expect(movie).toBeVisible();
 
+      // A removed field is skipped; a missing value in a declared field is still a selection.
       const stale = encodeURIComponent(JSON.stringify({ favorite: true, facets: { removed: ['value'], studios: ['removed-studio'] } }));
       await openMovies(app, screen, `?view=library&savedFilters=${stale}`);
+      await expect(screen.getByRole('button', 'Filters, 2 active').first()).toBeVisible();
+      await expect.poll(toolbarCount).toBe('0 titles');
+      const obsolete = screen.getByRole('button', 'Remove removed-studio').first();
+      await expect(obsolete).toBeVisible();
+      await obsolete.tap();
       await expect(filtered).toBeVisible();
       await expect.poll(toolbarCount).toBe('1 title');
+
+      // The mock rejects years over four digits. The normal browse falls back once, leaving
+      // the saved preference intact.
+      const rejected = encodeURIComponent(JSON.stringify({ favorite: true, year: 12345 }));
+      await openMovies(app, screen, `?view=library&savedFilters=${rejected}`);
+      await expect(screen.getByRole('button', 'Filters', { exact: true }).first()).toBeVisible();
+      await expect.poll(toolbarCount).toBe('164 titles');
+      expect(await saved(browser)).toEqual(choice);
 
       await openMovies(app, screen, '?view=library&year=2015');
       await expect(filtered).toBeVisible();

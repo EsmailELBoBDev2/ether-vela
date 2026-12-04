@@ -2,7 +2,7 @@
 // link and Back keep the view. A parameter that is absent, or not a value the protocol knows,
 // leaves that part to the server's default. The document's sort and filter actions are applied
 // here to give the next view.
-import { libraryFilters, libraryTabs, viewerLibraryView, type Destination, type LibraryFilters, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela } from '@vela/core';
+import { watchStateFacet, libraryFilters, libraryTabs, viewerLibraryView, type Destination, type LibraryFilters, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela, type VelaState } from '@vela/core';
 
 /** The route's search parameters, as expo-router hands them over. */
 export type LibraryParams = {
@@ -170,6 +170,40 @@ export function filtersToRestore(params: LibraryParams): LibraryFilters | undefi
     const filters = libraryFilters(JSON.parse(params.savedFilters));
     return Object.keys(filters).length ? filters : undefined;
   } catch { return undefined; }
+}
+
+/** Restore the URL snapshot using only metadata already on hand. A browse answer can include
+ * dynamic facets missing from the library listing. Missing metadata leaves the selection intact. */
+export function libraryRouteQuery(state: Pick<VelaState, 'libraries' | 'library' | 'ownerFeatures'>, id: string, params: LibraryParams) {
+  const query = queryOf(params);
+  const saved = filtersToRestore(params);
+  if (!saved) return { query, remembered: false };
+  const model = Object.values(state.library).find(entry => entry.value?.id === id)?.value;
+  const declared = state.libraries.value?.find(library => library.id === id)?.browse?.filters;
+  const filters = model?.browseFilters ?? declared;
+  const favoritesAllowed = state.ownerFeatures?.favoritesAllowed !== false;
+  const available = libraryFilters({
+    kind: saved.kind && (!filters || filters.kind?.includes(saved.kind)) ? saved.kind : undefined,
+    genre: saved.genre && (!filters || (filters.genre && (!filters.genres || filters.genres.includes(saved.genre)))) ? saved.genre : undefined,
+    year: filters && !filters.year ? undefined : saved.year,
+    played: filters && !filters.played ? undefined : saved.played,
+    // Some adapters learn Favorites and facets from the first browse response.
+    favorite: favoritesAllowed && (model?.browseFilters ? filters?.favorite : declared?.favorite !== false) ? saved.favorite : undefined,
+    facets: Object.fromEntries(Object.entries(saved.facets ?? {}).filter(([id]) =>
+      (favoritesAllowed || watchStateFacet(id) !== 'favorite') &&
+      (filters?.facets ? filters.facets.some(facet => facet.id === id) : !model?.browseFilters))),
+  });
+  return { query: { ...query, ...available }, remembered: Object.keys(available).length > 0 };
+}
+
+export function withoutLibraryFilters(query: LibraryQuery): LibraryQuery {
+  const { kind, genre, year, played, favorite, facets, ...unfiltered } = query;
+  return unfiltered;
+}
+
+/** Only a rejected saved browse can fall back. Transport, auth and temporary failures keep Retry. */
+export function rejectedSavedFilters(read: VelaState['library'][string] | undefined): boolean {
+  return read?.load === 'failed' && !read.value && read.failure !== 'temporary' && (read.status === 400 || read.status === 422);
 }
 
 /** Every parameter, an absent part as undefined so setting them clears it from the URL. */

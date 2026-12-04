@@ -27,8 +27,6 @@ import type { Session } from './session';
 import { failed, loading, ready, StateBox, type Loadable } from './state';
 import type { VelaState } from './index';
 import { optimisticTitleWatch, optimisticWatchState, watchRow } from './watch-state';
-import { availableLibraryFilters } from './library-filter-validation';
-import type { LibraryFilters } from './library-views';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
 
 /** A library view: sort, direction and filters; absent fields are the server's defaults. */
@@ -196,28 +194,6 @@ export class Catalogue {
       if (epoch === this.session.epoch) this.box.updateState(rollback);
       throw new Error(msg('cardMenu.actionFailed'), { cause: error });
     }
-  }
-
-  /** Check remembered selections against current metadata before sending a filtered browse. */
-  async restoreLibraryFilters(id: string, saved: LibraryFilters, view?: string, signal?: AbortSignal): Promise<LibraryFilters> {
-    const { adapter } = await this.session.ready();
-    const { library } = await this.retrying(() => adapter.library(id, { limit: 1 }, { fresh: true }), signal);
-    const filters = library.browse.filters;
-    const tab = library.tabs?.find(candidate => candidate.id === view) ?? library.tabs?.[0];
-    const browseTab = tab?.kind === 'view' || (tab?.kind === 'library' && tab.level) ? tab.id : undefined;
-    const hasFacets = hasLibraryFacets(adapter);
-    const genres = saved.genre && filters.genre && !filters.genres && hasLibraryRecommendations(adapter)
-      ? (await this.retrying(() => adapter.libraryGenres(id), signal).catch(() => [])).map(genre => genre.id)
-      : filters.genres;
-    return availableLibraryFilters(saved, { ...filters, genres, facets: hasFacets ? filters.facets : undefined },
-      (field, cursor) => {
-        if (!hasFacets) return Promise.resolve({ items: [], continuation: 'exhausted' });
-        return this.retrying(() => adapter.libraryFacets(id, field, '', cursor, tab?.id), signal)
-          .catch(() => ({ items: [], continuation: 'exhausted' }));
-      },
-      async year => this.retrying(() => adapter.library(id, { tab: browseTab, year, limit: 1 }, { fresh: true }), signal)
-        .then(page => page.items.length > 0).catch(() => false),
-      this.box.get().ownerFeatures.favoritesAllowed);
   }
 
   async libraryFacets(id: string, field: string, query = '', cursor?: string, signal?: AbortSignal, tab?: string): Promise<V.Page<V.FacetValue>> {
@@ -972,6 +948,7 @@ function libraryModel(
     presentation: library.presentation ?? (media === 'music' || media === 'audiobook' || media === 'podcast' ? { card: 'square' } : undefined),
     media,
     tabs: library.tabs,
+    browseFilters: filters,
     facets: libraryBrowseFacets(filters.facets),
     query: query.query,
     facetFilters: query.facets,
