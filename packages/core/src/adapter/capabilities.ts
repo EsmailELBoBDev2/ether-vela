@@ -68,6 +68,8 @@ export interface QuickConnectSignIn {
 
 /** The server tailors plans to the client's declared media capabilities. */
 export interface ClientDeclaration {
+  /** The authenticated Home response is independent of this declaration. */
+  readonly independentHomeBootstrap?: true;
   declareClient(request: V.NegotiateRequest): Promise<void>;
 }
 

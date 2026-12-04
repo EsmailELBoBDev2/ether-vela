@@ -73,6 +73,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
   private readonly credentials: Credentials;
+  readonly independentHomeBootstrap = true;
   supportsPersonFilmography = false;
   supportsLibraryRecommendations = false;
   private personSupport: 'unknown' | 'yes' | 'no' = 'unknown';
