@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactN
 import { AppState } from 'react-native';
 import type { Vela as Store, VelaState } from '@vela/core';
 import { PreviewProvider } from '@vela/skin/src/widgets/common/preview';
+import { shownHeroes } from './navigation';
 import { PreviewSurface } from './preview-surface';
 import { appRenderTier } from './render-tier';
 import { usePreviewInput } from './preview-input';
@@ -15,6 +16,8 @@ interface Props {
   /** Home is the route in front. */
   onHome: boolean;
   heroIndex: number;
+  /** The hero on show held past the hero slots (ViewState.heldHero). */
+  heldHero?: string;
   still: boolean;
   searchFocused: boolean;
   menuOpen: boolean;
@@ -30,11 +33,12 @@ function useForeground(): boolean {
   return active;
 }
 
-export function Previews({ store, state, onHome, heroIndex, still, searchFocused, menuOpen, children }: Props) {
+export function Previews({ store, state, onHome, heroIndex, heldHero, still, searchFocused, menuOpen, children }: Props) {
   const foreground = useForeground();
   const { pointerHover, focusNavigation } = usePreviewInput();
   const home = state.home.value;
-  const hero = home?.hero[heroIndex % Math.max(1, home.hero.length)];
+  const heroes = shownHeroes(state, heldHero);
+  const hero = heroes[heroIndex % Math.max(1, heroes.length)];
   // The heroes whose art is on screen, as their heroPreview widgets report it.
   const [visibleHeroes, setVisibleHeroes] = useState<ReadonlySet<string>>(() => new Set());
   const heroVisible = useCallback((id: string, visible: boolean) => {

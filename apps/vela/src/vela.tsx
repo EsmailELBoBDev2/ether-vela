@@ -11,7 +11,7 @@ import { usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform } from 'react-native';
-import { createVela, sendKeepalive, stopSessionsOnPageHide, type UnloadRequest, type Vela as Store, type VelaState } from '@vela/core';
+import { createVela, homeHiddenLibraries, sendKeepalive, stopSessionsOnPageHide, type UnloadRequest, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
 import { VelaPlayer, VelaPlayerView } from '@vela/player';
 import { useFold } from '@vela/fold';
@@ -65,7 +65,7 @@ import { usePlayerSettings } from './player-settings';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
 import { useLibraryViews } from './library-views';
-import { CALENDAR_DESTINATION, canManageLibraries, isLiveDestination } from './navigation';
+import { CALENDAR_DESTINATION, canManageLibraries, isLiveDestination, rowAsRead, rowLink, shownHeroes } from './navigation';
 import { AppearancePicker } from './picker';
 import { AddToPlaylist } from './playlists/add-to-playlist';
 import { useLast } from '@vela/skin/src/presence';
@@ -248,7 +248,10 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useSignedOutGate(state);
-  useTopShelf(auth, state.home);
+  // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
+  const hidden = homeHiddenLibraries(state);
+  useTopShelf(auth, state.home, hidden);
+  useEffect(() => store.home.readOnHidden(), [hidden, store]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -351,7 +354,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const multiviewContext = useMultiview();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
-  const view = useViewState(state.home.value?.hero.length ?? 0, state.search.query, heroPreviewing, pathname === '/');
+  const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);
@@ -710,10 +713,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       image,
       openRow: previous?.host.openRow ?? (row => {
         if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
-        store.rows.seed(row);
-        router.push({ pathname: '/row/[id]', params: { id: row.id } });
+        store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'), route === 'home');
+        router.push(rowLink(row.id, route === 'home'));
       }),
-      rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : `/row/${encodeURIComponent(row.id)}`) : undefined,
+      rowHref: previous ? previous.host.rowHref : Platform.OS === 'web' ? row => webHref(row.items.some(item => item.kind === 'channel') ? '/live' : rowLink(row.id, route === 'home')) : undefined,
       refreshHeroArtwork: previous?.host.refreshHeroArtwork ?? (id => store.home.refreshArtwork(id)),
       setQuery,
       submitSearch,
@@ -744,7 +747,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         Platform.OS === 'web' && (pathname === '/' || pathname === '/search') && !!state.search.query.trim(),
         pathname.startsWith('/watch/') && watchReady)}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
-        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
+        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
         {pathname === '/' && state.auth.phase === 'signed-in' && <ExitConfirmation

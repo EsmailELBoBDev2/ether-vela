@@ -3,17 +3,20 @@ import { searchServers } from '@vela/core';
 // view state. A value the store has not read yet is honest about it: loading, or absent.
 import { Platform } from 'react-native';
 import { isLandscapePhone } from '@vela/skin/src/widgets/guide/geometry';
-import { detailDateDisplay, manageableLibraries, viewerLibraryOrder, type Card, type VelaState } from '@vela/core';
+import { detailDateDisplay, homeHiddenLibraries, manageableLibraries, viewerLibraryOrder, type Card, type VelaState } from '@vela/core';
 import { aboutOf, searchView, type About, type Env, type RouteName } from '@vela/skin';
 import type { LiveEnv } from '@vela/skin/src/widgets/guide';
 import { inlineSeason, seriesDetail } from './detail-season';
 import { screenDestinationId, withScreens } from './plugin-screens';
-import { CALENDAR_DESTINATION, canManageLibraries, homeForNavigation, navigationOf } from './navigation';
+import { CALENDAR_DESTINATION, canManageLibraries, memoHomeForNavigation, navigationOf } from './navigation';
 import type { ViewState } from './view-state';
 import { sameDestinations, sameFields } from './env-identity';
 import { appRenderTier } from './render-tier';
 
 export const ROUTE_CACHE_LIMIT = 32;
+
+/** Home as the viewer sees it, the same object while what it is made from is the same. */
+const shownHomeOf = memoHomeForNavigation();
 
 export interface EnvInput {
   state: VelaState;
@@ -43,6 +46,7 @@ export function environment({ state, view, live, route, entry, library, width, h
   const home = state.home;
   const navigation = navigationOf(state);
   const canLive = navigation.some(item => item.kind === 'live');
+  const shownHome = shownHomeOf(home.value, canLive, homeHiddenLibraries(state), view.heldHero);
   const title = route === 'title' || route === 'watch' ? state.titles[entry] : undefined;
   const source = title?.value;
   const season = inlineSeason(source);
@@ -72,8 +76,8 @@ export function environment({ state, view, live, route, entry, library, width, h
     canDownloads: state.downloads.supported,
     width,
     height,
-    home: homeForNavigation(home.value, canLive),
-    heroIndex: home.value ? view.heroIndex % Math.max(1, home.value.hero.length) : 0,
+    home: shownHome,
+    heroIndex: shownHome ? view.heroIndex % Math.max(1, shownHome.hero.length) : 0,
     libraries: withScreens(manageableLibraries(state), home.value?.screens),
     navigation,
     skinCount,
@@ -112,7 +116,7 @@ export function createEnvironmentReader() {
     const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, state.search.query,
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
-      resume, view.flags, view.heroIndex, view.still,
+      resume, view.flags, view.heroIndex, view.heldHero, view.still,
       input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, state.previews.rowId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit, state.playerSettings.trailerPreviews,
       state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];
     const key = `${route}:${entry}:${library ?? ''}`, previous = routes.get(key);

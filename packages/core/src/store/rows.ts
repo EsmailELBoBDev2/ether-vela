@@ -5,6 +5,8 @@ import type { VelaState } from './index';
 import type { Session } from './session';
 import { failed, loading, ready, type StateBox } from './state';
 import { supersededRow } from '../adapter/errors';
+import { hasLateLibraries } from '../adapter/capabilities';
+import { withNamedLibraries } from '../library-order';
 
 /** A bounded shelf may also hold a complete, locally available list. */
 export function canSeeAll(row: Pick<Row, 'items' | 'nextCursor' | 'continuation'>, visible = row.items.length): boolean {
@@ -47,24 +49,49 @@ export class Rows {
   private resets = new AbortController();
   constructor(private box: StateBox<VelaState>, private session: Session, private width: () => number,
     private resolve: (row: Row) => Promise<Row | undefined> = async () => undefined,
-    private sleep: (ms: number, signal: AbortSignal) => Promise<void> = wait) {
+    private sleep: (ms: number, signal: AbortSignal) => Promise<void> = wait,
+    /** Which libraries named so far Home trusts (Home.libraryTrust): a page read before that
+     * changed is read again rather than shown. */
+    private trust: () => number = () => 0,
+    /** Told of each page opened from Home (Home.openedFromHome). */
+    private opened: (id: string) => void = () => {}) {
     session.onReset(() => {
       this.cursors.clear(); this.resolved.clear(); this.expired.clear(); this.shown.clear();
       this.resets.abort(); this.resets = new AbortController();
       box.update('rows', () => ({}));
     });
   }
-  seed(row: Row): void {
-    if (!this.box.get().rows[row.id]) this.box.update('rows', rows => ({ ...rows, [row.id]: ready(row) }));
+  /** Starts a page from a row already read (from Home: `fromHome`). A page already held keeps its
+   * cards, taking only the library a card is in when the row names one it did not (Jellyfin looks it
+   * up after a first read). */
+  seed(row: Row, fromHome = false): void {
+    if (fromHome) this.opened(row.id);
+    const held = this.box.get().rows[row.id];
+    if (!held) { this.box.update('rows', rows => ({ ...rows, [row.id]: ready(row) })); return; }
+    const named = new Map(row.items.flatMap(card => card.libraryId ? [[card.id, card.libraryId]] : []));
+    const value = held.value;
+    if (!value || !value.items.some(card => !card.libraryId && named.has(card.id))) return;
+    const items = value.items.map(card => !card.libraryId && named.has(card.id) ? { ...card, libraryId: named.get(card.id) } : card);
+    this.box.update('rows', rows => ({ ...rows, [row.id]: { ...held, value: { ...value, items } } }));
   }
-  async load(id: string, more = false): Promise<void> {
+  async load(id: string, more = false, fromHome = false): Promise<void> {
+    if (fromHome) this.opened(id);
     const previous = this.box.get().rows[id];
     if (previous?.load === 'loading') return;
     const value = previous?.value;
     if (more && (!value || !value.nextCursor || value.continuation === 'exhausted')) return;
     const epoch = this.session.epoch;
+    const trust = this.trust();
     const signal = this.resets.signal;
     this.box.update('rows', rows => ({ ...rows, [id]: loading(previous) }));
+    // Read with libraries Home no longer trusts, for a page that held no cards or whose cards Home
+    // dropped at the first hide (its own See all pages): read the page afresh. A page Home kept (a
+    // library's own) keeps its cards and cursor, and what it read is added as usual.
+    const distrusted = () => trust !== this.trust() && (!value || !this.box.get().rows[id]?.value);
+    const again = () => {
+      this.box.update('rows', ({ [id]: _dropped, ...rest }) => rest);
+      return this.load(id);
+    };
     let connection: Connection | undefined;
     try {
       connection = await this.session.ready();
@@ -81,6 +108,7 @@ export class Rows {
         if (this.expired.has(wire)) throw this.expired.get(wire);
         mapped = await read(wire, more ? value!.nextCursor : undefined);
       } catch (error) {
+        if (epoch === this.session.epoch && distrusted()) return again();
         // The row as last drawn (this page, else Home) is found again in Home read afresh.
         const shown = value ?? this.box.get().home.value?.rows.find(row => row.id === wire) ?? this.shown.get(id);
         if (!supersededRow(error) || !shown) throw error;
@@ -99,7 +127,13 @@ export class Rows {
       if (epoch !== this.session.epoch) return;
       const seen = renewed ? new Set<string>() : this.cursors.get(id) ?? new Set<string>();
       if (mapped.continuation === 'more' && (!mapped.nextCursor || (more && seen.has(mapped.nextCursor)))) throw new Error('Invalid row continuation');
-      const result = more ? mergeRow(renewed ? { ...value!, id: mapped.id, ...(mapped.key ? { key: mapped.key } : {}) } : value!, mapped) : { ...mapped, name: value?.name || mapped.name };
+      // Merged with the page as it is now: a library named while the read ran stays.
+      const held = this.box.get().rows[id]?.value ?? value;
+      const merged = more ? mergeRow(renewed ? { ...held!, id: mapped.id, ...(mapped.key ? { key: mapped.key } : {}) } : held!, mapped) : { ...mapped, name: held?.name || mapped.name };
+      // Cards a library was named for while the page was read take it.
+      const adapter = connection.adapter;
+      const result = hasLateLibraries(adapter) ? { ...merged, items: withNamedLibraries(merged.items, adapter.namedLibraries()) } : merged;
+      if (distrusted()) return again();
       if (!more) seen.clear();
       if (mapped.nextCursor) seen.add(mapped.nextCursor);
       this.cursors.set(id, seen);
@@ -107,7 +141,7 @@ export class Rows {
     } catch (error) {
       if (epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error, signal)) return;
-      if (epoch === this.session.epoch) this.box.update('rows', rows => ({ ...rows, [id]: failed(error, previous) }));
+      if (epoch === this.session.epoch) this.box.update('rows', rows => ({ ...rows, [id]: failed(error, rows[id] ?? previous) }));
     }
   }
 

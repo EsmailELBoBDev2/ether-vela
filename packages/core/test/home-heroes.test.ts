@@ -4,11 +4,12 @@ import { FakeCredentials, restoreFetch, routeFetch } from './helpers';
 import { homeHeroes } from '../src/adapter/home-heroes';
 import { nativeConnection } from '../src/adapter/connection';
 afterEach(restoreFetch);
-for (const provider of ['plex','jellyfin'] as const) test(`${provider} features real resume, next-up and recent titles with series art and a six-title cap`, async () => {
+for (const provider of ['plex','jellyfin'] as const) test(`${provider} features real resume, next-up and recent titles with series art, every candidate ranked and the first six off their shelves`, async () => {
   const { home, ids } = await featuredFixture(provider);
   const heroes = home.heroes!;
-  expect(heroes.map(h => h.title.id)).toEqual(ids);
-  expect(heroes.map(h => h.reason)).toEqual(['resume','nextEpisode','newRelease','newRelease','newRelease','newRelease']);
+  // Every candidate in rank order; Home shows the first six the viewer does not leave out.
+  expect(heroes.map(h => h.title.id)).toEqual([...ids, 'six', 'seven']);
+  expect(heroes.slice(0, 6).map(h => h.reason)).toEqual(['resume','nextEpisode','newRelease','newRelease','newRelease','newRelease']);
   expect(heroes[0]!.action).toEqual({ kind: 'resume', titleId: 'resume', positionSeconds: 80 });
   expect(heroes[1]!.action.kind).toBe('play');
   expect(heroes[3]!.action.kind).toBe('details');

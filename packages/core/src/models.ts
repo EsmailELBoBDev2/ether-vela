@@ -63,6 +63,8 @@ export interface Card {
   viewerActions?: V.TitleViewerAction[];
   /** A plugin's video child's own role (a concert; features.pluginLevels); absent for other titles. */
   videoRole?: string;
+  /** The library the title is in, when the server names it; absent otherwise. */
+  libraryId?: string;
 }
 
 /** A row of cards, in the server's order. */

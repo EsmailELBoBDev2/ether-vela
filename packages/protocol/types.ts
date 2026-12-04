@@ -246,7 +246,8 @@ export interface Title {
   showId?: ID; showName?: string; seasonId?: ID; seasonNumber?: number; episodeNumber?: number;
   /** Total episodes in a video season, when the provider supplies it. */ episodeCount?: number;
   /** Media class, role and relations; omitted for video by servers that predate it. */ media?: TitleMedia;
-  /** For a plugin item, its owning library and declared level. */
+  /** The library the title is in, when the server names it (a Library id; for a plugin item, its
+   * owning library), and a plugin item's declared level; omitted otherwise. */
   libraryId?: ID;
   level?: string;
   presentation?: TitlePresentation;

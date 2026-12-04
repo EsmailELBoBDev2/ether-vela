@@ -33,6 +33,48 @@ export function arrangeLibraries<T extends { id: string }>(libraries: T[], prefe
   return orderLibraries(libraries, preference).filter(item => !item.hidden).map(item => item.library);
 }
 
+/** Row entries that are not titles (a card's kind for them; a title's media role may share a name). */
+const ENTRY_KINDS = ['collection', 'playlist', 'directory', 'person', 'channel'];
+
+/** The titles that are not in a library the viewer hid (Home's rows and heroes). While any library
+ * is hidden, a title that names no library (none could be found, or not yet) is left out too, so a
+ * hidden library's title never shows; entries that are not titles stay. The same list when none is
+ * left out, and always when nothing is hidden. */
+export function withoutHiddenLibraries<T extends { libraryId?: string; kind?: string; media?: unknown }>(titles: T[], hidden: readonly string[] | undefined): T[] {
+  if (!hidden?.length) return titles;
+  const kept = titles.filter(title => title.libraryId === undefined
+    ? !title.media && title.kind !== undefined && ENTRY_KINDS.includes(title.kind)
+    : !hidden.includes(title.libraryId));
+  return kept.length === titles.length ? titles : kept;
+}
+
+/** Titles with the library a server named after it answered (a movie or series id: an episode by
+ * its showId). A title that names a library keeps it. The same list when none changes. */
+export function withNamedLibraries<T extends { id: string; showId?: string; libraryId?: string }>(titles: T[], named: ReadonlyMap<string, string>): T[] {
+  let changed = false;
+  const next = titles.map(title => {
+    const libraryId = title.libraryId === undefined ? named.get(title.showId || title.id) : undefined;
+    if (!libraryId) return title;
+    changed = true;
+    return { ...title, libraryId };
+  });
+  return changed ? next : titles;
+}
+
+/** How many heroes Home shows. */
+export const HERO_SLOTS = 6;
+
+/** The heroes Home shows: the first HERO_SLOTS candidates, in rank order, that are not in a library
+ * the viewer hid. The hero on show (`held`) that ranks below them now, still not hidden, takes the
+ * last slot. The same list when none is left out. */
+export function shownHeroCards<T extends { id?: string; libraryId?: string; kind?: string; media?: unknown }>(heroes: T[], hidden: readonly string[] | undefined, held?: string): T[] {
+  const kept = withoutHiddenLibraries(heroes, hidden);
+  if (!(kept?.length > HERO_SLOTS)) return kept;
+  const shown = kept.slice(0, HERO_SLOTS);
+  const hero = held === undefined || shown.some(item => item.id === held) ? undefined : kept.find(item => item.id === held);
+  return hero ? [...shown.slice(0, HERO_SLOTS - 1), hero] : shown;
+}
+
 /** What tells a library apart from others with its name: its kind when the name is shared across
  * kinds, and also its one-based place among those with the same name and kind in the server's
  * order (so it stays when the viewer moves rows). */

@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { shouldRotateHero } from '@vela/skin/src/hero-rotation';
+import { heroOnShow } from './navigation';
 
 const HERO_SECONDS = 9;
 
@@ -15,14 +16,40 @@ export interface ViewState {
   onlyFlag(flag: string): void;
   resetFlags(): void;
   heroIndex: number;
+  /** The hero on show held past Home's hero slots until the rotation moves on (heroOnShow). */
+  heldHero?: string;
   setHeroIndex(index: number): void;
   stepHero(direction: -1 | 1): void;
   still: boolean;
 }
 
-export function useViewState(heroCount: number, query: string, heroPreviewing: boolean, onHome = true): ViewState {
+/** `heroesOf`: the titles of the heroes Home shows, in order, holding the one given (heroOnShow). */
+export function useViewState(heroesOf: (held?: string) => readonly string[], query: string, heroPreviewing: boolean, onHome = true): ViewState {
   const [flags, setFlags] = useState<string[]>([]);
-  const [heroIndex, setHeroIndex] = useState(0);
+  const [chosenHero, setHeroIndex] = useState(0);
+  const [held, setHeld] = useState<string>();
+  let heroIds = heroesOf(held);
+  // The hero on show is a title: when the heroes shown change (a library named late places another
+  // title ahead of it), it stays on that title, or goes to the first when it is no longer shown.
+  const [shownIds, setShownIds] = useState(heroIds);
+  let heroIndex = chosenHero;
+  let holding = held;
+  // A hero held past the slots goes once the rotation moves on from it, or once it is hidden.
+  if (holding !== undefined && heroIds[chosenHero % Math.max(1, heroIds.length)] !== holding) {
+    holding = undefined;
+    heroIds = heroesOf();
+    setHeld(undefined);
+  }
+  if (shownIds.length !== heroIds.length || shownIds.some((id, index) => id !== heroIds[index])) {
+    const next = heroOnShow(shownIds, chosenHero, heroesOf);
+    heroIds = next.ids;
+    heroIndex = next.index;
+    setShownIds(heroIds);
+    if (next.held !== holding) setHeld(next.held);
+    holding = next.held;
+    if (heroIndex !== chosenHero) setHeroIndex(heroIndex);
+  }
+  const heroCount = heroIds.length;
   const stepHero = useCallback((direction: -1 | 1) => {
     if (heroCount > 1) setHeroIndex(current => (current + direction + heroCount) % heroCount);
   }, [heroCount]);
@@ -64,7 +91,8 @@ export function useViewState(heroCount: number, query: string, heroPreviewing: b
     onlyFlag,
     resetFlags,
     heroIndex: heroCount ? heroIndex % heroCount : 0,
+    heldHero: holding,
     setHeroIndex, stepHero,
     still,
-  }), [flags, setFlag, toggleFlag, onlyFlag, resetFlags, heroCount, heroIndex, stepHero, still]);
+  }), [flags, setFlag, toggleFlag, onlyFlag, resetFlags, heroCount, heroIndex, holding, stepHero, still]);
 }

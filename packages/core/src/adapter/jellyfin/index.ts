@@ -6,7 +6,7 @@ import { deviceLanguages, iso6392, KNOWN_SUBTITLE_LANGUAGES, pickSubtitleLanguag
 import { homeHeroes } from '../home-heroes';
 import type * as V from '../../wire';
 import type { CatalogueSearch, Credentials, Home, ServerAdapter, ServerDescription, TransportCommand } from '../index';
-import type { ClientDeclaration, DownloadResolution, LibraryRecommendations, LiveTv, MediaDownloads, OfflineProgress, OfflineProgressEntry, PasswordSignIn, QuickConnectSignIn, Reading, ResolveDownloadOptions, TitleChildren, TrackChanges, TrackCommand, TrickplaySheet, TrickplaySheets } from '../capabilities';
+import type { ClientDeclaration, DownloadResolution, LateLibraries, LibraryRecommendations, LiveTv, MediaDownloads, OfflineProgress, OfflineProgressEntry, PasswordSignIn, QuickConnectSignIn, Reading, ResolveDownloadOptions, TitleChildren, TrackChanges, TrackCommand, TrickplaySheet, TrickplaySheets } from '../capabilities';
 import { VelaError } from '../errors';
 import { seriesOrder } from '../series';
 import type { Item, Result, User, Auth, Info, MediaSource, Stream } from './types';
@@ -50,12 +50,44 @@ interface Session {
     /** The media source whose scrub thumbnails the plan offers. */
     trickplaySource?: string;
 }
+/** The library lookups of one sign-in with one set of views: views that differ start another, and
+ * what an older one learns is dropped. */
+interface LibraryLookups {
+    /** The viewer's id and their views' ids, sorted, without case or dashes. */
+    key: string;
+    /** Their views, by id without case or dashes. */
+    views: Map<string, string>;
+    /** Library of each movie or series read server-wide, by its id. */
+    libraryOf: Map<string, string>;
+    /** Movies and series whose lookup named none of the views (grouped folders, playlists, a
+     * server that answered otherwise), by when: asked again after libraryMissMs. */
+    missed: Map<string, number>;
+    /** Lookups under way, by movie or series id: a read that needs one joins it. */
+    lookups: Map<string, Promise<void>>;
+}
+/** All library lookup state of one sign-in on this server (its viewer and access token): the
+ * lookups of its current views, the views being read, the lookups waiting for one of its 4 slots,
+ * and what stops its requests. Signing out, a refused session or another sign-in drops it whole;
+ * nothing of it is used again. */
+class LookupScope {
+    readonly abort = new AbortController();
+    context?: LibraryLookups;
+    /** The views being read: reads at the same time share it. */
+    views?: Promise<Item[]>;
+    /** Lookups that may start now, and those waiting for a slot (at most 40): each waiter is told
+     * whether it got one (not when the scope is dropped). */
+    slots = 4;
+    queue: ((granted: boolean) => void)[] = [];
+    constructor(readonly id: string, readonly tokens: V.Tokens) {}
+}
+/** An id as Jellyfin compares it: without case or dashes. */
+const plainId = (value?: string) => (value ?? '').toLowerCase().replace(/-/g, '');
 /** All API requests are pinned to this server/base path and refuse redirects.
  * Media URLs contain no account credential. The host supplies scoped media headers.
  * Jellyfin has no refresh tokens: the token is validated, never fictitiously rotated.
  */
 export class JellyfinAdapter
-    implements ServerAdapter, PasswordSignIn, QuickConnectSignIn, ClientDeclaration, LiveTv, TrackChanges, TitleChildren, Reading, LibraryRecommendations, TrickplaySheets, MediaDownloads, OfflineProgress {
+    implements ServerAdapter, PasswordSignIn, QuickConnectSignIn, ClientDeclaration, LiveTv, TrackChanges, TitleChildren, Reading, LibraryRecommendations, TrickplaySheets, MediaDownloads, OfflineProgress, LateLibraries {
     readonly downloadCredentials = 'headers' as const;
     private downloadPolicy?: { viewerId: string; accessToken: string; allowed: Promise<boolean> };
     private base: URL;
@@ -108,6 +140,7 @@ export class JellyfinAdapter
         const current = response.status === 401 && tokens ? await this.credentials.get() : null;
         if (tokens && current?.accessToken === tokens.accessToken && current.viewer.id === tokens.viewer.id) {
             this.downloadPolicy = undefined;
+            this.dropLookups();
             await this.credentials.set(null);
             this.sessions.clear();
             this.starts.clear();
@@ -180,6 +213,7 @@ export class JellyfinAdapter
         }, false));
     }
     async revokeSession(_r: V.RevokeRequest): Promise<V.Ack> {
+        this.dropLookups();
         await this.request('POST', 'Sessions/Logout');
         this.sessions.clear();
         this.starts.clear();
@@ -361,15 +395,201 @@ export class JellyfinAdapter
     private async homeRows(configuration: User['Configuration'], sections: string[] | undefined, cursor?: string, limit = 20): Promise<V.Row[]> {
         const ids = (sections ?? defaultHomeSections).flatMap(section => homeRowIds.get(section) ?? []);
         const excluded = configuration?.LatestItemsExcludes;
+        const scope = await this.lookupScope();
+        const parents = new Map<string, string>();
         if (excluded?.length && ids.includes('latest')) {
             // A global Items query cannot identify the library for nested episodes.
             const views = await this.views(configuration);
+            this.stillCurrent(scope);
             const latest = views.filter(view => !excluded.includes(view.Id) &&
                 ['movies', 'shows', 'mixed'].includes(shelfOf(view.CollectionType)))
                 .map(view => `library:${view.Id}:latest`);
-            return Promise.all(ids.flatMap(id => id === 'latest' ? latest : [id]).map(id => this.row(id, cursor, limit)));
+            return this.named(await Promise.all(ids.flatMap(id => id === 'latest' ? latest : [id]).map(id => this.feedRow(id, cursor, limit, parents, scope))), parents, scope);
         }
-        return Promise.all(ids.map(id => this.row(id, cursor, limit)));
+        return this.named(await Promise.all(ids.map(id => this.feedRow(id, cursor, limit, parents, scope))), parents, scope);
+    }
+    /** The lookups of the current sign-in (LookupScope): the only place lookup state lives. */
+    private lookups?: LookupScope;
+    private libraryMissMs = 5 * 60_000;
+    /** How long Home waits for the library lookup before it shows what is known. */
+    private lookupDeadlineMs = 1_500;
+    /** How long one lookup request (Views, Ancestors, the title's own read) may take. */
+    private lookupRequestMs = 10_000;
+    private readonly libraryListeners = new Set<(libraries: ReadonlyMap<string, string>) => void>();
+    onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>) => void): () => void {
+        this.libraryListeners.add(named);
+        return () => { this.libraryListeners.delete(named); };
+    }
+    /** Whether reads wait for the library lookups (LateLibraries.waitForLibraries); unset, they do. */
+    private libraryWait?: () => boolean;
+    waitForLibraries(wait: (() => boolean) | undefined): void {
+        this.libraryWait = wait;
+    }
+    forgetLibraries(): void {
+        this.dropLookups();
+    }
+    namedLibraries(): ReadonlyMap<string, string> {
+        return this.lookups?.context?.libraryOf ?? new Map();
+    }
+    /** Drops the current sign-in's lookups: their requests stop, their waiters give up, and what
+     * they knew is not used again. */
+    private dropLookups(): void {
+        const dropped = this.lookups;
+        this.lookups = undefined;
+        if (!dropped) return;
+        dropped.abort.abort();
+        for (const waiter of dropped.queue.splice(0)) waiter(false);
+    }
+    /** The lookups of the sign-in a read is made with, taken before it reads its rows: another
+     * viewer or access token than the current one's starts new ones. */
+    private async lookupScope(): Promise<LookupScope | undefined> {
+        const tokens = await this.credentials.get();
+        if (!tokens) return undefined;
+        const id = `${tokens.viewer.id}\n${tokens.accessToken}`;
+        if (this.lookups?.id !== id) {
+            this.dropLookups();
+            this.lookups = new LookupScope(id, tokens);
+        }
+        return this.lookups;
+    }
+    /** Throws when the sign-in a read started with is no longer the current one: it asks nothing more. */
+    private stillCurrent(scope: LookupScope | undefined): void {
+        if (scope && this.lookups !== scope) throw this.error('transient', 'lookup_superseded', 'Signed in again meanwhile', 409);
+    }
+    /** Names the library of the titles of server-wide rows (Continue Watching, Next Up, Recently
+     * Added), whose items do not say: an episode or season by its series, others by themselves.
+     * First by the title's own ParentId on the row (`parents`), when it is one of the viewer's views
+     * (a server may list a movie or series under the view itself), over a library named before (the
+     * server may have moved it): no request. Else by its ancestors
+     * (lookUpLibrary): at most 40 new lookups a read; Home waits for them, and for the views, at most
+     * lookupDeadlineMs, and only while the viewer hides a library (libraryWait); else they run on
+     * behind the read. A title still unknown then names none (while the viewer hides a library, Home
+     * leaves it out until one is named). Each library first named goes to onLibrariesNamed, however late. */
+    private async named(rows: V.Row[], parents: ReadonlyMap<string, string>, scope: LookupScope | undefined): Promise<V.Row[]> {
+        const keyOf = (title: V.Title) => title.showId || title.id;
+        const titles = [...new Set(rows.flatMap(row => row.items.flatMap(item => item.kind === 'title' && !item.title.libraryId ? [keyOf(item.title)] : [])))];
+        // Rows read for a viewer or session that has since changed name nothing.
+        if (!titles.length || !scope || this.lookups !== scope) return rows;
+        // Naming goes on past the wait (a library found later is kept and published); the read
+        // waits for it at most lookupDeadlineMs, the Views read included.
+        const classify = async (): Promise<LibraryLookups | undefined> => {
+            const context = await this.libraryLookups(scope).catch(() => undefined);
+            if (!context || this.lookups !== scope || scope.context !== context) return undefined;
+            const now = Date.now();
+            const byParent = new Map<string, string>();
+            let started = 0;
+            for (const key of titles) {
+                // The title's own ParentId in this answer wins over what was named of it before.
+                const view = context.views.get(plainId(parents.get(key)));
+                if (view) { byParent.set(key, view); continue; }
+                if (context.libraryOf.has(key)) continue;
+                if (now - (context.missed.get(key) ?? -Infinity) < this.libraryMissMs || context.lookups.has(key)) continue;
+                if (started === 40 || (scope.slots === 0 && scope.queue.length >= 40)) continue;
+                this.lookUpLibrary(scope, context, key, parents.has(key));
+                started++;
+            }
+            this.found(scope, context, byParent, true);
+            const waits = titles.flatMap(key => context.lookups.get(key) ?? []);
+            if (waits.length) await Promise.all(waits);
+            return context;
+        };
+        // A lookup that fails is no failure of the read: the next read that needs it asks again.
+        const naming = classify().catch(() => undefined);
+        if (this.libraryWait?.() ?? true) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const deadline = new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.lookupDeadlineMs); });
+            try {
+                await Promise.race([naming, deadline]);
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+        // What the sign-in knows now, the views as they are now (a read meanwhile may have learned
+        // more), or nothing once it is no longer the current one.
+        const known = this.lookups === scope ? scope.context?.libraryOf : undefined;
+        const name = (entry: V.RowEntry): V.RowEntry => {
+            const libraryId = entry.kind === 'title' && !entry.title.libraryId ? known?.get(keyOf(entry.title)) : undefined;
+            return libraryId && entry.kind === 'title' ? { ...entry, title: { ...entry.title, libraryId } } : entry;
+        };
+        return rows.map(row => ({ ...row, items: row.items.map(name) }));
+    }
+    /** The lookups of this viewer with their views as they are now: the same as the last read's when
+     * neither changed, else new ones (what the old ones knew is not used again). */
+    private async libraryLookups(scope: LookupScope): Promise<LibraryLookups> {
+        const shared = scope.views ??= this.lookupRequest<Result>(scope, `Users/${e(scope.tokens.viewer.id)}/Views`)
+            .then(result => result.Items).finally(() => { if (scope.views === shared) scope.views = undefined; });
+        const views = await shared;
+        this.stillCurrent(scope);
+        const key = [scope.tokens.viewer.id, ...views.map(view => plainId(view.Id)).sort()].join('\n');
+        if (scope.context?.key !== key)
+            scope.context = { key, views: new Map(views.map(view => [plainId(view.Id), view.Id])), libraryOf: new Map(), missed: new Map(), lookups: new Map() };
+        return scope.context;
+    }
+    /** Keeps the libraries found, while their lookups are still the current ones, and tells the
+     * listeners those named for the first time. A lookup's answer keeps what was named before; a
+     * ParentId a read was sent (`fresh`) replaces it. */
+    private found(scope: LookupScope, context: LibraryLookups, found: ReadonlyMap<string, string>, fresh = false): void {
+        if (this.lookups !== scope || scope.context !== context) return;
+        const named = new Map<string, string>();
+        for (const [key, library] of found) {
+            if (fresh ? context.libraryOf.get(key) === library : context.libraryOf.has(key)) continue;
+            context.libraryOf.set(key, library);
+            context.missed.delete(key);
+            named.set(key, library);
+        }
+        if (named.size) for (const listener of this.libraryListeners) listener(named);
+    }
+    /** Looks up the library of one movie or series when a slot is free, as the viewer whose read
+     * started it. A library found is kept; none found is kept libraryMissMs; a lookup that fails is
+     * tried again by the next read that needs it. Lookups a newer read replaced ask nothing more and
+     * keep nothing. */
+    private lookUpLibrary(scope: LookupScope, context: LibraryLookups, key: string, hadParent: boolean): void {
+        const current = () => this.lookups === scope && scope.context === context;
+        const lookup = (async () => {
+            if (scope.slots > 0) scope.slots--;
+            else if (!await new Promise<boolean>(resolve => scope.queue.push(resolve))) return;
+            try {
+                if (!current()) return;
+                const library = await this.libraryAncestor(key, scope, context, hadParent);
+                if (library) this.found(scope, context, new Map([[key, library]]));
+                else if (current()) context.missed.set(key, Date.now());
+            } finally {
+                const next = scope.queue.shift();
+                if (next) next(true); else scope.slots++;
+            }
+        })().catch(() => undefined).finally(() => context.lookups.delete(key));
+        context.lookups.set(key, lookup);
+    }
+    /** One library lookup request as the sign-in that asked, started only while it is the current
+     * one, and stopped when it is dropped or after lookupRequestMs. */
+    private lookupRequest<T>(scope: LookupScope, path: string): Promise<T> {
+        try { this.stillCurrent(scope); } catch (error) { return Promise.reject(error); }
+        const abort = new AbortController();
+        const dropped = () => abort.abort(this.error('transient', 'lookup_superseded', 'Signed in again meanwhile', 409));
+        scope.abort.signal.addEventListener('abort', dropped);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const ended = new Promise<never>((_, reject) => {
+            abort.signal.addEventListener('abort', () => reject(abort.signal.reason));
+            timer = setTimeout(() => abort.abort(this.error('transient', 'lookup_timeout', 'Library lookup timed out', 504)), this.lookupRequestMs);
+        });
+        return Promise.race([this.requestWithTokens<T>(scope.tokens, 'GET', path, undefined, abort.signal), ended]).finally(() => {
+            clearTimeout(timer);
+            scope.abort.signal.removeEventListener('abort', dropped);
+        });
+    }
+    /** The viewer's library `id` is in, '' for none: the ancestor (as the viewer sees them; on
+     * Jellyfin the library is its CollectionFolder, under the view's id) that is one of their views.
+     * When the ancestors hold no library folder at all (an empty list for a movie or series) and the
+     * row gave no ParentId to try (`hadParent`), the title's own read: its ParentId may be the view.
+     * On Jellyfin 10.9+ an Items read by Ids ignores ParentId, so it cannot tell. */
+    private async libraryAncestor(id: string, scope: LookupScope, context: LibraryLookups, hadParent: boolean): Promise<string> {
+        const viewer = scope.tokens.viewer.id;
+        const ancestors = await this.lookupRequest<Item[]>(scope, `Items/${e(id)}/Ancestors${query({ UserId: viewer })}`);
+        const ancestor = ancestors.find(item => context.views.has(plainId(item.Id)));
+        if (ancestor) return context.views.get(plainId(ancestor.Id))!;
+        if (hadParent || ancestors.some(item => item.Type === 'CollectionFolder' || item.CollectionType)) return '';
+        const parent = (await this.lookupRequest<Item>(scope, `Users/${e(viewer)}/Items/${e(id)}`)).ParentId;
+        return context.views.get(plainId(parent)) ?? '';
     }
     async home(): Promise<Home> {
         const token = await this.credentials.get();
@@ -400,25 +620,41 @@ export class JellyfinAdapter
         return { items: await this.homeRows(configuration, sections, q.cursor, q.limit), continuation: 'exhausted' };
     }
     async row(id: string, cursor?: string, limit = 20): Promise<V.Row> {
+        const scope = await this.lookupScope();
+        const parents = new Map<string, string>();
+        const [row] = await this.named([await this.feedRow(id, cursor, limit, parents, scope)], parents, scope);
+        return row!;
+    }
+    /** One Home row. `parents` gets the ParentId of each movie or series a server-wide row lists. */
+    private async feedRow(id: string, cursor?: string, limit = 20, parents?: Map<string, string>, scope?: LookupScope): Promise<V.Row> {
         const user = await this.userPath();
         const p = this.paging(cursor, limit);
         let result: Result;
         const library = /^library:(.+):(latest|nextup)$/.exec(id);
         const source = library?.[2] ?? id;
         const parent = library?.[1];
+        // Rows for a sign-in that has since ended are not asked for (as whoever is signed in now).
         if (source === 'latest') {
+            this.stillCurrent(scope);
             result = await this.request<Result>('GET', `${user}/Items${query({
                 ...p, ParentId: parent, Recursive: true, EnableTotalRecordCount: true, Fields: fields, IncludeItemTypes: 'Movie,Series,Episode', SortBy: 'DateCreated', SortOrder: 'Descending'
             })}`);
         }
-        else if (source === 'resume' || source === 'nextup')
+        else if (source === 'resume' || source === 'nextup') {
+            const viewer = (await this.credentials.get())?.viewer.id;
+            this.stillCurrent(scope);
             result = await this.request<Result>('GET', `${source === 'resume' ? `${user}/Items/Resume` : 'Shows/NextUp'}${query({
-                ...p, ParentId: parent, EnableTotalRecordCount: true, UserId: (await this.credentials.get())?.viewer.id, Fields: fields, MediaTypes: 'Video'
+                ...p, ParentId: parent, EnableTotalRecordCount: true, UserId: viewer, Fields: fields, MediaTypes: 'Video'
             })}`);
+        }
         else
             throw this.error('not-found', 'row_not_found', 'Unknown row', 404);
+        // A library's own row names the library its titles are in; an item read server-wide does not say (named).
+        if (!parent && parents) for (const i of result.Items) if (i.ParentId && !i.SeriesId && !parents.has(i.Id)) parents.set(i.Id, i.ParentId);
+        const entries = result.Items.filter(i => this.isTitle(i)).map(i => this.entry(i))
+            .map(entry => parent && entry.kind === 'title' ? { ...entry, title: { ...entry.title, libraryId: parent } } : entry);
         return {
-            id, name: source === 'resume' ? 'Continue Watching' : source === 'nextup' ? 'Next Up' : 'Recently Added', purpose: source === 'resume' ? 'continue' : source === 'nextup' ? 'nextUp' : 'recentlyAdded', receiptToken: '', ...this.page(result.Items.filter(i => this.isTitle(i)).map(i => this.entry(i)), result, p.StartIndex)
+            id, name: source === 'resume' ? 'Continue Watching' : source === 'nextup' ? 'Next Up' : 'Recently Added', purpose: source === 'resume' ? 'continue' : source === 'nextup' ? 'nextUp' : 'recentlyAdded', receiptToken: '', ...this.page(entries, result, p.StartIndex)
         };
     }
     /** A media library's shelves: what was added, what is under way, what was played last. */

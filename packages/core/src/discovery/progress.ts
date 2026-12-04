@@ -161,15 +161,16 @@ export function adoptRows(current: Row[], fresh: Row[]): Row[] {
 /**
  * A fresh Home read (its first page and any further pages read to cover what is shown) over Home on
  * show: the rows are the server's (adoptRows), with its cursor for the next page; the hero
- * carousel keeps its titles and order, taking their progress and resume actions from the read.
+ * carousel keeps its titles and order, taking their progress, library and resume actions from the read.
  */
 export function adoptHome(current: HomeModel, fresh: HomeModel): HomeModel {
   const rows = adoptRows(current.rows, fresh.rows);
   const freshHeroes = new Map(fresh.hero.map(hero => [hero.id, hero]));
   const hero = current.hero.map(value => {
     const next = freshHeroes.get(value.id);
-    if (!next || value.progressSeconds === next.progressSeconds && value.progressLabel === next.progressLabel && value.played === next.played) return value;
-    return { ...value, progressSeconds: next.progressSeconds, progressLabel: next.progressLabel, played: next.played };
+    if (!next || value.progressSeconds === next.progressSeconds && value.progressLabel === next.progressLabel && value.played === next.played && (!next.libraryId || value.libraryId === next.libraryId)) return value;
+    // The library too: a later read may name the one a title is in (Jellyfin looks it up).
+    return { ...value, progressSeconds: next.progressSeconds, progressLabel: next.progressLabel, played: next.played, ...(next.libraryId ? { libraryId: next.libraryId } : {}) };
   });
   const freshActions = new Map(fresh.heroActions.map(action => [action.heroId, action]));
   const heroActions = current.heroActions.map(action => {

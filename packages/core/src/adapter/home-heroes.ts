@@ -1,13 +1,15 @@
 import type * as V from '../wire';
+import { HERO_SLOTS } from '../library-order';
 
 const identity = (title: V.Title) => title.showId || title.id;
-/** Feature the server's own ordered resume, next-up, recent and promoted candidates. */
+/** Feature the server's own ordered resume, next-up, recent and promoted candidates, every one in
+ * rank order: the viewer's Home shows the first six it does not leave out (a hidden library's). */
 export function homeHeroes(rows: V.Row[], provider: string, resize: (url: string, width: number, height: number) => string) {
   const heroes: V.Hero[] = [], seen = new Set<string>();
   const add = (entry: V.RowEntry, reason: V.HeroReason) => {
     if (entry.kind !== 'title' || !['movie', 'episode', 'show'].includes(entry.title.kind)) return;
     const title = entry.title;
-    if (heroes.length === 6 || seen.has(identity(title)) || !title.artwork.some(a => a.kind === 'backdrop' && a.sizes.some(s => s.url))) return;
+    if (seen.has(identity(title)) || !title.artwork.some(a => a.kind === 'backdrop' && a.sizes.some(s => s.url))) return;
     seen.add(identity(title));
     const artwork: V.ArtworkRef[] = [];
     for (const [kind, width, height] of [['backdrop', 1920, 1080], ['logo', 800, 320], ['poster', 600, 900]] as const) {
@@ -25,7 +27,7 @@ export function homeHeroes(rows: V.Row[], provider: string, resize: (url: string
   for (const row of rows.filter(r => r.purpose === 'recentlyAdded')) for (const item of row.items) add(item, 'newRelease');
   for (const row of rows.filter(r => r.purpose !== 'continue' && r.purpose !== 'nextUp' && r.purpose !== 'recentlyAdded')) for (const item of row.items) add(item, 'featured');
   const shelves = rows.map(row => ({ ...row, items: [...row.items] }));
-  for (const hero of heroes) {
+  for (const hero of heroes.slice(0, HERO_SLOTS)) {
     const row = shelves.find(r => r.items.some(item => item.kind === 'title' && identity(item.title) === identity(hero.title)));
     if (!row) continue;
     const remaining = row.items.filter(item => item.kind !== 'title' || identity(item.title) !== identity(hero.title));

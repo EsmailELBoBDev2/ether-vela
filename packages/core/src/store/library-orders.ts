@@ -25,6 +25,16 @@ export function viewerLibraryOrder(state: Pick<VelaState, 'auth' | 'libraryOrder
   return serverId && viewerId ? state.libraryOrders[libraryOrderKey(serverId, viewerId)] : undefined;
 }
 
+/** The libraries whose titles Home leaves out: the viewer's hidden ones on a direct Plex, Jellyfin or
+ * Emby connection, whose Home titles name their library. Ether and Silo build Home themselves and
+ * their titles name none, so Home leaves nothing out there. */
+export function homeHiddenLibraries(state: Pick<VelaState, 'auth' | 'libraryOrders'>): readonly string[] | undefined {
+  // A store without sign-in state (some tests build one) hides nothing.
+  if (!state.auth) return undefined;
+  const kind = state.auth.serverKind;
+  return kind === 'ether' || kind === 'silo' ? undefined : viewerLibraryOrder(state)?.hidden;
+}
+
 export const LIVE_TV_DESTINATION_ID = 'vela:live-tv';
 const liveTvDestination: Destination = { id: LIVE_TV_DESTINATION_ID, name: 'Live TV', kind: 'live', dateDisplay: 'year', backdrop: '' };
 

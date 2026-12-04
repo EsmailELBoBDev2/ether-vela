@@ -68,6 +68,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const artwork = pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media);
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
+    ...(title.libraryId ? { libraryId: title.libraryId } : {}),
     ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
     ...(Array.isArray(actions) ? { viewerActions: actions } : {}),
     ...(media?.class === 'photo' && media.role === 'album' && title.media?.childCount !== undefined ? { itemCount: media.childCount } : {}),
@@ -359,7 +360,8 @@ export function viewerAvatar(avatar: ArtworkRef | undefined, images?: Images): s
 }
 
 export function homeModel(data: Bootstrap & Pick<HomeModel, 'homeMediaExcludes' | 'showHomeMedia'>, images?: Images, artWidth = 2560): HomeModel {
-  const heroes = (data.heroes ?? []).slice(0, 6);
+  // Every candidate, in rank order: Home shows the first six the viewer does not leave out.
+  const heroes = data.heroes ?? [];
   const previews: PreviewGrant[] = [];
   const features = data.capabilities.features;
   const surfaces = surfaceContributions(data.surfaces);

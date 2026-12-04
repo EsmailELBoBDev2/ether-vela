@@ -7,6 +7,7 @@ import {
   removeServerLibraryOrders,
   setLibraryHidden,
   storedLibraryOrders,
+  withoutHiddenLibraries,
   type LibraryOrder,
 } from '../src/library-order';
 import { LibraryOrders, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder } from '../src/store/library-orders';
@@ -222,5 +223,33 @@ describe('telling libraries with one name apart', () => {
     const qualifiers = libraryQualifiers(server);
     expect(qualifiers.get('first')).toEqual({ kind: 'movies', position: 1 });
     expect(qualifiers.get('second')).toEqual({ kind: 'movies', position: 2 });
+  });
+});
+
+describe('titles from hidden libraries', () => {
+  const title = (id: string, libraryId?: string) => ({ id, ...(libraryId ? { libraryId } : {}) });
+  const titles = [title('heat', 'movies'), title('pilot', 'shows'), title('noir'), title('song', 'music')];
+
+  test('leaves out the titles of a hidden library and keeps the rest', () => {
+    expect(ids(withoutHiddenLibraries(titles, ['shows', 'music']))).toEqual(['heat']);
+  });
+
+  test('while any library is hidden, leaves out a title that names no library (it cannot be placed)', () => {
+    expect(ids(withoutHiddenLibraries([title('noir'), title('heat', 'movies')], ['shows']))).toEqual(['heat']);
+    expect(ids(withoutHiddenLibraries([title('noir')], ['photos']))).toEqual([]);
+  });
+
+  test('keeps a row entry that is not a title (a collection, playlist, folder, person or channel)', () => {
+    const entries = ['collection', 'playlist', 'directory', 'person', 'channel'].map(kind => ({ id: kind, kind }));
+    expect(withoutHiddenLibraries(entries, ['shows'])).toBe(entries);
+    // A title whose media role is a collection is still a title.
+    expect(withoutHiddenLibraries([{ id: 'box', kind: 'collection', media: { class: 'music', role: 'collection' } }], ['shows'])).toEqual([]);
+  });
+
+  test('is the same list when nothing is hidden, unplaced titles included', () => {
+    expect(withoutHiddenLibraries(titles, undefined)).toBe(titles);
+    expect(withoutHiddenLibraries(titles, [])).toBe(titles);
+    const placed = [title('heat', 'movies'), title('pilot', 'shows')];
+    expect(withoutHiddenLibraries(placed, ['photos'])).toBe(placed);
   });
 });
