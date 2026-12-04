@@ -379,6 +379,7 @@ export const band: Node = {
       },
       small: { gap: '14px', 'padding-top': '96px', 'padding-bottom': '8px', ...sideSmall },
       states: [
+        { when: [compactTitle, { test: 'env.isTV' }], style: { gap: '8px' } },
         { when: [compactTitle], style: { gap: '10px' } },
         { when: [compactTitle, { ...small, not: true }], style: { 'padding-top': '20px' } },
       ],
