@@ -72,7 +72,9 @@ jobs:
       # Compiles the host only. Its runtime inputs (libmpv-2.dll and the bundled web UI in
       # ui/) are delivery artifacts built outside the repository.
       - name: Publish
-        run: dotnet publish apps/vela-windows/Vela.Windows.csproj -c Release -r ${{ matrix.rid }} --self-contained true
+        run: |
+          $version = (Get-Content apps/vela/package.json -Raw | ConvertFrom-Json).version
+          dotnet publish apps/vela-windows/Vela.Windows.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:Version=$version
 
   e2e-web:
     name: e2e web gate (strict cache)

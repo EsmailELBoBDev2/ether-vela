@@ -10,7 +10,7 @@ export interface VegaLabBuild {
 }
 
 const labBuild = require('../lab-build.json') as VegaLabBuild;
-const pkg = require('../package.json') as { version: string };
+const pkg = require('../../vela/package.json') as { version: string };
 
 export const config = {
   /** Pinned Ether server for lab builds only; empty in release builds (standalone Connect flow). */

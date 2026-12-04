@@ -2,7 +2,7 @@ schema-version = 1
 
 [package]
 title = "Vela"
-version = "0.2.87"
+version = "0.2.90"
 build-number = 1
 id = "org.vela.vega"
 icon = "@image/vela_icon_512.png"

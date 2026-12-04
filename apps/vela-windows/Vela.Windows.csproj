@@ -7,7 +7,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
     <AssemblyName>Vela</AssemblyName>
-    <Version>0.2.7</Version>
     <ApplicationIcon>vela.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
