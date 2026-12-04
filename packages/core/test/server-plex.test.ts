@@ -93,7 +93,8 @@ for (const approved of [false, true]) {
       if (String(input).endsWith('/auth/plex')) return Response.json(issued);
       const pin = { id: 1, code: 'STRONG-CODE', expiresAt: new Date(Date.now() + 60_000).toISOString() };
       if (init?.method === 'POST') return Response.json(pin);
-      polls++;
+      // Count only this sign-in's PIN reads; a request left over from an earlier case is not a poll.
+      if (String(input).includes('/api/v2/pins/1?')) polls++;
       return Response.json({ ...pin, ...(approved ? { authToken: 'plex-approved' } : {}) });
     }) as typeof fetch;
     const box = new StateBox({ auth: initialAuth } as VelaState);
