@@ -1,8 +1,8 @@
 // A library's recommendations, collections and genres are read as independent parts: a slow or
 // failed collections answer never holds back or fails the recommendations, collections are read
-// only when asked for and then held for the session, and slow side reads queue in a lane of their
+// only when asked for and revalidated on return, and slow side reads queue in a lane of their
 // own instead of holding every connection to the server.
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { Catalogue } from '../src/store/catalogue';
 import { Lane } from '../src/store/lane';
 import { StateBox } from '../src/store/state';
@@ -75,7 +75,7 @@ test('a failed or slow collections read leaves recommendations ready, and failed
   expect(readyCollections.status === 'fulfilled' && readyCollections.value?.items.map(card => card.name)).toEqual(['movies collection']);
 });
 
-test('collections are held for the session: progress moving never reads them again; Try again does, once', async () => {
+test('collections are reused across a progress change; explicit retries share a read', async () => {
   const f = setup();
   const first = await f.catalogue.libraryCollectionPage('movies', 'collections-tab');
   expect(first?.items.map(card => card.name)).toEqual(['movies collection']);
@@ -96,6 +96,36 @@ test('collections are held for the session: progress moving never reads them aga
   // Another session's collections are never shown.
   f.session.epoch++;
   expect(f.catalogue.cachedLibraryCollections('movies', 'collections-tab')).toBeUndefined();
+});
+
+test('reopening Collections reuses the first page within a minute and revalidates it after a minute', async () => {
+  const f = setup();
+  let now = 10_000;
+  const clock = spyOn(Date, 'now').mockImplementation(() => now);
+  const open = () => f.catalogue.libraryCollectionPage('movies', 'collections');
+  try {
+    const first = await open();
+    now += 59_999;
+    expect(await open()).toBe(first);
+    expect(f.calls.collections).toHaveLength(1);
+
+    now += 1;
+    expect(await open()).toBe(first);
+    expect(f.calls.collections).toHaveLength(2);
+
+    now += 60_000;
+    const pending = deferred<Page<RowEntry>>();
+    f.collections(() => pending.promise);
+    const revalidation = open();
+    expect(f.catalogue.cachedLibraryCollections('movies', 'collections')).toBe(first);
+    pending.resolve({ items: [], continuation: 'exhausted' });
+    const changed = await revalidation;
+    expect(changed).toEqual({ items: [], cursor: '' });
+    expect(f.catalogue.cachedLibraryCollections('movies', 'collections')).toBe(changed);
+    expect(f.calls.collections).toHaveLength(3);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('a failed collections read is not held, so the next open reads again', async () => {

@@ -6,9 +6,12 @@ import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recomme
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
+import { watchViewerVisibility } from '../data/viewer-visibility';
 import { useSectionFocus } from '../section-focus';
 import { asQueried, jumpIndexEligible, queryForLibraryTab, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
 import { libraryExtras, noPart, viewPart, type Part } from './library-parts';
+
+type CollectionsPart = Part<CollectionPage> & { firstPage?: CollectionPage };
 
 export interface LibraryState {
   page: LibraryPage;
@@ -101,9 +104,9 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     const cached = rowsWait ? undefined : store.catalogue.cachedLibraryRecommendations(id, rowsTab);
     return cached ? { key: rowsKey, load: 'ready', attempt: 0, value: cached.value, progressRevision: cached.progressRevision } : noPart;
   });
-  const [collections, setCollections] = useState<Part<CollectionPage>>(() => {
+  const [collections, setCollections] = useState<CollectionsPart>(() => {
     const cached = store.catalogue.cachedLibraryCollections(id, collectionTab, tabQuery);
-    return cached ? { key: collectionsKey, load: 'ready', attempt: 0, value: cached } : noPart;
+    return cached ? { key: collectionsKey, load: 'ready', attempt: 0, value: cached, firstPage: cached } : noPart;
   });
   const [genres, setGenres] = useState<Part<Choice[]>>(() => {
     const cached = store.catalogue.cachedLibraryGenres(id);
@@ -170,27 +173,32 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     return () => { active = false; leave.abort(); };
   }, [store, id, kind, rowsKey, rowsTab, needRows, progressRevision, focused, rowsAttempt]);
 
-  // Collections (or a people tab): read only while that view is on show, held for the session,
-  // and read again only when the viewer asks (Try again). Progress never changes them.
+  // Collections and People revalidate on show and on return to the foreground.
   useEffect(() => {
     if (!id || !kind || !focused || !needCollections) return;
-    if (collections.key === collectionsKey && collections.attempt === collectionsAttempt && collections.load === 'ready') return;
-    const refresh = collections.key === collectionsKey && collections.attempt !== collectionsAttempt;
-    const cached = refresh ? undefined : store.catalogue.cachedLibraryCollections(id, collectionTab, tabQuery);
-    if (cached) {
-      setCollections({ key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: cached });
-      return;
-    }
-    let active = true;
-    // Leaving the view stops a read the server asked to retry later (read-retry.ts).
+    let refresh = collections.key === collectionsKey && collections.attempt !== collectionsAttempt;
+    let reading = false;
     const leave = new AbortController();
-    setCollections({ key: collectionsKey, load: 'loading', attempt: collectionsAttempt });
-    void store.catalogue.libraryCollectionPage(id, collectionTab, tabQuery, refresh, leave.signal).then(value => {
-      if (active) setCollections({ key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: value ?? { items: [], cursor: '' } });
-    }).catch(() => {
-      if (active) setCollections({ key: collectionsKey, load: 'failed', attempt: collectionsAttempt });
+    const stopWatching = watchViewerVisibility(away => {
+      if (away || reading) return;
+      reading = true;
+      const cached = store.catalogue.cachedLibraryCollections(id, collectionTab, tabQuery);
+      setCollections(previous => previous.key === collectionsKey && previous.load === 'ready' ? previous
+        : cached ? { key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: cached, firstPage: cached }
+        : { key: collectionsKey, load: 'loading', attempt: collectionsAttempt });
+      void store.catalogue.libraryCollectionPage(id, collectionTab, tabQuery, refresh, leave.signal).then(value => {
+        if (leave.signal.aborted) return;
+        const firstPage = value ?? { items: [], cursor: '' };
+        setCollections(previous => previous.key === collectionsKey && previous.firstPage === firstPage && previous.attempt === collectionsAttempt
+          ? previous : { key: collectionsKey, load: 'ready', attempt: collectionsAttempt, value: firstPage, firstPage });
+      }).catch(() => {
+        if (leave.signal.aborted) return;
+        setCollections(previous => previous.key === collectionsKey && previous.load === 'ready' ? previous
+          : { key: collectionsKey, load: 'failed', attempt: collectionsAttempt });
+      }).finally(() => { reading = false; });
+      refresh = false;
     });
-    return () => { active = false; leave.abort(); };
+    return () => { stopWatching(); leave.abort(); };
   }, [store, id, kind, collectionsKey, needCollections, collectionTab, tabQuery, focused, collectionsAttempt]);
 
   // Genres: read while the Genres view is on show, held for the session.
@@ -330,7 +338,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       const cursor = collectionsPart?.value?.cursor;
       if (!cursor || collectionsPart.moreLoading || collectionsPart.moreFailed) return;
       const key = collectionsKey;
-      const same = (previous: Part<CollectionPage>) => previous.key === key && previous.value?.cursor === cursor;
+      const same = (previous: Part<CollectionPage>) => previous.key === key && previous.value === collectionsPart.value;
       setCollections(previous => same(previous) ? { ...previous, moreLoading: true } : previous);
       void store.catalogue.moreLibraryCollections(id, cursor, collectionTab, tabQuery).then(result => setCollections(previous => !same(previous) ? previous : {
         ...previous, moreLoading: false, value: { items: [...previous.value!.items, ...result.items], cursor: result.cursor },
