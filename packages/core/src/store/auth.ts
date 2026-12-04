@@ -173,10 +173,7 @@ export class Auth {
         ? await source.adapter.enrollPlexProfile(request)
         : await source.adapter.completePlexProfileSwitch(request, async () => source.credentials.set(null));
       if (epoch !== this.session.epoch || !roster.updateSession(selection, { tokens: renewed })) throw new Error('The active viewer changed.');
-      await this.session.selectViewer(serverId, selection);
-      await this.resetRefresh;
-      this.cancelAddViewer();
-      return 'selected';
+      return this.selectSavedViewer(serverId, selection);
     }
     let tokens = previous.tokens;
     let plexAccount = previous.plexAccount;
@@ -203,9 +200,14 @@ export class Auth {
     if (epoch !== this.session.epoch) throw new Error('The active viewer changed.');
     // Avoid overwriting a profile's token with a snapshot read before it rotated.
     if (tokens !== previous.tokens && !roster.updateSession(selection, { tokens, plexAccount })) throw new Error('This profile was removed.');
+    return this.selectSavedViewer(serverId, selection);
+  }
+
+  private async selectSavedViewer(serverId: string, selection: ViewerSelection): Promise<'selected'> {
+    // Selecting resets the old sign-in and starts a refresh for the selected viewer.
     await this.session.selectViewer(serverId, selection);
     await this.resetRefresh;
-    this.cancelAddViewer();
+    if (this.box.get().auth.addingViewer) this.patch({ addingViewer: false });
     return 'selected';
   }
 
