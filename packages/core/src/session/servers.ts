@@ -148,7 +148,8 @@ export class ServerRegistry {
   }
 
   /** Returns a way to put back what this removal took (the row at its place, its Ether identity, and
-   * the selection while the one it fell back to is still selected), keeping other changes made since. */
+   * the selection while the one it fell back to is still selected, unless that is the host's own server),
+   * keeping other changes made since. */
   remove(id: string): () => void {
     const current = this.read();
     if (id === 'ether' && current.selectedId === id) throw new Error('Cannot remove the selected host server');
@@ -163,17 +164,20 @@ export class ServerRegistry {
     return () => {
       const read = this.read(), record = current.servers[index]!;
       if (read.servers.some(s => s.id === id || (s.kind === record.kind && s.origin === record.origin && s.basePath === record.basePath))) return;
+      // The host's own server saved as selected (as a fallback or chosen) keeps it listed and selected.
+      const raw = this.store.get(registryKey);
+      const etherSelected = !!raw && (JSON.parse(raw) as Registry).selectedId === 'ether';
       // The last row removed while the host's own server was hidden: reading the empty list shows it
-      // again (and another window may have saved it so), so it is hidden again as it was, unless the
-      // registry now saves it selected (as the fallback or chosen again): then it stays listed and selected.
-      const rehide = !servers.length && !!this.etherOrigin && current.hiddenEtherOrigin === this.etherOrigin
-        && read.hiddenEtherOrigin !== this.etherOrigin && (JSON.parse(this.store.get(registryKey)!) as Registry).selectedId !== 'ether';
-      const now = rehide ? { ...read, servers: read.servers.filter(s => s.id !== 'ether'), hiddenEtherOrigin: current.hiddenEtherOrigin } : read;
+      // again (and another window may have saved it so), so it is hidden again as it was, and the
+      // selection it took falls back as the removal left it.
+      const rehide = !etherSelected && !servers.length && !!this.etherOrigin && current.hiddenEtherOrigin === this.etherOrigin && read.hiddenEtherOrigin !== this.etherOrigin;
+      const now = rehide ? { ...read, servers: read.servers.filter(s => s.id !== 'ether'),
+        selectedId: read.selectedId === 'ether' ? selectedId : read.selectedId, hiddenEtherOrigin: current.hiddenEtherOrigin } : read;
       const identity = current.etherIds?.[id];
       const at = Math.min(index, now.servers.length);
       this.write({ ...now,
         etherIds: identity ? { ...now.etherIds, [id]: identity } : now.etherIds,
-        selectedId: selectedId !== current.selectedId && now.selectedId === selectedId ? current.selectedId : now.selectedId,
+        selectedId: !etherSelected && selectedId !== current.selectedId && now.selectedId === selectedId ? current.selectedId : now.selectedId,
         // The host's own row is listed again by no longer hiding it.
         servers: id === 'ether' ? now.servers : [...now.servers.slice(0, at), record, ...now.servers.slice(at)],
         hiddenEtherOrigin: id === 'ether' ? current.hiddenEtherOrigin : now.hiddenEtherOrigin });

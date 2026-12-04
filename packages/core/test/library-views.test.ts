@@ -498,7 +498,7 @@ describe('forgetting a server', () => {
     }
   });
 
-  test('a registry put back where the host\'s own server is hidden keeps it hidden, with the removed row selected again', () => {
+  test('a registry put back where the host\'s own server is hidden keeps it hidden, with the removed row selected again and saved so; where it is listed, it stays selected', () => {
     const host = 'https://host.example';
     for (const hidden of [true, false]) {
       const secrets = new MemoryStore();
@@ -509,8 +509,43 @@ describe('forgetting a server', () => {
       const before = registry.read();
       const restore = registry.remove(added.id);
       restore();
-      expect(registry.read()).toEqual(before);
+      // Listed, the host the removal fell back to is saved as selected, as if chosen: it stays so.
+      expect(registry.read()).toEqual(hidden ? before : { ...before, selectedId: 'ether' });
+      expect(JSON.parse(secrets.get('vela.servers')!).selectedId).toBe(hidden ? added.id : 'ether');
       expect(registry.read().servers.map(record => record.id)).toEqual(hidden ? [added.id] : ['ether', added.id]);
+    }
+  });
+
+  test('a registry put back after its key was cleared lists the removed row, selected', () => {
+    const host = 'https://host.example';
+    const secrets = new MemoryStore();
+    const registry = new ServerRegistry(secrets, host);
+    const added = registry.add('jellyfin', 'Added', 'https://added.example');
+    registry.select(added.id);
+    registry.remove('ether');
+    const restore = registry.remove(added.id);
+    secrets.values.delete('vela.servers');
+    restore();
+    expect(registry.read()).toEqual({ selectedId: added.id, servers: [added], hiddenEtherOrigin: host });
+  });
+
+  test('a registry put back where the host\'s own server is listed keeps it selected after another window saved it selected, as its fallback or chosen', () => {
+    const host = 'https://host.example';
+    for (const chosen of [false, true]) {
+      const secrets = new MemoryStore();
+      const registry = new ServerRegistry(secrets, host);
+      const added = registry.add('jellyfin', 'Added', 'https://added.example');
+      registry.select(added.id);
+      const restore = registry.remove(added.id);
+      const other = new ServerRegistry(secrets, host);
+      if (chosen) other.select('ether');
+      else {
+        const third = other.add('plex', 'Third', 'https://third.example');
+        other.select(third.id);
+        other.remove(third.id);
+      }
+      restore();
+      expect(registry.read()).toEqual({ selectedId: 'ether', servers: [{ id: 'ether', name: 'Vela', kind: 'ether', origin: host, basePath: '/' }, added] });
     }
   });
 
