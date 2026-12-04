@@ -162,7 +162,8 @@ const styles = StyleSheet.create({
   close: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff12' },
   closeFocused: { backgroundColor: '#ffffff33' },
   closeText: { color: '#f5f1e9', fontSize: 18 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, paddingBottom: 8 },
+  // A focused card grows by 4% about its centre; the padding keeps its outline inside the scroll area.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 20, padding: 10 },
   card: { width: 300, borderRadius: 18, backgroundColor: '#1b1f26', borderWidth: 2, borderColor: 'transparent', overflow: 'hidden' },
   cardSmall: { width: '100%' },
   cardSelected: { borderColor: '#dcb998' },
