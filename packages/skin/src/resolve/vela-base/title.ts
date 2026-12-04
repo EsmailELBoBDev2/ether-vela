@@ -177,7 +177,7 @@ export const versionsAction: BoxNode = {
   ],
 };
 
-const clientLaunchUnavailable: Node = {
+export const clientLaunchUnavailable: Node = {
   type: 'text',
   role: 'status',
   testId: 'detail-client-launch-unavailable',

@@ -18,6 +18,16 @@ test('a heading uses both lines before reducing its font size', () => {
   expect(title.scale).toBeLessThan(1);
 });
 
+test('a leading zero stays with the rest of a wrapped heading', () => {
+  const title = fit('0 Kara no Shogi - Shogi Youchien Ayumi-Gumi', 225);
+  expect(title).toEqual({ text: '0 Kara no Shogi - Shogi\nYouchien Ayumi-Gumi', scale: 1 });
+});
+
+test('a long multi-word heading keeps its prefix on every available line', () => {
+  expect(fit('One two three four five six seven eight nine ten eleven twelve', 90, 3))
+    .toEqual({ text: 'One two three\nfour five six\nseven eight…', scale: TITLE_SCALE_FLOOR });
+});
+
 test('a title uses the common floor before truncating at a whole word', () => {
   expect(fit('First EnormouslyLongWord', 55)).toEqual({ text: 'First…', scale: TITLE_SCALE_FLOOR });
   expect(fit('Game Boy', 70, 2, 16).scale).toBeLessThan(1);
