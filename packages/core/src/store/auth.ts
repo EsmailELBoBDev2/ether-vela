@@ -15,7 +15,7 @@ import { adoptViewer, ServerCredentials, type ServerKind } from '../session/serv
 import type { SavedAccount, ViewerSelection } from '../session/viewers';
 import { msg, time } from '../i18n';
 import type { Downloads } from './downloads';
-import type { VelaPlatform } from './platform';
+import type { ExternalAuthWindow, VelaPlatform } from './platform';
 import type { Session } from './session';
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
@@ -233,7 +233,7 @@ export class Auth {
   private profileGeneration = 0;
   private quickGeneration = 0;
   private plexTimer?: ReturnType<typeof setTimeout>;
-  private plexAuthorization?: { navigate(url: string): void; close(): void };
+  private plexAuthorization?: ExternalAuthWindow;
   /** An open profile choice: Ether's selection token, or for a directly linked Plex server the
    * account that lists and switches its Home and the server's machine identifier. */
   private plexSelection?: { token: string; expiresAt: string; serverId: string; switching: boolean; enroll?: boolean; direct?: { accountToken: string; machine: string } };
@@ -730,6 +730,10 @@ export class Auth {
     const connection = this.session.selected();
     const epoch = this.session.epoch;
     const current = () => generation === this.plexGeneration && epoch === this.session.epoch && connection === this.session.selected();
+    const windowClosed = () => {
+      this.cancelPlex();
+      this.patch({ error: msg('connect.plex.windowClosed') });
+    };
     try {
       const options = await this.options(connection);
       if (!options.plexAvailable) throw new Error('Plex sign-in is not offered by this server');
@@ -746,10 +750,13 @@ export class Auth {
       }
       const pin = await createPlexPin(this.session.device, !!authorization);
       if (!current()) return;
+      if (authorization?.isClosed?.()) { windowClosed(); return; }
       if (authorization) authorization.navigate(plexAuthUrl(this.session.device.id, pin.code));
       this.patch({ error: '', plex: { code: authorization ? '' : pin.code, linkUrl: authorization ? '' : 'https://plex.tv/link', state: 'waiting', choices: [], profiles: [] } });
       const poll = async () => {
         if (!current()) return;
+        // Plex can close the popup after approval. Confirm the PIN once more before giving up.
+        const closed = authorization?.isClosed?.();
         try {
           const approved = await pollPlexPin(this.session.device, pin);
           if (!current()) return;
@@ -768,12 +775,18 @@ export class Auth {
             await adoptViewer(connection.credentials, answer);
             this.cancelPlex();
             await this.finishSignIn();
+          } else if (closed) {
+            windowClosed();
           } else if (Date.parse(pin.expiresAt) <= Date.now()) {
             this.cancelPlex();
             this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
           } else this.plexTimer = setTimeout(() => void poll(), 2000);
         } catch (error) {
           if (!current()) return;
+          if (closed) {
+            windowClosed();
+            return;
+          }
           this.cancelPlex();
           if (error instanceof VelaError && error.detail.code === 'plex_pin_expired') {
             this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });

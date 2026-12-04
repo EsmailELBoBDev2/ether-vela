@@ -988,6 +988,7 @@
   "connect.plex.recommended": "Recommended",
   "connect.plex.expired": "That code expired.",
   "connect.plex.failed": "Plex couldn't link this time.",
+  "connect.plex.windowClosed": "The Plex window was closed.",
   "connect.signIn.eyebrow": "Sign in",
   "connect.quick.start": "Use Quick Connect",
   "connect.quick.waiting": "Approve this code in your server's Quick Connect…",

@@ -102,8 +102,9 @@ export function platform(): VelaPlatform {
       return {
         navigate: url => {
           if (popup && !popup.closed) popup.location.href = url;
-          else window.open(url, '_blank', 'noopener');
+          else if (!popup) window.open(url, '_blank', 'noopener');
         },
+        isClosed: () => popup?.closed === true,
         close: () => { if (popup && !popup.closed) popup.close(); },
       };
     },

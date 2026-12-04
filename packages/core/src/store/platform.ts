@@ -11,6 +11,13 @@ export type MediaCapabilities = Pick<
   | 'dolbyVisionProfiles' | 'dolbyVisionReshape' | 'audioOutput' | 'features'
 >;
 
+export interface ExternalAuthWindow {
+  navigate(url: string): void;
+  close(): void;
+  /** Available when the host can observe the window it opened. */
+  isClosed?(): boolean;
+}
+
 export interface VelaPlatform {
   /** The Ether server the app belongs to: the serving page's origin when Ether hosts the web app,
    * the configured one natively. Absent in a standalone app (the desktop apps), where every server,
@@ -39,7 +46,7 @@ export interface VelaPlatform {
   };
   /** Start an account-authorization window from the viewer's press, before network work loses
    * the browser's user gesture. Browser and desktop hosts provide this; TVs and native apps do not. */
-  beginExternalAuth?(): { navigate(url: string): void; close(): void };
+  beginExternalAuth?(): ExternalAuthWindow;
   /** This device plays YouTube trailers in YouTube's privacy-enhanced embed when the server allows it
    * (platformEmbedsTrailers: browsers, desktops, phones and tablets; never TVs). */
   trailerEmbed?: boolean;
