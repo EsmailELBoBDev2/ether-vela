@@ -458,7 +458,8 @@ export class JellyfinAdapter
     /** Names the library of the titles of server-wide rows (Continue Watching, Next Up, Recently
      * Added), whose items do not say: an episode or season by its series, others by themselves.
      * First by the title's own ParentId on the row (`parents`), when it is one of the viewer's views
-     * (a server may list a movie or series under the view itself): no request. Else by its ancestors
+     * (a server may list a movie or series under the view itself), over a library named before (the
+     * server may have moved it): no request. Else by its ancestors
      * (lookUpLibrary): at most 40 new lookups a read; Home waits for them, and for the views, at most
      * lookupDeadlineMs, and only while the viewer hides a library (libraryWait); else they run on
      * behind the read. A title still unknown then names none (while the viewer hides a library, Home
@@ -477,15 +478,16 @@ export class JellyfinAdapter
             const byParent = new Map<string, string>();
             let started = 0;
             for (const key of titles) {
-                if (context.libraryOf.has(key)) continue;
+                // The title's own ParentId in this answer wins over what was named of it before.
                 const view = context.views.get(plainId(parents.get(key)));
                 if (view) { byParent.set(key, view); continue; }
+                if (context.libraryOf.has(key)) continue;
                 if (now - (context.missed.get(key) ?? -Infinity) < this.libraryMissMs || context.lookups.has(key)) continue;
                 if (started === 40 || (scope.slots === 0 && scope.queue.length >= 40)) continue;
                 this.lookUpLibrary(scope, context, key, parents.has(key));
                 started++;
             }
-            this.found(scope, context, byParent);
+            this.found(scope, context, byParent, true);
             const waits = titles.flatMap(key => context.lookups.get(key) ?? []);
             if (waits.length) await Promise.all(waits);
             return context;
@@ -523,12 +525,13 @@ export class JellyfinAdapter
         return scope.context;
     }
     /** Keeps the libraries found, while their lookups are still the current ones, and tells the
-     * listeners those named for the first time. */
-    private found(scope: LookupScope, context: LibraryLookups, found: ReadonlyMap<string, string>): void {
+     * listeners those named for the first time. A lookup's answer keeps what was named before; a
+     * ParentId a read was sent (`fresh`) replaces it. */
+    private found(scope: LookupScope, context: LibraryLookups, found: ReadonlyMap<string, string>, fresh = false): void {
         if (this.lookups !== scope || scope.context !== context) return;
         const named = new Map<string, string>();
         for (const [key, library] of found) {
-            if (context.libraryOf.has(key)) continue;
+            if (fresh ? context.libraryOf.get(key) === library : context.libraryOf.has(key)) continue;
             context.libraryOf.set(key, library);
             context.missed.delete(key);
             named.set(key, library);

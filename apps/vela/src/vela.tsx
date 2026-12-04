@@ -334,7 +334,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const multiviewContext = useMultiview();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();
-  const view = useViewState(shownHeroes(state).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
+  const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);
@@ -700,7 +700,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       <LaunchGate ready={launchReady(state.auth.phase, state.home.load, fontsReady, offlineAccess(state, pathname), !!resolved.error, state.home.slow,
         Platform.OS === 'web' && (pathname === '/' || pathname === '/search') && !!state.search.query.trim())}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
-        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
+        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
         {pathname === '/' && state.auth.phase === 'signed-in' && <ExitConfirmation

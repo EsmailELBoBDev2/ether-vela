@@ -46,7 +46,7 @@ export function environment({ state, view, live, route, entry, library, width, h
   const home = state.home;
   const navigation = navigationOf(state);
   const canLive = navigation.some(item => item.kind === 'live');
-  const shownHome = shownHomeOf(home.value, canLive, homeHiddenLibraries(state));
+  const shownHome = shownHomeOf(home.value, canLive, homeHiddenLibraries(state), view.heldHero);
   const title = route === 'title' || route === 'watch' ? state.titles[entry] : undefined;
   const source = title?.value;
   const season = inlineSeason(source);
@@ -115,7 +115,7 @@ export function createEnvironmentReader() {
     const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, state.search.query,
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
-      resume, view.flags, view.heroIndex, view.still,
+      resume, view.flags, view.heroIndex, view.heldHero, view.still,
       input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, state.previews.rowId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit, state.playerSettings.trailerPreviews,
       state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];
     const key = `${route}:${entry}:${library ?? ''}`, previous = routes.get(key);

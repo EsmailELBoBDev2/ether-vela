@@ -16,6 +16,8 @@ interface Props {
   /** Home is the route in front. */
   onHome: boolean;
   heroIndex: number;
+  /** The hero on show held past the hero slots (ViewState.heldHero). */
+  heldHero?: string;
   still: boolean;
   searchFocused: boolean;
   menuOpen: boolean;
@@ -31,11 +33,11 @@ function useForeground(): boolean {
   return active;
 }
 
-export function Previews({ store, state, onHome, heroIndex, still, searchFocused, menuOpen, children }: Props) {
+export function Previews({ store, state, onHome, heroIndex, heldHero, still, searchFocused, menuOpen, children }: Props) {
   const foreground = useForeground();
   const { pointerHover, focusNavigation } = usePreviewInput();
   const home = state.home.value;
-  const heroes = shownHeroes(state);
+  const heroes = shownHeroes(state, heldHero);
   const hero = heroes[heroIndex % Math.max(1, heroes.length)];
   // The heroes whose art is on screen, as their heroPreview widgets report it.
   const [visibleHeroes, setVisibleHeroes] = useState<ReadonlySet<string>>(() => new Set());

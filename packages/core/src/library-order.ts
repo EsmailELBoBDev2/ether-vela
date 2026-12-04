@@ -65,10 +65,14 @@ export function withNamedLibraries<T extends { id: string; showId?: string; libr
 export const HERO_SLOTS = 6;
 
 /** The heroes Home shows: the first HERO_SLOTS candidates, in rank order, that are not in a library
- * the viewer hid. The same list when none is left out. */
-export function shownHeroCards<T extends { libraryId?: string; kind?: string; media?: unknown }>(heroes: T[], hidden: readonly string[] | undefined): T[] {
+ * the viewer hid. The hero on show (`held`) that ranks below them now, still not hidden, takes the
+ * last slot. The same list when none is left out. */
+export function shownHeroCards<T extends { id?: string; libraryId?: string; kind?: string; media?: unknown }>(heroes: T[], hidden: readonly string[] | undefined, held?: string): T[] {
   const kept = withoutHiddenLibraries(heroes, hidden);
-  return kept?.length > HERO_SLOTS ? kept.slice(0, HERO_SLOTS) : kept;
+  if (!(kept?.length > HERO_SLOTS)) return kept;
+  const shown = kept.slice(0, HERO_SLOTS);
+  const hero = held === undefined || shown.some(item => item.id === held) ? undefined : kept.find(item => item.id === held);
+  return hero ? [...shown.slice(0, HERO_SLOTS - 1), hero] : shown;
 }
 
 /** What tells a library apart from others with its name: its kind when the name is shared across

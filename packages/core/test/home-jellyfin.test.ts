@@ -667,3 +667,205 @@ describe('pages held or being read when the first library is hidden', () => {
     } finally { held.resolve(); }
   });
 });
+
+describe('a title the server moved to another library', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  const labels = (store: Awaited<ReturnType<typeof signedIn>>) => store.getState().home.value!.rows[0]!.items.map(card => `${card.id}@${card.libraryId}`);
+  const shownNow = (store: Awaited<ReturnType<typeof signedIn>>) => {
+    const state = store.getState();
+    const hidden = homeHiddenLibraries(state);
+    return (state.home.value?.rows ?? []).flatMap(row => withoutHiddenLibraries(row.items, hidden).map(card => card.id));
+  };
+
+  test('a waiting read takes the ParentId it was sent over the library named before', async () => {
+    let parent = 'library-A';
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+    });
+    const store = await signedIn();
+    hide(store, 'library-C');
+    await store.home.load();
+    expect(labels(store)).toEqual(['m1@library-A']);
+    parent = 'library-B';
+    await store.home.load();
+    expect(labels(store)).toEqual(['m1@library-B']);
+    store.libraryOrders.setHidden('library-B', true);
+    await settle();
+    expect(shownNow(store)).toEqual([]);
+  });
+
+  test('a read that does not wait keeps the ParentId it was sent, and a hide after it never shows the title', async () => {
+    let parent = 'library-A';
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B')] },
+    });
+    const store = await signedIn();
+    await store.home.load();
+    await until(() => labels(store)[0] === 'm1@library-A');
+    parent = 'library-B';
+    await store.home.load();
+    await settle();
+    // What the read learned is what the next read, a See all page here, names.
+    await store.rows.load('resume');
+    expect(store.getState().rows.resume?.value?.items.map(card => `${card.id}@${card.libraryId}`)).toEqual(['m1@library-B']);
+    const leaks: string[] = [];
+    const stop = store.subscribe(() => {
+      const state = store.getState();
+      const hidden = homeHiddenLibraries(state);
+      if (hidden?.length && withoutHiddenLibraries(state.home.value?.rows.flatMap(row => row.items) ?? [], hidden).length) leaks.push('m1');
+    });
+    store.libraryOrders.setHidden('library-B', true);
+    await until(() => store.getState().home.load === 'ready');
+    await settle();
+    stop();
+    expect(leaks).toEqual([]);
+    expect(labels(store)).toEqual(['m1@library-B']);
+  });
+
+  test('an Ancestors answer before the ParentId gives way to it', async () => {
+    let parent: string | undefined;
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ...(parent ? { ParentId: parent } : {}) }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+      'GET /jf/Items/m1/Ancestors': [view('library-A')],
+    });
+    const store = await signedIn();
+    hide(store, 'library-C');
+    await store.home.load();
+    expect(labels(store)).toEqual(['m1@library-A']);
+    parent = 'library-B';
+    await store.home.load();
+    expect(labels(store)).toEqual(['m1@library-B']);
+  });
+
+  test('an Ancestors answer after the ParentId confirmed it changes nothing', async () => {
+    const old = Promise.withResolvers<void>();
+    let parent: string | undefined;
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ...(parent ? { ParentId: parent } : {}) }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+      'GET /jf/Items/m1/Ancestors': async () => { await old.promise; return [view('library-A')]; },
+    });
+    const store = await signedIn();
+    try {
+      hide(store, 'library-C');
+      await store.home.load();
+      parent = 'library-B';
+      await store.home.load();
+      expect(labels(store)).toEqual(['m1@library-B']);
+      old.resolve();
+      await settle();
+      parent = undefined;
+      await store.home.load();
+      expect(labels(store)).toEqual(['m1@library-B']);
+    } finally { old.resolve(); }
+  }, 5_000);
+});
+
+describe('Home pages held when the first library is hidden', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  const reads = (seen: Seen[], path: string) => seen.filter(({ url }) => url.pathname === path).length;
+  const leaksOf = (store: Awaited<ReturnType<typeof signedIn>>, id: string) => {
+    const leaks: string[] = [];
+    const record = () => {
+      const state = store.getState();
+      const hidden = homeHiddenLibraries(state);
+      if (hidden?.length && withoutHiddenLibraries(state.rows[id]?.value?.items ?? [], hidden).some(card => card.id === 'm1')) leaks.push(state.rows[id]?.load ?? 'none');
+    };
+    return { leaks, stop: store.subscribe(record) };
+  };
+
+  test('a See all page whose shelf a refresh took off Home is dropped; a library page is kept', async () => {
+    let parent = 'library-A';
+    let sections: Record<string, string> = { homesection0: 'resume', homesection1: 'nextup' };
+    signedInRoutes({
+      'GET /jf/DisplayPreferences/usersettings': () => ({ CustomPrefs: sections }),
+      'GET /jf/Users/A/Items/Resume': { Items: [{ ...film, Id: 'm2', ParentId: 'library-C' }], TotalRecordCount: 1 },
+      'GET /jf/Shows/NextUp': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+    });
+    const store = await signedIn();
+    await store.home.load();
+    await store.rows.load('nextup');
+    await until(() => store.getState().rows.nextup?.value?.items[0]?.libraryId === 'library-A');
+    const shelf = { ...store.getState().home.value!.rows[0]!, id: 'library:library-C:played', name: 'Watched' };
+    store.rows.seed(shelf);
+    sections = { homesection0: 'resume' };
+    await store.home.load();
+    expect(store.getState().home.value!.rows.map(row => row.id)).toEqual(['resume']);
+    parent = 'library-B';
+    const page = leaksOf(store, 'nextup');
+    store.libraryOrders.setHidden('library-B', true);
+    await until(() => store.getState().home.load === 'ready');
+    await settle();
+    page.stop();
+    expect(page.leaks).toEqual([]);
+    expect(store.getState().rows.nextup).toBeUndefined();
+    expect(store.getState().rows['library:library-C:played']?.value?.items.map(card => card.id)).toEqual(['m2']);
+  });
+
+  test('a See all page read before Home is dropped when the first library is hidden while Home is first read', async () => {
+    const held = Promise.withResolvers<void>();
+    let parent = 'library-A';
+    let hold = false;
+    const seen = signedInRoutes({
+      'GET /jf/DisplayPreferences/usersettings': { CustomPrefs: { homesection0: 'resume', homesection1: 'nextup' } },
+      'GET /jf/Users/A/Items/Resume': async () => { if (hold) await held.promise; return { Items: [{ ...film, Id: 'm2', ParentId: 'library-C' }], TotalRecordCount: 1 }; },
+      'GET /jf/Shows/NextUp': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+    });
+    const store = await signedIn();
+    try {
+      await store.rows.load('nextup');
+      await settle();
+      await store.rows.load('nextup');
+      expect(store.getState().rows.nextup?.value?.items[0]?.libraryId).toBe('library-A');
+      hold = true;
+      void store.home.load();
+      await until(() => reads(seen, '/jf/Users/A/Items/Resume') === 1);
+      expect(store.getState().home.value).toBeUndefined();
+      parent = 'library-B';
+      const page = leaksOf(store, 'nextup');
+      store.libraryOrders.setHidden('library-B', true);
+      hold = false;
+      held.resolve();
+      await until(() => store.getState().home.load === 'ready');
+      await settle();
+      page.stop();
+      expect(page.leaks).toEqual([]);
+      expect(store.getState().rows.nextup).toBeUndefined();
+    } finally { held.resolve(); }
+  });
+});
+
+describe('paging a Home shelf when the first library is hidden', () => {
+  test('the page being read is the last one asked for that cursor', async () => {
+    const held = Promise.withResolvers<void>();
+    const titles = Array.from({ length: 45 }, (_, i) => ({ ...film, Id: `c${i}`, Name: `C ${i}`, ParentId: 'library-C' }));
+    let holding = true;
+    const seen = signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': async ({ url }: Seen) => {
+        const start = Number(url.searchParams.get('StartIndex') ?? 0), limit = Number(url.searchParams.get('Limit') ?? 100);
+        if (start > 0 && holding) { holding = false; await held.promise; }
+        return { Items: titles.slice(start, start + limit), TotalRecordCount: titles.length };
+      },
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+    });
+    const at = (cursor: string) => seen.filter(({ url }) => url.pathname === '/jf/Users/A/Items/Resume' && url.searchParams.get('StartIndex') === cursor).length;
+    const store = await signedIn();
+    try {
+      await store.home.load();
+      expect(store.getState().home.value!.rows[0]!.nextCursor).toBe('20');
+      const paging = store.home.rowItems('resume');
+      await until(() => at('20') === 1);
+      store.libraryOrders.setHidden('library-B', true);
+      await until(() => store.getState().home.load === 'ready' && store.getState().home.value?.rows[0]?.nextCursor === '20');
+      held.resolve();
+      await paging;
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(at('20')).toBe(1);
+    } finally { held.resolve(); }
+  });
+});

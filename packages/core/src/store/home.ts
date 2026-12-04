@@ -168,8 +168,9 @@ export class Home {
     this.reconcileGeneration++;
     this.reconcileController?.abort();
     this.reconcileController = undefined;
-    // Home's own See all pages go (a library's pages stay); one being read shows nothing until it
-    // reads again when it lands (Rows.load).
+    // Home's own See all pages go, those of shelves Home no longer lists and those read before Home
+    // too (a library's pages, `library:<id>:<row>`, stay: they name their titles by that library,
+    // not by the lookups); one being read shows nothing until it reads again when it lands (Rows.load).
     const reread = state.home.load !== 'idle';
     if (reread) {
       this.controller?.abort();
@@ -180,7 +181,7 @@ export class Home {
     const now = this.box.get();
     const shelves = new Set(now.home.value?.rows.map(row => row.id));
     const rows = Object.fromEntries(Object.entries(now.rows).flatMap(([id, page]) =>
-      !shelves.has(id) ? [[id, page]] : page.load === 'loading' ? [[id, loading<Row>()]] : []));
+      !shelves.has(id) && /^library:[^:]+:/.test(id) ? [[id, page]] : page.load === 'loading' ? [[id, loading<Row>()]] : []));
     this.box.replace({ ...now, rows, home: reread ? { ...initialHome, progressRevision: now.home.progressRevision } : now.home });
     if (reread) void this.load();
   }
@@ -698,7 +699,9 @@ export class Home {
     try {
       connection = await this.session.ready();
       for (let cursor = row.nextCursor; asked < pages && cursor;) {
-        if (owned && !owned()) break;
+        // A read-on that no longer owns the shelf, or any paging once Home stopped trusting the
+        // libraries it was read with (distrustLibraries), asks for no more.
+        if ((owned && !owned()) || trusted !== this.trusted) break;
         asked++;
         const data = await connection.adapter.row(rowId, cursor, PAGE_ITEMS);
         if (data.id !== rowId) throw new Error('Wrong row returned');
@@ -707,7 +710,7 @@ export class Home {
         }
         const images = await connection.images();
         this.session.check(epoch, 'home row');
-        if (owned && !owned()) break;
+        if ((owned && !owned()) || trusted !== this.trusted) break;
         let added = 0;
         const read = cursor;
         this.box.update('home', home => {

@@ -640,3 +640,42 @@ describe('the hero on show follows its title when the shown heroes change', () =
     expect(after([], 0, ['heat', 'pilot'])).toBe(0);
   });
 });
+
+describe('the sixth hero on show when a late library places a title ahead of it', () => {
+  const { heroOnShow } = navigation;
+  const card = (id: string, libraryId?: string) => ({ id, kind: 'movie', ...(libraryId ? { libraryId } : {}) });
+  const ranked = (late?: string) => [card('h1', 'movies'), card('x', late), ...['h2', 'h3', 'h4', 'h5'].map(id => card(id, 'movies')), card('h6', 'shows')];
+  const stateOf = (late: string | undefined, hidden: string[]) => ({ ...state({ order: [], hidden }),
+    home: ready({ rows: [], hero: ranked(late), heroActions: [], heroPreviewIds: [] }) }) as unknown as VelaState;
+  const heroesOf = (s: VelaState) => (held?: string) => shownHeroes(s, held).map(item => item.id);
+  const before = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
+  test('the sixth hero stays on show, and the next turn goes on from it', () => {
+    expect(heroesOf(stateOf(undefined, ['music']))()).toEqual(before);
+    const named = stateOf('movies', ['music']);
+    // Without it, the sixth would fall out of the six shown.
+    expect(heroesOf(named)()).toEqual(['h1', 'x', 'h2', 'h3', 'h4', 'h5']);
+    const kept = heroOnShow(before, 5, heroesOf(named));
+    expect(kept.ids[kept.index]).toBe('h6');
+    expect(kept.held).toBe('h6');
+    // What Home draws holds the same hero at that index.
+    const drawn = homeForNavigation(named.home.value, true, ['music'], kept.held);
+    expect(drawn?.hero.map(item => item.id)).toEqual([...kept.ids]);
+    // The next turn: the first hero, then the six as they are now.
+    const turned = (kept.index + 1) % kept.ids.length;
+    const next = heroOnShow(kept.ids, turned, heroesOf(named));
+    expect(next.held).toBeUndefined();
+    expect([...next.ids]).toEqual(['h1', 'x', 'h2', 'h3', 'h4', 'h5']);
+    expect(next.ids[next.index]).toBe('h1');
+    expect(next.ids[(next.index + 1) % next.ids.length]).toBe('x');
+  });
+
+  test('the sixth hero whose library is hidden gives way to the first shown hero', () => {
+    const hidden = stateOf(undefined, ['music', 'shows']);
+    const after = heroOnShow(before, 5, heroesOf(hidden));
+    expect(after.held).toBeUndefined();
+    expect(after.index).toBe(0);
+    expect(after.ids[0]).toBe('h1');
+    expect(after.ids).not.toContain('h6');
+  });
+});

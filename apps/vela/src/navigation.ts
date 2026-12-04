@@ -34,14 +34,14 @@ export function isLiveDestination(libraries: Destination[] | undefined, id: stri
  * goes, unless it has more: it stays, empty, with its See all, which reads on from where Home
  * stopped (Home reads it on a few pages by itself, no further). The store keeps every title, so
  * showing a library again brings its titles straight back. */
-export function homeForNavigation(home: VelaState['home']['value'], showLive: boolean, hidden?: readonly string[]): VelaState['home']['value'] {
+export function homeForNavigation(home: VelaState['home']['value'], showLive: boolean, hidden?: readonly string[], held?: string): VelaState['home']['value'] {
   if (!home) return home;
   const rows = home.rows.flatMap(row => {
     if (!showLive && (row.purpose === 'live' || row.items.some(item => item.kind === 'channel'))) return [];
     const items = withoutHiddenLibraries(row.items, hidden);
     return items === row.items ? [row] : items.length || row.continuation === 'more' ? [{ ...row, items }] : [];
   });
-  const hero = shownHeroCards(home.hero, hidden);
+  const hero = shownHeroCards(home.hero, hidden, held);
   const heroActions = shownHeroActions(home, hero, hidden);
   if (hero === home.hero && heroActions === home.heroActions && rows.length === home.rows.length && rows.every((row, index) => row === home.rows[index])) return home;
   if (hero === home.hero) return { ...home, rows, heroActions };
@@ -67,9 +67,10 @@ function shownHeroActions(home: HomeModel, hero: Card[], hidden: readonly string
   return changed ? actions : kept;
 }
 
-/** The heroes Home draws (env.home's): the hero rotation and the trailer previews count these. */
-export function shownHeroes(state: Pick<VelaState, 'auth' | 'home' | 'libraryOrders'>): Card[] {
-  return shownHeroCards(state.home.value?.hero ?? [], homeHiddenLibraries(state));
+/** The heroes Home draws (env.home's): the hero rotation and the trailer previews count these.
+ * `held`: the hero on show, kept while a late library ranks it below the slots (heroOnShow). */
+export function shownHeroes(state: Pick<VelaState, 'auth' | 'home' | 'libraryOrders'>, held?: string): Card[] {
+  return shownHeroCards(state.home.value?.hero ?? [], homeHiddenLibraries(state), held);
 }
 
 /** The index of the hero on show once the heroes shown change from `before` to `after`: the same
@@ -79,6 +80,20 @@ export function heroAfter(before: readonly string[], index: number, after: reado
   const id = before[index % Math.max(1, before.length)];
   const at = id === undefined ? -1 : after.indexOf(id);
   return at >= 0 ? at : 0;
+}
+
+/** The heroes shown and the one on show once what Home shows changes from `before` (heroesOf: the
+ * heroes shown, holding a given one). A hero on show that only ranks below the slots now (a library
+ * named late placed a title ahead of it) is held there, the same title, until the rotation moves on;
+ * one hidden or gone gives way to the first (heroAfter). */
+export function heroOnShow(before: readonly string[], index: number, heroesOf: (held?: string) => readonly string[]): { ids: readonly string[]; index: number; held?: string } {
+  const ids = heroesOf();
+  const id = before[index % Math.max(1, before.length)];
+  if (id !== undefined && !ids.includes(id)) {
+    const holding = heroesOf(id);
+    if (holding.includes(id)) return { ids: holding, index: holding.indexOf(id), held: id };
+  }
+  return { ids, index: heroAfter(before, index, ids) };
 }
 
 /** The row a See all page starts from. Opened from Home, Home's row as read, titles of hidden
@@ -92,11 +107,11 @@ export function rowAsRead(home: VelaState['home']['value'], row: Row, fromHome: 
 /** homeForNavigation that gives back the same Home while the Home read, `showLive` and the hidden
  * libraries stay the same, so Home's rows are not drawn again for a hero turn, a preview or a flag. */
 export function memoHomeForNavigation(): typeof homeForNavigation {
-  let last: { home: VelaState['home']['value']; showLive: boolean; hidden: string; value: VelaState['home']['value'] } | undefined;
-  return (home, showLive, hidden) => {
+  let last: { home: VelaState['home']['value']; showLive: boolean; hidden: string; held?: string; value: VelaState['home']['value'] } | undefined;
+  return (home, showLive, hidden, held) => {
     const key = (hidden ?? []).join('\n');
-    if (last && last.home === home && last.showLive === showLive && last.hidden === key) return last.value;
-    last = { home, showLive, hidden: key, value: homeForNavigation(home, showLive, hidden) };
+    if (last && last.home === home && last.showLive === showLive && last.hidden === key && last.held === held) return last.value;
+    last = { home, showLive, hidden: key, held, value: homeForNavigation(home, showLive, hidden, held) };
     return last.value;
   };
 }
