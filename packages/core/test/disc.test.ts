@@ -445,11 +445,9 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
       timelineOriginSeconds: 520 }],
     fallback: { state: 'unsupported' },
   } satisfies Parameters<typeof mediaPlan>[0];
-  const menu: DiscSession = {
-    ...value(1), format: 'bdj',
-    state: { mode: 'stream', stream: { width: 1920, height: 1080, pointer: false,
-      plan: { ...chapterPlan, sessionId: 'rendered-menu', positionSeconds: 0, live: { mode: 'low-delay' } } } },
-  };
+  const menuStream = { width: 1920, height: 1080, pointer: false,
+    plan: { ...chapterPlan, sessionId: 'rendered-menu', positionSeconds: 0, live: { mode: 'low-delay' as const } } };
+  const menu: DiscSession = { ...value(1), format: 'bdj', state: { mode: 'stream', stream: menuStream } };
   const inputReply = gate<DiscSession>();
   const received: DiscInput[] = [];
   let opens = 0;
@@ -486,14 +484,20 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
     await eventually(() => f.poll.length >= 3 && f.state().session?.state.mode === 'scene');
     expect(received).toHaveLength(entry === 'chapter' ? 2 : 1);
     const openingPoll = f.poll.at(-1)!;
-    openingPoll.reply.resolve({ ...menu, revision: 2 });
+    openingPoll.reply.resolve({ ...menu, revision: 2, state: { mode: 'stream', stream: menuStream, navigationReady: false } });
+    await eventually(() => f.state().status === 'active');
+    expect(received).toHaveLength(entry === 'chapter' ? 2 : 1);
+    expect(rejectedEarly).toBe(false);
+    await eventually(() => f.poll.at(-1) !== openingPoll);
+    const readyPoll = f.poll.at(-1)!;
+    readyPoll.reply.resolve({ ...menu, revision: 3 });
     expect(await back).toBe(true);
     expect(rejectedEarly).toBe(entry === 'chapter');
     expect(f.state().session?.state.mode).toBe('stream');
     expect(received).toMatchObject(entry === 'chapter' ? [
       { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },
     ] : [{ action: 'key', key: 'ok' }]);
-    await eventually(() => f.poll.at(-1) !== openingPoll);
+    await eventually(() => f.poll.at(-1) !== readyPoll);
     f.poll.at(-1)!.reply.resolve({ ...menu, revision: 5, state: { mode: 'ended', reason: 'stopped', message: 'The disc runtime stopped.' } });
     await eventually(() => f.state().status === 'error');
     expect(f.state().error).toBe('The disc runtime stopped.');

@@ -369,7 +369,7 @@ export class Disc {
         if (this.run !== run || disc.status === 'error') finish(false);
         else if (disc.status === 'active' && next && !next.preparing &&
           (next.mode === 'scene' && !streamOnly && (scene === undefined || next.scene.id === scene) ||
-           next.mode === 'stream' && scene === undefined)) finish(true);
+           next.mode === 'stream' && scene === undefined && (!streamOnly || next.navigationReady !== false))) finish(true);
       };
       const unsubscribe = this.box.subscribe(check);
       const timer = setTimeout(() => finish(false), streamOnly ? streamedMenuReturnMs : menuReturnMs);
