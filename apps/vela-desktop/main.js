@@ -4,13 +4,14 @@
 // It is standalone: the page is told so, and connects to any Ether, Jellyfin, Emby or Plex server.
 'use strict';
 const { createCompanionControllers } = require('./companion-controllers');
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, screen, session, shell } = require('electron');
 const { loadNativeHost, attachNativePlayer } = require('./native-player');
 const { attachFullscreen } = require('./fullscreen');
 const { attachLoadGuard } = require('./load-guard');
 const { bundleServer } = require('./bundle-server');
 const { Downloads, dispatch: downloadsCall } = require('./downloads');
 const { downloadsRoot, downloadsRoute } = require('./downloads-paths');
+const { protectedSecrets } = require('./secrets');
 const { attachRequestHeaders } = require('./embed-referrer');
 const nativeAdapter = loadNativeHost();
 const fs = require('node:fs');
@@ -256,6 +257,15 @@ if (!app.requestSingleInstanceLock()) {
     protocol.handle(SCHEME, bundleServer(UI, { downloads: downloadsRoute(downloadsRoot(app.getPath('userData'))) }));
     const trusted = event => event.senderFrame === event.sender.mainFrame
       && event.senderFrame?.url.startsWith(START);
+    const secrets = protectedSecrets(app.getPath('userData'), safeStorage);
+    ipcMain.on('vela:secrets', (event, method, key, value) => {
+      event.returnValue = { ok: false };
+      if (!trusted(event)) return;
+      try {
+        if (method === 'get') event.returnValue = { ok: true, value: secrets.get(key) };
+        if (method === 'set') { secrets.set(key, value); event.returnValue = { ok: true }; }
+      } catch { /* Keep secret values and storage errors out of IPC and logs. */ }
+    });
     // Every document's preload checks in before the page's scripts run; the guard reloads a
     // document that finishes loading without it.
     ipcMain.on('vela:shell-ready', event => {
@@ -268,7 +278,7 @@ if (!app.requestSingleInstanceLock()) {
       }
       const window = BrowserWindow.fromWebContents(event.sender);
       window?.__velaLoadGuard?.checkIn();
-      event.returnValue = { native: !!nativeAdapter, downloads: true, fullscreen: window?.isFullScreen() ?? false };
+      event.returnValue = { native: !!nativeAdapter, downloads: true, secrets: true, fullscreen: window?.isFullScreen() ?? false };
     });
     ipcMain.on('vela:toggle-window-fullscreen', event => {
       if (trusted(event)) BrowserWindow.fromWebContents(event.sender)?.velaFullscreen?.toggle();
