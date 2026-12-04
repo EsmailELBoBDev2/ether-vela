@@ -38,7 +38,7 @@ internal sealed class Playback : IDisposable
     static string Format(double n) => n.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>libmpv's video and audio outputs for a home-theatre PC. gpu-next over Direct3D 11 with
-    /// D3D11VA decoding; HDR goes to the display as HDR10 when Windows HDR is on (target-colorspace-hint)
+    /// hardware decoding with copied frames; HDR goes to the display as HDR10 when Windows HDR is on (target-colorspace-hint)
     /// and is tone-mapped by libplacebo otherwise; Dolby Vision RPUs are applied by libplacebo. Audio is
     /// WASAPI: bitstreams the receiver accepts pass through (exclusive, IEC 61937), PCM is shared or, when
     /// asked, exclusive at the source's own rate and bit depth.</summary>
@@ -47,7 +47,10 @@ internal sealed class Playback : IDisposable
         var options = new Dictionary<string, string>
         {
             ["vo"] = "gpu-next", ["gpu-api"] = "d3d11", ["gpu-context"] = "d3d11",
-            ["hwdec"] = HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-safe",
+            // Keep decoder surfaces out of the D3D11 renderer. Sharing them can hang the device.
+            ["hwdec"] = HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-copy",
+            // Use the stream's HDR metadata without dispatching a peak detection shader per frame.
+            ["hdr-compute-peak"] = "no",
             ["target-colorspace-hint"] = "auto", ["deinterlace"] = "auto",
             ["ao"] = "wasapi", ["audio-spdif"] = Spdif(settings, endpoint),
             ["audio-exclusive"] = settings.Exclusive ? "yes" : "no",

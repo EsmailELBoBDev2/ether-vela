@@ -8,15 +8,16 @@ ASF, RM, MPEG-PS) or its HLS.
 
 ## Video
 
-- **Renderer:** `vo=gpu-next` on Direct3D 11 (libplacebo), with D3D11VA hardware decoding
-  (`hwdec=auto-safe`; `VELA_HWDEC` overrides it). Software decoding covers what the GPU
+- **Renderer:** `vo=gpu-next` on Direct3D 11 (libplacebo), with copied hardware decode frames
+  (`hwdec=auto-copy`; development builds accept `VELA_HWDEC`). Software decoding covers what the GPU
   lacks: H.264, HEVC Main/Main10, AV1 (dav1d), VP9, VC-1, MPEG-2, MPEG-4 and others.
 - **10-bit:** the path is 10-bit end to end: P010 decode, a 10-bit swapchain in HDR, and
   dithering into 8-bit SDR.
 - **HDR10, HDR10+, HLG:** when Windows HDR is on for the monitor, mpv sends PQ BT.2020
   with HDR10 metadata to the display (`target-colorspace-hint`). Otherwise libplacebo
   tone-maps to the SDR display using the stream's own metadata, including HDR10+ dynamic
-  metadata. Windows has no per-frame HDR10+ path, so an HDR display receives static HDR10.
+  metadata. The Windows renderer uses that metadata for peak brightness. An HDR display
+  receives static HDR10 over the Windows display path.
 - **Dolby Vision 5, 7, 8.1, 8.4:** libplacebo applies the stream's RPU itself, so Profile 5's
   IPT colour is correct. The result goes out as HDR10 or tone-mapped SDR. Windows cannot
   send a Dolby Vision signal, so the card says "reshaped". Profile 7 plays its base layer
