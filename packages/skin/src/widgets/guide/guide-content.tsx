@@ -135,7 +135,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     if (!returning || !returnFromPlayback.current) return;
     const frame = requestAnimationFrame(() => {
       returnFromPlayback.current = false;
-      grid.current?.focusGrid();
+      grid.current?.restoreAfterPlayback();
     });
     return () => cancelAnimationFrame(frame);
   }, [visible]);

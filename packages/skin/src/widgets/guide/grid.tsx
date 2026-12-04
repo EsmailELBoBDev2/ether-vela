@@ -36,6 +36,8 @@ interface GuideDestination { channel: string; programme?: string; minute: number
 export interface GridHandle {
   /** Enter the grid at the selected channel and visible time. */
   focusGrid(channelId?: string): void;
+  /** Restore the retained viewport before taking back focus from fullscreen playback. */
+  restoreAfterPlayback(): void;
   leaveGrid(): void;
   selectChannel(channelId: string): boolean;
   /** Bring now into view; false when the shown day is not today. */
@@ -333,16 +335,6 @@ function SharedGuideGrid(props: GridProps) {
     if (!originShift) scrollTo(openingMinute, false);
   }, [layout, body.width, rail, openingMinute, originShift, scrollTo]);
 
-  const wasActive = useRef(props.active);
-  useLayoutEffect(() => {
-    const returning = props.active && !wasActive.current;
-    wasActive.current = props.active;
-    if (!scrollable || !returning || !landed.current || originShift) return;
-    // A retained route can resume with its DOM/native offset intact while the
-    // virtual window still reflects scroll notifications from under the player.
-    scrollTo(scrollX.value / scale, false);
-  }, [props.active, scrollable, originShift, scrollTo, scale, scrollX]);
-
   // Zooming keeps the time at the panel's left edge where it was.
   useLayoutEffect(() => {
     if (lastScale.current === scale) return;
@@ -443,6 +435,10 @@ function SharedGuideGrid(props: GridProps) {
       return true;
     },
     focusGrid: enterGrid,
+    restoreAfterPlayback() {
+      if (scrollable && landed.current) scrollTo(currentX() / scale, false);
+      enterGrid();
+    },
     jumpDay(day) {
       clearDirection();
       pending.current = null; initialFocus.current = true;
