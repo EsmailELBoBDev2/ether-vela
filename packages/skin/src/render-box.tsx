@@ -9,7 +9,7 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
@@ -55,7 +55,7 @@ import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scr
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 
@@ -85,9 +85,26 @@ function channelCard(channel: NonNullable<Ctx['ch']>): Card {
 
 const labelledActions = new Set(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
 
-function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css) {
+function titleAction(node: RNode, ctx: Ctx, env: Env): boolean {
+  if (node.kind !== 'box' || !node.press || !env.detail) return false;
+  const { action, arg } = node.press;
+  if (action === 'openDiscMenu' || action === 'openVersions') return true;
+  if (action === 'play') return node.testId === 'detail-play' || fill(arg, ctx, env).split('|')[0] === env.detail.title[0]?.id;
+  return action === 'playExtra' && !!env.detail.trailerId && fill(arg, ctx, env) === env.detail.trailerId;
+}
+
+function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css, reflow: boolean, ctx: Ctx, env: Env) {
   if (!node.press && rows['flex-direction'] === 'row' && node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) {
     rows['flex-wrap'] ??= 'wrap';
+    if (reflow && node.children.some(child => titleAction(child, ctx, env))) rows['flex-wrap'] = 'wrap';
+  }
+}
+
+function fitTitleActionContent(rows: Css) {
+  if (rows['flex-direction'] === 'row' && !rows.width) {
+    rows['min-width'] = '0px';
+    rows['flex-shrink'] = '1';
+    rows['max-width'] = '100%';
   }
 }
 
@@ -322,7 +339,8 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const parentGroup = useGroupLook(node);
   const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const band = useContext(Band);
-  const resume = useContext(PressLabelContent) === 'resume';
+  const labelContent = useContext(PressLabelContent);
+  const reflowTitle = useContext(ReflowTitleActions);
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
   if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
@@ -330,8 +348,9 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
-  wrapActionRow(node, rows);
-  if (resume) fitHeroResumePart(node, rows);
+  wrapActionRow(node, rows, reflowTitle, ctx, env);
+  if (labelContent === 'resume') fitHeroResumePart(node, rows);
+  if (labelContent === 'title-action') fitTitleActionContent(rows);
   const { text, fx, style } = useBoxLayout(node, rows, host);
   const pointer = useBoxPointer(node, style);
   if (fx.hidden) return null;
@@ -399,9 +418,11 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const host = useHost();
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
-  const inResume = useContext(PressLabelContent) === 'resume';
+  const labelContent = useContext(PressLabelContent);
+  const reflowTitle = useContext(ReflowTitleActions);
   const lead = useContext(RouteLead);
   const { env } = host;
+  const reflowAction = reflowTitle && titleAction(node, ctx, env);
   const titleControl = node.testId === 'detail-close' || node.testId === 'detail-back' ? node.testId : undefined;
   const titleChrome = env.route === 'title' && titleControl ? use(TitleChromeLayout) : undefined;
   const [cardMenu, setCardMenu] = useState<{ anchor: CardMenuAnchor; mode: CardMenuOpenMode } | null>(null);
@@ -536,9 +557,10 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
   if (actionLabel) rows['max-width'] ??= '100%';
-  wrapActionRow(node, rows);
+  wrapActionRow(node, rows, reflowTitle, ctx, env);
   if (resume) growHeroResume(rows);
-  if (inResume) fitHeroResumePart(node, rows);
+  if (labelContent === 'resume') fitHeroResumePart(node, rows);
+  if (labelContent === 'title-action') fitTitleActionContent(rows);
   const versions = node.press?.action === 'openVersions';
   if (versions && rows['flex-direction'] === 'row') {
     rows['flex-wrap'] = 'wrap';
@@ -569,6 +591,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
   let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
+  if (reflowAction) style = reflowTitleActionStyle(style as ViewStyle);
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
@@ -722,7 +745,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       </Inherited.Provider>
     );
   }
-  if (node.press) content = <PressLabelContent.Provider value={resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
+  if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
   const scrimTail = 32;
   const scrimBarHeight = header?.height || 80;
@@ -1105,10 +1128,10 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       // Vela base's compact scale) does the same; one drawn at its own width stacks Resume and a
       // labelled Restart full width, as that document laid them out.
       const page = env.small && !ctx.heroAct && id === env.detail?.title[0]?.id;
-      const pair = page && style.width === '100%';
-      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), `${titleId}|${source}|${audio}|0`, msg('ui.restart'), env.small && (!page || pair));
+      const pair = !reflowAction && page && style.width === '100%';
+      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), `${titleId}|${source}|${audio}|0`, msg('ui.restart'), !reflowAction && env.small && (!page || pair));
       const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
-      const stack = page && !pair;
+      const stack = reflowAction || page && !pair;
       element = resumeLayout
         ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View><SkinNode node={restart} ctx={ctx} /></View>
         : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '100%' }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;

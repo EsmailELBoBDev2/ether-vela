@@ -67,7 +67,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const labelContent = useContext(PressLabelContent);
   const resumeDetail = labelContent === 'resume' && heroResumeDetail(node);
   const versionsLabel = labelContent === 'versions';
-  const multilineLabel = resumeDetail || versionsLabel;
+  const multilineLabel = resumeDetail || versionsLabel || labelContent === 'title-action';
   const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !node.titleText && !resumeDetail;
   const compactHero = useContext(CompactHeroCopy) && !!ctx.hero;
   const compactText = compactHero ? compactHeroText(node.text) : undefined;
