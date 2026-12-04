@@ -1,9 +1,11 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
 import { waitForVideoPlayback } from './player-ready';
+import { signInMockViewer } from './sign-in';
 
-describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap' }, () => {
+describe('Quality-cap deterministic release gate', () => {
   test('a widescreen 720p film starts within the Wi-Fi cap', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
     const wifiCap = () => browser.evaluate(() => {
       const key = 'vela.pref.player-settings.' + JSON.stringify(['ether', 'viewer-demo']);
       const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
