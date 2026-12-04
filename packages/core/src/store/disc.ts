@@ -340,9 +340,12 @@ export class Disc {
     // Ether suspends the BD-J encoder during feature playback. The still-live VM
     // decides which menu the key opens and resumes the encoder on its own.
     if (!bdj) return accepted && this.waitForMenu(run);
-    if (accepted && await this.waitForMenu(run, undefined, false, true)) {
-      return this.waitForMenu(run, undefined, this.box.get().disc.session?.state.mode === 'stream');
-    }
+    // The server waits for an authored menu event in its input response. Once
+    // that event arrives, wait for the stream probe, without delaying a cold
+    // fallback when the VM has stayed in play mode.
+    const resumed = this.box.get().disc.session?.state;
+    if (accepted && this.run === run && resumed?.mode === 'stream') return this.waitForMenu(run, undefined, true);
+    if (accepted && this.run === run && resumed?.mode === 'scene' && !resumed.preparing) return true;
     if (this.run !== run && (this.run || !run.ended || this.box.get().disc.status !== 'idle')) return false;
     const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
     const reopened = this.run;
@@ -350,7 +353,7 @@ export class Disc {
     return !!reopened && this.waitForMenu(reopened, undefined, true);
   }
 
-  private waitForMenu(run: Run, scene?: string, streamOnly = false, awaitingWarmMenu = false): Promise<boolean> {
+  private waitForMenu(run: Run, scene?: string, streamOnly = false): Promise<boolean> {
     return new Promise(resolve => {
       const finish = (returned: boolean) => {
         unsubscribe();
@@ -361,12 +364,12 @@ export class Disc {
         const disc = this.box.get().disc;
         const next = disc.session?.state;
         if (this.run !== run || disc.status === 'error') finish(false);
-        else if ((disc.status === 'active' || awaitingWarmMenu) && next && !next.preparing &&
+        else if (disc.status === 'active' && next && !next.preparing &&
           (next.mode === 'scene' && !streamOnly && (scene === undefined || next.scene.id === scene) ||
            next.mode === 'stream' && scene === undefined)) finish(true);
       };
       const unsubscribe = this.box.subscribe(check);
-      const timer = setTimeout(() => finish(false), streamOnly ? streamedMenuReturnMs : awaitingWarmMenu ? 2000 : menuReturnMs);
+      const timer = setTimeout(() => finish(false), streamOnly ? streamedMenuReturnMs : menuReturnMs);
       check();
     });
   }
