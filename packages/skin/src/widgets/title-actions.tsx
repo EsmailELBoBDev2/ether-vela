@@ -15,7 +15,7 @@ import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionSheetFacts, versionSummary } from './versions';
+import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionIsUnavailable, versionSheetFacts, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -137,7 +137,7 @@ function VersionRow({ version, selected, disabled, small, run, controlRef }: {
 }) {
   const look = useLook();
   const { name, facts, release } = versionSheetFacts(version);
-  const unavailable = version.availability === 'unavailable';
+  const unavailable = versionIsUnavailable(version);
   const status = versionAvailability(version);
   const badge = version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
   const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });

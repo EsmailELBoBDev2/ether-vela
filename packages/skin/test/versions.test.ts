@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary } from '../src/widgets/versions';
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
@@ -16,6 +16,14 @@ test('version presentation applies badge priority and tidy, de-duplicated chips'
   expect(versionChips(version)).toEqual(['4K', 'Dolby Vision', 'HEVC', 'Dolby Atmos', 'TrueHD', '7.1', 'Remux', 'Director’s Cut', 'English', '63.1 GB']);
   expect(versionMenuChips(version)).toEqual(['Your choice', '4K', 'Dolby Vision', 'Dolby Atmos', '63.1 GB']);
   expect(versionAvailability(version)).toBe('May take a moment to prepare');
+});
+
+test('an unavailable source or an ineligible delivery prevents a working version choice', () => {
+  const unhealthy = { ...version, availability: 'instant', sourceAvailability: 'unavailable', deliveryEligibility: 'eligible' } as const;
+  expect(versionIsUnavailable(unhealthy)).toBe(true);
+  expect(versionAvailability(unhealthy)).toBe('Unavailable');
+  expect(versionIsUnavailable({ ...version, deliveryEligibility: 'ineligible' })).toBe(true);
+  expect(versionIsUnavailable({ ...version, sourceAvailability: 'fetch', deliveryEligibility: 'unknown' })).toBe(false);
 });
 
 test('quality menu groups originals before converted options', () => {

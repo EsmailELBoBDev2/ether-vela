@@ -790,10 +790,11 @@ const subtitleLookOf = lastFor((available: boolean | undefined, style: Snapshot[
 const serverStreamOf = lastFor((choice: string, selected: boolean) => ({ choice, selected }));
 const NO_TRACKS: AnyTrack[] = [];
 
-export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?: PlaybackSound): PlayerView {
+export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?: PlaybackSound,
+  restoringVersionCursor?: { position: number; duration?: number }): PlayerView {
   const snapshot = belongs(own, plan) ? own : null;
-  const position = snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
-  const duration = snapshot?.duration ?? plan?.durationSeconds ?? 0;
+  const position = restoringVersionCursor?.position ?? snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
+  const duration = snapshot?.duration ?? plan?.durationSeconds ?? restoringVersionCursor?.duration ?? 0;
   const path = plan?.paths.find(p => p.id === (snapshot?.sourceId ?? plan.selectedPathId));
   const unnamed = plan && siblings(plan, path).find(p =>
     p.id === 'plex-hls' && p.transport === 'hls' && (p.kind === 'transcode' || p.kind === 'remux') &&

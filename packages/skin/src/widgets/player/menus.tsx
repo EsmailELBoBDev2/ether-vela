@@ -10,7 +10,7 @@ import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
-import { convertedFrom, playingElsewhere, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus } from '../versions';
+import { convertedFrom, playingElsewhere, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus } from '../versions';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
 
@@ -284,7 +284,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       selected={false} enabled={!blocked && !pendingVersionId} onChoose={useAutomaticVersion} testID="player-use-automatic-version" /> : null,
     hasVersions ? <MenuSection key="versions" look={look} title={msg('player.versions')}>
       {groups.versions.map(version => {
-        const unavailable = version.availability === 'unavailable';
+        const unavailable = versionIsUnavailable(version);
         return <VersionChoiceRow key={`version:${version.id}`} look={look} name={versionLabel(version)}
           chips={versionMenuChips(version)} status={versionRowStatus(version, view.playingVersionId)} unavailable={unavailable}
           selected={version.id === selectedVersionId} pending={version.id === pendingVersionId}

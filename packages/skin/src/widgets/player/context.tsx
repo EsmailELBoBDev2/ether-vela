@@ -72,6 +72,7 @@ export interface PlayerChromeState {
   pendingQualityId?: string;
   pendingVersionId?: string;
   versionMessage: string;
+  restoringVersionCursor?: { position: number; duration?: number };
   /** Increments when an explicitly pinned original disappears; the chrome opens version choices. */
   offerVersions?: number;
   /** The chrome rests out of sight (no bars, menu or info card): the clock need not be drawn every second. */

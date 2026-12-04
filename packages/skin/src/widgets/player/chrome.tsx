@@ -105,9 +105,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false);
   const view = useMemo(() => {
-    const playback = present(state.plan, snapshot, state.sound);
+    const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
     return { ...playback, fullscreen: fullscreen.available || playback.fullscreen, fullscreenActive: fullscreen.active };
-  }, [state.plan, snapshot, state.sound, fullscreen.available, fullscreen.active]);
+  }, [state.plan, snapshot, state.sound, state.restoringVersionCursor, fullscreen.available, fullscreen.active]);
   const toggleFullscreen = () => {
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
