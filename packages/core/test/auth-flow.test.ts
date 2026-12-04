@@ -28,14 +28,33 @@ test('code is only valid for a selected server', () => {
   const flow = initialAuthFlow(3);
   expect(authFlow(flow, {type: 'code'})).toBe(flow);
 });
-test('standalone sign-in has no inert Back destination', () => {
-  const flow = selectedAuthFlow('server-a', 2, false);
-  expect(flow.history).toEqual([]);
+test('with one saved server, sign-out opens its standalone sign-in', () => {
+  const flow = selectedAuthFlow('server-a', 1);
+  expect(flow.step).toEqual({ page: 'signin', serverId: 'server-a' });
+  expect(authFlow(flow, { type: 'back' })).toBe(flow);
   expect(authFlow(flow, { type: 'server', serverId: 'server-a' })).toBe(flow);
 });
 
+test('with several saved servers, sign-out opens the selected sign-in with the picker behind it', () => {
+  const flow = selectedAuthFlow('server-b', 3);
+  expect(flow.step).toEqual({ page: 'signin', serverId: 'server-b' });
+  expect(authFlow(flow, { type: 'back' })).toEqual(initialAuthFlow(3));
+});
+
+test('late server rows add the picker behind sign-in without interrupting a code step', () => {
+  const signIn = selectedAuthFlow('server-b', 0);
+  expect(authFlow(signIn, { type: 'servers', count: 1 })).toBe(signIn);
+  const code = authFlow(signIn, { type: 'code' });
+  const restored = authFlow(code, { type: 'servers', count: 2 });
+  expect(restored.step).toBe(code.step);
+  expect(authFlow(restored, { type: 'servers', count: 2 })).toBe(restored);
+  const back = authFlow(restored, { type: 'back' });
+  expect(back.step).toBe(signIn.step);
+  expect(authFlow(back, { type: 'back' })).toEqual(initialAuthFlow(2));
+});
+
 test('standalone sign-in can open the chooser and remove its last server', () => {
-  const signIn = selectedAuthFlow('old', 1, false);
+  const signIn = selectedAuthFlow('old', 1);
   const chooser = authFlow(signIn, { type: 'choose' });
   expect(chooser).toEqual({ step: { page: 'choose' }, history: [] });
   expect(authFlow(chooser, { type: 'sync-server', serverId: 'remaining' })).toBe(chooser);

@@ -33,8 +33,6 @@ export interface ConnectProps {
   authActions?: AuthActions;
   /** Owner-facing identity for the selected server. Its technical record name remains internal. */
   branding?: { wordmark?: string; name?: string };
-  /** This route is already the sign-in destination, with no server chooser behind it. */
-  standaloneSignIn?: boolean;
   /** Open on Sign in with Plex, the server list behind it: a linked Plex server's account linked again. */
   plexLink?: boolean;
 }
@@ -43,13 +41,13 @@ export function Connect(props: ConnectProps) {
   return <Stage branding={props.branding}><ConnectFlow {...props} /></Stage>;
 }
 
-function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions, serverId = '', branding, standaloneSignIn = false, plexLink = false }: ConnectProps) {
+function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions, serverId = '', branding, plexLink = false }: ConnectProps) {
   const brandingName = branding?.name;
   const stage = useStage();
   const layout = stage?.layout;
   useEffect(() => () => authActions?.cancelPlex(), [authActions]);
   const [flow, send] = useReducer(authFlow, servers.list.length, (count): AuthFlow => serverId
-    ? selectedAuthFlow(serverId, count, !standaloneSignIn)
+    ? selectedAuthFlow(serverId, count)
     : plexLink ? { step: { page: 'plex' }, history: [initialAuthFlow(count).step] } : initialAuthFlow(count));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

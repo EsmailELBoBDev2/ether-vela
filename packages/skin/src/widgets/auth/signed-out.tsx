@@ -59,7 +59,7 @@ export interface SignedOutProps {
 export function SignedOut({ host, auth, actions, servers, serverActions, art, onDownloads, onViewers }: SignedOutProps) {
   return <HostContext.Provider value={host}>
     <Connect serverId={auth.serverId} servers={servers} actions={serverActions} auth={auth} authActions={actions} branding={art}
-      standaloneSignIn onDownloads={onDownloads} />
+      onDownloads={onDownloads} />
     {onViewers && !auth.plex && !auth.quick ? <View style={{
       position: 'absolute', top: host.viewport.insets.top + 16, right: (host.viewport.sides?.right ?? 0) + 16,
     }}>
