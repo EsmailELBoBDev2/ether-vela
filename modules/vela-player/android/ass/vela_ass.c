@@ -1,7 +1,7 @@
 // JNI bridge to libass (ISC): ASS/SSA tracks rendered into an Android ARGB_8888 (premultiplied) bitmap.
 #include <android/bitmap.h>
 #include <ass/ass.h>
-#include <jni.h>
+#include "../jni_checks.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +13,24 @@ typedef struct {
   char *fontPath, *family;
 } Context;
 
+static char *copyString(JNIEnv *env, jstring value) {
+  if (!value) return NULL;
+  const char *chars = (*env)->GetStringUTFChars(env, value, NULL);
+  if (velaClearJniException(env) || !chars) return NULL;
+  char *copy = strdup(chars);
+  (*env)->ReleaseStringUTFChars(env, value, chars);
+  return copy;
+}
+
+static void destroyContext(Context *context) {
+  if (!context) return;
+  if (context->renderer) ass_renderer_done(context->renderer);
+  if (context->library) ass_library_done(context->library);
+  free(context->fontPath);
+  free(context->family);
+  free(context);
+}
+
 JNIEXPORT jlong JNICALL
 Java_app_ether_vela_player_AssNative_create(JNIEnv *env, jclass cls, jstring fontPath, jstring family) {
   (void)cls;
@@ -20,18 +38,13 @@ Java_app_ether_vela_player_AssNative_create(JNIEnv *env, jclass cls, jstring fon
   if (context == NULL) return 0;
   context->library = ass_library_init();
   context->renderer = context->library ? ass_renderer_init(context->library) : NULL;
-  if (context->renderer == NULL) {
-    if (context->library) ass_library_done(context->library);
-    free(context);
+  context->fontPath = copyString(env, fontPath);
+  context->family = copyString(env, family);
+  if (!context->renderer || !context->fontPath || !context->family) {
+    destroyContext(context);
     return 0;
   }
   ass_set_extract_fonts(context->library, 1);
-  const char *path = (*env)->GetStringUTFChars(env, fontPath, NULL);
-  const char *name = (*env)->GetStringUTFChars(env, family, NULL);
-  context->fontPath = strdup(path);
-  context->family = strdup(name);
-  (*env)->ReleaseStringUTFChars(env, fontPath, path);
-  (*env)->ReleaseStringUTFChars(env, family, name);
   // No system font provider on Android: every family resolves to added fonts or this default file.
   ass_set_fonts(context->renderer, context->fontPath, context->family, ASS_FONTPROVIDER_NONE, NULL, 0);
   return (jlong)(intptr_t)context;
@@ -41,10 +54,12 @@ JNIEXPORT void JNICALL
 Java_app_ether_vela_player_AssNative_addFont(JNIEnv *env, jclass cls, jlong handle, jstring name, jbyteArray data) {
   (void)cls;
   Context *context = (Context *)(intptr_t)handle;
+  if (!context || !name || !data) return;
   const char *font = (*env)->GetStringUTFChars(env, name, NULL);
+  if (velaClearJniException(env) || !font) return;
   jsize length = (*env)->GetArrayLength(env, data);
   jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-  if (bytes != NULL) {
+  if (!velaClearJniException(env) && bytes != NULL) {
     ass_add_font(context->library, font, (const char *)bytes, (int)length);
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
   }
@@ -56,6 +71,7 @@ JNIEXPORT void JNICALL
 Java_app_ether_vela_player_AssNative_reloadFonts(JNIEnv *env, jclass cls, jlong handle) {
   (void)env; (void)cls;
   Context *context = (Context *)(intptr_t)handle;
+  if (!context) return;
   ass_set_fonts(context->renderer, context->fontPath, context->family, ASS_FONTPROVIDER_NONE, NULL, 0);
 }
 
@@ -63,14 +79,13 @@ JNIEXPORT jlong JNICALL
 Java_app_ether_vela_player_AssNative_newTrack(JNIEnv *env, jclass cls, jlong handle, jbyteArray header) {
   (void)cls;
   Context *context = (Context *)(intptr_t)handle;
-  ASS_Track *track = ass_new_track(context->library);
-  if (track == NULL) return 0;
+  if (!context || !header) return 0;
   jsize length = (*env)->GetArrayLength(env, header);
   jbyte *bytes = (*env)->GetByteArrayElements(env, header, NULL);
-  if (bytes != NULL) {
-    ass_process_codec_private(track, (char *)bytes, (int)length);
-    (*env)->ReleaseByteArrayElements(env, header, bytes, JNI_ABORT);
-  }
+  if (velaClearJniException(env) || !bytes) return 0;
+  ASS_Track *track = ass_new_track(context->library);
+  if (track) ass_process_codec_private(track, (char *)bytes, (int)length);
+  (*env)->ReleaseByteArrayElements(env, header, bytes, JNI_ABORT);
   return (jlong)(intptr_t)track;
 }
 
@@ -78,9 +93,10 @@ JNIEXPORT void JNICALL
 Java_app_ether_vela_player_AssNative_addEvent(JNIEnv *env, jclass cls, jlong trackHandle, jbyteArray chunk,
                                              jlong startMs, jlong durationMs) {
   (void)cls;
+  if (!trackHandle || !chunk) return;
   jsize length = (*env)->GetArrayLength(env, chunk);
   jbyte *bytes = (*env)->GetByteArrayElements(env, chunk, NULL);
-  if (bytes == NULL) return;
+  if (velaClearJniException(env) || !bytes) return;
   ass_process_chunk((ASS_Track *)(intptr_t)trackHandle, (char *)bytes, (int)length, (long long)startMs, (long long)durationMs);
   (*env)->ReleaseByteArrayElements(env, chunk, bytes, JNI_ABORT);
 }
@@ -88,6 +104,7 @@ Java_app_ether_vela_player_AssNative_addEvent(JNIEnv *env, jclass cls, jlong tra
 JNIEXPORT void JNICALL
 Java_app_ether_vela_player_AssNative_freeTrack(JNIEnv *env, jclass cls, jlong trackHandle) {
   (void)env; (void)cls;
+  if (!trackHandle) return;
   ass_free_track((ASS_Track *)(intptr_t)trackHandle);
 }
 
@@ -98,8 +115,10 @@ Java_app_ether_vela_player_AssNative_render(JNIEnv *env, jclass cls, jlong handl
                                            jobject bitmap, jint storageWidth, jint storageHeight, jboolean force) {
   (void)cls;
   Context *context = (Context *)(intptr_t)handle;
+  if (!context || !trackHandle || !bitmap) return 0;
   AndroidBitmapInfo info;
-  if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+  int result = AndroidBitmap_getInfo(env, bitmap, &info);
+  if (velaClearJniException(env) || result != ANDROID_BITMAP_RESULT_SUCCESS ||
       info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return 0;
   if ((int)info.width != context->width || (int)info.height != context->height) {
     context->width = (int)info.width;
@@ -112,7 +131,8 @@ Java_app_ether_vela_player_AssNative_render(JNIEnv *env, jclass cls, jlong handl
   ASS_Image *image = ass_render_frame(context->renderer, (ASS_Track *)(intptr_t)trackHandle, (long long)timeMs, &changed);
   if (!changed && !force) return 0;
   void *pixels;
-  if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return 0;
+  result = AndroidBitmap_lockPixels(env, bitmap, &pixels);
+  if (velaClearJniException(env) || result != ANDROID_BITMAP_RESULT_SUCCESS) return 0;
   for (uint32_t y = 0; y < info.height; y++) memset((uint8_t *)pixels + (size_t)y * info.stride, 0, (size_t)info.width * 4);
   int drawn = 0;
   for (; image != NULL; image = image->next) {
@@ -138,7 +158,8 @@ Java_app_ether_vela_player_AssNative_render(JNIEnv *env, jclass cls, jlong handl
       }
     }
   }
-  AndroidBitmap_unlockPixels(env, bitmap);
+  result = AndroidBitmap_unlockPixels(env, bitmap);
+  if (velaClearJniException(env) || result != ANDROID_BITMAP_RESULT_SUCCESS) return 0;
   return drawn ? 1 : 2;
 }
 
@@ -146,9 +167,5 @@ JNIEXPORT void JNICALL
 Java_app_ether_vela_player_AssNative_destroy(JNIEnv *env, jclass cls, jlong handle) {
   (void)env; (void)cls;
   Context *context = (Context *)(intptr_t)handle;
-  ass_renderer_done(context->renderer);
-  ass_library_done(context->library);
-  free(context->fontPath);
-  free(context->family);
-  free(context);
+  destroyContext(context);
 }

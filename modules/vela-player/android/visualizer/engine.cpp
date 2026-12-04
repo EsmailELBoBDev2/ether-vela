@@ -1,8 +1,10 @@
 #include "engine.h"
+#include "commands.h"
 
 #include <android/log.h>
 
 #include <algorithm>
+#include <cmath>
 #include <ctime>
 #include <set>
 #include <stdexcept>
@@ -61,16 +63,18 @@ Engine::Engine(std::string bundle, int width, int height, const std::string& sce
       host.setProperty(rt, name, jsi::Function::createFromHostFunction(rt, jsi::PropNameID::forAscii(rt, name), argc, std::move(fn)));
     };
     def("flush", 1, [this](jsi::Runtime&, const jsi::Value&, const jsi::Value* a, size_t n) -> jsi::Value {
-      const int words = n ? int(a[0].asNumber()) : 0;
-      if (words < 1 || words > int(cmd_->size() / 4) || !ex_->run(reinterpret_cast<const int32_t*>(cmd_->data()), words))
+      const double words = n ? a[0].asNumber() : 0;
+      if (!(words >= 1 && words <= cmd_->size() / 4 && std::trunc(words) == words) ||
+          !ex_->run(reinterpret_cast<const int32_t*>(cmd_->data()), int(words)))
         throw std::runtime_error("Invalid visualizer command buffer");
       return jsi::Value::undefined();
     });
     def("link", 3, [this](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* a, size_t n) -> jsi::Value {
       if (n < 3) throw jsi::JSError(rt, "link(id, vs, fs)");
-      const int id = int(a[0].asNumber());
+      const double id = a[0].asNumber();
+      if (!(id >= 1 && id <= viz::maxId && std::trunc(id) == id)) throw jsi::JSError(rt, "Invalid visualizer program ID");
       const double begin = nowMs();
-      const auto r = ex_->link(id, a[1].asString(rt).utf8(rt), a[2].asString(rt).utf8(rt));
+      const auto r = ex_->link(int(id), a[1].asString(rt).utf8(rt), a[2].asString(rt).utf8(rt));
       linkMs_ += nowMs() - begin;
       if (!r.ok) __android_log_print(ANDROID_LOG_WARN, "VelaVisualizer", "%s", r.log.c_str());
       jsi::Object o(rt);
