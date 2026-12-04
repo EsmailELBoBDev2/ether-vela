@@ -4,9 +4,9 @@
 // `vela.<experience>`. Core opens them without a fetch (Screens.provideDocuments), so they draw the
 // same on Ether, Jellyfin and Plex. The lookup is open: a later plugin-defined experience is one
 // more set of documents under its own id.
-import type { ScreenDocument } from '../../../protocol/screen';
-import { builtinHref, parseBuiltinHref, type ExperienceId } from '../../../protocol/experiences';
-import { BUILTIN_DOCUMENTS } from '../../../protocol/fixtures/experiences';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import { builtinHref, parseBuiltinHref, type ExperienceId } from '@vela/protocol/experiences';
+import { BUILTIN_DOCUMENTS } from '@vela/protocol/fixtures/experiences';
 
 export { builtinHref, parseBuiltinHref };
 

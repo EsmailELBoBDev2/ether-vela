@@ -3,8 +3,8 @@
 // (default ~/.scratch/tmp/vela/media-books, or VELA_MOCK_BOOKS_ROOT).
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { mediaGroups, mediaSeed, paletteFor, readingSourceFor } from '../../packages/protocol/fixtures/media';
-import type { Title } from '../../packages/protocol/types';
+import { mediaGroups, mediaSeed, paletteFor, readingSourceFor } from '@vela/protocol/fixtures/media';
+import type { Title } from '@vela/protocol/types';
 import { renderCover } from '../covers';
 import { booksRoot } from '../media-kinds';
 import { pdf, pdfText, zip } from './book-formats';

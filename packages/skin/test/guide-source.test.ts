@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { VelaError } from '@vela/core';
 import { liveSource, type LiveAdapter } from '../src/widgets/guide/source';
-import type { ClientCapabilities, PlaybackPlan, ProtocolError } from '../../protocol/types';
+import type { ClientCapabilities, PlaybackPlan, ProtocolError } from '@vela/protocol/types';
 
 const failure = (code: string, status = 409) => new VelaError({ code, class: 'conflict', message: code, retry: { allowed: false } } as ProtocolError, status);
 const plan = { sessionId: 'a', sourceGeneration: 1, seekGeneration: 1 } as PlaybackPlan;

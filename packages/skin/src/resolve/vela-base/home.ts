@@ -1,4 +1,4 @@
-import type { Condition, Node, Style } from '../../../../protocol/skin';
+import type { Condition, Node, Style } from '@vela/protocol/skin';
 import {
   bone,
   display,

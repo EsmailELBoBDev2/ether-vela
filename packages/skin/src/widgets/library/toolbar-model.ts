@@ -1,4 +1,4 @@
-import type { LibraryFacet } from '../../../../protocol/types';
+import type { LibraryFacet } from '@vela/protocol/types';
 import type { LibraryPage } from './model';
 import { libraryTabs, msg, type LibraryModel } from '@vela/core';
 

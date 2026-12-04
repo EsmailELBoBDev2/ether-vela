@@ -5,7 +5,7 @@ import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
 import type { LibraryBrowseQuery, LibraryContents } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
-import { libraries, libraryEntries } from '../../protocol/fixtures/libraries';
+import { libraries, libraryEntries } from '@vela/protocol/fixtures/libraries';
 
 const answer = (): LibraryContents => ({ library: libraries[0]!, items: libraryEntries('movies'), sort: 'server', direction: 'asc', continuation: 'exhausted' });
 function setup() {

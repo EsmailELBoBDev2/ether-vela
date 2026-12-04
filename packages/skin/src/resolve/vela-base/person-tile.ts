@@ -1,4 +1,4 @@
-import type { Node } from '../../../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 import { focusRing, placeholder } from './look';
 
 /** Cast is one focus target; only its round portrait carries the focus ring. */

@@ -6,7 +6,7 @@ import type { RNode } from '../../resolve';
 import { HERO_OFFSCREEN } from '../../hero-rotation';
 import { useVisibility, type Reach } from './in-view';
 import { cardPreviewing, heroPreviewing } from './preview-vocabulary';
-import type { ActivePicture } from '../../../../protocol/types';
+import type { ActivePicture } from '@vela/protocol/types';
 
 interface CardGrant { url: string; activePicture?: ActivePicture }
 interface CardPicture { artworkHeight: number; maxWidth: number; activePicture?: ActivePicture }

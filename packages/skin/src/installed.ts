@@ -1,4 +1,4 @@
-import type { SkinDocument } from '../../protocol/skin';
+import type { SkinDocument } from '@vela/protocol/skin';
 import type { AppearanceModel, PackEntryModel } from '../../core/src/appearance';
 import { uiDefaults } from './resolve/ui-defaults';
 import { resolveDocument } from './resolve';

@@ -4,7 +4,7 @@
 // owns the current session. Full watch shares that session without a server retune.
 import type { Command, Snapshot } from '@vela/player-api';
 import { startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
-import type { LivePreviewMode, PlaybackPlan } from '../../../../protocol/types';
+import type { LivePreviewMode, PlaybackPlan } from '@vela/protocol/types';
 import type { LiveSource } from './source';
 import { previewFailure } from './diagnostics';
 

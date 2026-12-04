@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { PlexHomeSelection, ServerCapabilities, Tokens } from '../../packages/protocol/types';
+import type { PlexHomeSelection, ServerCapabilities, Tokens } from '@vela/protocol/types';
 import { launchMock } from './launch';
 
 test('Plex Home enrollment enforces PINs and keeps the initiating grant independent', async () => {

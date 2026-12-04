@@ -1,4 +1,4 @@
-import type { Node } from '../../../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 
 /** A shell can host view tabs beside its destinations, leaving the page toolbar for filters. */
 export function shellHasLibraryTabs(node: Node | undefined): boolean {

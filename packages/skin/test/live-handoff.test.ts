@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { PlaybackPlan } from '../../protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
 

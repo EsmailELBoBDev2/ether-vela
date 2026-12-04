@@ -1,5 +1,5 @@
 // The pure half of ./platform.ts (tested without React Native).
-import type { Platform } from '../../../protocol/skin';
+import type { Platform } from '@vela/protocol/skin';
 import type { Viewport } from '../css';
 
 /** A device's one platform: a TV first, then iOS and Android, then a desktop app or a browser. */

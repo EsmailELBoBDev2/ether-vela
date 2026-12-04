@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { VelaError, type PlaybackState } from '@vela/core';
-import type { PlaybackPlan } from '../../protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
 import { ownedStartFailure, slowStartMessage, startFailure, startFailureOf, startRetrying } from '../src/widgets/player/start-failure';

@@ -361,7 +361,7 @@ test('continuous viewport changes fetch at the first deadline, not after scrolli
   const time = clock(); let reads = 0;
   const source = {
     channels: async () => ({ items: Array.from({ length: 140 }, (_, i) => ({ id: String(i), name: String(i), number: String(i), kind: 'tv' as const, artwork: [], favorite: false })), continuation: 'exhausted' as const }),
-    guide: async (q: import('../../protocol/types').GuideQuery) => { reads++; return { from: q.from, until: q.until, items: [], continuation: 'exhausted' as const }; },
+    guide: async (q: import('@vela/protocol/types').GuideQuery) => { reads++; return { from: q.from, until: q.until, items: [], continuation: 'exhausted' as const }; },
     tune: async () => { throw new Error('No preview'); }, stop: async () => {},
   };
   const controller = new LiveController({ source, timing: time.timing, scope: 'viewport-coalesce', memory: { get: () => null, set: () => {} }, openWatch: () => {} });

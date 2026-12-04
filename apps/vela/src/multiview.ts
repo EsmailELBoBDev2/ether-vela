@@ -9,7 +9,7 @@ import { MultiviewController, type MultiviewSource } from '@vela/skin/src/widget
 import type { MultiviewOpenOptions } from '@vela/skin/src/widgets/multiview/context';
 import { liveSource } from '@vela/skin/src/widgets/guide';
 import { registerMultiview } from './multiview-registry';
-import type * as V from '../../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 
 const key = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 

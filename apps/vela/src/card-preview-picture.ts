@@ -1,4 +1,4 @@
-import type { ActivePicture } from '../../../packages/protocol/types';
+import type { ActivePicture } from '@vela/protocol/types';
 
 const MAX_UNMARKED_ASPECT = 16 / 9;
 const FULL_FRAME: ActivePicture = { x: 0, y: 0, width: 1, height: 1 };

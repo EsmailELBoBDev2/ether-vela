@@ -12,7 +12,7 @@
 // VELA_MOCK_PROVIDER_CAP=n refuses a multiview tile past n channels of one provider.
 // POST /__admin/sports {providerCap, spoilerFree, screenDelayMs, screenFail, plainGameLink, favourites, alert}
 // changes them at runtime.
-import type * as V from '../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 
 const PLUGIN = 'sports', FEED = 'sports';
 const ns = (id: string) => `${PLUGIN}:${FEED}:${id}`;

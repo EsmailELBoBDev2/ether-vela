@@ -1,6 +1,6 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
-import type { PlaybackPlan } from '../../../packages/protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';

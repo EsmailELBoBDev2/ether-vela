@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { deliveryWatch, heardDelivery } from '@vela/core';
-import type { PlayerObservation } from '../../protocol/types';
+import type { PlayerObservation } from '@vela/protocol/types';
 import { nativeDeliveryObservation } from '../src/widgets/player/session-delivery';
 
 test('native observations replace cache speed only with active bytes of the matching playback generation', () => {

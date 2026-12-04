@@ -1,6 +1,6 @@
 // VELA_MOCK_SPORTS_FREEZE=1: the Sports state every parity capture compares must not move.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type * as V from '../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { launchMock, type RunningMock } from './launch';
 import { frozenNow } from '../sports';
 

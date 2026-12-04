@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type * as V from '../../packages/protocol/types';
-import { audiobookFiles, mediaGroups, musicClips, readingSourceFor } from '../../packages/protocol/fixtures/media';
+import type * as V from '@vela/protocol/types';
+import { audiobookFiles, mediaGroups, musicClips, readingSourceFor } from '@vela/protocol/fixtures/media';
 import { crc32, zip } from '../scripts/book-formats';
 import { launchMock, type RunningMock } from './launch';
 

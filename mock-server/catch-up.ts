@@ -3,7 +3,7 @@
 // replay from it and the programme on air can start over. Every channel's live plan carries the
 // rewind window (live.ts). VELA_MOCK_CATCHUP=0 turns all of it off; VELA_MOCK_CATCHUP_UNAVAILABLE
 // lists channel ids whose provider refuses archive requests (catchup_unavailable).
-import type * as V from '../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { archiveWindow, catchUpEnabled, liveWindow, sequenceAt, timeshiftMinutes } from './live';
 
 const DAY = 86_400_000;

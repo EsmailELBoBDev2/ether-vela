@@ -2,7 +2,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type Com
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ViewStyle } from 'react-native';
 import { CALENDAR_FILTERS, dateText, msg, number, parseDay, stepCalendar, type CalendarItem, type CalendarView, type calendarWindow, type Loadable } from '@vela/core';
-import type { CalendarFilter } from '../../../../protocol/types';
+import type { CalendarFilter } from '@vela/protocol/types';
 import { textWidth } from '../../blocks/table-fit';
 import { points } from '../../css';
 import { usePageTop } from '../../page-header';

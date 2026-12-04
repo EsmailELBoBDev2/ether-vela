@@ -5,6 +5,7 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
+    "@vela/protocol": "workspace:*",
     "@vela/core": "workspace:*",
     "qrcode-generator": "2.0.4"
   },

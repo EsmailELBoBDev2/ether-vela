@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { Node } from '../../protocol/skin';
-import kids from '../../protocol/fixtures/skins/kids/document';
+import type { Node } from '@vela/protocol/skin';
+import kids from '@vela/protocol/fixtures/skins/kids/document';
 import { pagerEnds, pagerStep } from '../src/pager-book';
 import { relatedRow, row } from '../src/resolve/vela-base/cards';
 

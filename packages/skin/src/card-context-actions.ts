@@ -1,5 +1,5 @@
 import { isUnreleased, msg, type Card, type TitleActions, type WatchRequest } from '@vela/core';
-import type { Action } from '../../protocol/skin';
+import type { Action } from '@vela/protocol/skin';
 
 export interface CardPress {
   action: Action;

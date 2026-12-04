@@ -3,7 +3,7 @@
 // and how many rows draw at once.
 import { joinMeta } from '../../meta-line';
 import { msg, type Card } from '@vela/core';
-import { RICH_BLOCKS, type RichBlockName } from '../../../../protocol/rich-blocks';
+import { RICH_BLOCKS, type RichBlockName } from '@vela/protocol/rich-blocks';
 import { deref, type RecordReader } from '../../screen/scope';
 
 /** A boolean prop: a real boolean, or its text ("true", "false", "" for absent). */

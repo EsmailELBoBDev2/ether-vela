@@ -1,4 +1,4 @@
-import type { Node } from '../../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 
 /** Older skins supply their own home stage. Give their backdrop slots the same recovery
  * behavior as the base, retaining each skin's geometry, masks, motion and breakpoints. */

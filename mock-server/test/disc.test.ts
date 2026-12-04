@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { EtherAdapter } from '../../packages/core/src/adapter/ether';
 import { VelaError } from '../../packages/core/src/adapter/errors';
 import { FakeCredentials } from '../../packages/core/test/helpers';
-import type { DiscInput, DiscSession } from '../../packages/protocol/disc';
+import type { DiscInput, DiscSession } from '@vela/protocol/disc';
 import { launchMock, type RunningMock } from './launch';
 
 let mock: RunningMock;

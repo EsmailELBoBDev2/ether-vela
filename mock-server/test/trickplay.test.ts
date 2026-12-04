@@ -1,7 +1,7 @@
 // The mock's scrub thumbnails: offered on a fixture plan once generated, and each sheet served only
 // to the owning session with the protocol's private, revalidated caching.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import type * as V from '../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchMock, type RunningMock } from './launch';

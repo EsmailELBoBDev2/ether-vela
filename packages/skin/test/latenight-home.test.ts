@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import lateNight from '../../protocol/fixtures/skins/latenight/document';
+import lateNight from '@vela/protocol/fixtures/skins/latenight/document';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import type { Env } from '../src/vocabulary';
 

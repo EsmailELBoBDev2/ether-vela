@@ -16,7 +16,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import type { SkinDocument } from '../../../packages/protocol/skin';
+import type { SkinDocument } from '@vela/protocol/skin';
 import { msg } from '@vela/core';
 import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
 

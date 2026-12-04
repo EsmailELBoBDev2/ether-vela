@@ -1,5 +1,5 @@
 import { castPerson } from './person-tile';
-import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
+import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
 import { gridCard, titleGrid } from './cards';
 import {
   bone,

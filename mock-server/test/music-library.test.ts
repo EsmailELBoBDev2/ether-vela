@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type * as V from '../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { launchMock, type RunningMock } from './launch';
 
 const device: V.Device = { id: 'music-lib-test-device', name: 'Test', platform: 'web', appVersion: '0.1.0' };

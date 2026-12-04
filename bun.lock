@@ -14,6 +14,7 @@
         "@vela/fold": "workspace:*",
         "@vela/guide-native": "workspace:*",
         "@vela/player": "workspace:*",
+        "@vela/protocol": "workspace:*",
         "@vela/search-native": "workspace:*",
         "@vela/skin": "workspace:*",
         "@vela/top-shelf": "workspace:*",
@@ -76,6 +77,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@vela/player-api": "workspace:*",
+        "@vela/protocol": "workspace:*",
         "mediabunny": "github:alchemyyy/mediabunny#e9303e8dbf1e77140328a417ac07306defc42cf6",
         "webgpu-player": "github:alchemyyy/WebGPU-Player#a7a95ef26bd0a71f5ee12f863b8ffb2cfbc3c9d2",
       },
@@ -113,6 +115,9 @@
     "packages/core": {
       "name": "@vela/core",
       "version": "0.1.0",
+      "dependencies": {
+        "@vela/protocol": "workspace:*",
+      },
       "peerDependencies": {
         "react": "*",
       },
@@ -123,15 +128,23 @@
     "packages/player-api": {
       "name": "@vela/player-api",
       "version": "0.1.0",
+      "dependencies": {
+        "@vela/protocol": "workspace:*",
+      },
       "peerDependencies": {
         "react-native": "*",
       },
+    },
+    "packages/protocol": {
+      "name": "@vela/protocol",
+      "version": "0.1.0",
     },
     "packages/skin": {
       "name": "@vela/skin",
       "version": "0.1.0",
       "dependencies": {
         "@vela/core": "workspace:*",
+        "@vela/protocol": "workspace:*",
         "qrcode-generator": "2.0.4",
       },
       "peerDependencies": {
@@ -152,6 +165,7 @@
         "@e2e-dev/acp": "0.1.2",
         "@e2e-dev/mobile": "0.12.8",
         "@e2e-dev/web": "0.16.1",
+        "@vela/protocol": "workspace:*",
         "e2e": "0.24.0",
       },
     },
@@ -671,6 +685,8 @@
 
     "@vela/player-api": ["@vela/player-api@workspace:packages/player-api"],
 
+    "@vela/protocol": ["@vela/protocol@workspace:packages/protocol"],
+
     "@vela/search-native": ["@vela/search-native@workspace:modules/vela-search"],
 
     "@vela/skin": ["@vela/skin@workspace:packages/skin"],
@@ -1065,7 +1081,7 @@
 
     "loose-envify": ["loose-envify@1.4.0", "", { "dependencies": { "js-tokens": "^3.0.0 || ^4.0.0" }, "bin": { "loose-envify": "cli.js" } }, "sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q=="],
 
-    "lru-cache": ["lru-cache@11.5.3", "", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
+    "lru-cache": ["lru-cache@5.1.1", "", { "dependencies": { "yallist": "^3.0.2" } }, "sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w=="],
 
     "makeerror": ["makeerror@1.0.12", "", { "dependencies": { "tmpl": "1.0.5" } }, "sha512-JmqCvUhmt43madlpFzG4BQzG2Z3m6tvQDNKdClZnO3VbIudJYmxsT0FNJMeiB2+JTSlTQTSbU8QdesVmwJcmLg=="],
 
@@ -1433,8 +1449,6 @@
 
     "@babel/core/semver": ["semver@6.3.2", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ=="],
 
-    "@babel/helper-compilation-targets/lru-cache": ["lru-cache@5.1.1", "", { "dependencies": { "yallist": "^3.0.2" } }, "sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w=="],
-
     "@babel/helper-compilation-targets/semver": ["semver@6.3.2", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ=="],
 
     "@babel/helper-create-class-features-plugin/semver": ["semver@6.3.2", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ=="],
@@ -1530,6 +1544,8 @@
     "ora/chalk": ["chalk@2.4.2", "", { "dependencies": { "ansi-styles": "^3.2.1", "escape-string-regexp": "^1.0.5", "supports-color": "^5.3.0" } }, "sha512-Mti+f9lpJNcwF4tWV8/OrTTtF1gZi+f8FqlyAdouralcFWFQWF2+NgCHShjkCb+IFBLq9buZwE1xckQU4peSuQ=="],
 
     "parse-png/pngjs": ["pngjs@3.4.0", "", {}, "sha512-NCrCHhWmnQklfH4MtJMRjZ2a8c80qXeMlQMv2uVp9ISJMTt562SbGd6n2oq0PaPgKm7Z6pL9E2UlLIhC+SHL3w=="],
+
+    "path-scurry/lru-cache": ["lru-cache@11.5.3", "", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
 
     "plist/@xmldom/xmldom": ["@xmldom/xmldom@0.9.12", "", {}, "sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A=="],
 

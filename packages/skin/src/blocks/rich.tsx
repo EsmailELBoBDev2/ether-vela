@@ -15,7 +15,7 @@ import { useScopedReads } from '../screen/scoped-reads';
 import type { Ctx, Env } from '../vocabulary';
 import { useMediaLook } from './media/parts';
 import { useScreenBlockRuntime } from './types';
-import { isRichBlock, type RichBlockName } from '../../../protocol/rich-blocks';
+import { isRichBlock, type RichBlockName } from '@vela/protocol/rich-blocks';
 import { deref } from '../screen/scope';
 import { DuplicatesBlock } from './duplicates';
 import { PlaylistImportBlock } from './import';

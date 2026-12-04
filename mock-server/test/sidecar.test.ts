@@ -1,6 +1,6 @@
 import { serveMedia } from '../media';
 import { afterEach, expect, test } from 'bun:test';
-import type { PlaybackPlan } from '../../packages/protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { applyCommand, answerTracks, sidecarFixture, withSidecar, type Session } from '../sessions';
 
 const plan = () => ({

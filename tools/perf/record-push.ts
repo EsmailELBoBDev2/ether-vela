@@ -12,7 +12,7 @@
 //      uses an isolated `RecordReader`.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { ScreenDocument } from '../../packages/protocol/screen';
+import type { ScreenDocument } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../packages/core/src/screens/types';
 import { RecordStore } from '../../packages/core/src/screens/records';
 import { sameScopedRecordProps } from '../../packages/skin/src/blocks/record-scope';

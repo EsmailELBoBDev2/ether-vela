@@ -1,7 +1,7 @@
 // A music, book or audiobook title opens in the document's own title page (docs/media-kinds.md):
 // the same frame, scrim, opening motion and close control as a film, with the media page drawn in
 // the frame's scroll region in place of the film's sections. Each document keeps its look.
-import type { Node } from '../../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 import type { RNode } from '../resolve';
 
 /** The id every title page gives the region that scrolls inside its frame. */

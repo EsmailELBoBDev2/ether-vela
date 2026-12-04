@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { PlaybackPath, PlaybackPlan } from '../../../packages/protocol/types';
+import type { PlaybackPath, PlaybackPlan } from '@vela/protocol/types';
 import type { Snapshot } from '../web/engine/model';
 import { observation, sessionFromPlan } from '../web/engine/protocol';
 

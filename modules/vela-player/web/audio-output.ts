@@ -1,4 +1,4 @@
-import type { AudioOutputCapabilities } from '../../../packages/protocol/types';
+import type { AudioOutputCapabilities } from '@vela/protocol/types';
 
 /** What reaches the speakers: a browser has no bitstream path, so every codec is decoded to PCM in
  * the page and mixed or folded to the output device's channels (at most 7.1; the engine renders no

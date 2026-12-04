@@ -4,7 +4,7 @@ import { chipGroup, libChip, glassSelect } from './library';
 // or by description as a fallback, with one quiet note saying so; then live hits on now and coming
 // up. The list stays a skeleton until the lane it shows has answered, so a fallback never moves a
 // list already shown. Titles lie in the library's multi-row grid, not a sideways shelf.
-import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
+import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
 import { card, gridCard, searchGridCard, titleGrid } from './cards';
 import { display, emptyState, enter, gutter, gutterSmall, is, pill, placeholder, rowSkeleton } from './look';
 

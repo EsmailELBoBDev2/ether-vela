@@ -5,8 +5,8 @@
 import type { Card, PlaylistModel, Row } from '../models';
 import type { RecentContext } from '../store/music';
 import type { AudioQueue } from '../audio/queue';
-import type * as P from '../../../protocol/vela-sources';
-import type { RecordRef, SourceSpec } from '../../../protocol/screen';
+import type * as P from '@vela/protocol/vela-sources';
+import type { RecordRef, SourceSpec } from '@vela/protocol/screen';
 
 /** Records to write: key -> value (core keeps the revs). */
 export type LocalRecords = Record<string, unknown>;

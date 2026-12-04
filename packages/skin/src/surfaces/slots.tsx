@@ -5,8 +5,8 @@
 import { useMemo } from 'react';
 import { View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
-import type { SurfaceContribution } from '../../../protocol/screen';
-import { surfaceSlot } from '../../../protocol/experiences';
+import type { SurfaceContribution } from '@vela/protocol/screen';
+import { surfaceSlot } from '@vela/protocol/experiences';
 import { PX } from '../css';
 import { useHost } from '../host';
 import { slotContext, slotSurfaces, surfaceApplies } from './model';

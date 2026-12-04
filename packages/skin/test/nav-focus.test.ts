@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import { resolveDocument, type RNode } from '../src/resolve';
 
 function* descendants(node: RNode): Generator<RNode> {

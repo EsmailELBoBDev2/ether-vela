@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { Device, Page, Library, TitleDetail, Tokens } from '../../packages/protocol/types';
+import type { Device, Page, Library, TitleDetail, Tokens } from '@vela/protocol/types';
 import { launchMock } from './launch';
 
 test('the Gallery parity mock serves four distinct photo states and the existing recommendations', async () => {

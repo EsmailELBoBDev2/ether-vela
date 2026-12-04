@@ -2,16 +2,16 @@
 // Vela base names, and where a document's image paths come from: the app's bundled assets, an
 // absolute URL, or a path on the selected server.
 import { Platform } from 'react-native';
-import type { SkinDocument } from '../../../packages/protocol/skin';
-import { cinematicDoc } from '../../../packages/protocol/fixtures/skins/cinematic';
-import broadcast from '../../../packages/protocol/fixtures/skins/broadcast/document';
-import index from '../../../packages/protocol/fixtures/skins/index/document';
-import jellytwin from '../../../packages/protocol/fixtures/skins/jellytwin/document';
-import kids from '../../../packages/protocol/fixtures/skins/kids/document';
-import latenight from '../../../packages/protocol/fixtures/skins/latenight/document';
-import lounge from '../../../packages/protocol/fixtures/skins/lounge/document';
-import marquee from '../../../packages/protocol/fixtures/skins/marquee/document';
-import mochi from '../../../packages/protocol/fixtures/skins/mochi/document';
+import type { SkinDocument } from '@vela/protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
+import index from '@vela/protocol/fixtures/skins/index/document';
+import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
+import kids from '@vela/protocol/fixtures/skins/kids/document';
+import latenight from '@vela/protocol/fixtures/skins/latenight/document';
+import lounge from '@vela/protocol/fixtures/skins/lounge/document';
+import marquee from '@vela/protocol/fixtures/skins/marquee/document';
+import mochi from '@vela/protocol/fixtures/skins/mochi/document';
 import { resolveAssetSource } from './asset-source';
 import { ASSETS } from './assets.generated';
 import { config } from './data/config';

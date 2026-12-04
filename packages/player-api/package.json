@@ -4,5 +4,6 @@
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "dependencies": { "@vela/protocol": "workspace:*" },
   "peerDependencies": { "react-native": "*" }
 }

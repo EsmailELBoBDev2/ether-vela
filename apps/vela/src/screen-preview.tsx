@@ -23,8 +23,8 @@ import { useVelaState } from '@vela/core/react';
 import { setForcedMute } from '@vela/skin/src/quiet-playback';
 import { PX } from '@vela/skin/src/css';
 import { formFactor } from '@vela/skin/src/resolve/screen';
-import type { FormFactor, Platform as DevicePlatform, SkinDocument } from '../../../packages/protocol/skin';
-import type { ScreenDocument } from '../../../packages/protocol/screen';
+import type { FormFactor, Platform as DevicePlatform, SkinDocument } from '@vela/protocol/skin';
+import type { ScreenDocument } from '@vela/protocol/screen';
 import { acceptReload, type PreviewReloadMessage } from './screen-preview-message';
 
 const KEY = 'vela.screenPreview';

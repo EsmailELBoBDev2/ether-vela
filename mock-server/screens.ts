@@ -15,9 +15,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type * as V from '../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { faults } from './media';
-import { mediaChildren, mediaTitle } from '../packages/protocol/fixtures/media';
+import { mediaChildren, mediaTitle } from '@vela/protocol/fixtures/media';
 import { entityKey, sportsEnabled, sportsGate, sportsKnobs, sportsModel, sportsNow, type SportsSim } from './sports';
 
 type Fail = (cls: V.ProtocolError['class'], code: string, message: string, extra?: Partial<V.ProtocolError>, status?: number) => never;

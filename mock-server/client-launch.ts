@@ -1,4 +1,4 @@
-import type { ClientLaunch, ClientLaunchRequest, Title } from '../packages/protocol/types';
+import type { ClientLaunch, ClientLaunchRequest, Title } from '@vela/protocol/types';
 
 export const counterTitle: Title = {
   id: 'mock-interactive-counter', name: 'Interactive Counter', kind: 'movie',

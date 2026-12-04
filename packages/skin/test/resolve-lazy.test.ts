@@ -2,9 +2,9 @@
 // only home, the shell and the library switch until another route is first read.
 import { expect, test } from 'bun:test';
 import { prepareDocument, resolveDocument } from '../src/resolve';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
-import marquee from '../../protocol/fixtures/skins/marquee/document';
-import type { SkinDocument } from '../../protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import marquee from '@vela/protocol/fixtures/skins/marquee/document';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 /** A resolved tree as comparable text: compiled templates are functions, compared by their source. */
 const shape = (value: unknown) => JSON.stringify(value, (_key, v) => (typeof v === 'function' ? `fn:${String(v)}` : v instanceof Set ? [...v] : v));

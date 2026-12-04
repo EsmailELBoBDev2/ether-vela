@@ -1,7 +1,7 @@
 // Scrub thumbnails (protocol "Scrub thumbnails (trickplay)") for the synthetic fixture: generated
 // once by scripts/make-trickplay.ts, offered on every on-demand plan of the fixture once present,
 // and served per session with the protocol's private, revalidated caching.
-import type { TrickplayMetadata } from '../packages/protocol/types';
+import type { TrickplayMetadata } from '@vela/protocol/types';
 import { fixtureDurationSeconds, mediaRoot } from './media';
 
 export const TRICKPLAY_WIDTH = 320;

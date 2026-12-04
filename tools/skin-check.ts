@@ -23,15 +23,15 @@ import {
   type ScreenViewport,
 } from '../packages/skin/src/resolve/screen';
 import { experiencePages } from '../packages/skin/src/resolve/builtin';
-import { SCREEN_LIMITS, type ScreenDocument } from '../packages/protocol/screen';
-import { VELA_ACTIONS } from '../packages/protocol/vela-sources';
+import { SCREEN_LIMITS, type ScreenDocument } from '@vela/protocol/screen';
+import { VELA_ACTIONS } from '@vela/protocol/vela-sources';
 import { SYMBOLS } from '../packages/skin/src/icons';
 import { portabilityReport, type PortabilityFinding } from '../packages/skin/src/resolve/portability';
 import { uiDefaults } from '../packages/skin/src/resolve/ui-defaults';
 import { VELA_DOCUMENT_SCHEMA_DIGEST } from '../packages/skin/src/resolve/screen-schema-digest';
 import { parseColour } from '../packages/skin/src/screen/colour';
 import { validate } from './screen-schema';
-import type { SkinDocument } from '../packages/protocol/skin';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 const WIDTHS = [1440, 390, 1920];
 /** The viewports a screen document is checked at: a desktop, a phone and a TV. */

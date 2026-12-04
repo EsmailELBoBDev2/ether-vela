@@ -5,7 +5,7 @@
 // Placeholder, Failure) and the library toolbar's tab pill (widgets/library/toolbar-controls.tsx
 // Button), for pixel parity.
 import { msg } from '@vela/core';
-import type { MotionPreset, Node, Style } from '../../../protocol/skin';
+import type { MotionPreset, Node, Style } from '@vela/protocol/skin';
 import type { UiTokens } from '../resolve/ui-defaults';
 import { luminance, parseColour, hexColour } from './colour';
 

@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { resolveDocument, holds, fill, type RNode } from '../src/resolve';
 import type { Env, Ctx } from '../src/vocabulary';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
-import mochi from '../../protocol/fixtures/skins/mochi/document';
-import kids from '../../protocol/fixtures/skins/kids/document';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import mochi from '@vela/protocol/fixtures/skins/mochi/document';
+import kids from '@vela/protocol/fixtures/skins/kids/document';
 
 for (const doc of [cinematicDoc, mochi, kids]) {
   for (const view of ['collections', 'people', 'genres', 'recommended'] as const) {

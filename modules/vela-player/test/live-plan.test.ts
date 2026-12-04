@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { sessionFromPlan } from '../web/engine/protocol';
-import type { PlaybackPlan } from '../../../packages/protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 
 const base = {
   sessionId: 's', revision: 1, sourceGeneration: 1, seekGeneration: 1, state: 'ready', positionSeconds: 0,

@@ -12,10 +12,10 @@ import { VelaError } from '../src/adapter/errors';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
-import pagingDocument from '../../protocol/fixtures/screens/paging/index.json';
-import firstPage from '../../protocol/fixtures/screens/paging/data-first.json';
-import lastPage from '../../protocol/fixtures/screens/paging/data-last.json';
-import retryPage from '../../protocol/fixtures/screens/paging/data-retry.json';
+import pagingDocument from '@vela/protocol/fixtures/screens/paging/index.json';
+import firstPage from '@vela/protocol/fixtures/screens/paging/data-first.json';
+import lastPage from '@vela/protocol/fixtures/screens/paging/data-last.json';
+import retryPage from '@vela/protocol/fixtures/screens/paging/data-retry.json';
 
 const INDEX: ScreenTarget = { kind: 'screen', id: 'sports', page: 'index' };
 const HREF = '/vela/v0/screens/sports/pages/index/document?v=1&r=19&l=en';

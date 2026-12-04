@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { isRowCardFrame, rowCardAspect } from '../src/resolve/row-presentation';
-import type { BoxNode } from '../../protocol/skin';
+import type { BoxNode } from '@vela/protocol/skin';
 
 test('only supported row shapes override the skin aspect', () => {
   expect(['poster', 'landscape', 'square'].map(rowCardAspect)).toEqual(['2 / 3', '16 / 9', '1 / 1']);

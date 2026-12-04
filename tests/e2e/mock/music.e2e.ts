@@ -2,7 +2,7 @@ import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
-import type { PlayerObservation } from '../../../packages/protocol/types';
+import type { PlayerObservation } from '@vela/protocol/types';
 
 type AudioHandoff = {
   starts: { titleId: string; prepared: boolean; status: number; sessionId?: string }[];

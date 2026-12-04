@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { VelaError } from '@vela/core';
 import type { Snapshot } from '@vela/player-api';
-import type { PlaybackPlan } from '../../protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { MultiviewController, type MultiviewSource, type MultiviewTileRequest } from '../src/widgets/multiview/controller';
 import { connectionCap, refusalTitle, tileRefusal } from '../src/widgets/multiview/refusal';
 

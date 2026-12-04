@@ -1,9 +1,11 @@
+const { createRequire } = require('node:module');
 const path = require('node:path');
 const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
 const kepler = require.resolve('@amazon-devices/react-native-kepler/package.json');
 
 const local = (...parts) => path.resolve(__dirname, ...parts);
 const root = local('../..');
+const resolveProtocol = createRequire(local('../../packages/protocol/package.json')).resolve;
 const defaults = getDefaultConfig(__dirname);
 const aliases = new Map(Object.entries({
   'expo-router': './src/router',
@@ -59,6 +61,9 @@ module.exports = mergeConfig(defaults, {
     sourceExts: [...defaults.resolver.sourceExts, 'svg'],
     nodeModulesPaths: [local('node_modules')],
     resolveRequest(context, name, platform) {
+      if (name === '@vela/protocol' || name.startsWith('@vela/protocol/')) {
+        return context.resolveRequest(context, resolveProtocol(name), platform);
+      }
       const shared = name.startsWith('.') && sharedFiles.get(path.resolve(path.dirname(context.originModulePath), name));
       if (shared || aliases.has(name)) return context.resolveRequest(context, local(shared || aliases.get(name)), platform);
       if (name.startsWith('@vela/skin/src/')) return context.resolveRequest(context, path.join(root, 'packages/skin', name.slice('@vela/skin/'.length)), platform);

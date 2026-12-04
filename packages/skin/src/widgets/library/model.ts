@@ -2,7 +2,7 @@
 // on show and whether a read is under way. The app builds these from core's store; documents
 // read them through the library vocabulary.
 import type { Choice, CollectionModel, CollectionRowsModel, LibraryExtras, LibraryJumpBucket, LibraryModel, Row } from '@vela/core';
-import type { LibraryLiveFilter } from '../../../../protocol/types';
+import type { LibraryLiveFilter } from '@vela/protocol/types';
 
 export type LibraryView = 'recommended' | 'library' | 'collections' | 'people' | 'genres' | 'live' | 'view';
 

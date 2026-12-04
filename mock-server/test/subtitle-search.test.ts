@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { PlaybackPlan } from '../../packages/protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { downloadSubtitle, foundSubtitleVtt, searchSubtitles } from '../subtitle-search';
