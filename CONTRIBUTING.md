@@ -49,10 +49,10 @@ them through the app. Explicitly identify unverified device behavior.
 
 Release qualification is automated in `tests/e2e`; do not substitute a by-hand
 lab checklist. Before an Ether RC, the coordinator runs the complete muted web
-gate with one command:
+gate after setting `VELA_E2E_ENV` to the dedicated viewer dotenv file:
 
 ```sh
-tools/e2e-gate.sh ~/.scratch/tmp/thr_9jsg8ia37s/vela-e2e.env
+tools/e2e-gate.sh
 ```
 
 The dotenv file must be mode 600 and belong to the dedicated lab viewer. Never
@@ -60,7 +60,9 @@ use a production viewer. The command runs deterministic mock faults first, then
 Chromium and WebKit against the private lab, and ends with exactly
 `VELA RELEASE GATE: PASS` or `VELA RELEASE GATE: FAIL`. Every suite restores
 watch state and closes playback it changes; the gate's run-level cleanup
-revokes the Vela session. Plex-mode tests use the separately configured
+revokes the Vela session. To include Plex-mode tests, configure
+`VELA_E2E_PLEX_TOKEN_FILE`, `VELA_E2E_PLEX_OWNER_NAME`, `VELA_E2E_PLEX_SERVER_NAME`
+and `VELA_E2E_PLEX_SECOND_TITLE_ID` in the dotenv file. The test reads the
 owner-token file through the harness's secret route: never print, copy, revoke,
 or replace that token, and never ask for a plex.tv link code.
 

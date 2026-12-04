@@ -34,7 +34,7 @@ if [ -f "$root/.apple-tv.env" ]; then
     eval "[ -n \"\${saved_$name+set}\" ] && $name=\$saved_$name" || true
   done
 fi
-team=${VELA_APPLE_TEAM:-9YL3YCJTNT}
+team=${VELA_APPLE_TEAM:?Set VELA_APPLE_TEAM to the Apple Developer Team ID}
 platforms="tvos ios"
 number=""
 upload=1
