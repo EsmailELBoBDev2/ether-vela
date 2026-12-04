@@ -1,9 +1,9 @@
 // A dialog over the page (Versions, playlists, a library filter): its scrim dissolves in while the
 // sheet rises a little and settles, and both leave the same way, quicker, before the modal closes.
 // The shared motion of presence.tsx; under reduced motion it simply appears and goes.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { KeyboardViewport } from '../../keyboard-viewport';
-import { Modal, Pressable, StyleSheet } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { KeyboardScrollRegion, KeyboardViewport } from '../../keyboard-viewport';
+import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { MOTION, presenceStyle, usePresence } from '../../presence';
 
@@ -92,4 +92,20 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
       </Animated.View>
     </Modal>
   );
+}
+
+/** A bottom-aligned surface inside a SheetModal. The inset frame also bounds the scroller
+ * when the modal's available height changes, including when the keyboard opens. */
+export function BottomSheet({ insets, style, ...props }: ScrollViewProps & {
+  insets: { top: number; bottom: number };
+}) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  return <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, {
+    top: insets.top, bottom: insets.bottom, justifyContent: 'flex-end', alignItems: 'center',
+  }]}>
+    <KeyboardScrollRegion scroll={scroll}>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" {...props}
+        style={[{ width: '100%', maxHeight: '82%', flexGrow: 0, flexShrink: 1, minHeight: 0 }, style]} />
+    </KeyboardScrollRegion>
+  </View>;
 }

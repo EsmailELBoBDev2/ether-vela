@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { placeAtPoint, placeAtRect } from '../src/card-context-placement';
+import { cardMenuViewport, placeAtPoint, placeAtRect } from '../src/card-context-placement';
 
 test('pointer placement flips at every viewport edge and remains clamped', () => {
   const menu = { width: 240, height: 280 };
@@ -20,4 +20,15 @@ test('card placement prefers below, flips above and aligns inward near the right
 test('oversized menus are pinned to the safe viewport margin', () => {
   expect(placeAtRect({ left: 20, top: 20, right: 80, bottom: 80 }, { width: 900, height: 700 }, { width: 500, height: 400 }))
     .toMatchObject({ x: 12, y: 12 });
+});
+
+test('card menus leave room for the system bar or the floating mini player', () => {
+  const screen = { width: 360, height: 740 };
+  const point = { x: 160, y: 720 };
+  const height = 240;
+  for (const [bottom, dock, clearance] of [[48, 0, 48], [48, 100, 100], [48, 40, 48]] as const) {
+    const viewport = cardMenuViewport(screen, bottom, dock);
+    const placement = placeAtPoint(point, { width: 180, height }, viewport);
+    expect(screen.height - (placement.y + height)).toBeGreaterThanOrEqual(clearance + 12);
+  }
 });

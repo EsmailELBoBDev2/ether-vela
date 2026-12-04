@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { useRefreshOwnerFeaturesOnOpen } from '../owner-features';
 import { cardContextActions, supportsTitleActions, type CardContextAction, type CardPress } from '../card-context-actions';
-import { placeAtPoint, placeAtRect, type Point, type Rect, type Size } from '../card-context-placement';
+import { cardMenuViewport, placeAtPoint, placeAtRect, type Point, type Rect, type Size } from '../card-context-placement';
 import { isMenuPress, macPlatform, passRightClickThrough } from '../context-menu-reopen';
 import { DismissScope, type Focusable } from '../escape';
 import Reanimated from 'react-native-reanimated';
@@ -140,7 +140,7 @@ export function CardContextMenu({ card, primary, href, anchor, mode, opener, con
   // and a tap on "Go to album" opened Now Playing.
   const queued = useVelaState(state => !!state.audio.queue);
   const dock = queued ? MINI_PLAYER_HEIGHT + Math.max(14, host.viewport.insets.bottom + 10) : 0;
-  const viewport = { width: host.viewport.width, height: host.viewport.height - dock };
+  const viewport = cardMenuViewport(host.viewport, host.viewport.insets.bottom, dock);
   const placement = anchor.kind === 'point'
     ? placeAtPoint(anchor.point, menuSize, viewport)
     : placeAtRect(anchor.rect, menuSize, viewport);
@@ -306,7 +306,7 @@ export function CardContextMenu({ card, primary, href, anchor, mode, opener, con
               panelStyle,
               { borderRadius: radius },
               {
-                position: 'absolute', left: placement.x, top: placement.y, overflow: 'hidden',
+                position: 'absolute', left: placement.x, top: placement.y, maxHeight: Math.max(0, viewport.height - 24), overflow: 'hidden',
               } as ViewStyle,
               presenceStyle(measured && !leaving, { opacity: 1, scale: 0.96, y: -4 }, still, MOTION.enter, MOTION.quick),
               still ? null : { transitionProperty: 'transform' } as ViewStyle,
@@ -324,7 +324,7 @@ export function CardContextMenu({ card, primary, href, anchor, mode, opener, con
               {meta ? <Text style={look.text({ 'font-size': '12px', 'font-weight': '550', color: '$ui.inkQuiet' })}>{meta}</Text> : null}
             </View>
             <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: 6 }]} />
-            <ScrollView style={{ maxHeight: Math.max(120, viewport.height - 24) }} contentContainerStyle={{ gap: 2 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: 2 }} keyboardShouldPersistTaps="handled">
               <Trap
                 ref={Platform.isTV ? (guide as never) : undefined}
                 {...(Platform.isTV ? { autoFocus: true, trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : {})}
