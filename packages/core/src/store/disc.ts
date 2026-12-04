@@ -1,5 +1,5 @@
 import type { Connection } from '../adapter/connection';
-import { hasDiscMenus, type DiscMenus } from '../adapter/capabilities';
+import { hasDiscMenus, type DiscMenus, type UnloadRequest } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { serverWait } from '../adapter/ether/transport';
 import { discPreparationMs, preflightDiscStream } from '../disc/stream-preflight';
@@ -16,6 +16,7 @@ export interface DiscStoreState {
   focus?: string;
   streamAttempt?: number;
   featureFailure?: boolean;
+  retryAllowed?: boolean;
   error?: string;
 }
 
@@ -23,7 +24,6 @@ export type DiscOpenOptions = Pick<DiscSessionRequest, 'start' | 'versionId' | '
   & Partial<Pick<DiscSessionRequest, 'viewport' | 'pointer'>>;
 type Intent<T = DiscInput> = T extends DiscInput ? Omit<T, 'idempotencyKey' | 'revision'> : never;
 
-type StreamInput = Extract<Intent, { action: 'key' | 'pointer' }>;
 type MenuStep = { scene: string; intent: Extract<Intent, { action: 'select' | 'activate' }> };
 interface MenuReturn { scene: string; button: string; steps: MenuStep[] }
 
@@ -33,13 +33,12 @@ interface Run {
   menuPaths: Map<string, MenuStep[]>;
   menuReturn?: MenuReturn;
   menuInput?: MenuStep;
-  streamInputs: StreamInput[];
-  lastStreamInput?: StreamInput;
-  streamReturn?: StreamInput[];
   menuExitRequested?: boolean;
+  ended?: boolean;
   abort: AbortController;
   api?: DiscMenus;
   id?: string;
+  closeKey?: string;
   creation?: Promise<DiscSession>;
   writes: Promise<void>;
   playbackId?: string;
@@ -57,13 +56,14 @@ interface StreamAttempt {
 
 const menuReturnMs = 5000;
 const streamedMenuReturnMs = 25_000;
+const capacityWaitMs = 5000;
 
 export const initialDisc: DiscStoreState = { status: 'idle' };
 
 export class Disc {
   private run?: Run;
   private streamSequence = 0;
-  private cleanup?: { connection: Connection; done: Promise<void> };
+  private cleanup?: { connection: Connection; done: Promise<void>; unload(): UnloadRequest | null };
 
   constructor(private readonly box: StateBox<VelaState>, private readonly session: Session) {
     session.onReset(() => { void this.close(); });
@@ -79,7 +79,7 @@ export class Disc {
       this.fail('ui.discSignIn');
       return;
     }
-    const run: Run = { connection, options, menuPaths: new Map(), streamInputs: [], abort: new AbortController(), writes: Promise.resolve() };
+    const run: Run = { connection, options, menuPaths: new Map(), abort: new AbortController(), writes: Promise.resolve() };
     this.run = run;
     const opening = previous.then(() => this.start(run, titleId, options));
     this.box.update('disc', () => ({ status: 'starting' }));
@@ -106,8 +106,16 @@ export class Disc {
         idempotencyKey: this.session.key(), titleId,
       };
       // Keep the create request alive when closing, so a late reply still gives us an ID to delete.
-      run.creation = timed(signal => adapter.openDiscSession(request, signal), 90_000);
-      const answer = await run.creation;
+      const create = () => run.creation = timed(signal => adapter.openDiscSession(request, signal), 90_000);
+      const answer = await create().catch(async error => {
+        if (!(error instanceof VelaError) || error.status !== 503 || error.detail.code !== 'disc_session_capacity'
+          || error.detail.retry?.allowed === false) throw error;
+        const delay = serverWait(error) || capacityWaitMs;
+        if (delay > capacityWaitMs) throw error;
+        await wait(delay, run.abort.signal);
+        if (this.run !== run) throw error;
+        return create();
+      });
       run.id = answer.id;
       if (this.run !== run) return;
       this.accept(run, answer);
@@ -115,7 +123,10 @@ export class Disc {
     } catch (error) {
       if (this.run === run) {
         void this.close();
-        this.fail(discErrorKey(error));
+        if (error instanceof VelaError && error.status === 409 && error.detail.code === 'disc_session_viewer_limit') {
+          this.box.update('disc', () => ({ status: 'error', retryAllowed: false,
+            error: error.detail.message.trim() || msg('ui.discMenuViewerLimit') }));
+        } else this.fail(discErrorKey(error));
       }
     }
   }
@@ -152,6 +163,7 @@ export class Disc {
     const current = this.box.get().disc.session;
     if (answer.id !== run.id || (current && answer.revision <= current.revision)) return;
     if (answer.state.mode === 'ended') {
+      run.ended = true;
       const unexpected = current?.state.mode === 'stream' && !run.menuExitRequested;
       void this.close();
       const message = answer.state.message?.trim();
@@ -172,20 +184,7 @@ export class Disc {
     }
     const state = resolveState(run.connection, answer.state);
     const scene = state.mode === 'scene' ? state.scene : undefined;
-    if (state.mode === 'play') {
-      run.playbackId = state.plan.sessionId;
-      if (current?.state.mode === 'stream') {
-        // The last key or press started playback, possibly via a later VM poll.
-        const recorded = !!run.lastStreamInput && run.streamInputs.at(-1) === run.lastStreamInput;
-        run.streamReturn = recorded ? run.streamInputs.slice(0, -1) : run.streamInputs.slice();
-        // Touch can activate a chapter without a separate focus event. Restore the
-        // hotspot with a move so replay never starts the chapter a second time.
-        if (run.lastStreamInput?.action === 'pointer') {
-          run.streamReturn.push({ ...run.lastStreamInput, kind: 'move' });
-        }
-        run.lastStreamInput = undefined;
-      }
-    }
+    if (state.mode === 'play') run.playbackId = state.plan.sessionId;
     else if (!scene?.overlay) run.playbackId = undefined;
     if (state.mode === 'stream') {
       const { plan } = state.stream;
@@ -306,22 +305,6 @@ export class Disc {
     const session = this.box.get().disc.session;
     const state = session?.state;
     if (!run?.playbackId || !session || !state || state.preparing) return false;
-    if (run.streamReturn) {
-      const steps = run.streamReturn.length <= 64 ? run.streamReturn : [];
-      const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
-      const reopened = this.run;
-      await opening;
-      // BD-J may publish a scene before its real menu stream has even started.
-      if (!reopened || !await this.waitForMenu(reopened, undefined, true)) return false;
-      const replayDeadline = Date.now() + streamedMenuReturnMs;
-      // The BD-J VM owns the rendered page and focus. Repeat only the accepted input
-      // that led to the chapter, stopping if the VM leaves its interactive stream.
-      for (const input of steps) {
-        if (this.run !== reopened || !reopened.stream?.ready ||
-          !await this.send(input, undefined, undefined, replayDeadline)) return false;
-      }
-      return this.run === reopened && this.box.get().disc.session?.state.mode === 'stream' && !!reopened.stream?.ready;
-    }
     if (run.menuReturn) {
       const { scene, button, steps } = run.menuReturn;
       const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
@@ -350,13 +333,24 @@ export class Disc {
 
     if (state.mode === 'scene' && state.scene.overlay) return true;
     if (state.mode !== 'play') return false;
-    const key = state.menus.top ? 'topMenu' : state.menus.popup ? 'popupMenu' : undefined;
+    const bdj = session.format === 'bdj';
+    const key = state.menus.top ? 'topMenu' : state.menus.popup ? 'popupMenu' : bdj ? 'back' : undefined;
     if (!key) return false;
     const accepted = await this.send({ action: 'key', key }, undefined, state);
-    return accepted && this.waitForMenu(run);
+    // Ether suspends the BD-J encoder during feature playback. The still-live VM
+    // decides which menu the key opens and resumes the encoder on its own.
+    if (!bdj) return accepted && this.waitForMenu(run);
+    if (accepted && await this.waitForMenu(run, undefined, false, true)) {
+      return this.waitForMenu(run, undefined, this.box.get().disc.session?.state.mode === 'stream');
+    }
+    if (this.run !== run && (this.run || !run.ended || this.box.get().disc.status !== 'idle')) return false;
+    const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
+    const reopened = this.run;
+    await opening;
+    return !!reopened && this.waitForMenu(reopened, undefined, true);
   }
 
-  private waitForMenu(run: Run, scene?: string, streamOnly = false): Promise<boolean> {
+  private waitForMenu(run: Run, scene?: string, streamOnly = false, awaitingWarmMenu = false): Promise<boolean> {
     return new Promise(resolve => {
       const finish = (returned: boolean) => {
         unsubscribe();
@@ -367,12 +361,12 @@ export class Disc {
         const disc = this.box.get().disc;
         const next = disc.session?.state;
         if (this.run !== run || disc.status === 'error') finish(false);
-        else if (disc.status === 'active' && next && !next.preparing &&
+        else if ((disc.status === 'active' || awaitingWarmMenu) && next && !next.preparing &&
           (next.mode === 'scene' && !streamOnly && (scene === undefined || next.scene.id === scene) ||
-           next.mode === 'stream' && scene === undefined && (!streamOnly || next.navigationReady !== false))) finish(true);
+           next.mode === 'stream' && scene === undefined)) finish(true);
       };
       const unsubscribe = this.box.subscribe(check);
-      const timer = setTimeout(() => finish(false), streamOnly ? streamedMenuReturnMs : menuReturnMs);
+      const timer = setTimeout(() => finish(false), streamOnly ? streamedMenuReturnMs : awaitingWarmMenu ? 2000 : menuReturnMs);
       check();
     });
   }
@@ -387,7 +381,7 @@ export class Disc {
     return this.send({ action: 'playback', event, positionSeconds });
   }
 
-  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state, replayDeadline?: number): Promise<boolean> {
+  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state): Promise<boolean> {
     const run = this.run;
     const { id, api } = run ?? {};
     if (!run || !state || !id || !api || (state.mode === 'stream' && !run.stream?.ready) || !applies(state, intent)) return Promise.resolve(false);
@@ -396,7 +390,7 @@ export class Disc {
     const write = run.writes.then(async () => {
       try {
         let staleRetries = 0;
-        while (replayDeadline === undefined || Date.now() < replayDeadline) {
+        while (true) {
           const current = this.box.get().disc.session;
           if (this.run !== run || !current || !applies(current.state, intent)) return false;
           if (current.state.mode === 'stream' && !run.stream?.ready) return false;
@@ -408,31 +402,16 @@ export class Disc {
             run.menuInput = (intent.action === 'select' || intent.action === 'activate') &&
               current.state.mode === 'scene' && !current.state.scene.overlay
               ? { scene: current.state.scene.id, intent } : undefined;
-            const streamInput = current.state.mode === 'stream' &&
-              (intent.action === 'key' || (intent.action === 'pointer' && intent.kind === 'press')) ? intent : undefined;
-            if (streamInput) run.lastStreamInput = streamInput;
-            run.menuExitRequested = streamInput?.action === 'key' && ['back', 'stop'].includes(streamInput.key);
+            run.menuExitRequested = current.state.mode === 'stream' && intent.action === 'key'
+              && (intent.key === 'back' || intent.key === 'stop');
             const answer = await timed(signal => api.discSessionInput(id, {
               ...intent, revision: current.revision, idempotencyKey: this.session.key(),
             }, signal), 10_000, run.abort.signal);
-            if (this.run === run) {
-              this.accept(run, answer);
-              if (streamInput && this.box.get().disc.session?.state.mode === 'stream' && run.streamInputs.length <= 64) {
-                run.streamInputs.push(streamInput);
-              }
-            }
+            if (this.run === run) this.accept(run, answer);
             return true;
           } catch (error) {
             if (this.run !== run) return false;
             run.menuInput = undefined;
-            run.lastStreamInput = undefined;
-            if (replayDeadline !== undefined && error instanceof VelaError && error.status === 425) {
-              // The VM explicitly refused the key before dispatch. It is safe to retry that key.
-              const delay = Math.max(250, serverWait(error));
-              if (Date.now() + delay >= replayDeadline) throw error;
-              await wait(delay, run.abort.signal);
-              continue;
-            }
             const latest = staleSession(error);
             if (!latest || latest.id !== id || staleRetries++ > 0) throw error;
             this.accept(run, latest);
@@ -452,10 +431,19 @@ export class Disc {
           }));
         }
       }
-      return false;
     });
     run.writes = write.then(() => {});
     return write;
+  }
+
+  private unloadRequest(run: Run): UnloadRequest | null {
+    if (!run.id || !run.api?.unloadDiscSession) return null;
+    return run.api.unloadDiscSession(run.id, run.closeKey ??= this.session.key());
+  }
+
+  closeOnUnload(send: (request: UnloadRequest) => void): void {
+    const request = this.run ? this.unloadRequest(this.run) : this.cleanup?.unload();
+    if (request) send(request);
   }
 
   close(): Promise<void> {
@@ -473,10 +461,10 @@ export class Disc {
       const api = run.api;
       const id = run.id ?? (await run.creation?.catch(() => undefined))?.id;
       if (id && api) {
-        await timed(signal => api.closeDiscSession(id, this.session.key(), signal), 5000).catch(() => {});
+        await timed(signal => api.closeDiscSession(id, run.closeKey ??= this.session.key(), signal), 5000).catch(() => {});
       }
     })();
-    this.cleanup = { connection: run.connection, done };
+    this.cleanup = { connection: run.connection, done, unload: () => this.unloadRequest(run) };
     void done.then(() => { if (this.cleanup?.done === done) this.cleanup = undefined; });
     this.box.update('disc', () => initialDisc);
     return done;

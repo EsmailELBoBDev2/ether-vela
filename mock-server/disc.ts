@@ -234,8 +234,14 @@ function input(run: Run, command: DiscInput): DiscState | undefined {
     return command.kind === 'press' && command.y >= 155 / 360 && command.y <= 209 / 360 ? play(run) : state;
   }
   if (command.action !== 'key' || typeof command.key !== 'string') return;
+  if (run.session.format === 'bdj' && state.mode === 'play' && ['topMenu', 'back'].includes(command.key)) {
+    if (run.movie) releaseMedia(run.movie);
+    run.movie = undefined;
+    // The fixture's authored runtime preserves its own page and focus while the feature plays.
+    return menu(run, run.bdjPage ?? 'top');
+  }
   switch (command.key) {
-    case 'topMenu': return state.mode === 'play' && (!state.menus.top || run.session.format === 'bdj') ? state : top(run);
+    case 'topMenu': return state.mode === 'play' && !state.menus.top ? state : top(run);
     case 'popupMenu':
       if (state.mode === 'play' && state.menus.popup) return menu(run, 'popup');
       return state.mode === 'scene' && state.scene.overlay ? playing(run) : state;
@@ -282,6 +288,16 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
     if (faults.discCreateTimeouts > 0) {
       faults.discCreateTimeouts--;
       return refusal(504, 'disc_start_timeout', 'signal is aborted without reason');
+    }
+    if (faults.discViewerLimit) {
+      return refusal(409, 'disc_session_viewer_limit',
+        'You already have the maximum number of disc menus open on other devices. Close one to open this disc.');
+    }
+    if (faults.discCapacityFailures > 0) {
+      faults.discCapacityFailures--;
+      return Response.json({ error: { class: 'capacity', code: 'disc_session_capacity',
+        message: 'The server is already running as many disc menus as it can.', retry: { allowed: true } } },
+        { status: 503, headers: { ...noStore, 'Retry-After': '5' } });
     }
     const id = crypto.randomUUID();
     const format = version?.disc?.format === 'dvd' ? 'dvd' : title.id.slice(5) as DiscFormat;

@@ -585,6 +585,7 @@ export interface DiscMenus {
   discSessionState(id: string, after: number, signal?: AbortSignal): Promise<V.DiscSession>;
   discSessionInput(id: string, input: V.DiscInput, signal?: AbortSignal): Promise<V.DiscSession>;
   closeDiscSession(id: string, idempotencyKey: string, signal?: AbortSignal): Promise<void>;
+  unloadDiscSession?(id: string, idempotencyKey: string): UnloadRequest | null;
 }
 
 export function hasDiscMenus(adapter: ServerAdapter, feature?: V.DiscMenusFeature): adapter is ServerAdapter & DiscMenus {

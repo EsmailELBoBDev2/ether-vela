@@ -49,9 +49,7 @@ export type DiscState = {
   error?: ProtocolError & { detail?: Record<string, unknown> };
 } & (
   | { mode: 'scene'; scene: MenuScene }
-  | { mode: 'stream'; stream: DiscStream;
-      /** The authored runtime can accept navigation. Older servers omit this. */
-      navigationReady?: boolean }
+  | { mode: 'stream'; stream: DiscStream }
   | { mode: 'play'; plan: PlaybackPlan;
       /** The disc has a menu the viewer can call up during playback. */
       menus: { top: boolean; popup: boolean } }

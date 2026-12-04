@@ -1,6 +1,5 @@
 import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
-import type { Request } from 'playwright';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
@@ -54,6 +53,37 @@ function discResponse(page: ReturnType<typeof runningBrowserPage>, method: strin
 }
 
 describe('Disc menus deterministic release gate', () => {
+  test('capacity retry respects Retry-After and reload deletes the live disc session', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const faults = (data: { discViewerLimit?: boolean; discCapacityFailures?: number }) =>
+      page.request.post(new URL('/__admin/faults', page.url()).href, { data });
+    const creation = (status: number) => page.waitForResponse(response => response.status() === status &&
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/disc-sessions'));
+    try {
+      expect((await faults({ discViewerLimit: true })).status()).toBe(200);
+      const blocked = creation(409);
+      await openDisc(app, screen, page, 'disc-dvd');
+      expect(await (await blocked).json()).toMatchObject({ error: { code: 'disc_session_viewer_limit' } });
+      await expect(screen.getByText('You already have the maximum number of disc menus open on other devices. Close one to open this disc.', { exact: true })).toBeVisible();
+      await expect(screen.getByRole('button', 'Try again')).toHaveCount(0);
+      await screen.getByRole('button', 'Back').tap();
+
+      expect((await faults({ discViewerLimit: false, discCapacityFailures: 1 })).status()).toBe(200);
+      const full = creation(503);
+      const admitted = creation(200);
+      await openDisc(app, screen, page, 'disc-dvd');
+      expect((await full).headers()['retry-after']).toBe('5');
+      const session = await (await admitted).json();
+      await expect(screen.getByTestId('disc-scene')).toBeVisible();
+      const deleted = discResponse(page, 'DELETE', '/' + session.id);
+      await page.goto('/vela/');
+      expect((await deleted).status()).toBe(204);
+    } finally {
+      await faults({ discViewerLimit: false, discCapacityFailures: 0 });
+    }
+  });
+
   test('title actions put Versions after Disc menu and the sheet dismisses from backdrop or Escape', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/disc-dvd');
@@ -496,12 +526,12 @@ describe('Disc menus deterministic release gate', () => {
       expect(pressed.x).toBeCloseTo(0.25, 2);
       expect(pressed.y).toBeCloseTo(0.5, 2);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
-      const menu = page.waitForResponse(response => response.request().method() === 'POST' &&
-        new URL(response.url()).pathname.endsWith('/disc-sessions'));
+      const warm = discResponse(page, 'POST', '/input');
       await screen.getByTestId('disc-stage').press('Escape');
-      const report = await menu;
-      expect(report.status()).toBe(200);
-      expect(report.request().postDataJSON()).toMatchObject({ start: 'topMenu', titleId: 'disc-bdj' });
+      const resumed = await warm;
+      expect(resumed.status()).toBe(200);
+      expect(resumed.request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
+      expect((await resumed.json()).id).toBe((await response.json()).id);
       await expect(stream).toBeVisible();
       await app.screenshot('disc-bdj-top-menu-after-feature');
       const deletion = discResponse(page, 'DELETE');
@@ -511,7 +541,7 @@ describe('Disc menus deterministic release gate', () => {
   });
 
   for (const method of ['d-pad', 'touch'] as const) {
-    test(`BD-J ${method} chapter plays and one Back reopens its menu with its focus`, async ({ app, browser, screen }) => {
+    test(`BD-J ${method} chapter plays and one Back resumes the authored menu state`, async ({ app, browser, screen }) => {
       await signInMockViewer(app, screen);
       await withWatchState(browser, 'disc-bdj', async () => {
         const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -543,19 +573,10 @@ describe('Disc menus deterministic release gate', () => {
         const position = (await firstPlaying).postDataJSON().positionSeconds;
         expect(position).toBeGreaterThanOrEqual(24);
         expect(position).toBeLessThanOrEqual(25);
-        const requests: unknown[] = [];
-        const record = (request: Request) => {
-          if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/input')) requests.push(request.postDataJSON());
-        };
-        page.on('request', record);
-        try {
-          await stage.press('Escape');
-          await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
-          await expect(screen.getByTestId('disc-play')).toHaveCount(0);
-          expect(requests).toMatchObject(method === 'd-pad' ? [
-            { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },
-          ] : [{ action: 'pointer', kind: 'press' }, { action: 'pointer', kind: 'move' }]);
-        } finally { page.off('request', record); }
+        const resumed = await send(() => stage.press('Escape'));
+        expect(resumed).toMatchObject({ id: chapter.id, state: { mode: 'stream' } });
+        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByTestId('disc-play')).toHaveCount(0);
         await app.screenshot(`disc-bdj-${method}-chapter-return`);
         // Activation without further navigation proves restoration highlighted the chapter.
         const replay = await send(() => stage.press('Enter'));

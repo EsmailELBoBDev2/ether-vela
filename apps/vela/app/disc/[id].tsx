@@ -1,8 +1,8 @@
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { discTerminalReport, msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
+import { discTerminalReport, msg, sendKeepalive, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { playDiscSound, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -29,7 +29,7 @@ export default function Disc() {
 function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { store, openTitle, host } = useVela();
   const { disc } = store;
-  const { status, session, focus, streamAttempt, error: discError, featureFailure } = useVelaState(state => state.disc);
+  const { status, session, focus, streamAttempt, error: discError, featureFailure, retryAllowed } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
   const discState = session?.titleId === id ? session.state : undefined;
   const detail = useVelaState(state => state.titles[id]?.value);
@@ -47,6 +47,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const { pointer, touch } = discInputCapabilities();
   const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [closing, setClosing] = useState(false);
   const [returningToMenu, setReturningToMenu] = useState(false);
   const menuReturnPending = useRef(false);
@@ -104,7 +105,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     menuReturnPending.current = true;
     setReturningToMenu(true);
     const finish = (returned: boolean) => {
-      if (!closed.current && !returned) disc.menuReturnFailed();
+      if (started.current && !closed.current && !returned) disc.menuReturnFailed();
       menuReturnPending.current = false;
       if (!closed.current) setReturningToMenu(false);
     };
@@ -117,11 +118,31 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     void disc.open(id, { start: 'topMenu', versionId, viewport, pointer });
   }, [disc, id, versionId, viewport, pointer]);
   useEffect(() => {
-    if (!signedIn || !viewport.width || !viewport.height || started.current || closing) return;
+    if (!focused) return;
+    const release = () => {
+      if (!started.current) return;
+      started.current = false;
+      void disc.close();
+    };
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'background') {
+        release();
+        setForeground(false);
+      } else if (next === 'active') setForeground(true);
+    });
+    const unloading = () => disc.closeOnUnload(sendKeepalive);
+    if (Platform.OS === 'web') window.addEventListener('pagehide', unloading);
+    return () => {
+      release();
+      subscription.remove();
+      if (Platform.OS === 'web') window.removeEventListener('pagehide', unloading);
+    };
+  }, [disc, focused]);
+  useEffect(() => {
+    if (!focused || !foreground || !signedIn || !viewport.width || !viewport.height || started.current || closing) return;
     started.current = true;
     open();
-  }, [open, viewport, signedIn, closing]);
-  useEffect(() => () => { if (started.current) void dispose(); }, [dispose]);
+  }, [focused, foreground, open, viewport, signedIn, closing]);
   useEffect(() => signedIn ? openTitle(id) : undefined, [id, openTitle, signedIn]);
   useEffect(() => {
     if (!signedIn || !versionId || versionId === defaultDisc?.versionId || sessionFormat) return;
@@ -188,8 +209,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   ) : undefined;
   const opening = skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
     posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
-    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined}
-    failureReason={discError} onRetry={open} onPlay={() => leave('play')} onCancel={close} />;
+    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure || retryAllowed === false ? discError : undefined}
+    failureReason={discError} onRetry={retryAllowed === false ? undefined : open} onPlay={() => leave('play')} onCancel={close} />;
   const exit = pointer && state && !(touch && state.mode === 'stream') && (
     <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
       style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>

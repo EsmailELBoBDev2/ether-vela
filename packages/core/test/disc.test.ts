@@ -451,14 +451,9 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
   const inputReply = gate<DiscSession>();
   const received: DiscInput[] = [];
   let opens = 0;
-  let rejectedEarly = false;
   const f = fixture({
-    openDiscSession: async () => ++opens === 1 ? menu : { ...value(1), format: 'bdj' },
+    openDiscSession: async () => { opens++; return menu; },
     discSessionInput: async (_id, input) => {
-      if (opens === 2 && !rejectedEarly) {
-        rejectedEarly = true;
-        throw new VelaError({ class: 'transient', code: 'disc_menu_not_ready', message: 'Navigation is opening', retry: { allowed: true } }, 425);
-      }
       received.push(input);
       return input.action === 'key' && input.key === 'ok' ? inputReply.promise : { ...menu, revision: input.revision + 1 };
     },
@@ -480,25 +475,16 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
     expect(f.state().session?.state).toMatchObject({
       mode: 'play', plan: { sessionId: 'feature', positionSeconds: 522, paths: [{ timelineOriginSeconds: 520 }] },
     });
-    const back = f.disc.returnToMenu();
-    await eventually(() => f.poll.length >= 3 && f.state().session?.state.mode === 'scene');
-    expect(received).toHaveLength(entry === 'chapter' ? 2 : 1);
-    const openingPoll = f.poll.at(-1)!;
-    openingPoll.reply.resolve({ ...menu, revision: 2, state: { mode: 'stream', stream: menuStream, navigationReady: false } });
-    await eventually(() => f.state().status === 'active');
-    expect(received).toHaveLength(entry === 'chapter' ? 2 : 1);
-    expect(rejectedEarly).toBe(false);
-    await eventually(() => f.poll.at(-1) !== openingPoll);
-    const readyPoll = f.poll.at(-1)!;
-    readyPoll.reply.resolve({ ...menu, revision: 3 });
-    expect(await back).toBe(true);
-    expect(rejectedEarly).toBe(entry === 'chapter');
+    expect(await f.disc.returnToMenu()).toBe(true);
+    expect(opens).toBe(1);
+    expect(f.closed).toEqual([]);
     expect(f.state().session?.state.mode).toBe('stream');
     expect(received).toMatchObject(entry === 'chapter' ? [
-      { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },
-    ] : [{ action: 'key', key: 'ok' }]);
-    await eventually(() => f.poll.at(-1) !== readyPoll);
-    f.poll.at(-1)!.reply.resolve({ ...menu, revision: 5, state: { mode: 'ended', reason: 'stopped', message: 'The disc runtime stopped.' } });
+      { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'topMenu' },
+    ] : [{ action: 'key', key: 'ok' }, { action: 'key', key: 'topMenu' }]);
+    f.poll[1]!.reply.resolve({ ...menu, revision: 5 });
+    await eventually(() => f.poll.length >= 3);
+    f.poll.at(-1)!.reply.resolve({ ...menu, revision: 6, state: { mode: 'ended', reason: 'stopped', message: 'The disc runtime stopped.' } });
     await eventually(() => f.state().status === 'error');
     expect(f.state().error).toBe('The disc runtime stopped.');
   } finally {
@@ -506,4 +492,56 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
     await f.disc.close();
     media.stop(true);
   }
+});
+
+test('disc lifecycle sends the same authenticated deletion on unload and close and aborts its poll', async () => {
+  const requests: { method: string; body?: string }[] = [];
+  const posted: string[] = [];
+  const f = fixture({
+    unloadDiscSession: (id, key) => ({ method: 'DELETE', url: `https://ether.test/vela/v0/disc-sessions/${id}`, body: JSON.stringify({ key }) }),
+    closeDiscSession: async (_id, key) => { posted.push(key); },
+  });
+  await open(f.disc);
+  const poll = f.poll[0]!.signal;
+  f.disc.closeOnUnload(request => requests.push(request));
+  await Promise.all([f.disc.close(), f.disc.close()]);
+  expect(requests).toMatchObject([{ method: 'DELETE', body: JSON.stringify({ key: posted[0] }) }]);
+  expect(posted).toHaveLength(1);
+  expect(poll?.aborted).toBe(true);
+  expect(f.state().status).toBe('idle');
+  f.disc.closeOnUnload(request => requests.push(request));
+  expect(requests).toHaveLength(1);
+});
+
+test('a failed feature handoff closes its disc session and shows an actionable error', async () => {
+  const f = fixture({ openDiscSession: async () => playing({ top: true, popup: false }) });
+  await open(f.disc);
+  f.disc.featureFailed('media-id');
+  await eventually(() => f.closed.length === 1);
+  expect(f.state()).toMatchObject({ status: 'error', featureFailure: true });
+  expect(f.poll[0]!.signal?.aborted).toBe(true);
+});
+
+test('the viewer disc limit displays the supplied reason and disables retry', async () => {
+  let attempts = 0;
+  const error = new VelaError({ class: 'conflict', code: 'disc_session_viewer_limit',
+    message: 'Close a disc menu on another device.', retry: { allowed: false } }, 409);
+  const f = fixture({ openDiscSession: async () => { attempts++; throw error; } });
+  await open(f.disc);
+  expect(f.state()).toMatchObject({ status: 'error', retryAllowed: false, error: error.detail.message });
+  expect(attempts).toBe(1);
+});
+
+test('transient server disc capacity retries once on the server’s delay', async () => {
+  let attempts = 0;
+  const f = fixture({ openDiscSession: async () => {
+    if (++attempts === 1) throw new VelaError({ class: 'capacity', code: 'disc_session_capacity',
+      message: 'Server busy', retry: { allowed: true, afterSeconds: .01 } }, 503);
+    return value(1);
+  } });
+  try {
+    await open(f.disc);
+    expect(attempts).toBe(2);
+    expect(f.state().status).toBe('active');
+  } finally { await f.disc.close(); }
 });
