@@ -93,11 +93,9 @@ final class PlaybackSession {
 
     init(host: PlaybackHost) { self.host = host }
 
-    deinit {
-        MainActor.assumeIsolated {
-            stop()
-            madePreview?.stop()
-        }
+    isolated deinit {
+        stop()
+        madePreview?.stop()
     }
 
     func hostAttachmentChanged() {
