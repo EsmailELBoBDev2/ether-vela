@@ -311,6 +311,17 @@ describe('layout-math (itemWidth, streaming sections, stableOrder, tabs binding,
     expect(chunkGridRows(['a', 'b', 'c', 'd', 'e'], 2)).toEqual([['a', 'b'], ['c', 'd'], ['e']]);
   });
 
+  test('plugin rows place Game Boy and Nintendo 64 in the same vertical focus column', () => {
+    const systems = ['Arcade', 'MAME', 'Atari 2600', 'Atari 5200',
+      'Atari 7800', 'Jaguar', 'Lynx', 'Game Boy',
+      'Game Boy Advance', 'Game Boy Color', 'Neo Geo Pocket', 'Nintendo 64'];
+    const rows = chunkGridRows(systems, 4);
+    const column = rows[2]!.indexOf('Nintendo 64');
+    expect(column).toBe(3);
+    expect(rows[1]![column]).toBe('Game Boy');
+    expect(rows[0]![column]).toBe('Atari 5200');
+  });
+
   test('hasFocusableChild detects pressable boxes, readingStop, tabs, focusRows tables, and skips static sections', () => {
     expect(hasFocusableChild({ kind: 'text' })).toBe(false);
     expect(hasFocusableChild({ kind: 'lineGraph' })).toBe(false);
