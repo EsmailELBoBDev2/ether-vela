@@ -13,19 +13,30 @@ describe('Interactive plugin apps', () => {
       await signInMockViewer(app, screen);
       await app.open('/vela/screen/counter');
       const play = screen.getByRole('button', 'Play counter directly');
-      await play.tap();
       const page = runningBrowserPage(origin);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.getByRole('button', { name: 'Play counter directly', exact: true }).press('Enter');
       const surface = screen.getByTestId('interactive-display-frame');
-      const frame = page.getByTestId('interactive-display-frame').contentFrame();
+      const iframe = page.getByTestId('interactive-display-frame');
+      const frame = iframe.contentFrame();
       const panel = screen.getByTestId('interactive-menu');
       const frames = frame.locator('#frames');
       const frameNumber = async () => Number(await frames.textContent());
+      const inputFocused = () => iframe.evaluate(element => element.parentElement === document.activeElement);
+      const surfaceSize = () => iframe.evaluate(element => {
+        const { width, height } = element.getBoundingClientRect();
+        return [width, height];
+      });
 
       await expect.poll(frameNumber).toBeGreaterThan(0);
+      await expect.poll(inputFocused).toBe(true);
+      const viewportSize = await iframe.evaluate(element => [element.clientWidth, element.clientHeight]);
+      expect(await surfaceSize()).toEqual(viewportSize);
       await frame.locator('body').evaluate(body => { body.dataset.menuTest = 'original'; });
       await screen.getByRole('button', 'App menu').tap();
       await expect(panel).toBeVisible();
       await expect(surface).toBeVisible();
+      expect(await surfaceSize()).toEqual(viewportSize);
       expect(await frame.locator('body').getAttribute('data-menu-test')).toBe('original');
       const menuFrame = await frameNumber();
       await expect.poll(frameNumber).toBeGreaterThan(menuFrame);
@@ -43,6 +54,8 @@ describe('Interactive plugin apps', () => {
       await screen.getByRole('button', 'Close menu').tap();
       await expect(panel).toHaveCount(0);
       await expect(surface).toBeVisible();
+      await expect.poll(inputFocused).toBe(true);
+      expect(await surfaceSize()).toEqual(viewportSize);
       expect(await frame.locator('body').getAttribute('data-menu-test')).toBe('original');
 
       for (const dismiss of [

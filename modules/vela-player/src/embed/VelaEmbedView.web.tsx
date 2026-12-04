@@ -213,6 +213,8 @@ export function VelaEmbedView({ playerUrl, handshake, interactive, command, layo
       {createElement('div', {
         ref: inputTarget,
         tabIndex: interactive ? -1 : undefined,
+        // The keyboard target wraps the whole iframe, so control focus must not scale it.
+        'data-vela-focus': interactive ? 'frame' : undefined,
         style: { width: '100%', height: '100%', outline: 'none' },
       }, createElement('iframe', {
         ref: frame,
