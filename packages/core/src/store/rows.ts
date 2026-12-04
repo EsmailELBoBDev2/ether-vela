@@ -52,16 +52,20 @@ export class Rows {
     private sleep: (ms: number, signal: AbortSignal) => Promise<void> = wait,
     /** Which libraries named so far Home trusts (Home.libraryTrust): a page read before that
      * changed is read again rather than shown. */
-    private trust: () => number = () => 0) {
+    private trust: () => number = () => 0,
+    /** Told of each page opened from Home (Home.openedFromHome). */
+    private opened: (id: string) => void = () => {}) {
     session.onReset(() => {
       this.cursors.clear(); this.resolved.clear(); this.expired.clear(); this.shown.clear();
       this.resets.abort(); this.resets = new AbortController();
       box.update('rows', () => ({}));
     });
   }
-  /** Starts a page from a row already read. A page already held keeps its cards, taking only the
-   * library a card is in when the row names one it did not (Jellyfin looks it up after a first read). */
-  seed(row: Row): void {
+  /** Starts a page from a row already read (from Home: `fromHome`). A page already held keeps its
+   * cards, taking only the library a card is in when the row names one it did not (Jellyfin looks it
+   * up after a first read). */
+  seed(row: Row, fromHome = false): void {
+    if (fromHome) this.opened(row.id);
     const held = this.box.get().rows[row.id];
     if (!held) { this.box.update('rows', rows => ({ ...rows, [row.id]: ready(row) })); return; }
     const named = new Map(row.items.flatMap(card => card.libraryId ? [[card.id, card.libraryId]] : []));
@@ -70,7 +74,8 @@ export class Rows {
     const items = value.items.map(card => !card.libraryId && named.has(card.id) ? { ...card, libraryId: named.get(card.id) } : card);
     this.box.update('rows', rows => ({ ...rows, [row.id]: { ...held, value: { ...value, items } } }));
   }
-  async load(id: string, more = false): Promise<void> {
+  async load(id: string, more = false, fromHome = false): Promise<void> {
+    if (fromHome) this.opened(id);
     const previous = this.box.get().rows[id];
     if (previous?.load === 'loading') return;
     const value = previous?.value;

@@ -98,6 +98,8 @@ export class Home {
   private trusted = 0;
   /** Whether the viewer hid a library at the last change of the store (distrustLibraries). */
   private hiding = false;
+  /** The See all pages opened from Home (Rows.seed, Rows.load), by id. */
+  private readonly homePages = new Set<string>();
 
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -131,12 +133,25 @@ export class Home {
       this.naming?.stop();
       this.naming = undefined;
       this.readOns.clear();
+      this.homePages.clear();
       this.trusted++;
       this.box.update('home', () => initialHome);
       this.box.update('libraries', () => idle());
     });
     // A first library hidden, as the viewer hides it or as their stored choice arrives.
     box.subscribe(() => this.distrustLibraries());
+  }
+
+  /** A See all page opened from Home, as Home's See all seeds it or its address says so. */
+  openedFromHome(id: string): void {
+    this.homePages.add(id);
+  }
+
+  /** Whether a See all page held came from Home: one opened from Home, one of a shelf on Home
+   * (`shelves`), or any whose id is not a library's own (`library:<id>:<row>`), as pages held
+   * before Home marked them were told apart. A library's own pages name their titles by it. */
+  private homePage(id: string, shelves: ReadonlySet<string>): boolean {
+    return this.homePages.has(id) || shelves.has(id) || !/^library:[^:]+:/.test(id);
   }
 
   /** Which libraries named so far Home trusts (trusted): See all pages read before it changed are read again. */
@@ -168,9 +183,9 @@ export class Home {
     this.reconcileGeneration++;
     this.reconcileController?.abort();
     this.reconcileController = undefined;
-    // Home's own See all pages go, those of shelves Home no longer lists and those read before Home
-    // too (a library's pages, `library:<id>:<row>`, stay: they name their titles by that library,
-    // not by the lookups); one being read shows nothing until it reads again when it lands (Rows.load).
+    // Every See all page from Home goes (homePage), whether Home lists its shelf now or not; a
+    // library's own pages stay. One being read shows nothing until it reads again when it lands
+    // (Rows.load).
     const reread = state.home.load !== 'idle';
     if (reread) {
       this.controller?.abort();
@@ -181,7 +196,7 @@ export class Home {
     const now = this.box.get();
     const shelves = new Set(now.home.value?.rows.map(row => row.id));
     const rows = Object.fromEntries(Object.entries(now.rows).flatMap(([id, page]) =>
-      !shelves.has(id) && /^library:[^:]+:/.test(id) ? [[id, page]] : page.load === 'loading' ? [[id, loading<Row>()]] : []));
+      !this.homePage(id, shelves) ? [[id, page]] : page.load === 'loading' ? [[id, loading<Row>()]] : []));
     this.box.replace({ ...now, rows, home: reread ? { ...initialHome, progressRevision: now.home.progressRevision } : now.home });
     if (reread) void this.load();
   }
@@ -267,16 +282,22 @@ export class Home {
     if (this.naming?.adapter === adapter || !hasLateLibraries(adapter)) return;
     this.naming?.stop();
     const epoch = this.session.epoch;
-    const stop = adapter.onLibrariesNamed(named => {
+    const stop = adapter.onLibrariesNamed((named, moved) => {
       if (epoch !== this.session.epoch) return;
       this.box.update('home', home => this.withLate(home));
+      // A page from Home holding a title the server moved (a read was sent its new ParentId) goes,
+      // and reads again when opened (at once, open); no card is named anew.
+      const shelves = new Set(this.box.get().home.value?.rows.map(row => row.id));
+      const stale = (page: VelaState['rows'][string]) => !!moved && !!page.value?.items.some(card => moved.has(card.showId || card.id));
       this.box.update('rows', rows => {
         let changed = false;
-        const next = Object.fromEntries(Object.entries(rows).map(([id, page]) => {
-          const items = page.value && withNamedLibraries(page.value.items, named);
-          if (!page.value || items === page.value.items) return [id, page];
+        const next = Object.fromEntries(Object.entries(rows).flatMap(([id, page]): [string, VelaState['rows'][string]][] => {
+          if (this.homePage(id, shelves) && stale(page)) { changed = true; return page.load === 'loading' ? [[id, loading<Row>()]] : []; }
+          const value = page.value;
+          const items = value && withNamedLibraries(value.items, named);
+          if (!value || !items || items === value.items) return [[id, page]];
           changed = true;
-          return [id, { ...page, value: { ...page.value, items } }];
+          return [[id, { ...page, value: { ...value, items } }]];
         }));
         return changed ? next : rows;
       });

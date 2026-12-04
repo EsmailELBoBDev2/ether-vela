@@ -12,8 +12,8 @@ export default function RowPage() {
   const store = useVela();
   const current = useVelaState(state => state.rows[id]);
   useEffect(() => {
-    if (id && (!current || (current.load === 'ready' && current.value?.continuation === 'more' && !current.value.nextCursor))) void store.rows.load(id);
-  }, [id, current, store]);
+    if (id && (!current || (current.load === 'ready' && current.value?.continuation === 'more' && !current.value.nextCursor))) void store.rows.load(id, false, from === 'home');
+  }, [id, current, store, from]);
   const hidden = useVelaState(homeHiddenLibraries);
   const row = rowForNavigation(current?.value, from === 'home', hidden);
   // Cards shown when the viewer asked for more, and pages read on since: a page whose titles are all
@@ -24,7 +24,7 @@ export default function RowPage() {
     if (!asked || current?.load !== 'ready') return;
     if (!readOnPastHidden(asked.shown, row, asked.pages)) { more.current = undefined; return; }
     more.current = { shown: asked.shown, pages: asked.pages + 1 };
-    void store.rows.load(id, true);
+    void store.rows.load(id, true, from === 'home');
     // Once per read of the row, which `row` follows from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, current, store]);
@@ -38,10 +38,10 @@ export default function RowPage() {
       if (action === 'collectionMore') {
         if (current?.load === 'failed') return;
         more.current = { shown: row?.items.length ?? 0, pages: 0 };
-        void store.rows.load(id, true);
+        void store.rows.load(id, true, from === 'home');
         return;
       }
-      if (action === 'retry') { void store.rows.load(id, !!row); return; }
+      if (action === 'retry') { void store.rows.load(id, !!row, from === 'home'); return; }
       host.dispatch(action, arg);
     },
   });

@@ -58,6 +58,9 @@ interface LibraryLookups {
     views: Map<string, string>;
     /** Library of each movie or series read server-wide, by its id. */
     libraryOf: Map<string, string>;
+    /** The ParentId (without case or dashes) a library in libraryOf was named by, for those a
+     * row's ParentId named: a read sent another one does not use it (named). */
+    parentOf: Map<string, string>;
     /** Movies and series whose lookup named none of the views (grouped folders, playlists, a
      * server that answered otherwise), by when: asked again after libraryMissMs. */
     missed: Map<string, number>;
@@ -414,8 +417,8 @@ export class JellyfinAdapter
     private lookupDeadlineMs = 1_500;
     /** How long one lookup request (Views, Ancestors, the title's own read) may take. */
     private lookupRequestMs = 10_000;
-    private readonly libraryListeners = new Set<(libraries: ReadonlyMap<string, string>) => void>();
-    onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>) => void): () => void {
+    private readonly libraryListeners = new Set<(libraries: ReadonlyMap<string, string>, moved?: ReadonlySet<string>) => void>();
+    onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>, moved?: ReadonlySet<string>) => void): () => void {
         this.libraryListeners.add(named);
         return () => { this.libraryListeners.delete(named); };
     }
@@ -469,6 +472,19 @@ export class JellyfinAdapter
         const titles = [...new Set(rows.flatMap(row => row.items.flatMap(item => item.kind === 'title' && !item.title.libraryId ? [keyOf(item.title)] : [])))];
         // Rows read for a viewer or session that has since changed name nothing.
         if (!titles.length || !scope || this.lookups !== scope) return rows;
+        // A library named by a ParentId other than the one this read was sent is not used: the
+        // server moved the title. It is named again from this read's ParentId once the views are in.
+        const held = scope.context;
+        const moved = new Set<string>();
+        for (const key of titles) {
+            const was = held?.parentOf.get(key);
+            if (was !== undefined && parents.has(key) && was !== plainId(parents.get(key))) {
+                held!.libraryOf.delete(key);
+                held!.parentOf.delete(key);
+                moved.add(key);
+            }
+        }
+        if (moved.size) for (const listener of this.libraryListeners) listener(new Map(), moved);
         // Naming goes on past the wait (a library found later is kept and published); the read
         // waits for it at most lookupDeadlineMs, the Views read included.
         const classify = async (): Promise<LibraryLookups | undefined> => {
@@ -487,7 +503,7 @@ export class JellyfinAdapter
                 this.lookUpLibrary(scope, context, key, parents.has(key));
                 started++;
             }
-            this.found(scope, context, byParent, true);
+            this.found(scope, context, byParent, parents);
             const waits = titles.flatMap(key => context.lookups.get(key) ?? []);
             if (waits.length) await Promise.all(waits);
             return context;
@@ -521,22 +537,25 @@ export class JellyfinAdapter
         this.stillCurrent(scope);
         const key = [scope.tokens.viewer.id, ...views.map(view => plainId(view.Id)).sort()].join('\n');
         if (scope.context?.key !== key)
-            scope.context = { key, views: new Map(views.map(view => [plainId(view.Id), view.Id])), libraryOf: new Map(), missed: new Map(), lookups: new Map() };
+            scope.context = { key, views: new Map(views.map(view => [plainId(view.Id), view.Id])), libraryOf: new Map(), parentOf: new Map(), missed: new Map(), lookups: new Map() };
         return scope.context;
     }
     /** Keeps the libraries found, while their lookups are still the current ones, and tells the
-     * listeners those named for the first time. A lookup's answer keeps what was named before; a
-     * ParentId a read was sent (`fresh`) replaces it. */
-    private found(scope: LookupScope, context: LibraryLookups, found: ReadonlyMap<string, string>, fresh = false): void {
+     * listeners those named for the first time or named anew. A lookup's answer keeps what was named
+     * before; a ParentId a read was sent (`parents`: by title) replaces it, and is kept with it. */
+    private found(scope: LookupScope, context: LibraryLookups, found: ReadonlyMap<string, string>, parents?: ReadonlyMap<string, string>): void {
         if (this.lookups !== scope || scope.context !== context) return;
         const named = new Map<string, string>();
+        const moved = new Set<string>();
         for (const [key, library] of found) {
-            if (fresh ? context.libraryOf.get(key) === library : context.libraryOf.has(key)) continue;
+            if (parents) context.parentOf.set(key, plainId(parents.get(key)));
+            if (parents ? context.libraryOf.get(key) === library : context.libraryOf.has(key)) continue;
+            if (context.libraryOf.has(key)) moved.add(key);
             context.libraryOf.set(key, library);
             context.missed.delete(key);
             named.set(key, library);
         }
-        if (named.size) for (const listener of this.libraryListeners) listener(named);
+        if (named.size) for (const listener of this.libraryListeners) listener(named, moved.size ? moved : undefined);
     }
     /** Looks up the library of one movie or series when a slot is free, as the viewer whose read
      * started it. A library found is kept; none found is kept libraryMissMs; a lookup that fails is
