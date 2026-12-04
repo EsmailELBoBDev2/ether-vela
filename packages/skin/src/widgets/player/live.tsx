@@ -189,7 +189,7 @@ export function LiveZap({ look, watch, disabled }: { look: PlayerLook; watch: Li
 }
 
 /** Add to multiview: the channel joins the tiles, which replace full watch. */
-export function LiveMultiview({ look, watch }: { look: PlayerLook; watch: LiveWatch }) {
+export function LiveMultiview({ look, watch, muted }: { look: PlayerLook; watch: LiveWatch; muted: boolean }) {
   const multiview = useMultiview();
   if (!multiview || !watch.channelId) return null;
   return (
@@ -198,7 +198,7 @@ export function LiveMultiview({ look, watch }: { look: PlayerLook; watch: LiveWa
       icon="tiles"
       label={msg('multiview.add')}
       testID="player-multiview"
-      onPress={() => multiview.open(watch.channelId, { replace: true })}
+      onPress={() => multiview.open(watch.channelId, { replace: true, muted })}
     />
   );
 }

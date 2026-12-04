@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Vela as Store } from '@vela/core';
 import type { LiveController } from '@vela/skin/src/widgets/guide';
 import { MultiviewController, type MultiviewSource } from '@vela/skin/src/widgets/multiview';
+import type { MultiviewOpenOptions } from '@vela/skin/src/widgets/multiview/context';
 import { liveSource } from '@vela/skin/src/widgets/guide';
 import { registerMultiview } from './multiview-registry';
 import type * as V from '../../../packages/protocol/types';
@@ -56,8 +57,8 @@ export function useMultiviewController(store: Store, session: number | null, liv
   }, [store, session, live]);
   const value = useMemo(() => controller ? {
     controller,
-    open(channelId?: string, options?: { replace?: boolean }) {
-      if (channelId) controller.add(channelId);
+    open(channelId?: string, options?: MultiviewOpenOptions) {
+      if (channelId) controller.add(channelId, options?.muted);
       if (options?.replace) router.replace('/multiview');
       else router.push('/multiview');
     },

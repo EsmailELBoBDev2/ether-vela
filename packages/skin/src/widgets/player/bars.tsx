@@ -3,8 +3,8 @@
 // the clock, then icon transport and the screening controls with their menus). Both slide
 // and fade with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useMemo, useRef, type ComponentRef, type ReactNode } from 'react';
-import { Platform, Text, View, type ViewStyle } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { msg, time } from '@vela/core';
 import { easing } from '../../motion';
@@ -14,14 +14,15 @@ import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWa
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
-import { PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH } from './phone-layout';
+import { compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
 import { automaticQualitySelected, scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
-import { Volume } from './volume';
+import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
+import { useBackHeld } from '../../menu-key';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
@@ -32,7 +33,11 @@ function focusLater(target: { current: Focusable | null }): void {
   requestAnimationFrame(() => target.current?.requestTVFocus?.());
 }
 
-export type Opened = MenuName | 'chapters' | 'more' | null;
+const QUALITY_BADGE_WIDTH = 152;
+const LIVE_LABEL_WIDTH = 140;
+const START_OVER_LABEL_WIDTH = 144;
+
+export type Opened = MenuName | 'chapters' | 'more' | 'volume' | null;
 /** Where a TV chrome's focus lands as it comes up. */
 export type Reveal = 'toggle' | 'timeline';
 
@@ -302,7 +307,48 @@ function Controls(props: BottomProps) {
   // the ten-second steps; no speed, no chapters. A rewind window brings the steps back.
   const timeline = !live.live;
   const rewind = live.live && !!live.window?.seekable;
-  const gap = look.size(look.small ? PHONE_CONTROL_GAP : 8);
+  const [rowWidth, setRowWidth] = useState<number>();
+  const startOverLabel = !timeline && !live.archive && !!live.startOver;
+  const showLiveMark = !timeline || live.archive === 'catchUp';
+  const showMultiview = !timeline && !live.archive && !!live.channelId;
+  const showTicker = !timeline && !!overlay?.available;
+  // Reserve each touch target and the space for labels that can change during playback.
+  const iconCount = 4 + [ // Volume, subtitles, audio and quality.
+    timeline || rewind, timeline || rewind, // The two seek buttons.
+    timeline || (live.archive === 'startOver' && !!live.window),
+    timeline && !!state.nextEpisode,
+    !timeline, !timeline, // Channel up and down.
+    showMultiview, showTicker,
+    !!state.disc?.topMenu, !!state.disc?.popupMenu, !!state.disc,
+    timeline, timeline, timeline && !!state.sleep, // Speed, chapters and sleep.
+    !!state.picture, view.pip, view.fullscreen,
+  ].filter(Boolean).length;
+  const labelWidths = [QUALITY_BADGE_WIDTH, ...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
+    ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
+  const controlsWidth = look.size(52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
+    + labelWidths.reduce((width, label) => width + look.size(label), 0)
+    + (iconCount + labelWidths.length) * look.size(8);
+  const fit = fitChromeRow(rowWidth ?? (look.small ? 0 : Infinity), controlsWidth, look.tv ? 0 : volumeSliderWidth(look));
+  const overflow = fit === 'overflow';
+  const gap = look.size(overflow ? PHONE_CONTROL_GAP : 8);
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth);
+  const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    setRowWidth(layout.width);
+    props.onRowLayout(layout.height);
+  };
+  const backHeld = useBackHeld();
+  const afterMenu = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (opened || backHeld || !afterMenu.current) return;
+    const leave = afterMenu.current;
+    afterMenu.current = null;
+    leave();
+  }, [opened, backHeld]);
+  const leaveFromMenu = (leave: () => void) => {
+    // The watch blocks route removal while its menu holds Back.
+    afterMenu.current = leave;
+    closeMenu();
+  };
   const anchorRef = useRef<ComponentRef<typeof View>>(null);
   // Back to live leaves as it takes the picture to the edge (the LIVE mark is not a control): focus
   // goes to the play toggle, not wherever the engine finds next (the top bar's Close on Android TV).
@@ -315,12 +361,17 @@ function Controls(props: BottomProps) {
     sleep: msg('player.sleep'),
     chapters: msg('ui.chapters'),
     more: msg('ui.playbackSettings'),
+    volume: msg('ui.volume'),
   };
   const menu = opened === 'chapters' && Platform.OS === 'web' && !look.small ? null : opened;
   const contents = (name: Exclude<Opened, null>): ReactNode => {
     switch (name) {
       case 'more':
-        return <PhoneActions {...props} timeline={timeline} rewind={rewind} />;
+        return <PhoneActions {...props} timeline={timeline} rewind={rewind} showSteps={compact.showSteps} leaveFromMenu={leaveFromMenu} />;
+      case 'volume':
+        return <View style={{ paddingHorizontal: look.size(12) }}>
+          <Volume look={look} view={view} send={send} onActive={onActive} slider />
+        </View>;
       case 'chapters':
         return <ChapterStrip look={look} view={view} disabled={blocked} onSeek={seek} />;
       case 'subtitles':
@@ -339,7 +390,11 @@ function Controls(props: BottomProps) {
         return state.sleep ? <SleepMenu look={look} sleep={state.sleep} episode={!!state.episode} /> : null;
     }
   };
-  const cluster: ViewStyle = { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', gap };
+  // Each cluster keeps its measured intrinsic width. Yoga/the browser can move the
+  // whole cluster onto the next line, then wrap its own controls if it fills that line.
+  const cluster: ViewStyle = {
+    maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
+  };
   const panel = menu && props.presentPanel ? (
     <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef} onClose={closeMenu} onPanelLayout={props.onMenuLayout}>
       {contents(menu)}
@@ -355,7 +410,7 @@ function Controls(props: BottomProps) {
       icon={view.playing ? 'pause' : 'play'}
       label={view.ended ? msg('ui.finished') : view.playing ? msg('ui.pause') : msg('ui.play')}
       disabled={blocked}
-      size={look.small ? PHONE_PLAY_WIDTH : 52}
+      size={overflow ? PHONE_PLAY_WIDTH : 52}
       testID="player-toggle"
       buttonRef={toggleRef}
       onPress={() => { if (view.playing) live.leftLive(); send({ type: view.playing ? 'pause' : 'play' }); }}
@@ -386,45 +441,54 @@ function Controls(props: BottomProps) {
       compact label={names.subtitles} selected={opened === 'subtitles'}
       testID="player-cc-button" onPress={() => toggle('subtitles')} />
   );
-  const volume = <Volume look={look} view={view} send={send} onActive={onActive} />;
+  const volume = fit === 'full' || look.tv
+    ? <Volume look={look} view={view} send={send} onActive={onActive} slider={!look.tv} />
+    : <ChromeButton look={look} icon={view.muted || view.volume <= 0 ? 'speakerMute' : 'speaker'}
+        compact label={names.volume} selected={opened === 'volume'}
+        testID="player-volume-button" onPress={() => toggle('volume')} />;
   const channels = <LiveZap look={look} watch={live} disabled={!live.canZap} />;
-  if (look.small) {
+  if (overflow) {
     return (
-      <View ref={anchorRef} collapsable={false} onLayout={event => props.onRowLayout(event.nativeEvent.layout.height)} testID="player-phone-controls"
-        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap }}>
-          {play}
-          {look.showSteps ? (timeline || rewind ? steps : channels) : null}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap }}>
-          {volume}
-          {captions}
-          <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
-            testID="player-more-button" onPress={() => toggle('more')} />
+      <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
+        {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
+        <View testID="player-phone-controls"
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
+          <View style={cluster}>
+            {play}
+            {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
+          </View>
+          <View style={cluster}>
+            {volume}
+            {captions}
+            <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
+              testID="player-more-button" onPress={() => toggle('more')} />
+          </View>
         </View>
         {panel}
       </View>
     );
   }
   return (
-    <View ref={anchorRef} collapsable={false} onLayout={event => props.onRowLayout(event.nativeEvent.layout.height)} style={{ flexDirection: 'row', alignItems: 'center', gap }}>
-      {play}
-      {timeline || rewind ? steps : null}
-      {timeline ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
-        disabled={blocked} testID="player-start-over" onPress={() => seek(0)} /> : null}
-      {/* An episode's next one, at any time, and after it ends (where it takes TV focus). */}
-      {timeline && state.nextEpisode ? <ChromeButton look={look} icon="next" label={msg('player.nextEpisodeNamed', { name: state.nextEpisode.label })}
-        preferred={Platform.isTV && visible && view.ended} testID="player-next-episode" onPress={state.nextEpisode.play} /> : null}
-      {/* On a channel: the programme on air from its start (its start is in the archive); in Start over, back to its beginning. */}
-      {!timeline && live.archive === 'startOver' && live.window ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
-        disabled={blocked} testID="player-start-over" onPress={() => seek(live.window!.start)} /> : null}
-      {!timeline && !live.archive && live.startOver ? <ChromeButton look={look} icon="restart" text={msg('catchUp.startOver')} label={msg('catchUp.startOver')}
-        disabled={blocked} testID="player-start-over" onPress={live.startOver} /> : null}
-      {timeline ? null : channels}
-      {timeline || live.archive ? null : <LiveMultiview look={look} watch={live} />}
-      {volume}
-      {timeline && live.archive !== 'catchUp' ? null : <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} />}
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap }}>
       <View style={cluster}>
+        {play}
+        {timeline || rewind ? steps : null}
+        {timeline ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
+          disabled={blocked} testID="player-start-over" onPress={() => seek(0)} /> : null}
+        {/* An episode's next one, at any time, and after it ends (where it takes TV focus). */}
+        {timeline && state.nextEpisode ? <ChromeButton look={look} icon="next" label={msg('player.nextEpisodeNamed', { name: state.nextEpisode.label })}
+          preferred={Platform.isTV && visible && view.ended} testID="player-next-episode" onPress={state.nextEpisode.play} /> : null}
+        {/* On a channel: the programme on air from its start (its start is in the archive); in Start over, back to its beginning. */}
+        {!timeline && live.archive === 'startOver' && live.window ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
+          disabled={blocked} testID="player-start-over" onPress={() => seek(live.window!.start)} /> : null}
+        {startOverLabel && live.startOver ? <ChromeButton look={look} icon="restart" text={msg('catchUp.startOver')} label={msg('catchUp.startOver')}
+          disabled={blocked} testID="player-start-over" onPress={live.startOver} /> : null}
+        {timeline ? null : channels}
+        {timeline || live.archive ? null : <LiveMultiview look={look} watch={live} muted={view.muted} />}
+        {volume}
+        {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
+      </View>
+      <View style={[cluster, { marginLeft: 'auto', justifyContent: 'flex-end' }]}>
         <Text
           numberOfLines={1}
           testID="player-quality"
@@ -432,14 +496,14 @@ function Controls(props: BottomProps) {
             look.text(11, 600, look.inkSecondary),
             {
               alignSelf: 'center',
-              flexShrink: 1,
+              flexShrink: 0,
+              maxWidth: look.size(QUALITY_BADGE_WIDTH),
               letterSpacing: look.size(0.4),
               paddingHorizontal: look.size(10),
               paddingVertical: look.size(4),
               borderWidth: 1,
               borderColor: look.glassEdge,
               borderRadius: look.size(6),
-              marginRight: look.size(6),
             },
           ]}
         >
@@ -552,9 +616,11 @@ function Controls(props: BottomProps) {
   );
 }
 
-function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen }: BottomProps & {
+function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, leaveFromMenu }: BottomProps & {
   timeline: boolean;
   rewind: boolean;
+  showSteps: boolean;
+  leaveFromMenu(leave: () => void): void;
 }) {
   const multiview = useMultiview();
   const action = (icon: PlayerIconName, label: string, testID: string, onPress: () => void, disabled = false) => (
@@ -567,12 +633,12 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
   const atStart = live.archive === 'startOver' && live.window?.start;
   return (
     <>
-      {!look.showSteps && (timeline || rewind) ? <>
+      {!showSteps && (timeline || rewind) ? <>
         {action('skipBack', msg('ui.back10Seconds'), 'player-back-10', () => seekBy(-10), blocked)}
         {action('skipForward', msg('ui.forward10Seconds'), 'player-forward-10', () => seekBy(10),
           blocked || (rewind ? !live.window?.delayed && !live.window?.startOver : view.duration <= 0))}
       </> : null}
-      {!timeline && (rewind || !look.showSteps) ? <>
+      {!timeline && (rewind || !showSteps) ? <>
         {action('channelUp', msg('live.channelUp'), 'player-channel-up', () => live.zap(-1), !live.canZap)}
         {action('channelDown', msg('live.channelDown'), 'player-channel-down', () => live.zap(1), !live.canZap)}
       </> : null}
@@ -583,8 +649,10 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
         'player-next-episode', state.nextEpisode.play) : null}
       {!(live.window?.delayed && live.window.seekable) && (live.live || live.archive === 'catchUp') && (live.behind > 0 || live.archive || (live.paused && !!live.window?.seekable))
         ? action('live', msg('catchUp.backToLive'), 'player-go-live', live.backToLive) : null}
-      {!timeline && !live.archive && multiview && live.channelId ? action('tiles', msg('multiview.add'), 'player-multiview',
-        () => multiview.open(live.channelId, { replace: true })) : null}
+      {!timeline && !live.archive && multiview && live.channelId ? (
+        <MenuAction look={look} icon="tiles" label={msg('multiview.add')} testID="player-multiview"
+          onPress={() => leaveFromMenu(() => multiview.open(live.channelId, { replace: true, muted: view.muted }))} />
+      ) : null}
       {!timeline && overlay?.available ? action(overlay.ticker ? 'tickerOn' : 'ticker',
         msg(overlay.ticker ? 'player.hideOverlay' : 'player.showOverlay', { name: overlay.label }), 'player-ticker-button', overlay.toggleTicker) : null}
       {state.disc?.topMenu ? action('chapters', msg('ui.discTopMenu'), 'player-disc-top-menu', state.disc.topMenu) : null}

@@ -1,5 +1,4 @@
-// Mute and the volume slider. The slider is for pointers: phones use their buttons and
-// televisions their own volume, so there only the mute button shows.
+// Mute and the slider share their implementation in the toolbar and in its Volume menu.
 import { useRef, useState, type ComponentRef } from 'react';
 import { View, type GestureResponderEvent } from 'react-native';
 import { msg } from '@vela/core';
@@ -13,12 +12,21 @@ interface Props {
   view: PlayerView;
   send(command: CommandInput): void;
   onActive(active: boolean): void;
+  slider: boolean;
 }
 
-export function Volume({ look, view, send, onActive }: Props) {
+const SLIDER_WIDTH = 104;
+const SLIDER_MARGIN = 8;
+const VOLUME_GAP = 4;
+
+export function volumeSliderWidth(look: PlayerLook) {
+  return look.size(SLIDER_WIDTH) + look.size(SLIDER_MARGIN) + look.size(VOLUME_GAP);
+}
+
+export function Volume({ look, view, send, onActive, slider }: Props) {
   const silent = view.muted || view.volume <= 0;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(4) }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(VOLUME_GAP) }}>
       <ChromeButton
         look={look}
         icon={silent ? 'speakerMute' : 'speaker'}
@@ -27,9 +35,9 @@ export function Volume({ look, view, send, onActive }: Props) {
         testID="player-mute"
         onPress={() => send({ type: 'mute', muted: !view.muted })}
       />
-      {look.small || look.tv ? null : (
+      {slider ? (
         <Slider look={look} level={view.muted ? 0 : view.volume} send={send} onActive={onActive} />
-      )}
+      ) : null}
     </View>
   );
 }
@@ -48,7 +56,7 @@ function Slider({
   const box = useRef<ComponentRef<typeof View>>(null);
   const frame = useRef({ left: 0, width: 1 });
   const [dragging, setDragging] = useState<number | null>(null);
-  const width = look.size(104);
+  const width = look.size(SLIDER_WIDTH);
   const knob = look.size(12);
   const shown = Math.max(0, Math.min(1, dragging ?? level));
 
@@ -73,7 +81,7 @@ function Slider({
         })
       }
       testID="player-volume"
-      style={{ width, height: look.size(22), justifyContent: 'center', marginRight: look.size(8) }}
+      style={{ width, height: look.size(22), justifyContent: 'center', marginRight: look.size(SLIDER_MARGIN) }}
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
       onResponderGrant={event => {

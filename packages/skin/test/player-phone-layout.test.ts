@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -30,4 +30,19 @@ test('portrait iPhone watch discards the side status strip and landscape keeps i
   expect(watchSideInsets(669, 951, true, 0, 84)).toEqual({ left: 0, right: 0 });
   expect(watchSideInsets(951, 669, true, 0, 84)).toEqual({ left: 0, right: 84 });
   expect(watchSideInsets(360, 800, false, 12, 8)).toEqual({ left: 12, right: 8 });
+});
+
+test('measured chrome width moves optional transport controls into More before wrapping', () => {
+  expect(compactChromeRow(288)).toMatchObject({ showSteps: true, wrap: false });
+  expect(compactChromeRow(287)).toMatchObject({ showSteps: false, wrap: false });
+  expect(compactChromeRow(192)).toMatchObject({ showSteps: false, wrap: false });
+  expect(compactChromeRow(191)).toMatchObject({ showSteps: false, wrap: true });
+});
+
+test('the measured toolbar yields its slider before moving secondary controls into More', () => {
+  expect(fitChromeRow(1000, 884, 116)).toBe('full');
+  expect(fitChromeRow(999, 884, 116)).toBe('volume-menu');
+  expect(fitChromeRow(884, 884, 116)).toBe('volume-menu');
+  expect(fitChromeRow(883, 884, 116)).toBe('overflow');
+  expect(fitChromeRow(288, 884, 116)).toBe('overflow');
 });

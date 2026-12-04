@@ -5,9 +5,8 @@
 // the layout, remove it. Each tile draws its own state: tuning, playing (with the score bug when its
 // programme is a live event) or why it was refused.
 //
-// Every tile's picture is a full-screen view moved into its slot by a native-driven transform
-// (layout.ts), so layout changes and full screen animate without resizing a playing surface. The
-// focusable press targets are plain views at the slots' rects, so TV focus sees real geometry.
+// Each picture and its focus target share the slot rect. A layout change resizes the host
+// view in place, keeping the player and its session mounted.
 import { useAndroidMouse } from '../../android-pointer';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { AccessibilityInfo, Animated, Easing, PixelRatio, Platform, ScrollView, StyleSheet, View, useTVEventHandler, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
@@ -22,11 +21,9 @@ import { PlayerIcon } from '../player/icons';
 import { TileOverlays } from '../../surfaces/player';
 import { refusalTitle } from './refusal';
 import type { LiveEventRef, MultiviewController, MultiviewTile, MultiviewView } from './controller';
-import { featureBand, placement, slotRects, type MultiviewLayout, type Rect, type Size } from './layout';
+import { featureBand, slotRects, type MultiviewLayout, type Rect, type Size } from './layout';
 
 const TV = Platform.isTV;
-/** Tile motion: a long, soft ease-out, the same for layout, full screen and entry. */
-const MOVE = { duration: 460, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 const FADE = { duration: 320, easing: Easing.out(Easing.cubic) };
 /** The caption row's height under side-by-side and one-big tiles. */
 const CAPTION = TV ? 112 : Platform.OS === 'web' ? 84 : 64;
@@ -149,7 +146,7 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: look.page }]} onLayout={layout}>
       {view.tiles.map((tile, index) => (
-        <TilePicture key={tile.slot} tile={tile} look={look} size={size} still={still} Player={Player} controller={controller}
+        <TilePicture key={tile.slot} tile={tile} look={look} still={still} Player={Player} controller={controller}
           rect={view.fullscreen === tile.slot ? full : rects[index] ?? full}
           fullscreen={view.fullscreen === tile.slot} hidden={view.fullscreen >= 0 && view.fullscreen !== tile.slot}
           focused={view.focused === tile.slot} channel={byId.get(tile.channelId)} />
@@ -197,33 +194,18 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
   );
 }
 
-/** One tile's picture and the chrome over it, carried into its rect by a native-driven transform. */
-function TilePicture({ tile, rect, size, look, still, fullscreen, hidden, focused, channel, Player, controller }: {
-  tile: MultiviewTile; rect: Rect; size: Size; look: GuideLook; still: boolean; fullscreen: boolean; hidden: boolean;
+/** A slot-sized host gives the native surface the same bounds as the surrounding chrome. */
+function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, channel, Player, controller }: {
+  tile: MultiviewTile; rect: Rect; look: GuideLook; still: boolean; fullscreen: boolean; hidden: boolean;
   focused: boolean; channel: GuideChannel | undefined; Player: ComponentType<VelaPlayerViewProps>;
   controller: MultiviewController;
 }) {
-  const target = placement(rect, size);
-  const values = useRef<{ x: Animated.Value; y: Animated.Value; scale: Animated.Value; opacity: Animated.Value; picture: Animated.Value; ring: Animated.Value } | null>(null);
-  if (!values.current) {
-    values.current = {
-      x: new Animated.Value(target.translateX), y: new Animated.Value(target.translateY),
-      scale: new Animated.Value(target.scale * (still ? 1 : 0.92)), opacity: new Animated.Value(0),
-      picture: new Animated.Value(0), ring: new Animated.Value(0),
-    };
-  }
-  const v = values.current;
-  const [raised, setRaised] = useState(fullscreen);
+  const v = useRef({ opacity: new Animated.Value(0), picture: new Animated.Value(0), ring: new Animated.Value(0) }).current;
   useEffect(() => {
-    if (fullscreen) setRaised(true);
-    const move = (value: Animated.Value, to: number) => Animated.timing(value, { toValue: to, ...MOVE, duration: still ? 0 : MOVE.duration, useNativeDriver: true });
-    const animation = Animated.parallel([
-      move(v.x, target.translateX), move(v.y, target.translateY), move(v.scale, target.scale),
-      Animated.timing(v.opacity, { toValue: hidden ? 0 : 1, ...FADE, duration: still ? 0 : FADE.duration, useNativeDriver: true }),
-    ]);
-    animation.start(({ finished }) => { if (finished && !fullscreen) setRaised(false); });
-    return () => animation.stop();
-  }, [target.translateX, target.translateY, target.scale, hidden, fullscreen, still, v]);
+    const fade = Animated.timing(v.opacity, { toValue: hidden ? 0 : 1, ...FADE, duration: still ? 0 : FADE.duration, useNativeDriver: true });
+    fade.start();
+    return () => fade.stop();
+  }, [hidden, still, v]);
   const playing = tile.state === 'playing';
   useEffect(() => {
     Animated.timing(v.picture, { toValue: playing ? 1 : 0, ...FADE, duration: still ? 0 : playing ? 420 : 160, useNativeDriver: true }).start();
@@ -232,22 +214,15 @@ function TilePicture({ tile, rect, size, look, still, fullscreen, hidden, focuse
     Animated.timing(v.ring, { toValue: focused && !fullscreen ? 1 : 0, duration: still ? 0 : 180, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
   }, [focused, fullscreen, still, v]);
 
-  // The chrome keeps its own size on screen whatever the tile's scale: it is drawn inside the moving
-  // view at 1/scale, and grows a little at full screen.
-  // A small tile's chrome shrinks a little with it, so a long bug still fits; full screen draws the
-  // player's own full-size bug.
-  const visual = fullscreen ? 1 : Math.min(1, 0.45 + target.scale);
-  const counter = useMemo(() => Animated.divide(visual, v.scale), [v.scale, visual]);
   const radius = fullscreen ? 0 : look.radiusTile;
-  const s = Math.max(0.05, target.scale);
 
   return (
     <Animated.View pointerEvents="none" style={{
-      position: 'absolute', left: 0, top: 0, width: size.width, height: size.height, zIndex: raised ? 2 : 1,
-      opacity: v.opacity, transform: [{ translateX: v.x }, { translateY: v.y }, { scale: v.scale }],
+      position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height,
+      opacity: v.opacity, zIndex: fullscreen ? 2 : 1,
     }}>
-      <View style={{ flex: 1, borderRadius: radius / s, overflow: 'hidden', backgroundColor: look.media }}>
-        <Placeholder look={look} channel={channel} tile={tile} counter={counter} />
+      <View style={{ flex: 1, borderRadius: radius, overflow: 'hidden', backgroundColor: look.media }}>
+        <Placeholder look={look} channel={channel} tile={tile} />
         {tile.plan ? (
           <Animated.View style={[StyleSheet.absoluteFill, { opacity: v.picture }]}>
             {/* The session at a new height plays muted under the current one until its first picture,
@@ -261,22 +236,22 @@ function TilePicture({ tile, rect, size, look, still, fullscreen, hidden, focuse
           </Animated.View>
         ) : null}
         {tile.liveEvent && playing ? (
-          <Animated.View style={{ position: 'absolute', left: 0, top: 0, transformOrigin: 'left top', transform: [{ scale: counter }] } as never}>
+          <Animated.View style={{ position: 'absolute', left: 0, top: 0 } as never}>
             <View style={{ padding: TV ? 18 : 10 }}>
-              <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={fullscreen ? size.width : Math.min(rect.width, 600)} />
+              <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={fullscreen ? rect.width : Math.min(rect.width, 600)} />
             </View>
           </Animated.View>
         ) : null}
         {tile.buffering ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-            <Animated.View style={{ padding: TV ? 14 : 9, borderRadius: 999, backgroundColor: 'rgba(11, 15, 26, 0.6)', transform: [{ scale: counter }] }}>
+            <Animated.View style={{ padding: TV ? 14 : 9, borderRadius: 999, backgroundColor: 'rgba(11, 15, 26, 0.6)' }}>
               <TuningDots look={look} />
             </Animated.View>
           </View>
         ) : null}
-        <TileNotice look={look} text={tile.notice} counter={counter} still={still} />
+        <TileNotice look={look} text={tile.notice} still={still} />
         {focused && !tile.muted && playing && !fullscreen ? (
-          <Animated.View style={{ position: 'absolute', right: 0, bottom: 0, transformOrigin: 'right bottom', transform: [{ scale: counter }] } as never}>
+          <Animated.View style={{ position: 'absolute', right: 0, bottom: 0 } as never}>
             <View style={{ margin: TV ? 16 : 9, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: TV ? 6 : 4, paddingHorizontal: TV ? 12 : 8,
               borderRadius: 999, backgroundColor: 'rgba(11, 15, 26, 0.78)' }}>
               <PlayerIcon name="speaker" size={TV ? 22 : 14} color={look.ink} />
@@ -286,14 +261,14 @@ function TilePicture({ tile, rect, size, look, still, fullscreen, hidden, focuse
         ) : null}
       </View>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, {
-        opacity: v.ring, borderRadius: radius / s, borderWidth: (TV ? 5 : 3) / s, borderColor: look.accent,
+        opacity: v.ring, borderRadius: radius, borderWidth: TV ? 5 : 3, borderColor: look.accent,
       }]} />
     </Animated.View>
   );
 }
 
 /** A refused channel change: the tile kept its channel and says why for a moment, fading in and out. */
-function TileNotice({ look, text, counter, still }: { look: GuideLook; text: string | null; counter: Animated.AnimatedNode; still: boolean }) {
+function TileNotice({ look, text, still }: { look: GuideLook; text: string | null; still: boolean }) {
   const [shown, setShown] = useState(text);
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -304,7 +279,7 @@ function TileNotice({ look, text, counter, still }: { look: GuideLook; text: str
   }, [text, still, opacity]);
   if (!shown) return null;
   return (
-    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', opacity, transformOrigin: 'center bottom', transform: [{ scale: counter }] } as never}>
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', opacity } as never}>
       <View style={{ margin: TV ? 18 : 10, flexDirection: 'row', alignItems: 'center', gap: TV ? 10 : 6, maxWidth: TV ? 720 : 420,
         paddingVertical: TV ? 8 : 5, paddingHorizontal: TV ? 16 : 10, borderRadius: 999, backgroundColor: 'rgba(11, 15, 26, 0.84)' }}>
         <PlayerIcon name="alert" size={TV ? 22 : 14} color={look.now} />
@@ -315,11 +290,11 @@ function TileNotice({ look, text, counter, still }: { look: GuideLook; text: str
 }
 
 /** What a tile shows under (or instead of) its picture: the channel while tuning, or why it failed. */
-function Placeholder({ look, channel, tile, counter }: { look: GuideLook; channel: GuideChannel | undefined; tile: MultiviewTile; counter: Animated.AnimatedNode }) {
+function Placeholder({ look, channel, tile }: { look: GuideLook; channel: GuideChannel | undefined; tile: MultiviewTile }) {
   const name = channel?.name ?? '';
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: alpha(look.ink, 0.04), alignItems: 'center', justifyContent: 'center' }]}>
-      <Animated.View style={{ alignItems: 'center', gap: TV ? 18 : 10, maxWidth: TV ? 760 : 420, paddingHorizontal: 24, transform: [{ scale: counter }] }}>
+      <Animated.View style={{ alignItems: 'center', gap: TV ? 18 : 10, maxWidth: TV ? 760 : 420, paddingHorizontal: 24 }}>
         {tile.refusal ? <>
           <PlayerIcon name="alert" size={TV ? 44 : 26} color={look.now} />
           {channel ? <Line look={look} size={TV ? 14 : 12} weight={650} color={look.inkQuiet}>{`${channel.number} · ${name}`}</Line> : null}
