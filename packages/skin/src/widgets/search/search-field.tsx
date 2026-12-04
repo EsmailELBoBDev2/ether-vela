@@ -7,13 +7,14 @@ import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { TvKeyboard } from '../common/tv-keyboard';
 import { offersVelaSearchKeyboard } from './keyboard-capability';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
+import { searchTextAfterClear } from './clear-edit';
 import { resolveUi } from '../../resolve/ui';
 import { type Focusable } from '../../escape';
 import { useSearchFocus } from './use-search-focus';
@@ -128,6 +129,7 @@ export function SearchField({ ctx }: WidgetProps) {
     submit();
   };
   const input = useSearchFocus();
+  const clearing = useRef<{ native: string; controlled?: string; query: string; key?: TextInputKeyPressEvent['nativeEvent'] }>(undefined);
 
   useEffect(() => {
     if (!ownSearchKeyboard || !focused || typing) return;
@@ -142,11 +144,29 @@ export function SearchField({ ctx }: WidgetProps) {
   const hintColor = lightGlass ? ui.inkSecondary : ui.inkQuiet;
   // Let the input position its prompt within the same line as its typed value.
   const inputText = query.text === '' ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
-  const clearOnEscape = Platform.OS === 'web' ? { onKeyPress: (event: { nativeEvent: { key: string }; preventDefault?(): void }) => {
-    if (event.nativeEvent.key !== 'Escape' || query.text === '') return;
-    event.preventDefault?.();
+  const clearQuery = () => {
+    // A second clear may begin after the input applied the previous correction without emitting
+    // a change event. Its backing text can match either the last native edit or the controlled value.
+    clearing.current = { native: clearing.current?.native ?? query.text, controlled: query.text, query: '' };
+    // Reset the focused input before the search rerender so immediate typing starts empty.
+    input.current?.clear();
     query.change('');
-  } } : {};
+  };
+  const keyPressed = (event: TextInputKeyPressEvent) => {
+    if (Platform.OS === 'web' && event.nativeEvent.key === 'Escape' && query.text !== '') {
+      event.preventDefault();
+      clearQuery();
+    } else if (clearing.current) {
+      clearing.current.key = event.nativeEvent;
+    }
+  };
+  const editQuery = ({ nativeEvent: { text, eventCount } }: TextInputChangeEvent) => {
+    const pending = clearing.current;
+    const next = pending ? searchTextAfterClear(pending, text, pending.key, eventCount) : text;
+    // Keep reconciling edits from the old buffer until the input starts reporting the new one.
+    clearing.current = next === text ? undefined : { native: text, query: next };
+    query.change(next);
+  };
 
   // On a TV the field is a focus destination of its own (the focus engine skips a bare text input
   // here): the remote moves onto it, and selecting it opens the keyboard. The clear button sits
@@ -195,7 +215,7 @@ export function SearchField({ ctx }: WidgetProps) {
             ref={input}
             focusBounds={fieldBounds}
             value={query.text}
-            onChangeText={query.change}
+            onChange={editQuery}
             placeholder={placeholder}
             placeholderTextColor={hintColor}
             accessibilityLabel={msg('ui.searchYourLibrary')}
@@ -206,9 +226,12 @@ export function SearchField({ ctx }: WidgetProps) {
             nativeID="vela-search"
             focusable
             onSubmitEditing={submit}
-            {...clearOnEscape}
+            onKeyPress={keyPressed}
             onFocus={() => focus(true)}
-            onBlur={() => focus(false)}
+            onBlur={() => {
+              clearing.current = undefined;
+              focus(false);
+            }}
             style={[inputText, styles.input, lineBox]}
           />
         </PlainPressable>}
@@ -221,7 +244,7 @@ export function SearchField({ ctx }: WidgetProps) {
             if (input.current?.isFocused()) event.preventDefault();
           } } : {})}
           onPress={() => {
-            query.change('');
+            clearQuery();
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
             if (Platform.isTV) requestAnimationFrame(() => {
               if (ownSearchKeyboard) input.current?.focus();

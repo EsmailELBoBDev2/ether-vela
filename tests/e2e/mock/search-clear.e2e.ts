@@ -15,6 +15,14 @@ test('clears Home search with a pointer or keyboard', async ({ app, browser, scr
   await screen.getByRole('button', 'Search', { exact: true }).tap();
   await expect(field).toHaveValue('Fast X');
   await expect(field).toBeFocused();
+  for (const query of ['Presto', 'Shrek 2']) {
+    await clear.tap();
+    await page.keyboard.type(query);
+    await expect(field).toHaveValue(query);
+    await expect(field).toBeFocused();
+    await expect(screen.getByRole('heading', `Results for “${query}”`, { exact: true })).toBeVisible();
+  }
+
   await clear.tap();
   await expect(field).toHaveValue('');
   await expect(field).toBeFocused();
