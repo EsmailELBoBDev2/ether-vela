@@ -24,7 +24,12 @@ export function bindMedia(context: HostContext, token: Generation) {
   };
   const seekLanded = () => {
     const seek = context.session.pendingSeek;
-    return seek?.authorized && !video.seeking && Math.abs(readPosition(context) - seek.position) < 1;
+    if (!seek?.authorized) return false;
+    const source = context.media.source;
+    // A failed original file can reset currentTime before sending its error. Live
+    // and segmented transports can land on a rebased or clamped media timeline.
+    return source?.delivery !== 'file' || !source.original ||
+      (!video.seeking && Math.abs(readPosition(context) - seek.position) < 1);
   };
   for (const [name, handler] of Object.entries({
     volumechange: () => {
