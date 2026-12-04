@@ -18,6 +18,13 @@ test('once played, only a tiny hole is stepped over; a wide one is left to visib
   expect(gapJump(10, [{ start: 15, end: 20 }], false)).toBeNull();
 });
 
+test('WebKit can open at zero without seeking across a gap it already tolerates', () => {
+  expect(gapJump(0, [{ start: 0.083, end: 4 }], false, true)).toBeNull();
+  expect(gapJump(0, [{ start: 0.084, end: 4 }], false, true)).toBeCloseTo(0.094);
+  expect(gapJump(0, [{ start: 0.083, end: 4 }], false)).toBeCloseTo(0.093);
+  expect(gapJump(2, [{ start: 2.083, end: 4 }], false, true)).toBeCloseTo(2.093);
+});
+
 test('a playhead inside (or at the edge of) buffered media stays where it is', () => {
   expect(gapJump(6, [{ start: 5, end: 30 }], true)).toBeNull();
   expect(gapJump(4.99, [{ start: 5, end: 30 }], true)).toBeNull();
