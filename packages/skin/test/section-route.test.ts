@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { sectionBack, sectionRoute, sectionPathVisible, sectionIsActive } from '../../../apps/vela/src/section-route';
+import { sectionBack, sectionRoute, sectionPathVisible, sectionIsActive, switchSection } from '../../../apps/vela/src/section-route';
 
 test('section selection follows the active navigator route when returning to Home', () => {
   expect(sectionRoute('library/[id]', 'movies')).toEqual({ route: 'library', entry: 'movies' });
@@ -46,4 +46,10 @@ test("tvOS Menu from a section goes back inside it, then Home, and Home leaves t
   expect(sectionBack([{ name: 'screen/[id]', params: { id: 'sports' } }], 0)).toBe('home');
   // A navigator that reports no usable route takes no part.
   expect(sectionBack([], 0)).toBeNull();
+});
+
+test('section selection dispatches immediately outside the router transition', () => {
+  const calls: unknown[] = [];
+  switchSection(options => calls.push(options));
+  expect(calls).toEqual([{ inTransition: false }]);
 });

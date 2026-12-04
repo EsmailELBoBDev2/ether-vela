@@ -8,7 +8,8 @@ import { msg, opensMediaPage, type Vela as Store } from '@vela/core';
 import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '@vela/protocol/skin';
-import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra, switchSection } from './browse/open';
+import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra } from './browse/open';
+import { switchSection } from './section-route';
 import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
 

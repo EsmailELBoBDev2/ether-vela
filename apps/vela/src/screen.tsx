@@ -16,6 +16,8 @@ import { documentIsVisible } from './visible-route';
 import { SectionShellHostContext, useSectionFocus } from './section-focus';
 import { SectionScene, sectionSlide } from './section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from './section-motion';
+import { msg } from '@vela/core';
+import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { ModalRouteFrame } from './modal-route';
 
 export { DetailSystemBars } from './modal-route';
@@ -72,8 +74,8 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const settled = useDeferredValue(isCurrent);
   const drawn = useDeferredValue(true, !sharedShell);
   const held = useRef(host);
-  held.current = retainedHost(held.current, host, isCurrent && settled);
-  const contentHost = held.current;
+  const contentHost = retainedHost(held.current, host, isCurrent && settled);
+  useLayoutEffect(() => { held.current = contentHost; }, [contentHost]);
   const publishShellHost = useContext(SectionShellHostContext);
   // LibraryState's wrapper/actions are recreated on render. Publish only when the base host or
   // memoized page model changes, so publishing into the shell cannot trigger itself again.
@@ -125,7 +127,10 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
       </View>
     );
   }
-  if (!host || !contentHost || !tree || !drawn) return <View style={{ flex: 1 }} />;
+  if (sharedShell && (!drawn || !contentHost)) {
+    return <SectionSkeleton host={host} />;
+  }
+  if (!host || !contentHost || !tree) return <View style={{ flex: 1 }} />;
   // Search draws in home's view, after home's nodes, while a query is open (docs/skin-schema.md).
   const search = route === 'home' && contentHost.env.query !== '' ? doc?.routes.search : undefined;
   const content = route === 'library' ? <LibraryScenes host={contentHost} node={tree} openingFocus={libraryOpeningFocus}
@@ -153,6 +158,21 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
       </FocusBoundary>
     </ScreenActive.Provider>
   );
+}
+
+/** First frame of a section that has no retained view yet. */
+function SectionSkeleton({ host }: { host: SkinHost | null }) {
+  const ui = resolveUi(host?.doc.document.ui);
+  const bone = { backgroundColor: ui.skeleton, borderRadius: 8 };
+  return <View testID="section-skeleton" pointerEvents="none" accessible accessibilityRole="progressbar"
+    accessibilityLabel={msg('ui.findingTitles')}
+    style={{ flex: 1, justifyContent: 'center', paddingHorizontal: '7%', gap: 18, backgroundColor: ui.page }}>
+    <View style={[bone, { width: '40%', height: 34 }]} />
+    <View style={[bone, { width: '60%', height: 16 }]} />
+    <View style={{ flexDirection: 'row', gap: 16, marginTop: 20 }}>
+      {[0, 1, 2, 3].map(index => <View key={index} style={[bone, { flex: 1, aspectRatio: 16 / 9 }]} />)}
+    </View>
+  </View>;
 }
 
 /** A library view slides like a section: the previous answer leaves as the new one enters. */

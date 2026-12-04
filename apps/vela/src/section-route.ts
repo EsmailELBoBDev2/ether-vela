@@ -35,3 +35,9 @@ export function sectionBack(routes: readonly { name: string; params?: object }[]
   const below = index > 0 ? sectionRoute(routes[index - 1]?.name, id(routes[index - 1])) : null;
   return below?.route === section.route && below.entry === section.entry ? 'back' : 'home';
 }
+
+/** Commit the selected route urgently. Retained scenes can paint their last host while
+ * DocumentScreen defers its content update and focus-dependent rendering. */
+export function switchSection(go: (options: { inTransition: false }) => void): void {
+  go({ inTransition: false });
+}
