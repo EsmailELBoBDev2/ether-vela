@@ -26,9 +26,13 @@ test('signs in and restores the session on an insecure HTTP origin', async ({ ap
       subtle: typeof crypto.subtle,
     }))).toEqual({ secure: false, serviceWorker: 'undefined', uuid: 'undefined', subtle: 'undefined' });
     await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
-    await page.getByRole('textbox', { name: 'Username' }).fill('demo');
-    await page.getByRole('textbox', { name: 'Password' }).fill('vela');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const username = page.getByTestId('connect-username');
+    const useUsername = page.getByText('Sign in with a username instead', { exact: true });
+    await username.or(useUsername).first().waitFor();
+    if (await useUsername.isVisible()) await useUsername.click();
+    await username.fill('demo');
+    await page.getByTestId('connect-password').fill('vela');
+    await page.getByTestId('connect-sign-in').click();
     const home = page.getByRole('link', { name: 'Home', exact: true });
     await home.waitFor();
     await page.reload();
