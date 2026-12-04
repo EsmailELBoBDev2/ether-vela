@@ -27,7 +27,7 @@ const UI = path.resolve(dev.VELA_UI || path.join(process.resourcesPath || __dirn
 
 // The app's own origin is a secure context (WebGPU, WebCodecs, AudioWorklet) served from the bundle.
 protocol.registerSchemesAsPrivileged([
-  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
+  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
 ]);
 if (process.platform === 'linux') {
   // Chromium keeps WebGPU behind a switch on Linux; without it the page uses the server's other paths.
@@ -209,7 +209,7 @@ async function checkForUpdates(asked = false) {
   try {
     if (!asked && fs.existsSync(stamp) && Date.now() - fs.statSync(stamp).mtimeMs < 12 * 3600 * 1000) return;
     fs.writeFileSync(stamp, new Date().toISOString());
-    const response = await net.fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Vela/${app.getVersion()}` } });
+    const response = await net.fetch(RELEASES, { bypassCustomProtocolHandlers: true, headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Vela/${app.getVersion()}` } });
     if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
     const release = await response.json();
     const latest = String(release.tag_name || '').replace(/^v/, '');
