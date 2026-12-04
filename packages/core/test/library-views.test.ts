@@ -498,20 +498,21 @@ describe('forgetting a server', () => {
     }
   });
 
-  test('a registry put back where the host\'s own server is hidden keeps it hidden, with the removed row selected again and saved so; where it is listed, it stays selected', () => {
+  test('a registry put back with nothing chosen since, where the host\'s own server is hidden or listed, has the removed row selected again and saved so, and the host hidden as it was', () => {
     const host = 'https://host.example';
     for (const hidden of [true, false]) {
       const secrets = new MemoryStore();
       const registry = new ServerRegistry(secrets, host);
-      const added = registry.add('jellyfin', 'Added', 'https://added.example');
+      const added = registry.add('plex', 'Added', 'https://added.example');
       registry.select(added.id);
       if (hidden) registry.remove('ether');
       const before = registry.read();
       const restore = registry.remove(added.id);
+      // Meanwhile another window reads the host's own server as selected, as the fallback.
+      expect(new ServerRegistry(secrets, host).read().selectedId).toBe('ether');
       restore();
-      // Listed, the host the removal fell back to is saved as selected, as if chosen: it stays so.
-      expect(registry.read()).toEqual(hidden ? before : { ...before, selectedId: 'ether' });
-      expect(JSON.parse(secrets.get('vela.servers')!).selectedId).toBe(hidden ? added.id : 'ether');
+      expect(registry.read()).toEqual(before);
+      expect(JSON.parse(secrets.get('vela.servers')!).selectedId).toBe(added.id);
       expect(registry.read().servers.map(record => record.id)).toEqual(hidden ? [added.id] : ['ether', added.id]);
     }
   });
@@ -529,23 +530,83 @@ describe('forgetting a server', () => {
     expect(registry.read()).toEqual({ selectedId: added.id, servers: [added], hiddenEtherOrigin: host });
   });
 
-  test('a registry put back where the host\'s own server is listed keeps it selected after another window saved it selected, as its fallback or chosen', () => {
+  test('a registry put back where the host\'s own server is listed keeps it selected after another window saved it selected, chosen or as the fallback of an add, and selects the removed row again after another removal fell back to it', () => {
     const host = 'https://host.example';
-    for (const chosen of [false, true]) {
+    const ether = { id: 'ether', name: 'Vela', kind: 'ether' as const, origin: host, basePath: '/' };
+    for (const meanwhile of ['chosen', 'added', 'removed'] as const) {
       const secrets = new MemoryStore();
       const registry = new ServerRegistry(secrets, host);
       const added = registry.add('jellyfin', 'Added', 'https://added.example');
       registry.select(added.id);
       const restore = registry.remove(added.id);
       const other = new ServerRegistry(secrets, host);
-      if (chosen) other.select('ether');
-      else {
-        const third = other.add('plex', 'Third', 'https://third.example');
-        other.select(third.id);
-        other.remove(third.id);
+      let third: ReturnType<ServerRegistry['add']> | undefined;
+      if (meanwhile === 'chosen') other.select('ether');
+      else third = other.add('plex', 'Third', 'https://third.example');
+      if (meanwhile === 'removed') {
+        other.select(third!.id);
+        other.remove(third!.id);
       }
       restore();
-      expect(registry.read()).toEqual({ selectedId: 'ether', servers: [{ id: 'ether', name: 'Vela', kind: 'ether', origin: host, basePath: '/' }, added] });
+      expect(registry.read()).toEqual(meanwhile === 'chosen' ? { selectedId: 'ether', servers: [ether, added] }
+        : meanwhile === 'added' ? { selectedId: 'ether', servers: [ether, added, third!] }
+          : { selectedId: added.id, servers: [ether, added] });
+    }
+  });
+
+  test('Forget of the selected Plex server whose library views cannot be reset, with the host\'s own server listed and signed in, keeps the Plex server listed, selected and active, and a retry removes it', async () => {
+    routeFetch({});
+    try {
+      const host = 'http://host.test';
+      const ether = { id: 'ether', name: 'Vela', kind: 'ether' as const, origin: host, basePath: '/' };
+      const plex = { id: TWO, kind: 'plex' as const, name: 'Two', origin: 'http://two.test', basePath: '/' };
+      const secrets = new MemoryStore();
+      secrets.set('vela.session', JSON.stringify(tokens()));
+      secrets.set('vela.servers', JSON.stringify({ selectedId: TWO, servers: [plex] }));
+      const vela = createVela({ etherOrigin: host, secrets, device: { name: 'Web', platform: 'web' }, appVersion: '0.1.0', artWidth: 640, rendererVersion: 1, media: {} as never });
+      const session = (vela.servers as unknown as { session: Session }).session;
+      const active = () => (session as unknown as { activeId?: string }).activeId;
+      session.selected();
+      await vela.servers.refresh();
+      expect(vela.getState().servers.selectedId).toBe(TWO);
+      let fails = true;
+      const meanwhile: unknown[] = [];
+      vela.libraryViews.serverRemoved = () => {
+        if (!fails) return;
+        // Another window reading the registry while this Forget runs sees the host's own server selected.
+        meanwhile.push(new ServerRegistry(secrets, host).read().selectedId);
+        throw new Error(RESET);
+      };
+      expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: RESET });
+      expect(meanwhile).toEqual(['ether']);
+      expect(JSON.parse(secrets.get('vela.servers')!).selectedId).toBe(TWO);
+      expect(new ServerRegistry(secrets, host).read()).toEqual({ selectedId: TWO, servers: [ether, plex] });
+      expect(vela.getState().servers.selectedId).toBe(TWO);
+      expect(active()).toBe(TWO);
+      fails = false;
+      expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
+      expect(new ServerRegistry(secrets, host).read()).toEqual({ selectedId: 'ether', servers: [ether] });
+      expect(vela.getState().servers.selectedId).toBe('ether');
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a registry put back where the removal fell back to another server than the host\'s own selects the removed row again while that fallback is still selected', () => {
+    const host = 'https://host.example';
+    for (const chosen of [false, true]) {
+      const secrets = new MemoryStore();
+      const registry = new ServerRegistry(secrets, host);
+      const first = registry.add('plex', 'First', 'https://first.example');
+      const second = registry.add('plex', 'Second', 'https://second.example');
+      registry.select(second.id);
+      registry.remove('ether');
+      const restore = registry.remove(second.id);
+      expect(JSON.parse(secrets.get('vela.servers')!).selectedId).toBe(first.id);
+      if (chosen) new ServerRegistry(secrets, host).select(first.id);
+      restore();
+      // A fallback saved again as chosen reads the same: the removed row is selected again either way.
+      expect(registry.read()).toEqual({ selectedId: second.id, servers: [first, second], hiddenEtherOrigin: host });
     }
   });
 
