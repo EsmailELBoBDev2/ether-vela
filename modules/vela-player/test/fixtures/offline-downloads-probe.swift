@@ -46,7 +46,10 @@ enum OfflineDownloadsProbe {
             }
             print("snapshot_ok")
 
-        case "transfer":
+        case "transfer", "third-party":
+            let auxiliaryOrigin = mode == "third-party"
+                ? origin.replacingOccurrences(of: "127.0.0.1", with: "localhost")
+                : origin
             let done = DispatchSemaphore(value: 0)
             var events: [[String: Any]] = []
             let lock = NSLock()
@@ -71,9 +74,9 @@ enum OfflineDownloadsProbe {
                 "byteLength": 32,
                 "etag": "\"etag-101\"",
                 "wifiOnly": true,
-                "posterUrl": "\(origin)/poster/101.jpg",
+                "posterUrl": "\(auxiliaryOrigin)/poster/101.jpg",
                 "sidecars": [
-                    ["trackId": "sub-1", "format": "srt", "url": "\(origin)/subs/sub-1.srt"],
+                    ["trackId": "sub-1", "format": "srt", "url": "\(auxiliaryOrigin)/subs/sub-1.srt"],
                     ["trackId": "sub-2", "format": "ass", "url": "\(origin)/subs/sub-2.ass"],
                 ],
             ])

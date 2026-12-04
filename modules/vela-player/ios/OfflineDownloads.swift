@@ -810,7 +810,8 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
 
     private func fetchAuxiliaryResource(url: URL, for meta: TransferMeta) -> (Data, HTTPURLResponse)? {
         let access = VelaMediaAuth(downloadURL: URL(string: meta.url), fields: meta.headers)
-        let request = ScopedMediaRequest(url: url, access: access, offset: nil, count: 8 * 1024 * 1024, auxiliary: true)
+        let request = ScopedMediaRequest(url: url, access: access, offset: nil, count: 8 * 1024 * 1024,
+                                         auxiliary: true, followsCrossOriginRedirects: false)
         guard let response = try? request.run() else { return nil }
         return (response.data, response.http)
     }

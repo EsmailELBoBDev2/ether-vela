@@ -132,6 +132,7 @@ final class ScopedMediaRequest: @unchecked Sendable {
     private var cancelled = false
     private var droppedHeaders: Bool
     private let auxiliary: Bool
+    private let followsCrossOriginRedirects: Bool
     private var http: HTTPURLResponse?
     private var body = Data()
     private var totalSize: Int64?
@@ -139,8 +140,10 @@ final class ScopedMediaRequest: @unchecked Sendable {
     private var expectedLength: Int?
     private var failure: Error?
 
-    init(url: URL, access: VelaMediaAuth?, offset: Int64?, count: Int, received: ReceivedBytes? = nil, auxiliary: Bool = false) {
+    init(url: URL, access: VelaMediaAuth?, offset: Int64?, count: Int, received: ReceivedBytes? = nil,
+         auxiliary: Bool = false, followsCrossOriginRedirects: Bool = true) {
         self.auxiliary = auxiliary
+        self.followsCrossOriginRedirects = followsCrossOriginRedirects
         droppedHeaders = access?.headers(for: url).isEmpty != false
         self.url = url
         self.access = access
@@ -186,7 +189,8 @@ final class ScopedMediaRequest: @unchecked Sendable {
     }
 
     fileprivate func redirect(to request: URLRequest) -> URLRequest? {
-        guard let target = request.url, mediaHTTPOrigin(target) != nil else { return nil }
+        guard let target = request.url, let targetOrigin = mediaHTTPOrigin(target),
+              followsCrossOriginRedirects || targetOrigin == mediaHTTPOrigin(url) else { return nil }
         var next = request
         // URLSession copies custom headers on redirect. Strip ALL grant fields, not a list
         // of token spellings, and never restore them after the chain has left its scope.
