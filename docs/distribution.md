@@ -3,6 +3,13 @@
 Ether serves the Expo web/PWA artifact under `/vela/`. Native delivery is separate.
 Build and signing do not publish. Production publication is a separate maintainer action.
 
+## Browser compatibility
+
+The shared Expo Babel configuration lowers explicit resource-management declarations
+(`using` and `await using`) in app and dependency source. A web browser such as Safari
+27.2 on iPadOS can load the bundle without parsing those declarations. Sign-in and
+browsing support LAN HTTP. Offline web support requires a secure context.
+
 ### Expo packaging command and captured inputs
 
 The exporter captures a committed workspace and builds the single Expo app:
