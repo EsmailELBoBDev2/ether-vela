@@ -11,6 +11,19 @@ function start(shell) {
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux';
   contextBridge.exposeInMainWorld('__VELA_DESKTOP__', { version: 1, platform });
 
+  if (shell.secrets) {
+    const call = (method, key, value) => {
+      const reply = ipcRenderer.sendSync('vela:secrets', method, key, value);
+      if (!reply?.ok) throw new Error('Vela protected storage is unavailable');
+      return reply.value;
+    };
+    contextBridge.exposeInMainWorld('__VELA_SECRETS__', {
+      version: 1,
+      get: key => call('get', key),
+      set: (key, value) => call('set', key, value),
+    });
+  }
+
   let fullscreen = shell.fullscreen === true;
   contextBridge.exposeInMainWorld('__VELA_WINDOW_FULLSCREEN__', {
     getActive: () => fullscreen,
