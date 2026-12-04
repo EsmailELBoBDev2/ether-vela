@@ -15,7 +15,7 @@ import { useHost, type WidgetProps } from '../../host';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
-import { tabOverflow } from './toolbar-layout';
+import { shouldReflowLibraryToolbar, tabOverflow } from './toolbar-layout';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
@@ -86,6 +86,7 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   activeId?: string;
   select(id: string): void;
 }) {
+  const largeText = shouldReflowLibraryToolbar(useWindowDimensions().fontScale);
   const positions = useRef<Record<string, { x: number; width: number }>>({});
   const reveal = (id: string, animated: boolean) => {
     const position = positions.current[id];
@@ -100,13 +101,13 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
     document.getElementById(`vela-library-view-${activeId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeId]);
   return <View style={[{ position: 'relative', minWidth: 0, flexShrink: 1 }, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
+    <ScrollView horizontal showsHorizontalScrollIndicator={largeText} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
       {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 8, padding: 3 }}>
       {tabs.map(tab => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
         onLayout={event => { positions.current[tab.id] = event.nativeEvent.layout; if (activeId === tab.id) reveal(tab.id, false); }}
         onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
     </ScrollView>
-    {edges}
+    {!largeText && edges}
   </View>;
 }
 
@@ -182,8 +183,8 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const model = page?.model;
   const [open, setOpen] = useState<Open>();
   const [searchOpen, setSearchOpen] = useState(false);
-  const { fontScale } = useWindowDimensions();
-  const iconSearch = compact && (host.viewport.width < 360 || fontScale >= 1.5);
+  const largeText = shouldReflowLibraryToolbar(useWindowDimensions().fontScale);
+  const iconSearch = compact && (host.viewport.width < 360 || largeText);
   const filtersButton = useRef<ComponentRef<typeof Button>>(null);
   const sortButton = useRef<ComponentRef<typeof Button>>(null);
   const jumpButton = useRef<ComponentRef<typeof Button>>(null);
@@ -202,8 +203,10 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const filtersLabel = active ? msg('library.filtersActive', { count: active }) : msg('library.filters');
   const jumpBuckets = page?.jumpBuckets;
   const activeJump = activeJumpBucket(jumpBuckets, page?.jumpStart);
+  const countLabel = !!total && <Text accessibilityLiveRegion="polite" numberOfLines={largeText ? undefined : 1} ellipsizeMode="tail"
+    style={[look.text({ color: '$ui.inkSecondary', 'font-size': compact ? '13px' : '$ui.controlFontSize', 'font-weight': '500' }), { flexShrink: 1, minWidth: 0 }, !largeText && { marginLeft: 4 }]}>{total}</Text>;
   return <View style={{ gap: 8, minWidth: 0, flexShrink: grow ? 1 : 0, flexGrow: grow ? 1 : 0 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }, largeText && { flexWrap: 'wrap' }]}>
     {iconSearch && model.canSearch
       ? <Button testID="library-search-toggle" icon="search" iconOnly label={msg('library.search')} expanded={searchOpen} onPress={() => setSearchOpen(value => !value)} />
       : <LibrarySearch grow={grow} />}
@@ -215,8 +218,9 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
       accessibilityLabel={activeJump ? msg('library.jumpActive', { letter: activeJump.label }) : msg('library.jumpLabel')}
       selected={!!activeJump} expanded={open?.panel === 'jump'}
       onPress={() => { jumpFocus.cancel(); anchorOf(jumpButton.current as never, anchor => setOpen({ panel: 'jump', anchor })); }} />}
-    {!!total && <Text accessibilityLiveRegion="polite" numberOfLines={1} ellipsizeMode="tail" style={[look.text({ color: '$ui.inkSecondary', 'font-size': compact ? '13px' : '$ui.controlFontSize', 'font-weight': '500' }), { flexShrink: 1, minWidth: 0, marginLeft: 4 }]}>{total}</Text>}
+    {!largeText && countLabel}
     </View>
+    {largeText && countLabel}
     {iconSearch && searchOpen && <LibrarySearch expanded />}
     {open?.panel === 'filters' && <FiltersPanel ctx={ctx} anchor={open.anchor} labels={labels} onLabels={onLabels} onClose={() => setOpen(undefined)} />}
     {open?.panel === 'sort' && <SortPanel anchor={open.anchor} onClose={() => setOpen(undefined)} />}
@@ -244,6 +248,7 @@ export function LibraryToolbar(props: WidgetProps) {
   const [labels, addLabels] = useFacetLabels();
   const tabsInShell = host.env.small && shellHasLibraryTabs(host.doc.document.slots?.shell);
   const layout = toolbarLayout(host.viewport.width, Platform.isTV);
+  const largeText = shouldReflowLibraryToolbar(useWindowDimensions().fontScale);
   const browse = (page?.view ?? 'library') === 'library';
   const tab = page?.model?.tabs?.find(candidate => candidate.id === page?.tabId);
   const hasFilters = browse || tabSearchEnabled(tab) || page?.view === 'live';
@@ -256,7 +261,7 @@ export function LibraryToolbar(props: WidgetProps) {
   // tabs take their own row and the search fills the one under it, live's filters wrapping after
   // it; only the direction changes, so resizing keeps the search mounted (its focus and text).
   if (!browse) {
-    const stack = !!lead && layout === 'phone';
+    const stack = !!lead && (layout === 'phone' || largeText);
     return <View testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
       <View style={stack ? { flexDirection: 'column', gap: 6, minWidth: 0 } : { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0 }}>
         {lead && <View style={{ flexShrink: 1, minWidth: 0 }}>{lead}</View>}
@@ -268,7 +273,7 @@ export function LibraryToolbar(props: WidgetProps) {
   // Browsing: one row where the width allows, the tabs taking what the controls leave and
   // scrolling inside it; otherwise the tabs over the controls. Chips only while filters are in force.
   return <View testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
-    {layout === 'row' || !lead
+    {(layout === 'row' && !largeText) || !lead
       ? <View style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0 }}>
         {lead && <View style={{ flexShrink: 1, flexGrow: 1, minWidth: 0, flexDirection: 'row' }}>{lead}</View>}
         {controls(!lead)}

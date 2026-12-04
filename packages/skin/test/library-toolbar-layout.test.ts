@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { tabOverflow } from '../src/widgets/library/toolbar-layout';
+import { shouldReflowLibraryToolbar, tabOverflow } from '../src/widgets/library/toolbar-layout';
 import { toolbarLayout } from '../src/widgets/library/toolbar-model';
 
 test('desktop widths keep tabs, search, Filters, Sort and the count on one row', () => {
@@ -15,6 +15,13 @@ test('tablets stack the tabs over the controls; phones draw Filters and Sort as 
 
 test('TV keeps one row even at low logical resolutions', () => {
   expect(toolbarLayout(800, true)).toBe('row');
+});
+
+test('library toolbar reflows at the accessibility text threshold', () => {
+  expect(shouldReflowLibraryToolbar(1)).toBe(false);
+  expect(shouldReflowLibraryToolbar(1.49)).toBe(false);
+  expect(shouldReflowLibraryToolbar(1.5)).toBe(true);
+  expect(shouldReflowLibraryToolbar(3.2)).toBe(true);
 });
 
 test('tab overflow is based on measured clipping', () => {
