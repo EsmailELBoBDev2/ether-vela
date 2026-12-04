@@ -117,6 +117,7 @@ function plexPlayed(n: Node): boolean {
 
 /** Plex Media Server. Sign-in is plex.tv PIN linking (`./link`), outside the per-server adapter. */
 export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackChanges, TitleChildren, LibraryRecommendations, LibraryJumpIndex, Versions, TrickplaySheets, UnloadStop, MediaDownloads {
+  readonly usesPlexAccount = true;
   readonly origin: string;
   private sessions = new Map<string, PlexSession>();
   /** Sections by key, from the last section list: a music section named for audiobooks holds books. */

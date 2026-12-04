@@ -8,7 +8,7 @@ import { pluginLevelsOf, type PluginLevels } from '../plugin-levels';
 import { ClientLaunchPreparation, clientLaunchEligible } from '../client-launch';
 import { VelaError } from '../adapter/errors';
 import { hasTitleManagement } from '../adapter/capabilities';
-import { EtherAdapter } from '../adapter/ether';
+import { hasClientAppLaunch, hasSeasonEpisodes, hasLibraryLevels, type LibraryLevels } from '../adapter/capabilities';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
 import { hasDiscMenus } from '../adapter/capabilities';
@@ -112,7 +112,7 @@ export class Catalogue {
     intent: NonNullable<V.ClientLaunchRequest['intent']> = 'play'): Promise<V.ClientLaunch & { intent: 'play' | 'prefetch' }> {
     const epoch = this.session.epoch;
     const { adapter } = await this.session.ready();
-    if (!this.platformLaunchesApps || !(adapter instanceof EtherAdapter)) throw new Error('Interactive apps are unavailable');
+    if (!this.platformLaunchesApps || !hasClientAppLaunch(adapter)) throw new Error('Interactive apps are unavailable');
     this.session.check(epoch, 'client launch');
     if (usePrepared) {
       const prepared = await this.launchPreparation.take(this.launchKey(id, parentOrigin), signal);
@@ -376,7 +376,7 @@ export class Catalogue {
     const epoch = this.session.epoch;
     const connection = await this.session.ready().catch(() => undefined);
     const adapter = connection?.adapter;
-    if (!(adapter instanceof EtherAdapter)) return;
+    if (!adapter || !hasSeasonEpisodes(adapter)) return;
     const seasons = this.box.get().titles[showId]?.value?.seasons ?? [];
     for (const season of seasons) {
       if (signal.aborted || epoch !== this.session.epoch) return;
@@ -470,10 +470,10 @@ export class Catalogue {
     if (answer.title.disc && answer.title.disc.menus !== 'none' &&
       hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
     if (answer.title.clientLaunch !== undefined) {
-      model.canPlay = clientLaunchEligible(answer.title.clientLaunch, this.platformLaunchesApps && connection.adapter instanceof EtherAdapter);
+      model.canPlay = clientLaunchEligible(answer.title.clientLaunch, this.platformLaunchesApps && hasClientAppLaunch(connection.adapter));
       model.playTarget = model.canPlay ? `${id}|app` : '';
     }
-    if (connection.adapter instanceof EtherAdapter && answer.title.libraryId && answer.title.level) {
+    if (hasLibraryLevels(connection.adapter) && answer.title.libraryId && answer.title.level) {
       try {
         const levels = await connection.adapter.libraryLevels(answer.title.libraryId);
         const children = levels.filter(level => level.parent === answer.title.level);
@@ -493,7 +493,7 @@ export class Catalogue {
   }
 
   private async childRows(
-    adapter: EtherAdapter, id: string, library: string, levels: V.LibraryLevel[], images: Images, signal?: AbortSignal,
+    adapter: LibraryLevels, id: string, library: string, levels: V.LibraryLevel[], images: Images, signal?: AbortSignal,
   ): Promise<Row[]> {
     return (await Promise.all(levels.map(async level => {
       const items = new Map<string, V.RowEntry>();

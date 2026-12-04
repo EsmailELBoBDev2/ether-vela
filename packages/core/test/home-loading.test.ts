@@ -487,11 +487,12 @@ test('ambient Home reads are throttled per session and confirmed writes bypass t
   expect(reads).toEqual([false, true, true, true]);
 });
 
-test('Ether checks one channel in the background and checks again on refresh', async () => {
+test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   let offered = true;
   const answers: ((items: object[]) => void)[] = [];
   const api = {
+    needsHomeChannelProbe: true,
     home: async () => ({
       ...bootstrap,
       capabilities: { ...bootstrap.capabilities, features: offered ? { liveTV: { available: true } } : {} },
@@ -504,7 +505,7 @@ test('Ether checks one channel in the background and checks again on refresh', a
     guide: () => {},
   };
   const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {}, check() {},
-    ready: async () => ({ record: { kind: 'ether' }, adapter: api, images: async () => undefined }) };
+    ready: async () => ({ record: { kind: 'jellyfin' }, adapter: api, images: async () => undefined }) };
   const home = new Home(box, session as unknown as Session, () => 640);
   await home.ensure();
   expect(box.get().home.load).toBe('ready');
