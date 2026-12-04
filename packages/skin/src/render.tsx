@@ -4,6 +4,7 @@ import { paintBackground } from './background-paint';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
+import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
@@ -170,6 +171,7 @@ function scrollListeners(): ScrollListeners {
 interface RouteLayoutValue {
   grid(): void;
   drawn(): void;
+  revealHomeSecondary(): void;
   /** The route scrolled: grids drawing ahead of the viewer hear of it. */
   scrolled(): void;
   onScroll(listener: () => void): () => void;
@@ -356,6 +358,11 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const [, reveal] = useState(0);
   const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
+  const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
+  const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
+    && host.env.route === 'home' && host.env.load === 'ready'
+    && !host.env.query && !host.env.still && !!host.env.home?.hero.length && hasHomeHero(node);
+  const showHomeSecondary = !stageHome || homeSecondaryReady;
   if (section && host.env.load === 'loading') loading.current = host;
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
@@ -366,7 +373,16 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
       loading.current = null;
       reveal(value => value + 1);
     },
+    revealHomeSecondary() {
+      startTransition(() => setHomeSecondaryReady(true));
+    },
   }), []);
+  useEffect(() => {
+    if (showHomeSecondary) return;
+    // A custom hero may have no measurable box. Its absence must not leave the shelves hidden.
+    const fallback = setTimeout(layout.revealHomeSecondary, 2000);
+    return () => clearTimeout(fallback);
+  }, [showHomeSecondary, layout]);
   useLayoutEffect(() => {
     if (host.env.load !== 'ready' || !loading.current) return;
     // Non-grid routes (including empty libraries) need a committed layout too.
@@ -397,7 +413,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const navTop = hasFlowHeader(host.doc.document.slots?.shell) ? 0 : 56 + host.viewport.insets.top;
   const content = (
     <>
-      <TrackedHost host={host}><NavFit.Provider value={null}>
+      <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
           <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
@@ -409,12 +425,12 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
             </InstantContent.Provider>
           </RouteLead.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
-      </NavFit.Provider></TrackedHost>
+      </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
       {cover || leaving ? (
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
-      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+      {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
         ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
       {host.env.route === 'home' && host.env.homeSlow ? (
         <View style={StyleSheet.absoluteFill}>
@@ -608,6 +624,9 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
   const horizontal = useContext(RowScroll) !== null;
+  // With shelves out of the opening frame, its pagination sentinel must also stay unmounted.
+  if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
+    && !use(HomeSecondaryContent)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
@@ -1782,7 +1801,8 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       accessibilityRole: 'summary' as const,
       accessibilityLabel: a11y.accessibilityLabel ?? sectionText(node, ctx, env),
     } : {};
-    const barLayout = mainHeader || (hero && homeLayout) || (revealing && node.role === 'navigation')
+    const openingHero = hero && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
+    const barLayout = mainHeader || (hero && homeLayout) || openingHero || (revealing && node.role === 'navigation')
       ? { onLayout: (e: LayoutChangeEvent) => {
         const { y, height } = e.nativeEvent.layout;
         // A raised in-flow bar can cover the route. An unpositioned navigation
@@ -1792,6 +1812,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();
         }
+        if (height > 0) openingHero?.revealHomeSecondary();
         if (revealing && node.role === 'navigation') noteTopBar(height, style.position === 'absolute');
       } }
       : {};
