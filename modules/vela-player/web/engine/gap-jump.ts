@@ -59,3 +59,8 @@ export function liveSeekLanding(target: number, ranges: readonly MediaRange[]): 
   }
   return null;
 }
+
+/** Live startup uses playable timestamps, including a hole before the first fragment. */
+export function liveStartupPosition(target: number, ranges: readonly MediaRange[]): number | null {
+  return liveSeekLanding(target, ranges)?.position ?? gapJump(target, ranges, true);
+}

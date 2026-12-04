@@ -9,6 +9,7 @@ import type { LiveSource } from './source';
 import { previewFailure } from './diagnostics';
 
 export type TileState = 'off' | 'tune-in' | 'connecting' | 'playing' | 'unavailable' | 'stuck';
+export type TileSurface = 'preview' | 'watch';
 
 export interface TileView {
   state: TileState;
@@ -211,8 +212,8 @@ export class Tile {
   }
 
   /** The player view's report for the held session. */
-  snapshot(snapshot: Snapshot): void {
-    if (!this.held || snapshot.sessionId !== this.held.sessionId) return;
+  snapshot(snapshot: Snapshot, surface: TileSurface): void {
+    if (!this.ownsSurface(surface, snapshot.sessionId)) return;
     if (snapshot.state === 'failed') {
       this.fail(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
       return;
@@ -221,6 +222,10 @@ export class Tile {
     if (playing === this.playing) return;
     this.playing = playing;
     this.changed();
+  }
+
+  ownsSurface(surface: TileSurface, sessionId: string | null): boolean {
+    return !!this.held && this.held.sessionId === sessionId && this.fullscreen === (surface === 'watch');
   }
 
   /** An explicit tune from Select, favourites or channel controls. */
@@ -260,6 +265,7 @@ export class Tile {
   }
 
   enterWatch(channelId: string): void {
+    if (!this.fullscreen) this.playing = false;
     this.fullscreen = true;
     this.inputs = { ...this.inputs, open: true };
     this.retune(channelId);
@@ -268,6 +274,7 @@ export class Tile {
   }
 
   leaveWatch(): void {
+    if (this.fullscreen) this.playing = false;
     this.fullscreen = false;
     this.changed();
   }

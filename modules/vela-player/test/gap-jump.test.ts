@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { gapJump, liveSeekLanding, playableBufferAhead, TINY_GAP_SECONDS } from '../web/engine/gap-jump';
+import { gapJump, liveSeekLanding, liveStartupPosition, playableBufferAhead, TINY_GAP_SECONDS } from '../web/engine/gap-jump';
+
+test('live startup lands inside appended media when the playlist leads the first frame', () => {
+  expect(liveStartupPosition(210, [{ start: 212, end: 248 }])).toBeCloseTo(212.01);
+  expect(liveStartupPosition(215, [{ start: 212, end: 248 }])).toBe(215);
+  expect(liveStartupPosition(210, [])).toBeNull();
+});
 
 test('a live start jumps the hole in front of its first media, however wide', () => {
   // The lab, November 2026: the playlist put the first segment at 0 s; its media began at 5 s.
