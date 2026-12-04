@@ -160,6 +160,10 @@ interface ChoiceProps {
 function Choice({ label, selected, disabled, preferred, onPress, onLayout, onFocus, style, focusedStyle, children }: ChoiceProps) {
   const claim = useFocusClaim(preferred);
   const [focused, setFocused] = useState(false);
+  // A pointer press focuses its target (on pointer down, before the press starts). Scrolling it into
+  // view then would move the card from under the pointer and cancel the press, so only keyboard and
+  // TV focus reveal it.
+  const pressing = useRef(false);
   return (
     <Pressable
       accessibilityRole="button"
@@ -169,7 +173,10 @@ function Choice({ label, selected, disabled, preferred, onPress, onLayout, onFoc
       hasTVPreferredFocus={claim}
       onPress={onPress}
       onLayout={onLayout ? event => onLayout(event.nativeEvent.layout) : undefined}
-      onFocus={() => { setFocused(true); onFocus?.(); }}
+      onPointerDown={() => { pressing.current = true; }}
+      onPointerUp={() => { pressing.current = false; }}
+      onPointerCancel={() => { pressing.current = false; }}
+      onFocus={() => { setFocused(true); if (!pressing.current) onFocus?.(); }}
       onBlur={() => setFocused(false)}
       onHoverIn={() => setFocused(true)}
       onHoverOut={() => setFocused(false)}
