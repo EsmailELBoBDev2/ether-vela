@@ -61,11 +61,9 @@ function browser(initial: Record<string, string> = {}, { lists = true } = {}) {
       removeEventListener: (type: string, listener: () => void) => { if (type === 'storage') listeners.delete(listener); },
     };
     let forget: (serverId: string) => void = () => {};
-    let retire: (serverId: string) => void = () => {};
     const box = new StateBox({ auth: { serverId: 'srv-1', viewerId: 'viewer-a' }, libraries: { value: shown ?? undefined }, libraryViews: {} } as unknown as VelaState);
     const views = new LibraryViews(box, {
       onForget: (listener: (serverId: string) => void) => { forget = listener; },
-      onRetire: (listener: (serverId: string) => void) => { retire = listener; },
     } as never);
     const store = { getState: box.get, subscribe: box.subscribe, libraryViews: views, catalogue: { libraryRecommendationsAvailable: true } } as unknown as Vela;
     const stop = keepLibraryViews(store, storage, target);
@@ -76,10 +74,9 @@ function browser(initial: Record<string, string> = {}, { lists = true } = {}) {
     return {
       views, stop, deliver, press, pressTab, box,
       signIn: (serverId: string, viewerId: string) => box.update('auth', auth => ({ ...auth, serverId, viewerId })),
-      // As Forget server does: the server is retired first, and a retire that throws stops the forget.
-      forget: (serverId: string) => { retire(serverId); forget(serverId); },
-      // A Forget server that stops after the server was retired (its registry write fails).
-      retire: (serverId: string) => retire(serverId),
+      // As Forget server does once the server's registry row is gone. A removal that fails before
+      // (its credentials clear or registry write) runs nothing here.
+      forget: (serverId: string) => forget(serverId),
       showLibraries: (value: Destination[]) => box.update('libraries', current => ({ ...current, value })),
       inGap: (save: () => void) => { between = save; },
       all: () => box.get().libraryViews, saved: (key: string) => box.get().libraryViews[key], viewer: (id: string) => viewerLibraryView(box.get(), id),
@@ -479,19 +476,59 @@ test('a clean-up that fails leaves nothing that counts, after a restart too, and
   }
 });
 
-test('a forget whose generation cannot be written fails, changes nothing, and can be tried again', () => {
-  for (const options of stores) {
-    const page = browser(untagged({ [secondViewer]: choice, [movies]: { view: 'library' } }), options);
-    const tab = page.tab();
-    page.failWrites(key => key.startsWith(`${V3}-gen.`));
-    expect(() => tab.forget('srv-1')).toThrow();
-    page.failWrites(false);
-    expect(tab.viewer('movies')).toEqual({ view: 'library' });
-    expect(page.stored()).toEqual({ [secondViewer]: choice, [movies]: { view: 'library' } });
-    tab.forget('srv-1');
-    const next = page.tab();
-    next.signIn('srv-1', 'viewer-b');
-    expect(next.all()).toEqual({});
+test('a forget whose new generation cannot be written, twice, stops with the error and changes nothing: every choice counts, the window keeps saving, and a retry clears them', () => {
+  // A viewer this window never loaded, with an entry only in the older map.
+  const unloaded = libraryViewKey('srv-1', 'viewer-c', 'shows');
+  const twoMovies = libraryViewKey('srv-2', 'viewer-a', 'movies');
+  for (const [options, older] of stores.flatMap(options => [[options, V2], [options, V1]] as const)) {
+    const page = browser({ ...untagged({ [movies]: { view: 'library' }, [secondViewer]: choice }), [older]: JSON.stringify({ [unloaded]: { view: 'collections' } }) }, options);
+    // srv-1 was never forgotten (entries without a generation, and the older map's); srv-2 was, and
+    // saved under its generation.
+    page.tab().forget('srv-2');
+    const saving = page.tab();
+    saving.signIn('srv-2', 'viewer-a');
+    saving.pressTab('movies', 'collections');
+    const expected: Record<string, [string, string, LibraryViewChoice][]> = {
+      'srv-1': [['viewer-a', 'movies', { view: 'library' }], ['viewer-b', 'movies', choice], ['viewer-c', 'shows', { view: 'collections' }]],
+      'srv-2': [['viewer-a', 'movies', { view: 'collections' }]],
+    };
+    const counts = (serverId: string) => {
+      for (const [viewerId, id, value] of expected[serverId]!) {
+        const next = page.tab();
+        next.signIn(serverId, viewerId);
+        expect(next.viewer(id)).toEqual(value);
+      }
+    };
+    for (const serverId of ['srv-1', 'srv-2']) {
+      const tab = page.tab();
+      tab.signIn(serverId, 'viewer-a');
+      const before = generation(page, serverId);
+      const held = tab.saved(serverId === 'srv-1' ? movies : twoMovies);
+      page.failWrites(key => key.startsWith(`${V3}-gen.`));
+      expect(() => tab.forget(serverId)).toThrow('Library views could not be reset for this server');
+      page.failWrites(false);
+      expect(generation(page, serverId)).toBe(before);
+      expect(tab.saved(serverId === 'srv-1' ? movies : twoMovies)).toEqual(held);
+      counts(serverId);
+      // The window was not left stale: its saves still land.
+      tab.pressTab('documentaries', 'library');
+      const after = page.tab();
+      after.signIn(serverId, 'viewer-a');
+      expect(after.viewer('documentaries')).toEqual({ view: 'library' });
+      tab.pressTab('documentaries', 'recommended');
+    }
+    expect(page.values.get(older)).toBe(JSON.stringify({ [unloaded]: { view: 'collections' } }));
+    // A retry with a working store removes it; added again with the same id, nothing old counts.
+    for (const serverId of ['srv-1', 'srv-2']) {
+      const tab = page.tab();
+      tab.signIn(serverId, 'viewer-a');
+      tab.forget(serverId);
+      for (const viewerId of ['viewer-a', 'viewer-b', 'viewer-c']) {
+        const next = page.tab();
+        next.signIn(serverId, viewerId);
+        expect(next.all()).toEqual({});
+      }
+    }
   }
 });
 
@@ -628,19 +665,202 @@ test('a forget landing between two libraries\' reads leaves none of the server\'
   }
 });
 
-test('a forget stopped after the server was retired leaves the window able to save once its viewer loads again', () => {
+test('saves made while a server is being removed do not count once it is added again with the same id', () => {
+  for (const options of stores) {
+    const page = browser({ ...untagged({ [movies]: { view: 'library' } }), [V2]: JSON.stringify({ [shows]: { view: 'collections' } }) }, options);
+    const removing = page.tab();
+    const early = page.tab();
+    // Another window starts removing the server. A window open before saves during the removal.
+    early.pressTab('documentaries', 'library');
+    // A window loading during the removal, while the server is still listed, saves too.
+    const late = page.tab();
+    expect(late.viewer('movies')).toEqual({ view: 'library' });
+    late.pressTab('shows', 'library');
+    late.press('movies', { sort: 'year', direction: 'desc' });
+    // The registry row is gone; a window loading now saves before the removal ends.
+    const between = page.tab();
+    between.pressTab('documentaries', 'collections');
+    removing.forget('srv-1');
+    // Those windows write nothing after it.
+    page.writes.length = 0;
+    for (const tab of [early, late, between]) tab.pressTab('movies', 'collections');
+    expect(page.writes).toEqual([]);
+    // Added again with the same id: none of those saves counts, for any viewer or window.
+    for (const tab of [page.tab(), early, late, between]) {
+      tab.signIn('srv-1', 'viewer-b');
+      tab.signIn('srv-1', 'viewer-a');
+      expect(tab.all()).toEqual({});
+    }
+    page.tab().pressTab('shows', 'library');
+    expect(page.tab().all()).toEqual({ [shows]: { view: 'library' } });
+  }
+});
+
+test('a removal that fails with the server still listed changes nothing: every choice counts, saves work, and a retry clears them', () => {
+  for (const [options, older] of stores.flatMap(options => [[options, V2], [options, V1]] as const)) {
+    const twoShows = libraryViewKey('srv-2', 'viewer-a', 'shows');
+    const page = browser({ ...untagged({ [otherServer]: choice }), [older]: JSON.stringify({ [twoShows]: { view: 'collections' } }) }, options);
+    // srv-1 was forgotten once and saved under its generation; srv-2 never was.
+    page.tab().forget('srv-1');
+    page.tab().press('movies', { view: 'library', sort: 'year', direction: 'desc' });
+    const tagged = generation(page);
+    const expected: Record<string, Record<string, LibraryViewChoice>> = {
+      'srv-1': { [movies]: { view: 'library', sort: 'year', direction: 'desc' } },
+      'srv-2': { [otherServer]: choice, [twoShows]: { view: 'collections' } },
+    };
+    const held = (tab: { all(): Record<string, LibraryViewChoice> }, serverId: string) =>
+      Object.fromEntries(Object.entries(tab.all()).filter(([key]) => (JSON.parse(key) as string[])[0] === serverId));
+    for (const serverId of ['srv-1', 'srv-2']) {
+      const tab = page.tab();
+      tab.signIn(serverId, 'viewer-a');
+      const other = page.tab(options.lists ? 'now' : 'none');
+      other.signIn(serverId, 'viewer-a');
+      // Removing it from this window stops at its credentials clear or registry write: the row stays listed.
+      expect(held(tab, serverId)).toEqual(expected[serverId]!);
+      const next = page.tab();
+      next.signIn(serverId, 'viewer-a');
+      expect(held(next, serverId)).toEqual(expected[serverId]!);
+      // Saves work, in every window; a tab picked keeps the saved sort.
+      other.pressTab('documentaries', 'collections');
+      tab.pressTab('shows', 'library');
+      const after = page.tab();
+      after.signIn(serverId, 'viewer-a');
+      expect(after.viewer('documentaries')).toEqual({ view: 'collections' });
+      expect(after.viewer('shows')).toEqual({ view: 'library' });
+      if (serverId === 'srv-1') {
+        other.pressTab('movies', 'collections');
+        expect(page.tab().viewer('movies')).toEqual({ view: 'collections', sort: 'year', direction: 'desc' });
+        other.pressTab('movies', 'library');
+      }
+      tab.pressTab('shows', serverId === 'srv-2' ? 'collections' : 'recommended');
+      other.pressTab('documentaries', 'recommended');
+    }
+    expect(generation(page)).toBe(tagged);
+    expect(generation(page, 'srv-2')).toBeUndefined();
+    // A retry succeeds and clears them.
+    for (const serverId of ['srv-1', 'srv-2']) {
+      const tab = page.tab();
+      tab.signIn(serverId, 'viewer-a');
+      tab.forget(serverId);
+      const next = page.tab();
+      next.signIn(serverId, 'viewer-a');
+      expect(held(next, serverId)).toEqual({});
+    }
+  }
+});
+
+test('a removal that found the row already gone changes nothing, so a choice saved after the server was added again survives', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: { view: 'library' } }), options);
+    // A window starts removing the server; another window removes it first, the server is added
+    // again with the same id, and a choice is saved. The first window's registry write then finds no
+    // row, so its forget never runs.
+    page.tab().forget('srv-1');
+    const saved = generation(page);
+    page.tab().pressTab('movies', 'collections');
+    expect(generation(page)).toBe(saved);
+    expect(page.tab().viewer('movies')).toEqual({ view: 'collections' });
+  }
+});
+
+test('a window loading during a removal pins the generation being retired, and writes nothing once the removal ends', () => {
+  for (const options of stores) {
+    const page = browser({ [V2]: JSON.stringify({ [movies]: { view: 'library' } }) }, options);
+    const removing = page.tab();
+    // Loaded while another window is removing the server.
+    const late = page.tab(options.lists ? 'now' : 'none');
+    expect(late.viewer('movies')).toEqual({ view: 'library' });
+    removing.forget('srv-1');
+    page.writes.length = 0;
+    late.pressTab('shows', 'library');
+    expect(page.writes).toEqual([]);
+    for (const viewerId of ['viewer-a', 'viewer-b']) {
+      const next = page.tab();
+      next.signIn('srv-1', viewerId);
+      expect(next.all()).toEqual({});
+    }
+  }
+});
+
+test('a window that loads after the registry write, before the forget, goes stale with it, and even a choice it saved then is discarded', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: { view: 'library' } }), options);
+    const removing = page.tab();
+    // The row is gone; before this window's forget runs, another window loads the same id (added
+    // again) and saves a fresh choice under the generation it found.
+    const late = page.tab(options.lists ? 'now' : 'none');
+    late.pressTab('shows', 'collections');
+    expect(page.tab().viewer('shows')).toEqual({ view: 'collections' });
+    removing.forget('srv-1');
+    page.writes.length = 0;
+    late.pressTab('documentaries', 'library');
+    expect(page.writes).toEqual([]);
+    expect(late.viewer('shows')).toBeUndefined();
+    const next = page.tab();
+    expect(next.all()).toEqual({});
+  }
+});
+
+test('a new generation whose first write fails is written again at once; one whose second write fails too stops the forget before anything is emptied', () => {
+  for (const options of stores) {
+    for (const failures of [1, 2]) {
+      const page = browser(untagged({ [movies]: { view: 'library' }, [secondViewer]: choice }), options);
+      const tab = page.tab();
+      let left = failures;
+      page.failWrites(key => key.startsWith(`${V3}-gen.`) && left-- > 0);
+      if (failures === 1) expect(() => tab.forget('srv-1')).not.toThrow();
+      else expect(() => tab.forget('srv-1')).toThrow('Library views could not be reset for this server');
+      page.failWrites(false);
+      const next = page.tab();
+      next.signIn('srv-1', 'viewer-b');
+      if (failures === 1) {
+        expect(generation(page)).toBeDefined();
+        expect(next.all()).toEqual({});
+      } else {
+        // The old generation stays, and nothing was emptied, in storage or in this window.
+        expect(generation(page)).toBeUndefined();
+        expect(next.viewer('movies')).toEqual(choice);
+        expect(tab.viewer('movies')).toEqual({ view: 'library' });
+      }
+    }
+  }
+});
+
+test('forgetting a server empties its entries this window still holds from a viewer it showed before, on a native store too', () => {
   for (const options of stores) {
     const page = browser(untagged({ [movies]: { view: 'library' } }), options);
     const tab = page.tab();
-    tab.retire('srv-1');
-    page.writes.length = 0;
-    tab.pressTab('shows', 'library');
-    expect(page.writes).toEqual([]);
-    tab.signIn('srv-1', 'viewer-b');
-    tab.signIn('srv-1', 'viewer-a');
-    expect(tab.all()).toEqual({});
-    tab.pressTab('shows', 'collections');
-    expect(page.tab().viewer('shows')).toEqual({ view: 'collections' });
-    expect(page.tab().viewer('movies')).toBeUndefined();
+    expect(tab.viewer('movies')).toEqual({ view: 'library' });
+    tab.signIn('srv-2', 'viewer-a');
+    tab.forget('srv-1');
+    expect(page.values.get(`${V3}.${movies}`)).toBe('');
+  }
+});
+
+test('a forget whose storage throws on every read and write stops only with the error that it could not be reset', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: { view: 'library' } }), options);
+    const tab = page.tab('now', () => { throw new Error('storage unavailable'); });
+    page.failWrites(true);
+    expect(() => tab.forget('srv-1')).toThrow('Library views could not be reset for this server');
+  }
+});
+
+test('two windows removing the same server at once: the one whose registry write removed the row clears it', () => {
+  for (const options of stores) {
+    const page = browser(untagged({ [movies]: { view: 'library' }, [secondViewer]: choice }), options);
+    const first = page.tab();
+    const second = page.tab();
+    second.signIn('srv-1', 'viewer-b');
+    // Both start removing it; the first window's registry write removes the row.
+    first.forget('srv-1');
+    // The second window's registry write finds no row: its forget never runs.
+    for (const viewerId of ['viewer-a', 'viewer-b']) {
+      const next = page.tab();
+      next.signIn('srv-1', viewerId);
+      expect(next.all()).toEqual({});
+    }
+    page.tab().pressTab('shows', 'library');
+    expect(page.tab().all()).toEqual({ [shows]: { view: 'library' } });
   }
 });

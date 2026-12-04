@@ -5,9 +5,10 @@
 // changes and on the page's `storage` event when another tab writes, and a library's own entry again
 // before each change to it (so the change applies to the entry as stored at that moment). Two tabs saving the same library at once:
 // the later write wins that one entry. Storage reads and writes are synchronous (SecretStore:
-// localStorage on the web). Forgetting a server gives it a new generation, which is part of every
-// entry key written after it, so no entry stored before counts again, for any viewer, without
-// having to find them all (a native store cannot list its keys).
+// localStorage on the web). Forgetting a server gives it a new generation once its registry row is
+// gone, which is part of every entry key written after it, so no entry stored before counts again,
+// for any viewer, without having to find them all (a native store cannot list its keys); a removal
+// that fails changes nothing, and a generation that cannot be stored stops the removal.
 import { useEffect } from 'react';
 import { libraryViewKey, type SecretStore, type Vela, type VelaState } from '@vela/core';
 import { preferences } from './data/preferences';
@@ -135,13 +136,18 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
     try { store.libraryViews.refresh(next); } finally { refreshing = false; }
   };
   const refreshViewer = () => refresh(viewerKeys(store.getState()));
-  // Before a server is removed: its new generation is stored, or the removal stops here. Then, as
-  // far as can be found, its stored entries are emptied: on the page's storage those without a
-  // generation and those of the generation just retired (never another: the server added again in
-  // another tab may already have saved under a newer one); on a native store those this run knows.
-  const retire = (serverId: string) => {
+  // Once a server's registry row is gone (at once, in the same turn): its new generation is stored,
+  // which no entry stored before has; a write that fails is tried once more, and failing again throws
+  // before anything else changes, so the removal stops and can be tried again. Then, as far as can be
+  // found, its stored entries are emptied: on the page's storage those without a generation and
+  // those of the generation it had (never another: the server added again in another tab may already
+  // have saved under a newer one); on a native store those this run knows.
+  const serverRemoved = (serverId: string) => {
     const old = generationOf(serverId);
-    if (!write(generationKey(serverId), newGeneration())) throw new Error('Library views could not be reset for this server');
+    if (!write(generationKey(serverId), newGeneration()) && !write(generationKey(serverId), newGeneration())) {
+      throw new Error('Library views could not be reset for this server');
+    }
+    if (pin?.serverId === serverId) pin.stale = true;
     const known = [...new Set([...texts.keys(), ...Object.keys(store.getState().libraryViews)])].filter(key => serverOf(key) === serverId);
     const names = known.flatMap(key => old ? [entryKey(key, old), entryKey(key, null)] : [entryKey(key, null)]);
     try {
@@ -183,12 +189,12 @@ export function keepLibraryViews(store: Vela, storage: SecretStore & { keys?(): 
   refreshViewer();
   page?.addEventListener('storage', refreshViewer);
   store.libraryViews.beforeChange = beforeChange;
-  store.libraryViews.retire = retire;
+  store.libraryViews.serverRemoved = serverRemoved;
   return () => {
     unsubscribe();
     page?.removeEventListener('storage', refreshViewer);
     if (store.libraryViews.beforeChange === beforeChange) store.libraryViews.beforeChange = undefined;
-    if (store.libraryViews.retire === retire) store.libraryViews.retire = undefined;
+    if (store.libraryViews.serverRemoved === serverRemoved) store.libraryViews.serverRemoved = undefined;
   };
 }
 
