@@ -1,4 +1,4 @@
-import { calendarDay, dateText, localeContext, type Card } from '@vela/core';
+import { calendarDay, dateText, localeContext, relativeTime, type Card } from '@vela/core';
 
 export interface TimelineGroup {
   key: string;
@@ -56,13 +56,12 @@ export function timelineGroups(items: Card[], now = new Date(), timeZone = local
   return [...groups.values()];
 }
 
-export function watchedTime(value: string, now = new Date(), locale = 'en'): string {
+export function watchedTime(value: string, now = new Date(), locale = localeContext().formatLocale): string {
   const then = new Date(value);
   const delta = then.getTime() - now.getTime();
   if (!Number.isFinite(delta)) return '';
   const absolute = Math.abs(delta);
-  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  if (absolute < 60 * 60_000) return relative.format(Math.round(delta / 60_000), 'minute');
-  if (absolute < 7 * 86_400_000) return relative.format(Math.round(delta / 3_600_000), 'hour');
+  if (absolute < 60 * 60_000) return relativeTime(Math.round(delta / 60_000), 'minute', locale);
+  if (absolute < 7 * 86_400_000) return relativeTime(Math.round(delta / 3_600_000), 'hour', locale);
   return dateText(locale, { dateStyle: 'medium', timeStyle: 'short' }, then.getTime(), 'minute');
 }

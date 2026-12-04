@@ -29,3 +29,21 @@ test('timeline falls back to release dates and leaves invalid undated items in t
   ]);
   expect(watchedTime('2026-11-19T10:00:00Z', new Date('2026-11-19T12:00:00Z'), 'en')).toBe('2 hours ago');
 });
+
+test('watched time uses catalog strings without Intl.RelativeTimeFormat', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Intl, 'RelativeTimeFormat');
+  Reflect.deleteProperty(Intl, 'RelativeTimeFormat');
+  try {
+    expect(typeof Intl.RelativeTimeFormat).toBe('undefined');
+    const now = new Date('2026-11-19T12:00:00Z');
+    expect(watchedTime('2026-11-19T11:59:00Z', now)).toBe('1 minute ago');
+    expect(watchedTime('2026-11-19T10:00:00Z', now)).toBe('2 hours ago');
+    expect(watchedTime('2026-11-19T12:15:00Z', now)).toBe('in 15 minutes');
+    expect(watchedTime('2026-11-19T13:00:00Z', now)).toBe('in 1 hour');
+    expect(watchedTime(now.toISOString(), now)).toBe('this minute');
+    expect(watchedTime('2026-11-01T01:00:00Z', now)).toContain('2026');
+    expect(watchedTime('invalid', now)).toBe('');
+  } finally {
+    if (descriptor) Object.defineProperty(Intl, 'RelativeTimeFormat', descriptor);
+  }
+});
