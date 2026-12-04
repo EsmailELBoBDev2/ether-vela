@@ -97,7 +97,7 @@ final class PlaybackClient {
     private var outputVolume: Float { muted || PlaybackSilence.on ? 0 : volume }
     private var muted: Bool
     private var audio: Int?
-    private var audioReloadPosition: Double?
+    private var audioReload: AudioReloadCursor?
     #if os(iOS) || os(tvOS)
     private var windowedSubtitles: WindowedSubtitles?
     private var subtitleSeek: UUID?
@@ -163,7 +163,10 @@ final class PlaybackClient {
         switch name {
         case "aid":
             audio = Int(value)
-            if let audio { engine?.selectAudioTrack(index: audio); emit("aid", Int64(audio)) }
+            if let audio {
+                if engineLoaded, audioReload == nil { engine?.selectAudioTrack(index: audio) }
+                emit("aid", Int64(audio))
+            }
         case "sid":
             #if os(iOS) || os(tvOS)
             clearWindowedSubtitles()
@@ -178,14 +181,14 @@ final class PlaybackClient {
     /// A paused audio pick can rebuild while the engine clock still reads the outgoing item.
     /// Reopen with the watched position explicitly, including a seek that is still landing.
     func selectAudio(_ index: Int64, resumingAt position: Double) {
-        guard let url, engineLoaded || audioReloadPosition != nil, !failed else {
+        guard let url, engineLoaded || audioReload != nil, !failed else {
             set("aid", String(index))
             return
         }
         loadTask?.cancel()
         audio = Int(index)
         start = position
-        audioReloadPosition = position
+        audioReload = AudioReloadCursor(position: position)
         reloading = true
         emit("aid", index)
         reportPresentation()
@@ -224,6 +227,7 @@ final class PlaybackClient {
         switch args.first {
         case "loadfile":
             guard args.count > 1, let url = URL(string: args[1]) else { return }
+            audioReload = nil
             self.url = url
             if let flags = args.last?.split(separator: ",") {
                 for flag in flags where flag.hasPrefix("start=") { start = Double(flag.dropFirst(6)) ?? 0 }
@@ -232,6 +236,7 @@ final class PlaybackClient {
             else { failPath() }
         case "seek":
             guard args.count > 1, let target = Double(args[1]), let engine else { return }
+            audioReload = nil
             #if os(iOS) || os(tvOS)
             let seek = UUID()
             subtitleSeek = seek
@@ -464,11 +469,10 @@ final class PlaybackClient {
                 _ = try await engine.load(source: source, startPosition: self.start, options: opts,
                                           audioSourceStreamIndex: self.audio.map(Int32.init))
                 guard !Task.isCancelled, !self.dead, !self.failed else { return }
-                if let target = self.audioReloadPosition, abs(engine.clock.currentTime - target) > 2 {
-                    await engine.seek(to: target)
+                if let reload = self.audioReload, !self.audioReloadLanded(reload, engine: engine) {
+                    await engine.seek(to: reload.position, exact: true)
                     guard !Task.isCancelled, !self.dead, !self.failed else { return }
                 }
-                self.audioReloadPosition = nil
                 self.reloading = false
                 self.engineLoaded = true
                 self.readHLSVariant()
@@ -797,10 +801,13 @@ final class PlaybackClient {
         guard !dead, !failed else { return }
         let starved: Bool
         let position: Double
-        if reloading || !engineLoaded || engine == nil {
+        if let reload = audioReload, let engine, engineLoaded, !reloading, audioReloadLanded(reload, engine: engine) {
+            audioReload = nil
+        }
+        if reloading || audioReload != nil || !engineLoaded || engine == nil {
             // Loading, or between loads: nothing plays yet, at the start or where the last load reached.
             starved = true
-            position = audioReloadPosition ?? presentation.position ?? start
+            position = audioReload?.position ?? presentation.position ?? start
         } else if let engine {
             let reading = PresentationProgress.Reading(
                 clock: engine.clock.currentTime,
@@ -836,6 +843,12 @@ final class PlaybackClient {
                   + " buffering=\(engineBuffering) reader=\(readerStalled) reloading=\(reloading) route=\(engine?.videoRoute.rawValue ?? "none")")
         }
         reportedStarved = starved
+    }
+
+    private func audioReloadLanded(_ reload: AudioReloadCursor, engine: AetherEngine) -> Bool {
+        reload.landed(clock: engine.clock.currentTime,
+                      picture: engine.clock.sourceTimeFollowsPicture ? engine.clock.sourceTime : nil,
+                      seeking: engine.isSeeking)
     }
 
     /// Remote HLS is adaptive inside AVPlayer. Aether's source metadata can retain the
