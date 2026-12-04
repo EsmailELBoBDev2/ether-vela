@@ -84,10 +84,10 @@ export class Rows {
     const trust = this.trust();
     const signal = this.resets.signal;
     this.box.update('rows', rows => ({ ...rows, [id]: loading(previous) }));
-    // A page whose cards Home dropped while it was read (at the first hide, or for a title the server
-    // moved), or one that held none read with libraries Home no longer trusts: read the page afresh.
-    // A page Home kept (a library's own) keeps its cards and cursor, and what it read is added as usual.
-    const distrusted = () => value ? !this.box.get().rows[id]?.value : trust !== this.trust();
+    // Read with libraries Home no longer trusts, for a page that held no cards or whose cards Home
+    // dropped at the first hide (its own See all pages): read the page afresh. A page Home kept (a
+    // library's own) keeps its cards and cursor, and what it read is added as usual.
+    const distrusted = () => trust !== this.trust() && (!value || !this.box.get().rows[id]?.value);
     const again = () => {
       this.box.update('rows', ({ [id]: _dropped, ...rest }) => rest);
       return this.load(id);

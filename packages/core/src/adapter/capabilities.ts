@@ -128,9 +128,8 @@ export function hasTitleChildren(adapter: ServerAdapter): adapter is ServerAdapt
  * library of a server-wide row's titles, and a read waits for that only so long). */
 export interface LateLibraries {
   /** `named` gets each library named for the first time, by a movie or series id (an episode's
-   * showId), whichever read asked and however late, and the titles a read found the server moved
-   * (`moved`: what was named for them before no longer holds). Gives back what stops it. */
-  onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>, moved?: ReadonlySet<string>) => void): () => void;
+   * showId), whichever read asked and however late. Gives back what stops it. */
+  onLibrariesNamed(named: (libraries: ReadonlyMap<string, string>) => void): () => void;
   /** Every library named so far for the current viewer and their libraries, by the same ids. */
   namedLibraries(): ReadonlyMap<string, string>;
   /** Whether a read waits (a while) for the libraries of its titles: Home says so only while the
