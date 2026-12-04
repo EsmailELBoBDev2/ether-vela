@@ -23,7 +23,7 @@ const folders = readdirSync(fixtures, { withFileTypes: true })
 const documents: [string, SkinDocument][] = [['cinematic', cinematicDoc]];
 for (const folder of folders) documents.push([folder, (await import(join(fixtures, folder, 'document.ts'))).default as SkinDocument]);
 
-const WIDTHS = [390, 1440, 1920];
+const WIDTHS = [390, 800, 1440, 1920];
 
 function symbols(resolved: ResolvedDocument): string[] {
   const found = new Set<string>();
@@ -794,4 +794,35 @@ test('Versions is placed after stable title actions so arriving versions cannot 
   expect(actions([play, anchor])).toEqual(['play', 'openDiscMenu', 'playExtra', 'openVersions']);
   expect(actions([play, anchor, disc])).toEqual(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
   expect(actions([versions, play, disc])).toEqual(['play', 'openDiscMenu', 'openVersions']);
+});
+
+function versionsNodes(node: RNode): Extract<RNode, { kind: 'box' }>[] {
+  if (node.kind !== 'box' && node.kind !== 'sections') return [];
+  if (node.kind === 'box' && node.press?.action === 'openVersions') return [node];
+  return node.children.flatMap(versionsNodes);
+}
+
+test('every built-in title supplies exactly one Versions action at each width', () => {
+  for (const [name, doc] of documents) for (const width of WIDTHS) {
+    const context = `${name} at ${width}px`;
+    const title = resolveDocument(doc, width, 'en', undefined, { tv: width === 1920 }).routes.title!;
+    const versions = versionsNodes(title);
+    expect(versions, context).toHaveLength(1);
+    expect(holds(versions[0]!.when, { index: 0 }, {} as Env), context).toBe(false);
+    expect(holds(versions[0]!.when, { index: 0 }, { hasVersions: true } as Env), context).toBe(true);
+  }
+});
+
+test('a hidden authored Versions action does not suppress the visible fallback', () => {
+  const doc: SkinDocument = { ...cinematicDoc, id: 'responsive-title', routes: { title: { type: 'box', children: [
+    { type: 'box', small: { display: 'none' }, children: [
+      { type: 'box', testId: 'wide-versions', press: { action: 'openVersions' } },
+    ] },
+    { type: 'box', style: { display: 'none' }, small: { display: 'flex' }, children: [
+      { type: 'box', press: { action: 'play', arg: '{detail.id}' } },
+    ] },
+  ] } } };
+  expect(versionsNodes(resolveDocument(doc, 800).routes.title!).map(node => node.testId)).toEqual(['wide-versions']);
+  expect(versionsNodes(resolveDocument(doc, 390).routes.title!).map(node => node.testId))
+    .toEqual(['wide-versions', 'detail-versions']);
 });

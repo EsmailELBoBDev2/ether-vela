@@ -132,11 +132,11 @@ export class Catalogue {
     return seconds === undefined ? title : { ...title, durationSeconds: seconds };
   }
 
-  async titleVersions(id: string): Promise<V.TitleVersions | null> {
-    const connection = await this.session.ready();
-    const capabilities = await capabilitiesOf(connection.adapter);
-    return capabilities.features.versions?.available === true && hasVersions(connection.adapter)
-      ? connection.adapter.titleVersions(id) : null;
+  async titleVersions(id: string, signal?: AbortSignal): Promise<V.TitleVersions | null> {
+    const { adapter } = await this.session.ready();
+    const capabilities = await capabilitiesOf(adapter);
+    return capabilities.features.versions?.available === true && hasVersions(adapter)
+      ? this.retrying(() => adapter.titleVersions(id), signal) : null;
   }
   async clearVersionChoice(id: string, scope: 'all' | 'title' | 'show' = 'all'): Promise<V.ClearVersionChoiceResponse> {
     const api = (await this.session.ready()).adapter;

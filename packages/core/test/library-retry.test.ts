@@ -56,6 +56,27 @@ test('a temporary refusal is read again after the declared wait, then answers', 
   expect(calls).toBe(3);
 });
 
+test('a temporarily refused Versions read recovers without reopening the title', async () => {
+  const clock = manualSleep();
+  let calls = 0;
+  const result = { titleId: 'film', selectedVersionId: null, versions: [] };
+  const adapter = {
+    describe: async () => ({ features: { versions: { available: true } } }),
+    titleVersions: async () => { if (++calls === 1) throw pending(); return result; },
+    clearVersionChoice() {},
+    switchVersion() {},
+  };
+  const session = { epoch: 0, onReset() {}, async ready() { return { adapter }; } };
+  const catalogue = new Catalogue(new StateBox({} as VelaState), session as unknown as Session,
+    () => 640, { sleep: clock.sleep });
+  const versions = catalogue.titleVersions('film');
+  await settle();
+  expect(clock.waits.map(wait => wait.ms)).toEqual([2000]);
+  clock.waits[0]!.resolve();
+  expect(await versions).toEqual(result);
+  expect(calls).toBe(2);
+});
+
 test('the last refusal, or a permanent one, reaches the reader as it was', async () => {
   const clock = manualSleep();
   let calls = 0;
