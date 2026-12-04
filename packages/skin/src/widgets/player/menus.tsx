@@ -10,7 +10,7 @@ import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
-import { convertedFrom, playingElsewhere, versionMenuChips, versionMenuGroups, versionRowStatus } from '../versions';
+import { convertedFrom, playingElsewhere, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus } from '../versions';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
 
@@ -282,7 +282,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     hasVersions ? <MenuSection key="versions" look={look} title={msg('player.versions')}>
       {groups.versions.map(version => {
         const unavailable = version.availability === 'unavailable';
-        return <VersionChoiceRow key={`version:${version.id}`} look={look} name={version.label}
+        return <VersionChoiceRow key={`version:${version.id}`} look={look} name={versionLabel(version)}
           chips={versionMenuChips(version)} status={versionRowStatus(version, view.playingVersionId)} unavailable={unavailable}
           selected={version.id === selectedVersionId} pending={version.id === pendingVersionId}
           enabled={!blocked && !pendingVersionId && !unavailable}

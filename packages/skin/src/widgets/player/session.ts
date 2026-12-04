@@ -17,6 +17,7 @@ import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry } from '../versions';
+import { failedVersionSwitch, versionSwitchOrigin } from './version-switch';
 
 export interface PlaybackSession {
   chrome: Omit<PlayerChromeState, 'title' | 'close'>;
@@ -94,6 +95,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const pendingSubtitle = useRef<(PendingPick & { commandId: number }) | null>(null);
   const [pendingVersionId, setPendingVersionId] = useState<string>();
   const [versionMessage, setVersionMessage] = useState('');
+  const [rollbackMessage, setRollbackMessage] = useState('');
+  useEffect(() => {
+    if (!rollbackMessage) return;
+    const timer = setTimeout(() => setRollbackMessage(''), 6000);
+    return () => clearTimeout(timer);
+  }, [rollbackMessage]);
   const [offerVersions, setOfferVersions] = useState(0);
   const offeredSourceFailure = useRef('');
   const versionAttempt = useRef(0);
@@ -332,14 +339,38 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [sessionId]);
   const switchVersion = useCallback((versionId: string) => {
     if (!sessionId || pendingVersionId) return;
+    const starting = vela.getState().playback.plan;
+    if (!starting || starting.sessionId !== sessionId) return;
+    const origin = versionSwitchOrigin(starting, latest.current, viewerPaused.current);
     const token = ++versionAttempt.current;
+    const commandAtStart = nextId.current;
     automated.current = null;
     delivery.current = deliveryWatch();
+    setRollbackMessage('');
     setPendingVersionId(versionId); setVersionMessage(msg('player.version.preparing'));
+    const fail = (code?: string) => {
+      const paused = nextId.current === commandAtStart ? origin.paused : viewerPaused.current;
+      const rollback = failedVersionSwitch(origin, vela.getState().playback.plan, latest.current,
+        paused, code === 'feature_unavailable');
+      setPendingVersionId(undefined);
+      setVersionMessage('');
+      if (rollback.kind === 'superseded') return;
+      const notice = code === 'version_unavailable' ? msg('player.version.unavailable')
+        : code === 'feature_unavailable' ? msg('player.version.cannotSwitch') : msg('player.version.failed');
+      setRollbackMessage(notice);
+      if (rollback.kind === 'restart' && !external) {
+        resumePaused.current = rollback.paused;
+        begin(rollback.position, rollback.versionId);
+      }
+    };
     const attempt = async (number: number) => {
       try {
-        await vela.playback.switchVersion(sessionId, versionId, position.current);
+        const next = await vela.playback.switchVersion(sessionId, versionId, latest.current?.seekTarget ?? position.current);
         if (versionAttempt.current !== token) return;
+        if (next.sourceFailure === 'version_unavailable') {
+          fail(next.sourceFailure);
+          return;
+        }
         setPendingVersionId(undefined); setVersionMessage('');
       } catch (error) {
         if (versionAttempt.current !== token) return;
@@ -350,15 +381,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           versionTimer.current = setTimeout(() => void attempt(number + 1), seconds * 1000);
           return;
         }
-        setPendingVersionId(undefined);
-        setVersionMessage(detail?.code === 'version_unavailable' ? msg('player.version.unavailable')
-          : detail?.code === 'feature_unavailable' ? msg('player.version.cannotSwitch') : msg('player.version.failed'));
-        // The notice stays long enough to read, then clears itself.
-        versionTimer.current = setTimeout(() => { if (versionAttempt.current === token) setVersionMessage(''); }, 6000);
+        fail(detail?.code);
       }
     };
     void attempt(1);
-  }, [vela, sessionId, pendingVersionId]);
+  }, [vela, sessionId, pendingVersionId, begin, external]);
   // The quality menu opening re-reads the session's version list (a plan answered before the
   // title's release search finished offers placeholders). The chrome shows the refreshed list;
   // the engine keeps the plan it has, so playback never reloads for it.
@@ -591,7 +618,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       qualityNotice,
       pendingQualityId,
       pendingVersionId,
-      versionMessage,
+      versionMessage: rollbackMessage || versionMessage,
       offerVersions,
       chromeQuiet,
       latestSnapshot,
