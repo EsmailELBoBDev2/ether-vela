@@ -14,11 +14,13 @@ import { createWebPreview } from '../web/preview';
 
 import { isWindowsHost, setWindowsMediaAccess, windowsCapabilities } from './windows/bridge';
 import { createWindowsPlayerHost } from './windows/host';
+import { playbackEngine, playbackSurface, type PlaybackSurface } from './playback-surface';
 export { onVideoBeneathPage } from './windows/host';
 
 export const VelaPlayer: VelaPlayerModule = {
   setMediaAccess(access) { setWindowsMediaAccess(access); setMediaAccess(access); },
-  capabilities: () => isWindowsHost() ? windowsCapabilities().catch(() => playerCapabilities()) : playerCapabilities(),
+  capabilities: () => videoEngine('watch').capabilities(),
+  embeddedCapabilities: () => videoEngine('embedded').capabilities(),
   // Music plays in the page's own audio engine on every desktop host too, never in the native video
   // host (libmpv, Aether), so its list is not the native one.
   audioCapabilities,
@@ -86,10 +88,12 @@ const mountBrowserPlayback: Mount = (node, initial) => {
 
 // The desktop host draws one watch player beneath the page. Disc menu video and
 // multiview belong inside their own composited surfaces.
-const mountPlayback: Mount = (node, props) =>
-  !props.ambient && props.systemMediaControls !== false && props.tile === undefined && isWindowsHost()
-    ? createWindowsPlayerHost(node, props, next => mountBrowserPlayback(node, next))
-    : mountBrowserPlayback(node, props);
+const mountNativePlayback: Mount = (node, props) =>
+  createWindowsPlayerHost(node, props, next => mountBrowserPlayback(node, next));
+const browserVideo = { mount: mountBrowserPlayback, capabilities: playerCapabilities };
+const nativeVideo = { mount: mountNativePlayback, capabilities: () => windowsCapabilities().catch(() => playerCapabilities()) };
+const videoEngine = (surface: PlaybackSurface) => playbackEngine(surface, browserVideo, isWindowsHost() ? nativeVideo : undefined);
+const mountPlayback: Mount = (node, props) => videoEngine(playbackSurface(props)).mount(node, props);
 
 const mountPreview: Mount = (node, props) => {
   const preview = createWebPreview(node, { ...props, preview: props.preview! }, currentMediaAccess);

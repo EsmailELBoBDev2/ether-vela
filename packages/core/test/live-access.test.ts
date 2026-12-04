@@ -1,9 +1,50 @@
 import { expect, test } from 'bun:test';
 import { Live, initialLive } from '../src/store/live';
-import type { Session } from '../src/store/session';
-import type { Playback } from '../src/store/playback';
+import { Session } from '../src/store/session';
+import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
+import type { MediaCapabilities } from '../src/store/platform';
+import type { PlaybackRequest } from '../src/wire';
+import { MemoryStore } from './helpers';
+
+test('a guide tune declares the embedded engine while standalone Watch declares its own engine', async () => {
+  const browser: MediaCapabilities = {
+    containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['webvtt'], hls: false, mse: true,
+  };
+  const watch: MediaCapabilities = {
+    ...browser, videoCodecs: ['h264', 'hevc'], audioCodecs: ['aac', 'ac3'], hls: true, mse: false,
+    hdr: ['hdr10'], dolbyVisionReshape: ['5', '8.1'],
+  };
+  const session = new Session({
+    secrets: new MemoryStore(), device: { name: 'Desktop', platform: 'windows' }, appVersion: '1', artWidth: 1920,
+    media: watch, embeddedMedia: async () => browser,
+  });
+  const requests: PlaybackRequest[] = [];
+  const adapter = {
+    channels() {}, guide() {},
+    viewerLiveFeatures: async () => ({ liveTV: { available: true } }),
+    async startPlayback(request: PlaybackRequest) { requests.push(request); throw new Error('test stops at the request'); },
+  };
+  session.ready = async () => ({ record: { id: 'server' }, adapter, images: async () => ({}) }) as never;
+  session.negotiate = async () => {};
+  session.tokens = async () => null;
+  const state = new StateBox({ live: initialLive, playback: initialPlayback } as VelaState);
+  const playback = new Playback(state, session, () => {}, () => {});
+  const guide = await new Live(state, session, playback).access();
+  expect(guide).not.toBeNull();
+  const limit = { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 };
+  session.setStreamingLimit(limit);
+  const cappedGuide = (await new Live(state, session, playback).access())!;
+  await expect(cappedGuide.api.startPlayback({ channelId: 'one', client: cappedGuide.client, idempotencyKey: 'tune' })).rejects.toThrow('test stops at the request');
+  await playback.start({ kind: 'title', id: 'film' });
+  const identity = { device: session.device, protocolVersions: [0] };
+  expect(guide?.client).toEqual({ ...identity, ...browser });
+  expect(requests.map(request => request.client)).toEqual([
+    { ...identity, ...browser, ...limit },
+    { ...identity, ...watch, ...limit },
+  ]);
+});
 
 test.each([true, false])('unavailable Live TV creates no controller (bootstrap loaded: %s)', async bootstrapped => {
   let reads = 0;

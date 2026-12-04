@@ -120,7 +120,11 @@ export class Session {
   /** What this client declares it can play; unavailable until the player has said. */
   get client(): V.ClientCapabilities {
     if (!this.clientValue) throw new Error('Media capabilities are unavailable');
-    return cappedClient(serverFeatures(this.clientValue, this.features), this.streamingCap);
+    return this.forStreaming(this.clientValue);
+  }
+
+  private forStreaming(client: V.ClientCapabilities): V.ClientCapabilities {
+    return cappedClient(serverFeatures(client, this.features), this.streamingCap);
   }
 
   /** What an audio session declares (music, audiobooks, podcasts): what the app's audio engine plays,
@@ -138,7 +142,11 @@ export class Session {
   }
 
   /** The client declaration, once the player has said what it plays. */
-  async declared(): Promise<V.ClientCapabilities> {
+  async declared(surface: 'watch' | 'embedded' = 'watch'): Promise<V.ClientCapabilities> {
+    if (surface === 'embedded' && this.platform.embeddedMedia) {
+      const media = await this.platform.embeddedMedia();
+      return this.forStreaming({ device: this.device, protocolVersions: [0], ...media });
+    }
     await this.media;
     return this.client;
   }

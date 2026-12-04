@@ -84,7 +84,9 @@ export class Live {
         startPlayback: request => server.startPlayback(request),
         command: (sessionId, command) => server.command(sessionId, command),
       },
-      client: await this.session.declared(),
+      // The guide owns one session through preview, Watch and Back. Plan it for the
+      // embedded engine so the preview can render both before and after Watch.
+      client: await this.session.declared('embedded'),
       scope: `${connection.record.id}|${tokens?.viewer.id ?? ''}`,
       images: await connection.images(),
       previewMode: features.livePreview?.available === false ? 'off' : features.livePreview?.mode ?? 'auto',
