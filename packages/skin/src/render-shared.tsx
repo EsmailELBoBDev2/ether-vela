@@ -67,7 +67,8 @@ export interface SurfaceSlotViews {
 export const SurfaceSlots = createContext<SurfaceSlotViews | null>(null);
 
 /** Visible content inside a labelled press target is presentation; the overlay button names it. */
-export const PressLabelContent = createContext<false | 'press' | 'action' | 'resume' | 'versions'>(false);
+export const PressLabelContent = createContext<false | 'press' | 'action' | 'resume' | 'versions' | 'title-action'>(false);
+export const ReflowTitleActions = createContext(false);
 
 export const CompactHeroCopy = createContext(false);
 

@@ -1,8 +1,15 @@
 import { expect, test } from 'bun:test';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction } from '../src/restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction, shouldReflowTitleActions } from '../src/restart-action';
 import type { RNode } from '../src/resolve';
 import type { Css } from '../src/translate';
 import { accessor } from '../src/vocabulary';
+
+test('title actions reflow only on narrow screens at accessibility text sizes', () => {
+  expect(shouldReflowTitleActions(390, 1)).toBe(false);
+  expect(shouldReflowTitleActions(390, 3.2)).toBe(true);
+  expect(shouldReflowTitleActions(599, 1.5)).toBe(true);
+  expect(shouldReflowTitleActions(600, 3.2)).toBe(false);
+});
 
 const secondary: Extract<RNode, { kind: 'box' }> = { kind: 'box', when: [], states: [], group: false, order: 0, controlStates: true,
   base: { style: { height: '58px', 'border-radius': '30px', border: '1px solid white' }, hover: { opacity: '0.8' } },

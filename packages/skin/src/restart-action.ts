@@ -5,6 +5,10 @@ import { accessor } from './vocabulary';
 
 type Box = Extract<RNode, { kind: 'box' }>;
 
+export function shouldReflowTitleActions(width: number, fontScale: number): boolean {
+  return width < 600 && fontScale >= 1.5;
+}
+
 const actionDetail = accessor('heroAct.actionDetail');
 const hasProgress = accessor('heroAct.hasProgress');
 
