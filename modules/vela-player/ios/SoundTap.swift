@@ -248,7 +248,7 @@ final class SoundTapContext: @unchecked Sendable {
 
     // MARK: Render thread
 
-    fileprivate func prepare(maxFrames: Int, format: AudioStreamBasicDescription) {
+    func prepare(maxFrames: Int, format: AudioStreamBasicDescription) {
         sampleRate = format.mSampleRate > 0 ? format.mSampleRate : 48000
         channels = Int(format.mChannelsPerFrame)
         interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
@@ -345,7 +345,7 @@ final class SoundTapContext: @unchecked Sendable {
         }
     }
 
-    fileprivate func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, range: CMTimeRange, flags: MTAudioProcessingTapFlags) {
+    func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, range: CMTimeRange, flags: MTAudioProcessingTapFlags) {
         guard frames > 0 else { return }
         let streamOffset = visualizerFrames
         visualizerFrames &+= frames
@@ -356,7 +356,7 @@ final class SoundTapContext: @unchecked Sendable {
         let label: Int64? = valid ? Int64((startTime * sampleRate).rounded()) : nil
         var item = playing.id
         var split = -1
-        if supported, let envelope, frames <= maxFrames {
+        if supported, let envelope, maxFrames > 0 {
             if flags & MTAudioProcessingTapFlags(kMTAudioProcessingTapFlag_StartOfStream) != 0 {
                 // A discontinuity (a start, a seek): no filter history, no glide.
                 active.reset()
@@ -373,49 +373,55 @@ final class SoundTapContext: @unchecked Sendable {
             item = playing.id
             // The queue moved on: the blocks still to come carry the next item's clock (negative until it starts).
             if let label, let last = lastStart, last >= 0, label < 0, queued != nil { advancing = true }
-            for i in 0..<frames {
-                let t = startTime + Double(i) / sampleRate
-                if advancing, t >= 0, let next = queued {
-                    // The next item's first sample: its own gain, exactly.
-                    advancing = false
-                    queued = nil
-                    localAdvances &+= 1
-                    setPlaying(next, exact: true)
-                    split = i
-                }
-                if gainLeft > 0 {
-                    gain += gainStep
-                    gainLeft -= 1
-                    if gainLeft == 0 { gain = playing.gain }
-                }
-                envelope[i] = gain * fadeGain(t)
-            }
-            let glide = glideLeft
-            for channel in 0..<channels {
-                let data: UnsafeMutablePointer<Float>
-                let stride: Int
-                if interleaved {
-                    guard let base = buffers[0].mData else { continue }
-                    data = base.assumingMemoryBound(to: Float.self) + channel
-                    stride = channels
-                } else {
-                    guard channel < buffers.count, let base = buffers[channel].mData else { continue }
-                    data = base.assumingMemoryBound(to: Float.self)
-                    stride = 1
-                }
-                var i = 0
-                while i < frames {
-                    let x = Double(data[i * stride])
-                    var y = active.process(x, channel: channel)
-                    if i < glide {
-                        let w = Double(glideLength - glide + i + 1) / Double(glideLength)
-                        y = y * w + previous.process(x, channel: channel) * (1 - w)
+            var offset = 0
+            while offset < frames {
+                let length = min(maxFrames, frames - offset)
+                for i in 0..<length {
+                    let t = startTime + Double(offset + i) / sampleRate
+                    if advancing, t >= 0, let next = queued {
+                        // The next item's first sample: its own gain, exactly.
+                        advancing = false
+                        queued = nil
+                        localAdvances &+= 1
+                        setPlaying(next, exact: true)
+                        split = offset + i
                     }
-                    data[i * stride] = Float(y * envelope[i])
-                    i += 1
+                    if gainLeft > 0 {
+                        gain += gainStep
+                        gainLeft -= 1
+                        if gainLeft == 0 { gain = playing.gain }
+                    }
+                    envelope[i] = gain * fadeGain(t)
                 }
+                let glide = glideLeft
+                for channel in 0..<channels {
+                    let data: UnsafeMutablePointer<Float>
+                    let stride: Int
+                    if interleaved {
+                        guard !buffers.isEmpty, let base = buffers[0].mData else { continue }
+                        data = base.assumingMemoryBound(to: Float.self) + channel
+                        stride = channels
+                    } else {
+                        guard channel < buffers.count, let base = buffers[channel].mData else { continue }
+                        data = base.assumingMemoryBound(to: Float.self)
+                        stride = 1
+                    }
+                    var i = 0
+                    while i < length {
+                        let index = (offset + i) * stride
+                        let x = Double(data[index])
+                        var y = active.process(x, channel: channel)
+                        if i < glide {
+                            let w = Double(glideLength - glide + i + 1) / Double(glideLength)
+                            y = y * w + previous.process(x, channel: channel) * (1 - w)
+                        }
+                        data[index] = Float(y * envelope[i])
+                        i += 1
+                    }
+                }
+                glideLeft = max(0, glide - length)
+                offset += length
             }
-            glideLeft = max(0, glide - frames)
             let atBlockBoundary = split < 0 && oldAdvance != localAdvances && oldReset == localResets &&
                 oldID != playing.id && abs(startTime) <= 1 / sampleRate
             visualizerFeed.append(buffers, frames: frames, channels: channels, interleaved: interleaved,
