@@ -52,6 +52,7 @@ describe('Library tab strip layout release gate', () => {
     await browser.evaluate(() => {
       const search = [...document.querySelectorAll('input[aria-label="Search Collections"]')].find((element) => element.getBoundingClientRect().width > 0);
       (globalThis as { phoneSearch?: Element }).phoneSearch = search;
+      return null;
     });
     for (const [width, height] of [[844, 390], [820, 1180], [1440, 900]] as const) {
       await browser.setViewport({ width, height });

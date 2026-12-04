@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import source from '../review.json';
 import scenes from '../scenes.json';
-import { metalLibrary } from '../tools/metal-library';
+import { compiledShaderTable, metalLibrary } from '../tools/metal-library';
 import { rendererParts } from '../tools/renderer-parts';
 
 test('the release omits retired Cartography assets and packages only current picker previews', () => {
@@ -58,11 +58,29 @@ test('the packaged native bundle regenerates byte for byte and Metal covers ever
     expect(JSON.parse(read(scratch, 'scenes.json'))).toEqual(scenes);
     const pair = (entry: { vs: string; fs: string }) =>
       createHash('sha256').update(entry.vs).update('\0').update(entry.fs).digest('hex');
+    const programs: { vs: string; fs: string }[] = JSON.parse(read(scratch, 'programs.json'));
+    for (const count of [12, 32]) expect(programs.some(({ fs }) => fs.includes('const int N = ' + count + ';'))).toBe(true);
+    for (const width of [512, 2048]) expect(programs.some(({ vs }) => vs.includes('gl_VertexID % ' + width))).toBe(true);
     const metal = JSON.parse(read(assets, 'apple-shaders.json'));
     expect(metal.map(pair).sort())
-      .toEqual(JSON.parse(read(scratch, 'programs.json')).map(pair).sort());
-    expect(metalLibrary(metal) === read(assets, 'viz-shaders.metal')).toBe(true);
+      .toEqual(programs.map(pair).sort());
+    const entries = [...read(assets, 'viz-shaders.metal').matchAll(/host_name\("([^"]+)"\)/g)].map(match => match[1]);
+    const reflectedEntries = metal.flatMap((row: { stages: Record<string, { compiledEntry: string; msl?: string }> }) =>
+      Object.values(row.stages).map(stage => {
+        expect(stage.msl).toBeUndefined();
+        return stage.compiledEntry;
+      }));
+    expect(entries.sort()).toEqual(reflectedEntries.sort());
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+test('compiled shader tables retain entry points and reflection without embedding source', () => {
+  const stage = { msl: 'vertex float4 example() {}', compiledEntry: 'example', uboSize: 16 };
+  const table = [{ stages: { vs: stage }, uniforms: ['uColor'] }];
+  expect(metalLibrary(table)).toContain('host_name("example")');
+  const reflected = [{ stages: { vs: { compiledEntry: 'example', uboSize: 16 } }, uniforms: ['uColor'] }];
+  expect(compiledShaderTable(table)).toEqual(reflected);
+  expect(stage.msl).toContain('vertex');
 });

@@ -2,7 +2,7 @@ import { expect, secrets } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 
-test('the installed Games plugin starts a licensed cartridge and saves through Ether', async ({ app, browser }) => {
+test('the installed Games plugin starts a licensed cartridge and saves through Ether', async ({ app, browser, screen }) => {
   const fixtureUrl = process.env.VELA_E2E_OFFICIAL_GAMES_URL;
   test.skip(!fixtureUrl, 'Requires an isolated Ether provisioned with the pinned official Games package and 2048gb fixture');
   const fixture = new URL(fixtureUrl!);
@@ -15,7 +15,7 @@ test('the installed Games plugin starts a licensed cartridge and saves through E
     // Also silence Web Audio in the plugin frame.
     const connect = AudioNode.prototype.connect;
     const outputs = new WeakMap<BaseAudioContext, GainNode>();
-    AudioNode.prototype.connect = function (destination: AudioNode | AudioParam, output?: number, input?: number) {
+    AudioNode.prototype.connect = function (this: AudioNode, destination: AudioNode | AudioParam, output?: number, input?: number) {
       if (destination instanceof AudioDestinationNode) {
         let silent = outputs.get(this.context);
         if (!silent) {
@@ -35,8 +35,8 @@ test('the installed Games plugin starts a licensed cartridge and saves through E
   const useUsername = page.getByText('Sign in with a username instead', { exact: true });
   await username.or(useUsername).first().waitFor({ timeout: 30_000 });
   if (await useUsername.isVisible()) await useUsername.click();
-  await username.fill(secrets.get('viewerUsername'));
-  await page.getByTestId('connect-password').fill(secrets.get('viewerPassword'));
+  await screen.getByTestId('connect-username').fill(secrets.get('viewerUsername'));
+  await screen.getByTestId('connect-password').fill(secrets.get('viewerPassword'));
   await page.getByTestId('connect-sign-in').click();
   await page.getByRole('navigation').waitFor();
   await page.goto(fixture.href);

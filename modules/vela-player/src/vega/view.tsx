@@ -399,8 +399,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           video.src = source;
           // URL mode can defer the native read until play() is requested.
           // Request it muted, then apply the resume position at metadata.
-          progressivePlay = video.play();
-          void progressivePlay.catch(error => fileFailed?.(error));
+          const play = video.play();
+          progressivePlay = play;
+          void play.catch(error => fileFailed?.(error));
         });
         if (begin > 0 && !disposed) {
           seekTarget = startingPosition;
@@ -417,7 +418,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       } else {
         emit('buffering');
         await (progressivePlay ?? video.play());
-        if (state === 'buffering' && seekTarget === null && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
+        if ((state as Snapshot['state']) === 'buffering' && seekTarget === null && !video.paused && !video.seeking && video.readyState >= 3) emit('playing');
       }
     })().catch(error => recover(error));
     const tick = setInterval(() => { if (initialized && !failure && !renewing) emit(); }, 1000);

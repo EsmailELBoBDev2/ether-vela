@@ -15,7 +15,7 @@ set -euo pipefail
 APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
 PROFILE="${VEGA_PROFILE:-}"
 BUILD_NUMBER=""
-BUILD_VERSION=""
+BUILD_VERSION=$(node -p "require(process.argv[1]).version" "$APP_DIR/../vela/package.json")
 SIGN_KEY="${VEGA_SIGN_KEY:-}"
 SIGN_CERT="${VEGA_SIGN_CERT:-}"
 RESET_CACHE=1
@@ -121,7 +121,7 @@ echo "==> [4/6] Building signed Release VPKG (armv7)"
 npx react-native build-vega --target armv7 --build-type Release --max-workers 4 --use-system-js-bundles true \
   $([[ "$RESET_CACHE" -eq 1 ]] && echo "--reset-cache") \
   $([[ -n "$PROFILE" ]] && echo "--profile" "$PROFILE") \
-  $([[ -n "$BUILD_VERSION" ]] && echo "--build-version" "$BUILD_VERSION") \
+  --build-version "$BUILD_VERSION" \
   $([[ -n "$BUILD_NUMBER" ]] && echo "--build-number" "$BUILD_NUMBER")
 
 VPKG="$APP_DIR/build/armv7-release/vela-vega_armv7.vpkg"

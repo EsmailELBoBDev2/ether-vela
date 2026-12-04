@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { metalLibrary } from './metal-library';
+import { metalLibrary, compiledShaderTable } from './metal-library';
 
 const dist = path.resolve(process.argv[2] ?? path.join(import.meta.dir, '../dist'));
 const sdk = process.argv.includes('--sdk') ? process.argv[process.argv.indexOf('--sdk') + 1] : 'appletvsimulator';
@@ -61,7 +61,7 @@ const table = programs.map((p, i) => {
     fs: { ...fsg.stage, ...compiled(fsg.stage.entry) },
   } };
 });
-fs.writeFileSync(path.join(dist, 'apple-shaders.json'), JSON.stringify(table));
+fs.writeFileSync(path.join(dist, 'apple-shaders.json'), JSON.stringify(emitLibrary ? compiledShaderTable(table) : table));
 if (emitLibrary) {
   fs.writeFileSync(path.join(dist, 'viz-shaders.metal'), metalLibrary(table));
 }

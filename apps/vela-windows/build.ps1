@@ -13,7 +13,7 @@
   which ships with Windows 10+ and reads .7z). See PLAYBACK.md.
 #>
 param(
-  [Parameter(Mandatory = $true)][string]$Version,
+  [string]$Version,
   [Parameter(Mandatory = $true)][string]$Ui,
   [string]$Output = (Join-Path $PSScriptRoot "dist"),
   [ValidateSet("x64", "arm64")][string]$Architecture = "x64",
@@ -45,6 +45,9 @@ $target = $targets[$Architecture]
 $MpvUrl = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-22-c2a42f414f/mpv-dev-lgpl-$($target.Mpv)-20261122-git-c2a42f414f.7z"
 . (Join-Path $PSScriptRoot "pe.ps1")
 
+if (-not $Version) {
+  $Version = (Get-Content (Join-Path $Ui "app.version.json") -Raw | ConvertFrom-Json).version
+}
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be x.y.z" }
 if (-not (Test-Path (Join-Path $Ui "index.html"))) { throw "$Ui is not a Vela web release (no index.html)" }
 foreach ($required in @("_expo", "player", "skins", "routes.json")) {

@@ -29,17 +29,11 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'mock-server/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
-
-      # The mock server is a standalone package with its own lockfile; it also supplies
-      # Bun's types to the test tsconfig.
-      - name: Install mock server dependencies
-        run: bun install --frozen-lockfile
-        working-directory: mock-server
 
       - name: Typecheck
         run: bun run typecheck
@@ -78,7 +72,9 @@ jobs:
       # Compiles the host only. Its runtime inputs (libmpv-2.dll and the bundled web UI in
       # ui/) are delivery artifacts built outside the repository.
       - name: Publish
-        run: dotnet publish apps/vela-windows/Vela.Windows.csproj -c Release -r ${{ matrix.rid }} --self-contained true
+        run: |
+          $version = (Get-Content apps/vela/package.json -Raw | ConvertFrom-Json).version
+          dotnet publish apps/vela-windows/Vela.Windows.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:Version=$version
 
   e2e-web:
     name: e2e web gate (strict cache)
@@ -101,10 +97,6 @@ jobs:
 
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
-
-      - name: Install mock server dependencies
-        run: bun install --frozen-lockfile
-        working-directory: mock-server
 
       - name: Install pinned browsers
         run: npx --no-install e2e-web install chromium webkit --with-deps

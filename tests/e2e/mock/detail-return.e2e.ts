@@ -1,6 +1,5 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
-import type { Locator } from 'playwright';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
@@ -12,7 +11,9 @@ const cases = [
   { name: 'a Sports plugin page', path: '/vela/screen/sports/detail-return', opener: 'sports-series-detail' },
 ] as const;
 
-function scrollPosition(opener: Locator) {
+type BrowserLocator = ReturnType<ReturnType<typeof runningBrowserPage>['locator']>;
+
+function scrollPosition(opener: BrowserLocator) {
   return opener.evaluate(element => {
     const positions: [number, number][] = [];
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
@@ -23,7 +24,7 @@ function scrollPosition(opener: Locator) {
   });
 }
 
-function guideTimeline(guide: Locator, advance = false) {
+function guideTimeline(guide: BrowserLocator, advance = false) {
   return guide.evaluate((section, advance) => {
     const timeline = Array.from(section.querySelectorAll<HTMLElement>('div'))
       .filter(node => /auto|scroll/.test(getComputedStyle(node).overflowX))

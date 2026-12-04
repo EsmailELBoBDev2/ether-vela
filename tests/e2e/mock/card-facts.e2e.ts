@@ -62,7 +62,7 @@ describe('Phone card facts and ranked numerals release gate', () => {
         const box = element.getBoundingClientRect();
         const rank = element.textContent ?? '';
         // A rank whose artwork or numeral is not laid out yet is pending, and the poll waits for it.
-        if (!art || !box.height) return { rank, pending: true as const };
+        if (!art || !box.height) return { rank, pending: true as const, top: null, bottom: null, artTop: null, artBottom: null, clipTop: null, clipBottom: null, clips: false };
         // The sample must be JSON: a value that is not a finite number is sent as null and fails
         // the check below, and a side the numeral's box leaves open is null, no limit on that side.
         const finite = (value: number) => Number.isFinite(value) ? value : null;

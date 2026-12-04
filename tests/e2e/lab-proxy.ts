@@ -45,7 +45,7 @@ const server = http.createServer((request, response) => {
   const target = new URL(`${requested.pathname}${requested.search}`, upstream.origin);
   const capturesAuthRequest = request.method === 'POST'
     && (requested.pathname === '/vela/v0/auth/sign-in' || requested.pathname === '/vela/v0/auth/refresh');
-  const headers = { ...request.headers, host: target.host };
+  const headers: typeof request.headers = { ...request.headers, host: target.host };
   delete headers.connection;
   delete headers['proxy-connection'];
 

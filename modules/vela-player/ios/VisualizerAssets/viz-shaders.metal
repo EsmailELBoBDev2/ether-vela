@@ -19200,3 +19200,1002 @@ float voice(thread const float& band, texture2d<float> uSpec, sampler uSpecSmplr
 
 
 }
+
+namespace p053_vert_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+
+
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+constant spvUnsafeArray<float2, 3> _18 = spvUnsafeArray<float2, 3>({ float2(-1.0), float2(3.0, -1.0), float2(-1.0, 3.0) });
+
+struct p053_vert_out
+{
+    float2 uv [[user(locn0)]];
+    float4 gl_Position [[position]];
+};
+
+[[host_name("p053_vert")]] vertex p053_vert_out p053_vert(uint gl_VertexIndex [[vertex_id]])
+{
+    p053_vert_out out = {};
+    float2 q = _18[int(gl_VertexIndex)];
+    out.uv = (q * 0.5) + float2(0.5);
+    out.gl_Position = float4(q, 0.0, 1.0);
+    out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
+    return out;
+}
+
+
+}
+
+namespace p053_vert_screen_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+
+
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+constant spvUnsafeArray<float2, 3> _18 = spvUnsafeArray<float2, 3>({ float2(-1.0), float2(3.0, -1.0), float2(-1.0, 3.0) });
+
+struct p053_vert_out
+{
+    float2 uv [[user(locn0)]];
+    float4 gl_Position [[position]];
+};
+
+[[host_name("p053_vert_screen")]] vertex p053_vert_out p053_vert(uint gl_VertexIndex [[vertex_id]])
+{
+    p053_vert_out out = {};
+    float2 q = _18[int(gl_VertexIndex)];
+    out.uv = (q * 0.5) + float2(0.5);
+    out.gl_Position = float4(q, 0.0, 1.0);
+    return out;
+}
+
+
+}
+
+namespace p053_frag_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+
+
+
+using namespace metal;
+
+struct _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock
+{
+    float2 uPx;
+    float uFocus;
+    float uAperture;
+    float uMaxCoc;
+};
+
+struct p053_frag_out
+{
+    float4 o [[color(0)]];
+};
+
+struct p053_frag_in
+{
+    float2 uv [[user(locn0)]];
+};
+
+static inline __attribute__((always_inline))
+float coc(thread const float& d, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_16)
+{
+    return fast::clamp((abs(d - v_16.uFocus) / fast::max(d, 0.001000000047497451305389404296875)) * v_16.uAperture, 0.0, v_16.uMaxCoc);
+}
+
+[[host_name("p053_frag")]] fragment p053_frag_out p053_frag(p053_frag_in in [[stage_in]], constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_16 [[buffer(0)]], texture2d<float> uSrc [[texture(0)]], sampler uSrcSmplr [[sampler(0)]], float4 gl_FragCoord [[position]])
+{
+    p053_frag_out out = {};
+    float4 c0 = uSrc.sample(uSrcSmplr, in.uv);
+    float param = c0.w;
+    float s0 = coc(param, v_16);
+    float3 acc = c0.xyz;
+    float tot = 1.0;
+    float jit = fract(52.98291778564453125 * fract(dot(gl_FragCoord.xy, float2(0.067110560834407806396484375, 0.005837149918079376220703125)))) * 6.283185482025146484375;
+    for (int i = 1; i <= 12; i++)
+    {
+        float r = sqrt(float(i) / 12.0) * v_16.uMaxCoc;
+        float a = (float(i) * 2.3999631404876708984375) + jit;
+        float4 c = uSrc.sample(uSrcSmplr, (in.uv + ((float2(cos(a), sin(a)) * r) * v_16.uPx)));
+        float param_1 = c.w;
+        float s = coc(param_1, v_16);
+        if (c.w > c0.w)
+        {
+            s = fast::min(s, s0 * 2.0);
+        }
+        float m = smoothstep(r - 0.5, r + 0.5, s);
+        acc += mix(acc / float3(tot), fast::min(c.xyz, float3(24.0)), float3(m));
+        tot += 1.0;
+    }
+    out.o = float4(acc / float3(tot), c0.w);
+    return out;
+}
+
+
+}
+
+namespace p054_vert_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+
+
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock
+{
+    float uTime;
+    float uBass;
+    float uMid;
+    float uHigh;
+    float uLevel;
+    float uBassS;
+    float uMidS;
+    float uHighS;
+    float uLevelS;
+    float uKick;
+    float uKickL;
+    float uSnare;
+    float uDyn;
+    float uDrop;
+    float uAccent;
+    float uSlowHead;
+    float3 uHit;
+    float3 uHitS;
+    packed_float3 uBandE;
+    float uHue;
+    float uTravel;
+    float uHistHead;
+    float uTan;
+    float uAspect;
+    float uPalMix;
+    float uPx;
+    float4 uPulse[8];
+    float2 uRes;
+    float4x4 uVP;
+    float3 uEye;
+    float3 uCamR;
+    float3 uCamU;
+    float3 uCamF;
+    float3 uPA[4];
+    float3 uPB[4];
+    float uFocus;
+    float uAp;
+    float uDpr;
+};
+
+struct p054_vert_out
+{
+    float3 vCol [[user(locn0)]];
+    float4 gl_Position [[position]];
+    float gl_PointSize [[point_size]];
+};
+
+static inline __attribute__((always_inline))
+float hash2(thread const float2& p)
+{
+    return fract(sin(dot(p, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875);
+}
+
+static inline __attribute__((always_inline))
+float spec(thread const float& x, texture2d<float> uSpec, sampler uSpecSmplr)
+{
+    return uSpec.sample(uSpecSmplr, float2(fast::clamp(x, 0.0, 1.0), 0.5), level(0.0)).x;
+}
+
+static inline __attribute__((always_inline))
+float3 flow(thread const float3& p, thread const float& t)
+{
+    float3 v = float3(0.5, -0.0, 0.89999997615814208984375) * cos(dot(float3(0.89999997615814208984375, 0.300000011920928955078125, -0.5), p) + (t * 1.10000002384185791015625));
+    v += (float3(0.0, 0.60000002384185791015625, -1.10000002384185791015625) * cos((dot(float3(-0.4000000059604644775390625, 1.10000002384185791015625, 0.60000002384185791015625), p) - (t * 0.89999997615814208984375)) + 1.2999999523162841796875));
+    v += ((float3(-0.699999988079071044921875, -0.5, 0.0) * cos((dot(float3(0.5, -0.699999988079071044921875, 1.2000000476837158203125), p) + (t * 0.699999988079071044921875)) + 2.099999904632568359375)) * 0.89999997615814208984375);
+    v += ((float3(-0.89999997615814208984375, 0.0, 1.7000000476837158203125) * cos((dot(float3(1.7000000476837158203125, 0.60000002384185791015625, 0.89999997615814208984375), p) - (t * 1.60000002384185791015625)) + 0.4000000059604644775390625)) * 0.449999988079071044921875);
+    v += ((float3(0.0, -0.800000011920928955078125, -1.89999997615814208984375) * cos((dot(float3(-1.2999999523162841796875, 1.89999997615814208984375, -0.800000011920928955078125), p) + (t * 1.89999997615814208984375)) + 4.0)) * 0.3499999940395355224609375);
+    v += ((float3(-1.39999997615814208984375, -2.599999904632568359375, 0.0) * cos((dot(float3(2.599999904632568359375, -1.39999997615814208984375, 2.099999904632568359375), p) + (t * 2.599999904632568359375)) + 5.19999980926513671875)) * 0.1599999964237213134765625);
+    return v;
+}
+
+static inline __attribute__((always_inline))
+float3 wind(thread const float3& p, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103)
+{
+    float3 param = p * 1.14999997615814208984375;
+    float param_1 = v_103.uTime * 0.2199999988079071044921875;
+    return (flow(param, param_1) * ((0.3400000035762786865234375 + (0.699999988079071044921875 * v_103.uMidS)) + (0.20000000298023223876953125 * v_103.uDyn))) + (float3(-p.z, 0.0, p.x) * 0.5);
+}
+
+static inline __attribute__((always_inline))
+float3 palOf(thread const spvUnsafeArray<float3, 4>& p, thread const float& t)
+{
+    return p[0] + (p[1] * cos(((p[2] * t) + p[3]) * 6.283185482025146484375));
+}
+
+static inline __attribute__((always_inline))
+float3 pal(thread float& t, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103)
+{
+    t += v_103.uHue;
+    spvUnsafeArray<float3, 4> param;
+    param[0] = v_103.uPA[0];
+    param[1] = v_103.uPA[1];
+    param[2] = v_103.uPA[2];
+    param[3] = v_103.uPA[3];
+    float param_1 = t;
+    float3 c = palOf(param, param_1);
+    float3 _132;
+    if (v_103.uPalMix > 0.0)
+    {
+        spvUnsafeArray<float3, 4> param_2;
+        param_2[0] = v_103.uPB[0];
+        param_2[1] = v_103.uPB[1];
+        param_2[2] = v_103.uPB[2];
+        param_2[3] = v_103.uPB[3];
+        float param_3 = t;
+        _132 = mix(c, palOf(param_2, param_3), float3(v_103.uPalMix));
+    }
+    else
+    {
+        _132 = c;
+    }
+    return _132;
+}
+
+static inline __attribute__((always_inline))
+float3 vivid(thread const float& t, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103)
+{
+    float param = t;
+    float3 _164 = pal(param, v_103);
+    float3 c = fast::max(_164, float3(0.0));
+    return c / float3(fast::max(c.x, fast::max(c.y, c.z)) + 0.119999997317790985107421875);
+}
+
+[[host_name("p054_vert")]] vertex p054_vert_out p054_vert(constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103 [[buffer(0)]], texture2d<float> uSpec [[texture(0)]], texture2d<float> uState [[texture(1)]], sampler uSpecSmplr [[sampler(0)]], sampler uStateSmplr [[sampler(1)]], uint gl_VertexIndex [[vertex_id]])
+{
+    p054_vert_out out = {};
+    int2 ij = int2(int(gl_VertexIndex) % 512, int(gl_VertexIndex) / 512);
+    float4 s = uState.read(uint2(ij), 0);
+    float2 param = float2(ij) + float2(0.5);
+    float h1 = hash2(param);
+    float3 p = s.xyz;
+    out.gl_Position = v_103.uVP * float4(p, 1.0);
+    float d = fast::max(out.gl_Position.w, 0.0500000007450580596923828125);
+    float size = fast::max(1.0, (abs(d - v_103.uFocus) / d) * v_103.uAp) * v_103.uDpr;
+    out.gl_PointSize = fast::min(size, 40.0);
+    float fade = (smoothstep(0.0, 0.119999997317790985107421875, s.w) * smoothstep(1.0, 0.959999978542327880859375, s.w)) * smoothstep(2.7000000476837158203125, 1.7000000476837158203125, length(p));
+    float th = (floor(h1 * 1500.0) + 0.5) / 1500.0;
+    float band = abs((th * 2.0) - 1.0);
+    float param_1 = 0.0199999995529651641845703125 + (band * 0.800000011920928955078125);
+    float sp = spec(param_1, uSpec, uSpecSmplr);
+    float lead = fract(sin(th * 9173.2998046875) * 43758.5);
+    float3 param_2 = p;
+    float3 T = fast::normalize(wind(param_2, v_103) + float3(9.9999997473787516355514526367188e-05));
+    float3 V = fast::normalize(v_103.uEye - p);
+    float3 L = float3(0.4580879509449005126953125, 0.814378559589385986328125, 0.3562906086444854736328125);
+    float3 H = fast::normalize(L + V);
+    float th_ = dot(T, H);
+    float sheen = pow(fast::max(1.0 - (th_ * th_), 0.0), 48.0);
+    float tl = dot(T, L);
+    float diff = sqrt(fast::max(1.0 - (tl * tl), 0.0));
+    float back = pow(fast::max(dot(V, -L), 0.0), 3.0);
+    float param_3 = ((0.5 + (band * 0.4199999868869781494140625)) + (length(p) * 0.0599999986588954925537109375)) + (s.w * 0.14000000059604644775390625);
+    float3 base = vivid(param_3, v_103);
+    float3 c = ((base * ((0.0199999995529651641845703125 + (0.1599999964237213134765625 * diff)) + (0.300000011920928955078125 * back))) * (0.3499999940395355224609375 + ((1.7000000476837158203125 * sp) * sp))) + ((((base * 0.4000000059604644775390625) + float3(0.60000002384185791015625)) * sheen) * ((0.2199999988079071044921875 + ((1.5 * sp) * sp)) + (0.5 * v_103.uKick)));
+    out.vCol = ((c * (0.449999988079071044921875 + ((1.60000002384185791015625 * lead) * lead))) * fade) * (1.5 / (size * size));
+    out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
+    return out;
+}
+
+
+}
+
+namespace p054_vert_screen_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+
+
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock
+{
+    float uTime;
+    float uBass;
+    float uMid;
+    float uHigh;
+    float uLevel;
+    float uBassS;
+    float uMidS;
+    float uHighS;
+    float uLevelS;
+    float uKick;
+    float uKickL;
+    float uSnare;
+    float uDyn;
+    float uDrop;
+    float uAccent;
+    float uSlowHead;
+    float3 uHit;
+    float3 uHitS;
+    packed_float3 uBandE;
+    float uHue;
+    float uTravel;
+    float uHistHead;
+    float uTan;
+    float uAspect;
+    float uPalMix;
+    float uPx;
+    float4 uPulse[8];
+    float2 uRes;
+    float4x4 uVP;
+    float3 uEye;
+    float3 uCamR;
+    float3 uCamU;
+    float3 uCamF;
+    float3 uPA[4];
+    float3 uPB[4];
+    float uFocus;
+    float uAp;
+    float uDpr;
+};
+
+struct p054_vert_out
+{
+    float3 vCol [[user(locn0)]];
+    float4 gl_Position [[position]];
+    float gl_PointSize [[point_size]];
+};
+
+static inline __attribute__((always_inline))
+float hash2(thread const float2& p)
+{
+    return fract(sin(dot(p, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875);
+}
+
+static inline __attribute__((always_inline))
+float spec(thread const float& x, texture2d<float> uSpec, sampler uSpecSmplr)
+{
+    return uSpec.sample(uSpecSmplr, float2(fast::clamp(x, 0.0, 1.0), 0.5), level(0.0)).x;
+}
+
+static inline __attribute__((always_inline))
+float3 flow(thread const float3& p, thread const float& t)
+{
+    float3 v = float3(0.5, -0.0, 0.89999997615814208984375) * cos(dot(float3(0.89999997615814208984375, 0.300000011920928955078125, -0.5), p) + (t * 1.10000002384185791015625));
+    v += (float3(0.0, 0.60000002384185791015625, -1.10000002384185791015625) * cos((dot(float3(-0.4000000059604644775390625, 1.10000002384185791015625, 0.60000002384185791015625), p) - (t * 0.89999997615814208984375)) + 1.2999999523162841796875));
+    v += ((float3(-0.699999988079071044921875, -0.5, 0.0) * cos((dot(float3(0.5, -0.699999988079071044921875, 1.2000000476837158203125), p) + (t * 0.699999988079071044921875)) + 2.099999904632568359375)) * 0.89999997615814208984375);
+    v += ((float3(-0.89999997615814208984375, 0.0, 1.7000000476837158203125) * cos((dot(float3(1.7000000476837158203125, 0.60000002384185791015625, 0.89999997615814208984375), p) - (t * 1.60000002384185791015625)) + 0.4000000059604644775390625)) * 0.449999988079071044921875);
+    v += ((float3(0.0, -0.800000011920928955078125, -1.89999997615814208984375) * cos((dot(float3(-1.2999999523162841796875, 1.89999997615814208984375, -0.800000011920928955078125), p) + (t * 1.89999997615814208984375)) + 4.0)) * 0.3499999940395355224609375);
+    v += ((float3(-1.39999997615814208984375, -2.599999904632568359375, 0.0) * cos((dot(float3(2.599999904632568359375, -1.39999997615814208984375, 2.099999904632568359375), p) + (t * 2.599999904632568359375)) + 5.19999980926513671875)) * 0.1599999964237213134765625);
+    return v;
+}
+
+static inline __attribute__((always_inline))
+float3 wind(thread const float3& p, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103)
+{
+    float3 param = p * 1.14999997615814208984375;
+    float param_1 = v_103.uTime * 0.2199999988079071044921875;
+    return (flow(param, param_1) * ((0.3400000035762786865234375 + (0.699999988079071044921875 * v_103.uMidS)) + (0.20000000298023223876953125 * v_103.uDyn))) + (float3(-p.z, 0.0, p.x) * 0.5);
+}
+
+static inline __attribute__((always_inline))
+float3 palOf(thread const spvUnsafeArray<float3, 4>& p, thread const float& t)
+{
+    return p[0] + (p[1] * cos(((p[2] * t) + p[3]) * 6.283185482025146484375));
+}
+
+static inline __attribute__((always_inline))
+float3 pal(thread float& t, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103)
+{
+    t += v_103.uHue;
+    spvUnsafeArray<float3, 4> param;
+    param[0] = v_103.uPA[0];
+    param[1] = v_103.uPA[1];
+    param[2] = v_103.uPA[2];
+    param[3] = v_103.uPA[3];
+    float param_1 = t;
+    float3 c = palOf(param, param_1);
+    float3 _132;
+    if (v_103.uPalMix > 0.0)
+    {
+        spvUnsafeArray<float3, 4> param_2;
+        param_2[0] = v_103.uPB[0];
+        param_2[1] = v_103.uPB[1];
+        param_2[2] = v_103.uPB[2];
+        param_2[3] = v_103.uPB[3];
+        float param_3 = t;
+        _132 = mix(c, palOf(param_2, param_3), float3(v_103.uPalMix));
+    }
+    else
+    {
+        _132 = c;
+    }
+    return _132;
+}
+
+static inline __attribute__((always_inline))
+float3 vivid(thread const float& t, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103)
+{
+    float param = t;
+    float3 _164 = pal(param, v_103);
+    float3 c = fast::max(_164, float3(0.0));
+    return c / float3(fast::max(c.x, fast::max(c.y, c.z)) + 0.119999997317790985107421875);
+}
+
+[[host_name("p054_vert_screen")]] vertex p054_vert_out p054_vert(constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_103 [[buffer(0)]], texture2d<float> uSpec [[texture(0)]], texture2d<float> uState [[texture(1)]], sampler uSpecSmplr [[sampler(0)]], sampler uStateSmplr [[sampler(1)]], uint gl_VertexIndex [[vertex_id]])
+{
+    p054_vert_out out = {};
+    int2 ij = int2(int(gl_VertexIndex) % 512, int(gl_VertexIndex) / 512);
+    float4 s = uState.read(uint2(ij), 0);
+    float2 param = float2(ij) + float2(0.5);
+    float h1 = hash2(param);
+    float3 p = s.xyz;
+    out.gl_Position = v_103.uVP * float4(p, 1.0);
+    float d = fast::max(out.gl_Position.w, 0.0500000007450580596923828125);
+    float size = fast::max(1.0, (abs(d - v_103.uFocus) / d) * v_103.uAp) * v_103.uDpr;
+    out.gl_PointSize = fast::min(size, 40.0);
+    float fade = (smoothstep(0.0, 0.119999997317790985107421875, s.w) * smoothstep(1.0, 0.959999978542327880859375, s.w)) * smoothstep(2.7000000476837158203125, 1.7000000476837158203125, length(p));
+    float th = (floor(h1 * 1500.0) + 0.5) / 1500.0;
+    float band = abs((th * 2.0) - 1.0);
+    float param_1 = 0.0199999995529651641845703125 + (band * 0.800000011920928955078125);
+    float sp = spec(param_1, uSpec, uSpecSmplr);
+    float lead = fract(sin(th * 9173.2998046875) * 43758.5);
+    float3 param_2 = p;
+    float3 T = fast::normalize(wind(param_2, v_103) + float3(9.9999997473787516355514526367188e-05));
+    float3 V = fast::normalize(v_103.uEye - p);
+    float3 L = float3(0.4580879509449005126953125, 0.814378559589385986328125, 0.3562906086444854736328125);
+    float3 H = fast::normalize(L + V);
+    float th_ = dot(T, H);
+    float sheen = pow(fast::max(1.0 - (th_ * th_), 0.0), 48.0);
+    float tl = dot(T, L);
+    float diff = sqrt(fast::max(1.0 - (tl * tl), 0.0));
+    float back = pow(fast::max(dot(V, -L), 0.0), 3.0);
+    float param_3 = ((0.5 + (band * 0.4199999868869781494140625)) + (length(p) * 0.0599999986588954925537109375)) + (s.w * 0.14000000059604644775390625);
+    float3 base = vivid(param_3, v_103);
+    float3 c = ((base * ((0.0199999995529651641845703125 + (0.1599999964237213134765625 * diff)) + (0.300000011920928955078125 * back))) * (0.3499999940395355224609375 + ((1.7000000476837158203125 * sp) * sp))) + ((((base * 0.4000000059604644775390625) + float3(0.60000002384185791015625)) * sheen) * ((0.2199999988079071044921875 + ((1.5 * sp) * sp)) + (0.5 * v_103.uKick)));
+    out.vCol = ((c * (0.449999988079071044921875 + ((1.60000002384185791015625 * lead) * lead))) * fade) * (1.5 / (size * size));
+    return out;
+}
+
+
+}
+
+namespace p054_frag_scope {
+
+
+
+using namespace metal;
+
+struct p054_frag_out
+{
+    float4 o [[color(0)]];
+};
+
+struct p054_frag_in
+{
+    float3 vCol [[user(locn0)]];
+};
+
+[[host_name("p054_frag")]] fragment p054_frag_out p054_frag(p054_frag_in in [[stage_in]], float2 gl_PointCoord [[point_coord]])
+{
+    p054_frag_out out = {};
+    float2 q = (gl_PointCoord * 2.0) - float2(1.0);
+    float d = dot(q, q);
+    if (d > 1.0)
+    {
+        discard_fragment();
+    }
+    out.o = float4(in.vCol * exp((-d) * 4.5), 1.0);
+    return out;
+}
+
+
+}
+
+namespace p055_vert_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+
+
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+constant spvUnsafeArray<float2, 3> _18 = spvUnsafeArray<float2, 3>({ float2(-1.0), float2(3.0, -1.0), float2(-1.0, 3.0) });
+
+struct p055_vert_out
+{
+    float2 uv [[user(locn0)]];
+    float4 gl_Position [[position]];
+};
+
+[[host_name("p055_vert")]] vertex p055_vert_out p055_vert(uint gl_VertexIndex [[vertex_id]])
+{
+    p055_vert_out out = {};
+    float2 q = _18[int(gl_VertexIndex)];
+    out.uv = (q * 0.5) + float2(0.5);
+    out.gl_Position = float4(q, 0.0, 1.0);
+    out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
+    return out;
+}
+
+
+}
+
+namespace p055_vert_screen_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+
+
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+constant spvUnsafeArray<float2, 3> _18 = spvUnsafeArray<float2, 3>({ float2(-1.0), float2(3.0, -1.0), float2(-1.0, 3.0) });
+
+struct p055_vert_out
+{
+    float2 uv [[user(locn0)]];
+    float4 gl_Position [[position]];
+};
+
+[[host_name("p055_vert_screen")]] vertex p055_vert_out p055_vert(uint gl_VertexIndex [[vertex_id]])
+{
+    p055_vert_out out = {};
+    float2 q = _18[int(gl_VertexIndex)];
+    out.uv = (q * 0.5) + float2(0.5);
+    out.gl_Position = float4(q, 0.0, 1.0);
+    return out;
+}
+
+
+}
+
+namespace p055_frag_scope {
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+
+
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock
+{
+    float uTime;
+    float uBass;
+    float uMid;
+    float uHigh;
+    float uLevel;
+    float uBassS;
+    float uMidS;
+    float uHighS;
+    float uLevelS;
+    float uKick;
+    float uKickL;
+    float uSnare;
+    float uDyn;
+    float uDrop;
+    float uAccent;
+    float uSlowHead;
+    float3 uHit;
+    float3 uHitS;
+    packed_float3 uBandE;
+    float uHue;
+    float uTravel;
+    float uHistHead;
+    float uTan;
+    float uAspect;
+    float uPalMix;
+    float uPx;
+    float4 uPulse[8];
+    float2 uRes;
+    float4x4 uVP;
+    float3 uEye;
+    float3 uCamR;
+    float3 uCamU;
+    float3 uCamF;
+    float3 uPA[4];
+    float3 uPB[4];
+    float3 uTip[3];
+};
+
+struct p055_frag_out
+{
+    float4 o [[color(0)]];
+};
+
+static inline __attribute__((always_inline))
+float2 cover(thread const float2& uv, thread const float& simAsp, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_66)
+{
+    float a = v_66.uRes.x / v_66.uRes.y;
+    float2 _178;
+    if (a > simAsp)
+    {
+        _178 = float2(uv.x, ((uv.y - 0.5) * (simAsp / a)) + 0.5);
+    }
+    else
+    {
+        _178 = float2(((uv.x - 0.5) * (a / simAsp)) + 0.5, uv.y);
+    }
+    return _178;
+}
+
+static inline __attribute__((always_inline))
+float3 palOf(thread const spvUnsafeArray<float3, 4>& p, thread const float& t)
+{
+    return p[0] + (p[1] * cos(((p[2] * t) + p[3]) * 6.283185482025146484375));
+}
+
+static inline __attribute__((always_inline))
+float3 pal(thread float& t, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_66)
+{
+    t += v_66.uHue;
+    spvUnsafeArray<float3, 4> param;
+    param[0] = v_66.uPA[0];
+    param[1] = v_66.uPA[1];
+    param[2] = v_66.uPA[2];
+    param[3] = v_66.uPA[3];
+    float param_1 = t;
+    float3 c = palOf(param, param_1);
+    float3 _96;
+    if (v_66.uPalMix > 0.0)
+    {
+        spvUnsafeArray<float3, 4> param_2;
+        param_2[0] = v_66.uPB[0];
+        param_2[1] = v_66.uPB[1];
+        param_2[2] = v_66.uPB[2];
+        param_2[3] = v_66.uPB[3];
+        float param_3 = t;
+        _96 = mix(c, palOf(param_2, param_3), float3(v_66.uPalMix));
+    }
+    else
+    {
+        _96 = c;
+    }
+    return _96;
+}
+
+static inline __attribute__((always_inline))
+float3 neon(thread const float& t, constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_66)
+{
+    float param = t;
+    float3 _128 = pal(param, v_66);
+    float3 c = fast::max(_128, float3(0.0));
+    float m = fast::max(c.x, fast::max(c.y, c.z));
+    float n = fast::min(c.x, fast::min(c.y, c.z));
+    return (c - float3(n * 0.800000011920928955078125)) / float3((m - (n * 0.800000011920928955078125)) + 0.039999999105930328369140625);
+}
+
+[[host_name("p055_frag")]] fragment p055_frag_out p055_frag(constant _RESERVED_IDENTIFIER_FIXUP_gl_DefaultUniformBlock& v_66 [[buffer(0)]], texture2d<float> uDye [[texture(0)]], sampler uDyeSmplr [[sampler(0)]], float4 gl_FragCoord [[position]])
+{
+    p055_frag_out out = {};
+    float2 sc = gl_FragCoord.xy / v_66.uRes;
+    float2 param = sc;
+    float param_1 = 1.60000002384185791015625;
+    float2 uv = cover(param, param_1, v_66);
+    float2 q = sc - float2(0.5);
+    float2 p = uv * float2(1.60000002384185791015625, 1.0);
+    float3 s = uDye.sample(uDyeSmplr, uv).xyz;
+    float den = dot(s, float3(1.0));
+    float3 gx = uDye.sample(uDyeSmplr, (uv + float2(0.0048828125, 0.0))).xyz - uDye.sample(uDyeSmplr, (uv - float2(0.0048828125, 0.0))).xyz;
+    float3 gy = uDye.sample(uDyeSmplr, (uv + float2(0.0, 0.0078125))).xyz - uDye.sample(uDyeSmplr, (uv - float2(0.0, 0.0078125))).xyz;
+    float2 g = float2(dot(gx, float3(1.0)), dot(gy, float3(1.0)));
+    float3 col = float3(0.006000000052154064178466796875, 0.004999999888241291046142578125, 0.006000000052154064178466796875) + (((float3(0.0500000007450580596923828125, 0.02999999932944774627685546875, 0.017999999225139617919921875) * exp(-pow((uv.y - 0.0500000007450580596923828125) / 0.300000011920928955078125, 2.0))) * (0.4000000059604644775390625 + (0.300000011920928955078125 * v_66.uBassS))) * exp(-pow(q.x / 0.60000002384185791015625, 2.0)));
+    float param_2 = 0.62000000476837158203125;
+    col += (mix(float3(0.0199999995529651641845703125, 0.02999999932944774627685546875, 0.0500000007450580596923828125), neon(param_2, v_66) * 0.039999999105930328369140625, float3(0.4000000059604644775390625)) * exp((-length((sc - float2(0.949999988079071044921875, 0.75)) * float2(1.60000002384185791015625, 1.0))) * 2.400000095367431640625));
+    float hue = v_66.uTime * 0.01200000010430812835693359375;
+    float param_3 = 0.07999999821186065673828125 + hue;
+    float3 c0 = mix(float3(1.0, 0.62000000476837158203125, 0.36000001430511474609375), neon(param_3, v_66), float3(0.449999988079071044921875));
+    float param_4 = 0.4199999868869781494140625 + hue;
+    float3 c1 = mix(float3(0.550000011920928955078125, 0.75, 1.0), neon(param_4, v_66), float3(0.449999988079071044921875));
+    float param_5 = 0.75 + hue;
+    float3 c2 = mix(float3(0.7200000286102294921875, 1.0, 0.7799999713897705078125), neon(param_5, v_66), float3(0.449999988079071044921875));
+    float3 tintc = (((c0 * s.x) + (c1 * s.y)) + (c2 * s.z)) / float3(fast::max(den, 0.001000000047497451305389404296875));
+    float a = 1.0 - exp((-den) * 2.0);
+    float lit = fast::clamp(0.5 - (dot(g, float2(0.9438583850860595703125, 0.3303504288196563720703125)) * 1.10000002384185791015625), 0.0, 1.0);
+    float3 glow = ((((c0 * s.x) * v_66.uHit.x) + ((c1 * s.y) * v_66.uHit.y)) + ((c2 * s.z) * v_66.uHit.z)) / float3(fast::max(den, 0.001000000047497451305389404296875));
+    float3 smc = ((tintc * (0.2199999988079071044921875 + (0.75 * lit))) * (0.550000011920928955078125 + (0.5 * v_66.uLevelS))) + (glow * (0.3499999940395355224609375 + (0.4000000059604644775390625 * lit)));
+    col = mix(col, smc, float3(a * 0.89999997615814208984375));
+    float3 _543;
+    for (int i = 0; i < 3; i++)
+    {
+        float2 tp = v_66.uTip[i].xy * float2(1.60000002384185791015625, 1.0);
+        float2 base = tp + float2((0.100000001490116119384765625 * (float(i) - 1.0)) + 0.0599999986588954925537109375, -0.5);
+        float2 ab = base - tp;
+        float2 pa = p - tp;
+        float h = fast::clamp(dot(pa, ab) / dot(ab, ab), 0.0, 1.0);
+        float ds = length(pa - (ab * h));
+        col = mix(col, float3(0.100000001490116119384765625, 0.064999997615814208984375, 0.04500000178813934326171875) * (0.5 + (2.5 * exp((-h) * 10.0))), float3(smoothstep(0.0035000001080334186553955078125, 0.00200000009499490261077880859375, ds)));
+        float de = length(p - tp);
+        if (i == 0)
+        {
+            _543 = c0;
+        }
+        else
+        {
+            _543 = select(c2, c1, bool3(i == 1));
+        }
+        float3 ec = _543;
+        col += (mix(float3(1.0, 0.4199999868869781494140625, 0.119999997317790985107421875), ec, float3(0.3499999940395355224609375)) * ((smoothstep(0.007000000216066837310791015625, 0.0030000000260770320892333984375, de) * ((3.0 + (7.0 * v_66.uBandE[i])) + (9.0 * v_66.uHit[i]))) + (exp((-de) * 42.0) * ((0.20000000298023223876953125 + (0.5 * v_66.uBandE[i])) + (0.800000011920928955078125 * v_66.uHit[i])))));
+    }
+    out.o = float4(col * (1.0 - (0.60000002384185791015625 * dot(q, q))), 1.0);
+    return out;
+}
+
+
+}

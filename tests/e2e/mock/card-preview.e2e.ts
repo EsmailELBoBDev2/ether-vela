@@ -92,7 +92,7 @@ test('Home previews opt in, dwell, fade inside the poster, expand the shelf, and
   await expect.poll(async () => {
     const { width, opacity, muted } = await geometry();
     return width === baseline.width && opacity > 0.02 && opacity < 0.98 && muted;
-  }, { timeout: 15_000, intervals: [40] }).toBe(true);
+  }, { timeout: 15_000, interval: 40 }).toBe(true);
   expect(requests[0]! - start >= 4_990).toBe(true);
 
   await expect.poll(async () => {

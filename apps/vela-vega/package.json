@@ -1,6 +1,5 @@
 {
   "name": "vela-vega",
-  "version": "0.2.87",
   "private": true,
   "scripts": {
     "build:app": "npm run prepare:shaka && npm run build:keystore && react-native build-vega --target armv7 --max-workers 4 --use-system-js-bundles true",

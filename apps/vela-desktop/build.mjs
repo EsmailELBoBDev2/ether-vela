@@ -17,6 +17,8 @@ const ui = process.argv.find(a => a.startsWith('--ui='))?.slice(5);
 if (!ui) throw new Error('Usage: node build.mjs --ui=<web release folder> [--mac] [--linux]');
 for (const part of ['index.html', '_expo', 'player', 'skins', 'routes.json'])
   if (!existsSync(resolve(ui, part))) throw new Error(`${ui} is not a Vela web release (missing ${part})`);
+const version = JSON.parse(readFileSync(resolve(ui, 'app.version.json'), 'utf8')).version;
+if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Web release has an invalid Vela version');
 const stage = output ? join(resolve(output), 'stage') : resolve('.');
 mkdirSync(stage, { recursive: true });
 const stagedUI = join(stage, 'ui');
@@ -38,7 +40,7 @@ for (const [input, name] of [[nativeMac, 'native-mac'], [nativeLinux, 'native-li
 // Keep optional native artifacts out of browser-only packages. Explicit payloads
 // come from the platform build helper and are signed with the containing app.
 const baseConfig = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).build;
-const configuration = { ...baseConfig, extraResources, ...(output ? { directories: { output: resolve(output) } } : {}) };
+const configuration = { ...baseConfig, extraMetadata: { ...baseConfig.extraMetadata, version }, extraResources, ...(output ? { directories: { output: resolve(output) } } : {}) };
 const configPath = join(stage, 'desktop-build.json');
 writeFileSync(configPath, JSON.stringify(configuration));
 const targets = ['--mac', '--linux'].filter(t => process.argv.includes(t));

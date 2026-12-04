@@ -1,3 +1,4 @@
+import type { AddressInfo } from 'node:net';
 import { test, expect } from 'bun:test';
 const { inScope, createProxy } = require('../media-proxy');
 const { acceptPlan, physicalBounds } = require('../logic');
@@ -17,7 +18,7 @@ test('surface follows content offset and backing scale', () => {
   expect(physicalBounds({x:10,y:20},{x:2,y:3,width:100,height:50},2)).toEqual({x:24,y:46,width:200,height:100});
 });
 test('proxy rewrites HLS and refuses redirects outside grant before attaching credentials', async () => {
-  const http = require('node:http');
+  const http = await import('node:http');
   let leaked = false;
   const server = http.createServer((req, res) => {
     if (req.url === '/outside') { leaked = true; res.end('bad'); }
@@ -25,8 +26,8 @@ test('proxy rewrites HLS and refuses redirects outside grant before attaching cr
     else if (req.url === '/media/redirect') { res.writeHead(302,{location:'/outside'}).end(); }
     else { expect(req.headers.authorization).toBe('Bearer private'); res.end('segment'); }
   });
-  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const proxy = await createProxy({origin,pathPrefix:'/media',headers:{Authorization:'Bearer private'}});
   try {
     const playlist = await (await fetch(proxy.register('/media/list.m3u8'))).text();
@@ -140,13 +141,13 @@ test('live seeks clamp into the window; catch up goes to the edge less the laten
   expect(resumeTarget(window, 150)).toBeNull();
 });
 test('proxy keeps the media playlist target duration for the live latency', async () => {
-  const http = require('node:http');
+  const http = await import('node:http');
   const server = http.createServer((req, res) => {
     res.setHeader('content-type','application/vnd.apple.mpegurl');
     res.end('#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:10\n#EXTINF:6.000,\nsegment-10.ts\n');
   });
-  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
-  const proxy = await createProxy({origin:`http://127.0.0.1:${server.address().port}`,pathPrefix:'/live',headers:{}});
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
+  const proxy = await createProxy({origin:`http://127.0.0.1:${(server.address() as AddressInfo).port}`,pathPrefix:'/live',headers:{}});
   try {
     expect(proxy.targetDuration()).toBeNull();
     await (await fetch(proxy.register('/live/index.m3u8'))).text();

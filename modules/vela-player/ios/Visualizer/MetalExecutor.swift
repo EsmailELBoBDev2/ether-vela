@@ -92,15 +92,20 @@ final class MetalExecutor {
         defer { linkMs += (CACurrentMediaTime() - t0) * 1000 }
         guard let e = table[vs + "\u{0}" + fs] else { return ["ok": false, "log": "program not in apple-shaders.json (rebuild the shader table)"] }
         do {
+            func library(source: String?) throws -> MTLLibrary {
+                if let compiledLibrary { return compiledLibrary }
+                guard let source else { throw NSError(domain: "viz", code: 2) }
+                return try device.makeLibrary(source: source, options: nil)
+            }
             func stage(_ s: ShaderTable.Stage) throws -> StageInfo {
-                let lib = try compiledLibrary ?? device.makeLibrary(source: s.msl, options: nil)
+                let lib = try library(source: s.msl)
                 let entry = compiledLibrary == nil ? s.entry : s.compiledEntry ?? s.entry
                 var m: [String: Member] = [:]
                 for x in s.members { m[x.name] = Member(offset: x.offset, count: x.count, arrayStride: x.arrayStride, matrixStride: x.matrixStride) }
                 return StageInfo(library: lib, entry: entry, ubo: s.ubo, uboSize: s.uboSize, members: m, textures: s.textures.map { ($0.name, $0.texture, $0.sampler) })
             }
             let v = try stage(e.vs), f = try stage(e.fs)
-            let screenLib = try compiledLibrary ?? device.makeLibrary(source: e.vsScreen.msl, options: nil)
+            let screenLib = try library(source: e.vsScreen.msl)
             let screenEntry = compiledLibrary == nil ? e.vs.entry : e.vsScreen.compiledEntry ?? e.vs.entry + "_screen"
             guard let screenFn = screenLib.makeFunction(name: screenEntry) else { throw NSError(domain: "viz", code: 1) }
             programs[id] = Program(vs: v, vsScreen: screenFn, fs: f, names: e.uniforms.map { $0.name })

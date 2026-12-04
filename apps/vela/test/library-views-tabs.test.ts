@@ -181,7 +181,7 @@ test('changes from two tabs interleaved one at a time, each before the other has
   a.views.remember('documentaries', defaults, defaults);
   b.views.remember('movies', { view: 'library', sort: 'year', direction: 'desc' }, defaults);
   a.views.remember('shows', { sort: 'title', direction: 'asc' }, defaults);
-  const stored = { [movies]: { view: 'library', sort: 'year', direction: 'desc' }, [shows]: { sort: 'title', direction: 'asc' } };
+  const stored = { [movies]: { view: 'library', sort: 'year', direction: 'desc' }, [shows]: { sort: 'title', direction: 'asc' } } as const;
   expect(page.stored()).toEqual(stored);
   a.deliver();
   b.deliver();

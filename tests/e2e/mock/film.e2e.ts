@@ -143,6 +143,7 @@ describe('Film deterministic release gate', () => {
       expect(await admin(browser, 'faults', { failVersionSwitchOnce: true })).toBe(200);
       await browser.evaluate(async () => {
         await fetch('/__e2e/last-playback', { method: 'DELETE' });
+        return null;
       });
       await browser.mouse.move(720, 440);
       await screen.getByTestId('player-quality-button').tap();

@@ -17,7 +17,7 @@ describe('Season posters', () => {
           animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime));
         await Promise.allSettled(animations.map(animation => animation.finished));
       });
-      const focused = () => browser.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+      const focused = () => browser.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null);
       const first = screen.getByTestId('season-season-meridian-1');
       const second = screen.getByTestId('season-season-meridian-2');
       await expect(screen.getByRole('heading', 'Seasons', { exact: true })).toBeVisible();

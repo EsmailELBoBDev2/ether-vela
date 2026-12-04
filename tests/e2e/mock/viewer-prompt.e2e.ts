@@ -45,6 +45,7 @@ test('Returning before the idle threshold keeps the current viewer', async ({ ap
       if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden);
       else Reflect.deleteProperty(document, 'hidden');
     }
+    return null;
   }, elapsed);
   await returnAfter(3_600_000);
   await expect(dialog).not.toBeVisible();

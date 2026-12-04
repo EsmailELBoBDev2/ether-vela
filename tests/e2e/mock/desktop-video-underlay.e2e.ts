@@ -72,7 +72,7 @@ test('desktop disc menus keep their video in the disc surface', async ({ app, br
         return !!video && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
       });
     }), { timeout: 30_000 }).toBe(true);
-    expect(await browser.evaluate(() => document.documentElement.dataset.nativeDiscMount)).toBeUndefined();
+    expect(await browser.evaluate(() => document.documentElement.dataset.nativeDiscMount ?? null)).toBeNull();
     expect(await page.getByTestId('disc-stage').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(0, 0, 0)');
     await app.screenshot(title + '-desktop-inline');
     await screen.getByTestId('disc-stage').press('Escape');

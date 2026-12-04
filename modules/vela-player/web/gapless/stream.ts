@@ -31,14 +31,14 @@ export class TrackStream {
   static async open(url: string): Promise<TrackStream> {
     // A response that does not say how long the file is (a transcode still being produced) is refused
     // at its first response, before any of it is read as the whole track (length.ts).
-    const sized: typeof fetch = async (input, init) => {
+    const sized: typeof fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
       const response = await fetch(input, init);
       if (response.ok && !completeStream(response.status, response.headers)) {
         void response.body?.cancel().catch(() => undefined);
         throw new UnsupportedTrack('This stream has no length yet');
       }
       return response;
-    };
+    }, fetch);
     const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(url, {
       fetchFn: sized,
       getRetryDelay: (attempts, error) => (error instanceof UnsupportedTrack ? null : attempts < 3 ? attempts : null),
