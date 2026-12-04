@@ -97,6 +97,7 @@ function WatchPlayer() {
   const tile = liveView.tile.channelId === id ? liveView.tile : null;
   const owned = target.kind === 'channel' && live ? {
     plan: tile?.plan ?? null,
+    initialSound: tile && (tile.plan || tile.command) ? { muted: tile.muted } : undefined,
     failure: tile?.failure ?? null,
     retrying: tile?.retrying ?? null,
     snapshot: (value: Parameters<typeof live.controller.tileSnapshot>[0]) => live.controller.tileSnapshot(value),

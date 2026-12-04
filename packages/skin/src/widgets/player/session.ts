@@ -30,6 +30,8 @@ export interface PlaybackSession {
 export interface LiveSessionOwner {
   kind?: 'disc';
   plan: PlaybackPlan | null;
+  /** Sound of the guide preview when it passes its session to the fullscreen view. */
+  initialSound?: PlaybackSound;
   /** Why the owner could not start the channel, once it gave up. */
   failure: StartRefusal | null;
   /** The owner is asking again on the server's terms. */
@@ -73,7 +75,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const latestSnapshot = useCallback(() => latest.current, []);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
-  const [sound, setSound] = useState<PlaybackSound | undefined>(() => quietPlayback() ? { muted: true } : undefined);
+  const [sound, setSound] = useState<PlaybackSound | undefined>(() => quietPlayback()
+    ? { ...owner?.initialSound, muted: true } : owner?.initialSound);
   // A transport command belongs to the session it was sent on.
   const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
   const nextId = useRef(0);

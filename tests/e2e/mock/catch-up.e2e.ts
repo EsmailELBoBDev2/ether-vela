@@ -6,6 +6,24 @@ import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-re
 import { signInMockViewer } from './sign-in';
 
 describe('Live TV catch-up release gate', () => {
+  test('a muted guide preview stays muted when Watch live opens fullscreen', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/live');
+    const tune = screen.getByRole('button', /^Tune in to /);
+    await expect(tune).toBeVisible();
+    await tune.tap();
+    const previewMute = screen.getByRole('button', 'Unmute preview');
+    await expect(previewMute).toBeVisible({ timeout: 25_000 });
+    await screen.getByTestId('guide-tile').tap();
+    const mute = screen.getByTestId('player-mute');
+    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    await waitForVideoPlayback(browser, screen);
+    await browser.mouse.move(720, 440);
+    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    await app.screenshot('guide-preview-muted-fullscreen');
+    await app.open('/vela/');
+  });
+
   test('mute stays visible while Next and Previous channel are starting', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/watch/channel-1?kind=channel');
