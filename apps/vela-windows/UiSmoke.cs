@@ -32,6 +32,20 @@ internal static class UiSmoke
         if (text == null)
             throw new InvalidOperationException("Vela did not show the server address field.");
 
+        const string probeSecrets = """
+            (() => {
+                const bridge = window.__VELA_SECRETS__;
+                const key = 'vela.viewer-session.windows-smoke';
+                if (bridge?.version !== 1 || bridge.get(key) !== null) return false;
+                bridge.set(key, 'windows-ci-fixture');
+                if (bridge.get(key) !== 'windows-ci-fixture') return false;
+                bridge.set(key, '');
+                return bridge.get(key) === '';
+            })()
+            """;
+        if (await view.ExecuteScriptAsync(probeSecrets) != "true")
+            throw new InvalidOperationException("The WebView could not round-trip a credential through DPAPI.");
+
         using var browser = Process.GetProcessById((int)view.BrowserProcessId);
         if (!IsWow64Process2(browser.Handle, out ushort processMachine, out ushort nativeMachine))
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());

@@ -41,8 +41,10 @@ internal static class BundledUi
         // Content-addressed build output never changes under its name; everything else revalidates.
         bool immutable = relative.StartsWith("_expo/static/", StringComparison.Ordinal)
             || relative.StartsWith("assets/", StringComparison.Ordinal) || relative.StartsWith("player/", StringComparison.Ordinal);
-        request.Response = environment.CreateWebResourceResponse(File.OpenRead(path), 200, "OK",
-            $"Content-Type: {ContentType(path)}\r\nCache-Control: {(immutable ? "max-age=31536000, immutable" : "no-cache")}");
+        string headers = $"Content-Type: {ContentType(path)}\r\nCache-Control: {(immutable ? "max-age=31536000, immutable" : "no-cache")}";
+        if (Path.GetExtension(path).Equals(".html", StringComparison.OrdinalIgnoreCase))
+            headers += $"\r\nContent-Security-Policy: {WebViewPolicy.ContentSecurityPolicy}";
+        request.Response = environment.CreateWebResourceResponse(File.OpenRead(path), 200, "OK", headers);
     }
 
     private static string ContentType(string path) => Path.GetExtension(path).ToLowerInvariant() switch

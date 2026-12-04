@@ -8,8 +8,7 @@ internal static class AvReport
 {
     internal static void Write(string path)
     {
-        string dataPath = Environment.GetEnvironmentVariable("VELA_DATA_DIR") is { Length: > 0 } custom ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vela");
+        string dataPath = HostConfiguration.DataPath;
         var settings = PlaybackSettings.Load(dataPath);
         var report = new Dictionary<string, object?>
         {
@@ -42,8 +41,7 @@ internal static class AvReport
     /// range, passthrough or PCM, exclusive), the same facts the info card shows.</summary>
     internal static void Play(string media, string path)
     {
-        string dataPath = Environment.GetEnvironmentVariable("VELA_DATA_DIR") is { Length: > 0 } custom ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vela");
+        string dataPath = HostConfiguration.DataPath;
         var settings = PlaybackSettings.Load(dataPath);
         var endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
         var options = Playback.Options(settings, endpoint).ToList();

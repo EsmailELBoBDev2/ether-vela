@@ -21,7 +21,7 @@ internal static class Updates
 
     internal static async Task CheckAsync(Form owner)
     {
-        if (Environment.GetEnvironmentVariable("VELA_NO_UPDATE_CHECK") == "1") return;
+        if (HostConfiguration.DevelopmentOverride("VELA_NO_UPDATE_CHECK") == "1") return;
         bool accepted = false;
         try
         {
