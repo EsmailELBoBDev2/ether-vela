@@ -11,7 +11,7 @@ import { FocusBoundary } from './focus-boundary';
 import { MODAL_ENTER_KEYFRAMES, MODAL_ENTER_MS, MODAL_TEST_ID, closeModal } from './modal-motion';
 import { isDetailBackdrop } from './modal-backdrop';
 import { navigatorPadsSystemBars } from './screen-insets';
-import { detailFrames } from './modal-scrim';
+import { detailFrames, previousRouteKey } from './modal-scrim';
 
 const modalSideEdges: Edge[] = Platform.isTV ? [] : ['left', 'right'];
 const modalSystemBarEdges: Edge[] = ['top', 'bottom'];
@@ -61,8 +61,8 @@ export function ModalRouteFrame({ active, still, entry, ready, enterWhenReady = 
   active: boolean; still: boolean; entry: string; ready: boolean; enterWhenReady?: boolean; children: ReactNode;
 }) {
   const { key } = useRoute();
-  const routes = useRootNavigationState()?.routes ?? [];
-  const previous = routes[routes.findIndex(route => route.key === key) - 1]?.key;
+  const navigation = useRootNavigationState();
+  const previous = navigation ? previousRouteKey(navigation, key) ?? undefined : undefined;
   useLayoutEffect(() => frames.mount(key), [key]);
   const ownsScrim = useSyncExternalStore(frames.subscribe, () => frames.needsScrim(previous), () => true);
   const modalRef = useRef<ComponentRef<typeof View>>(null);

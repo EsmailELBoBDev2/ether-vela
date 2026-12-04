@@ -1091,7 +1091,8 @@ and the same skin-owned look. What differs per surface is three things:
 | `titlePanel` | A panel on title pages for the plugin's own kinds | `title` (`item:`) | The title page's content width | As in a section |
 
 The title-detail frame supplies the Close control, backdrop and opening and closing
-motion for a page. The document supplies the content and its scrolling root.
+motion for a page. Consecutive detail frames share one backdrop. The document
+supplies the content and its scrolling root.
 Back and Escape dismiss the page, as does an outside click on the web.
 
 ### Contributions
