@@ -257,7 +257,7 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
 /** The measuring copy's overflow: always none, and always the same list. */
 const NAV_MEASURING_OUT: string[] = [];
 
-/** The hidden copy of a navigation row (`fit: 'nav'`): a zero-height layer across its parent's box
+/** The hidden copy of a navigation row (`fit: 'nav'`): a clipped layer across its parent's box
  * (the room), in which every item and the More control lie side by side at natural width; it reports
  * which destinations do not fit. Nothing in it takes focus or is read out. */
 function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; report(out: string[]): void }) {
@@ -272,6 +272,8 @@ function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'bo
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
+      // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
+      if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
       report(navOverflow(room.current, row.current, measured));
     });
   }, [report]);
@@ -284,8 +286,8 @@ function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'bo
     },
   }), [update]);
   return (
-    <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 0, overflow: 'hidden', opacity: 0 }}
+    <View collapsable={false} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, overflow: 'hidden', opacity: 0 }}
       onLayout={event => { room.current = event.nativeEvent.layout.width; update(); }}>
       <View style={{ position: 'absolute', left: 0, top: 0, width: 10000, flexDirection: 'row', alignItems: 'flex-start' }}>
         {/* A tracked host: the copy's nodes draw again only for what they read, not for every flag
@@ -1255,6 +1257,9 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
+  // Before the measured overflow is available, confine the destinations to a scrollable row.
+  // Once More is present its popup needs to draw outside the row.
+  if (node.fit === 'nav' && !env.navOut?.length && !measuring) rows['overflow-x'] = 'auto';
   const sharesHero = mainHeader && headerSharesHero(node, { position: rows.position, zIndex: rows['z-index'] });
   const paint = sharesHero && header.hero ? header.paint : null;
   const headerMode = useSyncExternalStore(paint?.subscribe ?? subscribeNothing, paint?.snapshot ?? skinHeaderMode, skinHeaderMode);

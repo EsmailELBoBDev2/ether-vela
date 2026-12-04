@@ -48,6 +48,18 @@ describe('navOverflow', () => {
     expect(navOverflow(376, calendarBar.row, calendarBar.items)).toEqual(['@vela/calendar', 'world', 'live']);
   });
 
+  test('a crowded dial reserves room for More and keeps the active tail destination reachable', () => {
+    const crowded = laidOut([
+      ['home', 100], ['movies', 110], ['shows', 135], ['@vela/calendar', 141], ['adult', 101],
+      ['music', 99], ['books', 99], ['audiobooks', 176], ['live', 122], ['sports', 112], ['games', 110],
+      ['photos', 114], ['podcasts', 130], ['more', 103],
+    ], 0, 2);
+    const out = navOverflow(1180, crowded.row, crowded.items);
+    expect(out).toEqual(['live', 'sports', 'games', 'photos', 'podcasts']);
+    const env = { navOut: out, section: 'sports' } as Env;
+    expect(accessor('nav.moreOn')!({ index: 0 }, env)).toBe('true');
+  });
+
   test('Home always stays, however little room there is', () => {
     expect(navOverflow(10, bar.row, bar.items)).toEqual(['movies', 'shows', 'world', 'live', 'books']);
   });
