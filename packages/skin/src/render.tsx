@@ -1279,7 +1279,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
   }
   const { own, inherited } = split(rows);
-  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
+  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
   const parentDirection = useContext(Direction);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
@@ -2467,7 +2467,7 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
   const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
-  const lines = { maxFontSizeMultiplier: Platform.OS === 'android' && (drawn.numberOfLines === 1 || typeof style.height === 'number') ? 1.3 : undefined, numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
+  const lines = { maxFontSizeMultiplier: text.maxFontSizeMultiplier, numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
   if (node.summary && (env.route === 'title' || env.route === 'person')) {
     return <ExpandableSummary key={env.entry} value={value} lines={drawn.numberOfLines ?? 3}
       style={style as ViewStyle} textStyle={drawn.style} />;
