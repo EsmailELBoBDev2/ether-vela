@@ -287,6 +287,8 @@ export function Pill({
   const look = useLook();
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus);
+  // The auth stage can scroll the focused button flush with its viewport.
+  const insideRing = !!useAuthLayout();
   const rows = overlaid(
     {
       ...pill(primary, height),
@@ -299,7 +301,10 @@ export function Pill({
       hover: primary
         ? { 'background-color': '#ffffff' }
         : { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
-      focus: fillOnFocus ? filledPillFocus(look.still) : { 'box-shadow': focusRing },
+      focus: {
+        ...(fillOnFocus ? filledPillFocus(look.still) : {}),
+        'box-shadow': insideRing ? 'none' : focusRing,
+      },
       disabled: primary ? { 'background-color': '$ui.controlHover', color: '$ui.inkQuiet' } : { opacity: '0.42' },
     },
     disabled,
@@ -330,6 +335,11 @@ export function Pill({
       {busy ? <Pulse /> : null}
       {children}
       {labelContent ?? <Text style={ink} numberOfLines={1} maxFontSizeMultiplier={1.3}>{label}</Text>}
+      {insideRing && state.focus && !disabled ? (
+        <View pointerEvents="none" style={look.box({
+          position: 'absolute', inset: '2px', 'border-radius': '$ui.radiusControl', border: '2px solid $ui.accent',
+        })} />
+      ) : null}
     </APressable>
   );
 }
