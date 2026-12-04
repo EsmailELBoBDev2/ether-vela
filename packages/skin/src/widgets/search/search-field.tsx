@@ -129,7 +129,7 @@ export function SearchField({ ctx }: WidgetProps) {
     submit();
   };
   const input = useSearchFocus();
-  const clearing = useRef<{ native: string; query: string; key?: TextInputKeyPressEvent['nativeEvent'] }>(undefined);
+  const clearing = useRef<{ native: string; controlled?: string; query: string; key?: TextInputKeyPressEvent['nativeEvent'] }>(undefined);
 
   useEffect(() => {
     if (!ownSearchKeyboard || !focused || typing) return;
@@ -145,7 +145,9 @@ export function SearchField({ ctx }: WidgetProps) {
   // Let the input position its prompt within the same line as its typed value.
   const inputText = query.text === '' ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
   const clearQuery = () => {
-    clearing.current = { native: clearing.current?.native ?? query.text, query: '' };
+    // A second clear may begin after the input applied the previous correction without emitting
+    // a change event. Its backing text can match either the last native edit or the controlled value.
+    clearing.current = { native: clearing.current?.native ?? query.text, controlled: query.text, query: '' };
     // Reset the focused input before the search rerender so immediate typing starts empty.
     input.current?.clear();
     query.change('');

@@ -13,3 +13,11 @@ test('preserves paste and replacements that start with the previous query', () =
   expect(searchTextAfterClear(previous, 'Shrek 2', { key: ' 2', eventCount: 4 }, 6)).toBe('Shrek 2');
   expect(searchTextAfterClear(previous, 'Presto', { key: 'Presto', eventCount: 5 }, 6)).toBe('Presto');
 });
+
+test('clears again whether the native input has applied the previous correction or not', () => {
+  const previous = { native: 'ShrekPresto', controlled: 'Presto', query: '' };
+  const key = { key: 'S', eventCount: 11 };
+  expect(searchTextAfterClear(previous, 'PrestoS', key, 12)).toBe('S');
+  expect(searchTextAfterClear(previous, 'ShrekPrestoS', key, 12)).toBe('S');
+  expect(searchTextAfterClear(previous, 'S', key, 12)).toBe('S');
+});
