@@ -54,7 +54,7 @@ import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from './focus-style
 import { isFocusVisible } from './focus-visible';
 import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type HomeFocus } from './tv-reveal';
-import { guidedTvFocus, systemTvFocus } from './tv-focus';
+import { guidedTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { selectEnv, selectViewport } from './host-source';
 import { memoizeViewportStyle } from './viewport-style';
@@ -1599,6 +1599,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     const press = node.press;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    // A static Home hero is already in its final position at the first native layout.
+    const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
+      && press?.action === 'play' && node.testId === 'hero-primary' && !env.query
+      && !env.flags.includes('focus-search-on-home') && !env.flags.includes('search-focused') && use(ScreenActive);
     const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
@@ -1707,6 +1711,8 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
           target?.measureInWindow((_x, y, _width, height) => {
             if (height > 0 && y >= 0) titleChrome(titleControl, y + height);
           });
+        } : primaryHomeLayout ? ({ nativeEvent }) => {
+          if (nativeEvent.layout.height > 0 && buttonRef.current) routeFocus?.primaryLaidOut(buttonRef.current);
         } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
@@ -1724,7 +1730,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
           }
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, true);
           if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
-          routeFocus?.focused();
+          routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
           if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
