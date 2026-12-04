@@ -69,6 +69,7 @@ let deviceName;
 let stateUrl;
 const number = document.getElementById('total');
 const state = document.getElementById('mode');
+const frames = document.getElementById('frames');
 const layout = document.getElementById('layout');
 const initialLayout = document.getElementById('initial-layout');
 let layoutCount = 0;
@@ -77,6 +78,12 @@ const send = (type, id, payload) => (parent === window ? window : parent).postMe
   JSON.stringify({protocol, version:1, nonce, type, id, payload}), parentOrigin || '*',
 );
 const draw = () => { number.textContent = count; state.textContent = paused ? 'Paused' : 'Active'; };
+let renderedFrames = 0;
+function render() {
+  if (state.textContent === 'Active' && !paused) frames.textContent = ++renderedFrames;
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
 const hello = setInterval(() => send('hello'), 300);
 setInterval(async () => {
   if (!nonce || paused) return;
@@ -213,7 +220,7 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
       ...(ticket.resume ? { resumeUrl: resource + '/counter-checkpoint' } : {}),
       ...(ticket.playRequired || ticket.downloading || ticket.timesOut ? { sourceUrl: resource + '/counter-source' } : {}),
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
-    return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div>
+    return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div><output id="frames">0</output>
       <output id="initial-layout" hidden></output><output id="layout" hidden></output></main>
       <script nonce="${nonce}">window.COUNTER=${config}</script><script type="module" src="counter.js"></script>`, 'text/html', {
       'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}' ${origin}; connect-src ${scope}; frame-ancestors ${ticket.parent || "'none'"}`,
