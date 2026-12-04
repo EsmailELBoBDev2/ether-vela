@@ -191,8 +191,8 @@ if (mediaEnabled && process.env.VELA_MOCK_GALLERY_PARITY === '1') {
 } else if (mediaEnabled && process.env.VELA_MOCK_GALLERY_FEATURES !== '0') {
   enableGalleryFixtures(Number(process.env.VELA_MOCK_GALLERY_SCALE));
 }
-const gamesFixtureEnabled = process.env.VELA_MOCK_PLUGIN_LIBRARY_SEARCH === '1';
-const libraries: V.Library[] = [...(gamesFixtureEnabled ? [pluginLibrarySearch] : []), ...videoLibraries.map(library => experiencesEnabled ? { ...library, experience: library.kind === 'live' ? 'live' : 'watch' } : library),
+let gamesFixtureEnabled = false;
+const baseLibraries: V.Library[] = [...videoLibraries.map(library => experiencesEnabled ? { ...library, experience: library.kind === 'live' ? 'live' : 'watch' } : library),
   ...(mediaEnabled ? mediaLibraries.map(({ experience, ...library }) => experiencesEnabled ? { ...library, experience } : library).map(library => levelsEnabled ? library
     : { ...library, tabs: library.tabs?.filter(tab => !(tab.kind === 'recommended' && tab.card)) }) : [])];
 let counterEnabled = false;
@@ -217,11 +217,13 @@ const libraryLiveItems = Array.from({ length: 75 }, (_, index): V.LibraryLiveIte
   subtitle: ['Main stage', 'Waterfront', 'Community stream'][index % 3]!, badge: index % 2 ? 'Public webcam' : 'LIVE',
   viewers: 320 + index * 137, tags: [index % 2 ? 'Travel' : 'Technology'], live: true, artwork: [],
 }));
-const visibleLibraries: V.Library[] = process.env.VELA_MOCK_OLD === '1' ? libraries.map(library => {
+const baseVisibleLibraries: V.Library[] = process.env.VELA_MOCK_OLD === '1' ? baseLibraries.map(library => {
   const { dateDisplay: _dateDisplay, ...legacy } = library;
   const { collectionId: _collectionId, ...filters } = library.browse.filters;
   return { ...legacy, tabs: undefined, presentation: undefined, browse: { ...library.browse, filters: { ...filters, facets: undefined } } };
-}) : libraries;
+}) : baseLibraries;
+const withPluginLibrarySearch = (list: V.Library[]): V.Library[] => gamesFixtureEnabled ? [pluginLibrarySearch, ...list] : list;
+
 interface Grant { id: string; device: V.Device; access: string; refresh: string; expires: number; revoked: boolean; viewer: { id: string; name: string }; client?: V.ClientCapabilities }
 const grants = new Map<string, Grant>(), access = new Map<string, Grant>(), refresh = new Map<string, Grant>();
 function issue(device: V.Device, profile: { id: string; name: string } = { id: viewer.id, name: viewer.name }): V.Tokens {
@@ -710,6 +712,8 @@ function plexSelection(deviceId: string, old?: Grant): V.PlexHomeSelection {
 function currentSession(id: string, g: Grant): Session { const s = sessions.get(id); if (!s || s.owner !== g.id || s.expires <= Date.now()) fail('not-found', 'session_not_found', 'Session not found'); return s; }
 
 async function api(req: Request, url: URL, body: any): Promise<Response> {
+  const libraries = withPluginLibrarySearch(baseLibraries);
+  const visibleLibraries = baseVisibleLibraries === baseLibraries ? libraries : withPluginLibrarySearch(baseVisibleLibraries);
   const path = url.pathname.replace(/^\/vela\/v0/, ''), method = req.method;
   if (method === 'GET' && path === '/capabilities') {
     const viewerGrant = req.headers.has('authorization') ? authenticate(req) : undefined;
@@ -1660,6 +1664,10 @@ async function dispatch(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const counter = mockCounterResource(req, origin);
   if (counter) return counter;
+  if (url.pathname === '/__admin/plugin-library-search' && ['POST', 'DELETE'].includes(req.method)) {
+    gamesFixtureEnabled = req.method === 'POST';
+    return new Response(null, { status: 204 });
+  }
   if (url.pathname === '/__admin/counter' && ['POST', 'DELETE'].includes(req.method)) {
     counterEnabled = req.method === 'POST';
     counterResume = counterEnabled && url.searchParams.get('resume') === '1';
