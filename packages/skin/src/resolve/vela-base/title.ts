@@ -462,7 +462,8 @@ export const band: Node = {
           motion: enter(260),
           style: { 'font-size': '14px', color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
         },
-        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), { ...compactTitle, not: true }] })),
+        // Wrapped ratings and metadata must grow below the controls so they can't
+        // push the action rows out of the initial modal viewport.
         {
           type: 'box',
           motion: enter(400),
@@ -499,7 +500,7 @@ export const band: Node = {
           ],
         },
         clientResume,
-        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), compactTitle] })),
+        ...titleSupplement,
       ],
     },
   ],

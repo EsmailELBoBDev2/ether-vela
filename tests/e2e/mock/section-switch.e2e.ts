@@ -3,10 +3,18 @@ import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
-const switchBudgetMs = 1000;
+const switchTimeoutMs = 15_000;
+const bootstrapPath = /\/vela\/v0\/bootstrap(?:\?|$)/;
 type Page = ReturnType<typeof runningBrowserPage>;
+type SwitchFrames = {
+  homeSelectedAtCommit?: boolean;
+  cachedContentAtCommit?: boolean;
+  blankFrame: boolean;
+  showedSkeleton: boolean;
+  settled: boolean;
+};
 
-async function measureHomeSwitch(page: Page) {
+async function expectHomeSwitch(page: Page, { cached = false } = {}) {
   const home = page.getByRole('link', { name: 'Home', exact: true });
   const calendar = page.getByRole('link', { name: 'Calendar', exact: true });
   expect(await calendar.getAttribute('aria-current')).toBe('page');
@@ -17,12 +25,11 @@ async function measureHomeSwitch(page: Page) {
   }
   expect(await homeFocused()).toBe(true);
 
-  // Start at the input event and sample rendered frames. Retained content can
-  // still exist in the DOM when the scene is hidden.
-  const measurement = await page.evaluateHandle(() => ({
-    result: new Promise<{
-      underline?: number; firstContent?: number; settled?: number; blankHomeFrame?: number;
-    }>(resolve => {
+  // Sample the outgoing and incoming scenes together. Cached Home stays mounted
+  // while hidden, so DOM presence alone cannot tell us what a frame shows.
+  const measurement = await page.evaluateHandle(timeout => ({
+    result: new Promise<SwitchFrames>(resolve => {
+      const result: SwitchFrames = { blankFrame: false, showedSkeleton: false, settled: false };
       const visible = (element: Element | undefined | null) => {
         if (!element?.getBoundingClientRect().width) return false;
         for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
@@ -31,43 +38,61 @@ async function measureHomeSwitch(page: Page) {
         }
         return true;
       };
-      window.addEventListener('keydown', event => {
-        const start = event.timeStamp;
-        const timings: {
-          underline?: number; firstContent?: number; settled?: number; blankHomeFrame?: number;
-        } = {};
-        function sample() {
-          const elapsed = performance.now() - start;
-          const scene = document.querySelector('[data-testid="section-home:home"]');
-          const headings = [...(scene?.querySelectorAll('[role="heading"], h1, h2') ?? [])];
-          const hero = visible(headings.find(node => node.textContent === 'The Last Observatory'));
-          const shelf = visible(headings.find(node => node.textContent === 'Continue Watching'));
-          const skeleton = visible(scene?.querySelector('[data-testid="section-skeleton"]'));
-          const calendarVisible = visible(document.querySelector('[data-testid="calendar-week"]'));
-          const homeSelected = document.querySelector('[aria-current="page"][aria-label="Home"]');
-          if (homeSelected) {
-            timings.underline ??= elapsed;
-            if (!hero && !shelf && !skeleton && !calendarVisible) timings.blankHomeFrame ??= elapsed;
-          }
-          if (hero || shelf) timings.firstContent ??= elapsed;
-          if (hero && shelf && !calendarVisible) timings.settled ??= elapsed;
-          if ((timings.underline !== undefined && timings.settled !== undefined) || elapsed > 5000) resolve(timings);
-          else requestAnimationFrame(sample);
+      const onScreen = (element: Element | undefined | null) => {
+        const bounds = element?.getBoundingClientRect();
+        return !!bounds && bounds.height > 0 && bounds.bottom > 0 && bounds.top < innerHeight
+          && bounds.right > 0 && bounds.left < innerWidth;
+      };
+      let frame = 0;
+      const finish = () => {
+        cancelAnimationFrame(frame);
+        window.removeEventListener('keydown', onKey, true);
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = window.setTimeout(finish, timeout);
+      function sample() {
+        const scene = document.querySelector('[data-testid="section-home:home"]');
+        const headings = [...(scene?.querySelectorAll('[role="heading"], h1, h2') ?? [])];
+        const hero = headings.find(node => node.textContent === 'The Last Observatory');
+        const shelf = headings.find(node => node.textContent === 'Continue Watching');
+        const skeleton = scene?.querySelector('[data-testid="section-skeleton"]');
+        const calendar = document.querySelector('[data-testid="calendar-week"]');
+        const cachedContentVisible = visible(hero) && visible(shelf);
+        const skeletonVisible = visible(skeleton);
+        const calendarVisible = visible(calendar);
+        // The selection drives the underline. It must already target Home when
+        // Home first takes over as the interactive section, even on a cold visit.
+        if (scene && getComputedStyle(scene).pointerEvents !== 'none') {
+          result.homeSelectedAtCommit ??= !!document.querySelector('[aria-current="page"][aria-label="Home"]');
+          result.cachedContentAtCommit ??= cachedContentVisible;
         }
-        requestAnimationFrame(sample);
-      }, { capture: true, once: true });
+        result.blankFrame ||= ![hero, shelf, skeleton, calendar].some(node => onScreen(node) && visible(node));
+        result.showedSkeleton ||= skeletonVisible;
+        result.settled = cachedContentVisible && onScreen(hero) && !calendarVisible;
+        if (result.settled) finish();
+        else frame = requestAnimationFrame(sample);
+      }
+      function onKey(event: KeyboardEvent) {
+        if (event.key !== 'Enter') return;
+        window.removeEventListener('keydown', onKey, true);
+        frame = requestAnimationFrame(sample);
+      }
+      window.addEventListener('keydown', onKey, true);
     }),
-  }));
+  }), switchTimeoutMs);
   try {
     await page.keyboard.press('Enter');
-    const timings = await measurement.evaluate(handle => handle.result);
-    console.log('Calendar to Home frame timings (ms)', timings);
+    const frames = await measurement.evaluate(handle => handle.result);
+    expect(frames.homeSelectedAtCommit).toBe(true);
+    expect(frames.blankFrame).toBe(false);
+    expect(frames.settled).toBe(true);
+    if (cached) {
+      expect(frames.cachedContentAtCommit).toBe(true);
+      expect(frames.showedSkeleton).toBe(false);
+    }
     expect(await home.getAttribute('aria-current')).toBe('page');
     expect(await calendar.getAttribute('aria-current')).toBeNull();
-    expect(timings.underline ?? Infinity).toBeLessThan(switchBudgetMs);
-    expect(timings.firstContent ?? Infinity).toBeLessThan(switchBudgetMs);
-    expect(timings.blankHomeFrame).toBeUndefined();
-    return timings;
   } finally {
     await measurement.dispose();
   }
@@ -78,22 +103,26 @@ test('Calendar Week returns to cached Home while bootstrap revalidates', async (
   await signInMockViewer(app, screen);
   const origin = await browser.evaluate(() => location.origin);
   const page = runningBrowserPage(origin);
-  const setDelay = (bootstrapDelayMs: number) =>
-    page.request.post(new URL('/__admin/faults', origin).href, { data: { bootstrapDelayMs } });
+  const allowRefresh = Promise.withResolvers<void>();
   try {
     await expect(screen.getByRole('heading', 'Continue Watching')).toBeVisible();
     await page.getByRole('link', { name: 'Calendar', exact: true }).press('Enter');
     await expect(screen.getByTestId('calendar-week')).toBeVisible();
     // Age Home past the ambient refresh spacing without leaving the browser idle.
     await page.clock.setFixedTime(new Date(Date.now() + 61_000));
-    expect((await setDelay(2500)).status()).toBe(200);
-    const bootstrap = page.waitForResponse(response => new URL(response.url()).pathname === '/vela/v0/bootstrap',
-      { timeout: 5000 });
-    const [timings, response] = await Promise.all([measureHomeSwitch(page), bootstrap]);
-    expect(response.status()).toBe(200);
-    expect(timings.settled ?? Infinity).toBeLessThan(switchBudgetMs);
+    await page.route(bootstrapPath, async route => {
+      await allowRefresh.promise;
+      await route.continue();
+    });
+    await expectHomeSwitch(page, { cached: true });
+    const bootstrap = page.waitForResponse(response => bootstrapPath.test(response.url()), { timeout: switchTimeoutMs });
+    // Release only after the switch assertions. The response then proves Home
+    // did revalidate, and the result above proves it could paint independently.
+    allowRefresh.resolve();
+    expect((await bootstrap).status()).toBe(200);
   } finally {
-    await setDelay(0);
+    allowRefresh.resolve();
+    await page.unroute(bootstrapPath);
     await app.clearState();
   }
 });
@@ -106,7 +135,7 @@ test('opening Home for the first time from Calendar Week keeps the section visib
     await expect(screen.getByTestId('calendar-week')).toBeVisible();
     const page = runningBrowserPage(await browser.evaluate(() => location.origin));
     expect(await page.getByTestId('section-home:home').count()).toBe(0);
-    await measureHomeSwitch(page);
+    await expectHomeSwitch(page);
   } finally {
     await app.clearState();
   }
