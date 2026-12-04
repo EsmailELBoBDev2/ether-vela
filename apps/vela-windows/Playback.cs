@@ -128,7 +128,8 @@ internal sealed class Playback : IDisposable
             var path = SelectedPath();
             string key = $"{Str(plan,"sessionId")}:{Str(path,"id")}:{Num(plan,"sourceGeneration")}";
             string seekKey = $"{key}:{Num(plan,"seekGeneration")}";
-            if (source != key)
+            bool opening = source != key;
+            if (opening)
             {
                 CloseMediaProxy();
                 if (!(Str(path,"transport") == "hls" || Str(path,"transport") == "file" && Get(path,"original").ValueKind == JsonValueKind.True)) throw new InvalidOperationException();
@@ -150,9 +151,7 @@ internal sealed class Playback : IDisposable
             }
             if (seek != seekKey)
             {
-                double target = Math.Max(0, Num(plan, "positionSeconds") - offset);
-                // A channel joins at its edge: its plan position is not on mpv's timeline. Start over starts at its position.
-                pendingSeek = !LiveTimeline.IsLive(plan) ? target : LiveTimeline.IsStartOver(plan) && target > 0 ? target : null;
+                pendingSeek = LiveTimeline.PendingSeek(plan, Num(plan, "positionSeconds"), offset, opening);
                 seek = seekKey;
             }
 

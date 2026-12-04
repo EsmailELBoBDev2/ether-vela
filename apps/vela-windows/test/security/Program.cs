@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Security.Cryptography.X509Certificates;
 using Vela.Windows;
 
@@ -177,4 +178,20 @@ using (var closed = new ManualResetEventSlim())
     Expect(worker.Unresponsive(TimeSpan.FromSeconds(10)), "The window can see a failed worker");
 }
 
-Console.WriteLine("Windows security and playback worker checks passed.");
+using (var vod = JsonDocument.Parse("{}"))
+using (var channel = JsonDocument.Parse("""{"live":{}}"""))
+using (var startOver = JsonDocument.Parse("""{"live":{"mode":"startOver"}}"""))
+{
+    Expect(LiveTimeline.PendingSeek(vod.RootElement, 90, 90, opening: true) == null,
+        "A newly opened stream starts at its own timeline origin without seeking");
+    Expect(LiveTimeline.PendingSeek(vod.RootElement, 90, 90, opening: false) == 0,
+        "Seeking back to zero on an open stream still works");
+    Expect(LiveTimeline.PendingSeek(vod.RootElement, 100, 90, opening: true) == 10,
+        "A new stream resumes at the requested relative position");
+    Expect(LiveTimeline.PendingSeek(channel.RootElement, 90, 0, opening: true) == null,
+        "A live channel starts at the edge");
+    Expect(LiveTimeline.PendingSeek(startOver.RootElement, 90, 0, opening: true) == 90,
+        "Start over keeps its requested position");
+}
+
+Console.WriteLine("Windows security and playback checks passed.");
