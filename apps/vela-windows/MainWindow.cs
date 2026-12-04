@@ -17,7 +17,7 @@ internal sealed class MainWindow : Form
     // reach plain-HTTP servers on the LAN; every server the viewer adds is cross-origin to it.
     internal const string AppOrigin = "http://vela.localhost";
     private static readonly Uri AppStart = new(AppOrigin + "/vela/");
-    private Uri recoveryPage = AppStart;
+    private Uri currentAppPage = AppStart;
     private bool recoveringWebView;
     private DateTimeOffset lastWebViewRecovery;
     private DateTimeOffset noticeUntil;
@@ -130,8 +130,8 @@ internal sealed class MainWindow : Form
             environment.BrowserProcessExited += (_, _) => browserExited.TrySetResult();
             browser.CoreWebView2.SourceChanged += (sender, _) =>
             {
-                if (ReferenceEquals(browser, installedView) && sender is CoreWebView2 view)
-                    recoveryPage = WebViewRecovery.Destination(AppStart, view.Source);
+                if (ReferenceEquals(browser, installedView) && sender is CoreWebView2 view &&
+                    Trusted(view.Source)) currentAppPage = new Uri(view.Source);
             };
             browser.CoreWebView2.ProcessFailed += (_, e) =>
             {
@@ -204,7 +204,10 @@ internal sealed class MainWindow : Form
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
 
-        if (failure.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or
+        var kind = failure.ProcessFailedKind;
+        bool lostInteractiveFrame = kind == CoreWebView2ProcessFailedKind.FrameRenderProcessExited &&
+            currentAppPage.AbsolutePath.StartsWith("/vela/play/app/", StringComparison.Ordinal);
+        if (!lostInteractiveFrame && kind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or
             CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
         if (recoveringWebView || IsDisposed || Disposing) return;
         if (DateTimeOffset.Now - lastWebViewRecovery < TimeSpan.FromSeconds(15))
@@ -213,8 +216,8 @@ internal sealed class MainWindow : Form
             return;
         }
 
-        var destination = recoveryPage;
-        bool recreate = failure.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+        var destination = WebViewRecovery.Destination(AppStart, currentAppPage.AbsoluteUri);
+        bool recreate = kind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
         lastWebViewRecovery = DateTimeOffset.Now;
         recoveringWebView = true;
         ShowError("Recovering Vela…");
