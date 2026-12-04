@@ -135,6 +135,7 @@ const server = http.createServer((request, response) => {
     return;
   }
   const useMock = requested.pathname.startsWith('/vela/v0/')
+    || requested.pathname.startsWith('/jellyfin/')
     || requested.pathname.startsWith('/__admin/')
     || requested.pathname.startsWith('/sessions/media/')
     || requested.pathname.startsWith('/reading/media/');

@@ -64,3 +64,47 @@ test('signing out of Plex keeps the signed-in Ether server reachable through Bac
     await page.unroute(plexApi);
   }
 });
+
+test('signing out from a Jellyfin library and returning to Ether opens Ether Home', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+
+  await screen.getByTestId('profile-menu').tap();
+  await screen.getByTestId('server-add').first().click();
+  await screen.getByTestId('auth-add').click();
+  await screen.getByTestId('connect-address-open').click();
+  await screen.getByRole('textbox', 'Server address').fill(`${origin}/jellyfin`);
+  await screen.getByTestId('connect-continue').click();
+  await screen.getByRole('textbox', 'Username').fill('demo');
+  await screen.getByRole('textbox', 'Password').fill('vela');
+  await screen.getByRole('button', 'Sign in').press('Enter');
+
+  const library = screen.getByRole('link', 'Jellyfin Movies');
+  await expect(library).toBeVisible();
+  await library.click();
+  await expect(screen.getByTestId('section-library:jellyfin-movies')).toBeVisible();
+  await expect(screen.getByText('Jellyfin Fixture Film', { exact: true }).first()).toBeVisible();
+
+  await screen.getByTestId('profile-menu').tap();
+  await screen.getByTestId('sign-out').tap();
+  await screen.getByTestId('auth-back').tap();
+  const ether = screen.getByTestId('server-ether');
+  await expect(ether.getByText('Signed in', { exact: true })).toBeVisible();
+  const wrongServerReads: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/vela/v0/libraries/jellyfin-movies/')) wrongServerReads.push(path);
+  });
+  await ether.tap();
+
+  await expect(screen.getByTestId('section-home:home')).toBeVisible();
+  expect(new URL(await browser.url()).pathname).toBe('/vela/');
+  await expect(library).toBeHidden();
+
+  await page.goBack();
+  await expect(screen.getByTestId('section-home:home')).toBeVisible();
+  await expect(screen.getByTestId('section-library:jellyfin-movies')).toBeHidden();
+  await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/');
+  expect(wrongServerReads).toEqual([]);
+});

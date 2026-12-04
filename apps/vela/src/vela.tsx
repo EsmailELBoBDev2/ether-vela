@@ -7,7 +7,9 @@ import type { SkinDocument } from '@vela/protocol/skin';
 // live TV) under core's provider, the built-in skin documents, and the host each route draws
 // with (the active document, the view state documents read, and what presses do). A signed-out
 // server sends the viewer to /sign-in.
-import { usePathname } from 'expo-router';
+import { useNavigationContainerRef, usePathname, useRootNavigationState } from 'expo-router';
+import { routeOwner } from './return-to';
+import { homeReset, focusedRouteKey } from './route-session';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform } from 'react-native';
@@ -247,7 +249,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useLibraryViews(store);
   const live = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
-  useSignedOutGate(state);
+  useRouteSession(state);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
   const hidden = homeHiddenLibraries(state);
   useTopShelf(auth, state.home, hidden);
@@ -274,10 +276,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
 
   const manageLibraries = canManageLibraries(auth);
   const serverSwitch = useMemo(
-    () => ({ servers, actions: store.servers, selectServer: (id: string) => {
-      if (id !== store.getState().servers.selectedId && store.servers.has(id)) router.dismissTo('/');
-      return store.servers.select(id);
-    }, brandingName: state.appearance.value?.branding?.name, consoleUrl, openConnect: () => router.push('/connect'),
+    () => ({ servers, actions: store.servers, brandingName: state.appearance.value?.branding?.name, consoleUrl, openConnect: () => router.push('/connect'),
       ...(state.downloads.supported ? { openDownloads: () => router.push('/downloads') } : {}),
       ...(manageLibraries ? { openLibraries: () => router.push('/libraries') } : {}),
     }),
@@ -321,17 +320,52 @@ function offlineAccess(state: VelaState, pathname: string): boolean {
     allowsOfflineRoute(auth.phase, pathname, id => downloads.items.some(item => item.titleId === id && isPlayableDownload(item)), waitingForSignIn);
 }
 
-function useSignedOutGate(state: VelaState): void {
-  const { phase } = state.auth;
+function useRouteSession(state: VelaState): void {
+  const { auth } = state;
+  const { phase, serverId } = auth;
   const pathname = usePathname();
+  const navigation = useNavigationContainerRef();
+  const navigationState = useRootNavigationState();
+  const key = focusedRouteKey(navigationState);
+  const currentOwner = routeOwner(auth);
+  const lastViewer = useRef<{ serverId: string; owner: string } | undefined>(undefined);
+  const lastServer = useRef('');
+  const serverChanged = useRef(false);
+  // Browser Back can restore a snapshot even after the in-app stack was reset.
+  const visited = useRef(new Map<string, string>());
+  const sequence = useRef(0);
   const allowed = offlineAccess(state, pathname);
   const waiting = (phase === 'offline' || phase === 'signed-out') && state.downloads.supported && !state.downloads.hydrated;
+
+  useLayoutEffect(() => {
+    if (serverId !== lastServer.current && lastServer.current) serverChanged.current = true;
+    lastServer.current = serverId;
+    if (phase !== 'signed-in' || !key || !currentOwner) return;
+    const previous = lastViewer.current;
+    const routeViewer = visited.current.get(key);
+    const reset = homeReset(navigationState, sequence.current);
+    if (!reset) return;
+    sequence.current = reset.payload.routeKeySeq;
+    if (serverChanged.current || previous && previous.owner !== currentOwner || routeViewer && routeViewer !== currentOwner) {
+      lastViewer.current = { serverId, owner: currentOwner };
+      serverChanged.current = false;
+      navigation.dispatch(reset);
+    } else {
+      lastViewer.current = { serverId, owner: currentOwner };
+      if (!SIGNED_OUT_ROUTES.includes(pathname)) visited.current.set(key, currentOwner);
+    }
+  }, [currentOwner, key, navigation, navigationState, pathname, phase, serverId]);
+
   useEffect(() => {
     if (!waiting && (phase === 'signed-out' || phase === 'offline') && !allowed) {
       const search = Platform.OS === 'web' ? window.location.search : '';
-      router.replace({ pathname: '/sign-in', params: { returnTo: `${pathname}${search}` } });
+      const previous = lastViewer.current;
+      const owner = previous?.serverId === serverId ? previous.owner : currentOwner;
+      router.replace({ pathname: '/sign-in', params: {
+        returnTo: `${pathname}${search}`, returnToServer: serverId, returnToOwner: owner,
+      } });
     }
-  }, [phase, pathname, allowed, waiting]);
+  }, [phase, pathname, allowed, waiting, serverId, currentOwner]);
 }
 
 interface AppHostProps {

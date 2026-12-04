@@ -23,6 +23,16 @@ test("Who's watching keeps a second Ether account and switches without signing i
   await expect(screen.getByRole('button', 'Second Viewer · 1 profile ✓')).toBeVisible();
   await screen.getByRole('button', 'Demo Viewer · 1 profile').click();
   await expect(picker).not.toBeVisible();
+  await screen.getByRole('link', 'Movies', { exact: true }).first().click();
+  await expect(screen.getByTestId('section-library:movies')).toBeVisible();
+  await open();
+  await screen.getByRole('button', 'Second Viewer · 1 profile').click();
+  await expect(picker).not.toBeVisible();
+  await expect(screen.getByTestId('section-home:home')).toBeVisible();
+  await expect(screen.getByTestId('section-library:movies')).toBeHidden();
+  await open();
+  await screen.getByRole('button', 'Demo Viewer · 1 profile').click();
+  await expect(picker).not.toBeVisible();
   await open();
   await expect(screen.getByRole('button', 'Demo Viewer · 1 profile ✓')).toBeVisible();
   await screen.getByRole('button', 'Remove Second Viewer').click();

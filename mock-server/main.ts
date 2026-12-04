@@ -1,3 +1,4 @@
+import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
@@ -1670,6 +1671,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
 
 async function dispatch(req: Request): Promise<Response> {
   const url = new URL(req.url);
+  if (url.pathname.startsWith('/jellyfin/')) return mockJellyfin(req, url);
   const counter = mockCounterResource(req, origin);
   if (counter) return counter;
   if (url.pathname === '/__admin/plugin-library-search' && ['POST', 'DELETE'].includes(req.method)) {
