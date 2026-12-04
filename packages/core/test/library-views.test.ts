@@ -10,6 +10,10 @@ import {
 import { StateBox } from '../src/store/state';
 import { createVela, type VelaState } from '../src';
 import { ServerRegistry } from '../src/session/servers';
+import type { DownloadsPort } from '../src/store/downloads';
+import type { Session } from '../src/store/session';
+import { libraryOrderKey } from '../src/library-order';
+import { seriesTrackKey } from '../src/series-tracks';
 import { MemoryStore, restoreFetch, routeFetch, tokens } from './helpers';
 
 const defaults = { view: 'recommended', sort: 'server', direction: 'asc' } as const;
@@ -138,7 +142,7 @@ describe('forgetting a server', () => {
   const TWO = '00000000-0000-4000-8000-000000000002';
   /** A store with two listed servers whose writes to `failing` keys throw; `events` has each
    * removed server with the servers listed when its library views heard of it. */
-  const removal = (extra: Record<string, string> = {}) => {
+  const removal = (extra: Record<string, string> = {}, downloads?: DownloadsPort) => {
     const failing = new Set<string>();
     const secrets = new class extends MemoryStore {
       override set(key: string, value: string) {
@@ -151,7 +155,7 @@ describe('forgetting a server', () => {
       { id: TWO, kind: 'plex', name: 'Two', origin: 'http://two.test', basePath: '/' },
     ] }));
     for (const [key, value] of Object.entries(extra)) secrets.set(key, value);
-    const vela = createVela({ secrets, device: { name: 'Web', platform: 'web' }, appVersion: '0.1.0', artWidth: 640, rendererVersion: 1, media: {} as never });
+    const vela = createVela({ secrets, device: { name: 'Web', platform: 'web' }, appVersion: '0.1.0', artWidth: 640, rendererVersion: 1, media: {} as never, downloads });
     const listed = () => (JSON.parse(secrets.get('vela.servers') ?? '{"servers":[]}') as { servers: { id: string }[] }).servers.map(record => record.id);
     const events: string[] = [];
     vela.libraryViews.serverRemoved = id => { events.push(`removed ${id} ${listed().join(',')}`); };
@@ -205,6 +209,61 @@ describe('forgetting a server', () => {
       restoreFetch();
     }
   });
+
+  /** The first removal of TWO waits in its credentials clear, before anything else, until `release()`. */
+  const paused = (vela: ReturnType<typeof removal>['vela']) => {
+    let release = () => {};
+    let reach = () => {};
+    const reached = new Promise<void>(resolve => { reach = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const credentials = (vela.servers as unknown as { session: Session }).session.connection(TWO).credentials;
+    const clear = credentials.set.bind(credentials);
+    let once = true;
+    credentials.set = async tokens => {
+      if (!tokens && once) { once = false; reach(); await gate; }
+      return clear(tokens);
+    };
+    return { reached, release: () => release() };
+  };
+
+  /** Saved downloads and queued offline progress for both servers; `failWrites` makes saving them fail. */
+  const offline = () => {
+    const item = (serverId: string) => ({ serverId, viewerId: 'viewer-1', titleId: 'title-1', status: 'completed', bytesWritten: 10 });
+    const entry = (serverId: string) => ({ serverId, viewerId: 'viewer-1', titleId: 'title-1', positionSeconds: 60, observedAt: '2026-01-01T00:00:00Z' });
+    const state = { failWrites: false, written: [] as unknown[], removed: [] as string[] };
+    const snapshot = { items: [item(ONE), item(TWO)], outbox: [entry(ONE), entry(TWO)] };
+    const port = {
+      baseDirectoryUrl: () => 'file:///downloads/',
+      readSnapshot: async () => snapshot,
+      writeSnapshot: async (next: unknown) => {
+        if (state.failWrites) throw new Error('disk full');
+        state.written.push(next);
+      },
+      freeBytes: async () => null,
+      startTransfer: async () => {},
+      pauseTransfer: async () => {},
+      resumeTransfer: async () => {},
+      removeTitle: async () => {},
+      removeViewer: async () => {},
+      removeServer: async (id: string) => { state.removed.push(id); },
+    } as unknown as DownloadsPort;
+    const held = (vela: ReturnType<typeof removal>['vela']) => {
+      const { allItems, outbox } = vela.getState().downloads;
+      return [...new Set([...allItems, ...outbox].map(saved => saved.serverId))].sort();
+    };
+    return { port, state, held };
+  };
+
+  /** A library order and a series track choice saved for each server. */
+  const choices = (vela: ReturnType<typeof removal>['vela']) => {
+    const stored = (make: (id: string) => string, value: unknown) => Object.fromEntries([ONE, TWO].map(id => [make(id), value]));
+    vela.libraryOrders.load(stored(id => libraryOrderKey(id, 'viewer-1'), { order: ['movies', 'shows'], hidden: [] }));
+    vela.seriesTracks.load(stored(id => seriesTrackKey(id, 'viewer-1', 'show-1'), { audio: { language: 'en' }, updatedAt: 1 }));
+    return () => {
+      const state = vela.getState();
+      return { orders: Object.keys(state.libraryOrders).length, tracks: Object.keys(state.seriesTracks).length };
+    };
+  };
 
   /** Records, in order, each forget listener that heard of a removed server; library views throw
    * the reset error while `resetFails` holds. */
@@ -343,16 +402,8 @@ describe('forgetting a server', () => {
       ] }));
       let fails = true;
       vela.libraryViews.serverRemoved = () => { if (fails) throw new Error('Library views could not be reset for this server'); };
-      // The duplicate drop pauses while its downloads are removed.
-      let release = () => {};
-      let paused = () => {};
-      const reached = new Promise<void>(resolve => { paused = resolve; });
-      const gate = new Promise<void>(resolve => { release = resolve; });
-      const removeDownloads = vela.downloads.removeServer.bind(vela.downloads);
-      vela.downloads.removeServer = async (id: string) => {
-        if (id === TWO && fails) { paused(); await gate; }
-        return removeDownloads(id);
-      };
+      // The duplicate drop pauses while its credentials are cleared.
+      const { reached, release } = paused(vela);
       const refreshing = vela.servers.refresh();
       await reached;
       const forgetting = vela.servers.remove(TWO);
@@ -368,24 +419,14 @@ describe('forgetting a server', () => {
     }
   });
 
-  /** The two Plex rows of one server, ONE selected, so TWO is dropped as a duplicate; TWO's download
-   * removal waits until `release()`. */
+  /** The two Plex rows of one server, ONE selected, so TWO is dropped as a duplicate; the first
+   * removal of TWO waits in its credentials clear until `release()`. */
   const duplicates = (setup: ReturnType<typeof removal>) => {
     setup.secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
       { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/', machineIdentifier: 'machine-1' },
       { id: TWO, kind: 'plex', name: 'One', origin: 'http://two.test', basePath: '/', machineIdentifier: 'machine-1' },
     ] }));
-    let release = () => {};
-    let paused = () => {};
-    const reached = new Promise<void>(resolve => { paused = resolve; });
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const removeDownloads = setup.vela.downloads.removeServer.bind(setup.vela.downloads);
-    let once = true;
-    setup.vela.downloads.removeServer = async (id: string) => {
-      if (id === TWO && once) { once = false; paused(); await gate; }
-      return removeDownloads(id);
-    };
-    return { reached, release: () => release() };
+    return paused(setup.vela);
   };
   const RESET = 'Library views could not be reset for this server';
 
@@ -398,6 +439,8 @@ describe('forgetting a server', () => {
       const forgetting = setup.vela.servers.remove(TWO);
       await reached;
       const refreshing = setup.vela.servers.refresh();
+      // Let the drop reach the Forget still pending before it goes on.
+      await new Promise(resolve => setTimeout(resolve, 0));
       release();
       expect(await forgetting).toEqual({ id: '', error: RESET });
       await expect(refreshing).resolves.toBeUndefined();
@@ -471,7 +514,7 @@ describe('forgetting a server', () => {
     }
   });
 
-  test('a dropped Plex duplicate ends as removed even when its library views cannot be reset', async () => {
+  test('a dropped Plex duplicate ends as removed even when its library views cannot be reset, and no other forget listener hears of it', async () => {
     routeFetch({});
     try {
       const { secrets, vela, listed } = removal();
@@ -483,9 +526,99 @@ describe('forgetting a server', () => {
       listeners(vela, events, () => true);
       await vela.servers.refresh();
       expect(listed()).toEqual([ONE]);
-      expect(events).toEqual([`series ${TWO}`, `orders ${TWO}`]);
+      expect(events).toEqual([]);
     } finally {
       restoreFetch();
+    }
+  });
+
+  test('a removal whose library views cannot be reset keeps the server\'s downloads and queued offline progress, and a retry removes them', async () => {
+    routeFetch({});
+    try {
+      const { port, state, held } = offline();
+      const { vela, listed } = removal({}, port);
+      await vela.downloads.hydrate();
+      let fails = true;
+      vela.libraryViews.serverRemoved = () => { if (fails) throw new Error(RESET); };
+      expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: RESET });
+      expect(listed()).toEqual([ONE, TWO]);
+      expect(held(vela)).toEqual([ONE, TWO]);
+      expect(state.removed).toEqual([]);
+      expect(state.written).toEqual([]);
+      fails = false;
+      expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
+      expect(listed()).toEqual([ONE]);
+      expect(held(vela)).toEqual([ONE]);
+      expect(state.removed).toEqual([TWO]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a removal whose downloads cannot be saved as removed returns that error with the server gone and its downloads no longer held', async () => {
+    routeFetch({});
+    try {
+      const { port, state, held } = offline();
+      const { vela, listed } = removal({}, port);
+      await vela.downloads.hydrate();
+      const events: string[] = [];
+      listeners(vela, events, () => false);
+      state.failWrites = true;
+      expect(await vela.servers.remove(TWO)).toEqual({ id: '', error: 'disk full' });
+      expect(listed()).toEqual([ONE]);
+      expect(vela.getState().servers.list.map(row => row.id)).toEqual([ONE]);
+      expect(events).toEqual([`views ${TWO}`, `series ${TWO}`, `orders ${TWO}`]);
+      expect(held(vela)).toEqual([ONE]);
+      // The next save of the downloads writes the list without them.
+      state.failWrites = false;
+      await vela.downloads.removeServer(ONE);
+      expect(state.written).toEqual([{ items: [], outbox: [] }]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('Forget joining a pending Plex duplicate drop whose library views cannot be reset keeps the row, its library order, series track choices and downloads', async () => {
+    routeFetch({});
+    try {
+      const { port, state, held } = offline();
+      const setup = removal({}, port);
+      const { vela, listed } = setup;
+      await vela.downloads.hydrate();
+      const kept = choices(vela);
+      const { reached, release } = duplicates(setup);
+      vela.libraryViews.serverRemoved = () => { throw new Error(RESET); };
+      const refreshing = vela.servers.refresh();
+      await reached;
+      const forgetting = vela.servers.remove(TWO);
+      release();
+      expect(await forgetting).toEqual({ id: '', error: RESET });
+      await refreshing;
+      expect(listed()).toEqual([ONE, TWO]);
+      expect(kept()).toEqual({ orders: 2, tracks: 2 });
+      expect(held(vela)).toEqual([ONE, TWO]);
+      expect(state.removed).toEqual([]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a registry put back where the host\'s own server was hidden hides it again after another window saved it as the fallback and added a server', () => {
+    const host = 'https://host.example';
+    for (const selects of [false, true]) {
+      const secrets = new MemoryStore();
+      const registry = new ServerRegistry(secrets, host);
+      const added = registry.add('jellyfin', 'Added', 'https://added.example');
+      registry.select(added.id);
+      registry.remove('ether');
+      const restore = registry.remove(added.id);
+      // The other window, finding no server, falls back to the host's own; adding one saves that.
+      const other = new ServerRegistry(secrets, host);
+      expect(other.read()).toMatchObject({ selectedId: 'ether', servers: [{ id: 'ether' }] });
+      const third = other.add('plex', 'Third', 'https://third.example');
+      if (selects) other.select(third.id);
+      restore();
+      expect(registry.read()).toEqual({ selectedId: selects ? third.id : added.id, servers: [added, third], hiddenEtherOrigin: host });
     }
   });
 

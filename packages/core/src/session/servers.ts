@@ -164,9 +164,11 @@ export class ServerRegistry {
       const read = this.read(), record = current.servers[index]!;
       if (read.servers.some(s => s.id === id || (s.kind === record.kind && s.origin === record.origin && s.basePath === record.basePath))) return;
       // The last row removed while the host's own server was hidden: reading the empty list shows it
-      // again, so it is hidden again as it was.
-      const rehide = !servers.length && !!this.etherOrigin && current.hiddenEtherOrigin === this.etherOrigin && read.servers.every(s => s.id === 'ether');
-      const now = rehide ? { ...read, servers: [], selectedId, hiddenEtherOrigin: current.hiddenEtherOrigin } : read;
+      // again (and another window may have saved it so), so it is hidden again as it was, and the
+      // selection it took falls back as the removal left it.
+      const rehide = !servers.length && !!this.etherOrigin && current.hiddenEtherOrigin === this.etherOrigin && read.hiddenEtherOrigin !== this.etherOrigin;
+      const now = rehide ? { ...read, servers: read.servers.filter(s => s.id !== 'ether'),
+        selectedId: read.selectedId === 'ether' ? selectedId : read.selectedId, hiddenEtherOrigin: current.hiddenEtherOrigin } : read;
       const identity = current.etherIds?.[id];
       const at = Math.min(index, now.servers.length);
       this.write({ ...now,

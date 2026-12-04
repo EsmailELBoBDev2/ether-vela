@@ -360,10 +360,18 @@ export class Servers {
       } catch {
         // Unreachable: the local session is still forgotten.
       }
-      await this.forgetServer(id);
+      let failed: { error: unknown } | undefined;
+      try {
+        await this.forgetServer(id);
+      } catch (error) {
+        // Removed all the same (its downloads could not be saved as removed): the list follows.
+        if (this.has(id)) throw error;
+        failed = { error };
+      }
       if (this.session.hasServer()) this.session.selected();
       else this.session.clearSelection();
       await this.refresh();
+      if (failed) throw failed.error;
       return { id, error: '' };
     } catch (error) {
       return { id: '', error: message(error, 'Server could not be removed') };
@@ -371,8 +379,9 @@ export class Servers {
   }
 
   /** A forget listener that throws (library views that could not be reset) puts the registry back
-   * and stops the removal, so it can be tried again; `bestEffort` ends the removal anyway, unless a
-   * removal that is not best effort joined it. */
+   * and stops the removal before the server's downloads or any other choice are dropped, so it can be
+   * tried again; `bestEffort` leaves the row removed, unless a removal that is not best effort joined
+   * it. Downloads go last: a failure there is returned with the server already removed. */
   private async forgetServer(id: string, bestEffort = false): Promise<void> {
     const pending = this.forgetting.get(id);
     if (pending) {
@@ -389,7 +398,6 @@ export class Servers {
     const entry: { work: Promise<void>; failed?: { error: unknown; restore: () => void } } = { work: Promise.resolve() };
     const work = entry.work = (async () => {
       await this.session.connection(id).credentials.set(null);
-      await this.downloads?.removeServer(id);
       const restore = this.session.servers.remove(id);
       let failed: { error: unknown } | undefined;
       try {
@@ -398,7 +406,11 @@ export class Servers {
         try { restore(); } catch { /* The row stays removed. */ }
         throw error;
       }
-      if (failed) entry.failed = { error: failed.error, restore };
+      if (failed) {
+        entry.failed = { error: failed.error, restore };
+        return;
+      }
+      await this.downloads?.removeServer(id);
     })();
     this.forgetting.set(id, entry);
     try { await work; } finally { this.forgetting.delete(id); }

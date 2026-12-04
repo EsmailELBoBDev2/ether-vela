@@ -63,7 +63,7 @@ test('adding a working alias keeps the selected sign-in and returns the survivin
 });
 
 
-test('a merged alias ends as removed even when its library views cannot be reset', async () => {
+test('a merged alias ends as removed even when its library views cannot be reset, and no other forget listener hears of it', async () => {
   const { secrets, registry, old, recent, other } = fixture();
   registry.select(old.id);
   routeFetch({
@@ -80,7 +80,7 @@ test('a merged alias ends as removed even when its library views cannot be reset
   vela.libraryOrders.removeServer = id => { heard.push(`orders ${id}`); };
   expect(await vela.servers.add('ether', recent.name, recent.origin)).toEqual({ id: old.id, error: '' });
   expect(registry.read()).toMatchObject({ selectedId: old.id, servers: [{ ...old, origin: recent.origin }, other] });
-  expect(heard).toEqual([`series ${recent.id}`, `orders ${recent.id}`]);
+  expect(heard).toEqual([]);
 });
 test('legacy duplicates move selection to the signed-in record and leave unproved addresses alone', async () => {
   const { secrets, registry, old, recent, other, credentials } = fixture();

@@ -280,16 +280,14 @@ export class Session {
   }
 
   /** Forget a removed server's connection. Its listeners run first, in order: one that throws stops
-   * the forget there, unless `bestEffort`, which runs the rest, forgets the connection anyway and
-   * returns the first error. */
+   * the forget there, and `bestEffort` returns its error instead of throwing it. */
   forget(id: string, bestEffort = false): { error: unknown } | undefined {
-    let failed: { error: unknown } | undefined;
     for (const listener of [...this.forgetListeners]) {
-      try { listener(id); } catch (error) { if (!bestEffort) throw error; failed ??= { error }; }
+      try { listener(id); } catch (error) { if (!bestEffort) throw error; return { error }; }
     }
     this.connections.delete(id);
     this.serverSessionChanged(id);
-    return failed;
+    return undefined;
   }
 
   tokens(connection: Connection): Promise<V.Tokens | null> {
