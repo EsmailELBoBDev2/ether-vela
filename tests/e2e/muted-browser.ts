@@ -1,3 +1,4 @@
+import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version';
 import { surfaceOf, web, type WebOptions } from '@e2e-dev/web';
 
 const surfaces = new Set<NonNullable<ReturnType<typeof surfaceOf>>>();
@@ -47,7 +48,7 @@ export function mutedBrowser(browser: 'chromium' | 'webkit', options: {
     // The e2e runner disables service workers whenever it injects headers.
     // The mock proxy supplies the same headers while keeping the worker enabled.
     ...(options.allowSoftwareVisualizer ? { locale: 'en-US' } : {
-      headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': '19' },
+      headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
     }),
     initScripts: [mutePageMedia, ...(options.allowSoftwareVisualizer ? [() => {
       // Headless CI exposes WebGL through a software adapter. Exercise the actual scene renderer,
