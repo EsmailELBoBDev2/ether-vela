@@ -41,16 +41,6 @@ const SCREEN_VIEWPORTS: (ScreenViewport & { name: string })[] = [
 ];
 
 const UI_KEYS = new Set(Object.keys(uiDefaults));
-const VALID_ACTIONS = new Set([
-  'select', 'person', 'play', 'pickHero', 'home', 'search', 'live', 'library',
-  'toggle', 'open', 'close', 'reset', 'openPicker', 'toggleExitConfirmation', 'switchProfile', 'playlists', 'manageLibraries', 'downloads', 'addServer', 'addToPlaylist', 'signOut', 'moreRow', 'playExtra', 'openDiscMenu', 'openVersions', 'back',
-  'retry', 'only', 'clearSearch', 'focusSearch', 'pageNext', 'pagePrev',
-  'librarySort', 'librarySortFlip', 'libraryFilter', 'libraryMore', 'libraryView',
-  'signIn', 'startQuick', 'cancelQuick', 'goSecure', 'collectionMore', 'personMore',
-  'watch', 'preview', 'zap', 'tuneIn', 'unmute', 'guide', 'multiview',
-  'searchLibrary', 'searchSort', 'searchDirection', 'searchKind', 'searchMore', 'openHit', 'retryDescriptive',
-  'navigate', 'setParam', 'plugin', 'openLink', 'dismiss',
-]);
 const STYLE_KEYS = new Set(['style', 'small', 'wide', 'tv', 'fold', 'hover', 'focus', 'groupHover', 'groupFocus', 'active', 'disabledStyle', 'inner']);
 
 export interface DocumentFinding {
@@ -166,10 +156,10 @@ export async function loadDocument(path: string): Promise<SkinDocument | ScreenD
   return (mod.default ?? Object.values(mod).find(v => v && typeof v === 'object' && 'schema' in (v as object))) as SkinDocument | ScreenDocument;
 }
 
-let documentSchema: Promise<Record<string, unknown>> | undefined;
-function schemaErrorsFor(json: string, isScreen: boolean): Promise<string[]> {
-  documentSchema ??= readFile(SCHEMA_FILE, 'utf8').then(text => JSON.parse(text) as Record<string, unknown>);
-  return documentSchema.then(schema => validate(isScreen ? schema : { ...schema, $ref: '#/$defs/SkinDocument' }, JSON.parse(json)));
+type DocumentSchema = Record<string, unknown> & { $defs: { Action: { enum: string[] } } };
+let documentSchema: Promise<DocumentSchema> | undefined;
+function getDocumentSchema(): Promise<DocumentSchema> {
+  return documentSchema ??= readFile(SCHEMA_FILE, 'utf8').then(text => JSON.parse(text) as DocumentSchema);
 }
 
 function longestString(value: unknown): number {
@@ -335,6 +325,10 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
   };
 
   const json = JSON.stringify(loaded);
+  const schema = await getDocumentSchema();
+  const validActions = new Set(schema.$defs.Action.enum);
+  const schemaErrors = validate(isScreen ? schema : { ...schema, $ref: '#/$defs/SkinDocument' }, JSON.parse(json));
+  for (const err of schemaErrors) addFinding('error', 'schema', err.split(':')[0] || '/', err);
   const bytes = new TextEncoder().encode(json).length;
   const longest = longestString(loaded);
 
@@ -343,8 +337,6 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     const id = `${doc.screen}/${doc.page}`;
 
     // 1. Schema check
-    const schemaErrors = await schemaErrorsFor(json, true);
-    for (const err of schemaErrors) addFinding('error', 'schema', err.split(':')[0] || '/', err);
     if (doc.schema !== 1) {
       const msg = `Screen document schema ${String(doc.schema)} is not supported`;
       schemaErrors.push(msg);
@@ -524,7 +516,7 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     // 7. Actions & vela.* rules (velaUseProblems)
     const declaredActions = Object.keys(doc.actions ?? {}).sort();
     const declaredActionSet = new Set(declaredActions);
-    const unknownActions = [...scan.actionsUsed].filter(a => !VALID_ACTIONS.has(a)).sort();
+    const unknownActions = [...scan.actionsUsed].filter(a => !validActions.has(a)).sort();
     const undeclaredPlugin = [...scan.pluginActionsUsed]
       .filter(a => !declaredActionSet.has(a) && !(doc.owner === 'vela' && a in VELA_ACTIONS))
       .sort();
@@ -669,8 +661,6 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
   // SkinDocument branch
   const doc = loaded as SkinDocument;
   const id = doc.id;
-  const schemaErrors = await schemaErrorsFor(json, false);
-  for (const err of schemaErrors) addFinding('error', 'schema', err.split(':')[0] || '/', err);
   if (doc.schema !== 1) {
     const msg = `Skin document schema ${String(doc.schema)} is not supported`;
     schemaErrors.push(msg);
@@ -796,7 +786,7 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     addFinding('error', 'icons', 'icons', msg);
   }
 
-  const unknownActions = [...scan.actionsUsed].filter(a => !VALID_ACTIONS.has(a)).sort();
+  const unknownActions = [...scan.actionsUsed].filter(a => !validActions.has(a)).sort();
   const actionErrors = unknownActions.map(a => `Unknown press action ${a}`);
   for (const err of actionErrors) addFinding('error', 'actions', 'actions', err);
 

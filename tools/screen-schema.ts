@@ -202,10 +202,14 @@ export function validate(schema: Schema, value: unknown, at = '', root: Schema =
   if ('const' in schema && value !== schema.const) return [`${at}: is not ${JSON.stringify(schema.const)}`];
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not one of ${schema.enum.length} values`];
   if (Array.isArray(schema.anyOf)) {
-    const tries = (schema.anyOf as Schema[]).map(s => validate(s, value, at, root));
-    if (tries.some(t => t.length === 0)) return [];
-    // The closest branch (fewest problems) explains the failure best.
-    return tries.sort((a, b) => a.length - b.length)[0]!;
+    let closest: string[] | undefined;
+    for (const option of schema.anyOf as Schema[]) {
+      const problems = validate(option, value, at, root);
+      if (problems.length === 0) return [];
+      // The closest branch (fewest problems) explains the failure best.
+      if (!closest || problems.length < closest.length) closest = problems;
+    }
+    return closest ?? [`${at}: has no matching schema`];
   }
   if (Array.isArray(schema.allOf)) return (schema.allOf as Schema[]).flatMap(s => validate(s, value, at, root));
   const type = schema.type;
