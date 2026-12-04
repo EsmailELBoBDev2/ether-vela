@@ -1,4 +1,4 @@
-import type { Node, Style } from '../../../protocol/skin';
+import type { Node, Style } from '@vela/protocol/skin';
 
 /** Apply the library's shape to each document's existing card layout after templates expand. */
 export function withLibraryPresentation(node: Exclude<Node, { type: 'use' }>, small: () => boolean): Exclude<Node, { type: 'use' }> {

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DownloadGrant, ServerCapabilities, TitleDetail, Tokens } from '../../packages/protocol/types';
+import type { DownloadGrant, ServerCapabilities, TitleDetail, Tokens } from '@vela/protocol/types';
 import { launchMock } from './launch';
 
 test('original download tickets preserve file identity, support ranges and enforce policy and quota', async () => {

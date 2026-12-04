@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -12,23 +10,28 @@ public sealed class MediaProxy : IDisposable
 {
     private const int MaxPlaylistBytes = 2 * 1024 * 1024;
     private readonly HttpListener listener = new();
-    private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     private readonly CancellationTokenSource stopping = new();
+    private const int MaxRoutes = 16384;
     private sealed record Resource(Uri Uri, LiveTimeline.Startup? Startup);
-    private readonly ConcurrentDictionary<string, Resource> resources = new();
+    private readonly MediaRoutes<Resource> resources = new(MaxRoutes);
     private readonly string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-    private readonly object accessLock = new();
-    private Uri? origin;
-    private string pathPrefix = "/";
-    private Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Uri origin;
+    private readonly string pathPrefix;
+    private readonly Dictionary<string, string> headers;
     private readonly Uri endpoint;
     private double targetDuration;
 
     /// <summary>The newest media playlist's EXT-X-TARGETDURATION (the live segment length), or null before one.</summary>
     public double? TargetDurationSeconds => Volatile.Read(ref targetDuration) is var value && value > 0 ? value : null;
 
-    public MediaProxy()
+    public MediaProxy(Uri origin, string pathPrefix, Dictionary<string, string> headers)
     {
+        this.origin = origin;
+        this.pathPrefix = pathPrefix;
+        this.headers = new(headers, StringComparer.OrdinalIgnoreCase);
+        if (!pathPrefix.StartsWith('/') || !MediaScope.Contains(origin, "/", origin))
+            throw new ArgumentException("Invalid media access grant.");
         // Reserve an ephemeral loopback port; HttpListener binds it immediately afterward.
         var socket = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         socket.Start();
@@ -40,34 +43,16 @@ public sealed class MediaProxy : IDisposable
         _ = AcceptAsync();
     }
 
-    public void SetAccess(string origin, string pathPrefix, Dictionary<string, string> headers)
-    {
-        var uri = Validate(new Uri(origin, UriKind.Absolute));
-        if (!pathPrefix.StartsWith('/')) throw new ArgumentException("Path prefix must be absolute.", nameof(pathPrefix));
-        lock (accessLock)
-        {
-            this.origin = uri;
-            this.pathPrefix = pathPrefix;
-            this.headers = new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase);
-        }
-    }
-
     public Uri Register(string source) => Register(source, null);
-    internal Uri Register(string source, LiveTimeline.Startup? startup) => Register(Validate(new Uri(source, UriKind.Absolute)), startup);
-    public Task<Uri> RegisterAsync(string source) => Task.FromResult(Register(source));
+
+    internal Uri Register(string source, LiveTimeline.Startup? startup) =>
+        Register(new Uri(origin, source), startup);
 
     private Uri Register(Uri source, LiveTimeline.Startup? startup)
     {
-        string id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        resources[id] = new(source, startup);
-        return new Uri(endpoint, id);
-    }
-
-    private static Uri Validate(Uri uri)
-    {
-        if (!uri.IsAbsoluteUri || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) || !string.IsNullOrEmpty(uri.UserInfo))
-            throw new ArgumentException("Only HTTP(S) URLs without user information are supported.");
-        return uri;
+        if (!MediaScope.Contains(origin, pathPrefix, source))
+            throw new HttpRequestException("Media is outside the session access grant.");
+        return new Uri(endpoint, resources.Register(new(source, startup)));
     }
 
     private async Task AcceptAsync()
@@ -80,20 +65,13 @@ public sealed class MediaProxy : IDisposable
         }
     }
 
-    private bool Scoped(Uri uri)
-    {
-        lock (accessLock)
-            return origin != null && uri.Scheme == origin.Scheme && uri.IdnHost == origin.IdnHost && uri.Port == origin.Port &&
-                (pathPrefix == "/" || uri.AbsolutePath.Equals(pathPrefix.TrimEnd('/'), StringComparison.Ordinal) || uri.AbsolutePath.StartsWith(pathPrefix.TrimEnd('/') + "/", StringComparison.Ordinal));
-    }
-
     private async Task ServeAsync(HttpListenerContext context)
     {
         try
         {
             var request = context.Request;
             string[] parts = request.Url!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            if ((request.HttpMethod != "GET" && request.HttpMethod != "HEAD") || parts.Length != 2 || parts[0] != token || !resources.TryGetValue(parts[1], out var resource))
+            if ((request.HttpMethod != "GET" && request.HttpMethod != "HEAD") || parts.Length != 2 || parts[0] != token || resources.Find(parts[1]) is not { } resource)
             { context.Response.StatusCode = 404; return; }
             Uri target = resource.Uri;
             HttpResponseMessage? upstream = null;
@@ -104,15 +82,15 @@ public sealed class MediaProxy : IDisposable
                     using var outgoing = new HttpRequestMessage(new HttpMethod(request.HttpMethod), target);
                     if (request.Headers["Range"] is string range) outgoing.Headers.TryAddWithoutValidation("Range", range);
                     if (request.Headers["If-Range"] is string ifRange) outgoing.Headers.TryAddWithoutValidation("If-Range", ifRange);
-                    lock (accessLock)
-                        if (Scoped(target)) foreach (var pair in headers) outgoing.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
+                    if (!MediaScope.Contains(origin, pathPrefix, target))
+                        throw new HttpRequestException("Media redirect is outside the session access grant.");
+                    foreach (var pair in headers) outgoing.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
                     upstream = await client.SendAsync(outgoing, HttpCompletionOption.ResponseHeadersRead, stopping.Token).ConfigureAwait(false);
                     if ((int)upstream.StatusCode < 300 || (int)upstream.StatusCode >= 400 || upstream.Headers.Location == null) break;
                     if (redirects >= 5) throw new HttpRequestException("Too many redirects.");
-                    var next = Validate(new Uri(target, upstream.Headers.Location));
-                    // Never follow redirects to local services on a different origin.
-                    if (!Scoped(next) && (next.IsLoopback || IPAddress.TryParse(next.Host, out var ip) && (IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && (ip.GetAddressBytes()[0] == 10 || ip.GetAddressBytes()[0] == 127 || ip.GetAddressBytes()[0] == 192 && ip.GetAddressBytes()[1] == 168 || ip.GetAddressBytes()[0] == 172 && ip.GetAddressBytes()[1] >= 16 && ip.GetAddressBytes()[1] <= 31 || ip.GetAddressBytes()[0] == 169 && ip.GetAddressBytes()[1] == 254))))) throw new HttpRequestException("Invalid redirect.");
-                    upstream.Dispose(); upstream = null; target = next;
+                    target = new Uri(target, upstream.Headers.Location);
+                    upstream.Dispose();
+                    upstream = null;
                 }
                 var response = context.Response;
                 response.StatusCode = (int)upstream.StatusCode;
@@ -139,8 +117,8 @@ public sealed class MediaProxy : IDisposable
                     string rewritten = Regex.Replace(text, @"(?m)^(?!#)([^\r\n]+)|URI=""([^""]+)""", match =>
                     {
                         string value = match.Groups[1].Success ? match.Groups[1].Value.Trim() : match.Groups[2].Value;
-                        try { string url = Register(Validate(new Uri(target, value)), resource.Startup).ToString(); return match.Groups[1].Success ? url : "URI=\"" + url + "\""; }
-                        catch (ArgumentException) { return match.Groups[1].Success ? "" : "URI=\"\""; }
+                        string url = Register(new Uri(target, value), resource.Startup).ToString();
+                        return match.Groups[1].Success ? url : "URI=\"" + url + "\"";
                     });
                     byte[] bytes = Encoding.UTF8.GetBytes(rewritten); response.ContentLength64 = bytes.Length;
                     await response.OutputStream.WriteAsync(bytes, stopping.Token).ConfigureAwait(false);
@@ -159,6 +137,6 @@ public sealed class MediaProxy : IDisposable
 
     public void Dispose()
     {
-        stopping.Cancel(); listener.Close(); client.Dispose(); stopping.Dispose();
+        stopping.Cancel(); resources.Close(); listener.Close(); client.Dispose(); stopping.Dispose();
     }
 }

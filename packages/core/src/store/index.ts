@@ -179,7 +179,7 @@ export function createVela(options: VelaOptions): Vela {
   const servers = new Servers(box, session, options, downloads);
   const previews = new Previews(box, session);
   const home = new Home(box, session, width);
-  const catalogue = new Catalogue(box, session, width, {}, () => void home.refresh('mutation'), options.trailerEmbed === true, options.clientLaunch === true);
+  const catalogue = new Catalogue(box, session, width, {}, () => void home.refresh('mutation'), options.trailerEmbed === true, options.clientLaunch);
   const playlists = new Playlists(box, session, width);
   const music = new Music(box, session, width);
   const seriesTracks = new SeriesTracks(box, session);
@@ -202,6 +202,11 @@ export function createVela(options: VelaOptions): Vela {
   );
   const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
   const audio = new Audio(box, session, playback);
+  session.beforeViewerChange = async () => {
+    if (session.hasServer()) await session.beforeEndSession?.(session.selected());
+    await audio.stop();
+    await playback.stop();
+  };
   audio.setContinuation(id => music.continuation(id));
   const screens = new Screens(box, session, options.rendererVersion);
   const vela: Vela = {

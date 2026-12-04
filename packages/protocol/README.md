@@ -67,7 +67,7 @@ require a nonempty body `idempotencyKey`; no tokens in URL query parameters.
 | GET | /sessions/:id/subtitles/search | language (query, optional) | SubtitleSearchResponse (features.subtitleSearch) |
 | POST | /sessions/:id/subtitles/:offerId | Mutation | PlaybackPlan, or 202 PlaybackPreparing (features.subtitleSearch) |
 | GET | /sessions/:id/trickplay/:width/:sheet.jpg | bearer + device; optional If-None-Match | private JPEG sprite sheet or 304 |
-| GET | /live/channels | cursor, limit (query) | Page<Channel> |
+| GET | /live/channels | cursor, limit, compact (query; compact=1 with features.liveLineupBatch) | Page<Channel> |
 | GET | /live/guide | GuideQuery (query) | GuideResponse |
 | GET | /screens/:id/pages/:page/document | v, r, l (query); X-Vela-Screen-Renderer | ScreenDocument (screen.ts) |
 | GET | /screens/:id/pages/:page/data | sources, p.<param>, tz (query) | ScreenData |
@@ -100,6 +100,10 @@ Guide `channelIds` is a comma-separated list; window is half-open `[from,until)`
 return programmes overlapping the window, with original untrimmed times. Maximum
 window 24 hours; pages default 50, maximum 100. Children returns seasons for a show
 and episodes for a season. A show/season cannot itself start playback.
+
+When `features.liveLineupBatch.available` is true, `compact=1` on `GET /live/channels`
+allows a limit up to its advertised `maxLimit`. The response still projects the full
+`Channel` objects. Pass the same limit and `compact=1` with any continuation cursor.
 
 Media URLs are broker-owned `/sessions/media/<session>/<token>/master.m3u8`,
 variant playlists, CMAF init/segments, subtitle resources (including progressive

@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import { facetPage, facetValue } from '../library-facets';
 import { jellyfinFacetQuery, jellyfinFacets, type JellyfinFilters } from './facets';
 import type { RemoteSubtitle, SubtitleLanguages, SubtitleSearchResult, TitleActions } from '../media-actions';
@@ -1339,7 +1340,7 @@ export class JellyfinAdapter
             s.plan.subtitleTracks.push({ id: String(t.Index), kind: 'subtitle', name: t.DisplayTitle || t.Language || 'Subtitle', language: t.Language || 'und', codec: 'webvtt', delivery: { kind: 'external', format: 'webvtt', url } });
         }
         s.plan.revision++;
-        return structuredClone(s.plan);
+        return cloneJson(s.plan);
     }
     startPlayback(r: V.PlaybackRequest): Promise<V.PlaybackPlan> {
         let work = this.starts.get(r.idempotencyKey);
@@ -1558,7 +1559,7 @@ export class JellyfinAdapter
             const saved = s.mutations.get(r.idempotencyKey);
             if (saved) return saved;
             this.generation(s, r);
-            if (s.stopped) return structuredClone(s.plan);
+            if (s.stopped) return cloneJson(s.plan);
             if (r.kind === 'seek') {
                 if (!Number.isFinite(r.positionSeconds) || r.positionSeconds < 0)
                     throw this.error('request', 'invalid_position', 'Invalid playback position');
@@ -1588,12 +1589,12 @@ export class JellyfinAdapter
             };
             if (!s.stopped)
                 await this.report(s, r.kind === 'stop');
-            const result = structuredClone(s.plan);
+            const result = cloneJson(s.plan);
             s.mutations.set(r.idempotencyKey, result);
             return result;
         });
     }
-    async changeTracks(id: string, r: TrackCommand): Promise<V.PlaybackPlan> {
+    async changeTracks(id: string, r: TrackCommand, cursor?: import('../capabilities').TrackCursor): Promise<V.PlaybackPlan> {
         const s = this.session(id);
         return this.serialize(s, async () => {
             const saved = s.mutations.get(r.idempotencyKey);
@@ -1606,9 +1607,10 @@ export class JellyfinAdapter
             if (subtitle != null && !s.plan.subtitleTracks.some(t => t.id === subtitle)) throw this.error('request', 'invalid_track', 'Unknown subtitle track');
             const path = s.plan.paths.find(p => p.id === s.plan.selectedPathId);
             if (path?.kind !== 'direct') {
+                const position = cursor?.positionSeconds ?? s.plan.positionSeconds;
                 const info = await this.request<{ PlaySessionId?: string; MediaSources: MediaSource[] }>('POST', `Items/${e(s.itemId)}/PlaybackInfo`, {
                     UserId: (await this.credentials.get())?.viewer.id, MediaSourceId: s.source.Id,
-                    DeviceProfile: this.profile(s.client), StartTimeTicks: ticks(s.plan.positionSeconds),
+                    DeviceProfile: this.profile(s.client), StartTimeTicks: ticks(position),
                     AudioStreamIndex: audio === undefined ? undefined : this.trackIndex(audio),
                     SubtitleStreamIndex: subtitle == null ? -1 : this.trackIndex(subtitle),
                     IsPlayback: true, EnableDirectPlay: false, EnableDirectStream: true, EnableTranscoding: true,
@@ -1625,11 +1627,13 @@ export class JellyfinAdapter
                 }
                 s.source = source;
                 s.playSessionId = info.PlaySessionId ?? s.playSessionId;
-                s.plan = { ...s.plan, paths: [{ ...path!, readiness: 'ready', url, mimeType: source.TranscodingUrl ? 'application/vnd.apple.mpegurl' : 'video/mp4', sourceId: source.Id, transport: source.TranscodingUrl ? 'hls' : 'file', kind: source.SupportsDirectStream ? 'remux' : 'transcode', timelineOriginSeconds: s.plan.positionSeconds }], sourceGeneration: s.plan.sourceGeneration + 1 };
+                s.plan = { ...s.plan, positionSeconds: position,
+                    state: cursor ? (cursor.paused ? 'paused' : 'playing') : s.plan.state,
+                    paths: [{ ...path!, readiness: 'ready', url, mimeType: source.TranscodingUrl ? 'application/vnd.apple.mpegurl' : 'video/mp4', sourceId: source.Id, transport: source.TranscodingUrl ? 'hls' : 'file', kind: source.SupportsDirectStream ? 'remux' : 'transcode', timelineOriginSeconds: position }], sourceGeneration: s.plan.sourceGeneration + 1 };
             }
             s.plan = { ...s.plan, selectedAudioTrackId: audio, selectedSubtitleTrackId: subtitle, revision: s.plan.revision + 1 };
             await this.report(s);
-            const result = structuredClone(s.plan);
+            const result = cloneJson(s.plan);
             s.mutations.set(r.idempotencyKey, result);
             return result;
         });
@@ -1643,7 +1647,7 @@ export class JellyfinAdapter
     async sessionSnapshot(id: string): Promise<V.SessionSnapshot> {
         const s = this.session(id);
         return {
-            cursor: String(s.plan.revision), revision: s.plan.revision, plan: structuredClone(s.plan), publishedRanges: [], ...(s.sequence >= 0 ? {
+            cursor: String(s.plan.revision), revision: s.plan.revision, plan: cloneJson(s.plan), publishedRanges: [], ...(s.sequence >= 0 ? {
                 lastObservationSequence: s.sequence
             } : {})
         };

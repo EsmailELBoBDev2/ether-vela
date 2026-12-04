@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { ScreenDocument } from '../../packages/protocol/screen';
+import type { ScreenDocument } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../packages/core/src/screens/types';
 import { parseGfxinfoFramestats, summarizeFrames } from './gfxinfo';
 import { auditRecordPushIsolation } from './record-push';

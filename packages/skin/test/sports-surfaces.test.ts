@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fill, holds, type RNode } from '../src/resolve';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { items, screenRoot } from '../src/screen/items';
-import type { ScreenDocument, SurfaceContext } from '../../protocol/screen';
+import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
 

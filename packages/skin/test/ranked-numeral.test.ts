@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { row, shelfRow, tileRow, wideRow } from '../src/resolve/vela-base/cards';
-import type { Node } from '../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 
 function numerals(node: Node): Extract<Node, { type: 'text' }>[] {
   if (node.type === 'text') return node.text === '{index.label}' ? [node] : [];

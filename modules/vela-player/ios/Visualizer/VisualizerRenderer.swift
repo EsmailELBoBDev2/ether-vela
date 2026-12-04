@@ -37,6 +37,7 @@ final class VisualizerRenderer {
     private var samples = [Float](repeating: 0, count: 4096)
     private let band: UnsafeMutablePointer<Float>, wave: UnsafeMutablePointer<Float>, fastDb: UnsafeMutablePointer<Float>
     private var frame: JSValue!, resize: JSValue!
+    private let sharedValues: [JSValue]
     private var tint: [String]
     private var applyTint: JSValue?
     private var size: CGSize
@@ -53,7 +54,7 @@ final class VisualizerRenderer {
         let library = try libraryURL.map { try device.makeLibrary(URL: $0) }
         executor = try MetalExecutor(device: device, table: table, library: library)
         executor.layer = layer
-        let commandBytes = 16 << 20
+        let commandBytes = VisualizerCommands.capacity
         // JSC owns the backing memory and releases it with its typed arrays, even on partial setup failure.
         func shared(_ bytes: Int, float: Bool) throws -> (JSValue, UnsafeMutableRawPointer) {
             guard let p = calloc(1, bytes) else { throw VisualizerError.engine }
@@ -68,6 +69,7 @@ final class VisualizerRenderer {
         let (bands, bandMemory) = try shared(256 * 4, float: true)
         let (waves, waveMemory) = try shared(512 * 4, float: true)
         let (fast, fastMemory) = try shared(512 * 4, float: true)
+        sharedValues = [commands, bands, waves, fast]
         fastDb = fastMemory.assumingMemoryBound(to: Float.self)
         fastDb.initialize(repeating: -.infinity, count: 512)
         band = bandMemory.assumingMemoryBound(to: Float.self)
@@ -81,7 +83,7 @@ final class VisualizerRenderer {
         put("width", size.width)
         put("height", size.height)
         put("dpr", 1)
-        put("sampleRate", 48_000)
+        put("sampleRate", VisualizerAnalysis.sampleRate)
         put("maxSamples", device.supportsTextureSampleCount(4) ? 4 : device.supportsTextureSampleCount(2) ? 2 : 1)
         put("scene", scene)
         put("artworkTint", tint[0])
@@ -133,7 +135,7 @@ final class VisualizerRenderer {
             for lane in lanes {
                 lane.buffer.mix(id: lane.id, endingAt: lane.seconds, speed: lane.speed, into: out)
             }
-            dsp.process(out.baseAddress!, bandDb: band, wave: wave, fastDb: fastDb)
+            if let base = out.baseAddress { dsp.process(base, bandDb: band, wave: wave, fastDb: fastDb) }
         }
         frame.call(withArguments: [(CACurrentMediaTime() - epoch) * 1000])
         if let error { throw error }

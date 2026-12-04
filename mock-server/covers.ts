@@ -1,8 +1,8 @@
 // Original procedural SVG covers for the music, book, audiobook and podcast fixtures: album art,
 // cloth-bound book covers, audiobook and podcast covers and abstract artist/author portraits.
 // No external images or font files; system font stacks only.
-import { coverVariant, mediaPerson, mediaSeed, mediaTitle, paletteFor, type CoverPalette } from '../packages/protocol/fixtures/media';
-import type { Title } from '../packages/protocol/types';
+import { coverVariant, mediaPerson, mediaSeed, mediaTitle, paletteFor, type CoverPalette } from '@vela/protocol/fixtures/media';
+import type { Title } from '@vela/protocol/types';
 
 const SANS = `'Helvetica Neue', Helvetica, Arial, sans-serif`;
 const SERIF = `Georgia, 'Times New Roman', serif`;

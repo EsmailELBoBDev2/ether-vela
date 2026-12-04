@@ -1,8 +1,11 @@
-import AudioToolbox
+import AVFoundation
+import MediaToolbox
 import Foundation
 
 @main struct Probe {
     static func main() {
+        checkCommandFraming()
+        checkSoundChunks()
         let resign = Notification.Name("TestWillResignActive"), background = Notification.Name("TestDidEnterBackground")
         let availability = VisualizerAvailability(inactiveNotifications: [resign, background])
         precondition(availability.takeFullscreenStart() == nil)
@@ -43,13 +46,13 @@ import Foundation
         let rate = 48_000.0
         let feed = VisualizerPCMFeed(), first = feed.subscribe()
         precondition(first === feed.subscribe())
-        func sendStereo(_ data: inout [Float], _ id: Int, _ start: Double, split: Int = -1, next: Int = 0, streamOffset: Int? = nil) {
+        func sendStereo(_ data: inout [Float], _ id: Int, _ start: Double, split: Int = -1, next: Int = 0, streamOffset: Int? = nil, sourceRate: Double = 48_000) {
             data.withUnsafeMutableBytes { source in
                 var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 2,
                     mDataByteSize: UInt32(source.count), mData: source.baseAddress))
                 withUnsafeMutablePointer(to: &list) { ptr in
                     feed.append(UnsafeMutableAudioBufferListPointer(ptr), frames: source.count / 8, channels: 2,
-                                interleaved: true, rate: rate, start: start, id: id, split: split, nextID: next, streamOffset: streamOffset)
+                                interleaved: true, rate: sourceRate, start: start, id: id, split: split, nextID: next, streamOffset: streamOffset)
                 }
             }
         }
@@ -88,8 +91,66 @@ import Foundation
         sendStereo(&pairs, 30, 0, streamOffset: 100)
         sendStereo(&next, 30, -2 / rate, split: 2, next: 31, streamOffset: 106)
         precondition(read(31, 2 / rate, 8) == [5,7,0,0,9,11,13,15])
+        // 44.1 kHz source samples land on the same timeline as a 48 kHz lane.
+        var source = (0..<441).flatMap { frame in
+            let value = Float(sin(2 * Double.pi * 1000 * Double(frame) / 44_100))
+            return [value, value]
+        }
+        sendStereo(&source, 40, 0, sourceRate: 44_100)
+        let mixedRate = read(40, 0.01, 480)
+        for (index, actual) in mixedRate.enumerated() {
+            let expected = Float(sin(2 * Double.pi * 1000 * Double(index) / rate))
+            precondition(abs(expected - actual) < 0.15)
+        }
         feed.reset()
         precondition(feed.subscribe() !== first)
         precondition(read(12, 2 + 4 / rate, 4) == [0,0,0,0]) // Backwards seek invalidates prior history.
+    }
+
+    private static func checkCommandFraming() {
+        func accepted(_ payload: [Int32]) -> Bool {
+            ([Int32(payload.count + 1)] + payload).withUnsafeBytes { bytes in
+                guard var commands = VisualizerCommands(bytes) else { return false }
+                while !commands.atEnd {
+                    guard commands.next() != nil else { return false }
+                }
+                return true
+            }
+        }
+        precondition(accepted([15, 1, 0, 0, 15, 2, 0, 3, 0x112233, 30]))
+        precondition(accepted([20, 1, 0, 3, 1, 0, 0, 0, 30]))
+        for malformed: [Int32] in [[25, 0], [4], [15, 1, 0, -1], [15, 1, 0, Int32.max],
+                                   [20, 1, 0, 8, 1], [20, 1, 0, 7, Int32.max], [30, 30], [31]] {
+            precondition(!accepted(malformed))
+        }
+    }
+
+    private static func checkSoundChunks() {
+        func process(capacity: Int, interleaved: Bool) -> [Float] {
+            let tap = SoundTapContext()
+            let format = AudioStreamBasicDescription(
+                mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
+                mFormatFlags: kAudioFormatFlagIsFloat | (interleaved ? 0 : kAudioFormatFlagIsNonInterleaved),
+                mBytesPerPacket: interleaved ? 8 : 4, mFramesPerPacket: 1,
+                mBytesPerFrame: interleaved ? 8 : 4, mChannelsPerFrame: interleaved ? 2 : 1,
+                mBitsPerChannel: 32, mReserved: 0)
+            tap.prepare(maxFrames: capacity, format: format)
+            tap.start(id: 1, gain: 2)
+            tap.setFade(.out(start: 0, seconds: 8 / format.mSampleRate))
+            let count = interleaved ? 2 : 1
+            var samples = [Float](repeating: 0.25, count: 12 * count)
+            samples.withUnsafeMutableBytes { bytes in
+                var buffers = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: UInt32(count),
+                    mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+                tap.process(&buffers, frames: 12, range: CMTimeRange(start: .zero, duration: CMTime(value: 12, timescale: 48_000)),
+                            flags: MTAudioProcessingTapFlags(kMTAudioProcessingTapFlag_StartOfStream))
+            }
+            return samples
+        }
+        for interleaved in [false, true] {
+            let short = process(capacity: 3, interleaved: interleaved)
+            precondition(short == process(capacity: 12, interleaved: interleaved))
+            precondition(short.first == 0.5 && short.last == 0)
+        }
     }
 }

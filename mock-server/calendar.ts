@@ -1,6 +1,6 @@
 import { calendarRangeValid, calendarToday, dayKey, DAY, parseDay } from '../packages/core/src/calendar';
-import { allTitles, artwork, episodes, titles } from '../packages/protocol/fixtures/catalogue';
-import type { CalendarEvent, CalendarFilter, CalendarResponse, Feature, Title } from '../packages/protocol/types';
+import { allTitles, artwork, episodes, titles } from '@vela/protocol/fixtures/catalogue';
+import type { CalendarEvent, CalendarFilter, CalendarResponse, Feature, Title } from '@vela/protocol/types';
 
 export const calendarFlags = {
   calendarDisabled: process.env.VELA_MOCK_CALENDAR === '0',

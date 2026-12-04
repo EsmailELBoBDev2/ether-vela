@@ -5,8 +5,10 @@
     "apps/vela",
     "packages/*",
     "modules/*",
+    "mock-server",
     "tests/e2e"
   ],
+  "devDependencies": { "@types/bun": "1.4.4" },
   "scripts": {
     "test": "bun test ./packages ./modules ./mock-server ./apps/vela/test ./apps/vela-desktop/test ./tools/parity ./tools/perf ./tools/release",
     "typecheck": "bun tools/typecheck.ts",

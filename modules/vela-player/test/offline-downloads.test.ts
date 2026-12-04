@@ -23,6 +23,8 @@ beforeAll(async () => {
     join(scratch, 'modules'),
     join(ios, 'PlaybackCacheBudget.swift'),
     join(ios, 'OfflineDownloads.swift'),
+    join(ios, 'MediaAccess.swift'),
+    join(ios, 'ScopedMediaHTTP.swift'),
     join(import.meta.dir, 'fixtures/offline-downloads-probe.swift'),
     '-o',
     binary,
@@ -149,6 +151,16 @@ appleTest('OfflineDownloads verifies downloaded file size, fetches poster and su
   for (const hit of seen) {
     expect(hit.headers.get('x-plex-token')).toBe('secret-token');
   }
+});
+
+appleTest('OfflineDownloads saves third-party artwork and subtitles without sending server headers', async () => {
+  expect(await runMode('third-party')).toBe('transfer_ok');
+  for (const path of ['/poster/101.jpg', '/subs/sub-1.srt']) {
+    const hit = seen.find(item => item.path === path);
+    expect(hit?.headers.get('host')).toStartWith('localhost:');
+    expect(hit?.headers.get('x-plex-token')).toBeNull();
+  }
+  expect(seen.find(hit => hit.path === '/subs/sub-2.ass')?.headers.get('x-plex-token')).toBe('secret-token');
 });
 
 appleTest('OfflineDownloads refuses to promote a truncated file whose size does not match byteLength', async () => {

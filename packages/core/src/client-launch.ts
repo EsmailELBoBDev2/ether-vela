@@ -1,4 +1,4 @@
-import type { ClientLaunch } from './wire';
+import type { ClientLaunch, ClientLaunchRequest } from './wire';
 
 const asset = /^(?=.{1,64}$)[a-zA-Z\d][\w.-]*\.(?:css|js|mjs|json)$/;
 const identifier = /^[a-z][a-z\d_]{0,63}$/;
@@ -21,6 +21,11 @@ function label(value: unknown): boolean {
 
 export function clientLaunchEligible(value: { version?: number } | undefined, hostAvailable: boolean): boolean {
   return hostAvailable && value?.version === 1;
+}
+
+export function clientLaunchTitleAction(value: { version?: number } | undefined, hostAvailable?: boolean): 'play' | 'unavailable' | undefined {
+  if (clientLaunchEligible(value, hostAvailable === true)) return 'play';
+  if (hostAvailable === false && clientLaunchEligible(value, true)) return 'unavailable';
 }
 
 /** Holds one unconsumed launch ticket from an explicitly opened title. */
@@ -119,4 +124,13 @@ export function parseClientLaunch(value: unknown, server: string, titleId: strin
 
 function parseURL(value: string): URL | null {
   try { return new URL(value); } catch { return null; }
+}
+
+/** Build a new Play request from the previous grant already validated by the Ether adapter. */
+export function clientLaunchRetryRequest(launch: ClientLaunch, titleId: string, parentOrigin?: string, now = Date.now()): ClientLaunchRequest | undefined {
+  if (launch.titleId !== titleId || launch.prefetchOnly || !(Date.parse(launch.expiresAt) > now)) return;
+  const url = parseURL(launch.playerUrl);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return;
+  const ticket = /\/vela\/v0\/launch\/([a-f0-9]{48})\/player\/$/.exec(url.pathname)?.[1];
+  if (ticket) return { parentOrigin, intent: 'play', retry: { ticket, reason: 'source_download_timeout' } };
 }

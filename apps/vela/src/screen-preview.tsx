@@ -18,13 +18,13 @@
 //      posts `vela:screen-preview:reload` to every frame on save, and displays the validator report.
 import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, Text, View } from 'react-native';
-import { msg, type Vela as Store } from '@vela/core';
+import { msg, queryString, type Vela as Store } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { setForcedMute } from '@vela/skin/src/quiet-playback';
 import { PX } from '@vela/skin/src/css';
 import { formFactor } from '@vela/skin/src/resolve/screen';
-import type { FormFactor, Platform as DevicePlatform, SkinDocument } from '../../../packages/protocol/skin';
-import type { ScreenDocument } from '../../../packages/protocol/screen';
+import type { FormFactor, Platform as DevicePlatform, SkinDocument } from '@vela/protocol/skin';
+import type { ScreenDocument } from '@vela/protocol/screen';
 import { acceptReload, type PreviewReloadMessage } from './screen-preview-message';
 
 const KEY = 'vela.screenPreview';
@@ -200,7 +200,7 @@ function capture(): {
     }
     // The app's own address of what Studio opened, without the base (/vela) and the token.
     url.searchParams.delete(PARAM);
-    const path = url.pathname.replace(/^\/vela(?=\/)/, '') + (url.searchParams.size ? `?${url.searchParams}` : '');
+    const path = url.pathname.replace(/^\/vela(?=\/)/, '') + queryString(url.searchParams);
     return { token, path, previewHostUrl, previewDocUrl, previewFrame };
   } catch {
     return {};

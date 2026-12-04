@@ -1,14 +1,9 @@
-// Where multiview's tiles stand. Every tile's picture is a full-screen view moved into its slot by a
-// transform (translate, then scale about the centre), so a layout change or full screen is only a
-// transform animation, never a resize of a playing video surface.
+// Where multiview's picture hosts and focus targets stand.
 
 export type MultiviewLayout = 'single' | 'split' | 'grid' | 'feature';
 
 export interface Size { width: number; height: number }
 export interface Rect { x: number; y: number; width: number; height: number }
-/** A full-screen view's transform into a rect: translate then scale about the view's centre. */
-export interface Placement { translateX: number; translateY: number; scale: number }
-
 export const MAX_TILES = 4;
 const ASPECT = 16 / 9;
 
@@ -109,16 +104,6 @@ function featureFrame(size: Size, gap: number, caption: number): { big: Rect; si
 /** The band under the feature layout's tiles, `caption` tall. */
 export function featureBand(size: Size, gap: number, caption: number): Rect {
   return featureFrame(size, gap, caption).band;
-}
-
-/** The transform that puts a full-screen view of `size` onto `rect`. */
-export function placement(rect: Rect, size: Size): Placement {
-  if (size.width <= 0 || size.height <= 0) return { translateX: 0, translateY: 0, scale: 1 };
-  return {
-    translateX: rect.x + rect.width / 2 - size.width / 2,
-    translateY: rect.y + rect.height / 2 - size.height / 2,
-    scale: rect.width / size.width,
-  };
 }
 
 /** Stream heights a tile asks for: the smallest that covers its on-screen height in device pixels. */

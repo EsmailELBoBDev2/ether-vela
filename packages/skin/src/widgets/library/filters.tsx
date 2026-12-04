@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { msg, number, type LibraryJumpBucket } from '@vela/core';
 import { useVela } from '@vela/core/react';
-import type { FacetValue, LibraryFacet } from '../../../../protocol/types';
+import type { FacetValue, LibraryFacet } from '@vela/protocol/types';
 import { FocusPressable } from '../../focus';
 import { useHost, type WidgetProps } from '../../host';
 import { holdBack } from '../../menu-key';

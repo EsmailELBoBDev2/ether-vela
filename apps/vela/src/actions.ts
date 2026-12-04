@@ -1,20 +1,20 @@
 // What a document's presses do. Navigation goes through expo-router; data goes through the core
 // store; view state through the view-state hook. An action this app does not carry out yet is
 // logged, never silently swallowed.
-import { router } from './router';
+import { backToOrigin, router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
 import { msg, opensMediaPage, type Vela as Store } from '@vela/core';
 import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
-import type { Action } from '../../../packages/protocol/skin';
-import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra, switchSection } from './browse/open';
+import type { Action } from '@vela/protocol/skin';
+import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra } from './browse/open';
+import { switchSection } from './section-route';
 import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
 
 import { playParams } from './play-action';
 import { openMediaTitle } from './media/actions';
-import { isTitleNavigation, noteTitleNavigation } from './title-origin';
 import { closeModal } from './modal-motion';
 import { seasonByKey } from './detail-season';
 import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
@@ -42,6 +42,7 @@ interface Context {
   live: LiveController | null;
   /** Open the appearance picker. */
   openPicker(): void;
+  openViewerPicker(): void;
   toggleExitConfirmation(): void;
   openAddToPlaylist(titleId: string, titleKind?: string): void;
   setQuery(query: string): void;
@@ -55,7 +56,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
+export function useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
   const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -70,7 +71,6 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
     if (receipt) void store.receipts.record(receipt, 'selected');
     const library = place.route === 'library' ? place.entry : place.library ?? '';
     const openTitle = (target: string, parent = '') => {
-      noteTitleNavigation(target);
       router.push({ pathname: '/title/[id]', params: { id: target, library, ...(parent ? { parent } : {}) } });
     };
     if (kind === 'season' && id) {
@@ -138,14 +138,10 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
       case 'close':
         if (action === 'close' && arg) return actions.setFlag(arg, false);
         // A title or person page leaves with its modal's exit motion (modal-motion.ts).
-        return (place.route === 'title' || place.route === 'person' ? closeModal : run)(() => {
-          if (place.route === 'title' && !isTitleNavigation(place.entry)) {
-            if (place.library) return router.replace({ pathname: '/library/[id]', params: { id: place.library, ...libraryOpenParams(store, place.library) } });
-            return router.replace('/');
-          }
-          if (router.canGoBack()) router.back();
-          else router.replace('/');
-        });
+        return (place.route === 'title' || place.route === 'person' ? closeModal : run)(() =>
+          backToOrigin(() => place.route === 'title' && place.library
+            ? { pathname: '/library/[id]', params: { id: place.library, ...libraryOpenParams(store, place.library) } }
+            : '/'));
       case 'toggle':
         if (arg === 'trailer-previews') return store.playerSettings.setTrailerPreviews(!store.getState().playerSettings.trailerPreviews);
         return actions.toggleFlag(arg);
@@ -173,9 +169,9 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
       case 'openSearchResult':
         return void store.search.openResult(arg, card => select(place, [card.id, card.kind, '', card.showId ?? ''].join('|')));
       case 'searchLibrary': return store.search.setOptions({ library: arg || undefined });
-      case 'searchSort': return store.search.setOptions({ sort: (arg || undefined) as import('../../../packages/protocol/types').SearchSort | undefined });
-      case 'searchDirection': return store.search.setOptions({ direction: arg as import('../../../packages/protocol/types').SearchDirection });
-      case 'searchKind': return store.search.setOptions({ kind: (arg || undefined) as import('../../../packages/protocol/types').SearchKind | undefined });
+      case 'searchSort': return store.search.setOptions({ sort: (arg || undefined) as import('@vela/protocol/types').SearchSort | undefined });
+      case 'searchDirection': return store.search.setOptions({ direction: arg as import('@vela/protocol/types').SearchDirection });
+      case 'searchKind': return store.search.setOptions({ kind: (arg || undefined) as import('@vela/protocol/types').SearchKind | undefined });
       // One list: its next page comes from the lane it shows, whichever lane an older document names.
       case 'searchMore': return store.search.more();
       case 'retryDescriptive':
@@ -215,9 +211,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         return openPicker();
       case 'switchProfile':
         actions.resetFlags();
-        if (store.getState().auth.serverKind === 'silo') void store.auth.openViewerProfiles();
-        else void store.auth.startPlexProfileSwitch();
-        return;
+        return openViewerPicker();
       case 'playlists':
         if (!store.getState().ownerFeatures.playlistsAvailable) return;
         actions.resetFlags();
@@ -245,6 +239,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
             ? 'Your download on this device will be deleted.'
             : `Your ${count} downloads on this device will be deleted.`, 'Sign out')) return;
           await store.auth.signOut();
+          if (store.auth.hasSavedViewers()) openViewerPicker();
         })();
         return;
       case 'retry':
@@ -252,7 +247,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
       default:
         notYet(action, arg);
     }
-  }, [store, actions, live, select, retry, loadMore, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
+  }, [store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
 
   return { dispatch, loadMore };
 }

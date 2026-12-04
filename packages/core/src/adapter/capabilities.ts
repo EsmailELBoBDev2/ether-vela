@@ -2,7 +2,7 @@ import type * as V from '../wire';
 import type { SkinDocument } from '../wire';
 import type { LibraryJumpBucket } from '../models';
 import type { EventHandler } from '../protocol/sse';
-import type { ServerAdapter } from './index';
+import type { ServerAdapter, ServerDescription } from './index';
 import type { ScreenTarget } from '../screens/keys';
 import type { ScreenStreamQuery } from '../screens/stream';
 
@@ -32,6 +32,76 @@ export function hasTitleManagement(api: ServerAdapter): api is ServerAdapter & T
  * callers find it by presence with the guards below. A feature only one server has (today,
  * usually Ether) belongs here as a new capability, never as a core obligation.
  */
+
+/** A public description can be read while viewer credentials are being validated. */
+export interface PublicDescription {
+  readonly publicDescription: true;
+  describe(revalidate?: boolean): Promise<ServerDescription>;
+}
+export function hasPublicDescription(adapter: ServerAdapter): adapter is ServerAdapter & PublicDescription {
+  return 'publicDescription' in adapter && adapter.publicDescription === true;
+}
+
+/** A linked server switches Plex Home members through the provider account. */
+export function usesPlexAccount(adapter: ServerAdapter): boolean {
+  return 'usesPlexAccount' in adapter && adapter.usesPlexAccount === true;
+}
+
+/** This server can offer cross-server search without a provider account. */
+export function hasIndependentCrossServerSearch(adapter: ServerAdapter): boolean {
+  return 'independentCrossServerSearch' in adapter && adapter.independentCrossServerSearch === true;
+}
+
+export interface PlexProfileChallenge {
+  startPlexProfileSwitch(request: V.PlexHomeChallengeRequest): Promise<V.PlexHomeSelection>;
+  completePlexProfileSwitch(request: V.PlexHomeSignInRequest, save: (tokens: V.Tokens) => Promise<void>): Promise<V.Tokens>;
+}
+export function hasPlexProfileChallenge(adapter: ServerAdapter): adapter is ServerAdapter & PlexProfileChallenge {
+  return 'startPlexProfileSwitch' in adapter && typeof adapter.startPlexProfileSwitch === 'function'
+    && 'completePlexProfileSwitch' in adapter && typeof adapter.completePlexProfileSwitch === 'function';
+}
+
+export interface PlexProfileEnrollment {
+  enrollPlexProfile(request: V.PlexHomeSignInRequest): Promise<V.Tokens>;
+}
+export function hasPlexProfileEnrollment(adapter: ServerAdapter): adapter is ServerAdapter & PlexProfileEnrollment {
+  return 'enrollPlexProfile' in adapter && typeof adapter.enrollPlexProfile === 'function';
+}
+
+export interface ViewerCapabilities {
+  viewerCapabilities(): Promise<V.ServerCapabilities>;
+}
+export function hasViewerCapabilities(adapter: ServerAdapter): adapter is ServerAdapter & ViewerCapabilities {
+  return 'viewerCapabilities' in adapter && typeof adapter.viewerCapabilities === 'function';
+}
+
+export interface ClientAppLaunch {
+  launchClientApp(id: string, request: V.ClientLaunchRequest, signal?: AbortSignal): Promise<V.ClientLaunch>;
+}
+export function hasClientAppLaunch(adapter: ServerAdapter): adapter is ServerAdapter & ClientAppLaunch {
+  return 'launchClientApp' in adapter && typeof adapter.launchClientApp === 'function';
+}
+
+export interface SeasonEpisodes {
+  seasonEpisodes(id: string, signal?: AbortSignal): Promise<V.Title[] | undefined>;
+}
+export function hasSeasonEpisodes(adapter: ServerAdapter): adapter is ServerAdapter & SeasonEpisodes {
+  return 'seasonEpisodes' in adapter && typeof adapter.seasonEpisodes === 'function';
+}
+
+export interface LibraryLevels {
+  libraryLevels(id: string): Promise<V.LibraryLevel[]>;
+  children(id: string, cursor?: string, limit?: number, role?: string, signal?: AbortSignal,
+    fresh?: boolean, level?: string): Promise<V.ChildrenPage>;
+}
+export function hasLibraryLevels(adapter: ServerAdapter): adapter is ServerAdapter & LibraryLevels {
+  return hasTitleChildren(adapter) && 'libraryLevels' in adapter && typeof adapter.libraryLevels === 'function';
+}
+
+/** Home needs a channel probe when the advertised live TV switch can be on with an empty lineup. */
+export function needsHomeChannelProbe(adapter: ServerAdapter): adapter is ServerAdapter & LiveTv {
+  return 'needsHomeChannelProbe' in adapter && adapter.needsHomeChannelProbe === true && hasLiveTv(adapter);
+}
 
 export interface PasswordSignIn {
   readonly allowsEmptyPassword?: boolean;
@@ -348,12 +418,13 @@ export interface AudioFallback {
 }
 
 export type TrackCommand = Extract<V.SessionCommand, { kind: 'tracks' }>;
+export interface TrackCursor { positionSeconds: number; paused: boolean }
 export type SwitchCommand = Extract<V.SessionCommand, { kind: 'switch' }>;
 export type FallbackCommand = Extract<V.SessionCommand, { kind: 'prepare-fallback' }>;
 
 /** Audio and subtitle changes inside a running session. */
 export interface TrackChanges {
-  changeTracks(sessionId: string, command: TrackCommand): Promise<V.PlaybackPlan>;
+  changeTracks(sessionId: string, command: TrackCommand, cursor?: TrackCursor): Promise<V.PlaybackPlan>;
 }
 
 /** Moving a running session to another of its plan's paths. */
@@ -369,6 +440,8 @@ export interface ProactiveFallback {
 export interface LiveTv {
   /** Viewer-specific Live TV capabilities for a guide opened before bootstrap settles. */
   viewerLiveFeatures?(): Promise<V.ServerCapabilities['features']>;
+  /** Read the complete lineup through a faster server path, or fall back to channels. */
+  guideLineup?(): Promise<V.Channel[] | null>;
   channels(cursor?: string, limit?: number, signal?: AbortSignal): Promise<V.Page<V.Channel>>;
   guide(query: V.GuideQuery): Promise<V.GuideResponse>;
   guideWindow?(query: V.GuideWindowRequest): Promise<V.GuideWindowResponse | null>;
@@ -606,6 +679,7 @@ export interface DiscMenus {
   discSessionState(id: string, after: number, signal?: AbortSignal): Promise<V.DiscSession>;
   discSessionInput(id: string, input: V.DiscInput, signal?: AbortSignal): Promise<V.DiscSession>;
   closeDiscSession(id: string, idempotencyKey: string, signal?: AbortSignal): Promise<void>;
+  unloadDiscSession?(id: string, idempotencyKey: string): UnloadRequest | null;
 }
 
 export function hasDiscMenus(adapter: ServerAdapter, feature?: V.DiscMenusFeature): adapter is ServerAdapter & DiscMenus {

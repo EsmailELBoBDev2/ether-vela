@@ -24,8 +24,8 @@ import { watch, type FSWatcher } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { analyzeLoadedDocument, loadDocument, type DocumentCheckReport } from './skin-check';
 import { sourceDeps } from '../packages/core/src/screens/deps';
-import type { ScreenDocument } from '../packages/protocol/screen';
-import type { SkinDocument } from '../packages/protocol/skin';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 export interface SkinServeOptions {
   documentPath: string;

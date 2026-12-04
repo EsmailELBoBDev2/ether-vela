@@ -4,16 +4,16 @@ import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serve
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
 import { renderArtwork } from './artwork';
 import { previewSessions, stopPreview, trailerPreview } from './previews';
-import { libraries as fixtureLibraries, libraryEntries as fixtureLibraryEntries } from '../packages/protocol/fixtures/libraries';
+import { libraries as fixtureLibraries, libraryEntries as fixtureLibraryEntries } from '@vela/protocol/fixtures/libraries';
 import { createHmac } from 'node:crypto';
-import type * as V from '../packages/protocol/types';
-import { allTitles, artwork, channels as defaultChannels, detail, extras, featuredSources, featuredTitles, guide as defaultGuide, rows, titles } from '../packages/protocol/fixtures/catalogue';
+import type * as V from '@vela/protocol/types';
+import { allTitles, artwork, channels as defaultChannels, detail, extras, featuredSources, featuredTitles, guide as defaultGuide, rows, titles } from '@vela/protocol/fixtures/catalogue';
 import { faults, mediaRoot, fixtureDurationSeconds, serveMedia, originalFixture, originalFixtureName, probeOriginalFixture, formatsRoot } from './media';
 import { serveLive, liveFaults } from './live';
 import { trickplaySheet } from './trickplay';
 import { applyCommand, createSession, events, failover, observe, originalLost, publish, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
 import { appearance, packAsset, serverEvents, setAppearance } from './appearance';
-import { audioSourceFor, enableGalleryFixtures, isMediaLibrary, isVideoChild, mediaArtwork, mediaChildren, mediaDetail, mediaGroups, mediaLibraries, mediaLibraryEntries, mediaLibraryPeople, mediaPerson, mediaPersonArtwork, mediaPersonTitles, mediaTitle } from '../packages/protocol/fixtures/media';
+import { audioSourceFor, enableGalleryFixtures, isMediaLibrary, isVideoChild, mediaArtwork, mediaChildren, mediaDetail, mediaGroups, mediaLibraries, mediaLibraryEntries, mediaLibraryPeople, mediaPerson, mediaPersonArtwork, mediaPersonTitles, mediaTitle } from '@vela/protocol/fixtures/media';
 import { bookGenerator, createAudioSession, issueReadGrant, musicGenerator, readingState, readingWriteTime, serveAudioSession, serveReadTicket, setReadingState, withReading } from './media-kinds';
 import { buildHistoryRecap, getPlaylistImport, isHiddenDuplicateTitle, isRecapPeriod, libraryDuplicateGroups, recordingReleasesForTitle, resolvePlaylistImportSave, setDuplicatePreference, startPlaylistImport } from './music-library';
 import { renderCover } from './covers';
@@ -26,8 +26,7 @@ import { archivePlan, archiveRange, catchUpFeature, checkTimeshiftCommand, event
 import { admitTile, createGroup, endGroup, initSports, liveEventOnChannel, placeTile, capTileHeight, replanTile, setWatchProgramme, sportsAdmin, sportsEnabled, sportsLogo } from './sports';
 import { screensAdmin, screensApi, screensBootstrap } from './screens';
 import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedFeature } from './trailer-embed';
-import { counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter } from './client-launch';
-import { gameLibrary, gameSystem, gameTitle, gbaTitle, mockGameLaunch, mockGameResource, resetMockGames } from './games';
+import { counterRetryRefusal, counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter, type CounterSource } from './client-launch';
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
 const channels = scaleFixture?.channels ?? defaultChannels;
@@ -158,6 +157,7 @@ if (levelsEnabled) capabilities.features.pluginLevels = { available: true, tabRo
 const subtitleSearchEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_NO_SUBTITLE_SEARCH !== '1';
 if (subtitleSearchEnabled) capabilities.features.subtitleSearch = { available: true, languages: subtitleLanguages };
 if (process.env.VELA_MOCK_GUIDE_WINDOW === '1') capabilities.liveGuideWindow = { maxChannels: 128, maxWindowMinutes: 180 };
+if (process.env.VELA_MOCK_LIVE_LINEUP_BATCH === '1') capabilities.features.liveLineupBatch = { available: true, maxLimit: 2048 };
 const labPreset = process.env.VELA_MOCK_LAB === '1';
 const videoLibraries: V.Library[] = labPreset ? [
   { ...fixtureLibraries[0]!, id: '1', browse: { ...fixtureLibraries[0]!.browse, filters: { ...fixtureLibraries[0]!.browse.filters, genres: undefined } } },
@@ -173,14 +173,14 @@ if (mediaEnabled && process.env.VELA_MOCK_GALLERY_PARITY === '1') {
 const libraries: V.Library[] = [...videoLibraries.map(library => experiencesEnabled ? { ...library, experience: library.kind === 'live' ? 'live' : 'watch' } : library),
   ...(mediaEnabled ? mediaLibraries.map(({ experience, ...library }) => experiencesEnabled ? { ...library, experience } : library).map(library => levelsEnabled ? library
     : { ...library, tabs: library.tabs?.filter(tab => !(tab.kind === 'recommended' && tab.card)) }) : [])];
-let gamesEnabled = false;
 let counterEnabled = false;
 let counterResume = false;
-let counterSource: 'local' | 'warmup' | 'raced' = 'local';
+let refuseCounterLaunch = false;
+let prepareCounterLaunch = false;
+let counterSource: CounterSource = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
-const libraryEntries = (id: string, level?: string): V.RowEntry[] => id === gameLibrary.id
-  ? [{ id: gameSystem.id, kind: 'title', title: gameSystem, receiptToken: '' }] : isMedia(id) ? mediaLibraryEntries(id, level) ?? []
+const libraryEntries = (id: string, level?: string): V.RowEntry[] => isMedia(id) ? mediaLibraryEntries(id, level) ?? []
   : [
     ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
     ...((labPreset ? id === '1' : id === 'movies') ? discEntries : []),
@@ -300,8 +300,8 @@ function boundRow(g: Grant, row: V.Row): V.Row {
   const items = row.items.filter(item => item.kind !== 'title' || !notInterested(g, item.title.id));
   return { ...row, receiptToken: receipt(g, row.id), items: items.map(item => ({ ...presentEntry(g, item), receiptToken: receipt(g, item.id) })) };
 }
-function page<T>(items: T[], url: URL, g: Grant, scope: string, defaultLimit = 50): V.Page<T> {
-  const n = Number(url.searchParams.get('limit') ?? defaultLimit); if (!Number.isInteger(n) || n < 1 || n > 100) fail('request', 'invalid_limit', 'Limit must be 1–100');
+function page<T>(items: T[], url: URL, g: Grant, scope: string, defaultLimit = 50, maxLimit = 100): V.Page<T> {
+  const n = Number(url.searchParams.get('limit') ?? defaultLimit); if (!Number.isInteger(n) || n < 1 || n > maxLimit) fail('request', 'invalid_limit', `Limit must be 1–${maxLimit}`);
   let offset = 0, expires = Date.now() + 3600000; const cursor = url.searchParams.get('cursor');
   if (cursor) {
     const [p, signature] = cursor.split('.');
@@ -403,7 +403,10 @@ const titleRatings: Partial<Record<string, V.TitleRating[]>> = {
     { source: 'metacritic', kind: 'critic', value: 79, scale: 100 },
   ],
 };
+const secondViewerWatch = new Map<string, NonNullable<V.Title['watch']>>();
+const secondViewerDefaultWatch = { positionSeconds: 0, played: false, favorite: false, watchlisted: false };
 const present = (g: Grant, title: V.Title): V.Title => {
+  if (g.viewer.id === 'viewer-second') title = { ...title, watch: secondViewerWatch.get(title.id) ?? secondViewerDefaultWatch };
   const ratings = titleRatings[title.id];
   if (ratings) title = { ...title, ratings };
   const value = title.media ? withReading(g.viewer.id, levelsEnabled || !title.media.childCounts ? title : withoutLevels(title)) : title;
@@ -667,9 +670,9 @@ const plexProfiles: V.PlexHomeProfile[] = [
   { id: 'kids', name: 'Kids', protected: false, restricted: true, avatarUrl: '/vela/v0/images/plexavatar-kids' },
 ];
 if (process.env.VELA_MOCK_PLEX_HOME === 'large') {
-  const names = ['Alex Chen', 'Maya Flores', 'Jordan Lee', 'Riley Singh', 'Casey Taylor', 'Robin Kim', 'Morgan Garcia',
+  const names = ['samplelonghandle', 'Quinn Alexander Montgomery', 'Jordan Lee', 'Riley Singh', 'Casey Taylor', 'Robin Kim', 'Morgan Garcia',
     'Sam Rivera', 'Taylor Brooks', 'Jamie Patel', 'Sasha Wilson', 'Quinn Park', 'Avery Martin', 'Cameron Reyes',
-    'Devon Ellis', 'Drew Ortega', 'Emery Wang', 'Hayden Rossi', 'Ren Diaz', 'Skyler Brown'];
+    'Devon Ellis', 'Drew Ortega', 'Emery Wang', 'Hayden Rossi', 'Ren Diaz', 'unbrokenhandle'.repeat(5)];
   plexProfiles.push(...names.map((name, index) => ({ id: `guest-${index + 1}`, name, protected: false })));
 }
 
@@ -684,7 +687,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   const path = url.pathname.replace(/^\/vela\/v0/, ''), method = req.method;
   if (method === 'GET' && path === '/capabilities') {
     const viewerGrant = req.headers.has('authorization') ? authenticate(req) : undefined;
-    return cached(req, { ...capabilities, features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id) } }, viewerGrant?.id ?? 'public');
+    const enroll = capabilities.plexHomeProfiles && process.env.VELA_MOCK_PLEX_ENROLL === '1';
+    return cached(req, { ...capabilities, ...(enroll ? { plexHomeProfileEnroll: true } : {}),
+      features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id) } }, viewerGrant?.id ?? 'public');
   }
   if (method === 'GET' && path === '/appearance') return cached(req, appearance(), 'public');
   if (method === 'POST' && path === '/auth/plex') {
@@ -700,11 +705,17 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (!body.device?.id) fail('request', 'device_required', 'A device id is required');
     return json(plexSelection(body.device?.id, authenticate(req)));
   }
-  if (method === 'POST' && path === '/auth/plex/profile') {
+  if (method === 'POST' && (path === '/auth/plex/profile' || path === '/auth/plex/profile/enroll')) {
+    const enroll = path.endsWith('/enroll');
+    if (enroll && (!capabilities.plexHomeProfiles || process.env.VELA_MOCK_PLEX_ENROLL !== '1')) {
+      fail('request', 'unsupported', 'Plex Home enrollment is unavailable', {}, 404);
+    }
     const selection = plexSelections.get(body.selectionToken);
     if (!selection || selection.expires <= Date.now()) fail('conflict', 'selection_expired', 'This profile selection expired', {}, 410);
     if (selection.consumed) fail('conflict', 'selection_consumed', 'This profile selection was already used');
     if (!body.device?.id || body.device.id !== selection.deviceId) fail('policy', 'selection_device_mismatch', 'This profile selection belongs to another device');
+    if (enroll && (authenticate(req) !== selection.old || req.headers.get('X-Vela-Device-Id') !== selection.deviceId
+      || body.profileId === selection.old?.viewer.id)) fail('policy', 'profile_ineligible', 'This profile is unavailable');
     const profile = plexProfiles.find(value => value.id === body.profileId);
     if (!profile) fail('policy', 'profile_ineligible', 'This profile is unavailable');
     if (profile.protected && selection.attempts >= 5) { selection.consumed = true; fail('capacity', 'rate_limited', 'Too many PIN attempts; start again', {}, 429); }
@@ -712,10 +723,15 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (profile.id === 'owner' && body.pin !== '1234') fail('auth', 'invalid_pin', 'Incorrect PIN');
     selection.consumed = true;
     const issued = issue(body.device, { id: profile.id, name: profile.name });
-    if (selection.old) revoke(selection.old);
+    if (selection.old && !enroll) revoke(selection.old);
     return json(issued);
   }
-  if (method === 'POST' && path === '/auth/sign-in') { if (body.username !== 'demo' || body.password !== 'vela') fail('auth', 'invalid_credentials', 'Invalid sign-in'); return json(issue(body.device)); }
+  if (method === 'POST' && path === '/auth/sign-in') {
+    if (body.password !== 'vela') fail('auth', 'invalid_credentials', 'Invalid sign-in');
+    if (body.username === 'demo') return json(issue(body.device));
+    if (body.username === 'second-viewer') return json(issue(body.device, { id: 'viewer-second', name: 'Second Viewer' }));
+    fail('auth', 'invalid_credentials', 'Invalid sign-in');
+  }
   if (method === 'POST' && path === '/auth/refresh') {
     if (faults.refreshStallMs > 0) await Bun.sleep(Math.min(faults.refreshStallMs, 600_000));
     if (Date.now() < refreshFailureUntil) refreshFailure();
@@ -754,25 +770,16 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return cached(req, { title: counterTitleFor(g.viewer.id), canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
   }
   if (counterEnabled && path === `/titles/${counterTitle.id}/launch` && method === 'POST') {
-    return json(launchCounter(origin, body ?? {}, g.viewer.id, counterResume, counterSource));
-  }
-  const game = gamesEnabled ? [gameTitle, gbaTitle].find(title => path === `/titles/${title.id}` || path === `/titles/${title.id}/launch`) : undefined;
-  if (game && path.endsWith('/launch') && method === 'POST') {
-    const parentOrigin = body?.parentOrigin ?? '';
-    if (parentOrigin && (parentOrigin !== origin || parentOrigin !== req.headers.get('Origin'))) {
-      fail('request', 'invalid_parent', 'Invalid game parent origin');
+    if (prepareCounterLaunch && body?.intent !== 'prefetch') {
+      prepareCounterLaunch = false;
+      return Response.json({ error: { class: 'transient', code: 'preparing', message: 'Preparing', retry: { allowed: true } } } satisfies V.ErrorResponse,
+        { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '2' } });
     }
-    return mockGameLaunch(origin, g.viewer.id, parentOrigin, game.id);
-  }
-  if (game && path === `/titles/${game.id}` && method === 'GET') {
-    return cached(req, { title: game, canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
-  }
-  if (gamesEnabled && path === `/titles/${gameSystem.id}` && method === 'GET') {
-    return cached(req, { title: gameSystem, seasons: [gameTitle], canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
-  }
-  if (gamesEnabled && path === `/titles/${gameSystem.id}/children` && method === 'GET') {
-    const items = url.searchParams.get('level') === gameTitle.level ? [gameTitle] : [];
-    return cached(req, { items, continuation: 'exhausted' } satisfies V.ChildrenPage, g.id);
+    if (refuseCounterLaunch && body?.intent !== 'prefetch') {
+      refuseCounterLaunch = false;
+      fail('source', 'asset_unavailable', 'The selected file could not be read. Choose another source.');
+    }
+    return counterRetryRefusal(body ?? {}, g.viewer.id) ?? json(launchCounter(origin, body ?? {}, g.viewer.id, counterResume, counterSource));
   }
   if (method === 'GET' && path === '/calendar') {
     if (!calendarFeature()?.available) fail('not-found', 'feature_unavailable', 'Calendar is unavailable');
@@ -1104,7 +1111,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       faults.bootstrapChangedReads--;
       fail('conflict', 'bootstrap_changed', 'Home changed while loading', { retry: { allowed: true, afterSeconds: 1, maxAttempts: 3 } }, 409);
     }
-    if (bootstrapDelayMs) await Bun.sleep(bootstrapDelayMs);
+    const delay = faults.bootstrapDelayMs || bootstrapDelayMs;
+    if (delay) await Bun.sleep(delay);
     const heroes = featuredSources.map(({ rowId, ...hero }): V.Hero => ({ ...hero, title: present(g, hero.title), ...(longHeroes ? { title: { ...hero.title, name: `${hero.title.name}: The Long Way Round to the Edge of Everything` } } : {}), receiptToken: receipt(g, `hero:${hero.title.id}`), previewOnFocus: rows.find(row => row.id === rowId)?.previewOnFocus === true }));
     const firstPage = new URL(url); firstPage.search = '';
     // Plugin screens and surfaces, only for a client that says its renderer (screens.ts).
@@ -1291,7 +1299,15 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const mockTitle = process.env.VELA_MOCK_RAW_RATING === '1' && raw.title.id === 'title-1-1'
       ? { ...raw.title, rating: 'gb/U' }
       : raw.title;
-    const d = { ...raw, title: present(g, mockTitle), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: raw.cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    const title = faults.tallTitleHeader && mockTitle.id === 'show-meridian' ? {
+      ...mockTitle,
+      artwork: [...mockTitle.artwork, artwork(mockTitle.id, 'logo')],
+      summary: 'At a remote coastal weather station, a new team maps the strange rhythms of an isolated island. '
+        + 'When the research equipment starts recording patterns that repeat across generations, the crew follows a trail '
+        + 'of old weather logs and discovers why the station was built in the first place. Each clue forces them to '
+        + 'reconsider who was there before them and what happened to the people who tried to leave.',
+    } : mockTitle;
+    const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: raw.cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));
     }
@@ -1299,6 +1315,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       const t = allTitles.find(t => t.id === titleMatch[1])!;
       updateFeedback(g, t.id, body);
       if (typeof body.favorite === 'boolean' && !ownerSwitches.favorites) fail('policy', 'feature_unavailable', 'Favorites are unavailable', {}, 403);
+      if (g.viewer.id === 'viewer-second') {
+        const watch = { ...secondViewerDefaultWatch, ...secondViewerWatch.get(t.id) };
+        for (const key of ['played', 'favorite', 'watchlisted'] as const) if (typeof body[key] === 'boolean') watch[key] = body[key];
+        secondViewerWatch.set(t.id, watch);
+        return json({ accepted: true, watch } satisfies V.WatchResponse);
+      }
       t.watch ??= { positionSeconds: 0, played: false, favorite: false, watchlisted: false };
       if (body.offline === true) {
         if (applyOfflineWatch(t.watch, body)) feedChanged();
@@ -1334,7 +1356,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const within = (id: string): void => { if (!libraryIds || libraryIds.has(id)) return; libraryIds.add(id); if (mediaScope) for (const child of mediaChildren(id)) within(child.id); };
     if (body.library) for (const entry of libraryEntries(body.library)) if (entry.kind === 'title') within(entry.title.id);
     const terms = body.query.toLowerCase().split(/\s+/).filter(Boolean);
-    const searchable = [...(gamesEnabled ? [gameTitle] : []), ...titles.map(title => present(g, title)), ...(mediaEnabled ? [...mediaGroups.artists, ...mediaGroups.albums, ...(levelsEnabled ? mediaGroups.concerts : []), ...mediaGroups.series, ...mediaGroups.books, ...mediaGroups.audiobooks, ...mediaGroups.shows, ...(mediaScope ? [...mediaGroups.tracks, ...mediaGroups.parts, ...mediaGroups.episodes] : [])].filter(t => !isHiddenDuplicateTitle(g.viewer.id, t.id)).map(t => present(g, t)) : [])];
+    const searchable = [...titles.map(title => present(g, title)), ...(mediaEnabled ? [...mediaGroups.artists, ...mediaGroups.albums, ...(levelsEnabled ? mediaGroups.concerts : []), ...mediaGroups.series, ...mediaGroups.books, ...mediaGroups.audiobooks, ...mediaGroups.shows, ...(mediaScope ? [...mediaGroups.tracks, ...mediaGroups.parts, ...mediaGroups.episodes] : [])].filter(t => !isHiddenDuplicateTitle(g.viewer.id, t.id)).map(t => present(g, t)) : [])];
     // Within a media library a title is found by the people it credits too (an artist's songs, an author's books).
     const named = (t: V.Title) => mediaScope ? `${t.name} ${(t.media?.credits ?? []).map(credit => credit.name).join(' ')} ${(t.media?.parents ?? []).filter(parent => parent.role === 'artist').map(parent => parent.name).join(' ')}` : t.name;
     const found = (byName: boolean) => searchable.filter(t => (!libraryIds || libraryIds.has(t.id)) && (!body.kind || t.kind === body.kind) && terms.every((term: string) => (byName ? named(t) : `${t.name} ${t.summary} ${t.genres.join(' ')}`).toLowerCase().includes(term)));
@@ -1386,7 +1408,18 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     endGroup(g.id, decodeURIComponent(multiviewMatch[1]!), fail, id => { const s = sessions.get(id); if (s && s.plan.state !== 'ended') applyCommand(s, { kind: 'stop', idempotencyKey: 'multiview-end', sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration }); });
     return json({ accepted: true });
   }
-  if (method === 'GET' && path === '/live/channels') return cached(req, page(faults.noLiveChannels ? [] : channels, url, g, `channels:${faults.noLiveChannels}`), g.id);
+  if (method === 'GET' && path === '/live/channels') {
+    const lineup = faults.noLiveChannels ? [] : channels;
+    const batch = capabilities.features.liveLineupBatch;
+    if (url.searchParams.get('compact') === '1' && batch?.available) {
+      const input = Number(url.searchParams.get('limit'));
+      const limit = Number.isInteger(input) && input > 0 ? Math.min(input, batch.maxLimit) : 50;
+      const query = new URL(url);
+      query.searchParams.set('limit', String(limit));
+      return cached(req, page(lineup, query, g, `channels:compact:${limit}:${faults.noLiveChannels}`, 50, batch.maxLimit), g.id);
+    }
+    return cached(req, page(lineup, url, g, `channels:${faults.noLiveChannels}`), g.id);
+  }
   if (method === 'GET' && path === '/live/guide') {
     const from = Date.parse(url.searchParams.get('from') ?? ''), until = Date.parse(url.searchParams.get('until') ?? '');
     if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from || until - from > 86400000) fail('request', 'invalid_window', 'Guide window must be positive and <=24h');
@@ -1432,8 +1465,14 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(s.plan);
     }
     const channel = channels.find(c => c.id === body.channelId);
+    if (channel && faults.liveTuneDelayMs) await Bun.sleep(faults.liveTuneDelayMs);
     const title = videoChild ?? allTitles.find(t => t.id === body.titleId), extra = extras.find(e => e.id === body.extraId);
     if (!title && !extra && !channel) fail('not-found', 'title_not_found', 'Playback target not found');
+    if (title && faults.videoStartDelayOnceMs) {
+      const delay = faults.videoStartDelayOnceMs;
+      faults.videoStartDelayOnceMs = 0;
+      await Bun.sleep(delay);
+    }
     // VELA_MOCK_DOWN_CHANNELS (ids or numbers): channels whose provider is down, refused as final the way a lab's broken tuner is.
     if (channel && (process.env.VELA_MOCK_DOWN_CHANNELS ?? '').split(',').some(down => down && (down === channel.id || down === String(channel.number)))) fail('source', 'network', 'The connection to the Live TV provider failed.', {}, 503);
     if (title && !['movie', 'episode'].includes(title.kind)) fail('request', 'not_playable', 'Select an episode to play');
@@ -1532,6 +1571,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         const version = s.plan.versions.find(version => version.id === body.versionId);
         if (!version) fail('request', 'invalid_version', 'Unknown version');
         if (version.availability === 'unavailable') fail('source', 'version_unavailable', version.note || 'Version unavailable', {}, 409);
+        if (faults.failVersionSwitchOnce) {
+          faults.failVersionSwitchOnce = false;
+          s.plan.state = 'ended';
+          fail('playback', 'version_switch_failed', 'Replacement failed after the previous stream closed', {}, 409);
+        }
         const prepareKey = `${s.plan.sessionId}:${version.id}`;
         if (version.availability === 'fetch' && !preparedVersions.has(prepareKey)) {
           preparedVersions.add(prepareKey);
@@ -1585,26 +1629,11 @@ async function dispatch(req: Request): Promise<Response> {
   if (url.pathname === '/__admin/counter' && ['POST', 'DELETE'].includes(req.method)) {
     counterEnabled = req.method === 'POST';
     counterResume = counterEnabled && url.searchParams.get('resume') === '1';
+    refuseCounterLaunch = counterEnabled && url.searchParams.get('refuseLaunch') === '1';
+    prepareCounterLaunch = counterEnabled && url.searchParams.get('prepareLaunch') === '1';
     const mode = url.searchParams.get('source');
-    counterSource = counterEnabled && (mode === 'warmup' || mode === 'raced') ? mode : 'local';
+    counterSource = counterEnabled && (mode === 'warmup' || mode === 'raced' || mode === 'downloading' || mode === 'timeout' || mode === 'timeout-exhausted') ? mode : 'local';
     if (!counterEnabled) resetCounter();
-    return new Response(null, { status: 204 });
-  }
-  if (url.pathname.startsWith('/vela/v0/launch/')) return mockGameResource(req, origin);
-  if (url.pathname === '/__admin/games' && ['POST', 'DELETE'].includes(req.method) && experiencesEnabled) {
-    const enabled = req.method === 'POST';
-    if (enabled !== gamesEnabled) {
-      gamesEnabled = enabled;
-      const experiences = capabilities.features.libraryExperiences?.experiences;
-      if (enabled) {
-        visibleLibraries.push(gameLibrary);
-        experiences?.push('games');
-      } else {
-        visibleLibraries.splice(visibleLibraries.indexOf(gameLibrary), 1);
-        if (experiences) experiences.splice(experiences.indexOf('games'), 1);
-      }
-    }
-    if (!enabled) resetMockGames();
     return new Response(null, { status: 204 });
   }
   if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
@@ -1828,7 +1857,7 @@ async function dispatch(req: Request): Promise<Response> {
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PATCH' && req.method !== 'PUT') return api(req, url, undefined);
   let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); if (!raw && req.method === 'DELETE' && /^\/vela\/v0\/disc-sessions\/[^/]+$/.test(url.pathname)) return api(req, url, undefined);
     body = JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
-  if ([gameTitle.id, gbaTitle.id, counterTitle.id].some(id => url.pathname === `/vela/v0/titles/${id}/launch`) && req.method === 'POST') return api(req, url, body);
+  if (url.pathname === `/vela/v0/titles/${counterTitle.id}/launch` && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);

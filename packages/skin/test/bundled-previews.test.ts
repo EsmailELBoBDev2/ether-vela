@@ -19,7 +19,7 @@ const imports = [...documents.matchAll(/import .* from '(.*fixtures\/skins\/[^']
 test('every picker built-in preview resolves to a bundled module with any server or offline', async () => {
   expect(imports.length).toBe(9);
   for (const [, path] of imports) {
-    const imported = await import(resolve(app, path!) + '.ts');
+    const imported = await import(path!.startsWith('.') ? resolve(app, path!) + '.ts' : path!);
     const doc = imported.cinematicDoc ?? imported.default;
     expect(doc.preview).toBeString();
     for (const origin of ['', 'https://jellyfin.example', 'https://plex.example']) {

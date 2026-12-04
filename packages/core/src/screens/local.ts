@@ -6,8 +6,8 @@
 // sources (the queue, Now Playing, the import, the visualizer setting) are records core keeps
 // current while some page reads them. Actions answer as plugin actions do (ScreenActionAnswer).
 import type * as V from '../wire';
-import type { SourceSpec } from '../../../protocol/screen';
-import { isVelaAction, isVelaSource, VELA_ACTIONS, VELA_LOCAL_RECORDS, VELA_SOURCES, type ImportRecord, type LibraryInfoValue, type ListValue, type PlaylistValue, type TitleValue, type VelaActionName, type VelaSourceName } from '../../../protocol/vela-sources';
+import type { SourceSpec } from '@vela/protocol/screen';
+import { isVelaAction, isVelaSource, VELA_ACTIONS, VELA_LOCAL_RECORDS, VELA_SOURCES, type ImportRecord, type LibraryInfoValue, type ListValue, type PlaylistValue, type TitleValue, type VelaActionName, type VelaSourceName } from '@vela/protocol/vela-sources';
 import { hasHistoryRecap, hasLibraryDuplicates, hasLibraryRecommendations, hasLiveTv, hasMusicLibrary, hasPersonFilmography, hasTitleChildren } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { audioCardsOf, playStart, resumePoint } from '../audio/cards';
@@ -19,7 +19,7 @@ import { sameJSON, type RecordStore } from './records';
 import { boolArg, cardList, lyricsLine, musicHomeValue, cardOf, cardValue, intArg, intsArg, itemId, itemKey, missingArgs, nowPlayingRecord, pairsArg, queueRecord, ref, rowsValue, sourceArgs, textArg, type LocalAnswer, type LocalRecords, type LocalScope } from './local-records';
 import type { Vela } from '../store';
 import { normalizeQuery, searchList } from '../store/search-list';
-import type { RecordRef } from '../../../protocol/screen';
+import type { RecordRef } from '@vela/protocol/screen';
 import type { Loadable } from '../store/state';
 import { MAX_CHILDREN } from '../store/media';
 import { libraryKey, type LibraryQuery } from '../store/catalogue';

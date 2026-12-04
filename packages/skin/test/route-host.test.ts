@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { flagBinding, sameRouteHost } from '../src/route-host';
 import { resolveDocument, type RNode } from '../src/resolve';
 import type { SkinHost } from '../src/host';
-import mochi from '../../protocol/fixtures/skins/mochi/document';
+import mochi from '@vela/protocol/fixtures/skins/mochi/document';
 
 const host = { env: { flags: [] } } as unknown as SkinHost;
 const changed = (flags: string[]) => ({ ...host, env: { ...host.env, flags } });

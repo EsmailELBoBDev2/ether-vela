@@ -2,7 +2,7 @@
 // site with their downloads, rating and release match, plus an AI translation that takes a moment
 // to prepare (HTTP 202 until it is ready). A chosen offer joins the session as an external WebVTT
 // track whose cues name its language, so a player shows which one it is drawing.
-import type { PlaybackPlan, PlaybackPreparing, SubtitleOffer, SubtitleSearchResponse, Track } from '../packages/protocol/types';
+import type { PlaybackPlan, PlaybackPreparing, SubtitleOffer, SubtitleSearchResponse, Track } from '@vela/protocol/types';
 import { fixtureDurationSeconds } from './media';
 
 /** What the mock searches: ISO 639-1, one regional tag. */

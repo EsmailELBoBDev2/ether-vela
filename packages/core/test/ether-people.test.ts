@@ -120,7 +120,7 @@ test('facet collection tab pages stay scoped and open newest-first filtered item
     expect(next.continuation).toBe('exhausted');
     expect(new Set([...first.items, ...next.items].map(item => item.id)).size).toBe(4);
     const { facetCollectionQuery } = await import('../src/library-presentation');
-    const { libraries } = await import('../../protocol/fixtures/libraries');
+    const { libraries } = await import('@vela/protocol/fixtures/libraries');
     const tab = libraries[0]!.tabs!.find(tab => tab.id === 'collections')!;
     const queries = [...first.items, ...next.items].map(item => facetCollectionQuery(item.id, tab)!);
     let previous = Infinity;

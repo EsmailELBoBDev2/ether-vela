@@ -28,6 +28,7 @@
       "main.js",
       "companion-controllers.js",
       "preload.js",
+      "secrets.js",
       "package.json",
       "build/icon.png",
       "native-player.js",

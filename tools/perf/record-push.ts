@@ -10,9 +10,10 @@
 //      (`packages/skin/src/blocks/record-scope.tsx`), and `SkinNode` (`packages/skin/src/render.tsx`).
 //   3. `isolatedPerItemInvalidatedItems`: how many items are invalidated when every collection item
 //      uses an isolated `RecordReader`.
+import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { ScreenDocument } from '../../packages/protocol/screen';
+import type { ScreenDocument } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../packages/core/src/screens/types';
 import { RecordStore } from '../../packages/core/src/screens/records';
 import { sameScopedRecordProps } from '../../packages/skin/src/blocks/record-scope';
@@ -261,7 +262,7 @@ export async function auditSportsIndexRecordPush(
   const doc: ScreenDocument = { ...rawDoc, screen: 'sports', page: 'index', presentation: 'section' };
 
   const headers: Record<string, string> = {
-    'X-Vela-Screen-Renderer': '19',
+    'X-Vela-Screen-Renderer': String(RENDERER_VERSION),
     ...authHeaders,
   };
   const res = await fetch(`${mockOrigin}/vela/v0/screens/sports/pages/index/data?tz=America/New_York`, { headers });

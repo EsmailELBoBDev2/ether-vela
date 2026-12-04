@@ -1,4 +1,4 @@
-import type * as V from '../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 
 export const typeAheadFeature = { available: true, version: 1, maxCards: 12 } satisfies V.TypeAheadSearchFeature;
 export const typeAheadQuery = 'vela typeahead fixture';

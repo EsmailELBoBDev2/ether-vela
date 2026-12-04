@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { cpSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type * as V from '../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { launchMock, type RunningMock } from './launch';
 
 const device: V.Device = { id: 'screens-test-device', name: 'Test', platform: 'web', appVersion: '0.2.0' };

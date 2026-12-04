@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { ServerCapabilities } from '../../protocol/types';
+import type { ServerCapabilities } from '@vela/protocol/types';
 import { ownerFeatures } from '../src/store/owner-features';
 import { Session } from '../src/store/session';
 import type { VelaPlatform } from '../src/store/platform';

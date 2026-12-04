@@ -165,6 +165,11 @@ function analyseHits(dt) {
 
 // 20_gl.js
 const HDR = !!gl.getExtension('EXT_color_buffer_float');
+// The web host includes layout and input hints. Native hosts report render size and GPU limits.
+const constrainedScene = typeof stage !== 'undefined' ? stage.constrained
+  : typeof __host !== 'undefined' && (__host.constrained ??
+    (Math.max(__host.width, __host.height) <= 1080 || (__host.maxSamples ?? 4) < 4));
+const SAMPLE_LIMIT = constrainedScene ? 2 : 4;
 gl.getExtension('OES_texture_float_linear');
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -256,7 +261,7 @@ void main(){
   vec4 c0 = texture(uSrc, uv); float s0 = coc(c0.a);
   vec3 acc = c0.rgb; float tot = 1.;
   float jit = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))*6.2831853;
-  const int N = ${stage.constrained ? 12 : 32};
+  const int N = ${constrainedScene ? 12 : 32};
   for (int i = 1; i <= N; i++){
     float r = sqrt(float(i)/float(N))*uMaxCoc, a = float(i)*2.39996323+jit;
     vec4 c = texture(uSrc, uv+vec2(cos(a),sin(a))*r*uPx); float s = coc(c.a);
@@ -380,7 +385,7 @@ const freeTarget = o => { if (o) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o
 // Multisampled HDR colour + depth for the mesh scenes, resolved into the scene's own buffer.
 const colorSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, HDR ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES);
 const depthSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES);
-const SAMPLES = Array.from(colorSamples).find(n => n <= (stage.constrained ? 2 : 4) && depthSamples.includes(n)) || 0;
+const SAMPLES = Array.from(colorSamples).find(n => n <= SAMPLE_LIMIT && depthSamples.includes(n)) || 0;
 function msTarget(w, h) {
   const f = gl.createFramebuffer(), c = gl.createRenderbuffer(), d = gl.createRenderbuffer();
   gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, HDR ? gl.RGBA16F : gl.RGBA8, w, h);
@@ -535,7 +540,7 @@ Fluid.prototype.step = function (dt, o) {
     cur = 1;
   }
   pass(FLUID.div, aux, w, h, u => { bindTex(4, v[cur].t); gl.uniform1i(u.uVel, 4); gl.uniform2fv(u.uTx, tx); });
-  for (let i = 0, n = stage.constrained && stage.sceneId === 'incense' ? 10 : (o.iters || 18); i < n; i++) {
+  for (let i = 0, n = o.iters || 18; i < n; i++) {
     pass(FLUID.jacobi, p[1], w, h, u => { bindTex(4, p[0].t); gl.uniform1i(u.uPrs, 4); bindTex(5, aux.t); gl.uniform1i(u.uDiv, 5); gl.uniform2fv(u.uTx, tx); gl.uniform1f(u.uKeep, i ? 1 : 0.8); });
     [p[0], p[1]] = [p[1], p[0]];
   }
@@ -1304,7 +1309,7 @@ scene({ id: 'nebula', name: 'Nebula', from: 'Claude', kind: 'field', group: 'ref
 
 // ───────────────────────── Silk: two million particles drawn off two rings into sheets of woven light ─────────────────────────
 {
-const SILK_W = stage.constrained ? 512 : 2048, SILK_H = stage.constrained ? 256 : 1024, SILK_THREADS = 1500;
+const SILK_W = constrainedScene ? 512 : 2048, SILK_H = constrainedScene ? 256 : 1024, SILK_THREADS = 1500;
 // A divergence-free flow built from a handful of sine modes: the curl of ψ = Σ e·sin(k·p+φ) is Σ (k×e)·cos(k·p+φ).
 const SILK_FLOW = `
 vec3 flow(vec3 p, float t){
@@ -1777,7 +1782,8 @@ scene({ id: 'ink', name: 'Ink in Water', from: 'Organic', kind: 'fluid', group: 
 // Three incense sticks stand in a dark room. The left one is the bass, the middle one the mids, the right
 // one the highs: each gives off smoke of its own colour as fast as its band is sounding, and puffs on its
 // band's onsets. The smoke rises, spreads into a wide fan and lingers; kicks breathe across the room.
-const SMK_W = stage.constrained ? 128 : 256, SMK_H = stage.constrained ? 80 : 160, SMK_DW = stage.constrained ? 512 : 1024, SMK_DH = stage.constrained ? 320 : 640;
+const SMK_W = constrainedScene ? 128 : 256, SMK_H = constrainedScene ? 80 : 160,
+  SMK_DW = constrainedScene ? 512 : 1024, SMK_DH = constrainedScene ? 320 : 640;
 const SMK_COMMON = `
 in vec2 uv; out vec4 o; uniform sampler2D uVel, uDye; uniform float uDt, uAsp; uniform vec3 uTip[3]; uniform float uSide[8];
 vec3 own(int i){ return vec3(float(i == 0), float(i == 1), float(i == 2)); }`;
@@ -1840,7 +1846,7 @@ scene({ id: 'incense', name: 'Incense', from: 'Organic', kind: 'fluid', group: '
   draw(F, out) {
     newPulses(this.last, i => { this.flip = -this.flip; this.side[i] = this.flip * (0.45 + 0.6 * Math.min(1, A.kickAmp / 3)); });
     const set = u => { F.set(u); gl.uniform3fv(u.uTip, this.tips); gl.uniform1fv(u.uSide, this.side); };
-    this.fluid.step(F.dt, { force: this.force, dye: this.dye, set, keepV: 0.985, vort: 2.5 + 4 * A.hitLvl[2], iters: 18, wall: 0 });
+    this.fluid.step(F.dt, { force: this.force, dye: this.dye, set, keepV: 0.985, vort: 2.5 + 4 * A.hitLvl[2], iters: constrainedScene ? 10 : 18, wall: 0 });
     draw(this.show, out, T.sw, T.sh, u => { set(u); bindTex(3, this.fluid.d[0].t); gl.uniform1i(u.uDye, 3); });
   } });
 }

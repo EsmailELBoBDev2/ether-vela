@@ -20,6 +20,7 @@ import {
   hasProactiveFallback,
   hasQuickConnectSignIn,
   hasTrackChanges,
+  hasTitleManagement,
   hasTrailerPreviews,
   hasUnifiedSearch,
   hasTypeAheadSearch,
@@ -27,6 +28,7 @@ import {
   hasViewerCalendar,
   hasViewerPlaylists,
 } from './capabilities';
+import { hasSubtitleSearch } from './media-actions';
 
 type FeatureName = Exclude<keyof V.ServerCapabilities['features'], 'downloads'>;
 
@@ -38,10 +40,12 @@ const NOT_OFFERED: V.Feature = { available: false, reason: 'Not offered by this 
  * disagree. A feature that describes core answers (extras, theme music) is the server's statement.
  */
 export function advertise(adapter: ServerAdapter, description: ServerDescription): V.ServerCapabilities {
+  const { plexHomeProfileEnroll, ...server } = description;
   const stated = (name: FeatureName): V.Feature => description.features[name] ?? NOT_OFFERED;
   const operation = (name: FeatureName, implemented: boolean): V.Feature => implemented ? stated(name) : NOT_OFFERED;
   return {
-    ...description,
+    ...server,
+    ...(plexHomeProfileEnroll === true ? { plexHomeProfileEnroll } : {}),
     features: {
       passwordSignIn: operation('passwordSignIn', hasPasswordSignIn(adapter)),
       deviceGrant: operation('deviceGrant', hasDeviceGrantSignIn(adapter)),
@@ -54,6 +58,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       proactiveFallback: operation('proactiveFallback', hasProactiveFallback(adapter)),
       liveTV: operation('liveTV', hasLiveTv(adapter)),
       ...(hasLiveTv(adapter) && description.features.liveCatchUp ? { liveCatchUp: description.features.liveCatchUp } : {}),
+      ...(hasLiveTv(adapter) && adapter.guideLineup && description.features.liveLineupBatch
+        ? { liveLineupBatch: description.features.liveLineupBatch } : {}),
       ...(description.features.livePreview ? { livePreview: description.features.livePreview } : {}),
       libraryLive: operation('libraryLive', hasLibraryLive(adapter)),
       trailerPreview: operation('trailerPreview', hasTrailerPreviews(adapter)),
@@ -72,6 +78,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
         ? { playlists: description.features.playlists }
         : {}),
       ...(hasViewerCalendar(adapter) && description.features.calendar ? { calendar: description.features.calendar } : {}),
+      ...(hasTitleManagement(adapter) && description.features.notInterested ? { notInterested: description.features.notInterested } : {}),
+      ...(hasSubtitleSearch(adapter) && description.features.subtitleSearch ? { subtitleSearch: description.features.subtitleSearch } : {}),
       ...(description.features.favorites ? { favorites: description.features.favorites } : {}),
       // Media classes (docs/media-kinds.md): stated by the server; reading also needs the adapter.
       ...(description.features.mediaClasses ? { mediaClasses: description.features.mediaClasses } : {}),

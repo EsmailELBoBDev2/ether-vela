@@ -1,4 +1,4 @@
-import type { CalendarEvent, CalendarFilter, Feature } from '../../protocol/types';
+import type { CalendarEvent, CalendarFilter, Feature } from '@vela/protocol/types';
 import { calendarDay } from './i18n/date';
 
 export type CalendarView = 'month' | 'week';
@@ -55,14 +55,23 @@ export function stepCalendar(anchor: string, view: CalendarView, step: -1 | 1): 
   return dayKey(view === 'month' ? monthStart(day, step) : day + step * 7 * DAY);
 }
 
+// Sunday-first territories from Unicode CLDR weekData. The fallback uses Monday elsewhere.
+const sundayFirstRegions = new Set((
+  'AG AS BD BR BS BT BW BZ CA CO DM DO ET GT GU HK HN ID IL IN IS JM JP KE KH KR LA ' +
+  'MH MM MO MT MX MZ NI NP PA PE PH PK PR PT PY SA SG SV TH TT TW UM US VE VI WS YE ZA ZW'
+).split(' '));
+
 export function calendarFirstDay(locale: string): number {
   try {
-    type WeekLocale = { getWeekInfo?(): { firstDay: number }; weekInfo?: { firstDay: number } };
-    const local = new Intl.Locale(locale) as WeekLocale;
-    return (local.getWeekInfo?.().firstDay ?? local.weekInfo?.firstDay ?? 1) % 7;
-  } catch {
-    return 1;
-  }
+    if (typeof Intl.Locale === 'function') {
+      type WeekLocale = { getWeekInfo?(): { firstDay: number }; weekInfo?: { firstDay: number } };
+      const local = new Intl.Locale(locale) as WeekLocale;
+      const firstDay = local.getWeekInfo?.().firstDay ?? local.weekInfo?.firstDay;
+      if (firstDay !== undefined) return firstDay % 7;
+    }
+  } catch { /* Use the region in the format locale. */ }
+  const region = /^[a-z]{2,8}(?:-[a-z]{4})?-([a-z]{2}|\d{3})(?=-|$)/i.exec(locale)?.[1]?.toUpperCase();
+  return region && sundayFirstRegions.has(region) ? 0 : 1;
 }
 
 /** The same select payload Home uses for series and season detail. */

@@ -49,6 +49,7 @@ function formatter<T>(cache: Map<string, T>, key: string, create: () => T): T {
 }
 const numbers = new Map<string, Intl.NumberFormat>();
 const plurals = new Map<string, Intl.PluralRules>();
+const relativeTimes = new Map<string, Intl.RelativeTimeFormat>();
 export function number(value: number, options?: Intl.NumberFormatOptions): string {
   const plain = plainInteger(value, options);
   if (plain !== undefined) return plain;
@@ -74,6 +75,17 @@ function plainInteger(value: number, options?: Intl.NumberFormatOptions): string
 }
 export function plural(value: number): string {
   return typeof Intl.PluralRules === 'function' ? formatter(plurals, current.resolvedLocale, () => new Intl.PluralRules(current.resolvedLocale)).select(value) : value === 1 ? 'one' : 'other';
+}
+
+/** Signed whole minutes or hours relative to now, in the viewer's language. */
+export function relativeTime(value: number, unit: 'minute' | 'hour', locale = current.formatLocale): string {
+  if (typeof Intl.RelativeTimeFormat === 'function') {
+    return formatter(relativeTimes, locale, () => new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })).format(value, unit);
+  }
+  if (value === 0) return msg(`relativeTime.${unit}.current`);
+  const count = Math.abs(value);
+  const direction = value < 0 ? 'past' : 'future';
+  return msg(`relativeTime.${unit}.${direction}.${plural(count)}`, { count: number(count) });
 }
 
 // Durations and percentages are catalog strings around a plain number, never Intl's `unit` or

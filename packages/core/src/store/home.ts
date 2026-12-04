@@ -3,7 +3,7 @@
 import type * as V from '../wire';
 import { libraryExperience } from '../library-presentation';
 import { mediaClass } from '../media';
-import { hasClientDeclaration, hasLateLibraries, hasLiveTv, type LateLibraries } from '../adapter/capabilities';
+import { hasClientDeclaration, hasLateLibraries, needsHomeChannelProbe, type LateLibraries } from '../adapter/capabilities';
 import { advertise } from '../adapter/advertise';
 import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
@@ -328,14 +328,14 @@ export class Home {
     return changed ? { ...home, value: { ...home.value, hero, rows } } : home;
   }
 
-  private checkLiveChannels({ record, adapter }: Connection, offered: boolean): void {
+  private checkLiveChannels({ adapter }: Connection, offered: boolean): void {
     if (!offered) {
       this.liveProbe?.abort();
       this.liveProbe = undefined;
       this.box.update('home', home => home.liveChannels === undefined ? home : { ...home, liveChannels: undefined });
       return;
     }
-    if (record.kind !== 'ether' || !hasLiveTv(adapter) || this.liveProbe) return;
+    if (!needsHomeChannelProbe(adapter) || this.liveProbe) return;
     const probe = new AbortController();
     this.liveProbe = probe;
     if (!this.box.get().home.liveChannels) this.box.update('home', home => ({ ...home, liveChannels: 'checking' }));

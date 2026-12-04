@@ -75,7 +75,11 @@ export interface ServerCapabilities {
   plexAccountSignIn?: boolean;
   /** Ether can turn an approved Plex account into a bounded Plex Home profile selection. */
   plexHomeProfiles?: boolean;
+  /** Ether can enroll another Plex Home viewer without revoking the initiating grant. */
+  plexHomeProfileEnroll?: boolean;
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
+    /** Opt-in larger pages for the full viewer channel lineup. */
+    liveLineupBatch?: Feature & { maxLimit: number };
     descriptiveSearch: Feature; aiSearch: Feature;
     /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */
     unifiedSearch?: Feature; typeAheadSearch?: TypeAheadSearchFeature; proactiveFallback: Feature; liveTV: Feature; livePreview?: LivePreviewFeature; libraryLive?: Feature; removeFromContinue?: Feature; extras: Feature; trailerPreview?: Feature; themeMusic?: Feature; audioFallback?: Feature; initialTrackSelection?: Feature; sessionTrackChanges?: Feature; extraPlayback?: Feature; versions?: Feature;
@@ -301,6 +305,8 @@ export interface ClientLaunchAction {
 export interface ClientLaunchRequest {
   parentOrigin?: string;
   intent?: 'play' | 'prefetch';
+  /** One alternative source attempt after the previous launch's scoped download timed out. */
+  retry?: { ticket: string; reason: 'source_download_timeout' };
 }
 /** Scoped client-launch grant. The runtime payload belongs exclusively to the plugin. */
 export interface ClientLaunch {
@@ -483,6 +489,9 @@ export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: bo
    * (`transcoding_disabled`, `shared_audio_unavailable`, `no_compatible_rungs`, a limit's reason), and in the viewer's
    * language (Ether 0.3.25). */
   adaptiveUnavailable?: AdaptiveUnavailable | string; adaptiveUnavailableMessage?: string;
+  /** Ether's reason for choosing this delivery path, when the server reports one. */
+  decisionReason?: string;
+  decisionReasonCode?: string;
   mimeType: string; sourceId?: ID; timelineId?: ID; edition?: string;
   timelineOriginSeconds?: number; initialRenditionId?: ID; audioRenditions?: AudioRendition[];
   /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.

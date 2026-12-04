@@ -23,7 +23,7 @@ export function canEmbed(): boolean {
 }
 
 export function canLaunchPluginApp(): boolean {
-  return canEmbed();
+  return canEmbed() && 'sandbox' in document.createElement('iframe');
 }
 
 const axisNames = ['lx', 'ly', 'rx', 'ry'];

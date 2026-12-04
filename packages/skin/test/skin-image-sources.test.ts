@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test';
 import { installedDocument } from '../src/installed';
 import { fillRow, resolveDocument, type RNode } from '../src/resolve';
 import { resolveAssetSource } from '../../../apps/vela/src/asset-source';
-import type { SkinDocument } from '../../protocol/skin';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 const origin = 'https://ether.test';
 const base = { schema: 1, renderer: 18, id: 'owner', name: 'Owner', version: '1.0.0', swatches: ['#000000'], ui: {} };

@@ -1,4 +1,4 @@
-import type { AudioFallbackRequest, AudioFallbackResponse, Mutation, Ack } from '../../../../../../packages/protocol/types';
+import type { AudioFallbackRequest, AudioFallbackResponse, Mutation, Ack } from '@vela/protocol/types';
 import { randomId } from '../../random-id';
 
 /** Authenticated adapter calls stay outside the native view. Implemented by EtherAdapter. */

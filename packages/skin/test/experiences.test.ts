@@ -10,10 +10,10 @@ import { builtinDocument, builtinIndex, builtinScreenId } from '../src/resolve/b
 import { platformOf } from '../src/screen/platform-of';
 import { slotContext, slotSurfaces } from '../src/surfaces/model';
 import { screenRoot } from '../src/screen/items';
-import { builtinHref, parseBuiltinHref, slotSpec, surfaceSlot, SLOTS } from '../../protocol/experiences';
-import { RICH_BLOCKS } from '../../protocol/rich-blocks';
-import type { ScreenDocument, SurfaceContribution } from '../../protocol/screen';
-import type { Node, SkinDocument } from '../../protocol/skin';
+import { builtinHref, parseBuiltinHref, slotSpec, surfaceSlot, SLOTS } from '@vela/protocol/experiences';
+import { RICH_BLOCKS } from '@vela/protocol/rich-blocks';
+import type { ScreenDocument, SurfaceContribution } from '@vela/protocol/screen';
+import type { Node, SkinDocument } from '@vela/protocol/skin';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
 
@@ -33,8 +33,8 @@ const textOf = (n: RNode, c: Ctx = root()) => fill((n as Extract<RNode, { kind: 
 const children = (n: RNode) => (n as Extract<RNode, { kind: 'box' }>).children;
 const rich = (n: RNode) => n as Extract<RNode, { kind: 'rich' }>;
 
-describe('renderer 20 and the renderer-bump rule', () => {
-  test('the renderer is 27', () => expect(RENDERER_VERSION).toBe(27));
+describe('renderer 28 and the renderer-bump rule', () => {
+  test('the renderer is 28', () => expect(RENDERER_VERSION).toBe(28));
   test('a document requiring a newer renderer is refused whole', () => {
     const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/renderer-25-page.json'), 'utf8')) as ScreenDocument;
     const over = { ...fixture, renderer: RENDERER_VERSION + 1 };

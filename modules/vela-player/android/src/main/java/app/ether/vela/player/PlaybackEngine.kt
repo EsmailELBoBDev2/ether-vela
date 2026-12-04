@@ -198,6 +198,23 @@ internal class Media3Engine(
       frameRelease = releaseTimeNs
     }
     if (!preview) player.addAnalyticsListener(object : AnalyticsListener {
+      override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+        val source = plan ?: return
+        Log.d("vela-media3", "bandwidth session=${source.sessionId} sourceGeneration=${source.sourceGeneration} " +
+          "seekGeneration=${source.seekGeneration} estimateBps=$bitrateEstimate bytes=$totalBytesLoaded " +
+          "sampleMs=$totalLoadTimeMs bufferMs=${eventTime.totalBufferedDurationMs}")
+      }
+      override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                                   mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData) {
+        if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || mediaLoadData.trackType != C.TRACK_TYPE_VIDEO) return
+        val source = plan ?: return
+        val format = mediaLoadData.trackFormat
+        Log.d("vela-media3", "video load session=${source.sessionId} sourceGeneration=${source.sourceGeneration} " +
+          "seekGeneration=${source.seekGeneration} height=${format?.height} bitrate=${format?.bitrate} " +
+          "selectionReason=${mediaLoadData.trackSelectionReason} mediaStartMs=${mediaLoadData.mediaStartTimeMs} " +
+          "mediaEndMs=${mediaLoadData.mediaEndTimeMs} loadMs=${loadEventInfo.loadDurationMs} " +
+          "bytes=${loadEventInfo.bytesLoaded} bufferMs=${eventTime.totalBufferedDurationMs}")
+      }
       override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
         Log.i("vela-media3", "audio decoder $decoderName")
         state.format.audioDecoder = decoderName
@@ -522,26 +539,11 @@ internal class Media3Engine(
     val uri = originalUri ?: return
     val source = ScopedMediaDataSource.Factory(grant)
     fontLoader?.execute {
-      val fonts = runCatching { MatroskaAttachments.fonts { position, length -> readRange(source, uri, position, length) } }
+      val fonts = runCatching { MatroskaAttachments.fonts { position, length -> readAttachmentRange(source, uri, position, length) } }
         .onFailure { Log.w("vela-media3", "attached fonts unreadable: ${it.javaClass.simpleName}") }.getOrDefault(emptyList())
       Log.i("vela-media3", "attached fonts: ${fonts.size}")
       ass.addFonts(fonts)
     }
-  }
-
-  private fun readRange(factory: ScopedMediaDataSource.Factory, uri: Uri, position: Long, length: Int): ByteArray? {
-    val source = factory.createDataSource()
-    return try {
-      source.open(androidx.media3.datasource.DataSpec.Builder().setUri(uri).setPosition(position).build())
-      val buffer = ByteArray(length)
-      var filled = 0
-      while (filled < length) {
-        val read = source.read(buffer, filled, length - filled)
-        if (read == C.RESULT_END_OF_INPUT) break
-        filled += read
-      }
-      if (filled == length) buffer else buffer.copyOf(filled)
-    } finally { source.close() }
   }
 
   override fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int {

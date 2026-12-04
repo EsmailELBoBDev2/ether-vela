@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -22,6 +21,7 @@ internal sealed class MainWindow : Form
     private DateTimeOffset lastWebViewRecovery;
     private DateTimeOffset noticeUntil;
     private readonly string dataPath;
+    private readonly WebViewPolicy webPolicy = new(AppOrigin);
     private readonly string windowPath;
     private Playback? playback;
     private Downloads? downloads;
@@ -32,6 +32,8 @@ internal sealed class MainWindow : Form
     private string? mediaPrefix;
     private Dictionary<string, string> mediaHeaders = new();
     private bool fullscreen;
+    private bool closePrepared;
+    private TaskCompletionSource<bool>? preparingClose;
     private Rectangle previousBounds;
     private FormWindowState previousState;
 
@@ -42,10 +44,7 @@ internal sealed class MainWindow : Form
         BackColor = Color.FromArgb(9, 11, 14);
         ForeColor = Color.White;
         MinimumSize = new Size(960, 600);
-        // VELA_DATA_DIR keeps a second copy (a test run) apart from the installed app's window
-        // placement and WebView profile (servers, sessions and preferences live in the profile).
-        dataPath = Environment.GetEnvironmentVariable("VELA_DATA_DIR") is { Length: > 0 } custom ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vela");
+        dataPath = smokeOutput == null ? HostConfiguration.DataPath : Path.GetFullPath(smokeOutput) + "-profile";
         windowPath = Path.Combine(dataPath, "window.txt");
         playbackSettings = PlaybackSettings.Load(dataPath);
         PlaceWindow();
@@ -59,7 +58,7 @@ internal sealed class MainWindow : Form
             if (status.Dock == DockStyle.Top && DateTimeOffset.Now >= noticeUntil) status.Visible = false;
         };
         Shown += async (_, _) => await InitializeAsync(smokeOutput);
-        FormClosing += (_, _) => SaveWindow();
+        FormClosing += PrepareWindowClose;
         FormClosed += (_, _) =>
         {
             timer.Stop();
@@ -72,22 +71,54 @@ internal sealed class MainWindow : Form
         };
     }
 
+    private async void PrepareWindowClose(object? sender, FormClosingEventArgs e)
+    {
+        if (closePrepared || browser.CoreWebView2 is not { } page || e.CloseReason != CloseReason.UserClosing)
+        {
+            SaveWindow();
+            return;
+        }
+        // Disposing WebView2 does not reliably deliver pagehide or keep its
+        // requests alive. Wait briefly while the bundled UI closes its sessions.
+        e.Cancel = true;
+        if (preparingClose != null) return;
+        preparingClose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var dispatched = page.ExecuteScriptAsync("""
+                (async () => {
+                  const work = [];
+                  window.dispatchEvent(new CustomEvent('vela-window-closing', {
+                    detail: { waitUntil: promise => work.push(promise) }
+                  }));
+                  await Promise.allSettled(work);
+                  window.chrome.webview.postMessage({ kind: 'window-close-prepared' });
+                })();
+                """);
+            await Task.WhenAll(dispatched, preparingClose.Task).WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch { /* An unresponsive WebView must not prevent closing. */ }
+        if (IsDisposed) return;
+        closePrepared = true;
+        Close();
+    }
+
     private async Task InitializeAsync(string? smokeOutput, Uri? restore = null)
     {
         try
         {
             Directory.CreateDirectory(dataPath);
-            // The page talks to whichever servers the viewer adds (Ether, Jellyfin, Emby, Plex), none of
-            // which name this origin in CORS. Only the bundled UI ever loads here: navigation away from it
-            // is refused and links open in the system browser.
-            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--disable-web-security" };
+            HostConfiguration.IgnoreReleaseWebViewOverrides();
+            var options = new CoreWebView2EnvironmentOptions();
+            if (smokeOutput != null) options.AdditionalBrowserArguments = "--mute-audio";
             var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataPath, "WebView2"), options);
             await browser.EnsureCoreWebView2Async(environment);
             browser.DefaultBackgroundColor = Color.Transparent;
-            browser.CoreWebView2.Settings.AreHostObjectsAllowed = false;
+            browser.CoreWebView2.AddHostObjectToScript("velaSecrets", new SecretVault(dataPath));
+            await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(SecretsBridge);
             browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
             browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-            browser.CoreWebView2.Settings.AreDevToolsEnabled = Environment.GetEnvironmentVariable("VELA_DEVTOOLS") == "1";
+            browser.CoreWebView2.Settings.AreDevToolsEnabled = HostConfiguration.DevelopmentOverride("VELA_DEVTOOLS") == "1";
             // An app, not a browser tab: no page zoom, reload or find keys, swipe history or form autofill.
             browser.CoreWebView2.Settings.IsZoomControlEnabled = false;
             browser.CoreWebView2.Settings.IsPinchZoomEnabled = false;
@@ -103,10 +134,15 @@ internal sealed class MainWindow : Form
             };
             browser.CoreWebView2.NavigationStarting += (_, e) =>
             {
-                if (Trusted(e.Uri)) return;
+                if (Trusted(e.Uri))
+                {
+                    webPolicy.Reset();
+                    return;
+                }
                 e.Cancel = true;
                 OpenExternal(e.Uri);
             };
+            browser.CoreWebView2.FrameNavigationStarting += (_, e) => e.Cancel = !webPolicy.AllowsFrame(e.Uri);
             browser.CoreWebView2.WebMessageReceived += Receive;
             browser.CoreWebView2.AddWebResourceRequestedFilter(AppOrigin + "/*", CoreWebView2WebResourceContext.All);
             foreach (var scheme in new[] { "http", "https" })
@@ -117,7 +153,10 @@ internal sealed class MainWindow : Form
             downloads ??= new Downloads(Path.Combine(dataPath, "vela-downloads"), PostDownloadEvent, PickSaveTarget);
             browser.CoreWebView2.WebResourceRequested += (_, e) =>
             {
-                SetClientLaunchOrigin(e.Request);
+                var headers = e.Request.Headers;
+                webPolicy.ObserveLaunch(e.Request.Uri, e.Request.Method,
+                    headers.Contains("Origin") ? headers.GetHeader("Origin") : "",
+                    headers.Contains("Authorization") && headers.GetHeader("Authorization").Length > 0);
                 if (downloads?.TryServe(environment, e) != true) BundledUi.Serve(environment, e);
             };
             var installedView = browser;
@@ -176,7 +215,7 @@ internal sealed class MainWindow : Form
             }
             browser.Source = restore ?? AppStart;
             timer.Start();
-            if (restore == null) _ = Updates.CheckAsync(this);
+            if (restore == null && smokeOutput == null) _ = Updates.CheckAsync(this);
         }
         catch (Exception error)
         {
@@ -252,21 +291,6 @@ internal sealed class MainWindow : Form
         });
     }
 
-    // WebView2 omits Origin with web security disabled. Only authenticated launch fetches
-    // with a browser-generated referrer from the bundled UI may use its exact origin.
-    private static void SetClientLaunchOrigin(CoreWebView2WebResourceRequest request)
-    {
-        var headers = request.Headers;
-        if (request.Method != "POST" || headers.Contains("Origin") ||
-            !headers.Contains("Authorization") || headers.GetHeader("Authorization").Length == 0 ||
-            !headers.Contains("Referer") ||
-            headers.GetHeader("Referer") != AppOrigin + "/" ||
-            !Uri.TryCreate(request.Uri, UriKind.Absolute, out var address) ||
-            (address.Scheme != "http" && address.Scheme != "https") || address.Query.Length != 0 ||
-            !Regex.IsMatch(address.AbsolutePath, @"^/vela/v0/titles/[^/]+/launch$")) return;
-        headers.SetHeader("Origin", AppOrigin);
-    }
-
     // A dark title bar in Vela's page colour (Windows 10 20H1 and later; caption colours on Windows 11).
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -335,6 +359,11 @@ internal sealed class MainWindow : Form
             using var document = JsonDocument.Parse(e.WebMessageAsJson);
             var message = document.RootElement;
             string? kind = TextOf(message, "kind");
+            if (kind == "window-close-prepared")
+            {
+                preparingClose?.TrySetResult(true);
+                return;
+            }
             if (kind == "window-key")
             {
                 SetFullscreen(TextOf(message, "key") == "F11" && !fullscreen);
@@ -599,6 +628,19 @@ internal sealed class MainWindow : Form
               else style.removeProperty('visibility');
             }
           };
+        }
+        """;
+
+    private const string SecretsBridge = """
+        if (window === window.top && location.origin === 'http://vela.localhost') {
+          const vault = window.chrome.webview.hostObjects.sync.velaSecrets;
+          Object.defineProperty(window, '__VELA_SECRETS__', {
+            value: Object.freeze({
+              version: 1,
+              get: key => JSON.parse(vault.Get(key)),
+              set: (key, value) => { vault.Set(key, value); },
+            }),
+          });
         }
         """;
 

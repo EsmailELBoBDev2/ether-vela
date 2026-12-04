@@ -13,7 +13,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   const fixtures = join(import.meta.dir, 'fixtures/android');
   try {
-    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'PlaybackPlan', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'SubtitleWindowClock'].map(f => join(source, f + '.kt'));
+    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'PlaybackPlan', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock'].map(f => join(source, f + '.kt'));
     const stubs = ['Uri', 'Common', 'DataSource', 'Probe'].map(f => join(fixtures, f + '.kt'));
     const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', join(scratch, 'probe.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
@@ -79,6 +79,18 @@ const cxx = Bun.which('c++');
     const exe = join(scratch, process.platform === 'win32' ? 'spectrum.exe' : 'spectrum');
     const compile = Bun.spawn([cxx!, '-std=c++17', '-I', native, join(native, 'analyser.cpp'),
       join(import.meta.dir, 'fixtures/android/VisualizerSpectrum.cpp'), '-o', exe], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    expect(await Bun.spawn([exe]).exited).toBe(0);
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+}, 60_000);
+
+(cxx ? test : test.skip)('Android visualizer validates command framing, payload sizes and ID bounds', async () => {
+  const scratch = await mkdtemp(join(scratchRoot, 'vela-android-commands-'));
+  try {
+    const native = join(import.meta.dir, '../android/visualizer');
+    const exe = join(scratch, process.platform === 'win32' ? 'commands.exe' : 'commands');
+    const compile = Bun.spawn([cxx!, '-std=c++17', '-I', native,
+      join(import.meta.dir, 'fixtures/android/VisualizerCommands.cpp'), '-o', exe], { stderr: 'pipe' });
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
     expect(await Bun.spawn([exe]).exited).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }

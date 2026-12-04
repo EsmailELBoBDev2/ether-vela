@@ -1,8 +1,7 @@
+import type { SubtitleDelivery, SubtitlePreferences } from '@vela/player-api/subtitles';
+export type { SubtitleDelivery, SubtitlePreferences } from '@vela/player-api/subtitles';
+
 export type SubtitleCodec = 'srt' | 'webvtt' | 'ass' | 'ssa' | 'pgs' | 'vobsub' | 'tx3g' | 'unknown';
-export type SubtitleDelivery =
-  | { kind: 'embedded' }
-  | { kind: 'external'; format: 'webvtt' | 'webvtt-window' | 'srt' | 'ass' | 'ssa' | 'sup'; url: string }
-  | { kind: 'burn-in' };
 export interface SubtitleTrack {
   id: string;
   serverId?: string;
@@ -22,13 +21,6 @@ export interface SubtitleDescription {
   label?: string;
   language?: string;
   delivery?: SubtitleDelivery;
-}
-export interface SubtitlePreferences {
-  subtitleSize: 'small' | 'medium' | 'large' | 'xl';
-  subtitleBackground: 'none' | 'shadow' | 'box';
-  subtitleColor: 'white' | 'yellow';
-  subtitlePosition: 'bottom' | 'raised';
-  offsetSeconds: number;
 }
 export const defaultSubtitlePreferences: SubtitlePreferences = {
   subtitleSize: 'medium',

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ClientLaunchPreparation, clientLaunchEligible, clientLaunchOrigin, parseClientLaunch } from '../src/client-launch';
+import { ClientLaunchPreparation, clientLaunchEligible, clientLaunchOrigin, clientLaunchRetryRequest, clientLaunchTitleAction, parseClientLaunch } from '../src/client-launch';
 import type { ClientLaunch } from '../src/wire';
 
 const origin = 'https://ether.test/proxy';
@@ -30,6 +30,14 @@ test('a launch opts into suspend explicitly', () => {
   expect(() => parseClientLaunch({ ...launch, supportsSuspend: 'true' }, origin, launch.titleId, now)).toThrow('Invalid client launch');
 });
 
+test('a supported launch declaration explains an explicitly unavailable host in place of Play', () => {
+  expect(clientLaunchTitleAction({ version: 1 }, false)).toBe('unavailable');
+  expect(clientLaunchTitleAction({ version: 1 }, true)).toBe('play');
+  expect(clientLaunchTitleAction({ version: 1 })).toBeUndefined();
+  expect(clientLaunchTitleAction({ version: 2 }, false)).toBeUndefined();
+  expect(clientLaunchTitleAction(undefined, false)).toBeUndefined();
+});
+
 test('only the registered desktop scheme and exact HTTP(S) origins may embed', () => {
   expect(clientLaunchOrigin('vela-app://app')).toBe('vela-app://app');
   expect(clientLaunchOrigin('http://vela.localhost')).toBe('http://vela.localhost');
@@ -53,6 +61,23 @@ test('preserves the opaque plugin payload and binds the companion bundle to the 
     { ...launch.companion!, pageUrl: launch.companion!.pageUrl.replace('scoped-ticket', 'other-ticket') },
   ]) {
     expect(() => parseClientLaunch({ ...launch, companion }, origin, launch.titleId, now)).toThrow('Invalid client launch');
+  }
+});
+
+test('a scoped retry preserves the parent and uses the exact validated ticket only for Play', () => {
+  const ticket = '1a'.repeat(24);
+  const initial = fixture();
+  const playerUrl = `${origin}/vela/v0/launch/${ticket}/player/`;
+  const launch = parseClientLaunch({ ...initial, companion: undefined, playerUrl }, origin, initial.titleId, now);
+  const parentOrigin = 'https://vela.example';
+  expect(clientLaunchRetryRequest(launch, launch.titleId, parentOrigin, now)).toEqual({
+    parentOrigin, intent: 'play', retry: { ticket, reason: 'source_download_timeout' },
+  });
+  expect(clientLaunchRetryRequest(launch, 'different-title', parentOrigin, now)).toBeUndefined();
+  expect(clientLaunchRetryRequest(launch, launch.titleId, parentOrigin, Date.parse(expiresAt))).toBeUndefined();
+  expect(clientLaunchRetryRequest({ ...launch, prefetchOnly: true }, launch.titleId, parentOrigin, now)).toBeUndefined();
+  for (const invalid of [initial.playerUrl, playerUrl.replace(ticket, ticket.toUpperCase()), playerUrl + '?credential=other', playerUrl + 'script']) {
+    expect(clientLaunchRetryRequest({ ...launch, playerUrl: invalid }, launch.titleId, parentOrigin, now)).toBeUndefined();
   }
 });
 

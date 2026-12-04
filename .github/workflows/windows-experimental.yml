@@ -156,12 +156,20 @@ jobs:
           "VELA_VERSION=$($Matches[1])" >> $env:GITHUB_ENV
           "VELA_BUNDLE_LABEL=candidate-$bundleVersion" >> $env:GITHUB_ENV
 
+      - name: Check host security policies
+        shell: pwsh
+        run: dotnet run --project apps/vela-windows/test/security/Security.Tests.csproj -c Release
+
       - name: Build installer
         id: build
         shell: pwsh
         run: |
           ./apps/vela-windows/build.ps1 -Version $env:VELA_VERSION -Architecture $env:VELA_ARCHITECTURE `
             -Ui (Join-Path $env:RUNNER_TEMP 'ui') -Output (Join-Path $env:RUNNER_TEMP 'installer')
+          $installer = Join-Path $env:RUNNER_TEMP "installer/Vela-Setup-$env:VELA_VERSION-$env:VELA_ARCHITECTURE.exe"
+          if (-not (Test-Path -LiteralPath $installer -PathType Leaf) -or -not (Test-Path -LiteralPath "$installer.sha256" -PathType Leaf)) {
+            throw 'Expected a Windows installer and its SHA-256 sidecar'
+          }
 
       - name: Install and smoke test
         shell: pwsh

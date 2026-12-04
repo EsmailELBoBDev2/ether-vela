@@ -51,17 +51,15 @@ for (const name of parts) {
     code = code.slice(0, compiler) + 'const program = webPrograms(gl);\n' + code.slice(post);
     code = replace(code, 'DPR = Math.min(window.devicePixelRatio || 1, 2);', 'DPR = 1;');
     // Query the selected format, since MAX_SAMPLES alone can exceed its supported sample count.
-    code = replace(code, 'const SAMPLES = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));',
+    code = replace(code, 'const SAMPLES = Math.min(SAMPLE_LIMIT, gl.getParameter(gl.MAX_SAMPLES));',
       `const colorSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, HDR ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES);
 const depthSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES);
-const SAMPLES = Array.from(colorSamples).find(n => n <= (stage.constrained ? 2 : 4) && depthSamples.includes(n)) || 0;`);
+const SAMPLES = Array.from(colorSamples).find(n => n <= SAMPLE_LIMIT && depthSamples.includes(n)) || 0;`);
     code = replace(code, 'Math.min(1, Math.sqrt(BUDGET * budgetScale / (w * h)))', 'Math.sqrt(budgetScale)');
-    code = replace(code, 'const int N = 32;', 'const int N = ${stage.constrained ? 12 : 32};');
     for (const result of ['{ t, f, w, h }', '{ f, c, d, w, h }']) {
       code = replace(code, '  return ' + result + ';', "  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Unsupported visualizer framebuffer');\n  return " + result + ';');
     }
   }
-  if (name === '25_helpers.js') code = replace(code, 'n = o.iters || 18', "n = stage.constrained && stage.sceneId === 'incense' ? 10 : (o.iters || 18)");
   // ANGLE can unroll and inline the nested noise functions into hundreds of milliseconds of
   // cold shader compilation. Supply the author's exact counts as uniforms to keep the loops.
   if (name === '34_sea.js') {
@@ -111,12 +109,6 @@ ${refraction}    }
     code = replace(code, 'setCam(u, c); gl.uniform4fv(u.uDr, D);',
       'setCam(u, c); if (!stage.constrained) { gl.uniform1i(u.uSlopes, 4); gl.uniform1i(u.uDrops, 14); } gl.uniform4fv(u.uDr, D);');
   }
-  if (name === '50_silk.js') code = replace(code, 'SILK_W = 2048, SILK_H = 1024', 'SILK_W = stage.constrained ? 512 : 2048, SILK_H = stage.constrained ? 256 : 1024');
-  if (name === '62_incense.js') {
-    for (const [suffix, value] of [['W', 256], ['H', 160], ['DW', 1024], ['DH', 640]] as const)
-      code = replace(code, 'SMK_' + suffix + ' = ' + value, 'SMK_' + suffix + ' = stage.constrained ? ' + value / 2 + ' : ' + value);
-  }
-  if (code.includes("scene({ id: 'wheat'")) code = replace(code, 'WHEAT_N = 72000', 'WHEAT_N = stage.constrained ? 18000 : 72000');
   if (name === '90_engine.js') {
     code = replace(code, 'gl.uniform1f(u.uTime, time);', 'if (desktopLoops) gl.uniform2i(u.uNoisePulseCounts, 4, 8);\n      gl.uniform1f(u.uTime, time);');
     code = replace(code, "addEventListener('resize', resize); resize();", 'resize();');

@@ -38,9 +38,10 @@ test('Ether maps every viewer playlist route and preserves entry identities', as
 
 function storeHarness(adapter: Record<string, unknown>) {
   let keys = 0;
-  const session = { features: { playlists: { available: true, maxEntries: 5000 } }, selected: () => ({ adapter }), ready: async () => ({ adapter }), key: () => `key-${++keys}`, onReset: () => {}, epoch: 1 };
+  let onReset!: () => void;
+  const session = { features: { playlists: { available: true, maxEntries: 5000 } }, selected: () => ({ adapter }), ready: async () => ({ adapter }), key: () => `key-${++keys}`, onReset: (fn: () => void) => { onReset = fn; }, epoch: 1 };
   const box = new StateBox({ playlists: initialPlaylists, collections: {}, ownerFeatures: { playlistsAvailable: true, favoritesAllowed: true } } as VelaState);
-  return { box, playlists: new Playlists(box, session as never, () => 320) };
+  return { box, playlists: new Playlists(box, session as never, () => 320), reset() { session.epoch++; onReset(); } };
 }
 
 test('unticking optimistically removes every matching entry id and restores it with a message on failure', async () => {
@@ -77,9 +78,34 @@ test('entry reorder is optimistic and reverts when the server rejects it', async
   const { box, playlists } = storeHarness(adapter);
   const card = (id: string) => ({ id, entryId: id, kind: 'movie', name: id, summary: '', airDate: '', year: 0, rating: '', durationSeconds: 0, progressSeconds: 0, played: false, showId: '', showName: '', episodeContext: '', contextParts: [], seasonId: '', seasonNumber: 0, episodeNumber: 0, genres: [], durationLabel: '', yearLabel: '', progressLabel: '', seasonNumberLabel: '', episodeNumberLabel: '', facts: '', poster: '', backdrop: '', logo: '', accent: '', receipt: '' });
   box.update('collections', () => ({ playlist: ready({ id: 'playlist', kind: 'playlist', name: 'List', items: [card('a'), card('b'), card('c')], more: false, complete: true }) }));
+  const initial = box.get().collections.playlist;
+  await playlists.moveEntry('playlist', 'c', 'missing');
+  await playlists.moveEntry('playlist', 'c', 'c');
+  expect(box.get().collections.playlist).toBe(initial);
+  expect(box.get().playlists.notice).toBe('');
   const moving = playlists.moveEntry('playlist', 'c', null);
   expect(box.get().collections.playlist?.value?.items.map(item => item.entryId)).toEqual(['c', 'a', 'b']);
   await moving;
   expect(box.get().collections.playlist?.value?.items.map(item => item.entryId)).toEqual(['a', 'b', 'c']);
   expect(box.get().playlists.notice).toContain('restored');
+});
+
+test('playlist reads and mutation failures from a previous epoch cannot repopulate the new session', async () => {
+  const memberships = Promise.withResolvers<{ items: { id: string }[] }>();
+  const create = Promise.withResolvers<never>();
+  const adapter = {
+    playlists() {}, playlist() {}, renamePlaylist() {}, deletePlaylist() {}, addPlaylistEntries() {},
+    removePlaylistEntry() {}, movePlaylistEntry() {}, titlePlaylists: () => memberships.promise,
+    createPlaylist: () => create.promise,
+  };
+  const { box, playlists, reset } = storeHarness(adapter);
+  const reading = playlists.memberships('title');
+  const saving = playlists.create('Old viewer’s list');
+  await Promise.resolve();
+  reset();
+  memberships.resolve({ items: [{ id: 'old-playlist' }] });
+  create.reject(new Error('offline'));
+  await reading;
+  expect(await saving).toBeNull();
+  expect(box.get().playlists).toBe(initialPlaylists);
 });

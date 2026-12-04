@@ -113,7 +113,12 @@ fun main() {
   val sdrDecoder = VideoDecoderFacts("avc", "h264", "video/avc", 1920, 1080, 60.0, listOf(8 to 4096), emptySet())
   val hdrDecoder = VideoDecoderFacts("hevc", "hevc", "video/hevc", 3840, 2160, 30.0, listOf(2 to 16384), setOf("hdr10", "hlg"))
   check(playableHdr(listOf("hdr10", "hlg", "dv"), listOf(sdrDecoder)).isEmpty())
-  check(playableHdr(emptyList(), listOf(hdrDecoder)).isEmpty())
+  val dvDecoder = VideoDecoderFacts("dvhe", "dv", "video/dolby-vision", 3840, 2160, 60.0, listOf(0x100 to 256), setOf("dv"))
+  val fullTier = listOf(sdrDecoder, hdrDecoder, dvDecoder)
+  check(playableHdr(emptyList(), fullTier).isEmpty())
+  check(playableHdr(listOf("hdr10"), fullTier) == listOf("hdr10"))
+  check(playableHdr(listOf("hdr10", "dv"), fullTier) == listOf("hdr10", "dv"))
+  check(maximumVideoSize(fullTier) == (3840 to 2160))
   check(playableHdr(listOf("hdr10"), listOf(hdrDecoder.copy(hardware = false))).isEmpty())
   check(sdrDecoder.copy(hardware = false).snapshot["hardware"] == false)
   check(playableHdr(listOf("hdr10", "dv", "hlg"), listOf(hdrDecoder)) == listOf("hdr10", "hlg"))
@@ -221,6 +226,12 @@ fun main() {
       request.responseBody.write("01234".toByteArray())
       // HttpServer can buffer headers and body until a successful close.
       request.responseBody.flush()
+    } else if (request.requestURI.path == "/media/attachment") {
+      val bounded = request.requestHeaders.getFirst("Range") == "bytes=6-13"
+      val bytes = "6789".toByteArray()
+      if (bounded) request.responseHeaders.add("Content-Range", "bytes 6-9/10")
+      request.sendResponseHeaders(if (bounded) 206 else 400, bytes.size.toLong())
+      request.responseBody.write(bytes)
     } else if (request.requestURI.path == "/media/range") {
       val bytes = "3456".toByteArray()
       request.responseHeaders.add("Content-Range", "bytes 3-6/10")
@@ -252,6 +263,8 @@ fun main() {
         return String(bytes, 0, count)
       } finally { source.close() }
     }
+    val attachment = readAttachmentRange(ScopedMediaDataSource.Factory(null), Uri.parse("$origin/media/attachment"), 6, 8)
+    check(attachment.decodeToString() == "6789")
     val capturedFactory = ScopedMediaDataSource.Factory(grant)
     MediaAccessStore.current = MediaAccess.from(mapOf("origin" to origin, "pathPrefix" to "/outside", "headers" to mapOf("Authorization" to "replacement")))
     val captured = capturedFactory.createDataSource()

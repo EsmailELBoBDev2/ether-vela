@@ -364,7 +364,7 @@ const topBar: Node = {
       testId: 'profile-menu',
       id: 'marquee-account',
       ...round(44),
-      a11y: { expanded: [set('flag:menu')], controls: 'marquee-account-menu' },
+      a11y: { expanded: [set('flag:menu')] },
       children: [avatar(32, 14)],
     } as Node,
   ],

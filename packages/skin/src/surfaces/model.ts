@@ -2,9 +2,9 @@
 // what the host is showing (`when`, evaluated here so an inapplicable surface costs no request),
 // which player overlays stand and where (anchors, boxes, the chrome's bars), the context a surface
 // reads, and the toast stack (which alerts stand, for how long). Nothing here draws.
-import { slotSpec, surfaceSlot } from '../../../protocol/experiences';
+import { slotSpec, surfaceSlot } from '@vela/protocol/experiences';
 import { SPOILER_DELAY_SECONDS } from '@vela/core';
-import type { AlertFrame, SurfaceContext, SurfaceContribution } from '../../../protocol/screen';
+import type { AlertFrame, SurfaceContext, SurfaceContribution } from '@vela/protocol/screen';
 
 export type Anchor = NonNullable<SurfaceContribution['anchor']>;
 

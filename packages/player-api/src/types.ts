@@ -1,8 +1,7 @@
 // The player view contract (docs/architecture.md). Every implementation
 // (Apple AetherEngine, Android Media3 and the WebCodecs/WebGPU core) takes these props and emits
-// these events. The shapes are the browser engine's own
-// (modules/vela-player/web/engine/model.ts).
-import type { Command, Failure, PlaybackSession, Snapshot } from '../../../modules/vela-player/web/engine/model';
+// these events.
+import type { Command, Failure, PlaybackSession, Snapshot } from './model';
 import type {
   AudioOutputFormat,
   AudioSourceFormat,
@@ -12,13 +11,13 @@ import type {
   RangeFormat,
   VideoOutputFormat,
   VideoSourceFormat,
-} from '../../../modules/vela-player/web/engine/format-info';
+} from './format-info';
 import type {
   ClientCapabilities,
   PlaybackPlan,
   PlayerObservation,
   SessionCommand,
-} from '../../protocol/types';
+} from '@vela/protocol/types';
 
 export type { Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand };
 export type {
@@ -61,7 +60,14 @@ export interface CaptionInsets {
   bottom: number;
 }
 
+export interface PlaybackSound {
+  muted?: boolean;
+  volume?: number;
+}
+
 export interface VelaPlayerProps {
+  /** Viewer-owned sound settings, applied before starting each new player view. */
+  sound?: PlaybackSound;
   captionInsets?: CaptionInsets;
   /** The session to play. A newer revision or generation of the same session replaces it. */
   session?: PlaybackSession;

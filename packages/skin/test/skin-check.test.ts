@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import { analyzeDocument, analyzeLoadedDocument } from '../../../tools/skin-check';
-import type { ScreenDocument } from '../../protocol/screen';
-import type { SkinDocument } from '../../protocol/skin';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 const root = resolve(import.meta.dir, '../../..');
 
@@ -174,4 +174,29 @@ describe('skin-check JSON report (analyzeDocument / analyzeLoadedDocument)', () 
     expect(skinReport.tokens.uiUsed).toContain('accent');
     expect(skinReport.slots.experienceOverrides?.some(f => f.page === 'nonExistentPage' && f.level === 'error')).toBe(true);
   });
+});
+
+test('the default CLI rejects schema, token, action, slot and limit errors', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(join(tmpdir(), 'vela-skin-check-'));
+  try {
+    const file = join(dir, 'broken.json');
+    await Bun.write(file, JSON.stringify({
+      schema: 1, renderer: 27, id: 'broken', name: 'Broken', version: '1', swatches: [],
+      routes: { search: {
+        type: 'box', testId: 123, style: { color: '$unknownStyleToken' },
+        press: { action: 'missingAction' },
+        children: [{ type: 'slot', slot: 'unknownSlot' }, { type: 'text', text: 'x'.repeat(4097) }],
+      } },
+    }));
+    const command = Bun.spawnSync([process.execPath, 'tools/skin.ts', 'check', file], { cwd: root });
+    expect(command.exitCode).toBe(1);
+    const output = command.stdout.toString();
+    for (const category of ['schema', 'tokens', 'actions', 'slots', 'limits']) {
+      expect(output).toContain(`FAIL ${category} at`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -3,7 +3,7 @@ import { groupedSearch, searchControls, searchPaging, searchScope } from './vela
 // Vela base (base.ts), the built-in routes and slots in the document's own `ui` look. A slot or
 // route the document defines replaces the base's; templates, motion, keyframes, fonts, tokens and
 // strings merge by name, the document's winning.
-import type { BoxNode, Node, SkinDocument } from '../../../protocol/skin';
+import type { BoxNode, Node, SkinDocument } from '@vela/protocol/skin';
 import { library, libraryBelowHeader } from './vela-base/library';
 import { personContent } from './vela-base/person';
 

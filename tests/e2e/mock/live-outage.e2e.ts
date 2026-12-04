@@ -45,7 +45,7 @@ test('a 12 s network drop on a live channel recovers by itself', async ({ app, b
       return Date.now() > back && !after.paused && after.hasFrame && after.position > before
         && playing.some(report => report.at > back && report.sessionId !== dropped);
     };
-    await expect.poll(resumed, { timeout: (outageSeconds + 20) * 1000, intervals: [500] }).toBe(true);
+    await expect.poll(resumed, { timeout: (outageSeconds + 20) * 1000, interval: 500 }).toBe(true);
     // 0.2.74 took 13 s here on the web (and over a minute, then Try again, on Android); with the fix it takes about 5.
     expect(Date.now() - back).toBeLessThan(8_000);
     expect(await failure.isVisible()).toBe(false);

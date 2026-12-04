@@ -4,7 +4,7 @@ import { searchView } from '../src/widgets/search/view';
 import { initialSearch } from '../../core/src/store/search';
 import type { Env, Ctx } from '../src/vocabulary';
 import { searchControls, searchPaging } from '../src/resolve/vela-base/search';
-import type { BoxNode, RepeatNode, WidgetNode } from '../../protocol/skin';
+import type { BoxNode, RepeatNode, WidgetNode } from '@vela/protocol/skin';
 
 test('server kinds and sorts preserve labels, order and unknown plugin IDs', () => {
   const env = { search: searchView({ ...initialSearch, query: 'portal', kind: 'game', searchKinds: [{ id: 'game', label: 'Video games' }, { id: 'custom_kind' }], searchSorts: [{ id: 'play_time', label: 'Play time', directions: ['desc'] }] }) } as Env;

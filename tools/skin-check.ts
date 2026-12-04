@@ -23,17 +23,16 @@ import {
   type ScreenViewport,
 } from '../packages/skin/src/resolve/screen';
 import { experiencePages } from '../packages/skin/src/resolve/builtin';
-import { SCREEN_LIMITS, type ScreenDocument } from '../packages/protocol/screen';
-import { VELA_ACTIONS } from '../packages/protocol/vela-sources';
+import { SCREEN_LIMITS, type ScreenDocument } from '@vela/protocol/screen';
+import { VELA_ACTIONS } from '@vela/protocol/vela-sources';
 import { SYMBOLS } from '../packages/skin/src/icons';
 import { portabilityReport, type PortabilityFinding } from '../packages/skin/src/resolve/portability';
 import { uiDefaults } from '../packages/skin/src/resolve/ui-defaults';
 import { VELA_DOCUMENT_SCHEMA_DIGEST } from '../packages/skin/src/resolve/screen-schema-digest';
 import { parseColour } from '../packages/skin/src/screen/colour';
-import { validate } from './screen-schema';
-import type { SkinDocument } from '../packages/protocol/skin';
+import { SCHEMA_FILE, validate } from './screen-schema';
+import type { SkinDocument } from '@vela/protocol/skin';
 
-const WIDTHS = [1440, 390, 1920];
 /** The viewports a screen document is checked at: a desktop, a phone and a TV. */
 const SCREEN_VIEWPORTS: (ScreenViewport & { name: string })[] = [
   { width: 1440, height: 900, platform: 'web', name: 'desktop' },
@@ -42,16 +41,6 @@ const SCREEN_VIEWPORTS: (ScreenViewport & { name: string })[] = [
 ];
 
 const UI_KEYS = new Set(Object.keys(uiDefaults));
-const VALID_ACTIONS = new Set([
-  'select', 'person', 'play', 'pickHero', 'home', 'search', 'live', 'library',
-  'toggle', 'open', 'close', 'reset', 'openPicker', 'toggleExitConfirmation', 'switchProfile', 'playlists', 'manageLibraries', 'downloads', 'addServer', 'addToPlaylist', 'signOut', 'moreRow', 'playExtra', 'openDiscMenu', 'openVersions', 'back',
-  'retry', 'only', 'clearSearch', 'focusSearch', 'pageNext', 'pagePrev',
-  'librarySort', 'librarySortFlip', 'libraryFilter', 'libraryMore', 'libraryView',
-  'signIn', 'startQuick', 'cancelQuick', 'goSecure', 'collectionMore', 'personMore',
-  'watch', 'preview', 'zap', 'tuneIn', 'unmute', 'guide', 'multiview',
-  'searchLibrary', 'searchSort', 'searchDirection', 'searchKind', 'searchMore', 'openHit', 'retryDescriptive',
-  'navigate', 'setParam', 'plugin', 'openLink', 'dismiss',
-]);
 const STYLE_KEYS = new Set(['style', 'small', 'wide', 'tv', 'fold', 'hover', 'focus', 'groupHover', 'groupFocus', 'active', 'disabledStyle', 'inner']);
 
 export interface DocumentFinding {
@@ -167,20 +156,10 @@ export async function loadDocument(path: string): Promise<SkinDocument | ScreenD
   return (mod.default ?? Object.values(mod).find(v => v && typeof v === 'object' && 'schema' in (v as object))) as SkinDocument | ScreenDocument;
 }
 
-let cachedScreenSchema: Record<string, unknown> | null = null;
-async function getScreenSchema(): Promise<Record<string, unknown> | null> {
-  if (cachedScreenSchema) return cachedScreenSchema;
-  const root = resolve(import.meta.dir, '..');
-  for (const name of ['vela-document.v1.json', 'plugin-screen.v1.json']) {
-    try {
-      const text = await readFile(join(root, 'packages/protocol/schemas', name), 'utf8');
-      cachedScreenSchema = JSON.parse(text) as Record<string, unknown>;
-      return cachedScreenSchema;
-    } catch {
-      // try next
-    }
-  }
-  return null;
+type DocumentSchema = Record<string, unknown> & { $defs: { Action: { enum: string[] } } };
+let documentSchema: Promise<DocumentSchema> | undefined;
+function getDocumentSchema(): Promise<DocumentSchema> {
+  return documentSchema ??= readFile(SCHEMA_FILE, 'utf8').then(text => JSON.parse(text) as DocumentSchema);
 }
 
 function longestString(value: unknown): number {
@@ -269,7 +248,9 @@ function scanRawNode(node: unknown, at: string, isScreen: boolean, out: RawScan,
         if (typeof raw === 'string') {
           if (argName === 'glyph' && !raw.includes('{')) out.iconsUsed.add(raw);
           if (raw.includes('$') || (isScreen && parseColour(raw))) {
-            scanStyleString(raw, `${path}.${argName}`, isScreen, out);
+            // A repeat binding inside a template argument is not a style token.
+            const value = isScreen ? raw.replace(/\{[^{}]*\}/g, hole => hole.replace(/\$(?:index|key)\b/g, '')) : raw;
+            scanStyleString(value, `${path}.${argName}`, isScreen, out);
           }
         }
       }
@@ -343,7 +324,12 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     maxDepth: 0,
   };
 
-  const bytes = new TextEncoder().encode(JSON.stringify(loaded)).length;
+  const json = JSON.stringify(loaded);
+  const schema = await getDocumentSchema();
+  const validActions = new Set(schema.$defs.Action.enum);
+  const schemaErrors = validate(isScreen ? schema : { ...schema, $ref: '#/$defs/SkinDocument' }, JSON.parse(json));
+  for (const err of schemaErrors) addFinding('error', 'schema', err.split(':')[0] || '/', err);
+  const bytes = new TextEncoder().encode(json).length;
   const longest = longestString(loaded);
 
   if (isScreen) {
@@ -351,14 +337,6 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     const id = `${doc.screen}/${doc.page}`;
 
     // 1. Schema check
-    const schemaErrors: string[] = [];
-    const schemaObj = await getScreenSchema();
-    if (schemaObj) {
-      for (const err of validate(schemaObj, doc)) {
-        schemaErrors.push(err);
-        addFinding('error', 'schema', err.split(':')[0] || '/', err);
-      }
-    }
     if (doc.schema !== 1) {
       const msg = `Screen document schema ${String(doc.schema)} is not supported`;
       schemaErrors.push(msg);
@@ -538,7 +516,7 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     // 7. Actions & vela.* rules (velaUseProblems)
     const declaredActions = Object.keys(doc.actions ?? {}).sort();
     const declaredActionSet = new Set(declaredActions);
-    const unknownActions = [...scan.actionsUsed].filter(a => !VALID_ACTIONS.has(a)).sort();
+    const unknownActions = [...scan.actionsUsed].filter(a => !validActions.has(a)).sort();
     const undeclaredPlugin = [...scan.pluginActionsUsed]
       .filter(a => !declaredActionSet.has(a) && !(doc.owner === 'vela' && a in VELA_ACTIONS))
       .sort();
@@ -683,7 +661,6 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
   // SkinDocument branch
   const doc = loaded as SkinDocument;
   const id = doc.id;
-  const schemaErrors: string[] = [];
   if (doc.schema !== 1) {
     const msg = `Skin document schema ${String(doc.schema)} is not supported`;
     schemaErrors.push(msg);
@@ -723,11 +700,10 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
   let resolvedFirst: ResolvedDocument | undefined;
   let maxNodes = 0;
 
-  for (const width of WIDTHS) {
-    const vpName = width === 1440 ? 'desktop' : width === 390 ? 'phone' : 'tv';
+  for (const { width, name: vpName, tv, platform } of SCREEN_VIEWPORTS) {
     let model: ResolvedDocument;
     try {
-      model = resolveDocument(doc, width, 'en');
+      model = resolveDocument(doc, width, 'en', undefined, { tv, platform });
     } catch (e) {
       const msg = (e as Error).message;
       viewports.push({ viewport: vpName, width, tv: width === 1920, pages: [], findings: [], error: msg });
@@ -757,6 +733,11 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
   }
 
   const limitErrors: string[] = [];
+  if (longest > SCREEN_LIMITS.stringLength) {
+    const msg = `A skin document string is at most ${SCREEN_LIMITS.stringLength} characters (${longest})`;
+    limitErrors.push(msg);
+    addFinding('error', 'limits', '/stringLength', msg);
+  }
   if (maxNodes > SCREEN_LIMITS.nodes) {
     const msg = `A skin document draws at most ${SCREEN_LIMITS.nodes} nodes (${maxNodes})`;
     limitErrors.push(msg);
@@ -800,7 +781,7 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     addFinding('error', 'icons', 'icons', msg);
   }
 
-  const unknownActions = [...scan.actionsUsed].filter(a => !VALID_ACTIONS.has(a)).sort();
+  const unknownActions = [...scan.actionsUsed].filter(a => !validActions.has(a)).sort();
   const actionErrors = unknownActions.map(a => `Unknown press action ${a}`);
   for (const err of actionErrors) addFinding('error', 'actions', 'actions', err);
 
@@ -940,98 +921,18 @@ export async function analyzeDocument(path: string): Promise<DocumentCheckReport
   return analyzeLoadedDocument(loaded);
 }
 
-/** The style matrix (docs/architecture.md): rows refused on native fail, approximated rows are noted. */
-function printPortability(findings: PortabilityFinding[]): boolean {
-  const counts = new Map<string, { finding: PortabilityFinding; count: number }>();
-  for (const finding of findings) {
-    const key = `${finding.level} ${finding.row} ${finding.message}`;
-    const seen = counts.get(key);
-    if (seen) seen.count++;
-    else counts.set(key, { finding, count: 1 });
-  }
-  console.log('  style matrix (React Native)');
-  if (counts.size === 0) console.log('    every row draws the same on every platform');
-  for (const { finding, count } of counts.values()) {
-    const label = finding.level === 'error' ? 'FAIL' : 'warn';
-    console.log(`    ${label} ${finding.row} (${count}x, first at ${finding.at}): ${finding.message}`);
-  }
-  return !findings.some(f => f.level === 'error');
-}
-
-/** A plugin screen or surface document (docs/plugin-screens.md): resolved as the client resolves it, its
- * limits and budgets per page, the style matrix, and the icons it names. */
-async function checkScreen(doc: ScreenDocument): Promise<boolean> {
-  let ok = true, shown = '';
-  console.log(`${doc.screen}/${doc.page}: screen, renderer ${doc.renderer}, ${doc.presentation}`);
-  let resolved: ResolvedScreen | undefined;
-  for (const viewport of SCREEN_VIEWPORTS) {
-    let model: ResolvedScreen;
-    try { model = resolveScreenDocument(doc, viewport, 'en', {}); } catch (e) { console.log(`  ${viewport.name}: refused: ${(e as Error).message}`); ok = false; continue; }
-    resolved ??= model;
-    const report = treesReport(screenTrees(model));
-    const key = JSON.stringify([report, model.warnings]);
-    if (key === shown) continue;
-    shown ||= key;
-    console.log(`  ${viewport.name} (${viewport.width}px)`);
-    console.log('    tree        nodes  per item  images/item  endless/item  blurs/item');
-    for (const p of report.pages) console.log(`    ${p.route.padEnd(11)} ${String(p.nodes).padStart(5)}  ${String(p.perItem).padStart(8)}  ${String(p.imagesPerItem).padStart(11)}  ${String(p.endlessPerItem).padStart(12)}  ${String(p.blursPerItem).padStart(10)}`);
-    for (const f of report.findings) { console.log(`    ${f.level === 'error' ? 'FAIL' : 'warn'} ${f.route}: ${f.message}`); if (f.level === 'error') ok = false; }
-    for (const w of model.warnings) console.log(`    warn ${w}`);
-  }
-  const trees = { tree: doc.tree, ...(doc.loading ? { loading: doc.loading } : {}), ...(doc.failure ? { failure: doc.failure } : {}) };
-  if (!printPortability(portabilityReport({ routes: trees as SkinDocument['routes'], templates: doc.templates }))) ok = false;
-  if (resolved) {
-    const symbols = unknownSymbols(screenTrees(resolved).map(([, tree]) => tree));
-    if (symbols.length) {
-      console.log(`  FAIL icon symbols the renderer cannot draw: ${symbols.join(', ')}`);
-      ok = false;
-    }
-  }
-  console.log(`  budgets (warn/limit): ${Object.entries(BUDGETS).map(([k, b]) => `${k} ${b.warn}/${b.fail}`).join(', ')}`);
-  console.log(ok ? 'pass' : 'FAIL');
-  return ok;
-}
 
 /** Prints the report (human-readable or `--json`); returns false when the document fails. */
 export async function checkDocument(path: string, options: { json?: boolean } = {}): Promise<boolean> {
+  const report = await analyzeDocument(path);
   if (options.json) {
-    const report = await analyzeDocument(path);
     console.log(JSON.stringify(report, null, 2));
-    return report.ok;
-  }
-  const loaded = await loadDocument(path);
-  if ((loaded as ScreenDocument).kind === 'screen') return checkScreen(loaded as ScreenDocument);
-  const doc = loaded as SkinDocument;
-  let ok = true, shown = '';
-  console.log(`${doc.id}: renderer ${doc.renderer}`);
-  for (const width of WIDTHS) {
-    let model;
-    try { model = resolveDocument(doc, width, 'en'); } catch (e) { console.log(`  ${width}px: refused: ${(e as Error).message}`); ok = false; continue; }
-    const report = perfReport(model);
-    // A phone or TV width is shown only where its report differs from the desktop's.
-    if (JSON.stringify(report) === shown) continue;
-    shown ||= JSON.stringify(report);
-    console.log(`  ${width}px`);
-    console.log('    page        nodes  per item  images/item  endless/item  blurs/item');
-    for (const p of report.pages) console.log(`    ${p.route.padEnd(11)} ${String(p.nodes).padStart(5)}  ${String(p.perItem).padStart(8)}  ${String(p.imagesPerItem).padStart(11)}  ${String(p.endlessPerItem).padStart(12)}  ${String(p.blursPerItem).padStart(10)}`);
-    for (const f of report.findings) { console.log(`    ${f.level === 'error' ? 'FAIL' : 'warn'} ${f.route}: ${f.message}`); if (f.level === 'error') ok = false; }
-  }
-  if (!printPortability(portabilityReport(doc))) ok = false;
-  for (const f of checkExperienceOverrides(doc, experience => experiencePages(experience))) {
-    const where = `${f.experience}${f.page ? `/${f.page}` : ''}${f.viewport ? ` (${f.viewport})` : ''}`;
-    console.log(`  ${f.level === 'error' ? 'FAIL' : 'warn'} experiences ${where}: ${f.message}`);
-    if (f.level === 'error') ok = false;
-  }
-  try {
-    const symbols = unknownSymbols(skinTrees(resolveDocument(doc, WIDTHS[0]!, 'en')));
-    if (symbols.length) {
-      console.log(`  FAIL icon symbols the renderer cannot draw: ${symbols.join(', ')}`);
-      ok = false;
+  } else {
+    console.log(`${report.id}: ${report.kind}, renderer ${report.renderer}`);
+    for (const finding of report.findings) {
+      console.log(`  ${finding.level === 'error' ? 'FAIL' : 'warn'} ${finding.code} at ${finding.at}: ${finding.message}`);
     }
-  } catch {
-    // Already reported as refused above.
+    console.log(report.ok ? 'pass' : 'FAIL');
   }
-  console.log(`  budgets (warn/limit): ${Object.entries(BUDGETS).map(([k, b]) => `${k} ${b.warn}/${b.fail}`).join(', ')}`);
-  console.log(ok ? 'pass' : 'FAIL');
-  return ok;
+  return report.ok;
 }

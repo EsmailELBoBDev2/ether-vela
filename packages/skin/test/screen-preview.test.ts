@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { acceptReload } from '../../../apps/vela/src/screen-preview-message';
 import { parseServeArgs, prepareServedDocument, startSkinPreviewServer } from '../../../tools/skin-serve';
 import { formFactor } from '../src/resolve/screen';
-import type { ScreenDocument } from '../../protocol/screen';
+import type { ScreenDocument } from '@vela/protocol/screen';
 
 const parent = {};
 const origin = 'https://ether.example';

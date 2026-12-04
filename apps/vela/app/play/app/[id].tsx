@@ -2,7 +2,7 @@ import { useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-rout
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { msg, VelaError, type ClientLaunch, type ClientLaunchAction } from '@vela/core';
+import { clientLaunchRetryRequest, msg, type ClientLaunch, type ClientLaunchAction } from '@vela/core';
 import { canLaunchPluginApp, canListenForCompanions, VelaEmbedView } from '@vela/player';
 import { InteractiveAppControls } from '@vela/skin';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
@@ -11,8 +11,10 @@ import { aboutApp, clientLaunchParentOrigin } from '../../../src/data/platform';
 import { readCompanionBundle, useCompanions } from '../../../src/interactive/companions';
 import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { interactiveLayout } from '../../../src/interactive/layout';
+import { clientLaunchFailure, clientLaunchRetryDelay } from '../../../src/interactive/launch-failure';
 import { startClientAppRenewal } from '../../../src/interactive/renewal';
-import { router } from '../../../src/router';
+import { clientLaunchStartupPhase, type ClientLaunchStartupPhase } from '../../../src/interactive/startup';
+import { backToOrigin } from '../../../src/router';
 import { useVela } from '../../../src/vela';
 
 const protocol = 'ether.clientLaunch';
@@ -53,7 +55,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
   const [refreshTicket, setRefreshTicket] = useState(0);
   const [command, setCommand] = useState<string>();
   const [awaitingStart, setAwaitingStart] = useState(false);
-  const [startup, setStartup] = useState<'loading' | 'starting'>();
+  const [startup, setStartup] = useState<ClientLaunchStartupPhase>();
   const [restoring, setRestoring] = useState(false);
   const [notice, setNotice] = useState('');
   const [keyboard, setKeyboard] = useState<ReturnType<typeof readKeyboardHints>>();
@@ -97,6 +99,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
   const exit = useRef<(() => void) | undefined>(undefined);
   const current = useRef<Launch | undefined>(undefined);
   const requestedPlayAgain = useRef(false);
+  const downloadRetry = useRef<ReturnType<typeof clientLaunchRetryRequest>>(undefined);
   const didInit = useRef(false);
   const nonce = useMemo(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''), [revision]);
   const pauseInBackground = useRef<'background' | 'hidden' | undefined>(undefined);
@@ -144,17 +147,19 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       return;
     }
     const controller = new AbortController();
+    const request = downloadRetry.current ?? { parentOrigin, intent: 'play' as const };
     let retry: ReturnType<typeof setTimeout>;
     let attempts = 0;
     const start = async () => {
       const signal = controller.signal;
+      if (signal.aborted) return;
       try {
         // Deep links go through the same capability and title checks as the Play button.
         await store.catalogue.title(id, false, signal);
         const detail = store.getState().titles[id]?.value;
         if (detail?.playTarget !== `${id}|app` || !detail.canPlay) throw new Error('App unavailable');
         setRestoring(!!detail.clientResume && !restart);
-        const descriptor = await store.catalogue.launchClientApp(id, parentOrigin, signal, !requestedPlayAgain.current);
+        const descriptor = await store.catalogue.launchClientApp(id, request, signal, !requestedPlayAgain.current);
         if (signal.aborted) return;
         if (descriptor.prefetchOnly === true) throw new Error('A warmup ticket cannot play this item');
         didInit.current = false;
@@ -169,14 +174,15 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
         }, 20_000);
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof VelaError && error.status === 503 && error.detail.code === 'preparing' && attempts++ < 30) {
-          setMessage('Preparing the app…');
-          const seconds = Number(error.retryAfter) || 2;
-          retry = setTimeout(start, 1000 * Math.min(10, Math.max(1, seconds)));
+        const delay = clientLaunchRetryDelay(error, attempts);
+        if (delay !== undefined) {
+          attempts++;
+          setMessage(request.retry ? msg('ui.clientLaunchDownloading') : 'Preparing the app…');
+          retry = setTimeout(start, delay);
           return;
         }
         setFailed(true);
-        setMessage('This app could not be started.');
+        setMessage(clientLaunchFailure(error));
       }
     };
     void start();
@@ -197,7 +203,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       };
       if (pending.current) { retry(); return; }
       try {
-        const renewed = await store.catalogue.launchClientApp(id, parentOrigin, controller.signal, false, current.current?.intent ?? intent);
+        const renewed = await store.catalogue.launchClientApp(id, { parentOrigin, intent: current.current?.intent ?? intent }, controller.signal);
         if (controller.signal.aborted) return;
         if (renewed.prefetchOnly === true) { rejected(); return; }
         const acknowledge = () => {
@@ -218,10 +224,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     return () => { controller.abort(); stop(); };
   }, [id, launch, parentOrigin, ready, refreshTicket, send, store]);
 
-  const back = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace({ pathname: '/title/[id]', params: { id } });
-  }, [id]);
+  const back = useCallback(() => backToOrigin(() => ({ pathname: '/title/[id]', params: { id } })), [id]);
   const close = useCallback((navigate: () => void) => {
     if (exit.current) return;
     clear();
@@ -258,8 +261,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       return;
     }
     if (reply.type === 'startupProgress' && pending.current?.type === 'init') {
-      const phase = reply.payload?.phase;
-      if (phase === 'loading' || phase === 'starting') setStartup(phase);
+      setStartup(previous => clientLaunchStartupPhase(reply.payload, previous));
       return;
     }
     if (reply.type === 'controls') {
@@ -293,13 +295,18 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     }
     const request = pending.current;
     if (reply.type === 'error' && (request?.id === reply.id || reply.id === undefined)) {
-      if (!ready && request?.type === 'init' && reply.payload?.code === 'play_required' && !requestedPlayAgain.current) {
+      const code = reply.payload?.code;
+      const timedOut = code === 'source_download_timeout' && request?.id === reply.id && !downloadRetry.current && current.current
+        ? clientLaunchRetryRequest(current.current, id, parentOrigin) : undefined;
+      if (!ready && request?.type === 'init' && (timedOut || code === 'play_required' && !requestedPlayAgain.current)) {
+        downloadRetry.current = timedOut;
         requestedPlayAgain.current = true;
         clear();
         setAwaitingStart(false);
-        setStartup('loading');
+        setStartup(timedOut ? 'downloading' : 'loading');
         setMessage('');
         setCommand(undefined);
+        current.current = undefined;
         setLaunch(undefined);
         setRevision(value => value + 1);
         return;
@@ -342,7 +349,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     if (request.type === 'revokeController' && request.payload?.slot) clearCompanion(request.payload.slot);
     if (request.payload?.confirmationToken) setConfirmation(undefined);
     request.after?.();
-  }, [back, clear, clearCompanion, close, nonce, companionMessage, ready, reserved, restart, send]);
+  }, [back, clear, clearCompanion, close, id, nonce, companionMessage, parentOrigin, ready, reserved, restart, send]);
   const finish = useCallback((navigate: () => void, reason: LeaveReason, history = false) => {
     if (!launch) { navigate(); return; }
     const leave = () => close(navigate);
@@ -403,6 +410,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
   const retry = () => {
     clear();
     requestedPlayAgain.current = true;
+    downloadRetry.current = undefined;
     setReady(false);
     setAwaitingStart(false);
     setStartup(undefined);
@@ -459,7 +467,8 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       };
     }) : [];
   const toggleMenu = () => setMenu(open => !open);
-  const startupLabel = restoring ? msg('ui.resumingApp') : startup === 'starting' ? 'Starting the app…' : startup === 'loading' ? 'Downloading app assets…'
+  const startupLabel = startup === 'downloading' ? msg('ui.clientLaunchDownloading') : restoring ? msg('ui.resumingApp')
+    : startup === 'starting' ? 'Starting the app…' : startup === 'loading' ? 'Downloading app assets…'
     : launch ? 'Connecting to the app player…' : 'Preparing the app…';
   const layout = ready ? { key: layoutKey, message: JSON.stringify({ protocol, version: 1, type: 'layout', nonce, payload: { reserved } }) } : undefined;
   const pageHideMessage = ready && launch?.supportsSuspend === true ? JSON.stringify({

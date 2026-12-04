@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import type { ServerAdapter, TransportCommand } from '..';
 import type { TitleActions, TrackCommand, Versions } from '../capabilities';
 import type * as V from '../../wire';
@@ -157,7 +158,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
     this.sessions.set(sessionId, { upstreamId: sessionId, stopId: randomId(), native, plan, request, installation: capability.installation_id, versions,
       sequence: 0, observation: -1, serial: Promise.resolve(), mutations: new Map() });
     if (this.sessions.size > 32) this.sessions.delete(this.sessions.keys().next().value!);
-    return structuredClone(plan);
+    return cloneJson(plan);
   }
 
   private decision(answer: Decision): [string, NativePlan] {
@@ -216,15 +217,15 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
   private mutation(session: Playing, command: V.Mutation & V.Generations, run: () => Promise<V.PlaybackPlan>): Promise<V.PlaybackPlan> {
     return this.serialize(session, async () => {
       const previous = session.mutations.get(command.idempotencyKey);
-      if (previous) return structuredClone(previous);
-      if (session.plan.state === 'ended') return structuredClone(session.plan);
+      if (previous) return cloneJson(previous);
+      if (session.plan.state === 'ended') return cloneJson(session.plan);
       if (session.plan.sourceGeneration !== command.sourceGeneration || session.plan.seekGeneration !== command.seekGeneration) {
         throw siloError(409, 'stale_playback_generation', 'Playback has already advanced');
       }
       const result = await run();
       session.mutations.set(command.idempotencyKey, result);
       if (session.mutations.size > 32) session.mutations.delete(session.mutations.keys().next().value!);
-      return structuredClone(result);
+      return cloneJson(result);
     });
   }
   private async progress(session: Playing, position: number, paused: boolean): Promise<void> {
@@ -266,7 +267,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
         await this.progress(session, session.plan.positionSeconds, command.kind === 'pause');
         session.plan = { ...session.plan, state: command.kind === 'pause' ? 'paused' : 'playing', revision: session.plan.revision + 1 };
       }
-      return structuredClone(session.plan);
+      return cloneJson(session.plan);
     });
   }
 
@@ -286,7 +287,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
     session.native = plan;
   }
 
-  async changeTracks(id: string, command: TrackCommand): Promise<V.PlaybackPlan> {
+  async changeTracks(id: string, command: TrackCommand, cursor?: import('../capabilities').TrackCursor): Promise<V.PlaybackPlan> {
     const session = this.session(id);
     return this.mutation(session, command, async () => {
       const selected = { ...session.native.selected_tracks };
@@ -301,8 +302,9 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
         if (command.subtitleTrackId !== null && !track) throw siloError(400, 'invalid_track', 'Unknown subtitle track');
         selected.subtitle = track ? { id: track.track_id, index } : undefined;
       }
-      await this.replan(session, command.idempotencyKey, 'track_change', session.plan.positionSeconds, selected);
-      return structuredClone(session.plan);
+      await this.replan(session, command.idempotencyKey, 'track_change', cursor?.positionSeconds ?? session.plan.positionSeconds, selected);
+      if (cursor) session.plan.state = cursor.paused ? 'paused' : 'playing';
+      return cloneJson(session.plan);
     });
   }
 
@@ -312,7 +314,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       const next = await this.startPlayback({ ...session.request, idempotencyKey: command.idempotencyKey, versionId: command.versionId,
         audioTrackId: undefined, subtitleTrackId: undefined, positionSeconds: command.positionSeconds ?? session.plan.positionSeconds });
       const replacement = this.session(next.sessionId);
-      if (replacement === session) return structuredClone(session.plan);
+      if (replacement === session) return cloneJson(session.plan);
       this.sessions.delete(next.sessionId);
       const previousId = session.upstreamId, previousStopId = session.stopId;
       Object.assign(session, { upstreamId: replacement.upstreamId, stopId: replacement.stopId, request: replacement.request, native: replacement.native,
@@ -323,13 +325,13 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       await this.client.request(`playback/${segment(previousId)}`, 'DELETE', {
         installation_id: replacement.installation, stop_id: previousStopId,
       }).catch(() => {});
-      return structuredClone(session.plan);
+      return cloneJson(session.plan);
     });
   }
 
   async sessionSnapshot(id: string): Promise<V.SessionSnapshot> {
     const { plan, observation } = this.session(id);
-    return { cursor: String(plan.revision), revision: plan.revision, plan: structuredClone(plan), publishedRanges: [],
+    return { cursor: String(plan.revision), revision: plan.revision, plan: cloneJson(plan), publishedRanges: [],
       lastObservationSequence: observation < 0 ? undefined : observation };
   }
 

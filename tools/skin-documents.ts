@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
-import type { SkinDocument } from '../packages/protocol/skin';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 const root = resolve(import.meta.dir, '..');
 const fixtures = join(root, 'packages/protocol/fixtures/skins');

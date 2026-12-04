@@ -47,6 +47,7 @@ final class MetalExecutor {
     private let table: [String: ShaderTable.Entry]
     private var textures: [Int32: Tex] = [:], fbs: [Int32: FB] = [:], rbs: [Int32: RB] = [:], bufs: [Int32: MTLBuffer] = [:], vaos: [Int32: VAO] = [:]
     private var programs: [Int32: Program] = [:]
+    private var maximumElementIndex: [Int32: Int] = [:]
     private var depthStates: [Int: MTLDepthStencilState] = [:], samplers: [String: MTLSamplerState] = [:]
     // dynamic GL state
     private var curFb: Int32 = 0, viewport = (Int32(0), Int32(0), Int32(1), Int32(1)), curProgram: Int32 = 0
@@ -91,15 +92,20 @@ final class MetalExecutor {
         defer { linkMs += (CACurrentMediaTime() - t0) * 1000 }
         guard let e = table[vs + "\u{0}" + fs] else { return ["ok": false, "log": "program not in apple-shaders.json (rebuild the shader table)"] }
         do {
+            func library(source: String?) throws -> MTLLibrary {
+                if let compiledLibrary { return compiledLibrary }
+                guard let source else { throw NSError(domain: "viz", code: 2) }
+                return try device.makeLibrary(source: source, options: nil)
+            }
             func stage(_ s: ShaderTable.Stage) throws -> StageInfo {
-                let lib = try compiledLibrary ?? device.makeLibrary(source: s.msl, options: nil)
+                let lib = try library(source: s.msl)
                 let entry = compiledLibrary == nil ? s.entry : s.compiledEntry ?? s.entry
                 var m: [String: Member] = [:]
                 for x in s.members { m[x.name] = Member(offset: x.offset, count: x.count, arrayStride: x.arrayStride, matrixStride: x.matrixStride) }
                 return StageInfo(library: lib, entry: entry, ubo: s.ubo, uboSize: s.uboSize, members: m, textures: s.textures.map { ($0.name, $0.texture, $0.sampler) })
             }
             let v = try stage(e.vs), f = try stage(e.fs)
-            let screenLib = try compiledLibrary ?? device.makeLibrary(source: e.vsScreen.msl, options: nil)
+            let screenLib = try library(source: e.vsScreen.msl)
             let screenEntry = compiledLibrary == nil ? e.vs.entry : e.vsScreen.compiledEntry ?? e.vs.entry + "_screen"
             guard let screenFn = screenLib.makeFunction(name: screenEntry) else { throw NSError(domain: "viz", code: 1) }
             programs[id] = Program(vs: v, vsScreen: screenFn, fs: f, names: e.uniforms.map { $0.name })
@@ -109,20 +115,26 @@ final class MetalExecutor {
 
     // MARK: replay
     func run(_ raw: UnsafeMutableRawPointer, words: Int) {
+        guard !hasFailed, words > 0, words <= VisualizerCommands.capacity / 4 else { return }
+        guard var commands = VisualizerCommands(UnsafeRawBufferPointer(start: raw, count: words * 4)) else {
+            rejectFrame()
+            return
+        }
         let t0 = CACurrentMediaTime()
         let I = raw.assumingMemoryBound(to: Int32.self)
         @inline(__always) func f(_ k: Int) -> Float { raw.load(fromByteOffset: k * 4, as: Float.self) }
         if cmd == nil { beginFrame() }
         guard cmd != nil else { return }
-        var k = 1
-        while k < words {
-            let op = I[k]; k += 1
+        while !commands.atEnd {
+            guard let (op, start) = commands.next() else { rejectFrame(); return }
+            var k = start
             switch op {
-            case 1: textures[I[k]] = Tex(); k += 1
-            case 2: textures[I[k]] = nil; k += 1
+            case 1: textures[I[k]] = Tex()
+            case 2: textures[I[k]] = nil
             case 3: // TEX_IMAGE tex, ifmt, w, h, fmt, type, flipY, bytes
-                let t = textures[I[k]] ?? Tex(); textures[I[k]] = t
+                guard let t = textures[I[k]] else { rejectFrame(); return }
                 let ifmt = I[k + 1], w = Int(I[k + 2]), h = Int(I[k + 3]), fmt = I[k + 4], type = I[k + 5], flip = I[k + 6] != 0; k += 7
+                guard (0...8192).contains(w), (0...8192).contains(h) else { rejectFrame(); return }
                 t.format = Self.pixelFormat(ifmt); t.w = w; t.h = h
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: t.format, width: max(1, w), height: max(1, h), mipmapped: false)
                 d.usage = [.shaderRead, .renderTarget]; d.storageMode = .private
@@ -130,51 +142,65 @@ final class MetalExecutor {
                 if t.mtl == nil { failed = true }
                 let len = Int(I[k])
                 if len > 0 { upload(t, x: 0, y: 0, w: w, h: h, fmt: fmt, type: type, flip: flip, src: raw.advanced(by: (k + 1) * 4), len: len) }
-                k += 1 + (len + 3) / 4
             case 4: // TEX_SUB tex, x, y, w, h, fmt, type, bytes
-                let t = textures[I[k]]!, x = Int(I[k + 1]), y = Int(I[k + 2]), w = Int(I[k + 3]), h = Int(I[k + 4]), fmt = I[k + 5], type = I[k + 6]; k += 7
+                guard let t = textures[I[k]] else { rejectFrame(); return }
+                let x = Int(I[k + 1]), y = Int(I[k + 2]), w = Int(I[k + 3]), h = Int(I[k + 4]), fmt = I[k + 5], type = I[k + 6]; k += 7
                 let len = Int(I[k]); upload(t, x: x, y: y, w: w, h: h, fmt: fmt, type: type, flip: false, src: raw.advanced(by: (k + 1) * 4), len: len)
-                k += 1 + (len + 3) / 4
             case 5: // TEX_PARAM
                 if let t = textures[I[k]] { let p = I[k + 1], v = I[k + 2]
                     if p == GL.TEXTURE_MIN_FILTER { t.minF = v } else if p == GL.TEXTURE_MAG_FILTER { t.magF = v } else if p == GL.TEXTURE_WRAP_S { t.wrapS = v } else if p == GL.TEXTURE_WRAP_T { t.wrapT = v }
                     t.sampler = nil }
-                k += 3
             case 6: // TEX_MIPMAP tex
                 if let texture = textures[I[k]] { generateMipmaps(texture) }
-                k += 1
-            case 7: fbs[I[k]] = FB(); k += 1
-            case 8: fbs[I[k]] = nil; k += 1
-            case 9: if let fb = fbs[I[k]] { if I[k + 1] == GL.DEPTH_ATTACHMENT { fb.depth = .tex(I[k + 2]) } else { fb.color = .tex(I[k + 2]) } }; k += 3
-            case 10: if let fb = fbs[I[k]] { if I[k + 1] == GL.DEPTH_ATTACHMENT { fb.depth = .rb(I[k + 2]) } else { fb.color = .rb(I[k + 2]) } }; k += 3
-            case 11: rbs[I[k]] = RB(); k += 1
-            case 12: rbs[I[k]] = nil; k += 1
+            case 7: fbs[I[k]] = FB()
+            case 8: fbs[I[k]] = nil
+            case 9: if let fb = fbs[I[k]] { if I[k + 1] == GL.DEPTH_ATTACHMENT { fb.depth = .tex(I[k + 2]) } else { fb.color = .tex(I[k + 2]) } }
+            case 10: if let fb = fbs[I[k]] { if I[k + 1] == GL.DEPTH_ATTACHMENT { fb.depth = .rb(I[k + 2]) } else { fb.color = .rb(I[k + 2]) } }
+            case 11: rbs[I[k]] = RB()
+            case 12: rbs[I[k]] = nil
             case 13: // RB_STORAGE rb, samples, ifmt, w, h
                 if let r = rbs[I[k]] {
                     let samples = Int(max(1, I[k + 1])), fmt = Self.pixelFormat(I[k + 2])
-                    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: fmt, width: Int(I[k + 3]), height: Int(I[k + 4]), mipmapped: false)
+                    let w = Int(I[k + 3]), h = Int(I[k + 4])
+                    guard (1...8192).contains(w), (1...8192).contains(h),
+                          device.supportsTextureSampleCount(samples) else { rejectFrame(); return }
+                    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: fmt, width: w, height: h, mipmapped: false)
                     d.usage = [.renderTarget]; d.storageMode = .private
                     if samples > 1 { d.textureType = .type2DMultisample; d.sampleCount = samples }
                     r.mtl = device.makeTexture(descriptor: d); r.samples = samples
                     if r.mtl == nil { failed = true }
                 }
-                k += 5
-            case 14: k += 1
+            case 14: break
             case 15: // BUF_DATA buf, isElements, bytes
                 let id = I[k], len = Int(I[k + 2]); k += 2
-                bufs[id] = device.makeBuffer(bytes: raw.advanced(by: (k + 1) * 4), length: max(4, len), options: .storageModeShared)
-                k += 1 + (len + 3) / 4
-            case 16: vaos[I[k]] = VAO(); k += 1
+                guard id > 0 else { rejectFrame(); return }
+                let source = raw.advanced(by: (k + 1) * 4)
+                maximumElementIndex[id] = nil
+                if I[start + 1] != 0, len > 0, len.isMultiple(of: 4) {
+                    let elements = UnsafeBufferPointer(start: source.assumingMemoryBound(to: UInt32.self), count: len / 4)
+                    maximumElementIndex[id] = elements.max().map(Int.init)
+                }
+                bufs[id] = len == 0
+                    ? device.makeBuffer(length: 4, options: .storageModeShared)
+                    : device.makeBuffer(bytes: source, length: len, options: .storageModeShared)
+            case 16: vaos[I[k]] = VAO()
             case 17: // VAO_ATTRIB vao, loc, buf, size, type, norm, stride, offset, divisor, enabled
-                if let v = vaos[I[k]] { v.attribs[I[k + 1]] = Attrib(buf: I[k + 2], size: I[k + 3], type: I[k + 4], stride: I[k + 6], offset: I[k + 7], divisor: I[k + 8], on: I[k + 9] != 0)
-                    v.signature = v.attribs.keys.sorted().map { let a = v.attribs[$0]!; return "\($0):\(a.on ? 1 : 0):\(a.size):\(a.stride):\(a.offset):\(a.divisor)" }.joined(separator: ",") }
-                k += 10
-            case 18: vaos[I[k]]?.elements = I[k + 1]; k += 2
-            case 19: curProgram = I[k]; k += 1
+                let location = I[k + 1]
+                guard let v = vaos[I[k]], (0..<15).contains(location), (1...4).contains(I[k + 3]),
+                      I[k + 4] == GL.FLOAT, I[k + 6] >= 0, I[k + 7] >= 0, I[k + 8] >= 0 else {
+                    rejectFrame(); return
+                }
+                v.attribs[location] = Attrib(buf: I[k + 2], size: I[k + 3], type: I[k + 4], stride: I[k + 6],
+                    offset: I[k + 7], divisor: I[k + 8], on: I[k + 9] != 0)
+                v.signature = v.attribs.sorted { $0.key < $1.key }.map { loc, a in
+                    "\(loc):\(a.on ? 1 : 0):\(a.size):\(a.stride):\(a.offset):\(a.divisor)"
+                }.joined(separator: ",")
+            case 18: vaos[I[k]]?.elements = I[k + 1]
+            case 19: curProgram = I[k]
             case 20: // UNIFORM program, loc, kind, count, data
                 let p = programs[I[k]], loc = Int(I[k + 1]), kind = I[k + 2], count = Int(I[k + 3]); k += 4
-                let comps = kind == 6 ? 9 : kind == 7 ? 16 : kind == 5 ? 1 : Int(kind)
-                if let p = p, loc < p.names.count {
+                let comps = VisualizerCommands.uniformComponents(kind)
+                if let p, p.names.indices.contains(loc) {
                     let name = p.names[loc]
                     if kind == 5 { p.units[name] = Int(I[k]) }
                     else {
@@ -182,22 +208,36 @@ final class MetalExecutor {
                         if let m = p.fs.members[name] { write(&p.fsData, m, kind: kind, comps: comps, count: count, raw: raw, at: k) }
                     }
                 }
-                k += comps * count
-            case 21: curFb = I[k]; k += 1
-            case 22: viewport = (I[k], I[k + 1], I[k + 2], I[k + 3]); k += 4
+            case 21: curFb = I[k]
+            case 22: viewport = (I[k], I[k + 1], I[k + 2], I[k + 3])
             case 23: // CLEAR mask, r, g, b, a, depth
-                clear(mask: I[k], color: MTLClearColor(red: Double(f(k + 1)), green: Double(f(k + 2)), blue: Double(f(k + 3)), alpha: Double(f(k + 4))), depth: Double(f(k + 5))); k += 6
-            case 24: flags = I[k]; blendSrc = I[k + 1]; blendDst = I[k + 2]; depthFunc = I[k + 3]; cull = I[k + 4]; colorMask = I[k + 5]; k += 6
-            case 25: units[Int(I[k])] = I[k + 1]; k += 2
-            case 26: draw(mode: I[k], first: Int(I[k + 1]), count: Int(I[k + 2]), instances: Int(I[k + 3]), vao: I[k + 4], indexed: nil); k += 5
-            case 27: draw(mode: I[k], first: 0, count: Int(I[k + 1]), instances: Int(I[k + 4]), vao: I[k + 5], indexed: (I[k + 2], Int(I[k + 3]))); k += 6
-            case 28: resolve(read: I[k], draw: I[k + 1]); k += 12
-            case 29: programs[I[k]] = nil; k += 1
+                clear(mask: I[k], color: MTLClearColor(red: Double(f(k + 1)), green: Double(f(k + 2)), blue: Double(f(k + 3)), alpha: Double(f(k + 4))), depth: Double(f(k + 5)))
+            case 24: flags = I[k]; blendSrc = I[k + 1]; blendDst = I[k + 2]; depthFunc = I[k + 3]; cull = I[k + 4]; colorMask = I[k + 5]
+            case 25:
+                let unit = Int(I[k])
+                guard units.indices.contains(unit) else { rejectFrame(); return }
+                units[unit] = I[k + 1]
+            case 26: draw(mode: I[k], first: Int(I[k + 1]), count: Int(I[k + 2]), instances: Int(I[k + 3]), vao: I[k + 4], indexed: nil)
+            case 27: draw(mode: I[k], first: 0, count: Int(I[k + 1]), instances: Int(I[k + 4]), vao: I[k + 5], indexed: (I[k + 2], Int(I[k + 3])))
+            case 28: resolve(read: I[k], draw: I[k + 1])
+            case 29: programs[I[k]] = nil
             case 30: endFrame()
-            default: failed = true; endFrame(); return
+            default: rejectFrame(); return
             }
+            if failed { rejectFrame(); return }
         }
         encodeMs += (CACurrentMediaTime() - t0) * 1000
+    }
+
+    private func rejectFrame() {
+        failed = true
+        endEncoder()
+        if cmd != nil { inFlight.signal() }
+        cmd = nil
+        drawable = nil
+        let completion = afterDrawable
+        afterDrawable = nil
+        completion?(false)
     }
 
     // MARK: frame
@@ -238,33 +278,61 @@ final class MetalExecutor {
     private func openEncoder(fb: Int32, clearMask: Int32 = 0, color: MTLClearColor = MTLClearColor(), depth: Double = 1) {
         endEncoder()
         let d = MTLRenderPassDescriptor()
-        guard let ct = colorTexture(fb) else { return }
+        guard let cmd, let ct = colorTexture(fb), ct.pixelFormat != .depth32Float else { return }
         d.colorAttachments[0].texture = ct
         d.colorAttachments[0].loadAction = clearMask & GL.COLOR_BUFFER_BIT != 0 ? .clear : .load
         d.colorAttachments[0].clearColor = color; d.colorAttachments[0].storeAction = .store
         let dt = depthTexture(fb)
+        if let dt, dt.pixelFormat != .depth32Float || dt.sampleCount != ct.sampleCount ||
+                    dt.width != ct.width || dt.height != ct.height { return }
         if let dt = dt { d.depthAttachment.texture = dt; d.depthAttachment.loadAction = clearMask & GL.DEPTH_BUFFER_BIT != 0 ? .clear : .load
             d.depthAttachment.clearDepth = depth; d.depthAttachment.storeAction = .store }
-        enc = cmd!.makeRenderCommandEncoder(descriptor: d); encFb = fb; passes += 1
+        enc = cmd.makeRenderCommandEncoder(descriptor: d); encFb = fb; passes += 1
         encColorFormat = ct.pixelFormat; encDepthFormat = dt?.pixelFormat ?? .invalid; encSamples = ct.sampleCount; encHeight = ct.height
     }
     private func clear(mask: Int32, color: MTLClearColor, depth: Double) { openEncoder(fb: curFb, clearMask: mask, color: color, depth: depth) }
     private func resolve(read: Int32, draw: Int32) {
         endEncoder()
-        guard let src = colorTexture(read), let dst = colorTexture(draw) else { return }
+        guard let cmd, let src = colorTexture(read), let dst = colorTexture(draw),
+              src.sampleCount > 1, dst.sampleCount == 1, src.pixelFormat == dst.pixelFormat,
+              src.pixelFormat != .depth32Float, src.width == dst.width, src.height == dst.height else { return }
         let d = MTLRenderPassDescriptor()
         d.colorAttachments[0].texture = src; d.colorAttachments[0].loadAction = .load
         d.colorAttachments[0].storeAction = .multisampleResolve; d.colorAttachments[0].resolveTexture = dst
-        cmd!.makeRenderCommandEncoder(descriptor: d)?.endEncoding(); passes += 1
+        cmd.makeRenderCommandEncoder(descriptor: d)?.endEncoding(); passes += 1
     }
 
     // MARK: draw
     private func draw(mode: Int32, first: Int, count: Int, instances: Int, vao: Int32, indexed: (Int32, Int)?) {
-        guard let p = programs[curProgram] else { return }
+        guard let p = programs[curProgram], first >= 0, count > 0, instances > 0,
+              viewport.2 > 0, viewport.3 > 0 else { return }
         if enc == nil || encFb != curFb { openEncoder(fb: curFb) }
         guard let e = enc else { return }
         let screen = curFb == 0
         let v = vao != 0 ? vaos[vao] : nil
+        if vao != 0 && v == nil { return }
+        var elements: (MTLBuffer, Int)?
+        var lastVertex = first + count - 1
+        if let (type, offset) = indexed {
+            guard type == 0x1405, offset >= 0, offset.isMultiple(of: 4),
+                  let elementID = v?.elements, let buffer = bufs[elementID],
+                  offset <= buffer.length, count <= (buffer.length - offset) / 4 else { return }
+            elements = (buffer, offset)
+            if offset == 0, count == buffer.length / 4, let maximum = maximumElementIndex[elementID] {
+                lastVertex = maximum
+            } else {
+                let base = buffer.contents().advanced(by: offset).assumingMemoryBound(to: UInt32.self)
+                lastVertex = UnsafeBufferPointer(start: base, count: count).max().map(Int.init) ?? 0
+            }
+        }
+        if let v {
+            for a in v.attribs.values where a.on {
+                let width = Int(a.size) * 4, stride = a.stride == 0 ? width : Int(a.stride)
+                let last = a.divisor > 0 ? (instances - 1) / Int(a.divisor) : lastVertex
+                guard let buffer = bufs[a.buf], Int(a.offset) + width <= buffer.length,
+                      last <= (buffer.length - Int(a.offset) - width) / stride else { return }
+            }
+        }
         let topo: MTLPrimitiveTopologyClass = mode == 0 ? .point : (mode == 1 || mode == 3) ? .line : .triangle
         let key = "\(screen ? 1 : 0)|\(encColorFormat.rawValue)|\(encDepthFormat.rawValue)|\(encSamples)|\(flags & 9)|\(blendSrc)|\(blendDst)|\(colorMask)|\(topo.rawValue)|\(v?.signature ?? "")"
         let pso: MTLRenderPipelineState
@@ -277,7 +345,7 @@ final class MetalExecutor {
             d.rasterSampleCount = encSamples
             d.isAlphaToCoverageEnabled = flags & 8 != 0
             d.inputPrimitiveTopology = topo
-            let ca = d.colorAttachments[0]!
+            guard let ca = d.colorAttachments[0] else { return }
             ca.writeMask = MTLColorWriteMask(rawValue: UInt((colorMask & 1 != 0 ? 8 : 0) | (colorMask & 2 != 0 ? 4 : 0) | (colorMask & 4 != 0 ? 2 : 0) | (colorMask & 8 != 0 ? 1 : 0)))
             if flags & 1 != 0 {
                 ca.isBlendingEnabled = true
@@ -305,19 +373,21 @@ final class MetalExecutor {
         e.setFrontFacing(screen ? .counterClockwise : .clockwise)
         let (vx, vy, vw, vh) = viewport
         e.setViewport(MTLViewport(originX: Double(vx), originY: screen ? Double(encHeight) - Double(vy) - Double(vh) : Double(vy), width: Double(vw), height: Double(vh), znear: 0, zfar: 1))
-        if p.vs.ubo >= 0 { p.vsData.withUnsafeBytes { e.setVertexBytes($0.baseAddress!, length: $0.count, index: p.vs.ubo) } }
-        if p.fs.ubo >= 0 { p.fsData.withUnsafeBytes { e.setFragmentBytes($0.baseAddress!, length: $0.count, index: p.fs.ubo) } }
-        for t in p.vs.textures { if let tx = textures[units[p.units[t.name] ?? 0]], let m = tx.mtl { e.setVertexTexture(m, index: t.texture); e.setVertexSamplerState(sampler(tx), index: t.sampler) } }
-        for t in p.fs.textures { if let tx = textures[units[p.units[t.name] ?? 0]], let m = tx.mtl { e.setFragmentTexture(m, index: t.texture); e.setFragmentSamplerState(sampler(tx), index: t.sampler) } }
+        if p.vs.ubo >= 0 { p.vsData.withUnsafeBytes { if let base = $0.baseAddress { e.setVertexBytes(base, length: $0.count, index: p.vs.ubo) } } }
+        if p.fs.ubo >= 0 { p.fsData.withUnsafeBytes { if let base = $0.baseAddress { e.setFragmentBytes(base, length: $0.count, index: p.fs.ubo) } } }
+        for t in p.vs.textures { if let tx = textures[textureID(unit: p.units[t.name] ?? 0)], let m = tx.mtl { e.setVertexTexture(m, index: t.texture); e.setVertexSamplerState(sampler(tx), index: t.sampler) } }
+        for t in p.fs.textures { if let tx = textures[textureID(unit: p.units[t.name] ?? 0)], let m = tx.mtl { e.setFragmentTexture(m, index: t.texture); e.setFragmentSamplerState(sampler(tx), index: t.sampler) } }
         if let v = v { for (loc, a) in v.attribs where a.on { if let b = bufs[a.buf] { e.setVertexBuffer(b, offset: Int(a.offset), index: 16 + Int(loc)) } } }
         let prim: MTLPrimitiveType = mode == 0 ? .point : mode == 1 ? .line : mode == 3 ? .lineStrip : mode == 5 ? .triangleStrip : .triangle
-        if let (_, offset) = indexed, let v = v, let ib = bufs[v.elements] {
+        if let (ib, offset) = elements {
             e.drawIndexedPrimitives(type: prim, indexCount: count, indexType: .uint32, indexBuffer: ib, indexBufferOffset: offset, instanceCount: instances)
         } else {
             e.drawPrimitives(type: prim, vertexStart: first, vertexCount: count, instanceCount: instances)
         }
         draws += 1
     }
+
+    private func textureID(unit: Int) -> Int32 { units.indices.contains(unit) ? units[unit] : 0 }
 
     private func depthState() -> MTLDepthStencilState? {
         let test = flags & 2 != 0, write = test && flags & 16 != 0
@@ -384,11 +454,30 @@ final class MetalExecutor {
     }
 
     private func upload(_ t: Tex, x: Int, y: Int, w: Int, h: Int, fmt: Int32, type: Int32, flip: Bool, src: UnsafeMutableRawPointer, len: Int) {
-        guard let tex = t.mtl, w > 0, h > 0 else { return }
-        let comps = fmt == GL.RED ? 1 : fmt == GL.RG ? 2 : 4
-        let half = t.format == .rgba16Float || t.format == .r16Float || t.format == .rg16Float
-        let outBpp = comps * (half ? 2 : type == GL.UNSIGNED_BYTE ? 1 : 4)
-        let rowBytes = w * outBpp, size = rowBytes * h
+        guard let tex = t.mtl, x >= 0, y >= 0, w > 0, h > 0,
+              w <= tex.width - x, h <= tex.height - y else { failed = true; return }
+        let components: Int
+        let componentBytes: Int
+        switch t.format {
+        case .r8Unorm: (components, componentBytes) = (1, 1)
+        case .rg8Unorm: (components, componentBytes) = (2, 1)
+        case .rgba8Unorm: (components, componentBytes) = (4, 1)
+        case .r16Float: (components, componentBytes) = (1, 2)
+        case .rg16Float: (components, componentBytes) = (2, 2)
+        case .rgba16Float: (components, componentBytes) = (4, 2)
+        case .r32Float: (components, componentBytes) = (1, 4)
+        case .rgba32Float: (components, componentBytes) = (4, 4)
+        default: failed = true; return
+        }
+        let inputComponents = fmt == GL.RED ? 1 : fmt == GL.RG ? 2 : 4
+        let convertToHalf = componentBytes == 2 && type == GL.FLOAT
+        let inputComponentBytes = type == GL.UNSIGNED_BYTE ? 1 : type == GL.HALF_FLOAT ? 2 : type == GL.FLOAT ? 4 : 0
+        guard inputComponents == components, inputComponentBytes == componentBytes || convertToHalf else {
+            failed = true; return
+        }
+        let inBpp = components * inputComponentBytes
+        guard len >= w * h * inBpp else { failed = true; return }
+        let rowBytes = w * components * componentBytes, size = rowBytes * h
         // stage
         var buf = staging[stagingIx], off = (stagingAt + 255) & ~255
         if off + size > buf.length {
@@ -397,15 +486,13 @@ final class MetalExecutor {
             off = 0
         } else { stagingAt = off + size }
         let dst = buf.contents().advanced(by: off)
-        let inBpp = comps * (type == GL.UNSIGNED_BYTE ? 1 : type == GL.HALF_FLOAT ? 2 : 4)
         for row in 0..<h {
             let s = src.advanced(by: (flip ? h - 1 - row : row) * w * inBpp), d = dst.advanced(by: row * rowBytes)
-            if half && type == GL.FLOAT {
+            if convertToHalf {
                 let fs = s.assumingMemoryBound(to: Float.self), hs = d.assumingMemoryBound(to: Float16.self)
-                for i in 0..<(w * comps) { hs[i] = Float16(fs[i]) }
+                for i in 0..<(w * components) { hs[i] = Float16(fs[i]) }
             } else { d.copyMemory(from: s, byteCount: min(rowBytes, w * inBpp)) }
         }
-        _ = len
         endEncoder()
         guard let b = cmd?.makeBlitCommandEncoder() else { failed = true; return }
         b.copy(from: buf, sourceOffset: off, sourceBytesPerRow: rowBytes, sourceBytesPerImage: size, sourceSize: MTLSize(width: w, height: h, depth: 1),

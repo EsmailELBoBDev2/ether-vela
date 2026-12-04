@@ -1,4 +1,5 @@
-import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '../packages/protocol/types';
+import { cloneJson } from '@vela/protocol/clone-json';
+import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
 import { liveWindow, videoOnlyLive } from './live';
 import { refreshLive } from './catch-up';
@@ -120,7 +121,7 @@ export function publish(s: Session) {
   s.plan.revision++;
   refreshLive(s.plan);
   const base = { cursor: String(s.plan.revision), revision: s.plan.revision, sessionId: s.plan.sessionId, ...playingOf(s.plan) };
-  const event: SessionEvent = s.plan.state === 'ended' ? { ...base, type: 'ended', reason: 'stopped' } : { ...base, type: 'plan', plan: structuredClone(s.plan) };
+  const event: SessionEvent = s.plan.state === 'ended' ? { ...base, type: 'ended', reason: 'stopped' } : { ...base, type: 'plan', plan: cloneJson(s.plan) };
   s.history.push(event); if (s.history.length > 128) s.history.shift();
   for (const [c, close] of s.listeners) { c.enqueue(encode(event)); if (event.type === 'ended') close(); }
   if (event.type === 'ended') {
@@ -166,6 +167,13 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       qualities: [], boundaries: adaptive.boundaries });
   }
   if (plan.versions?.length) setPlaying(plan);
+  const selectedVersion = plan.versions?.find(version => version.id === plan.selectedVersionId);
+  const converted = plan.paths.find(path => path.id === 'transcode');
+  if (faults.limit4kDelivery && selectedVersion?.resolution === '4K' && converted) {
+    plan.selectedPathId = converted.id;
+    converted.decisionReason = 'transcode; 2160p exceeds 720p limit';
+    plan.qualityLimitations = [{ height: 2160, reason: 'decoder_profile_limit' }];
+  }
   if (!request.channelId && available && request.client.mse && request.allowTranscode !== false && !faults.fallbackUnavailable) {
     const mse = await mseFixture(base);
     if (mse) plan.paths.push({ id: 'transcode-mse', kind: 'transcode', transport: 'hls', mimeType: 'application/vnd.apple.mpegurl',

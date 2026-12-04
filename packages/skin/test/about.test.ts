@@ -7,8 +7,8 @@ import type { VelaState } from '@vela/core';
 import { aboutLabel, aboutLine, aboutOf, type About } from '../src/about';
 import { fill, holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
-import type { SkinDocument } from '../../protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 const android: About = { version: '0.2.48', build: '2048', platform: 'Android', server: 'Ether', serverName: 'Basement', serverVersion: '0.3.19' };
 const read = (key: string, about?: About) => accessor(key)!({ index: 0 }, { about } as Env);

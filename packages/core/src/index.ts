@@ -4,7 +4,7 @@
 export { artworkURL, type Images } from './discovery/artwork';
 export { card, detailDateDisplay, detailModel, entry, feedRow, homeModel, libraryLiveCard, withDateDisplay } from './discovery/models';
 export { adoptRows, drawnAs } from './discovery/progress';
-export { clock, duration, localeContext, minute, msg, number, percent, plural, second, setLocale, time, withLocale } from './i18n';
+export { clock, duration, localeContext, minute, msg, number, percent, plural, relativeTime, second, setLocale, time, withLocale } from './i18n';
 export { calendarDay, dateText } from './i18n/date';
 export type { LocaleContext } from './i18n';
 export { VelaError } from './adapter/errors';
@@ -15,6 +15,7 @@ export { liveSearch } from './live/search';
 export { catchUpErrorMessage, catchUpOffer, catchUpPictureTime, catchUpRefusal, catchUpRefusalMessage, catchUpRequest, clampSeek, delayedScores, delayLabel, LIVE_SLACK_SECONDS, pictureTime, programmeCatchUp, SPOILER_DELAY_SECONDS, stepLandsLive, timeshiftWindow, watchFromStart, windowFraction, type ArchiveRange, type CatchUpKind, type CatchUpOffer, type CatchUpRefusal, type DelayedScores, type EngineWindow, type TimeshiftWindow } from './live/timeshift';
 export { consoleURL, pageServerOrigin, parseWebHandoff } from './session/web-handoff';
 export { randomId } from './protocol/id';
+export { queryString } from './query-string';
 export * from './models';
 export { acceptClientPlayback, acceptEmbedOriginOverride, EMBED_ENDED, EMBED_LISTENING, EMBED_START_TIMEOUT_MS, embedFrameUrl, embedOutcome, embedPlayerUrl, extraPlayback, hiddenExtra, isYoutubeVideoId, nativeEmbedHostOrigin, nativeEmbedPage, nextEmbedPhase, parseEmbedMessage, platformEmbedsTrailers, serverAllowsTrailerEmbed, serverPlaysExtra, trailerEmbedAllowed, YOUTUBE_EMBED_ORIGIN, youtubeEmbedUrl, type EmbedOutcome, type EmbedPhase, type EmbedSignal, type ExtraPlayback, type TrailerEmbed } from './trailer-embed';
 export { createVela, type Vela, type VelaOptions, type VelaState } from './store';
@@ -62,6 +63,7 @@ export type { GuideApi, GuideChannel, GuideModel, GuideProgramme } from './live/
 export type { SecretStore } from './session';
 export { cachedSecretStore } from './session/cached-store';
 export type { ServerKind } from './session/servers';
+export type { SavedAccount, SavedProfile, ViewerSelection } from './session/viewers';
 export type { Credentials, MediaAccess, ServerAdapter } from './adapter';
 export { sendCommand } from './adapter/commands';
 
@@ -103,5 +105,5 @@ export { discReachedEnd, discTerminalReport, discTitleDuration } from './disc/pl
 export { CALENDAR_FILTERS, calendarFirstDay, calendarToday, calendarWindow, parseDay, stepCalendar, type CalendarView } from './calendar';
 export { calendarOffered, calendarPage, calendarQueryKey, type CalendarItem } from './store/calendar';
 
-export { clientLaunchOrigin } from './client-launch';
+export { clientLaunchOrigin, clientLaunchRetryRequest } from './client-launch';
 export type { ClientLaunch, ClientLaunchAction } from './wire';

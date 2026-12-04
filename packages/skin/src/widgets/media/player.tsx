@@ -12,7 +12,7 @@ import { focusElement, focusTarget } from '../../escape';
 import { useHost } from '../../host';
 import { NO_RING, useInteraction } from '../common/controls';
 import { useMediaActions } from './context';
-import { miniScrubPosition, miniScrubResult, type MiniScrub } from './mini-scrub';
+import { measureScrubTrack, scrubPosition, scrubResult, type ScrubGesture } from '../player/scrub-gesture';
 import { MediaGlyph } from './icons';
 import { alpha, Cover, ListRow, RoundButton, TextLink, useMediaLook } from './parts';
 import { Arrive, MOTION, Presence, useLast } from '../../presence';
@@ -102,7 +102,7 @@ export function MiniPlayer({ onOpen, bottom }: { onOpen(): void; bottom: number 
 function MiniScrubber({ position, duration, onSeek, onPreview }: { position: number; duration: number; onSeek(seconds: number): void; onPreview(seconds: number | null): void }) {
   const m = useMediaLook();
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const gesture = useRef<MiniScrub | null>(null);
+  const gesture = useRef<ScrubGesture | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const live = duration > 0;
@@ -117,8 +117,8 @@ function MiniScrubber({ position, duration, onSeek, onPreview }: { position: num
     setDrag(null);
     setHover(null);
   }, [live]);
-  const update = (press: MiniScrub) => {
-    const result = miniScrubResult(press, duration);
+  const update = (press: ScrubGesture) => {
+    const result = scrubResult(press, duration);
     setDrag(result.preview);
     if (result.seek === null) return;
     gesture.current = null;
@@ -126,7 +126,7 @@ function MiniScrubber({ position, duration, onSeek, onPreview }: { position: num
   };
   const previewPointer = (event: { currentTarget: HTMLElement; clientX: number }) => {
     const { x, width } = event.currentTarget.getBoundingClientRect();
-    setHover(miniScrubPosition(event.clientX, { x, width }, duration));
+    setHover(scrubPosition(event.clientX, { x, width }, duration));
   };
   const pointer = web ? {
     onMouseEnter: previewPointer,
@@ -143,11 +143,12 @@ function MiniScrubber({ position, duration, onSeek, onPreview }: { position: num
       onAccessibilityAction={event => onSeek(position + (event.nativeEvent.actionName === 'increment' ? 10 : -10))}
       onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
       onResponderGrant={event => {
-        const press: MiniScrub = { pageX: event.nativeEvent.pageX, released: false };
+        const press: ScrubGesture = { pageX: event.nativeEvent.pageX, released: false };
         gesture.current = press;
-        ref.current?.measureInWindow((x: number, _y: number, width: number) => {
+        const track = ref.current;
+        if (track) measureScrubTrack(track, bounds => {
           if (gesture.current !== press) return;
-          press.bounds = { x, width };
+          press.bounds = bounds;
           update(press);
         });
       }}

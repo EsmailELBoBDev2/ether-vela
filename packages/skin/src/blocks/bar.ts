@@ -1,5 +1,5 @@
 // Pure shell header offset calculation (`barOffset`), usable in node/bun tests without importing `react-native`.
-import type { Node } from '../../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 import { hasFlowHeader, overlayHeaderOffset } from '../resolve/inherit';
 
 /** How far below the top a page starts when the shell's navigation floats over it (as inherited

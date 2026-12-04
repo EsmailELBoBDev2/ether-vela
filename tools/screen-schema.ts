@@ -24,9 +24,9 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
-import { SLOTS } from '../packages/protocol/experiences';
-import { RICH_BLOCKS } from '../packages/protocol/rich-blocks';
-import { VELA_ACTIONS, VELA_SOURCES } from '../packages/protocol/vela-sources';
+import { SLOTS } from '@vela/protocol/experiences';
+import { RICH_BLOCKS } from '@vela/protocol/rich-blocks';
+import { VELA_ACTIONS, VELA_SOURCES } from '@vela/protocol/vela-sources';
 import { RENDERER_VERSION } from '../packages/skin/src/resolve/version';
 
 const root = resolve(import.meta.dir, '..');
@@ -202,10 +202,24 @@ export function validate(schema: Schema, value: unknown, at = '', root: Schema =
   if ('const' in schema && value !== schema.const) return [`${at}: is not ${JSON.stringify(schema.const)}`];
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not one of ${schema.enum.length} values`];
   if (Array.isArray(schema.anyOf)) {
-    const tries = (schema.anyOf as Schema[]).map(s => validate(s, value, at, root));
-    if (tries.some(t => t.length === 0)) return [];
-    // The closest branch (fewest problems) explains the failure best.
-    return tries.sort((a, b) => a.length - b.length)[0]!;
+    const options = schema.anyOf as Schema[];
+    const kind = value && typeof value === 'object' && 'type' in value ? value.type : undefined;
+    // Prefer branches whose node type matches. A different node type cannot explain an invalid row.
+    const compatible = kind === undefined ? options : options.filter(option => {
+      const definition = typeof option.$ref === 'string'
+        ? (root.$defs as Record<string, Schema>)[option.$ref.replace('#/$defs/', '')]
+        : option;
+      const tag = (definition?.properties as Record<string, Schema> | undefined)?.type;
+      return !(tag && ('const' in tag && tag.const !== kind || Array.isArray(tag.enum) && !tag.enum.includes(kind)));
+    });
+    let closest: string[] | undefined;
+    for (const option of compatible.length ? compatible : options) {
+      const problems = validate(option, value, at, root);
+      if (problems.length === 0) return [];
+      // The closest branch (fewest problems) explains the failure best.
+      if (!closest || problems.length < closest.length) closest = problems;
+    }
+    return closest ?? [`${at}: has no matching schema`];
   }
   if (Array.isArray(schema.allOf)) return (schema.allOf as Schema[]).flatMap(s => validate(s, value, at, root));
   const type = schema.type;

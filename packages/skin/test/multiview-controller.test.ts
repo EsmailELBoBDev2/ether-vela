@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { VelaError } from '@vela/core';
 import type { Snapshot } from '@vela/player-api';
-import type { PlaybackPlan } from '../../protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { MultiviewController, type MultiviewSource, type MultiviewTileRequest } from '../src/widgets/multiview/controller';
 import { connectionCap, refusalTitle, tileRefusal } from '../src/widgets/multiview/refusal';
 
@@ -236,6 +236,31 @@ test('a silent start mutes every tile, the focused one too, until the viewer mov
   expect(mv.view().tiles.every(tile => tile.command?.type === 'mute' && tile.command.muted)).toBe(true);
   mv.focus(1);
   expect(muted()).toEqual([true, false]);
+});
+
+test('a muted watch joins retained channels as the focused, muted third tile', async () => {
+  const { source } = fakeSource();
+  const mv = new MultiviewController({ source });
+  mv.add('chroma');
+  const riot = mv.add('riot');
+  const closeFirstView = mv.open();
+  await settle();
+  closeFirstView();
+
+  const orbit = mv.add('orbit', true);
+  const closeSecondView = mv.open();
+  await settle();
+  expect(mv.channels).toEqual(['chroma', 'riot', 'orbit']);
+  expect(mv.view().focused).toBe(orbit);
+  expect(mv.view().tiles[2]).toMatchObject({ muted: true, command: { type: 'mute', muted: true } });
+  expect(mv.view().tiles.every(tile => tile.muted)).toBe(true);
+
+  mv.focus(riot);
+  expect(mv.view().tiles[1]!.muted).toBe(false);
+  mv.add('orbit', true);
+  expect(mv.view().focused).toBe(orbit);
+  expect(mv.view().tiles.every(tile => tile.muted)).toBe(true);
+  closeSecondView();
 });
 
 test('full screen takes the focus and the audio, and back returns to the grid', () => {

@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { boolArg, cardList, cardOf, intsArg, lyricsLine, musicHomeValue, pathText, sourceDependencies, itemId, itemKey, missingArgs, nowPlayingRecord, pairsArg, queueRecord, rowsValue, sourceArgs } from '../src/screens/local-records';
 import { importRecord, libraryQuery, LocalSources, playlistCard } from '../src/screens/local';
 import { createQueue, enqueue } from '../src/audio/queue';
-import { isVelaAction, isVelaSource, VELA_ACTIONS, VELA_SOURCES } from '../../protocol/vela-sources';
+import { isVelaAction, isVelaSource, VELA_ACTIONS, VELA_SOURCES } from '@vela/protocol/vela-sources';
 import type { Card, Row } from '../src/models';
 
 const card = (id: string, extra: Partial<Card> = {}): Card => ({

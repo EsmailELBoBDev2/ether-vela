@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./react": "./src/react.ts"
   },
+  "dependencies": { "@vela/protocol": "workspace:*" },
   "peerDependencies": {
     "react": "*"
   },

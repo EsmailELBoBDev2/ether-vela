@@ -2,7 +2,7 @@
 // Zero per-platform branches: hosts supply facts only (insets, viewport, pointer capability, video
 // surface, sound player, muted, reducedMotion) and dispatch normalized DiscKeys via ref.handleKey().
 import { nextButton as coreNextButton, type DiscKey, type MenuButton, type MenuScene } from '@vela/core';
-import type { PlaybackPlan } from '../../../../protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { Image } from 'expo-image';
 import {
   forwardRef,

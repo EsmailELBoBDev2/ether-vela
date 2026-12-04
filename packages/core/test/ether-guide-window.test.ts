@@ -2,7 +2,8 @@ import { afterEach, expect, test } from 'bun:test';
 import { capabilitiesOf } from '../src/adapter/advertise';
 
 import { EtherAdapter } from '../src/adapter/ether';
-import type { GuideWindowRequest } from '../src/wire';
+import { loadGuide } from '../src/live/guide';
+import type { Channel, GuideWindowRequest } from '../src/wire';
 import { FakeCredentials, restoreFetch, routeFetch, type Seen } from './helpers';
 afterEach(restoreFetch);
 const query: GuideWindowRequest = { channelIds: ['one'], from: '2026-11-18T12:00:00Z', until: '2026-11-18T15:00:00Z' };
@@ -51,4 +52,71 @@ test('viewer capabilities retain timeshift when none of the visible channels has
   routeFetch({ 'GET /vela/v0/capabilities': { features: { liveCatchUp } } });
   const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
   expect((await capabilitiesOf(adapter)).features.liveCatchUp).toEqual(liveCatchUp);
+});
+
+test('opening the guide batches the viewer lineup when advertised', async () => {
+  const items: Channel[] = Array.from({ length: 1090 }, (_, i) => ({
+    id: String(i), number: String(i + 1), name: `Channel ${i + 1}`, kind: 'tv',
+    artwork: [], favorite: i === 1089, rating: '', archiveDays: i === 1089 ? 2 : 0,
+  }));
+  const seen = routeFetch({
+    'GET /vela/v0/bootstrap': {
+      capabilities: { features: { liveLineupBatch: { available: true, maxLimit: 2048 } } }, rows: [],
+    },
+    'GET /vela/v0/live/channels': ({ url }: Seen) => {
+      expect(url.search).toBe('?compact=1&limit=2048');
+      return { items, continuation: 'exhausted' };
+    },
+    'GET /vela/v0/live/guide': { items: [], continuation: 'exhausted' },
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
+  await adapter.home();
+  const model = await loadGuide(adapter, 0, Date.parse(query.from), 'batched-lineup', undefined, undefined, ['1089'], { from: 720, to: 900 });
+  expect(model.channels).toHaveLength(1090);
+  expect(model.channels[0]).toMatchObject({ id: '1089', favorite: true });
+  expect(seen.filter(call => call.url.pathname.endsWith('/live/channels'))).toHaveLength(1);
+});
+
+test('opening the guide on an older Ether reads legacy pages', async () => {
+  const cursors: (string | null)[] = [];
+  routeFetch({
+    'GET /vela/v0/capabilities': { features: {} },
+    'GET /vela/v0/live/channels': ({ url }: Seen) => {
+      expect(url.searchParams.get('compact')).toBeNull();
+      expect(url.searchParams.get('limit')).toBe('100');
+      const cursor = url.searchParams.get('cursor');
+      cursors.push(cursor);
+      const items = [{ id: cursor ? 'two' : 'one', number: '1', name: 'News', kind: 'tv', artwork: [], favorite: false }];
+      return cursor ? { items, continuation: 'exhausted' } : { items, continuation: 'more', nextCursor: 'next' };
+    },
+    'GET /vela/v0/live/guide': { items: [], continuation: 'exhausted' },
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
+  await adapter.viewerLiveFeatures();
+  const model = await loadGuide(adapter, 0, Date.parse(query.from), 'legacy-lineup', undefined, undefined, ['one'], { from: 720, to: 900 });
+  expect(model.channels.map(channel => channel.id)).toEqual(['one', 'two']);
+  expect(cursors).toEqual([null, 'next']);
+});
+
+test('batched lineup restarts a stale cursor with the same opt-in and limit', async () => {
+  let starts = 0;
+  const seen = routeFetch({
+    'GET /vela/v0/capabilities': { features: { liveLineupBatch: { available: true, maxLimit: 1024 } } },
+    'GET /vela/v0/live/channels': ({ url }: Seen) => {
+      expect(url.searchParams.get('compact')).toBe('1');
+      expect(url.searchParams.get('limit')).toBe('1024');
+      const cursor = url.searchParams.get('cursor');
+      if (!cursor) return { items: [], continuation: 'more', nextCursor: ++starts === 1 ? 'stale' : 'fresh' };
+      if (cursor === 'stale') return Response.json({ error: { class: 'conflict', code: 'cursor_expired', message: 'Expired cursor' } }, { status: 409 });
+      expect(cursor).toBe('fresh');
+      return { items: [], continuation: 'exhausted' };
+    },
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
+  expect(await adapter.guideLineup()).toBeNull();
+  await adapter.viewerLiveFeatures();
+  expect(await adapter.guideLineup()).toEqual([]);
+  expect(seen).toHaveLength(5);
+  adapter.resetOptionalCapabilities();
+  expect(await adapter.guideLineup()).toBeNull();
 });

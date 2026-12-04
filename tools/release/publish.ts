@@ -2,6 +2,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { command, keychain, output, sha256, verifySignature } from './signing';
+import { windowsReleaseAssets } from './windows-assets';
 const version = process.argv[2], dryRun = process.argv.includes('--dry-run'), testKey = process.argv.includes('--test-key');
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || testKey && !dryRun) throw new Error('Usage: publish.ts <version> --dry-run [--test-key] OR --approved=<version>');
 if (!dryRun && !process.argv.includes(`--approved=${version}`)) throw new Error('Public publication requires the owner go for this version, then --approved=<version>. Use --dry-run to validate locally.');
@@ -14,7 +15,7 @@ const base = `https://github.com/braedonsaunders/vela/releases/download/v${versi
 if (!/^[a-f0-9]{64}$/.test(descriptor.playerAssetsDigest) || 'engines' in descriptor
   || 'universalRuntimeKey' in descriptor) throw new Error('Expected a single-app player-assets descriptor');
 const refs = [descriptor.archive, descriptor.manifest];
-const uploads = [descriptorFile, descriptorFile+'.sig'];
+const uploads = [descriptorFile, descriptorFile+'.sig', ...await windowsReleaseAssets(dir, version)];
 for (const ref of refs) {
   const url = new URL(ref.url), name = decodeURIComponent(url.pathname.split('/').at(-1)!);
   if (!name || name.includes('/') || name.includes('\\') || !dryRun && ref.url !== base+name) throw new Error('Unexpected release asset URL');
@@ -28,7 +29,7 @@ const repo = 'braedonsaunders/vela', tag = `v${version}`;
 const notes = join(dir,'release-notes.txt');
 // Where to get each app, so the release page answers "how do I install this" on its own.
 const INSTALL = 'iPhone, iPad and Apple TV: the public TestFlight beta, https://testflight.apple.com/join/3stC2TNe.\n'
-  + `Windows, macOS, Linux and Android: the Vela-${version}-* and Vela-Setup-${version}-x64.exe files attached here.\n`;
+  + `Windows, macOS, Linux and Android: the Vela-${version}-* and Vela-Setup-${version}-*.exe files attached here.\n`;
 await writeFile(notes,`Vela ${version}\n\nProtocol ${descriptor.protocol.minInclusive}–${descriptor.protocol.maxInclusive}; Ether >= ${descriptor.minimumEtherVersion}.\nSource ${descriptor.sourceRevision}. Signed Ed25519 descriptor and complete file inventory attached.\n\n${INSTALL}`);
 // Creating an existing tag's release fails rather than rewriting versioned bytes.
 await command(['gh','release','create',tag,'--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title',`Vela ${version}`,'--notes-file',notes,...uploads]);

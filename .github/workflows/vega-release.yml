@@ -52,7 +52,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'mock-server/bun.lock') }}
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
 
       - name: Install workspace dependencies
@@ -69,6 +69,10 @@ jobs:
         if: github.ref_type != 'tag' && inputs.build_vpkg != true
         working-directory: apps/vela-vega
         run: npm ci --no-audit --no-fund
+
+      - name: Typecheck the Vega host
+        if: github.ref_type != 'tag' && inputs.build_vpkg != true
+        run: bun node_modules/typescript/bin/tsc -p apps/vela-vega
 
       - name: Resolve and bundle the Vega entry point
         if: github.ref_type != 'tag' && inputs.build_vpkg != true
@@ -163,6 +167,9 @@ jobs:
       - name: Install Vega host dependencies
         working-directory: apps/vela-vega
         run: npm ci
+
+      - name: Typecheck the Vega host
+        run: bun node_modules/typescript/bin/tsc -p apps/vela-vega
 
       - name: Materialize optional CI signing keypair
         env:

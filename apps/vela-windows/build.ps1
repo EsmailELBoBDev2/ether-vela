@@ -13,12 +13,13 @@
   which ships with Windows 10+ and reads .7z). See PLAYBACK.md.
 #>
 param(
-  [Parameter(Mandatory = $true)][string]$Version,
+  [string]$Version,
   [Parameter(Mandatory = $true)][string]$Ui,
   [string]$Output = (Join-Path $PSScriptRoot "dist"),
   [ValidateSet("x64", "arm64")][string]$Architecture = "x64",
   [string]$MpvArchive,
   [string]$CertificateProfileName,
+  [string]$SigningAccountName = $env:VELA_SIGNING_ACCOUNT,
   [string]$SignTool = "signtool.exe",
   [string]$SigningDlib = $env:VELA_SIGNING_DLIB
 )
@@ -44,6 +45,9 @@ $target = $targets[$Architecture]
 $MpvUrl = "https://github.com/zhongfly/mpv-winbuild/releases/download/2026-11-22-c2a42f414f/mpv-dev-lgpl-$($target.Mpv)-20261122-git-c2a42f414f.7z"
 . (Join-Path $PSScriptRoot "pe.ps1")
 
+if (-not $Version) {
+  $Version = (Get-Content (Join-Path $Ui "app.version.json") -Raw | ConvertFrom-Json).version
+}
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be x.y.z" }
 if (-not (Test-Path (Join-Path $Ui "index.html"))) { throw "$Ui is not a Vela web release (no index.html)" }
 foreach ($required in @("_expo", "player", "skins", "routes.json")) {
@@ -52,8 +56,9 @@ foreach ($required in @("_expo", "player", "skins", "routes.json")) {
 
 # Install Microsoft.Trusted.Signing.Client (or Microsoft.ArtifactSigning.Client),
 # set VELA_SIGNING_DLIB to its x64 Azure.CodeSigning.Dlib.dll, and authenticate
-# with Azure CLI (az login). Account saunderssigning lives in resource group vela-signing.
+# with Azure CLI (az login). Supply the account through VELA_SIGNING_ACCOUNT.
 if ($CertificateProfileName) {
+  if ([string]::IsNullOrWhiteSpace($SigningAccountName)) { throw "Set VELA_SIGNING_ACCOUNT or -SigningAccountName" }
   if (-not (Get-Command $SignTool -ErrorAction SilentlyContinue)) { throw "SignTool not found: $SignTool" }
   if (-not $SigningDlib -or -not (Test-Path $SigningDlib)) { throw "Set -SigningDlib to the x64 Azure.CodeSigning.Dlib.dll" }
 }
@@ -74,7 +79,7 @@ $metadata = Join-Path $work "metadata.json"
 if ($CertificateProfileName) {
   @{
     Endpoint = "https://eus.codesigning.azure.net/"
-    CodeSigningAccountName = "saunderssigning"
+    CodeSigningAccountName = $SigningAccountName
     CertificateProfileName = $CertificateProfileName
   } | ConvertTo-Json | Set-Content -Encoding UTF8 $metadata
 }

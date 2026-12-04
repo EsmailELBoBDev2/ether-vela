@@ -138,7 +138,7 @@ function page(tabId: string, query: LibraryQuery = {}, extra: { model?: object; 
   routed.length = 0;
   return { dispatch, saved: () => viewerLibraryView(box.get(), 'movies') };
 }
-const kept = { view: 'library', sort: 'year', direction: 'desc' };
+const kept = { view: 'library', sort: 'year', direction: 'desc' } as const;
 
 test('after a link to the opening, pressing its tab on show is kept and keeps the saved sort; opening the link alone keeps nothing', () => {
   // Saved: Library by year, descending. The link `?view=recommended` shows Recommendations.

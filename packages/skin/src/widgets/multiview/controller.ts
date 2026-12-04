@@ -8,12 +8,12 @@
 // old channel plays on until the new one is ready, and stays when the new one is refused.
 import type { Command, Snapshot } from '@vela/player-api';
 import { msg, VelaError } from '@vela/core';
-import type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '../../../../protocol/live-events';
-import type { PlaybackPlan } from '../../../../protocol/types';
+import type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '@vela/protocol/live-events';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { ladderHeight, layoutsFor, MAX_TILES, settleLayout, type MultiviewLayout } from './layout';
 import { capTitle, connectionCap, tileRefusal, type TileRefusal } from './refusal';
 
-export type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '../../../../protocol/live-events';
+export type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '@vela/protocol/live-events';
 
 /** The server operations multiview needs; the app builds one from its adapter. */
 export interface MultiviewSource {
@@ -148,7 +148,7 @@ export class MultiviewController {
   private tiles: TileRecord[] = [];
   private chosenLayout: MultiviewLayout | null = null;
   private focusedSlot = -1;
-  /** Every tile muted until the viewer moves the focus (options.startSilent). */
+  /** Mute the initial focus for a quiet start or a handoff from a muted watch. */
   private silent: boolean;
   private fullscreenSlot = -1;
   private phase: MultiviewView['phase'] = 'closed';
@@ -179,10 +179,22 @@ export class MultiviewController {
   // Channels
 
   /** Adds a channel (from the guide, a channel's actions, the player or a game's watch target). With
-   * every tile taken, it replaces the focused tile's channel. Returns the tile's slot. */
-  add(channelId: string): number {
+   * every tile taken, it replaces the focused tile's channel. A muted watch hands off its audio intent. */
+  add(channelId: string, muted = false): number {
+    if (muted) {
+      this.silent = true;
+      this.applyAudio();
+    }
     const existing = this.tiles.find(tile => tile.channelId === channelId);
-    if (existing) { this.focus(existing.slot); return existing.slot; }
+    if (existing) {
+      if (muted) {
+        this.focusedSlot = existing.slot;
+        this.emit();
+      } else {
+        this.focus(existing.slot);
+      }
+      return existing.slot;
+    }
     if (this.tiles.length >= Math.min(this.maxTiles, MAX_TILES)) {
       const target = this.focusedSlot >= 0 ? this.focusedSlot : this.tiles[this.tiles.length - 1]!.slot;
       this.swap(target, channelId);
@@ -192,7 +204,7 @@ export class MultiviewController {
     const slot = [0, 1, 2, 3].find(candidate => !used.has(candidate))!;
     const tile: TileRecord = { slot, channelId, generation: 0, plan: null, next: null, height: undefined, askedHeight: undefined, heightTimer: undefined, following: null, playing: false, buffering: false, refusal: null, muted: true, commandId: 0, command: null, liveEvent: null, askedAgain: false, regrading: false, handover: false, previousChannelId: null, notice: null, noticeTimer: undefined, failing: new Map(), startRetries: 0, startRetryTimer: undefined, playingSince: 0 };
     this.tiles.push(tile);
-    if (this.focusedSlot < 0) this.focusedSlot = slot;
+    if (this.focusedSlot < 0 || muted) this.focusedSlot = slot;
     this.applyAudio();
     if (this.phase === 'open') this.tune(tile);
     this.emit();
@@ -339,6 +351,8 @@ export class MultiviewController {
     for (const tile of this.tiles) this.reset(tile);
     this.groupId = '';
     this.phase = 'closed';
+    this.silent = this.options.startSilent === true;
+    this.applyAudio();
     this.fullscreenSlot = -1;
     if (groupId) {
       // Deleting the group ends every tile; when that fails, each tile is stopped on its own.

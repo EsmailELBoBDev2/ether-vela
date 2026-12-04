@@ -13,7 +13,7 @@ import { guidedTvFocus } from '../tv-focus';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform, Text, View } from 'react-native';
 import Animated, { FadeInRight, FadeOutRight, LinearTransition } from 'react-native-reanimated';
-import type { AlertFrame, SurfaceContribution } from '../../../protocol/screen';
+import type { AlertFrame, SurfaceContribution } from '@vela/protocol/screen';
 import { useScreenAlerts, useVela, useVelaState } from '@vela/core/react';
 import { useHost } from '../host';
 import { pressed, useRemote } from '../widgets/player/remote';

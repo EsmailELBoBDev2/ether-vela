@@ -25,6 +25,7 @@
 // Usage:
 //   bun tools/perf/tv-route.ts --udid emulator-5584 --route "/screen/sports" --variant document
 //   bun tools/perf/tv-route.ts --udid emulator-5584 --compare-sports [--legacy-cwd /path/to/pre-cut-worktree] [--out tools/perf/reports/sports-tv-floor.md]
+import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -441,7 +442,7 @@ if (import.meta.main) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Vela-Screen-Renderer': '19',
+          'X-Vela-Screen-Renderer': String(RENDERER_VERSION),
           'Idempotency-Key': idempotencyKey,
           ...MOCK_AUTH_HEADERS,
         },

@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
-import broadcast from '../../protocol/fixtures/skins/broadcast/document';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
-import index from '../../protocol/fixtures/skins/index/document';
-import jellytwin from '../../protocol/fixtures/skins/jellytwin/document';
-import kids from '../../protocol/fixtures/skins/kids/document';
-import latenight from '../../protocol/fixtures/skins/latenight/document';
-import lounge from '../../protocol/fixtures/skins/lounge/document';
-import marquee from '../../protocol/fixtures/skins/marquee/document';
-import mochi from '../../protocol/fixtures/skins/mochi/document';
+import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import index from '@vela/protocol/fixtures/skins/index/document';
+import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
+import kids from '@vela/protocol/fixtures/skins/kids/document';
+import latenight from '@vela/protocol/fixtures/skins/latenight/document';
+import lounge from '@vela/protocol/fixtures/skins/lounge/document';
+import marquee from '@vela/protocol/fixtures/skins/marquee/document';
+import mochi from '@vela/protocol/fixtures/skins/mochi/document';
 import { cardMenuBackground, resolveUi } from '../src/resolve/ui';
 
 for (const [skin, expected] of [

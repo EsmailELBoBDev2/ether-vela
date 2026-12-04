@@ -1,4 +1,5 @@
 import { parseClientLaunch } from '../../client-launch';
+import { queryString } from '../../query-string';
 import { decadeValues, facetPage, yearValues, selectedYears, yearRange, yearRangeFacet } from '../library-facets';
 import { etherCatalogueFacets, etherCatalogueFacetValues } from './facets';
 import type * as V from '../../wire';
@@ -48,6 +49,7 @@ import type { SubtitleSearch } from '../media-actions';
 import { VelaError } from '../errors';
 import { EtherTransport } from './transport';
 import { randomId } from '../../protocol/id';
+import { readGuidePages } from '../../live/pages';
 import { localeContext } from '../../i18n';
 import type { ScreenTarget } from '../../screens/keys';
 import { streamSearch, type ScreenStreamQuery } from '../../screens/stream';
@@ -73,8 +75,12 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   Multiview, TileReplan, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
+  private lineupBatchLimit: number | undefined;
   private readonly credentials: Credentials;
   readonly independentHomeBootstrap = true;
+  readonly publicDescription = true;
+  readonly independentCrossServerSearch = true;
+  readonly needsHomeChannelProbe = true;
   supportsPersonFilmography = false;
   supportsLibraryRecommendations = false;
   private personSupport: 'unknown' | 'yes' | 'no' = 'unknown';
@@ -86,6 +92,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   resetOptionalCapabilities(): void {
     this.guideWindowLimits = undefined;
+    this.lineupBatchLimit = undefined;
     this.personSupport = this.librarySupport = 'unknown';
     this.personProbe = undefined;
     this.missingPeople.clear();
@@ -251,22 +258,44 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.GrantPoll>('POST', '/auth/quick-connect/poll', request, PUBLIC);
   }
 
+  private plexEnrollment?: { selectionToken: string; tokens: V.Tokens };
+
   async startPlexProfileSwitch(request: V.PlexHomeChallengeRequest): Promise<V.PlexHomeSelection> {
-    const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profiles/challenge', request, { retryAuth: false });
-    return plexHomeSelection(this.origin, answer, 1);
+    const boundTokens = await this.credentials.get();
+    if (!boundTokens) throw new Error('Sign in required');
+    const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profiles/challenge', request, { retryAuth: false, boundTokens });
+    const selection = plexHomeSelection(this.origin, answer, 1);
+    this.plexEnrollment = { selectionToken: selection.selectionToken, tokens: boundTokens };
+    return selection;
+  }
+
+  async enrollPlexProfile(request: V.PlexHomeSignInRequest): Promise<V.Tokens> {
+    const challenge = this.plexEnrollment;
+    if (!challenge || challenge.selectionToken !== request.selectionToken) throw new Error('Start a new profile selection.');
+    const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profile/enroll',
+      request, { retryAuth: false, boundTokens: challenge.tokens });
+    if (this.plexEnrollment === challenge) this.plexEnrollment = undefined;
+    return plexTokens(answer);
   }
 
   /** Completion revokes the bearer used to create the challenge; save its replacement atomically. */
-  completePlexProfileSwitch(request: V.PlexHomeSignInRequest): Promise<V.Tokens> {
+  completePlexProfileSwitch(request: V.PlexHomeSignInRequest, save = (tokens: V.Tokens) => this.credentials.set(tokens)): Promise<V.Tokens> {
     return this.http.replaceSession(async () => {
       const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profile', request, { auth: false });
       const tokens = plexTokens(answer);
-      await this.credentials.set(tokens);
+      await save(tokens);
       return tokens;
     });
   }
 
   // The server and its look
+
+  private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
+    this.guideWindowLimits = capabilities.liveGuideWindow;
+    const batch = capabilities.features?.liveLineupBatch;
+    this.lineupBatchLimit = batch?.available === true && Number.isInteger(batch.maxLimit) && batch.maxLimit > 100
+      ? Math.min(batch.maxLimit, 2048) : undefined;
+  }
 
   /** Concurrent and back-to-back reads (sign-in, the server list and the catalogue all ask while a
    * page loads) share one request; a read a few seconds later asks the server again. */
@@ -281,19 +310,23 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       answer.catch(() => { if (this.description === entry) this.description = undefined; });
     }
     const answer = await this.description.answer;
-    this.guideWindowLimits = answer.liveGuideWindow;
+    this.applyLiveCapabilities(answer);
     return answer;
   }
 
   async viewerLiveFeatures(): Promise<V.ServerCapabilities['features']> {
+    return (await this.viewerCapabilities()).features;
+  }
+
+  async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
-    this.guideWindowLimits = answer.liveGuideWindow;
-    return answer.features;
+    this.applyLiveCapabilities(answer);
+    return answer;
   }
 
   async declareClient(request: V.NegotiateRequest): Promise<void> {
     const answer = await this.http.request<V.NegotiateResponse>('POST', '/negotiate', request);
-    if (answer.capabilities) this.guideWindowLimits = answer.capabilities.liveGuideWindow;
+    if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
   }
 
   async appearance(signal?: AbortSignal) {
@@ -413,13 +446,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async home(fresh = false, signal?: AbortSignal): Promise<Home> {
     try {
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...BOOTSTRAP_CACHED, fresh, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.guideWindowLimits = answer.capabilities.liveGuideWindow;
+      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
       return answer;
     } catch (error) {
       const expired = error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired';
       if (!expired) throw error;
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...FRESH, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.guideWindowLimits = answer.capabilities.liveGuideWindow;
+      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
       return answer;
     }
   }
@@ -802,6 +835,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     await this.http.request('DELETE', `/disc-sessions/${segment(id)}`, { idempotencyKey }, { signal });
   }
 
+  unloadDiscSession(id: string, idempotencyKey: string): UnloadRequest | null {
+    return this.http.unloadRequest(`/disc-sessions/${segment(id)}`, { idempotencyKey }, 'DELETE');
+  }
+
   // Playback
 
   titleVersions(id: string) {
@@ -932,6 +969,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal });
   }
 
+  async guideLineup(): Promise<V.Channel[] | null> {
+    const limit = this.lineupBatchLimit;
+    if (!limit) return null;
+    return readGuidePages(cursor => this.http.request<V.Page<V.Channel>>(
+      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED));
+  }
+
   guide(guideQuery: V.GuideQuery) {
     const path = `/live/guide${query({ ...guideQuery, channelIds: guideQuery.channelIds?.join(',') })}`;
     return this.http.request<V.GuideResponse>('GET', path, undefined, CACHED);
@@ -961,8 +1005,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     for (const [name, value] of Object.entries(read.context ?? {})) params.set(`p.${name}`, value);
     for (const [name, value] of Object.entries(read.params)) params.set(`p.${name}`, value);
     if (read.tz) params.set('tz', read.tz);
-    const search = params.size ? `?${params}` : '';
-    return this.http.request<V.ScreenData>('GET', `${screenBase(target)}/data${search}`, undefined, { signal, headers: this.screenHeaders });
+    return this.http.request<V.ScreenData>('GET', `${screenBase(target)}/data${queryString(params)}`, undefined, { signal, headers: this.screenHeaders });
   }
 
   screenAction(target: ScreenTarget, action: string, request: V.ScreenActionRequest, mutation: V.Mutation): Promise<V.ScreenActionAnswer> {
@@ -1005,7 +1048,7 @@ export function libraryBrowseQuery(browse: V.LibraryBrowseQuery): string {
   const { facets, ...rest } = browse;
   const params = new URLSearchParams(query(rest).slice(1));
   for (const [field, values] of Object.entries(facets ?? {})) for (const value of new Set(values)) params.append(`facet.${field}`, value);
-  return params.size ? `?${params}` : '';
+  return queryString(params);
 }
 
 const segment = encodeURIComponent;

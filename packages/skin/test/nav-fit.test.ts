@@ -5,14 +5,14 @@ import { fitKey, measureCopy, navMenuFrame, navOverflow, sameOverflow, type FitI
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 import { navItem } from '../src/resolve/vela-base/shell';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
-import broadcast from '../../protocol/fixtures/skins/broadcast/document';
-import jellytwin from '../../protocol/fixtures/skins/jellytwin/document';
-import kids from '../../protocol/fixtures/skins/kids/document';
-import latenight from '../../protocol/fixtures/skins/latenight/document';
-import lounge from '../../protocol/fixtures/skins/lounge/document';
-import mochi from '../../protocol/fixtures/skins/mochi/document';
-import type { SkinDocument } from '../../protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
+import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
+import kids from '@vela/protocol/fixtures/skins/kids/document';
+import latenight from '@vela/protocol/fixtures/skins/latenight/document';
+import lounge from '@vela/protocol/fixtures/skins/lounge/document';
+import mochi from '@vela/protocol/fixtures/skins/mochi/document';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 // A row laid out from 6px padding with a 4px gap: Home, five libraries, More, Search.
 function laidOut(widths: [string | null, number][], padding = 6, gap = 4): { items: FitItem[]; row: number } {

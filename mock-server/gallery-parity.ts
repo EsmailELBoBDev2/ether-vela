@@ -1,4 +1,4 @@
-import { mediaGroups, mediaLibraries } from '../packages/protocol/fixtures/media';
+import { mediaGroups, mediaLibraries } from '@vela/protocol/fixtures/media';
 
 /** Use the original catalogue while exercising both image shapes and optional facts. */
 export function seedGalleryParity(includeRecommendations: boolean): void {

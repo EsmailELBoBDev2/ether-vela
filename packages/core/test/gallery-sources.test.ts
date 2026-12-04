@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import type { ListValue } from '../../protocol/vela-sources';
-import type { ScreenDocument } from '../../protocol/screen';
-import { mediaGroups } from '../../protocol/fixtures/media';
+import type { ListValue } from '@vela/protocol/vela-sources';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import { mediaGroups } from '@vela/protocol/fixtures/media';
 import { launchMock } from '../../../mock-server/test/launch';
 import type { Card } from '../src/models';
 import { createVela } from '../src/store';

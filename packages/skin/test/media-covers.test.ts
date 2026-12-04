@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { Node } from '../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 import { withLibraryPresentation } from '../src/resolve/library-presentation';
 
 const art: Exclude<Node, { type: 'use' }> = { type: 'box', style: { 'aspect-ratio': '2 / 3', position: 'relative' }, children: [{ type: 'image', src: '{card.poster}' }] };

@@ -49,7 +49,7 @@ const vanish = (duration: number) => ({
 
 // A holding state replaces the node's overlays too: give each state the node's own hover,
 // focus and group looks unless it names its own.
-type Overlays = { hover?: Style; focus?: Style; groupHover?: Style; groupFocus?: Style; active?: Style };
+type Overlays = { hover?: Style; focus?: Style; groupHover?: Style; groupFocus?: Style };
 function keepOverlays(n: Node): Node {
   const node = n as Node &
     Overlays & {
@@ -62,7 +62,6 @@ function keepOverlays(n: Node): Node {
     focus: node.focus,
     groupHover: node.groupHover,
     groupFocus: node.groupFocus,
-    active: node.active,
     ...st,
   }));
   return {

@@ -2,7 +2,7 @@
 // is exactly one. A desktop app hosting the web bundle declares itself before the page runs
 // (globalThis.__VELA_DESKTOP__, as apps/vela/src/data/platform.web.ts reads it).
 import { Platform as RN } from 'react-native';
-import type { Platform } from '../../../protocol/skin';
+import type { Platform } from '@vela/protocol/skin';
 import { platformOf } from './platform-of';
 
 export { foldOpen, platformOf } from './platform-of';

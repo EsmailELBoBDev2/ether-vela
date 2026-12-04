@@ -1,12 +1,18 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: tools/e2e-gate.sh /path/to/vela-e2e.env" >&2
+if [ "$#" -gt 1 ]; then
+  echo "usage: tools/e2e-gate.sh [path-to-env] (or set VELA_E2E_ENV)" >&2
   exit 2
 fi
 
-env_file=$1
+env_file=${1:-${VELA_E2E_ENV:-}}
+if [ -z "$env_file" ]; then
+  echo "Set VELA_E2E_ENV or pass the path to the gate environment file" >&2
+  exit 2
+fi
+# POSIX dot searches PATH for names without a slash.
+case "$env_file" in /*) ;; *) env_file=./$env_file ;; esac
 if [ ! -f "$env_file" ]; then
   echo "Vela e2e environment file not found: $env_file" >&2
   exit 2
@@ -39,7 +45,6 @@ export VELA_MOCK_SILENT_MEDIA=1
 export VELA_MOCK_MEDIA_ROOT=${VELA_MOCK_MEDIA_ROOT:-$HOME/.scratch/tmp/vela/media}
 export VELA_MOCK_MUSIC_ROOT=${VELA_MOCK_MUSIC_ROOT:-$HOME/.scratch/tmp/vela/media-music}
 export VELA_MOCK_BOOKS_ROOT=${VELA_MOCK_BOOKS_ROOT:-$HOME/.scratch/tmp/vela/media-books}
-export VELA_E2E_PLEX_TOKEN_FILE=${VELA_E2E_PLEX_TOKEN_FILE:-$HOME/.scratch/tmp/thr_9jsg8ia37s/prod-readiness-private/owner-token}
 
 umask 077
 session_parent=$HOME/.scratch/tmp/${BB_THREAD_ID:-vela-e2e}

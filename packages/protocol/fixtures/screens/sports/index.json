@@ -9,6 +9,7 @@
     "date": { "type": "date" },
     "teamsLeague": { "type": "string", "max": 64 }
   },
+  "actions": { "ether.favorite": {}, "ether.spoilerFree": {} },
   "sources": {
     "viewer": { "from": "viewer" },
     "leagues": { "from": "liveLeagues", "feed": "sports" },

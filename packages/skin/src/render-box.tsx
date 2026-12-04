@@ -1,0 +1,1249 @@
+// Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
+import { KeyboardScrollRegion } from './keyboard-viewport';
+import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
+import { rowCardAspect } from './resolve/row-presentation';
+import { paintBackground } from './background-paint';
+import { searchTimingEnabled } from '@vela/core';
+import { ScreenActive } from './screen-active';
+import { HomeSecondaryContent } from './home-secondary-content';
+import { pagerEnds, pagerStep, reportPager } from './pager-book';
+import { scrollAudience } from './lazy-items';
+import { drawnAs, msg } from '@vela/core';
+import { heroResumeLayout, restartAction, secondaryPlayAction } from './restart-action';
+import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
+import { EpisodeNavigation } from './episode-navigation';
+import { inheritText as inheritFrom } from './text-inheritance';
+import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
+import { pageViewport, usePageTopForRows } from './page-header';
+import { clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
+import { isHeroControl, isHeroSegment } from './hero-pager';
+import { holdHero } from './hero-hold';
+import { HERO_RAIL_FOCUSED } from './hero-rotation';
+import type { ComponentRef } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
+import { Animated as RNAnimated, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
+import Animated, { makeMutable, type SharedValue } from 'react-native-reanimated';
+import type { Viewport } from './css';
+import { useSearchCardLayout } from './widgets/search/paint';
+import { TrackedHost, useHost, type GroupState, type SkinHost } from './host';
+import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
+import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type PaintStyle } from './focus-pressable';
+import { focusStyle, supportsGroupFocusPaint } from './focus-style';
+import { isFocusVisible } from './focus-visible';
+import { useRouteFocusContext, viewerPressedSince } from './route-focus';
+import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
+import { guidedTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { useFocusedTVKeys } from './tv-keys';
+import { selectEnv, selectViewport } from './host-source';
+import { FOCUSABLE_WIDGETS } from './widgets';
+import { animation } from './motion';
+import { HeroInteraction, bindAndroidHeroButton, useBoxHero } from './render-hero';
+import { heroButtonRank } from './hero-focus';
+import { fill, holds, type RNode } from './resolve';
+import type { Css } from './translate';
+import { itemKey as vocabularyKey, type Card, type Ctx, type Env } from './vocabulary';
+import { itemKey, items } from './screen/items';
+import { luminance } from './screen/colour';
+import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
+import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } from './scroll-styles';
+import { boxPointerPolicy } from './pointer-policy';
+import { liteRender } from './device-tier';
+import { moveWebRowFocus } from './web-row-navigation';
+import { fitKey, measureCopy, navOverflow, type FitItem } from './nav-fit';
+import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
+import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
+import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
+import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
+import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+
+const NOTHING = () => {};
+
+const subscribeNothing = () => NOTHING;
+
+const skinHeaderMode = () => 'skin' as const;
+
+function contextCard(id: string, kind: string, name: string, image = ''): Card {
+  return {
+    id, kind, name, summary: '', airDate: '', year: 0, rating: '', durationSeconds: 0,
+    progressSeconds: 0, played: false, favorite: false, watchlisted: false, showId: '',
+    showName: '', episodeContext: '', contextParts: [], seasonId: '', seasonNumber: 0,
+    episodeNumber: 0, genres: [], durationLabel: '', yearLabel: '', progressLabel: '',
+    seasonNumberLabel: '', episodeNumberLabel: '', facts: '', poster: image, backdrop: image,
+    logo: '', accent: '', receipt: '',
+  };
+}
+
+function channelCard(channel: NonNullable<Ctx['ch']>): Card {
+  return {
+    ...contextCard(channel.id, 'channel', channel.now || channel.name, channel.nowArt),
+    summary: channel.next, favorite: channel.favorite, showName: channel.name,
+    episodeContext: channel.nowEpisode, genres: channel.nowGenre ? [channel.nowGenre] : [],
+    facts: [channel.number, channel.name].filter(Boolean).join(' · '), logo: channel.logo,
+  };
+}
+
+const labelledActions = new Set(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
+
+function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css) {
+  if (!node.press && rows['flex-direction'] === 'row' && node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) {
+    rows['flex-wrap'] ??= 'wrap';
+  }
+}
+
+const RevealPreview = createContext<((card: HostInstance) => void) | null>(null);
+
+/** Scroll views of row pagers, by row id, so pageNext/pagePrev can move them. */
+interface Scroller {
+  scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
+  getNativeScrollRef?(): HostInstance | null;
+  getInnerViewRef?(): unknown;
+}
+
+const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
+
+const AScroll = Animated.ScrollView;
+
+/** A box that is also a TV focus guide (react-native-web has no focus guide, so only on TV). */
+const AGuide = Platform.isTV ? Animated.createAnimatedComponent(TVFocusGuideView) : AView;
+
+/** The measuring copy's overflow: always none, and always the same list. */
+const NAV_MEASURING_OUT: string[] = [];
+
+/** The hidden copy of a navigation row (`fit: 'nav'`): a clipped layer across its parent's box
+ * (the room), in which every item and the More control lie side by side at natural width; it reports
+ * which destinations do not fit. Nothing in it takes focus or is read out. */
+function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; report(out: string[] | undefined): void; renderNode: RenderNode }) {
+  const host = useHost();
+  const measuringHost = useMemo(() => ({ ...host, env: { ...host.env, navMeasuring: true, navOut: NAV_MEASURING_OUT } }), [host]);
+  const copy = useMemo(() => measureCopy(node), [node]);
+  const room = useRef(0);
+  const row = useRef(0);
+  const items = useRef(new Map<string, FitItem>());
+  const frame = useRef(0);
+  const update = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
+      // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
+      if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
+      report(navOverflow(room.current, row.current, measured));
+    });
+  }, [report]);
+  useEffect(() => {
+    update();
+    return () => { cancelAnimationFrame(frame.current); report(undefined); };
+  }, [report, update]);
+  const measure = useMemo<FitMeasure>(() => ({
+    row(width) { row.current = width; update(); },
+    item(key, item) {
+      if (item) items.current.set(key, item); else items.current.delete(key);
+      update();
+    },
+  }), [update]);
+  return (
+    <View collapsable={false} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, overflow: 'hidden', opacity: 0 }}
+      onLayout={event => { room.current = event.nativeEvent.layout.width; update(); }}>
+      <View style={{ position: 'absolute', left: 0, top: 0, width: 10000, flexDirection: 'row', alignItems: 'flex-start' }}>
+        {/* A tracked host: the copy's nodes draw again only for what they read, not for every flag
+            and turn of the hero (each change redrew the whole navigation's copy). */}
+        <TrackedHost host={measuringHost}>
+          <Measuring.Provider value>
+            <Box renderNode={SkinNode} node={copy} ctx={ctx} measure={measure} />
+          </Measuring.Provider>
+        </TrackedHost>
+      </View>
+    </View>
+  );
+}
+
+/** The first press drawn in a node (its own, else a drawn descendant's), with its argument filled. */
+function drawnPress(node: RNode, c: Ctx, e: Env): { action: string; arg: string } | undefined {
+  if (node.kind !== 'box' || !holds(node.when, c, e)) return undefined;
+  if (node.press) return { action: node.press.action, arg: fill(node.press.arg, c, e) };
+  for (const child of node.children) {
+    const press = drawnPress(child, c, e);
+    if (press) return press;
+  }
+  return undefined;
+}
+
+interface FitMeasure { row(width: number): void; item(key: string, item: FitItem | null): void }
+
+/** One item of the measuring copy, reporting its extent (and leaving the count when it goes). */
+function FitCell({ id, fit, measure, children }: { id: string; fit: string | null; measure: FitMeasure; children: ReactNode }) {
+  useEffect(() => () => measure.item(id, null), [id, measure]);
+  return (
+    <View onLayout={event => { const { x, width } = event.nativeEvent.layout; measure.item(id, { key: fit, x, width }); }}>
+      {children}
+    </View>
+  );
+}
+
+function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontSize: number,
+  ui: Interaction, group: GroupState | null, disabled: boolean, focus: SharedValue<boolean | null>): FocusPaint {
+  const variant = (on: boolean): PaintStyle => {
+    const { own } = split(rowsFor(node, ctx, env, ui, { hover: group?.hover ?? false, focus: on }, disabled));
+    const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
+    return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
+  };
+  return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, childFocused: group?.childFocused, hideFocus: group?.hideFocus };
+}
+
+/** The web ARIA a pressable box's own state carries, on the button that takes its focus. */
+function pressAria(a11y: ReturnType<typeof a11yProps>, node: RNode, expanded: boolean | undefined): Record<string, unknown> {
+  const own = a11y as Record<string, unknown>;
+  return {
+    ...(a11y.accessibilityState?.selected !== undefined ? { 'aria-selected': a11y.accessibilityState.selected } : {}),
+    ...(expanded !== undefined ? { 'aria-expanded': expanded, 'aria-haspopup': node.a11y?.haspopup ?? 'true' } : {}),
+    ...(own['aria-current'] !== undefined ? { 'aria-current': own['aria-current'] } : {}),
+    ...(own['aria-pressed'] !== undefined ? { 'aria-pressed': own['aria-pressed'] } : {}),
+  };
+}
+
+interface StickyHeaderProps {
+  children?: ReactNode;
+  scrollAnimatedValue: RNAnimated.Value;
+  nextHeaderLayoutY?: number;
+  onLayout(event: LayoutChangeEvent): void;
+}
+
+/** Native ScrollView's default sticky wrapper forces zIndex 10. A backdrop must retain its
+ * authored order below foreground content, just as position: sticky does on the web. */
+const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, StickyHeaderProps>(function NativeStickyHeader(props, ref) {
+  const { scrollAnimatedValue } = props;
+  type ChildProps = { node?: RNode; ctx?: Ctx; children?: ReactNode; onLayout?: (event: LayoutChangeEvent) => void };
+  const children = Children.only(props.children) as ReactElement<ChildProps>;
+  const host = useHost();
+  const [layout, setLayout] = useState<StickyLayout | null>(null);
+  const [nextY, setNextY] = useState(props.nextHeaderLayoutY);
+  const [explicitOffset, setExplicitOffset] = useState(0);
+  useImperativeHandle(ref, () => ({ setNextHeaderY: setNextY }), []);
+  // TV reading stops wrap the same child without changing its stacking or focus identity.
+  const child = children.type === ReadingStop.Provider ? Children.only(children.props.children) as ReactElement<ChildProps> : children;
+  const { node, ctx } = child.props;
+  const group = useGroupLook(node);
+  const rows = node ? rowsFor(node, ctx ?? ROOT_CONTEXT, host.env, { hover: false, focus: false, active: false }, group, false) : {};
+  const zIndex = Number(rows['z-index'] ?? 0) || 0;
+  const translateY = useMemo(() => {
+    if (!layout) return scrollAnimatedValue.interpolate({ inputRange: [0, 1], outputRange: [0, 0] });
+    const limit = stickyLimit(layout, nextY);
+    return scrollAnimatedValue.interpolate({
+      inputRange: [layout.y, layout.y + (Number.isFinite(limit) && limit > 0 ? limit : 1)],
+      outputRange: [0, limit === 0 ? 0 : Number.isFinite(limit) ? limit : 1],
+      extrapolateLeft: 'clamp', extrapolateRight: Number.isFinite(limit) ? 'clamp' : 'extend',
+    });
+  }, [layout, nextY, scrollAnimatedValue]);
+  // Fabric's hit testing needs the settled transform in its shadow tree too. Drawing stays
+  // native-driven during the gesture; only publish the explicit value once scrolling pauses. A TV
+  // has no touch to hit-test (its focus moves by native view positions, which the native-driven
+  // transform already moves), and each publish was a React commit after every D-pad scroll that
+  // relaid out the page: in a long library it doubled the JS work of a press up or down (#60).
+  useEffect(() => {
+    if (!layout || Platform.isTV) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const listener = scrollAnimatedValue.addListener(({ value }) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setExplicitOffset(stickyOffset(value, layout, nextY)), 32);
+    });
+    return () => { scrollAnimatedValue.removeListener(listener); clearTimeout(timer); };
+  }, [scrollAnimatedValue, layout, nextY]);
+  const onLayout = (event: LayoutChangeEvent) => {
+    const { y, height } = event.nativeEvent.layout;
+    setLayout(previous => previous?.y === y && previous.height === height ? previous : { y, height });
+    props.onLayout(event);
+    children.props.onLayout?.(event);
+  };
+  return <RNAnimated.View collapsable={false} onLayout={onLayout} pointerEvents="box-none"
+    style={{ zIndex, transform: [{ translateY }] }}
+    passthroughAnimatedPropExplicitValues={{ style: { transform: [{ translateY: explicitOffset }] } }}>
+    {children}
+  </RNAnimated.View>;
+});
+
+function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, headerTop?: number) {
+  const parentText = useContext(Inherited);
+  const { own, inherited } = split(rows);
+  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
+  const parentDirection = useContext(Direction);
+  const pageBottom = usePageTopForRows(own, host);
+  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
+  const translated = selectViewport(host, 'box-style', headerTop !== undefined
+    ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
+    : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
+  const fx = translated.fx;
+  let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  if (headerTop !== undefined) {
+    const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
+    const clearance = headerTopClearance(headerTop, style.top, padding);
+    if (clearance > 0) {
+      style = { ...style, paddingTop: (typeof padding === 'number' ? padding : 0) + clearance,
+        ...(typeof style.height === 'number' ? { height: style.height + clearance } : {}) };
+    }
+  }
+  style = usePreviewArtworkStyle(node, style);
+  return { own, text, fx, style, parentDirection };
+}
+
+function useBoxPointer(style: ViewStyle) {
+  return boxPointerPolicy(style.pointerEvents, useContext(PointerInheritance), web);
+}
+
+function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind: 'box' }>, style: T): T {
+  const layout = node.children.some(child => child.kind === 'widget' && child.widget === 'cardPreview')
+    ? use(CardPreviewLayout) : null;
+  return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
+}
+
+/** Box's drawing of a box that only draws: its style in its group's and state's look, its text
+ * inheritance, pointer policy and accessibility, and its children, without the press, focus,
+ * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
+export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; renderNode: RenderNode }) {
+  const host = useHost();
+  const { env } = host;
+  const measuring = useContext(Measuring);
+  const readingStop = useContext(ReadingStop);
+  const unfocusable = useContext(Unfocusable);
+  const parentGroup = useGroupLook(node);
+  const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
+  const band = useContext(Band);
+  // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
+  // fixed by where the box sits, so the box never moves between the two).
+  if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
+    return <Box renderNode={SkinNode} node={node} ctx={ctx} />;
+  }
+  const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
+  const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
+  wrapActionRow(node, rows);
+  const { text, fx, style } = useBoxLayout(node, rows, host);
+  const pointer = useBoxPointer(style);
+  if (fx.hidden) return null;
+  const paint = focusPaint ? paintedGroup(node, ctx, env, host.viewport, text.fontSize, IDLE, parentGroup, disabled, focusPaint) : null;
+  const Frame = frameFor(node) as typeof AView;
+  const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
+  const frame = { style: { ...style, ...pointer.style }, ...a11yProps(node, ctx, env) };
+  const children = <>
+    {paintBackground(style.backgroundImage, style)}
+    {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
+  </>;
+  let element: ReactNode = paint
+    ? <FocusPaintFrame {...frame} paint={paint}>{children}</FocusPaintFrame>
+    : <Frame {...frame}>{children}</Frame>;
+  element = <Direction.Provider value={direction}>{element}</Direction.Provider>;
+  // Inside a band the box is no band of its own (Box's Band provider).
+  if (band) element = <Band.Provider value={false}>{element}</Band.Provider>;
+  return (
+    <Inherited.Provider value={text}>
+      <PointerInheritance.Provider value={pointer.content}>{element}</PointerInheritance.Provider>
+    </Inherited.Provider>
+  );
+}
+
+interface CardExpansion {
+  artwork: RNode;
+  artHeightPerWidth: number;
+  aspect: number;
+  frame: React.RefObject<HostInstance | null>;
+  expand(aspect: number): void;
+}
+
+export function PreviewCardBox({ node, ctx, renderNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; renderNode: RenderNode }) {
+  const [aspect, expand] = useState(0);
+  const frame = useRef<HostInstance>(null);
+  useLayoutEffect(() => {
+    if (!web || !aspect) return;
+    const card = frame.current as unknown as HTMLElement | null;
+    const shelf = card?.closest<HTMLElement>('[data-vela-row]');
+    if (!card || !shelf) return;
+    const reveal = () => {
+      const viewport = shelf.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      const delta = bounds.left < viewport.left ? bounds.left - viewport.left : bounds.right - viewport.right;
+      if (bounds.left < viewport.left - 0.5 || bounds.right > viewport.right + 0.5) shelf.scrollLeft += delta;
+    };
+    // Reanimated changes CSS width over time. Track the DOM box throughout the transition.
+    const observer = new ResizeObserver(reveal);
+    observer.observe(card);
+    reveal();
+    return () => observer.disconnect();
+  }, [aspect]);
+  for (const artwork of node.children) {
+    if (artwork.kind !== 'box') continue;
+    const preview = artwork.children.find(child => child.kind === 'widget' && child.widget === 'cardPreview');
+    if (preview?.kind !== 'widget' || !preview.params.artHeightPerWidth) continue;
+    const [width, height] = rowCardAspect(ctx.row?.card)?.split('/').map(Number) ?? [];
+    const artHeightPerWidth = width && height ? height / width : Number(preview.params.artHeightPerWidth);
+    if (artHeightPerWidth > 0) return <Box renderNode={renderNode} node={node} ctx={ctx} cardExpansion={{ artwork, artHeightPerWidth, aspect, frame, expand }} />;
+  }
+  return <Box renderNode={renderNode} node={node} ctx={ctx} />;
+}
+
+export function Box({ node, ctx, route, after, hero, measure, cardExpansion, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; renderNode: RenderNode }) {
+  const host = useHost();
+  const measuring = useContext(Measuring);
+  const reportNav = useContext(NavFit);
+  const lead = useContext(RouteLead);
+  const { env } = host;
+  const titleControl = node.testId === 'detail-close' || node.testId === 'detail-back' ? node.testId : undefined;
+  const titleChrome = env.route === 'title' && titleControl ? use(TitleChromeLayout) : undefined;
+  const [cardMenu, setCardMenu] = useState<{ anchor: CardMenuAnchor; mode: CardMenuOpenMode } | null>(null);
+  const { swipe, inHero, ownTVHero, tvHero, buttonCarry } = useBoxHero(host, hero);
+  const parentGroup = useGroupLook(node);
+  const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
+  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press);
+  const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
+  const reportParentGroup = useContext(GroupReporter);
+  const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
+  const scrollRef = useRef<Scroller>(null);
+  const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
+  const rowScrollRef = useRef<ScrollListeners | null>(null);
+  const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
+  const pagerWidth = node.pager ? selectViewport(host, 'pager-width', viewportWidth) : 0;
+  const pagerMetrics = useRef({ x: 0, width: pagerWidth, contentWidth: 0 });
+  const buttonRef = useRef<Focusable | null>(null);
+  const suppressPress = useRef(false);
+  const guideRef = useRef<Focusable | null>(null);
+  const releaseButton = useRef<(() => void) | undefined>(undefined);
+  const band = useContext(Band);
+  // A section the remote reaches though it presses nothing: below a scroll's last control, or one
+  // the document marks (a menu's About line).
+  const unfocusable = useContext(Unfocusable);
+  const readingStop = useContext(ReadingStop);
+  // A box marked a reading stop, or one only while its conditions hold (vela:panel with a bound `focusable`).
+  const marked = node.kind === 'box' && (node.readingStop === true || (!!node.readingStopWhen?.length && holds(node.readingStopWhen, ctx, env)));
+  const stop = !unfocusable && (readingStop || (Platform.isTV && marked));
+  const routeFocus = useRouteFocusContext();
+  const episodeNav = useContext(EpisodeNavigation);
+  const reveal = useContext(RevealContext);
+  const gridCell = useContext(GridCell);
+  const offsetY = useRef(0);
+  const inHeader = useContext(InHeader);
+  const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
+  const header = route || hero || node.role === 'navigation' || canFocusHome ? use(ShellHeader) : null;
+  const mainHeader = header?.headers.includes(node) === true;
+  const homeHeader = header && (route || hero) && env.route === 'home' ? header : null;
+  const homeLayout = homeHeader ? use(RouteLayout) : null;
+  const homeActive = homeLayout ? use(ScreenActive) : false;
+  const heroLayoutKey = useRef({});
+  const homeNativeFocusRoute = !!homeLayout && !!route && host.nativeFocusPaint;
+  useEffect(() => {
+    if (!homeNativeFocusRoute || !homeActive) return;
+    return () => host.setFlag(HERO_RAIL_FOCUSED, false);
+  }, [homeNativeFocusRoute, homeActive, host.setFlag]);
+  const setHeroBehind = homeHeader?.paint.setHeroBehind;
+  const headerBottom = homeHeader?.bottom ?? 0;
+  const updateHeroBehind = useCallback(() => {
+    if (!homeActive || !homeLayout || !route) return;
+    const heroEnd = Math.max(0, ...homeLayout.heroEnds.values());
+    setHeroBehind?.(heroBehindHeader(heroEnd, offsetY.current, headerBottom));
+  }, [homeActive, homeLayout, route, setHeroBehind, headerBottom]);
+  useLayoutEffect(() => {
+    if (!route || !homeLayout) return;
+    updateHeroBehind();
+    return homeLayout.onScroll(updateHeroBehind);
+  }, [route, homeLayout, updateHeroBehind]);
+  useLayoutEffect(() => {
+    if (!hero || !homeLayout) return;
+    const key = heroLayoutKey.current;
+    return () => {
+      homeLayout.heroEnds.delete(key);
+      homeLayout.scrolled();
+    };
+  }, [hero, homeLayout]);
+  // A route scrolled off its top sets flag keep-page-scrolled (kept through flag resets), so a
+  // shell can back its bar once the page moves under it (cleared as the route leaves).
+  const scrolled = useRef(false);
+  const opened = useRef(Date.now());
+  const openingMoved = useRef(false);
+  const noteScrolled = (y: number) => {
+    const on = y > 24;
+    if (on === scrolled.current) return;
+    scrolled.current = on;
+    host.setFlag('keep-page-scrolled', on);
+  };
+  useEffect(() => () => { if (route && scrolled.current) host.setFlag('keep-page-scrolled', false); }, []);
+  const guidedTV = guidedTvFocus();
+  const systemTV = systemTvFocus();
+  const revealing = isRevealing();
+  const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
+  const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
+  const parentHomeFocus = useContext(HomeScrollFocus);
+  const homePage = guidedTV && !!route && env.route === 'home';
+  const homeRows = homePage ? env.home?.rows : undefined;
+  const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
+  useLayoutEffect(() => {
+    if (!routeHomeFocus || !homeRows) return;
+    return routeHomeFocus.restore(homeRows.map(row => ({ key: drawnAs(row), cards: row.items.map(card => card.id) })));
+  }, [routeHomeFocus, homeRows]);
+  const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
+  const menuCard = ctx.card
+    ?? (ctx.ch ? channelCard(ctx.ch) : undefined)
+    ?? (ctx.person ? contextCard(ctx.person.id || ctx.person.name, 'person', ctx.person.name, ctx.person.portrait) : undefined)
+    ?? (ctx.extra ? contextCard(ctx.extra.id, 'extra', ctx.extra.name) : undefined);
+  const cardArg = node.press ? fill(node.press.arg, ctx, env) : '';
+  const heroAction = !!ctx.hero && !!node.press && !isHeroControl(node.press.action, cardArg);
+  const cardHref = node.press ? host.href?.(node.press.action, cardArg) : undefined;
+  const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
+    ? { action: node.press.action, arg: cardArg }
+    : null;
+  const searchCard = ctx.card && (ctx.searchResult || ctx.searchSource || ctx.searchTitle)
+    && (node.press?.action === 'openSearchResult' || cardPrimary?.action === 'select');
+  const searchLayout = useSearchCardLayout(searchTimingEnabled && searchCard && ctx.index === 0 ? env.search : undefined, ctx.card?.id);
+  const openAnchoredMenu = useCallback((mode: CardMenuOpenMode) => {
+    if (!cardPrimary) return;
+    if (mode !== 'keyboard') {
+      suppressPress.current = true;
+      setTimeout(() => { suppressPress.current = false; }, 500);
+    }
+    const target = buttonRef.current as (Focusable & { measureInWindow?(callback: (x: number, y: number, width: number, height: number) => void): void }) | null;
+    target?.measureInWindow?.((x, y, width, height) => setCardMenu({ mode, anchor: { kind: 'card', rect: { left: x, top: y, right: x + width, bottom: y + height } } }));
+  }, [cardPrimary?.action, cardPrimary?.arg]);
+  const openPointerMenu = useCallback((e: { preventDefault(): void; stopPropagation(): void; clientX?: number; clientY?: number; nativeEvent?: { clientX?: number; clientY?: number; pageX?: number; pageY?: number } }) => {
+    if (!cardPrimary) return;
+    e.preventDefault(); e.stopPropagation();
+    const x = e.clientX ?? e.nativeEvent?.clientX ?? e.nativeEvent?.pageX ?? 0;
+    const y = e.clientY ?? e.nativeEvent?.clientY ?? e.nativeEvent?.pageY ?? 0;
+    setCardMenu({ mode: 'pointer', anchor: { kind: 'point', point: { x, y } } });
+  }, [cardPrimary?.action, cardPrimary?.arg]);
+  const tvMenuOpen = Platform.isTV && cardMenu !== null && !!cardPrimary;
+  // The TV modal can take focus in a separate window without blurring the opener.
+  const cardUi = tvMenuOpen ? { hover: false, focus: false, active: false } : ui;
+  useFocusedTVKeys(cardUi.focus && !!cardPrimary, event => {
+    if (!cardPrimary) return;
+    // Android TV's Menu key opens the card's menu; tvOS's Menu is Back (it reaches here while anything
+    // holds Back, a section's root included), so there only a long select does.
+    if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
+  });
+  const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
+  const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
+  if (actionLabel) rows['max-width'] ??= '100%';
+  wrapActionRow(node, rows);
+  // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
+  // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
+  const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
+  if (anchoredNavMenu) rows.top = rows.top!.replace('100%', '0px');
+  const sharesHero = mainHeader && headerSharesHero(node, { position: rows.position, zIndex: rows['z-index'] });
+  const headerPaint = sharesHero && header.hero ? header.paint : null;
+  const headerMode = useSyncExternalStore(headerPaint?.subscribe ?? subscribeNothing, headerPaint?.snapshot ?? skinHeaderMode, skinHeaderMode);
+  const overHero = headerMode !== 'skin';
+  const drawScrim = headerMode === 'scrim';
+  const drawSolid = headerMode === 'solid';
+  const page = overHero ? uiOf(host.doc).page : '';
+  const colour = overHero ? processColor(page) : null;
+  const rgb = typeof colour === 'number' ? colour & 0xffffff : 0x101216;
+  const navColour = (opacity: number) => `rgba(${rgb >>> 16}, ${(rgb >>> 8) & 255}, ${rgb & 255}, ${opacity})`;
+  if (overHero) clearHeaderPaint(rows);
+  if (drawSolid) rows['background-color'] = navColour(1);
+  if (drawScrim) rows['text-shadow'] ??= luminance(page) > 0.5
+    ? '0px 1px 3px rgba(255, 255, 255, 0.85)' : '0px 1px 3px rgba(0, 0, 0, 0.85)';
+  if (inHeader && node.press) {
+    rows['min-width'] = `max(44, 44px, ${rows['min-width'] ?? '0px'})`;
+    rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
+  }
+  const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
+  const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
+  let style = baseStyle;
+  const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
+  const previewLayout = cardExpansion && typeof style.width === 'number'
+    ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
+  if (previewLayout && cardExpansion && typeof style.width === 'number') {
+    const target = Math.max(style.width, Math.min(availableWidth, previewLayout.artworkHeight * cardExpansion.aspect));
+    style = { ...style, width: target,
+      transitionProperty: ['width'], transitionDuration: [env.still ? 0 : CARD_RESIZE_MS],
+      transitionTimingFunction: ['ease-in-out'] };
+  }
+  const pointer = useBoxPointer(style);
+  const instant = useContext(InstantContent);
+  const leaving = useContext(Leaving) && !!node.escape?.length;
+  // Only a node with endless motion reads the screen's activity (use() may be conditional): a
+  // finite motion runs whatever the screen (keyframes.ts runs), so a section coming or going
+  // redraws those few nodes, not every card that arrived with a motion.
+  const opening = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index, node.stagger, instant, readsActivity(node) ? use(ScreenActive) : true) : undefined;
+  const change = useChangeMotion(node, env.still);
+  const motion = leaving ? MENU_LEAVE : change ? { ...opening, ...change } : opening;
+  const rowId = ctx.row?.id ?? '';
+
+  const report = useCallback((kind: 'hover' | 'focus', on: boolean) => {
+    setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
+  }, []);
+  const childFocused = groupUi.focus && !ui.focus;
+  const groupValue = tvMenuOpen ? MENU_GROUP : childFocused && ownFocusPaint
+    ? { ...groupUi, childFocused: true } : groupUi;
+  const reportGroup = node.group ? report : reportParentGroup;
+  const set = (kind: keyof Interaction, on: boolean) => {
+    setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
+    if (kind !== 'active') reportGroup?.(kind, on);
+    if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
+  };
+
+  // The pinned Search can reopen an existing query from deep in the results.
+  // Reset before the screen transfers focus, including when the query has not changed.
+  const openingSearch = !!route && env.route === 'home' && env.flags.includes('focus-search-on-home');
+  const searching = !!route && (env.query !== '' || (!!homeHeader && env.flags.includes('search-focused')));
+  useLayoutEffect(() => {
+    if (openingSearch || searching) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [openingSearch, searching]);
+
+  // Detail routes start at their artwork, even though native focus engines try to pull Play or
+  // Resume toward the centre. Both the route and a skin's nested title scroller receive the reset.
+  // A route can clip its own frame and delegate scrolling to an inner region.
+  const modalRoot = route && detailRoute(host, node);
+  const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
+  const routeScroll = !!route && !clipsModal;
+  const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
+  useLayoutEffect(() => {
+    if (!openingAtTop || env.load !== 'ready') return;
+    opened.current = Date.now();
+    openingMoved.current = false;
+    const top = () => {
+      if (pinOpeningScroll(opened.current, Date.now(), openingMoved.current || viewerPressedSince(opened.current) || viewerScrolledSince(opened.current))) {
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
+        if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
+      }
+    };
+    top();
+    const frame = requestAnimationFrame(top);
+    const settled = setTimeout(top, 760);
+    const lateContent = setTimeout(top, 1200);
+    return () => { cancelAnimationFrame(frame); clearTimeout(settled); clearTimeout(lateContent); };
+  }, [openingAtTop, env.entry, env.load]);
+
+  useEffect(() => {
+    if (!node.pager || !fx.scrollX || !rowId) return;
+    const view = scrollRef.current;
+    if (view) pagers.set(rowId, { view, ...pagerMetrics.current });
+    const frame = web && view ? requestAnimationFrame(() => {
+      const element = view as unknown as HTMLElement;
+      if (!element.clientWidth) return;
+      pagerMetrics.current.width = element.clientWidth;
+      pagerMetrics.current.contentWidth = element.scrollWidth;
+      const pager = pagers.get(rowId);
+      if (pager) { pager.width = element.clientWidth; pager.contentWidth = element.scrollWidth; }
+      reportPager(rowId, pagerEnds(element.scrollLeft, element.clientWidth, element.scrollWidth));
+    }) : 0;
+    return () => { if (frame) cancelAnimationFrame(frame); pagers.delete(rowId); };
+  }, [node.pager, fx.scrollX, rowId, pagerWidth]);
+
+  if (fx.hidden) return null;
+
+  // A focused control always shows it, but in its document's own focus look where it has one (a
+  // card's lift, a button's fill): the shared ring is only for controls the document left without.
+  // A stop the document marks (an About line) is a line of text: its ring goes around it.
+  const focusRing = cardUi.focus && (!!node.press || stop) && !focusLook(node) ? focusStyle(style.transform, env.still, !node.press && marked) : undefined;
+  const vertical = !!route || (!!fx.scrollY && !fx.scrollX);
+  const stops = Platform.isTV && vertical ? readingStops(node) : undefined;
+  const children = node.children.map((child, i) => {
+    if (overHero && headerFill(child)) return null;
+    if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} /></InHeader.Provider>;
+    if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>;
+    return <SkinNode key={i} node={child} ctx={ctx} />;
+  });
+  if (after) children.push(<SkinNode key="after" node={after} ctx={ctx} />);
+  if (route && lead) children.unshift(<Fragment key="lead">{lead}</Fragment>);
+  let content: ReactNode = children;
+  if (fx.grid) {
+    // A grid's cells are its drawn items: a repeat contributes one cell per item, as CSS grid
+    // places each element a repeat draws.
+    const repeat = node.children.length === 1 ? node.children[0] : undefined;
+    if (web && typeof ResizeObserver !== 'undefined' && repeat?.kind === 'repeat' && repeat.over === 'library.items'
+      && !repeat.when.length && (style.rowGap === undefined || typeof style.rowGap === 'number')) {
+      const cards = env.library?.model?.items ?? [];
+      const item = (i: number) => {
+        const context = { ...ctx, card: cards[i]!, index: i };
+        return <SkinNode key={vocabularyKey(context, repeat.over)} node={repeat.item} ctx={context} />;
+      };
+      content = <WindowedGrid grid={fx.grid} rowGap={style.rowGap ?? 0}
+        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} />;
+    } else {
+      const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
+        ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
+        : holds(child.when, ctx, env) ? [<SkinNode key={i} node={child} ctx={ctx} />] : []);
+      const search = repeat?.kind === 'repeat' && (repeat.over === 'search.titles' || repeat.over === 'search.sectionResults');
+      const libraryItems = repeat?.kind === 'repeat' && repeat.over === 'library.items'
+        && repeat.implicitLimit && !repeat.when.length;
+      const pagedLibrary = libraryItems && cells.length < repeat.limit
+        && env.library?.model?.more && env.library.viewLoad !== 'failed';
+      const model = env.library?.model;
+      const intent = !!(host.nativeGridIntent && (search || libraryItems && model)
+        && (style.rowGap === undefined || typeof style.rowGap === 'number'));
+      const windowKey = intent && search ? JSON.stringify([repeat.over, env.query, cells[0]?.key])
+        : intent && model ? JSON.stringify([model.id, cells[0]?.key, model.sort, model.direction,
+        model!.query, model!.kindFilter, model!.genreFilter, model!.facetFilters, model!.playedFilter,
+        model!.favoriteFilter, model!.yearFilter, model!.startOffset]) : undefined;
+      content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent}
+        loadNext={pagedLibrary ? () => host.loadMore('library', '') : undefined} />;
+    }
+  }
+  if (measuring) {
+    // The measuring copy: layout only (no button, name, hover or motion). Its root draws each item,
+    // a repeat's one by one, in a cell that reports the item's extent.
+    const cell = (child: RNode, c: Ctx, id: string) => (
+      <FitCell key={id} id={id} fit={fitKey(child, drawnPress(child, c, env), c.dest?.id)} measure={measure!}>
+        <SkinNode node={child} ctx={c} />
+      </FitCell>
+    );
+    const cells = measure ? node.children.flatMap((child, i) => child.kind === 'repeat'
+      ? items(child, ctx, env).filter(c => holds(child.when, c, env) && holds(child.item.when, c, env))
+        .map(c => cell(child.item, c, `${i}:${itemKey(child, c, env)}`))
+      : holds(child.when, ctx, env) ? [cell(child, ctx, String(i))] : []) : children;
+    return (
+      <Inherited.Provider value={text}>
+        <Direction.Provider value={String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column'}>
+          <View style={style as ViewStyle} onLayout={measure ? event => measure.row(event.nativeEvent.layout.width) : undefined}>
+            {cells}
+          </View>
+        </Direction.Provider>
+      </Inherited.Provider>
+    );
+  }
+  if (node.press) content = <PressLabelContent.Provider value={actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
+  if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
+  const scrimTail = 32;
+  const scrimBarHeight = header?.height || 80;
+  const layers = (
+    <>
+      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.88), navColour(0.8), navColour(0)]}
+        locations={[0, scrimBarHeight / (scrimBarHeight + scrimTail), 1]}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -scrimTail }} /> : null}
+      {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
+      {fx.backgroundUrl ? <BackgroundImage src={fx.backgroundUrl} /> : null}
+    </>
+  );
+  const drawn: Record<string, unknown> = { ...style, ...(web && swipe ? { touchAction: 'pan-y pinch-zoom' } : {}), ...(fx.backdropBlur ? { overflow: 'hidden' } : {}), ...motion, ...focusRing };
+  Object.assign(drawn, pointer.style);
+  // Sticky keeps the document's stacking order: CSS on web, our ScrollView wrapper natively.
+  if (web && fx.sticky) {
+    drawn.position = 'sticky';
+    drawn.top = 0;
+  }
+  // A masked box that only paints a colour draws the masked colour as a gradient fill.
+  const filled = !!fx.maskedFill && node.children.length === 0;
+  if (filled) {
+    delete drawn.backgroundColor;
+    drawn.backgroundImage = fx.maskedFill;
+  }
+  // A native mask wraps the box: the mask takes the box's geometry and the box fills it in flow,
+  // so the mask is as large as the box's content. It renders the box offscreen at full size, which
+  // a TV cannot afford across a home of masked rows (Basement was killed at 1.6 GB): on TV other
+  // masks are left out and the box draws with hard edges.
+  const masked = !filled && !Platform.isTV && !!(fx.mask || fx.radialMask);
+  const [geometry, inner] = masked ? partition(drawn, GEOMETRY) : [{}, drawn];
+  const boxStyleFinal = masked ? { ...inner, flexGrow: 1 } : drawn;
+  const dialog = web && modalRoot
+    ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': env.detail?.title[0]?.name ?? 'Details' }
+    : {};
+  const a11y = a11yProps(node, ctx, env);
+  const hitEdge = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => {
+    const value = boxStyleFinal[`border${side}Width`] ?? boxStyleFinal.borderWidth;
+    return typeof value === 'number' ? -value : 0;
+  };
+  // The transparent button sits inside the visible border. Include the border in the hit box
+  // to preserve the control's authored size on web and the header's 44 pt minimum.
+  const buttonHitBox = web || inHeader ? {
+    top: hitEdge('Top'), right: hitEdge('Right'), bottom: hitEdge('Bottom'), left: hitEdge('Left'),
+  } : undefined;
+  const hoverProps = web && (node.base.hover || node.group || node.states.some(s => s.layer.hover))
+    ? { onMouseEnter: () => set('hover', true), onMouseLeave: () => set('hover', false) } : {};
+
+  let element: ReactNode;
+  if (routeScroll || fx.scrollX || fx.scrollY) {
+    const horizontal = !route && !!fx.scrollX && !fx.scrollY;
+    const [contentStyle, scrollerStyle] = scrollStyles(boxStyleFinal, !!route, web);
+    const guided = scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
+    // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
+    const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
+    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i] : []));
+    const previewRow = horizontal && env.route === 'home' && !!ctx.row?.previewOnFocus && !liteRender();
+    const onPagerScroll = (node.pager || previewRow) && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+      pagerMetrics.current = { x: contentOffset.x, width: layoutMeasurement.width, contentWidth: contentSize.width };
+      const pager = pagers.get(rowId);
+      if (pager) { pager.x = contentOffset.x; pager.width = layoutMeasurement.width; pager.contentWidth = contentSize.width; }
+      if (node.pager) reportPager(rowId, pagerEnds(contentOffset.x, layoutMeasurement.width, contentSize.width));
+    } : undefined;
+    const onPagerLayout = node.pager && rowId ? (e: LayoutChangeEvent) => {
+      // A hidden scene (a retained section behind another) lays out at no width: its row has not
+      // moved, and reporting it redrew the whole route when hidden and again when shown.
+      if (!e.nativeEvent.layout.width) return;
+      pagerMetrics.current.width = e.nativeEvent.layout.width;
+      const pager = pagers.get(rowId);
+      if (pager) pager.width = pagerMetrics.current.width;
+      const metrics = pager ?? pagerMetrics.current;
+      if (metrics.contentWidth) reportPager(rowId, pagerEnds(metrics.x, metrics.width, metrics.contentWidth));
+    } : undefined;
+    const onPagerContent = node.pager && rowId ? (width: number) => {
+      if (!width) return;
+      pagerMetrics.current.contentWidth = width;
+      const pager = pagers.get(rowId);
+      if (pager) pager.contentWidth = width;
+      const metrics = pager ?? pagerMetrics.current;
+      reportPager(rowId, pagerEnds(metrics.x, metrics.width, width));
+    } : undefined;
+    // The route hears its own scroll and that of a vertical box scrolling inside it (a title or
+    // person modal's body), so its grids and lazily drawn rows draw ahead as either moves. On
+    // Android TV the route's offset also keeps focused controls below the shell's bar.
+    const audience = scrollAudience(!!route, horizontal, !!ctx.row);
+    const routeLayout = audience === 'route' ? use(RouteLayout) : null;
+    const rowScroll = audience === 'row' ? rowScrolls : null;
+    const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (routeReveal || homeLayout) offsetY.current = e.nativeEvent.contentOffset.y;
+      noteScrolled(e.nativeEvent.contentOffset.y);
+      routeLayout?.scrolled();
+    } : rowScroll ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onPagerScroll?.(e);
+      rowScroll.scrolled();
+    } : routeLayout ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onPagerScroll?.(e);
+      routeLayout.scrolled();
+    } : onPagerScroll;
+    const onScroll = openingAtTop ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const pin = e.nativeEvent.contentOffset.y > 0
+        && pinOpeningScroll(opened.current, Date.now(), openingMoved.current || viewerPressedSince(opened.current) || viewerScrolledSince(opened.current));
+      if (pin) {
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
+        // react-native-web may hand over a scroll event without its currentTarget; the element the
+        // event came from is then its target.
+        const element = (e.currentTarget ?? e.target) as unknown as HTMLElement | null | undefined;
+        if (web && element) element.scrollTop = 0;
+      } else trackScroll?.(e);
+    } : trackScroll;
+    if (previewRow && !web) content = <RevealPreview.Provider value={card => {
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+      const target = scroller.getNativeScrollRef?.();
+      if (!target) return;
+      target.measureInWindow?.((x, _y, width) => card.measureInWindow?.((left, _top, itemWidth) => {
+        const right = left + itemWidth - x - width;
+        if (width > 0 && right > 0.5) scroller.scrollTo({ x: pagerMetrics.current.x + right, animated: false });
+      }));
+    }}>{content}</RevealPreview.Provider>;
+    if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
+    const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
+      ? use(MediaFrameViewport) : undefined;
+    const scroller = (
+      <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
+        contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
+        // Let the search clear button receive taps while the keyboard is open.
+        keyboardShouldPersistTaps={route && env.route === 'home' ? 'handled' : undefined}
+        refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
+        StickyHeaderComponent={NativeStickyHeader}
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
+        {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
+        onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
+        {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})} {...a11y} {...dialog}>
+        {content}
+      </AScroll>
+    );
+    element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
+    if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
+    else if (guided === 'scope') {
+      const Guide = AGuide as typeof AView;
+      element = (
+        <Guide ref={guideRef as never} style={scopeFrame as ViewStyle} {...(tvGuide(node, env, band, ctx) as object)}>
+          {element}
+        </Guide>
+      );
+    }
+  } else {
+    // A press box is the schema's full-size transparent button over its content: the button takes
+    // focus (keyboard, tvOS focus engine, D-pad) and carries the label; the box keeps its motion.
+    // The button registers under the box's id, so Escape's returnFocus can land on it.
+    const press = node.press;
+    const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
+    const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    const openingHero = heroButton && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
+    // A static Home hero is already in its final position at the first native layout.
+    const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
+      && press?.action === 'play' && node.testId === 'hero-primary' && !env.query
+      && !env.flags.includes('focus-search-on-home') && !env.flags.includes('search-focused') && use(ScreenActive);
+    const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
+    const bindButton = (target: Focusable | null) => {
+      // React Native Web's merged refs discard callback return values and detach with null.
+      // Native React can call the returned cleanup instead. Both paths must release registrations.
+      releaseButton.current?.();
+      if (!target) return;
+      buttonRef.current = target;
+      const heroRank = heroButton ? heroButtonRank(press!.action, fill(press!.arg, ctx, env)) : -1;
+      if (heroRank >= 0) buttonCarry?.add(target, heroRank);
+      const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
+      const unregister = registerButton(target);
+      const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
+      const contextTarget = web && cardPrimary ? target as unknown as HTMLElement : undefined;
+      const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
+      if (contextTarget && contextHandler) contextTarget.addEventListener('contextmenu', contextHandler);
+      const arg = press ? fill(press.arg, ctx, env) : '';
+      const kind = (node.id && fill(node.id, ctx, env).startsWith('episode-')) ? 'episode' : press?.action === 'select' && arg.includes('|season|') ? 'season' : press?.action === 'playExtra' ? 'extra' : undefined;
+      const unepisode = kind && !disabled ? episodeNav?.register(target, kind, ctx.index) : undefined;
+      // A grid card: the grid moves focus to it once drawn (grid-focus.ts).
+      const ungrid = gridCell && (cardPrimary || searchCard) && focusable && !disabled
+        ? gridCell.grid.register(gridCell.index, target, findNodeHandle(target as HostInstance) ?? null) : undefined;
+      if (press && !disabled && !unfocusable && node.directionalFocus !== false && selectable(node)) {
+        routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play');
+      }
+      // A reading stop is the route's first focus when nothing else offers itself first (a final game's panels).
+      else if (!press && stop && ctx.screen) routeFocus?.offer(target, 'stop');
+      const release = () => {
+        if (releaseButton.current !== release) return;
+        releaseButton.current = undefined;
+        buttonRef.current = null;
+        // When the focused action disappears outside a directional turn, restore the primary action.
+        unbindAndroidHero?.();
+        if (heroRank >= 0 && buttonCarry?.remove(target) && tvHero?.pending === undefined) {
+          requestAnimationFrame(() => buttonCarry.take()?.requestTVFocus?.());
+        }
+        unregister?.();
+        untrack?.();
+        leaveButton(target);
+        if (contextTarget && contextHandler) contextTarget.removeEventListener('contextmenu', contextHandler);
+        unepisode?.();
+        ungrid?.();
+      };
+      releaseButton.current = release;
+      return release;
+    };
+    const pressArg = press ? fill(press.arg, ctx, env) : '';
+    // The hero pager: a segment per featured title (one tab stop on the web), and its controls,
+    // which hold the rotation while keyboard focus is on them.
+    const heroSegment = web && isHeroSegment(press?.action, pressArg, ctx.index, !!ctx.hero);
+    const heroControl = isHeroControl(press?.action, pressArg);
+    const href = cardHref;
+    const onPress = press && ((event: GestureResponderEvent) => {
+      if (web && href) {
+        const click = event.nativeEvent as unknown as { button?: number; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean };
+        if (click.button === 1 || click.metaKey || click.ctrlKey || click.shiftKey || click.altKey) return;
+        event.preventDefault?.();
+      }
+      if (suppressPress.current) { suppressPress.current = false; return; }
+      const arg = pressArg;
+      const focus = press.focus ? fill(press.focus, ctx, env) : '';
+      noteOpener(press.action, arg, buttonRef.current);
+      notePress(buttonRef.current, `${press.action}:${arg}`);
+      focusPressed(buttonRef.current);
+      // Pausing or playing the slideshow clears the hold its keyboard focus placed, so play takes
+      // effect while focus stays on the control.
+      if (heroControl && press.action === 'toggle') host.setFlag('hero-interacting', false);
+      if (ctx.screen && host.screenPress) host.screenPress(screenPress(press, arg, node, ctx, env));
+      else host.dispatch(press.action, arg);
+      // press.focus: the element the action draws (a drawer's first row) takes focus once drawn.
+      if (focus) requestAnimationFrame(() => focusElement(focus));
+    });
+    // A toggle opens what its flag names (a menu, a drawer): it says whether that is open.
+    const toggledFlag = press?.action === 'toggle' && press.arg ? fill(press.arg, ctx, env) : '';
+    const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
+    const expanded = a11y.accessibilityState?.expanded ?? toggled;
+    const button = press ? (
+      <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
+        {...(href ? { href } : {})}
+        pointerEvents={web ? undefined : pointer.content === 'none' ? 'none' : 'auto'}
+        focusable={focusable}
+        {...(web ? { dataSet: { velaFocus: 'frame', ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
+          const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
+          if (heroAction && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+            event.preventDefault(); event.stopPropagation();
+            const count = env.home?.hero.length ?? 0;
+            const target = count > 1 ? (env.heroIndex + (key === 'ArrowLeft' ? -1 : 1) + count) % count : null;
+            if (target !== null) host.dispatch('pickHero', String(target));
+            return;
+          }
+          if (cardPrimary && (key === 'ContextMenu' || (key === 'F10' && (event as unknown as { shiftKey?: boolean }).shiftKey))) {
+            event.preventDefault(); event.stopPropagation(); openAnchoredMenu('keyboard'); return;
+          }
+          if (cardPrimary && moveWebRowFocus(event.currentTarget as unknown as HTMLElement, key)) {
+            event.preventDefault(); event.stopPropagation(); return;
+          }
+          if (buttonRef.current) episodeNav?.key(buttonRef.current, { key, preventDefault: () => event.preventDefault(), stopPropagation: () => event.stopPropagation() });
+        } } : {})}
+        {...(web ? pressAria(a11y, node, expanded) : {})}
+        {...(web && node.directionalFocus === false ? { tabIndex: -1 } : {})}
+        {...(heroSegment ? { 'aria-current': ctx.index === env.heroIndex ? 'true' : undefined } : {})}
+        onLongPress={cardPrimary ? () => openAnchoredMenu(Platform.isTV ? 'tv' : 'touch') : undefined}
+        {...(web && cardPrimary ? { onContextMenu: openPointerMenu } : {})}
+        onPress={onPress}
+        onLayout={titleControl && titleChrome ? () => {
+          const target = buttonRef.current as ComponentRef<typeof View> | null;
+          target?.measureInWindow((_x, y, _width, height) => {
+            if (height > 0 && y >= 0) titleChrome(titleControl, y + height);
+          });
+        } : primaryHomeLayout ? ({ nativeEvent }) => {
+          if (nativeEvent.layout.height > 0 && buttonRef.current) routeFocus?.primaryLaidOut(buttonRef.current);
+        } : searchLayout}
+        onFocus={event => {
+          const visible = isFocusVisible(event.currentTarget);
+          set('focus', visible);
+          if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
+          if (header?.hero && canFocusHome) {
+            const shelfFocused = visible && !inHeader && !inHero && !!ctx.row;
+            header.paint.setRowFocused(shelfFocused);
+            if (host.nativeFocusPaint) host.setFlag(HERO_RAIL_FOCUSED, shelfFocused);
+          }
+          if (guidedTV) {
+            if (parentHomeFocus && ctx.card && ctx.row && buttonRef.current) {
+              parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
+            } else leaveHomeCard();
+          }
+          if (heroButton && buttonRef.current) {
+            buttonCarry?.focused(buttonRef.current, true);
+            openingHero?.revealHomeSecondary();
+          }
+          if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
+          routeFocus?.focused(buttonRef.current ?? undefined);
+          if (buttonRef.current) episodeNav?.focused(buttonRef.current);
+          if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
+          if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
+        }}
+        onBlur={() => {
+          set('focus', false);
+          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
+          if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
+          if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
+          if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
+        }}
+        onPointerDown={event => {
+          set('focus', false);
+          if (web && node.directionalFocus === false) (event as unknown as { preventDefault?(): void }).preventDefault?.();
+        }}
+        onHoverIn={() => set('hover', true)} onHoverOut={() => set('hover', false)}
+        onPressIn={() => set('active', true)} onPressOut={() => set('active', false)}
+        accessibilityRole={a11y.accessibilityRole ?? (href ? 'link' : 'button')} accessibilityLabel={a11y.accessibilityLabel} accessibilityState={expanded === undefined ? a11y.accessibilityState : { ...a11y.accessibilityState, expanded }}
+        testID={a11y.testID} nativeID={guidedTV && heroButton ? 'vela-hero-action:' : undefined} />
+    ) : null;
+    // On a TV a reading stop is a real focusable responder (the tvOS focus engine passes over a
+    // plain focusable view): a button that does nothing, over the section, wearing the focus look.
+    const stopButton = !press && stop && !web ? (
+      <Pressable ref={bindButton as never} style={[StyleSheet.absoluteFill, NO_RING]} focusable onPress={NOTHING}
+        onFocus={() => { set('focus', true); routeFocus?.focused(); if (reveal && buttonRef.current) reveal(buttonRef.current); }}
+        onBlur={() => set('focus', false)}
+        accessible accessibilityRole="summary" accessibilityLabel={a11y.accessibilityLabel ?? sectionText(node, ctx, env)} testID={a11y.testID} />
+    ) : null;
+    const guide = node.press ? undefined : tvGuide(node, env, band, ctx);
+    // A reading stop takes focus without doing anything, so the remote can scroll to it.
+    const stopProps = stop && web ? {
+      focusable: true,
+      onFocus: () => set('focus', true),
+      onBlur: () => set('focus', false),
+      // Screen readers read the section as one passage, by its label or else its text.
+      accessible: true,
+      accessibilityRole: 'summary' as const,
+      accessibilityLabel: a11y.accessibilityLabel ?? sectionText(node, ctx, env),
+    } : {};
+    const barLayout = mainHeader || (hero && homeLayout) || (revealing && node.role === 'navigation')
+      ? { onLayout: (e: LayoutChangeEvent) => {
+        const { y, height } = e.nativeEvent.layout;
+        // A raised in-flow bar can cover the route. An unpositioned navigation
+        // group belongs to its column and keeps the route below it.
+        if (mainHeader) header.setLayout(y, height, sharesHero && style.position === 'relative', style.position === 'absolute');
+        if (hero && homeLayout) {
+          homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
+          homeLayout.scrolled();
+        }
+        if (revealing && node.role === 'navigation') noteTopBar(height, style.position === 'absolute');
+      } }
+      : {};
+    // Keep UIKit from moving horizontally before the remote click reaches the hero handler.
+    // Programmatic focus and vertical navigation still use the native focus engine.
+    const trapHero = systemTV && heroButton;
+    const Frame = (guide || trapHero ? AGuide : frameFor(node)) as typeof AView;
+    // A box around a TV button always draws as a view of its own. Left to React Native's view
+    // flattening, a box whose only paint is its focus look (a cast member's ring) became a view
+    // when focused and went back to nothing when blurred, moving the button between native parents
+    // each time: Android dropped focus as it moved, the row's focus guide gave it back, and focus
+    // flickered on and off about 25 times a second for as long as it rested there (#60).
+    const focusFrame = !web && Platform.isTV && !!(press || stop);
+    element = (
+      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
+        {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
+        {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
+          if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
+        } } : {})} {...swipe} {...hoverProps}
+        {...(web && hero ? { onMouseEnter: () => host.setFlag('hero-interacting', true), onMouseLeave: () => host.setFlag('hero-interacting', false) } : {})}
+        {...(press ? { nativeID: a11y.nativeID } : a11y)} {...dialog} {...stopProps}
+        {...(focusFrame ? { collapsable: false } : {})}>
+        {paintBackground(boxStyleFinal.backgroundImage, boxStyleFinal as ViewStyle)}
+        {layers}
+        {previewLayout ? <CardPreviewLayout.Provider value={previewLayout}>{content}</CardPreviewLayout.Provider> : content}
+        {button}
+        {stopButton}
+      </Frame>
+    );
+  }
+  if (node.press?.action === 'play') {
+    const arg = fill(node.press.arg, ctx, env);
+    const id = arg.split('|')[0];
+    const resumable = (ctx.heroAct?.targetId === id && ctx.heroAct.progress > 0)
+      || (ctx.card?.id === id && ctx.card.progressSeconds > 0)
+      || (env.detail?.title[0]?.id === id && env.detail.resumeSeconds > 0);
+    if (resumable && arg.split('|')[3] === undefined) {
+      const [titleId, source = '', audio = ''] = arg.split('|');
+      // On a phone the hero and an episode row have no room for the word: Resume fills the row
+      // beside Restart's labelled mark. A title page whose play action spans the phone's width (the
+      // Vela base's compact scale) does the same; one drawn at its own width stacks Resume and a
+      // labelled Restart full width, as that document laid them out.
+      const page = env.small && !ctx.heroAct && id === env.detail?.title[0]?.id;
+      const pair = page && style.width === '100%';
+      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), `${titleId}|${source}|${audio}|0`, msg('ui.restart'), env.small && (!page || pair));
+      const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
+      const stack = page && !pair;
+      element = resumeLayout
+        ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View><SkinNode node={restart} ctx={ctx} /></View>
+        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '100%' }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;
+    }
+  }
+  if (cardMenu && cardPrimary && menuCard) element = <>{element}<CardContextMenu card={menuCard} primary={cardPrimary} href={cardHref} anchor={cardMenu.anchor} mode={cardMenu.mode} opener={buttonRef.current} continueWatching={ctx.row?.purpose === 'continue'} close={() => setCardMenu(null)} /></>;
+  if (masked) element = <Mask linear={fx.mask} radial={fx.radialMask} style={geometry}>{element}</Mask>;
+  if (node.escape?.length) {
+    const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
+    element = (
+      <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
+        navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
+        guidedTVModal={guidedTV && node.profileMenu && style.position === 'absolute'}>
+        {element}
+      </EscapeScope>
+    );
+  }
+  const direction = fx.grid || (fx.scrollX && !fx.scrollY) || String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
+  // Providers that would only pass on what the box received are left out: a box that is no group
+  // passes its parent's group, and a band or reading stop below an ancestor's resets it only where
+  // one is set. Each is fixed by the node and where it sits, so the tree's shape never changes.
+  const ownBand = Platform.isTV && (vertical || node.id === 'vela-library-alternative');
+  if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
+  let provided: ReactNode = routeReveal ? <RevealContext.Provider value={routeReveal}>{element}</RevealContext.Provider> : element;
+  if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
+  if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
+  provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
+  if (node.group) provided = (
+    <GroupReporter.Provider value={report}>
+      <Group.Provider value={groupValue}><GroupFocusPaint.Provider value={ownFocusPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
+    </GroupReporter.Provider>
+  );
+  const drawnBox = (
+    <Inherited.Provider value={text}>
+      <PointerInheritance.Provider value={pointer.content}>{provided}</PointerInheritance.Provider>
+    </Inherited.Provider>
+  );
+  // A navigation row measures a hidden copy of itself in its parent's box (the room it has).
+  return node.fit === 'nav' && reportNav ? <>
+    {env.navOut === undefined ? null : drawnBox}
+    <NavFitMeasure renderNode={SkinNode} key={host.doc.id} node={node} ctx={ctx} report={reportNav} />
+  </> : drawnBox;
+}
+
+// Full width in a column of actions and in a wrapping row of them (a phone's title page) alike.
+const stackedActions: ViewStyle = { flexDirection: 'column', alignItems: 'stretch', alignSelf: 'stretch', width: '100%', gap: 10 };
+
+/** On TV, the boxes the focus engine must treat as one region. A navigation bar or rail is one
+ * destination: focus moving onto it from anywhere in line with the bar (a centred search field
+ * under a bar whose items sit at its edges) lands on the item last focused there, else the first.
+ * So is each band of a route or of a vertical scroll box (a direct child with something focusable
+ * in it: home's hero copy, its search field, its rows; a title page's sections), so up and down
+ * move band by band whatever the horizontal offsets. Bands are tvOS's alone: its focus engine only moves to what lies in line,
+ * while Android's focus search takes the nearest item in the direction anyway, and there a band
+ * around the sign-in card kept the first D-pad press from reaching its fields. An escape scope
+ * (a menu, a drawer) is one too, and while open it keeps focus inside: moving off its edges stays
+ * on its items rather than reaching the page behind. */
+function tvGuide(node: Extract<RNode, { kind: 'box' }>, env: Env, band: boolean, ctx: Ctx) {
+  if (!Platform.isTV) return undefined;
+  const scope = !!node.escape?.length;
+  // Coming down from the centred scope should enter a search group at its first card on
+  // Android TV, even when the group's sparse grid ends well to the left of the scope.
+  const searchGrid = guidedTvFocus() && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
+  const region = searchGrid || node.role === 'navigation' || (band && systemTvFocus() && focusableWithin(node));
+  if (!scope && !region) return undefined;
+  // Flags are read only by a scope: a flag change redraws scopes, not every region.
+  const trap = scope && selectEnv(env, 'flags', `scope:${node.escape!.join(',')}`, flags => scopeOpen(node.escape!, flags));
+  return { autoFocus: true, trapFocusUp: trap, trapFocusDown: trap, trapFocusLeft: trap, trapFocusRight: trap };
+}
+
+/** Whether a subtree draws anything that takes focus. An empty guide must not exist: on Android
+ * it would still be a destination, and focus moved onto it would go nowhere. */
+const focusables = new WeakMap<RNode, boolean>();
+
+/** Whether a press takes keyboard and TV focus. The logo is a pointer shortcut only (see
+ * `brand`): Home sits in the navigation beside it, and a focusable logo is a stop that does
+ * nothing new (on TV the engine's first pick on a page). It still answers a click or tap. */
+export function selectable(node: RNode): boolean {
+  return !(node.kind === 'box' && node.brand);
+}
+
+export function focusableWithin(node: RNode): boolean {
+  const known = focusables.get(node);
+  if (known !== undefined) return known;
+  let found: boolean;
+  switch (node.kind) {
+    case 'box': found = (!!node.press && node.directionalFocus !== false && selectable(node)) || (Platform.isTV && (node.readingStop === true || !!node.readingStopWhen?.length)) || node.children.some(focusableWithin); break;
+    case 'repeat': found = focusableWithin(node.item); break;
+    case 'slot': found = node.slot === 'searchField'; break;
+    case 'widget': found = FOCUSABLE_WIDGETS.has(node.widget)
+      && (node.widget !== 'rowLink' || rowLinkTakesDirectionalFocus(node.params.end === 'true')); break;
+    default: found = false;
+  }
+  focusables.set(node, found);
+  return found;
+}
+
+/** The sections of a vertical scroll (by index) after its last focusable one: the remote moves
+ * from control to control, so content below the last control (a cast list without actions, the
+ * end of a synopsis) could never be scrolled to. On TV each such section in flow takes focus as a
+ * reading stop and wears the focus ring; it does nothing when selected. */
+function readingStops(node: Extract<RNode, { kind: 'box' }>): Set<number> {
+  let last = -1;
+  node.children.forEach((child, i) => {
+    if (focusableWithin(child)) last = i;
+  });
+  const stops = new Set<number>();
+  node.children.forEach((child, i) => {
+    if (i > last && child.kind === 'box' && !child.hidden && child.base.style.position !== 'absolute') stops.add(i);
+  });
+  return stops;
+}
+
+/** The text a section draws, in order, for a reading stop's label (at most a few sentences). */
+function sectionText(node: RNode, ctx: Ctx, env: Env): string {
+  const parts: string[] = [];
+  const visit = (n: RNode, c: Ctx) => {
+    if (parts.join(' ').length > SECTION_TEXT_MAX) return;
+    if (n.kind === 'repeat') {
+      for (const item of items(n, c, env)) if (holds(n.when, item, env)) visit(n.item, item);
+      return;
+    }
+    if (!holds(n.when, c, env) || n.hidden) return;
+    if (n.kind === 'text') parts.push(fill(n.text, c, env));
+    if (n.kind === 'box') n.children.forEach(child => visit(child, c));
+  };
+  visit(node, ctx);
+  return parts.filter(Boolean).join(', ').slice(0, SECTION_TEXT_MAX);
+}
+
+const SECTION_TEXT_MAX = 600;
+
+/** A horizontal row on TV is one focus destination: moving up or down onto it from any card in
+ * the next row lands on the card last focused in it, else its first. The guide takes the row's
+ * place in the layout, and the row fills it. */
+function RowGuide({ children }: { children: ReactElement<{ style: unknown }> }) {
+  const flat = StyleSheet.flatten(children.props.style as ViewStyle) as Record<string, unknown>;
+  const [geometry, rest] = partition(flat, GEOMETRY);
+  return (
+    <TVFocusGuideView autoFocus style={geometry as ViewStyle}>
+      {cloneElement(children, { style: { ...rest, flexGrow: 1 } })}
+    </TVFocusGuideView>
+  );
+}
+
+/** A route's scroll fills the route. A box that scrolls is sized as CSS sizes it: React Native's
+ * ScrollView grows by default, which would stretch a 232 px sidebar across its row. */
+const ROUTE_SCROLL: ViewStyle = { flex: 1 };
+
+const BOX_SCROLL: ViewStyle = { flexGrow: 0 };
+
+// The guaranteed ring is drawn inside the frame; web focus-visible overrides the button too.
+const NO_RING = (web ? { outlineStyle: 'none', outlineWidth: 0 } : { outlineWidth: 0 }) as ViewStyle;
+
+const MENU_GROUP: GroupState = { hover: false, focus: false, hideFocus: true };
+
+/** Move a row's pager by a page: max(200, width - 2 x inset - peek). */
+export function page(rowId: string, direction: 1 | -1, inset = 0, peek = 0): void {
+  const pager = pagers.get(rowId);
+  if (!pager) return;
+  const step = pagerStep(pager.width, inset, peek);
+  pager.view.scrollTo({ x: Math.max(0, pager.x + direction * step), animated: true });
+}

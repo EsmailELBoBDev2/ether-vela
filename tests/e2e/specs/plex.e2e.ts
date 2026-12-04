@@ -1,7 +1,6 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
 import { findPlexPgsFixture, type PlexRequest } from './plex-pgs-fixture';
-const TWO_GUNS = '1000000000136400';
 
 function plexRequest(origin: string, token: string, clientId: string): PlexRequest {
   return async (path, method = 'GET') => {
@@ -24,6 +23,12 @@ describe('Plex-mode release gate', { session: 'lab-viewer' }, () => {
   test('two players share one identity and first play exposes burned-in captions', async ({ app, browser, screen }) => {
     const secretPath = '/__e2e/plex-token-22e6f332c6484e93a235';
     test.skip(!process.env.VELA_E2E_PLEX_TOKEN_FILE, 'Plex owner token is not configured');
+    const { VELA_E2E_PLEX_OWNER_NAME: ownerName, VELA_E2E_PLEX_SERVER_NAME: serverName,
+      VELA_E2E_PLEX_SECOND_TITLE_ID: secondTitleId } = process.env;
+    if (!ownerName || !serverName || !secondTitleId) {
+      throw new Error('Set VELA_E2E_PLEX_OWNER_NAME, VELA_E2E_PLEX_SERVER_NAME and VELA_E2E_PLEX_SECOND_TITLE_ID');
+    }
+
 
     const plexClientIds = new Set<string>();
     let requestedBurnedSubtitles = false;
@@ -76,10 +81,10 @@ describe('Plex-mode release gate', { session: 'lab-viewer' }, () => {
     await screen.getByTestId('auth-add').tap();
     await screen.getByTestId('connect-plex').tap();
     await expect(screen.getByTestId('plex-code')).toBeVisible({ timeout: 30_000 });
-    const owner = screen.getByRole('button', /Braedon Saunders/);
+    const owner = screen.getByRole('button', ownerName);
     await expect(owner).toBeVisible({ timeout: 45_000 });
     await owner.tap();
-    const lab = screen.getByRole('button', /Ether On Air Lab/);
+    const lab = screen.getByRole('button', serverName);
     await expect(lab).toBeVisible({ timeout: 45_000 });
     selectingLab = true;
     await lab.tap();
@@ -132,7 +137,7 @@ describe('Plex-mode release gate', { session: 'lab-viewer' }, () => {
       await app.screenshot('plex-burn-in-captions');
 
       second = await browser.newTab();
-      await browser.goto(`/vela/watch/${TWO_GUNS}`);
+      await browser.goto(`/vela/watch/${encodeURIComponent(secondTitleId)}`);
       await expect(screen.getByRole('button', 'Pause')).toBeVisible({ timeout: 45_000 });
       expect(plexClientIds.size).toBe(1);
     } finally {

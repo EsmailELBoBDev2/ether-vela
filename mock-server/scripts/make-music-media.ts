@@ -6,8 +6,8 @@
 // (default ~/.scratch/tmp/vela/media-music, or VELA_MOCK_MUSIC_ROOT).
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { audiobookFiles, mediaTitle, musicClips } from '../../packages/protocol/fixtures/media';
-import type { Chapter } from '../../packages/protocol/types';
+import { audiobookFiles, mediaTitle, musicClips } from '@vela/protocol/fixtures/media';
+import type { Chapter } from '@vela/protocol/types';
 import { musicRoot } from '../media-kinds';
 
 const root = process.argv[2] ?? musicRoot;

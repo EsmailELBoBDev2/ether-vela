@@ -3,7 +3,7 @@ import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
-import { VelaError } from '../adapter/errors';
+import { readGuidePages } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { localeContext, minute, msg, number, time, withLocale } from '../i18n';
 import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme } from '../wire';
@@ -11,6 +11,7 @@ import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest
 /** A single bounded guide window. Times remain the server's original timestamps. */
 export interface GuideApi {
   channels(cursor?: string, limit?: number): Promise<Page<Channel>>;
+  guideLineup?(): Promise<Channel[] | null>;
   guide(query: GuideQuery): Promise<GuideResponse>;
   guideWindow?(query: GuideWindowRequest): Promise<GuideWindowResponse | null>;
 }
@@ -70,28 +71,9 @@ const DAYS = 7;
 /** Legacy validity for failed coverage; ready data only revalidates on open/resume. */
 const FRESH = 5 * MINUTE;
 
-async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>): Promise<T[]> {
-  const items: T[] = [];
-  const cursors = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    const page = await read(cursor);
-    items.push(...page.items);
-    if (page.continuation === 'exhausted') break;
-    if (page.continuation === 'unknown') throw new Error('Guide pagination is incomplete');
-    if (!page.nextCursor || cursors.has(page.nextCursor)) throw new Error('Invalid guide continuation');
-    cursor = page.nextCursor;
-    cursors.add(cursor);
-  } while (true);
-  return items;
-}
-
-async function allPages<T>(read: (cursor?: string) => Promise<Page<T>>): Promise<T[]> {
-  try { return await readPages(read); }
-  catch (error) {
-    if (error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired') return readPages(read);
-    throw error;
-  }
+async function readLineup(api: GuideApi): Promise<Channel[]> {
+  const batch = api.guideLineup ? await api.guideLineup() : null;
+  return batch ?? readGuidePages(cursor => api.channels(cursor, 100));
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
@@ -161,7 +143,7 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
         const fromISO = new Date(from).toISOString(), untilISO = new Date(until).toISOString();
         const bulk = batch && until - from <= 3 * HOUR ? await readGuideWindow(api, { channelIds: batch, from: fromISO, until: untilISO }) : null;
         if (bulk) return new Map(bulk.channels.map(row => [row.channelId, { archiveDays: row.archiveDays, programmes: row.programmes, ready: row.state === 'ready', expires: Date.parse(bulk.validUntil) }]));
-        const programmes = await allPages(cursor => {
+        const programmes = await readGuidePages(cursor => {
           if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
             const root = globalThis as typeof globalThis & { __velaGuideQueries?: number };
             root.__velaGuideQueries = (root.__velaGuideQueries ?? 0) + 1;
@@ -176,7 +158,9 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
         const value = page.then(rows => {
           const answer = rows.get(id);
           if (!answer) throw new Error('Missing channel in guide window');
-          return answer.ready ? answer : { ...answer, programmes: previous?.lastReady ?? [] };
+          if (answer.ready || !previous?.lastReady?.length) return answer;
+          const programmes = new Map([...previous.lastReady, ...answer.programmes].map(p => [guideProgrammeKey(p), p]));
+          return { ...answer, programmes: [...programmes.values()].sort(byStart) };
         });
         const entry: ListingEntry = { at: now, expires: now + FRESH, lastReady: previous?.lastReady, read, value };
         entries.set(id, entry);
@@ -225,7 +209,7 @@ function channelMetadata(api: GuideApi, scope: string, now: number, read?: objec
   // Ether revalidates each page with If-None-Match. An unchanged list keeps its
   // identity, and a transient revalidation failure cannot erase a usable lineup.
   const entry = { at: now, last: hit?.last, read, value: Promise.resolve([] as Channel[]) };
-  entry.value = allPages(cursor => api.channels(cursor, 100)).then(channels => {
+  entry.value = readLineup(api).then(channels => {
     const previous = hit?.last;
     entry.last = previous?.length === channels.length && channels.every((channel, index) => channel === previous[index]) ? previous : channels;
     return entry.last;
@@ -529,10 +513,10 @@ async function identity(api: GuideApi, channelId: string, now: number, localeJSO
       return { title: programme ? `${known.name} · ${programme.name}` : known.name };
     }
   }
-  const channels = scope ? await channelMetadata(api, scope, now) : await allPages(cursor => api.channels(cursor, 100));
+  const channels = scope ? await channelMetadata(api, scope, now) : await readLineup(api);
   const channel = channels.find(c => c.id === channelId);
   if (!channel) return withLocale(localeJSON, () => ({ title: msg('ui.liveTelevisionTitle') }));
-  const programmes = await allPages(cursor => api.guide({ from: new Date(now).toISOString(), until: new Date(now + 60000).toISOString(), channelIds: [channelId], cursor, limit: 100 }));
+  const programmes = await readGuidePages(cursor => api.guide({ from: new Date(now).toISOString(), until: new Date(now + 60000).toISOString(), channelIds: [channelId], cursor, limit: 100 }));
   const current = programmes.find(p => Date.parse(p.start) <= now && now < Date.parse(p.end));
   return { title: current ? `${channel.name} · ${current.name}` : channel.name };
 }

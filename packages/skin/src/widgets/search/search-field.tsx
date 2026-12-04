@@ -6,7 +6,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { TvKeyboard } from '../common/tv-keyboard';
@@ -24,6 +24,7 @@ import { measure, useHost, type WidgetProps } from '../../host';
 import { SYMBOLS } from '../../icons';
 import { fontSizeOf, textStyle } from '../../translate';
 import { placeholderRows } from './placeholder-text';
+import { searchLineBox } from './line-box';
 import { openSystemSearch, systemSearch } from './system-search';
 import { liteRender, liteShadow } from '../../device-tier';
 import { luminance } from '../../screen/colour';
@@ -55,20 +56,20 @@ export function SearchField({ ctx }: WidgetProps) {
   // A phone draws the field at the compact scale (look.ts `phone`): 44pt, with 16pt type (an
   // input any smaller makes iOS Safari zoom the page when it takes focus).
   const compact = !!host.env.small && !Platform.isTV;
-  // Taller rather than clipped when the viewer's text size (Dynamic Type) outgrows 44pt.
   const fontScale = useWindowDimensions().fontScale;
-  const size = useMemo(() => compact
-    ? { ...COMPACT, height: Math.max(COMPACT.height, Math.ceil(COMPACT.font * fontScale * 1.3 + 16)) }
-    : REGULAR, [compact, fontScale]);
+  const baseSize = compact ? COMPACT : REGULAR;
   const { text, quiet } = useMemo(() => {
-    const rows = { 'font-family': ui.font, 'font-size': `${size.font}px`, color: ui.ink };
-    const m = measure(host.viewport, size.font);
-    const hint = placeholderRows(rows, fontSizeOf(rows['font-size'], size.font, m), fontSizeOf('100px', size.font, m) / 100);
+    const rows = { 'font-family': ui.font, 'font-size': `${baseSize.font}px`, color: ui.ink };
+    const m = measure(host.viewport, baseSize.font);
+    const hint = placeholderRows(rows, fontSizeOf(rows['font-size'], baseSize.font, m), fontSizeOf('100px', baseSize.font, m) / 100);
     return {
-      text: textStyle(rows, measure(host.viewport, size.font)).style,
+      text: textStyle(rows, measure(host.viewport, baseSize.font)).style,
       quiet: textStyle(hint.rows, measure(host.viewport, hint.fontSize)).style,
     };
-  }, [ui, host.viewport, size]);
+  }, [ui, host.viewport, baseSize.font]);
+
+  const lineBox = searchLineBox(text.fontSize ?? baseSize.font, fontScale);
+  const size = { ...baseSize, height: Math.max(baseSize.height, lineBox.height + 16) };
 
   // The document's control corners: a pill by default, square for square-control documents.
   const radius = Math.min(ui.radiusControl, size.height / 2);
@@ -90,11 +91,12 @@ export function SearchField({ ctx }: WidgetProps) {
   const routeFocus = useRouteFocusContext();
   const reveal = useContext(RevealContext);
   const frame = useRef<Focusable | null>(null);
+  const fieldBounds = useRef<ComponentRef<typeof View>>(null);
   const onTvFocus = () => {
     routeFocus?.focused();
     if (reveal && frame.current) reveal(frame.current);
   };
-  const focus = (on: boolean, editing = !offersVelaSearchKeyboard) => {
+  const focus = (on: boolean, editing = !offersVelaSearchKeyboard()) => {
     setFocused(on);
     // Directional focus may pass through the text field on its way to a shelf.
     if (!on || editing) host.setFlag('search-focused', on);
@@ -180,18 +182,19 @@ export function SearchField({ ctx }: WidgetProps) {
 
   return (
     <>
-    <View style={[styles.field, field, ring]}>
+    <View ref={fieldBounds} style={[styles.field, field, ring]}>
       {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
       {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
       <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <View style={styles.edit}>
+        {system ? <Text numberOfLines={1} style={[quiet, lineBox]}>{placeholder}</Text> : <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
           <TextField
             ref={input}
+            focusBounds={fieldBounds}
             value={query.text}
             onChangeText={query.change}
             placeholder={placeholder}
-            placeholderTextColor="transparent"
+            placeholderTextColor={focused ? (lightGlass ? ui.inkSecondary : ui.inkQuiet) : 'transparent'}
             accessibilityLabel={msg('ui.searchYourLibrary')}
             autoCorrect={false}
             autoCapitalize="none"
@@ -203,19 +206,23 @@ export function SearchField({ ctx }: WidgetProps) {
             {...clearOnEscape}
             onFocus={() => focus(true)}
             onBlur={() => focus(false)}
-            style={[text, styles.input] as TextStyle[]}
+            style={[text, styles.input, lineBox]}
           />
-          {query.text === '' && (
+          {!focused && query.text === '' && (
             <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
               style={styles.placeholder}>
-              <Text numberOfLines={1} style={[quiet, { color: lightGlass ? ui.inkSecondary : ui.inkQuiet }]}>{placeholder}</Text>
+              <Text numberOfLines={1} style={[quiet, lineBox, { color: lightGlass ? ui.inkSecondary : ui.inkQuiet }]}>{placeholder}</Text>
             </View>
           )}
-        </View>}
+        </PlainPressable>}
       </Frame>
       {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
       {!system && query.text !== '' ? (
         <Pressable
+          // A browser click normally moves focus to the button before activating it.
+          {...(Platform.OS === 'web' ? { onMouseDown: (event: { preventDefault(): void }) => {
+            if (input.current?.isFocused()) event.preventDefault();
+          } } : {})}
           onPress={() => {
             query.change('');
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
@@ -297,16 +304,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     alignSelf: 'stretch',
+    justifyContent: 'center',
   },
-  // Keep the native input's full hit area. The same line layout centers the prompt on every host.
+  // The pressable keeps the full hit area. Both lines sit in the centre of it.
   placeholder: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
   },
   input: {
-    ...StyleSheet.absoluteFillObject,
     padding: 0,
-    textAlignVertical: 'center',
     backgroundColor: 'transparent',
     // The field draws its own focus (the halo); the browser's ring would sit inside it.
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}),

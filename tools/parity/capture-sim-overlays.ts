@@ -10,6 +10,7 @@
 //   bun tools/parity/capture-sim-overlays.ts --udid <udid|serial> --platform tvos|androidtv --variant legacy|document --out <dir>
 //     [--mock http://127.0.0.1:7861] [--metro-port 8163] [--runs live,spoiler,ticker,field] [--shots 22] [--every 2000]
 //   bun tools/parity/capture-sim-overlays.ts --out <dir> --platform tvos --variant legacy --pick scorebug-chrome=live/03,scorebug-live=live/18,...
+import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -138,7 +139,7 @@ async function tickerSetting(enabled: boolean): Promise<void> {
     body: JSON.stringify({ username: 'demo', password: 'vela', device, idempotencyKey: crypto.randomUUID() }) })).json() as { accessToken: string };
   const key = crypto.randomUUID();
   const response = await fetch(`${values.mock}/vela/v0/surfaces/sports.ticker/setting`, { method: 'PUT',
-    headers: { Authorization: `Bearer ${tokens.accessToken}`, 'X-Vela-Device-Id': device.id, 'X-Vela-Screen-Renderer': '19', 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    headers: { Authorization: `Bearer ${tokens.accessToken}`, 'X-Vela-Device-Id': device.id, 'X-Vela-Screen-Renderer': String(RENDERER_VERSION), 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: JSON.stringify({ enabled, idempotencyKey: key }) });
   if (response.status !== 204) throw new Error(`ticker setting answered ${response.status}`);
 }

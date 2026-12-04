@@ -1,4 +1,5 @@
 import { expect } from 'e2e';
+import type { JsonValue } from '@e2e-dev/core/engine';
 import { test } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 
@@ -17,12 +18,12 @@ test('original film resumes on the media clock after a visible presentation gap'
   await signInMockViewer(app, screen);
   const title = 'title-1-1';
   const watchPath = '/__admin/download-watch/' + title;
-  const admin = (path: string, method = 'GET', body: unknown = null) => browser.evaluate(async ({ path, body, method }) => {
+  const admin = (path: string, method = 'GET', body: JsonValue = null) => browser.evaluate(async ({ path, body, method }) => {
     const response = await fetch(path, {
       method,
       ...(method === 'GET' ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     });
-    return { status: response.status, data: await response.json() };
+    return { status: response.status, data: await response.json() as JsonValue };
   }, { path, body, method });
   const watch = await admin(watchPath);
   const sidecar = await admin('/__admin/sidecar');
@@ -33,7 +34,7 @@ test('original film resumes on the media clock after a visible presentation gap'
     await app.open('/vela/watch/' + title + '?positionSeconds=0');
     await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 30_000 });
     await browser.evaluate(() => {
-      const state = window as ProbeWindow;
+      const state = window as unknown as ProbeWindow;
       const requestFrame = window.requestAnimationFrame;
       const cancelFrame = window.cancelAnimationFrame;
       const importTexture = GPUDevice.prototype.importExternalTexture;
@@ -78,14 +79,16 @@ test('original film resumes on the media clock after a visible presentation gap'
         return id;
       };
       window.cancelAnimationFrame = id => {
+        if (id == null) return;
         cancelFrame.call(window, pending.get(id) ?? id);
         pending.delete(id);
       };
+      return null;
     });
-    await expect.poll(() => browser.evaluate(() => (window as ProbeWindow).presentationProbe.frames.length),
+    await expect.poll(() => browser.evaluate(() => (window as unknown as ProbeWindow).presentationProbe.frames.length),
       { timeout: 30_000 }).toBeGreaterThan(20);
     const before = await browser.evaluate(() => {
-      const probe = (window as ProbeWindow).presentationProbe;
+      const probe = (window as unknown as ProbeWindow).presentationProbe;
       probe.stallUntil = performance.now() + 10_000;
       return {
         frame: probe.frames.at(-1)!, resume: probe.stallUntil, hidden: document.hidden,
@@ -94,11 +97,11 @@ test('original film resumes on the media clock after a visible presentation gap'
     });
     expect(before.hidden).toBe(false);
     await expect.poll(() => browser.evaluate(() => {
-      const { frames, stallUntil } = (window as ProbeWindow).presentationProbe;
+      const { frames, stallUntil } = (window as unknown as ProbeWindow).presentationProbe;
       return (frames.at(-1)?.wall ?? 0) - stallUntil;
     }), { timeout: 15_000 }).toBeGreaterThan(2_000);
     const result = await browser.evaluate(({ frame, resume, videoConfigurations }) => {
-      const probe = (window as ProbeWindow).presentationProbe;
+      const probe = (window as unknown as ProbeWindow).presentationProbe;
       const { frames, visibilityChanges } = probe;
       const resumed = frames.filter(sample => sample.wall >= resume);
       const first = resumed[0];
@@ -122,7 +125,7 @@ test('original film resumes on the media clock after a visible presentation gap'
     expect(result.rate).toBeLessThan(1.1);
   } finally {
     try {
-      await browser.evaluate(() => (window as ProbeWindow).presentationProbe?.restore());
+      await browser.evaluate(() => { (window as unknown as ProbeWindow).presentationProbe?.restore(); return null; });
       await screen.getByRole('button', 'Close player').press('Enter');
       await expect(screen.getByRole('button', 'Close player')).toBeHidden();
     } finally {

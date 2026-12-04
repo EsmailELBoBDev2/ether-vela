@@ -340,6 +340,21 @@ host sends a nonce-bound `layout` message with `payload: { reserved }`. The new 
 the previous list in full. An empty list clears the old reservation. The message has no
 request ID and needs no acknowledgement. The field and message are optional for v1 players.
 
+### Interactive player startup
+
+During `init`, a player can send a nonce-bound `startupProgress` event with `payload.phase`
+set to `loading`, `starting`, or `downloading`. The optional `downloading` phase signals that
+scoped content is pending on the server. Vela shows “Downloading…” and keeps Back available
+while the player is starting. Missing or unknown phases keep the current status.
+
+On an `init` error with the matching ID, nonce and code `source_download_timeout`, Vela can
+try one alternative source. It sends a fresh launch POST for the same title with `intent: "play"`,
+the same `parentOrigin`, and `retry: { ticket, reason: "source_download_timeout" }`. The ticket
+is the 48 lowercase hex characters from the previously validated player URL. Vela keeps the
+same retry object when polling a `503 preparing` response with `Retry-After`. It shows a final
+refusal or a second timeout and lets the viewer retry manually or go Back. Older players and
+servers can keep using the ordinary launch flow.
+
 ### Automatic resume for client launches
 
 Ether's Client launch contract defines the optional `Title.clientLaunch.resume` checkpoint and
@@ -441,6 +456,16 @@ which today means a quarter larger on TV and Android TV's pixel scale. This is t
   Documents declaring renderer 26 or earlier keep their existing layout, including Sports’
   child insets. Nested blocks use the root gutter and keep explicit child padding. Remove
   matching child gutters when opting into renderer 27.
+- Renderer 28 adds continuous paging to a grid over a `from: "plugin"` source. Declare
+  `paging: {cursorParam, itemsKey, nextKey}` on the source and a matching string parameter
+  referenced in its arguments. For example, `{cursorParam:"after",itemsKey:"items",nextKey:"next"}`
+  pairs with a grid reading `src.results.items` and a source argument `after: "{param.after}"`.
+  The source returns an object with the named item array and its next cursor. An absent or
+  empty cursor ends the list. When the grid end comes into view, Vela requests that source
+  only and appends its items in place. A failed continuation keeps the current items and
+  shows Try again. The cursor never changes the screen URL or resets the header.
+  Ship an earlier renderer variant with a usable first page and its authored continuation
+  action for clients that cannot draw renderer 28.
 - A schema change is additive within a renderer version. Anything else bumps the version.
   Ether's `plugin-screen.v1.json` is generated from `packages/protocol/screen.ts` by a tool in
   this repository (`tools/screen-schema.ts`, phase 0), and its digest is recorded beside
@@ -1090,11 +1115,16 @@ and the same skin-owned look. What differs per surface is three things:
 | `presentation` | Host | Context (`{context.*}`, also usable as source arguments) | Box | Focus |
 | --- | --- | --- | --- | --- |
 | `section` | A top-level section | none | The section | As above |
-| `page` | Over the page it came from | its params | Framed modal on wide screens, full screen on TV and phone | As above |
+| `page` | Over the page it came from | its params | Uses the active skin’s title-detail frame, including its compact layout | As above |
 | `playerOverlay` | The player, on top of the picture and under the chrome's own controls | `channel` (record key), `event` (the `liveEvent` on air), `title` (`item:`), `kind` (`channel \| programme \| title`), `chrome` (shown), `pictureTime` (the wall-clock time of the frame on screen; behind live when timeshifted), `delayed` | One of the anchors `topLeft`, `topRight`, `bottom` (a band), up to `maxWidth`/`maxHeight` (anchors default to 34% × 22% for corners and 100% × 12% for the band). Content is clipped. The anchor moves clear of the chrome's top and bottom bars while they show, as the score bug does today. | No focus while the chrome is hidden. While it shows, the overlay's pressable boxes join the chrome's focus order after its own controls. The bottom band does not lift subtitles (as the legacy ticker did not). |
 | `toast` | The alert stack: top right, over any page and the player | `alert` (the alert record: `{id, kind, title, body, at, ref}`); the channel playing under it stays on the client | 360 px wide in the player's scale (1.4 on TV, as today's toasts), usually 120 px high, the box allowing 168 px (a phone's spans its width, up to 220 px), at most 3 stacked | Takes no focus by itself. Version 1 on TV: toasts take no focus at all (a floating toast in the focus order traps Android TV's D-pad, thr_eq2yibgxq9), and the remote's play/pause takes the newest toast's Watch (over a channel with a multiview, its Add); deliberate entry by Up or Right from an edge comes later. A toast dismisses itself after `ttl` (8 to 30 s; held while pointed at or focused). |
 | `homeRow` | A row in Home, where Ether lists it among the rows | none | The row's width; height at most 1.5 × the skin's card row | One focus row, as every shelf |
 | `titlePanel` | A panel on title pages for the plugin's own kinds | `title` (`item:`) | The title page's content width | As in a section |
+
+The title-detail frame supplies the Close control, backdrop and opening and closing
+motion for a page. Consecutive detail frames share one backdrop. The document
+supplies the content and its scrolling root.
+Back and Escape dismiss the page, as does an outside click on the web.
 
 ### Contributions
 

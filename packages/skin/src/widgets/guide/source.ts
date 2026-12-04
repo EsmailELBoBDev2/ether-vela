@@ -2,7 +2,7 @@
 // and a channel session for the preview tile, which it must also be able to stop. The app builds
 // one from its adapter; nothing under widgets/ issues a request of its own.
 import { VelaError, type GuideApi } from '@vela/core';
-import type * as V from '../../../../protocol/types';
+import type * as V from '@vela/protocol/types';
 
 export interface LiveSource extends GuideApi {
   /** A playback plan for a channel. The app adds its device and client capabilities. */
@@ -26,6 +26,7 @@ const key = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.ran
 export function liveSource(adapter: LiveAdapter, client: V.ClientCapabilities): LiveSource {
   return {
     channels: (cursor, limit) => adapter.channels(cursor, limit),
+    guideLineup: adapter.guideLineup?.bind(adapter),
     guide: query => adapter.guide(query),
     guideWindow: adapter.guideWindow?.bind(adapter),
     async tune(channelId) {

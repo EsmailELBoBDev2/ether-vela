@@ -5,7 +5,7 @@ namespace Vela.Windows;
 internal sealed class Playback : IDisposable
 {
     readonly Mpv mpv;
-    MediaProxy proxy = new();
+    MediaProxy? proxy;
     readonly Action<string, object> emit;
     readonly IntPtr window;
     readonly PlaybackSettings settings;
@@ -13,6 +13,8 @@ internal sealed class Playback : IDisposable
     readonly DisplayMatch display = new();
     AudioEndpointInfo endpoint;
     Uri? origin;
+    string mediaPrefix = "/";
+    Dictionary<string, string> mediaHeaders = new();
     JsonElement plan;
     string source = "", seek = "", phase = "idle", subtitleAppearance = "";
     long lastCommand = -1;
@@ -45,7 +47,7 @@ internal sealed class Playback : IDisposable
         var options = new Dictionary<string, string>
         {
             ["vo"] = "gpu-next", ["gpu-api"] = "d3d11", ["gpu-context"] = "d3d11",
-            ["hwdec"] = Environment.GetEnvironmentVariable("VELA_HWDEC") ?? "auto-safe",
+            ["hwdec"] = HostConfiguration.DevelopmentOverride("VELA_HWDEC") ?? "auto-safe",
             ["target-colorspace-hint"] = "auto", ["deinterlace"] = "auto",
             ["ao"] = "wasapi", ["audio-spdif"] = Spdif(settings, endpoint),
             ["audio-exclusive"] = settings.Exclusive ? "yes" : "no",
@@ -83,8 +85,10 @@ internal sealed class Playback : IDisposable
 
     public void SetAccess(string? accessOrigin, string? prefix, Dictionary<string,string> headers)
     {
-        Stop(); proxy.Dispose(); proxy = new(); origin = null;
-        if (accessOrigin != null) { origin = new Uri(accessOrigin); proxy.SetAccess(accessOrigin,prefix ?? "/",headers); }
+        Stop();
+        origin = accessOrigin == null ? null : new Uri(accessOrigin);
+        mediaPrefix = prefix ?? "/";
+        mediaHeaders = new(headers, StringComparer.OrdinalIgnoreCase);
     }
     /// <summary>What mpv opens: a downloaded file (the local plan's http://vela.localhost/vela-downloads/… original
     /// or sidecar) as its validated path, with no proxy and no credentials; every server URL through the
@@ -95,7 +99,19 @@ internal sealed class Playback : IDisposable
             return downloads?.LocalFile(url) ?? throw new InvalidOperationException("The downloaded file is missing");
         return ServerUrl(url, startup);
     }
-    string ServerUrl(string url, LiveTimeline.Startup? startup) => proxy.Register(new Uri(url, UriKind.RelativeOrAbsolute).IsAbsoluteUri ? url : new Uri(origin ?? throw new InvalidOperationException(),url).ToString(), startup).ToString();
+    string ServerUrl(string url, LiveTimeline.Startup? startup)
+    {
+        proxy ??= new MediaProxy(origin ?? throw new InvalidOperationException("Media access is unavailable."),
+            mediaPrefix, mediaHeaders);
+        return proxy.Register(url, startup).ToString();
+    }
+
+    void CloseMediaProxy()
+    {
+        proxy?.Dispose();
+        proxy = null;
+    }
+
     public void Update(JsonElement props)
     {
         try
@@ -114,6 +130,7 @@ internal sealed class Playback : IDisposable
             string seekKey = $"{key}:{Num(plan,"seekGeneration")}";
             if (source != key)
             {
+                CloseMediaProxy();
                 if (!(Str(path,"transport") == "hls" || Str(path,"transport") == "file" && Get(path,"original").ValueKind == JsonValueKind.True)) throw new InvalidOperationException();
                 offset = Num(path,"timelineOriginSeconds");
                 // The receiver may have been switched or replaced since the last title.
@@ -264,7 +281,7 @@ internal sealed class Playback : IDisposable
 
     /// <summary>The live window now, on the axis of the reported position.</summary>
     LiveWindow? ReadLiveWindow() =>
-        LiveTimeline.Read(plan, mpv.Node("demuxer-cache-state"), offset, planReceivedAt, DateTime.UtcNow, proxy.TargetDurationSeconds);
+        LiveTimeline.Read(plan, mpv.Node("demuxer-cache-state"), offset, planReceivedAt, DateTime.UtcNow, proxy?.TargetDurationSeconds);
 
     /// <summary>A live plan's play, pause, seek and catchUp stay in mpv, inside the window it holds; none becomes
     /// a session command (positions here are on mpv's timeline, not the server's). A refusal, or null when done.</summary>
@@ -405,7 +422,7 @@ internal sealed class Playback : IDisposable
             error = new { @class = "source", message = "Native playback failed" }
         }});
         Stop(); emit("snapshot",new {state="failed",failure=new {message="Native playback failed",kind="source",recoverable=false}}); }
-    public void Stop() { if (!disposed) { try {mpv.Command("stop");} catch {} } source="";seek="";phase="idle";matchedSource="";facts=null;display.Restore();Awake(false); }
+    public void Stop() { if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";seek="";phase="idle";matchedSource="";facts=null;display.Restore();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
     // paused, ended or stopped. Called on the UI thread, which holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
@@ -416,6 +433,6 @@ internal sealed class Playback : IDisposable
         awake = on;
         SetThreadExecutionState(on ? EsContinuous | EsSystemRequired | EsDisplayRequired : EsContinuous);
     }
-    public void Dispose() { if(disposed)return; Stop();disposed=true;mpv.Dispose();proxy.Dispose(); }
+    public void Dispose() { if(disposed)return; Stop();disposed=true;mpv.Dispose(); }
 }
 internal static class PlaybackJson { internal static double TryGetDoubleSafe(this JsonElement e) => e.ValueKind==JsonValueKind.Number && e.TryGetDouble(out var n) && double.IsFinite(n) ? n : 0; }

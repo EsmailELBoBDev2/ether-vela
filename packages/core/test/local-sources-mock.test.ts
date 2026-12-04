@@ -8,8 +8,8 @@ import { listenFrom } from '../src/audio/cards';
 import type { VelaPlatform } from '../src/store/platform';
 import type { ScreenDocument } from '../src/wire';
 import { launchMock, type RunningMock } from '../../../mock-server/test/launch';
-import { mediaChildren, mediaGroups } from '../../protocol/fixtures/media';
-import type { NowPlayingRecord, QueueRecord, TitleValue, ListValue, RowsValue, SearchValue, GuideValue, MusicHomeValue, PlaylistValue } from '../../protocol/vela-sources';
+import { mediaChildren, mediaGroups } from '@vela/protocol/fixtures/media';
+import type { NowPlayingRecord, QueueRecord, TitleValue, ListValue, RowsValue, SearchValue, GuideValue, MusicHomeValue, PlaylistValue } from '@vela/protocol/vela-sources';
 import { MemoryStore } from './helpers';
 
 let mock: RunningMock;

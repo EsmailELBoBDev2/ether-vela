@@ -3,14 +3,16 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RENDERER_VERSION, fill, holds, type RNode } from '../src/resolve';
-import { checkScreenDocument, heldColours, resolveScreenDocument } from '../src/resolve/screen';
+import { RENDERER_VERSION, fill, holds, resolveDocument, type RNode } from '../src/resolve';
+import { checkScreenDocument, heldColours, resolveScreenDocument, resolveScreenLoadingShelf } from '../src/resolve/screen';
 import { fold, styleHole } from '../src/resolve/screen-style';
 import { itemKey, items, screenRoot } from '../src/screen/items';
-import type { ScreenDocument } from '../../protocol/screen';
-import type { Node } from '../../protocol/skin';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import type { Node } from '@vela/protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
+import pagingDocument from '@vela/protocol/fixtures/screens/paging/index.json';
 
 const env = { small: false, tv: false, still: false, width: 1440 } as Env;
 const doc = (tree: Node, extra: Partial<ScreenDocument> = {}): ScreenDocument =>
@@ -27,6 +29,17 @@ const root = (sources: Record<string, unknown>, extra: Partial<ScreenPageState> 
 const box = (n: RNode) => n as Extract<RNode, { kind: 'box' }>;
 const textOf = (n: RNode, c: Ctx) => fill((n as Extract<RNode, { kind: 'text' }>).text, c, env);
 const style = (n: RNode, row: string, c: Ctx = root({})) => fill(n.base.style[row], c, env);
+
+test('the screen loading shelf uses library cover placeholders at narrow and wide widths', () => {
+  const skin = resolveDocument(cinematicDoc, 1440, 'en', undefined, { lazy: true }).document;
+  const desktop = resolveScreenLoadingShelf(skin, 1440);
+  const phone = resolveScreenLoadingShelf(skin, 390);
+  const covers = (shelf: RNode) => box(box(shelf).children[1]!).children;
+  expect(covers(desktop)).toHaveLength(8);
+  expect(covers(phone)).toHaveLength(8);
+  expect(style(box(covers(desktop)[0]!).children[0]!, 'width')).toBe('clamp(150px, 12.4vw, 232px)');
+  expect(style(box(covers(phone)[0]!).children[0]!, 'width')).toBe('132px');
+});
 
 describe('refusals', () => {
   test('a document over this renderer is refused on its version, never half-drawn', () => {
@@ -54,6 +67,16 @@ describe('refusals', () => {
   });
 });
 
+test('renderer-28 paging binds only the grid over the declared plugin collection', () => {
+  const source = pagingDocument as ScreenDocument;
+  const resolved = resolve(source).tree as Extract<RNode, { kind: 'sections' }>;
+  const grid = resolved.children[1] as Extract<RNode, { kind: 'grid' }>;
+  expect(grid.paging).toEqual({ source: 'directory', spec: { cursorParam: 'after', itemsKey: 'entries', nextKey: 'nextCursor' } });
+  expect(grid.items.limit).toBeGreaterThan(500);
+  expect(() => resolve({ ...source, renderer: 27 })).toThrow('Source paging needs renderer 28');
+  expect(() => resolve({ ...source, params: {} })).toThrow('Invalid paging declaration for source "directory"');
+});
+
 describe('colours and tokens', () => {
   test('literal colours: white and black at any opacity, transparent, the palette and $ui; anything else is transparent with a warning', () => {
     const warned: string[] = [];
@@ -68,6 +91,35 @@ describe('colours and tokens', () => {
     expect(style(r.tree, 'border-color')).toBe('#000000');
     expect(r.warnings.length).toBe(1);
   });
+  test('plugin colours are held in fold and platform variants and in both forms of part styles', () => {
+    const screen = doc({
+      type: 'box',
+      fold: { color: '#123456' },
+      platforms: { ios: { 'background-color': 'rebeccapurple' } },
+      children: [{
+        type: 'nowPlaying',
+        parts: { 'nowPlaying.title': { color: '#234567' } },
+      }],
+    }, {
+      renderer: 20,
+      parts: {
+        'nowPlaying.byline': { color: '#345678' },
+        'nowPlaying.header': { fold: { color: '#456789' }, platforms: { ios: { 'background-color': '$palette.allowed' } } },
+      },
+      palette: { allowed: '#56789a' },
+    });
+    const result = resolveScreenDocument(screen, { width: 900, platform: 'ios', fold: true });
+    expect(style(result.tree, 'color')).toBe('transparent');
+    expect(style(result.tree, 'background-color')).toBe('transparent');
+    const rich = box(result.tree).children[0]!;
+    expect(rich.kind).toBe('rich');
+    if (rich.kind !== 'rich') throw new Error('Expected the now playing block');
+    expect(rich.parts['nowPlaying.title']?.style.color).toBe('transparent');
+    expect(rich.parts['nowPlaying.byline']?.style.color).toBe('transparent');
+    expect(rich.parts['nowPlaying.header']?.style).toEqual({ color: 'transparent', 'background-color': '#56789a' });
+    expect(result.warnings).toHaveLength(5);
+  });
+
   test('tokens fold min(), max() and color-mix() over $ui and numbers; vw stays for drawing', () => {
     const r = resolve(doc({ type: 'box', style: { 'border-radius': '$radiusPanel', padding: '0 $gutter', 'background-color': '$card', 'border-color': '$hairline' } }, {
       tokens: { radiusPanel: 'min($ui.radiusPanel * 0.6, 22px)', gutter: 'max(28px, 4vw)', card: 'color-mix(in srgb, $ui.page 8%, $ui.raised 92%)', hairline: 'color-mix(in srgb, $ui.ink 8%, transparent)' },

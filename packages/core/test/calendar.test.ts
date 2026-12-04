@@ -50,6 +50,25 @@ test('filter chips use the contract values', () => {
   ]);
 });
 
+test('calendar uses the format locale region without Intl.Locale or native week info', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Intl, 'Locale');
+  Reflect.deleteProperty(Intl, 'Locale');
+  try {
+    expect(typeof Intl.Locale).toBe('undefined');
+    for (const locale of ['en-US', 'fr-CA', 'ja-JP', 'pt-BR', 'es-MX', 'he-IL', 'zh-Hant-TW-u-nu-latn']) {
+      expect(calendarFirstDay(locale)).toBe(0);
+    }
+    for (const locale of ['en-GB', 'fr-FR', 'en', 'en-x-us']) {
+      expect(calendarFirstDay(locale)).toBe(1);
+    }
+    Object.defineProperty(Intl, 'Locale', { configurable: true, value: class {} });
+    expect(calendarFirstDay('en-US')).toBe(0);
+  } finally {
+    if (descriptor) Object.defineProperty(Intl, 'Locale', descriptor);
+    else Reflect.deleteProperty(Intl, 'Locale');
+  }
+});
+
 test('only explicit Ether offers expose Calendar', () => {
   expect(offersCalendar('ether', { available: true })).toBe(true);
   expect(offersCalendar('ether', { available: false, reason: 'disabled_by_owner' })).toBe(false);

@@ -120,18 +120,25 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const [mode, setMode] = useState<'now' | 'guide'>('now');
   const [zoom, setZoom] = useState<Zoom>(1);
   const [expanded, setExpanded] = useState(false);
+  const [dayReveal, setDayReveal] = useState(0);
   const grid = useRef<GridHandle>(null);
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !view.tile.fullscreen;
   const wasVisible = useRef(visible);
+  const returnFromPlayback = useRef(false);
   useEffect(() => {
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
     if (!visible) { grid.current?.leaveGrid(); return; }
-    if (!returning) return;
-    const frame = requestAnimationFrame(() => grid.current?.focusGrid(selected.channel));
+    // Detail routes return focus to their opener. Entering the grid here would
+    // reveal a programme and change the retained guide's scroll position.
+    if (!returning || !returnFromPlayback.current) return;
+    const frame = requestAnimationFrame(() => {
+      returnFromPlayback.current = false;
+      grid.current?.focusGrid();
+    });
     return () => cancelAnimationFrame(frame);
-  }, [visible, selected.channel]);
+  }, [visible]);
 
   const tabOn = model.guides.some(g => g.id === tab) ? tab : '';
   // A hand-off shows its channel whatever the filter, on its own day.
@@ -159,17 +166,22 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     const channel = model.channels.find(channel => channel.id === view.tunedId);
     if (channel) select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
   }, [view.zapping, view.tunedId, selected.channel, model.channels, model.nowMinute, select]);
+  const watch = useCallback((channelId: string) => {
+    returnFromPlayback.current = true;
+    controller.watch(channelId);
+  }, [controller]);
+  const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
+    returnFromPlayback.current = true;
+    controller.playProgramme(channelId, programmeId, kind);
+  }, [controller]);
   // Select opens airing programmes in full screen; focus changes only update details.
   const press = useCallback((channel: GuideChannel, programme: GuideProgramme) => {
     select(channel, programme);
     const current = controller.view().guide?.channels.find(c => c.id === channel.id)?.programmes.find(p => p.id === programme.id);
     const action = programmeSelection(currentlyAiring(controller.view().guide, channel.id, programme.id), current?.replay ?? programme.replay);
-    if (action === 'watch') controller.watch(channel.id);
-    else if (action === 'replay') controller.playProgramme(channel.id, programme.id, 'catchUp');
-  }, [controller, select]);
-  const watch = useCallback((channelId: string) => controller.watch(channelId), [controller]);
-  const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') =>
-    controller.playProgramme(channelId, programmeId, kind), [controller]);
+    if (action === 'watch') watch(channel.id);
+    else if (action === 'replay') replay(channel.id, programme.id, 'catchUp');
+  }, [controller, select, watch, replay]);
   const archive = controller.catchUpOffer.archive;
   useEffect(() => {
     controller.setRetainedChannels([selected.channel, handOff?.channelId ?? "", view.tunedId]);
@@ -180,10 +192,12 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const pickDay = (day: number) => {
     controller.chooseDay(day);
     grid.current?.jumpDay(day);
+    setDayReveal(value => value + 1);
   };
   const jumpNow = () => {
     controller.chooseDay(0);
     grid.current?.jumpNow();
+    setDayReveal(value => value + 1);
   };
   // Back to the first channel at now; Back, Menu or Escape also hands focus to the top bar.
   const liveLibraries = (env.libraries ?? []).filter(library => library.kind === 'live').map(library => library.id);
@@ -196,8 +210,8 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const escape = () => { toNavigation(); rewind(); };
   useGuideTopRequest(visible, rewind);
   const shift = (hours: number) => {
-    const runOff = grid.current?.shift(hours) ?? 0;
-    if (runOff !== 0) pickDay(model.day + runOff);
+    const day = grid.current?.shift(hours);
+    if (day !== undefined && day !== model.day) controller.chooseDay(day);
   };
 
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
@@ -260,6 +274,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
             small={small}
             still={still}
             controller={controller}
+            onWatch={watch}
           />
           </GuidePreviewPicture>
         </View>
@@ -310,7 +325,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           </View>
           {showGrid ? (
             <View style={{ paddingBottom: 8 }}>
-              <DayChips look={look} model={model} onPick={pickDay} side={side} compact />
+              <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} compact />
             </View>
           ) : null}
         </View>
@@ -327,7 +342,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           }}
         >
           <View style={{ flexShrink: 1, minWidth: 0, marginLeft: -side }}>
-            <DayChips look={look} model={model} onPick={pickDay} side={side} fadeEdges={landscape} />
+            <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} fadeEdges={landscape} />
           </View>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
             <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} />
@@ -372,6 +387,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           liveView={controller.view}
           model={model}
           rows={rows}
+          initialWidth={viewport.width - (landscape && preview ? previewWidth : 0) - (small ? 0 : 16)}
           small={small}
           compact={landscape}
           showGrid={showGrid}
@@ -401,6 +417,7 @@ interface BodyProps {
   look: GuideLook;
   model: GuideModel;
   rows: GuideChannel[];
+  initialWidth: number;
   small: boolean;
   compact: boolean;
   showGrid: boolean;
@@ -449,6 +466,7 @@ function GuideBody(props: BodyProps) {
         look={look}
         model={model}
         rows={rows}
+        initialWidth={props.initialWidth}
         small={small}
         compact={props.compact}
         zoom={props.zoom}

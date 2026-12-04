@@ -2,7 +2,7 @@
 // viewer, as data. Every skin's menu draws every entry here through its look (expand.ts), so an
 // entry added to this list appears in every skin, in its default section, with nothing to edit in
 // the skin documents.
-import type { Condition, NodeBase, ProfileMenuEntryId, Press, Template } from '../../../protocol/skin';
+import type { Condition, NodeBase, ProfileMenuEntryId, Press, Template } from '@vela/protocol/skin';
 
 export type ProfileMenuEntryKind =
   /** The viewer: who is signed in (the `header` part). */

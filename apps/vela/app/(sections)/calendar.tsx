@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 import { calendarFirstDay, calendarOffered, calendarPage, calendarQueryKey, calendarToday, calendarWindow, localeContext, type CalendarView } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
-import type { CalendarFilter } from '../../../../packages/protocol/types';
+import type { CalendarFilter } from '@vela/protocol/types';
 import { useReturnFocus, type SkinHost } from '@vela/skin';
 import { CalendarWidget } from '@vela/skin/src/widgets/calendar';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
 import { preferences } from '../../src/data/preferences';
 import { router } from '../../src/router';
-import { switchSection } from '../../src/browse/open';
+import { switchSection } from '../../src/section-route';
 
 export default function Calendar() {
   const { store, host: hostFor } = useVela();

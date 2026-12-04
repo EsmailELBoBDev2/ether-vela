@@ -5,8 +5,8 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createVela, type Vela } from '../src/store';
 import type { VelaPlatform } from '../src/store/platform';
 import { launchMock, type RunningMock } from '../../../mock-server/test/launch';
-import { mediaGroups } from '../../protocol/fixtures/media';
-import type { TitleValue } from '../../protocol/vela-sources';
+import { mediaGroups } from '@vela/protocol/fixtures/media';
+import type { TitleValue } from '@vela/protocol/vela-sources';
 import { MemoryStore } from './helpers';
 
 let mock: RunningMock;

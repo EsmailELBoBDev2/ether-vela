@@ -203,6 +203,7 @@ export interface DetailModel {
   /** An optional player-specific target for the shared Play action. */
   playTarget?: string;
   clientResume?: { label: string; thumbnail: string };
+  clientLaunchUnavailable?: boolean;
   resumeSeconds: number;
   seasons: Card[];
   episodes: Card[];

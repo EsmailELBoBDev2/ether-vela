@@ -26,9 +26,10 @@ interface TileProps {
   small: boolean;
   still: boolean;
   controller: LiveController;
+  onWatch(channelId: string): void;
 }
 
-export function GuideTile({ look, tile, channelName, height, small, still, controller }: TileProps) {
+export function GuideTile({ look, tile, channelName, height, small, still, controller, onWatch }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
   return (
     <View
@@ -46,7 +47,7 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
     >
       <TilePicture />
       {tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null}
-      <TileAction look={look} tile={tile} channelName={channelName} controller={controller} />
+      <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch} />
       <LinearGradient
         colors={['rgba(0, 0, 0, 0.85)', 'rgba(0, 0, 0, 0)']}
         style={[styles.top, { paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
@@ -77,12 +78,8 @@ function TileAction({
   tile,
   channelName,
   controller,
-}: {
-  look: GuideLook;
-  tile: TileView;
-  channelName: string;
-  controller: LiveController;
-}) {
+  onWatch,
+}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'>) {
   const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
   if (tile.state === 'stuck' || tile.state === 'unavailable') {
     return (
@@ -130,7 +127,7 @@ function TileAction({
   return (
     <Press
       label={msg('ui.watchChannel', { channel: channelName })}
-      onPress={() => controller.watch(tile.channelId)}
+      onPress={() => onWatch(tile.channelId)}
       testID="guide-tile"
       style={({ hovered, focused }) => [
         StyleSheet.absoluteFill,

@@ -1,0 +1,154 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Security.Cryptography.X509Certificates;
+using Vela.Windows;
+
+static void Expect(bool value, string message)
+{
+    if (!value) throw new InvalidOperationException(message);
+}
+
+static void Refuses<T>(Action action) where T : Exception
+{
+    try { action(); }
+    catch (T) { return; }
+    throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+const string installer = "Vela-Setup-0.2.91-x64.exe";
+const string release = "https://github.com/braedonsaunders/vela/releases/download/v0.2.91/";
+Expect(UpdateAssets.InstallerName(installer, "v0.2.91", "x64") == installer, "Accept the expected filename");
+Refuses<InvalidDataException>(() => UpdateAssets.InstallerName("../" + installer, "v0.2.91", "x64"));
+Refuses<InvalidDataException>(() => UpdateAssets.InstallerName(installer, "v0.2.91", "arm64"));
+Refuses<InvalidDataException>(() => UpdateAssets.ReleaseAsset(release.Replace("0.2.91", "0.2.90") + installer, "v0.2.91", installer));
+Refuses<InvalidDataException>(() => UpdateAssets.ReleaseAsset(release.Replace("https:", "http:") + installer, "v0.2.91", installer));
+Expect(UpdateAssets.ReleaseAsset(release + installer, "v0.2.91", installer).AbsoluteUri == release + installer, "Accept the same release");
+string hash = new('a', 64);
+Expect(UpdateAssets.Checksum($"{hash}  {installer}\n", installer).Length == 32, "Parse build.ps1 checksum");
+Refuses<InvalidDataException>(() => UpdateAssets.Checksum($"{hash}  another.exe", installer));
+Refuses<InvalidDataException>(() => UpdateAssets.Checksum($"x{hash}  {installer}", installer));
+
+using var signingKey = RSA.Create(2048);
+X509Certificate2 CreateCertificate(string subject) =>
+    new CertificateRequest(subject, signingKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+        .CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
+using (var publisher = CreateCertificate("CN=Braedon Saunders, O=Braedon Saunders, L=Port Dover, S=on, C=CA"))
+using (var impostor = CreateCertificate("CN=Braedon Saunders, O=Another Publisher, L=Port Dover, S=on, C=CA"))
+{
+    Expect(Authenticode.IsPublisher(publisher), "Accept the full publisher subject");
+    Expect(!Authenticode.IsPublisher(impostor), "Reject a different publisher with the same common name");
+}
+if (OperatingSystem.IsWindows())
+{
+    using var unsigned = File.OpenRead(typeof(Program).Assembly.Location);
+    Expect(!Authenticode.IsVelaInstaller(unsigned.Name, unsigned.SafeFileHandle), "Reject an unsigned assembly");
+}
+
+var server = new Uri("https://media.example.test:8443");
+bool InScope(string target) => MediaScope.Contains(server, "/stream", new Uri(server, target));
+Expect(InScope("/stream/live/playlist.m3u8"), "Allow scoped playlists");
+Expect(InScope("/stream/segment.ts?token=1"), "Allow scoped segments");
+foreach (var target in new[] { "http://media.example.test:8443/stream/a", "https://media.example.test/stream/a",
+    "https://other.example.test:8443/stream/a", "https://name@media.example.test:8443/stream/a",
+    "/stream-extra/a", "/stream/../other/a", "/stream/a%2f..%2fb", "/stream/a%252fb" })
+    Expect(!InScope(target), "Refuse target outside the media grant");
+
+var routes = new MediaRoutes<string>(2);
+string playlist = routes.Register("playlist");
+string stale = routes.Register("old.ts");
+Expect(routes.Register("playlist") == playlist, "Reloads reuse a stable playlist route");
+string fresh = routes.Register("fresh.ts");
+Expect(routes.Find(stale) == null && routes.Find(playlist) == "playlist" && routes.Find(fresh) == "fresh.ts", "Evict the least recent route");
+routes.Close();
+Expect(routes.Find(playlist) == null, "End of session clears routes");
+Refuses<ObjectDisposedException>(() => routes.Register("late.ts"));
+
+var reservation = new TcpListener(IPAddress.Loopback, 0);
+reservation.Start();
+int port = ((IPEndPoint)reservation.LocalEndpoint).Port;
+reservation.Stop();
+using (var fixture = new HttpListener())
+{
+    var upstream = new Uri($"http://127.0.0.1:{port}/");
+    fixture.Prefixes.Add(upstream.AbsoluteUri);
+    fixture.Start();
+    var serverLoop = Task.Run(async () =>
+    {
+        foreach (string path in new[] { "/stream/live.m3u8", "/stream/live.m3u8", "/stream/foreign.m3u8", "/stream/redirect" })
+        {
+            var request = await fixture.GetContextAsync();
+            using var response = request.Response;
+            Expect(request.Request.Url?.AbsolutePath == path, "Expected only the granted upstream requests");
+            Expect(request.Request.Headers["X-Vela-Test"] == "fixture", "Apply scoped headers");
+            if (path.EndsWith("/redirect"))
+            {
+                response.Redirect("http://localhost:" + port + "/stream/elsewhere");
+                continue;
+            }
+            response.ContentType = "application/vnd.apple.mpegurl";
+            string segment = path.EndsWith("/live.m3u8") ? "segment.ts" : $"http://localhost:{port}/stream/segment.ts";
+            await response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes($"#EXTM3U\n#EXT-X-TARGETDURATION:6\n{segment}\n"));
+        }
+    });
+    using var proxy = new MediaProxy(upstream, "/stream", new() { ["X-Vela-Test"] = "fixture" });
+    using var browser = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+    var live = proxy.Register("/stream/live.m3u8");
+    string first = await browser.GetStringAsync(live);
+    Expect(first.Contains("127.0.0.1") && first == await browser.GetStringAsync(live), "Reload the same rewritten HLS routes");
+    using var foreign = await browser.GetAsync(proxy.Register("/stream/foreign.m3u8"));
+    Expect(foreign.StatusCode == HttpStatusCode.BadGateway, "Refuse a foreign playlist URL");
+    using var redirect = await browser.GetAsync(proxy.Register("/stream/redirect"));
+    Expect(redirect.StatusCode == HttpStatusCode.BadGateway, "Refuse an out-of-origin redirect");
+    await serverLoop.WaitAsync(TimeSpan.FromSeconds(10));
+}
+
+const string app = "http://vela.localhost";
+var frames = new WebViewPolicy(app);
+string player = $"{server}prefix/vela/v0/launch/ticket/player/";
+string launch = $"{server}prefix/vela/v0/titles/id/launch";
+Expect(frames.AllowsFrame("https://www.youtube-nocookie.com/embed/video"), "Allow the trailer origin");
+Expect(!frames.AllowsFrame(player), "Refuse player before launch");
+frames.ObserveLaunch(launch, "POST", "https://other.example.test", true);
+frames.ObserveLaunch(launch, "POST", app, false);
+Expect(!frames.AllowsFrame(player), "Ignore foreign and unauthenticated launch requests");
+frames.ObserveLaunch(launch, "POST", app, true);
+Expect(frames.AllowsFrame(player), "Allow player from the authenticated launch origin and prefix");
+Expect(!frames.AllowsFrame(player.Replace("8443", "443")), "Refuse a redirect outside the origin");
+Expect(!frames.AllowsFrame(player.Replace("/player/", "/other/")), "Refuse non-player documents");
+frames.Reset();
+Expect(!frames.AllowsFrame(player), "Navigation revokes the old document's grant");
+
+Environment.SetEnvironmentVariable("VELA_DEVTOOLS", "1");
+#if DEBUG
+Expect(HostConfiguration.DevelopmentOverride("VELA_DEVTOOLS") == "1", "Allow overrides in Debug");
+#else
+Expect(HostConfiguration.DevelopmentOverride("VELA_DEVTOOLS") == null, "Ignore overrides in Release");
+#endif
+Environment.SetEnvironmentVariable("VELA_DEVTOOLS", null);
+
+if (OperatingSystem.IsWindows())
+{
+    string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+    try
+    {
+        var vault = new SecretVault(directory);
+        const string key = "vela.viewer-session.server.viewer.profile";
+        const string token = "fictional-test-token";
+        Expect(vault.Get(key) == "null", "No token before storage");
+        vault.Set(key, token);
+        Expect(new SecretVault(directory).Get(key) == $"\"{token}\"", "Credential survives reopening the vault");
+        var file = Directory.GetFiles(Path.Combine(directory, "secrets")).Single();
+        Expect(!File.ReadAllText(file).Contains(token), "File does not reveal plaintext");
+        vault.Set(key, "");
+        Expect(vault.Get(key) == "\"\"", "An explicit cleared credential survives reopening the vault");
+        Refuses<ArgumentException>(() => vault.Set("../outside", token));
+    }
+    finally
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
+}
+
+Console.WriteLine("Windows security checks passed.");

@@ -1,7 +1,7 @@
 // The Listen parity knobs (tools/parity/listen-mock.ts): liked titles served as Ether's liked lists,
 // timed lyrics, a music playlist and pinned playlist dates, so every capture set reads the same state.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type * as V from '../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { launchMock, type RunningMock } from './launch';
 
 const NOW = '2026-11-24T20:00:00.000Z';

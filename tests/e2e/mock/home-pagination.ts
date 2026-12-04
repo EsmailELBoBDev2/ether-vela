@@ -10,6 +10,7 @@ export async function reachHomeCollection(browser: Browser, target: ReturnType<S
         scroller = scroller.parentElement;
       }
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      return null;
     });
     return false;
   }, { timeout: 30_000 }).toBe(true);

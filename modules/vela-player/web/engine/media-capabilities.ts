@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import { abortable } from './core/async';
 import { playbackMark } from './timing';
 import { originalPlaybackCapabilities, subtitleCapabilities, capabilityIdentity } from './universal/loader';
@@ -24,7 +25,7 @@ export async function mediaCapabilities(signal: AbortSignal) {
     cached = current;
     void current.pending.catch(() => {});
   } else playbackMark('probe:cached');
-  return structuredClone(await abortable(cached.pending, signal));
+  return cloneJson(await abortable(cached.pending, signal));
 }
 async function probe(signal: AbortSignal) {
   try {

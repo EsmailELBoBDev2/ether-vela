@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { advanceGuideClock, loadGuide, time, guideRetry, type Images, type GuideChannel, type GuideModel } from '@vela/core';
+import { advanceGuideClock, loadGuide, time, guideRetry, VelaError, type Images, type GuideChannel, type GuideModel } from '@vela/core';
 import type { LiveSource } from './source';
 import { Tile, type TileView } from './tile';
 import { Zap } from './zap';
@@ -45,7 +45,7 @@ export interface LiveOptions {
   scope: string;
   images?: Images;
   /** Whether a guide may tune by itself, only after an explicit action, or not at all. */
-  previewMode?: import('../../../../protocol/types').LivePreviewMode;
+  previewMode?: import('@vela/protocol/types').LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
@@ -90,6 +90,7 @@ export class LiveController {
   private guideIdsKey = "";
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: GuideRange | undefined;
+  private guideOpenedAt: number | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
@@ -136,11 +137,18 @@ export class LiveController {
     entry.count++;
     if (preview) entry.previews++;
     this.surfaces.set(surface, entry);
-    this.sync();
+    if (surface === 'guide' && entry.count === 1) this.guideOpenedAt = this.timing.now();
+    if (surface === 'guide' && entry.count === 1 && this.active && this.timer !== undefined &&
+        this.load === 'failed' && !this.backoff.remaining(this.timing.now())) {
+      // Home can keep the controller active after its preview read fails.
+      // The first explicit visit to Live TV still needs its own read.
+      this.retry();
+    } else this.sync();
     return () => {
       entry.count--;
       if (preview) entry.previews--;
       if (entry.count === 0) this.surfaces.delete(surface);
+      if (surface === 'guide' && entry.count === 0) this.guideOpenedAt = undefined;
       if (surface === 'home') this.homeZap.cancel();
       if (surface === 'watch') this.watchZap.cancel();
       this.sync();
@@ -300,7 +308,7 @@ export class LiveController {
     this.sync();
   }
 
-  updateWatchPlan(plan: import('../../../../protocol/types').PlaybackPlan): void {
+  updateWatchPlan(plan: import('@vela/protocol/types').PlaybackPlan): void {
     this.tile.updatePlan(plan);
   }
 
@@ -445,6 +453,7 @@ export class LiveController {
     const read = this.pendingRead;
     const lookahead = this.guideLookahead;
     const previousGuide = this.guide;
+    const readingGuide = this.surfaces.has('guide');
     const channels = this.guide?.channels ?? [];
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
@@ -503,6 +512,15 @@ export class LiveController {
         this.timing.clear(this.unavailableTimer);
         this.updateTile();
         if (!base.length && models[0]?.channels.length) this.scheduleFetch();
+        this.unavailableTimer = undefined;
+        const retryAt = Math.min(...models.map(model => model.retryAt ?? Infinity));
+        if (Number.isFinite(retryAt) && this.active) {
+          this.unavailableTimer = this.timing.set(() => {
+            this.unavailableTimer = undefined;
+            this.now = this.timing.now();
+            this.fetch();
+          }, Math.max(1000, retryAt - this.timing.now()));
+        }
         if (lookahead && this.guideLookahead === lookahead) {
           const added = prependOffset(previousGuide?.dayStarts ?? {}, guide.dayStarts,
             previousGuide?.startsAt, guide.startsAt);
@@ -514,7 +532,8 @@ export class LiveController {
       },
       error => {
         if (this.disposed) return;
-        if (this.backoff.remaining(this.timing.now())) {
+        const retryDelay = this.backoff.remaining(this.timing.now());
+        if (retryDelay) {
           this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
           this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
           this.armRetry();
@@ -522,7 +541,24 @@ export class LiveController {
         if (generation !== this.loadGeneration) return;
         guideFailure(error);
         console.warn('Vela could not load the guide', error);
-        if (!this.guide) this.load = 'failed';
+        if (!this.guide && !readingGuide && this.surfaces.has('guide') && this.active
+            && !retryDelay) {
+          this.retry();
+          return;
+        }
+        if (!this.guide) {
+          // A preparing response is still a pending read. The shared retry
+          // timer already owns the next request and honors Retry-After.
+          const preparing = retryDelay > 0 && error instanceof VelaError
+            && error.detail.code === 'preparing' && error.detail.retry?.allowed === true;
+          // A gateway may return Retry-After without a Vela problem body.
+          // Keep a short initial retry in the loading UI, with a deadline for
+          // a gateway that keeps returning the same answer.
+          const gatewayRetry = retryDelay > 0 && this.guideOpenedAt !== undefined && error instanceof VelaError
+            && error.status === 503 && error.detail.code === 'http_error' && error.retryAfter !== null
+            && this.timing.now() + retryDelay <= this.guideOpenedAt + 15000;
+          this.load = preparing || gatewayRetry ? 'loading' : 'failed';
+        }
         this.emit();
       },
     );

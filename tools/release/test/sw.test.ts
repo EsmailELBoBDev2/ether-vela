@@ -30,6 +30,7 @@ function shell(version = '1.0.0', overrides: Partial<Record<string, string>> = {
 /** A minimal service worker global: Cache Storage, fetch against a routable network, and events. */
 function worker(shellValue: ReturnType<typeof shell>, storage = new Map<string, Map<string, Response>>()) {
   const listeners: Record<string, ((event: any) => void)[]> = {};
+  const errors: unknown[][] = [];
   const network = { online: true, served: new Map(Object.entries(files)), fetched: [] as string[], failAt: '' };
   const cacheOf = (name: string) => {
     let entries = storage.get(name);
@@ -61,7 +62,9 @@ function worker(shellValue: ReturnType<typeof shell>, storage = new Map<string, 
   };
   const source = readFileSync(join(import.meta.dir, '../sw.js'), 'utf8')
     .replace('const shell = __VELA_SHELL__;', `const shell = ${JSON.stringify(shellValue)};`);
-  new Function('self', 'caches', 'fetch', 'crypto', source)(self, caches, fetchStub, globalThis.crypto);
+  new Function('self', 'caches', 'fetch', 'crypto', 'console', source)(
+    self, caches, fetchStub, globalThis.crypto, { error: (...args: unknown[]) => errors.push(args) },
+  );
   const dispatch = async (type: string, event: any) => {
     const waits: Promise<unknown>[] = [];
     let response: Promise<Response> | undefined;
@@ -72,7 +75,7 @@ function worker(shellValue: ReturnType<typeof shell>, storage = new Map<string, 
   const navigate = (path: string) => dispatch('fetch', { request: new Request(ORIGIN + path, { mode: 'navigate' as RequestMode }) });
   const get = (path: string) => dispatch('fetch', { request: new Request(ORIGIN + path) });
   const message = (type: string, from: string | null = `${ORIGIN}/vela/downloads`) => dispatch('message', { data: { type }, source: from === null ? null : { url: from } });
-  return { storage, network, dispatch, navigate, get, message };
+  return { storage, network, errors, dispatch, navigate, get, message };
 }
 
 describe('release service worker offline launch', () => {
@@ -123,6 +126,21 @@ describe('release service worker offline launch', () => {
     w.network.online = false;
     w.network.failAt = '';
     expect(await (await w.navigate('/vela/downloads'))!.text()).toBe('OFFLINE');
+  });
+
+  test('a runtime asset digest mismatch is logged and answered with a network error', async () => {
+    const w = worker(shell());
+    await w.dispatch('install', {});
+    const asset = '/vela/player/d1/engine.wasm';
+    w.network.served.set(asset, 'TAMPERED');
+    expect((await w.get(asset))?.type).toBe('error');
+    expect(w.errors).toEqual([['Vela rejected a release asset with a digest mismatch', asset]]);
+    expect([...w.storage.values()].some(cache => cache.has(ORIGIN + asset))).toBe(false);
+
+    w.network.served.set(asset, 'WASM');
+    expect(await (await w.get(asset))?.text()).toBe('WASM');
+    w.network.online = false;
+    expect(await (await w.get(asset))?.text()).toBe('WASM');
   });
 
   test('API, session, media and metadata URLs are never cached, even with an offline copy', async () => {

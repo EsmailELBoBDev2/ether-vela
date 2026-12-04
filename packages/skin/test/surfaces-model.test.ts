@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { AlertFrame, SurfaceContribution } from '../../protocol/screen';
+import type { AlertFrame, SurfaceContribution } from '@vela/protocol/screen';
 import {
   bandLift, overlayBox, overlayContext, overlayVisible, playerOverlays, surfaceApplies, surfaceEnabled, toastBox, toastContext,
   toastRemaining, toastSeconds, toastStack, toastSurface,

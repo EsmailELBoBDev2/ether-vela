@@ -1,4 +1,4 @@
-import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
+import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
 import { pagerArrowHover, pagerArrowIconSize, pagerArrowStyle, pagerArrowSymbol } from '../../pager-appearance';
 import { cardRadius, display, focusRing, gutter, gutterSmall, is, placeholder, pulse, shortLandscape, small, veil } from './look';
 

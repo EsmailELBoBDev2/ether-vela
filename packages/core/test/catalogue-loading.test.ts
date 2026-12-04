@@ -3,9 +3,9 @@ import { Catalogue, libraryKey, titleRetryDelay } from '../src/store/catalogue';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { LibraryBrowseQuery, LibraryContents } from '../src/wire';
+import type { ClientLaunch, LibraryBrowseQuery, LibraryContents } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
-import { libraries, libraryEntries } from '../../protocol/fixtures/libraries';
+import { libraries, libraryEntries } from '@vela/protocol/fixtures/libraries';
 
 const answer = (): LibraryContents => ({ library: libraries[0]!, items: libraryEntries('movies'), sort: 'server', direction: 'asc', continuation: 'exhausted' });
 function setup() {
@@ -204,4 +204,30 @@ test('a title view can restart an aborted detail read immediately', async () => 
   closeReplacement();
   replacement.reject(new Error('Cancelled'));
   expect(box.get().titles.movie).toBeUndefined();
+});
+
+test('interactive launch uses the adapter operation without requiring an Ether instance', async () => {
+  const launches: unknown[] = [];
+  const ticket: ClientLaunch = {
+    version: 1, titleId: 'game', expiresAt: '2026-01-01T00:00:00Z',
+    playerUrl: 'https://fixture.test/game', payload: null,
+  };
+  const adapter = {
+    async launchClientApp(id: string, request: unknown) {
+      launches.push([id, request]);
+      return ticket;
+    },
+  };
+  const session = {
+    epoch: 1, onReset() {}, check() {}, ready: async () => ({ adapter }),
+  };
+  const box = new StateBox({} as VelaState);
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, true);
+  expect(await catalogue.launchClientApp('game', { parentOrigin: 'https://fixture.test' })).toEqual({
+    ...ticket, intent: 'play',
+  });
+  expect(launches).toEqual([['game', { parentOrigin: 'https://fixture.test', intent: 'play' }]]);
+  const noHost = new Catalogue(box, session as unknown as Session, () => 640);
+  await expect(noHost.launchClientApp('game', {})).rejects.toThrow('Interactive apps are unavailable');
+  expect(launches).toHaveLength(1);
 });

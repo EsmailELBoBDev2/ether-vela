@@ -4,6 +4,11 @@ const canvas = document.getElementById('c');
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
 if (!gl) document.body.innerHTML = '<p style="padding:40px">This visualizer needs WebGL 2.</p>';
 const HDR = !!gl.getExtension('EXT_color_buffer_float');
+// The web host includes layout and input hints. Native hosts report render size and GPU limits.
+const constrainedScene = typeof stage !== 'undefined' ? stage.constrained
+  : typeof __host !== 'undefined' && (__host.constrained ??
+    (Math.max(__host.width, __host.height) <= 1080 || (__host.maxSamples ?? 4) < 4));
+const SAMPLE_LIMIT = constrainedScene ? 2 : 4;
 gl.getExtension('OES_texture_float_linear');
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -94,7 +99,7 @@ void main(){
   vec4 c0 = texture(uSrc, uv); float s0 = coc(c0.a);
   vec3 acc = c0.rgb; float tot = 1.;
   float jit = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))*6.2831853;
-  const int N = 32;
+  const int N = ${constrainedScene ? 12 : 32};
   for (int i = 1; i <= N; i++){
     float r = sqrt(float(i)/float(N))*uMaxCoc, a = float(i)*2.39996323+jit;
     vec4 c = texture(uSrc, uv+vec2(cos(a),sin(a))*r*uPx); float s = coc(c.a);
@@ -223,7 +228,7 @@ function target(w, h, fmt, filter) {
 }
 const freeTarget = o => { if (o) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); } };
 // Multisampled HDR colour + depth for the mesh scenes, resolved into the scene's own buffer.
-const SAMPLES = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+const SAMPLES = Math.min(SAMPLE_LIMIT, gl.getParameter(gl.MAX_SAMPLES));
 function msTarget(w, h) {
   const f = gl.createFramebuffer(), c = gl.createRenderbuffer(), d = gl.createRenderbuffer();
   gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, HDR ? gl.RGBA16F : gl.RGBA8, w, h);

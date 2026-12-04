@@ -199,8 +199,7 @@ final class AudioPlayback: NSObject, SystemMediaOwner {
     }
 
     private static func item(url: URL, access: VelaMediaAuth?) -> AVPlayerItem {
-        let headers = access?.headers(for: url) ?? [:]
-        let asset = AVURLAsset(url: url, options: headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let asset = ScopedAudioAsset.make(url: url, access: access)
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .spectral
         return item

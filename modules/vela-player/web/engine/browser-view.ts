@@ -2,7 +2,7 @@ import { createBrowserSurface, pageFullscreenContainer } from './host/surface';
 import { PlaybackEngine } from './engine';
 import { MediaAccess, redactMediaError } from './media-auth';
 import type { Command, PlaybackSession } from './model';
-import type { PlaybackPlan } from '../../../../packages/protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { observation, sessionFromPlan } from './protocol';
 import { playbackMark } from './timing';
 import { loadedRuntimeServices } from './universal/loader';

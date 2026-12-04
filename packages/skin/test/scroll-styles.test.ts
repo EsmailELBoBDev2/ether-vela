@@ -11,9 +11,9 @@ mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
 const { boxStyle } = await import('../src/translate');
 const { scrollStyles } = await import('../src/scroll-styles');
 const { resolveDocument } = await import('../src/resolve');
-const { cinematicDoc } = await import('../../protocol/fixtures/skins/cinematic');
+const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
 type RNode = import('../src/resolve').RNode;
-type SkinDocument = import('../../protocol/skin').SkinDocument;
+type SkinDocument = import('@vela/protocol/skin').SkinDocument;
 
 const measure = (width: number, height: number) => ({ viewport: { width, height, insets: { top: 0, right: 0, bottom: 0, left: 0 } }, fontSize: 16, axis: 'x' as const });
 
