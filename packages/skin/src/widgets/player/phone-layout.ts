@@ -10,6 +10,16 @@ function rowWidth(controls: number): number {
   return PHONE_PLAY_WIDTH + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
 }
 
+/** Use the measured controls row, after safe areas and gutters. */
+export function compactChromeRow(available: number) {
+  const showSteps = available >= rowWidth(BASE_CONTROLS + STEP_CONTROLS);
+  return {
+    showSteps,
+    wrap: available < rowWidth(BASE_CONTROLS),
+    rowWidth: rowWidth(showSteps ? BASE_CONTROLS + STEP_CONTROLS : BASE_CONTROLS),
+  };
+}
+
 /** A portrait iPhone's horizontal status strip inset can persist after hiding the status bar
  * on the Duo cover display. Watch fills that display and keeps its vertical system insets. */
 export function watchSideInsets(width: number, height: number, portraitIPhone: boolean, left: number, right: number) {
@@ -19,13 +29,10 @@ export function watchSideInsets(width: number, height: number, portraitIPhone: b
 export function phoneControlLayout(width: number, height: number, handheld: boolean, tv: boolean, windowWidth = width, windowHeight = height) {
   const compact = !tv && (width < PHONE_BREAKPOINT || (handheld && Math.min(windowWidth, windowHeight) < PHONE_BREAKPOINT));
   const gutter = compact ? PHONE_GUTTER : 40;
-  const available = width - gutter * 2;
-  const showSteps = available >= rowWidth(BASE_CONTROLS + STEP_CONTROLS);
   return {
     compact,
     gutter,
-    showSteps,
-    rowWidth: rowWidth(showSteps ? BASE_CONTROLS + STEP_CONTROLS : BASE_CONTROLS),
+    ...compactChromeRow(width - gutter * 2),
     short: compact && height < 420,
   };
 }

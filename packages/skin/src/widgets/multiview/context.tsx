@@ -3,11 +3,17 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { MultiviewController } from './controller';
 
+export interface MultiviewOpenOptions {
+  replace?: boolean;
+  /** The watch's effective mute intent before its player unmounts. */
+  muted?: boolean;
+}
+
 interface MultiviewContextValue {
   controller: MultiviewController;
   /** Adds a channel and shows the multiview screen; `replace` takes the current screen's place (full
    * watch, whose session must end rather than play on underneath). */
-  open(channelId?: string, options?: { replace?: boolean }): void;
+  open(channelId?: string, options?: MultiviewOpenOptions): void;
 }
 
 const MultiviewContext = createContext<MultiviewContextValue | null>(null);

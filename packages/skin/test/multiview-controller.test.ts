@@ -238,6 +238,23 @@ test('a silent start mutes every tile, the focused one too, until the viewer mov
   expect(muted()).toEqual([true, false]);
 });
 
+test('a muted watch enters on a muted tile, including when its channel is already present', async () => {
+  const { source } = fakeSource();
+  const mv = new MultiviewController({ source });
+  const watched = mv.add('orbit', true);
+  const other = mv.add('riot');
+  const close = mv.open();
+  await settle();
+  expect(mv.view().focused).toBe(watched);
+  expect(mv.view().tiles[watched]).toMatchObject({ muted: true, command: { type: 'mute', muted: true } });
+  mv.focus(other);
+  expect(mv.view().tiles[other]!.muted).toBe(false);
+  mv.add('orbit', true);
+  expect(mv.view().focused).toBe(watched);
+  expect(mv.view().tiles.every(tile => tile.muted)).toBe(true);
+  close();
+});
+
 test('full screen takes the focus and the audio, and back returns to the grid', () => {
   const { source } = fakeSource();
   const mv = new MultiviewController({ source });
