@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { pointerPolicy, type PointerMode } from '../src/pointer-policy';
+import { boxPointerPolicy, pointerPolicy, type PointerMode } from '../src/pointer-policy';
 import lateNightDoc from '@vela/protocol/fixtures/skins/latenight/document';
 import { resolveDocument, type RNode } from '../src/resolve';
 
@@ -28,4 +28,10 @@ test('Late Night profile is interactive while its decorative glass stays transpa
   visit(shell, 'auto');
   expect(profile).toBe('auto');
   expect(decorative).toBeGreaterThan(2);
+});
+
+test('plain and interactive box frames preserve CSS inheritance on web and carry native policy', () => {
+  expect(boxPointerPolicy('none', 'auto', true)).toEqual({ style: {}, content: 'auto' });
+  expect(boxPointerPolicy('none', 'auto', false)).toEqual({ style: { pointerEvents: 'box-none' }, content: 'none' });
+  expect(boxPointerPolicy('auto', 'none', false)).toEqual({ style: { pointerEvents: 'auto' }, content: 'auto' });
 });

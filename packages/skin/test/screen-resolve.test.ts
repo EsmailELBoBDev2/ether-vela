@@ -91,6 +91,35 @@ describe('colours and tokens', () => {
     expect(style(r.tree, 'border-color')).toBe('#000000');
     expect(r.warnings.length).toBe(1);
   });
+  test('plugin colours are held in fold and platform variants and in both forms of part styles', () => {
+    const screen = doc({
+      type: 'box',
+      fold: { color: '#123456' },
+      platforms: { ios: { 'background-color': 'rebeccapurple' } },
+      children: [{
+        type: 'nowPlaying',
+        parts: { 'nowPlaying.title': { color: '#234567' } },
+      }],
+    }, {
+      renderer: 20,
+      parts: {
+        'nowPlaying.byline': { color: '#345678' },
+        'nowPlaying.header': { fold: { color: '#456789' }, platforms: { ios: { 'background-color': '$palette.allowed' } } },
+      },
+      palette: { allowed: '#56789a' },
+    });
+    const result = resolveScreenDocument(screen, { width: 900, platform: 'ios', fold: true });
+    expect(style(result.tree, 'color')).toBe('transparent');
+    expect(style(result.tree, 'background-color')).toBe('transparent');
+    const rich = box(result.tree).children[0]!;
+    expect(rich.kind).toBe('rich');
+    if (rich.kind !== 'rich') throw new Error('Expected the now playing block');
+    expect(rich.parts['nowPlaying.title']?.style.color).toBe('transparent');
+    expect(rich.parts['nowPlaying.byline']?.style.color).toBe('transparent');
+    expect(rich.parts['nowPlaying.header']?.style).toEqual({ color: 'transparent', 'background-color': '#56789a' });
+    expect(result.warnings).toHaveLength(5);
+  });
+
   test('tokens fold min(), max() and color-mix() over $ui and numbers; vw stays for drawing', () => {
     const r = resolve(doc({ type: 'box', style: { 'border-radius': '$radiusPanel', padding: '0 $gutter', 'background-color': '$card', 'border-color': '$hairline' } }, {
       tokens: { radiusPanel: 'min($ui.radiusPanel * 0.6, 22px)', gutter: 'max(28px, 4vw)', card: 'color-mix(in srgb, $ui.page 8%, $ui.raised 92%)', hairline: 'color-mix(in srgb, $ui.ink 8%, transparent)' },

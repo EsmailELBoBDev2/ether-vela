@@ -4,6 +4,7 @@
   "screen": "sports", "page": "game", "version": "2.0.1",
   "title": "{src.game.event.title}", "presentation": "page",
   "params": { "event": { "type": "ref" } },
+  "actions": { "ether.reveal": {} },
   "sources": {
     "viewer": { "from": "viewer" },
     "game": { "from": "liveEvent", "feed": "sports", "id": "{param.event}" }

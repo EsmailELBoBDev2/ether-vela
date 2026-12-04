@@ -1,0 +1,102 @@
+// Hero gestures and focus for the boxes that draw its slides and controls.
+import { createContext, useContext, useLayoutEffect, useMemo } from 'react';
+import { DeviceEventEmitter, Platform, findNodeHandle, type HostInstance } from 'react-native';
+import type { Focusable } from './escape';
+import type { SkinHost } from './host';
+import {
+  androidHeroKeyDirection, androidHeroPageDirection, appleHeroInput, heroAfterTurn,
+  heroFocusCarry, heroHorizontalMove, type AndroidHeroKey, type HeroDirection, type HeroInput,
+} from './hero-focus';
+import { useHeroSwipe } from './hero-swipe';
+import { systemTvFocus } from './tv-focus';
+import { useFocusedTVKeys } from './tv-keys';
+
+interface TVHeroGroup {
+  focus: ReturnType<typeof heroFocusCarry<Focusable>>;
+  step?: SkinHost['stepHero'];
+  pending?: { direction: HeroDirection; inputs: HeroInput[] };
+}
+
+export const HeroInteraction = createContext<boolean | TVHeroGroup>(false);
+
+const androidHeroButtons = new Map<number, TVHeroGroup>();
+
+let androidHeroKeysSubscribed = false;
+
+export function bindAndroidHeroButton(target: Focusable, group: TVHeroGroup) {
+  const tag = findNodeHandle(target as HostInstance);
+  if (tag == null) return;
+  androidHeroButtons.set(tag, group);
+  if (!androidHeroKeysSubscribed) {
+    androidHeroKeysSubscribed = true;
+    DeviceEventEmitter.addListener('velaAndroidTVKey', (event: AndroidHeroKey) => {
+      const direction = androidHeroKeyDirection(event);
+      const owner = event.heroTag === undefined ? undefined : androidHeroButtons.get(event.heroTag);
+      if (direction === undefined || !owner?.step) return;
+      if (owner.pending) {
+        owner.pending.inputs.push({ direction });
+      } else if (androidHeroPageDirection(event)) {
+        owner.pending = { direction, inputs: [] };
+        owner.step(direction);
+      }
+    });
+  }
+  return () => { androidHeroButtons.delete(tag); };
+}
+
+/** The artwork fits the card's width while its height stays tied to the original poster. */
+
+export function useBoxHero(host: SkinHost, hero: boolean | undefined) {
+  // Only the hero reads the hero's count and index: every other box redraws without them.
+  const { env } = host;
+  const swipe = useHeroSwipe(!!hero, hero ? env.home?.hero.length ?? 0 : 0, hero ? env.heroIndex : 0, host.dispatch);
+  const heroParent = useContext(HeroInteraction);
+  const ownTVHero = useMemo<TVHeroGroup | null>(() =>
+    Platform.isTV && hero ? { focus: heroFocusCarry<Focusable>() } : null, [hero]);
+  const tvHero = ownTVHero ?? (typeof heroParent === 'object' ? heroParent : null);
+  const buttonCarry = tvHero?.focus;
+  const heroCount = ownTVHero ? env.home?.hero.length ?? 0 : 0;
+  const heroIndex = ownTVHero ? env.heroIndex : 0;
+  useLayoutEffect(() => {
+    if (!ownTVHero) return;
+    ownTVHero.step = heroCount > 1 ? host.stepHero : undefined;
+  }, [ownTVHero, heroCount, host.stepHero]);
+  useLayoutEffect(() => {
+    if (ownTVHero?.pending === undefined) return;
+    const frame = requestAnimationFrame(() => {
+      const pending = ownTVHero.pending;
+      ownTVHero.pending = undefined;
+      if (!pending) return;
+      ownTVHero.focus.take();
+      const buttons = ownTVHero.focus.visualTargets();
+      if (!buttons.length) return;
+      const result = heroAfterTurn(buttons.length, pending.direction, pending.inputs);
+      buttons[result.focus]?.requestTVFocus?.();
+      if ('turn' in result && ownTVHero.step) {
+        ownTVHero.pending = { direction: result.turn, inputs: result.remaining };
+        ownTVHero.step(result.turn);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ownTVHero, heroIndex]);
+  useFocusedTVKeys(systemTvFocus() && !!ownTVHero, event => {
+    const input = appleHeroInput(event);
+    if (!input || !ownTVHero) return;
+    if (ownTVHero.pending) {
+      ownTVHero.pending.inputs.push(input);
+      return;
+    }
+    const current = ownTVHero.focus.current()?.target;
+    if (!current) return;
+    const buttons = ownTVHero.focus.visualTargets();
+    const index = buttons.indexOf(current);
+    const move = heroHorizontalMove(index, buttons.length, input);
+    if (move.turn !== undefined && ownTVHero.step) {
+      ownTVHero.pending = { direction: move.turn, inputs: [] };
+      ownTVHero.step(move.turn);
+    } else if (move.focus !== index) {
+      buttons[move.focus]?.requestTVFocus?.();
+    }
+  });
+  return { swipe, inHero: !!heroParent || !!hero, ownTVHero, tvHero, buttonCarry };
+}
