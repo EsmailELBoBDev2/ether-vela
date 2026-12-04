@@ -2,7 +2,7 @@
 // link and Back keep the view. A parameter that is absent, or not a value the protocol knows,
 // leaves that part to the server's default. The document's sort and filter actions are applied
 // here to give the next view.
-import { libraryTabs, viewerLibraryView, type Destination, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela } from '@vela/core';
+import { libraryFilters, libraryTabs, viewerLibraryView, type Destination, type LibraryFilters, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela } from '@vela/core';
 
 /** The route's search parameters, as expo-router hands them over. */
 export type LibraryParams = {
@@ -10,6 +10,7 @@ export type LibraryParams = {
   facetTitle?: string;
   query?: string;
   facets?: string;
+  savedFilters?: string;
   sort?: string;
   dir?: string;
   kind?: string;
@@ -39,10 +40,10 @@ export function libraryOpening(store: LibraryStore, library: Destination): { vie
 }
 
 /** The parameters a fresh open of library `id` starts from for the active server and viewer: the
- * tab, sort and direction they last picked in a Watch or Read library, each only while the library
+ * tab, sort, direction and filters they last picked in a Watch or Read library, each only while the library
  * still offers it (a sort with the saved direction, else its default), else left to the library's
  * opening. Presses, web links, read-ahead and a title's close all build its destination with these. */
-export function libraryOpenParams(store: LibraryStore, id: string): Pick<LibraryParams, 'view' | 'sort' | 'dir'> {
+export function libraryOpenParams(store: LibraryStore, id: string): Pick<LibraryParams, 'view' | 'sort' | 'dir' | 'savedFilters'> {
   const state = store.getState();
   const library = state.libraries.value?.find(item => item.id === id);
   const saved = viewerLibraryView(state, id);
@@ -50,11 +51,15 @@ export function libraryOpenParams(store: LibraryStore, id: string): Pick<Library
   const view = saved.view && libraryOpening(store, library).views.includes(saved.view) ? saved.view : undefined;
   const direction = saved.direction ?? library.browse?.defaultDirection;
   const sort = direction && library.browse?.sorts.find(option => option.id === saved.sort && option.directions.includes(direction));
-  return { ...(view ? { view } : {}), ...(sort ? { sort: sort.id, ...(saved.direction ? { dir: saved.direction } : {}) } : {}) };
+  return {
+    ...(view ? { view } : {}),
+    ...(sort ? { sort: sort.id, ...(saved.direction ? { dir: saved.direction } : {}) } : {}),
+    ...(saved.filters ? { savedFilters: JSON.stringify(saved.filters) } : {}),
+  };
 }
 
 /** What a Watch or Read library page hands its presses to: only the field the viewer changed (the
- * tab, or the sort and direction), applied to the saved choice as stored at that moment and kept
+ * tab, sort and direction, or filters), applied to the saved choice as stored at that moment and kept
  * against the library's opening, which clears a field set to the opening's own. A tab the memory
  * does not keep (a Live tab or legacy Genres) changes nothing, unless it is the opening's. */
 export function libraryRemember(store: LibraryStore & Pick<Vela, 'libraryViews'>, id: string, library: Destination | undefined): ((change: LibraryViewChoice) => void) | undefined {
@@ -155,8 +160,20 @@ export function queryOf(params: LibraryParams): LibraryQuery {
   return start !== undefined && titleAsc && !hasAnyFilter(query) ? { ...query, start } : query;
 }
 
+/** A normal navigation link snapshots the saved filters into its own parameter. Explicit
+ * browse links supply ordinary filter params and win as a whole, including collection links.
+ * History keeps the snapshot even if the saved preference later changes. */
+export function filtersToRestore(params: LibraryParams): LibraryFilters | undefined {
+  if (!params.savedFilters || params.facetTitle || [params.kind, params.genre, params.year, params.played,
+    params.fav, params.facets, params.collectionId, params.query, params.start].some(value => value !== undefined)) return undefined;
+  try {
+    const filters = libraryFilters(JSON.parse(params.savedFilters));
+    return Object.keys(filters).length ? filters : undefined;
+  } catch { return undefined; }
+}
+
 /** Every parameter, an absent part as undefined so setting them clears it from the URL. */
-export function paramsOf(query: LibraryQuery): Record<Exclude<keyof LibraryParams, 'view' | 'facetTitle'>, string | undefined> {
+export function paramsOf(query: LibraryQuery): Record<Exclude<keyof LibraryParams, 'view' | 'facetTitle' | 'savedFilters'>, string | undefined> {
   return {
     query: query.query,
     facets: query.facets && Object.keys(query.facets).length ? JSON.stringify(query.facets) : undefined,

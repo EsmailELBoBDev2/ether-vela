@@ -949,3 +949,22 @@ describe('forgetting a server', () => {
     }
   });
 });
+
+test('filter choices keep only normalized browse selections and clear independently of sort', () => {
+  const key = libraryViewKey('srv-1', 'viewer-a', 'movies');
+  const filters = { played: false, facets: { genre: ['drama', 'comedy', 'drama'] } };
+  expect(libraryViewChoice({ filters }, { filters: { played: false, facets: { genre: ['comedy', 'drama'] } } })).toBeUndefined();
+  const stored = storedLibraryViews({ [key]: { sort: 'title', filters: {
+    ...filters, genre: '', year: '2001', kind: 'person', favorite: 'true', query: 'private search', collectionId: '42',
+    facets: { ...filters.facets, studio: [null, '', 'north'], person: {}, empty: [] },
+  } } });
+  expect(stored).toEqual({ [key]: { sort: 'title', filters: { played: false, facets: { genre: ['comedy', 'drama'], studio: ['north'] } } } });
+  expect(removeServerLibraryViews(stored, 'srv-1')).toEqual({});
+
+  const box = new StateBox({ auth: { serverId: 'srv-1', viewerId: 'viewer-a' }, libraryViews: stored } as VelaState);
+  const views = new LibraryViews(box, { onForget() {} } as unknown as Session);
+  views.remember('movies', { filters: {} }, defaults);
+  expect(viewerLibraryView(box.get(), 'movies')).toEqual({ sort: 'title' });
+  views.remember('movies', { sort: defaults.sort }, defaults);
+  expect(viewerLibraryView(box.get(), 'movies')).toBeUndefined();
+});

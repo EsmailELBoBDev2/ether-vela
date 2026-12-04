@@ -23,7 +23,7 @@ export interface LibraryState {
   retry(): void;
 }
 
-export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: string, facetTitle?: string): LibraryState {
+export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: string, facetTitle?: string, restoring = false): LibraryState {
   const store = useVela();
   // The library list is published again once a server without declared tabs has been probed.
   useVelaState(state => state.libraries.value);
@@ -33,11 +33,11 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   const progressRevision = useVelaState(state => state.home.progressRevision);
   const revision = useVelaState(state => state.auth.revision);
   const feedback = useVelaState(state => state.titleFeedback);
-  const focused = useSectionFocus() ?? true;
+  const focused = (useSectionFocus() ?? true) && !restoring;
   const initialKey = libraryKey(id, query);
   const initial = useVelaState(state => state.library[initialKey]);
-  const earlier = useMemo(() => Object.values(store.getState().library)
-    .find(view => view.value?.id === id)?.value, [store, id, initial]);
+  const earlier = useMemo(() => restoring ? undefined : Object.values(store.getState().library)
+    .find(view => view.value?.id === id)?.value, [store, id, initial, restoring]);
   const tabs = libraryTabs((initial?.value ?? earlier)?.tabs)?.filter(tab => tab.kind !== 'live' || liveAvailable);
   const selectedTab = tabs?.find(tab => tab.id === requestedView) ?? tabs?.[0];
   const collectionTab = (selectedTab?.kind === 'collections' || selectedTab?.kind === 'people') ? selectedTab.id : undefined;
@@ -58,7 +58,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     start: undefined,
   } : query, [query, viewTab, tabQuery]);
   const key = libraryKey(id, browseQuery);
-  const current = useVelaState(state => state.library[key]);
+  const current = useVelaState(state => restoring ? undefined : state.library[key]);
   const missing = current === undefined;
   const kind = current?.value?.kind;
   const view = tabs ? selectedTab?.kind ?? 'library' : requestedView === 'library' || requestedView === 'recommended' || requestedView === 'collections' || requestedView === 'genres'
@@ -262,7 +262,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   }, [store, id, jumpKey, jumpEligible, focused, jump.key, jump.load]);
 
   useEffect(() => {
-    if (focused && !current?.value && current?.load !== 'loading' && current?.load !== 'failed') void store.catalogue.library(id, browseQuery, current?.value?.pages ?? 1, !!current?.value);
+    if (id && focused && !current?.value && current?.load !== 'loading' && current?.load !== 'failed') void store.catalogue.library(id, browseQuery, current?.value?.pages ?? 1, !!current?.value);
     // The key names the query; a session change empties the store, which reads it again.
   }, [store, id, key, missing, focused, browseQuery]);
 

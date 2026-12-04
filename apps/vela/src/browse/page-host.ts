@@ -1,9 +1,9 @@
 // The host a library or collection page draws with: the app's host, with the page in the
 // environment (its model, load state and section) and the page's own actions. Sorting and
-// filtering set the route's parameters; paging and retrying read through core's store. A tab or
-// sort the viewer picks is also handed to `remember`, so the library opens on it next time.
+// filtering set the route's parameters; paging and retrying read through core's store. Choices the
+// viewer edits are handed to `remember`, so the library opens on them next time.
 import { router } from '../router';
-import { facetCollectionQuery, watchStateFacet, type LibraryQuery, type LibraryViewChoice } from '@vela/core';
+import { facetCollectionQuery, libraryFilters, watchStateFacet, type LibraryQuery, type LibraryViewChoice } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import type { CollectionState } from './collection-page';
 import type { LibraryState } from './library-page';
@@ -11,11 +11,10 @@ import { collectionHref, collectionRoute, filteredBy, flipped, paramsOf, sortedB
 import { webHref } from '../action-href';
 
 function view(query: LibraryQuery): void {
-  router.setParams(paramsOf(query));
+  router.setParams({ ...paramsOf(query), savedFilters: undefined });
 }
 
-/** Keeps the field the viewer changed in this library (its tab, or its sort and direction), leaving
- * the rest of the saved choice as stored. */
+/** Keeps the field the viewer edited in this library. */
 export type RememberView = (change: LibraryViewChoice) => void;
 
 export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, library: LibraryState, remember?: RememberView): SkinHost {
@@ -48,7 +47,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
     const facetQuery = tab ? facetCollectionQuery(target, tab) : undefined;
     if (!model?.canCollectionId && !facetQuery) return undefined;
     const card = library.page.extras?.collections.find(candidate => candidate.id === target);
-    return { target, tab, query: facetQuery ?? { ...query, collectionId: target, start: undefined }, card };
+    return { target, tab, query: facetQuery ?? { sort: query.sort, direction: query.direction, collectionId: target }, card };
   };
   const dispatch: SkinHost['dispatch'] = (action, arg) => {
     switch (action) {
@@ -61,7 +60,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
         if (collection) return router.push(collectionRoute(id, collection.query, collection.target, collection.tab?.id ?? library.page.tabId ?? 'collections', collection.card));
         if (kind === 'directory' && target?.startsWith('vela-library-genre:')) {
           const genre = decodeURIComponent(target.slice('vela-library-genre:'.length));
-          return router.setParams({ ...paramsOf(filteredBy(query, `genre|${genre}`)), view: 'library' });
+          return router.setParams({ ...paramsOf({ sort: query.sort, direction: query.direction, genre }), savedFilters: undefined, view: 'library' });
         }
         return host.dispatch(action, arg);
       }
@@ -69,15 +68,21 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
         return sorted(sortedBy(query, model, arg), 'sort');
       case 'librarySortFlip':
         return sorted(flipped(query, model, arg), arg ? 'direction' : undefined);
-      case 'libraryFilter':
+      case 'libraryFilter': {
         if (arg.startsWith('tabQuery|')) return library.setSearch(arg.slice('tabQuery|'.length));
         if (arg.startsWith('liveFilter|')) return library.setLiveFilter(arg.slice('liveFilter|'.length));
-        if (library.page.view === 'genres') return router.setParams({ ...paramsOf(filteredBy(query, arg)), view: 'library' });
-        return view(filteredBy(query, arg));
+        const next = filteredBy(query, arg);
+        const filters = libraryFilters(next);
+        // Only an actual browse-filter edit replaces the saved selection. A collection's
+        // locked scope, a typed search and an alphabet jump belong to the current URL.
+        if (!inCollection && JSON.stringify(filters) !== JSON.stringify(libraryFilters(query))) remember?.({ filters });
+        if (library.page.view === 'genres') return router.setParams({ ...paramsOf(next), savedFilters: undefined, view: 'library' });
+        return view(next);
+      }
       case 'libraryView':
         // A tab pressed is kept even when it is the one on show (a link can show another than the saved one).
         if (model?.tabs ? model.tabs.some(tab => tab.id === arg && ['recommended', 'library', 'collections', 'people', 'live', 'view'].includes(tab.kind)) : ['recommended', 'library', 'collections', 'genres'].includes(arg)) {
-          router.setParams({ ...(library.page.facetTitle ? paramsOf({}) : {}), view: arg, collectionId: undefined, facetTitle: undefined, start: undefined });
+          router.setParams({ ...(library.page.facetTitle ? { ...paramsOf({}), savedFilters: undefined } : {}), view: arg, collectionId: undefined, facetTitle: undefined, start: undefined });
           if (!inCollection) remember?.({ view: arg });
         }
         return;

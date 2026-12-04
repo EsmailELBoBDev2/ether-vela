@@ -28,6 +28,8 @@ export async function prefetchLibrary(store: Vela, id: string, recommendations =
   const library = state.libraries.value?.find(item => item.id === id);
   if (!library || library.kind === 'live') return;
   const params = libraryOpenParams(store, id);
+  // The route validates a saved filter snapshot before reading its items.
+  if (params.savedFilters) return;
   const query = queryOf(params);
   const read = async (q: LibraryQuery) => {
     const held = store.getState().library[libraryKey(id, q)];
