@@ -1,6 +1,6 @@
 // The bookkeeping behind menu-key.ts, free of React Native so it can be tested: which holds are open,
-// which one takes a Back press, and when tvOS's menu key must be enabled. A fallback hold takes the
-// press only when no other hold is open, whatever order the holds were made in.
+// which one takes a Back press, and when tvOS's menu key must be enabled. Ordinary holds get the
+// first chance to handle a press, whatever order the holds were made in.
 
 /** A removal this soon after Back was handled is that same press reaching the native stack. */
 export const SAME_PRESS_MS = 600;
@@ -19,6 +19,7 @@ export function backHolds(platform: BackPlatform) {
   const held: (() => boolean)[] = [];
   const fallbacks: (() => boolean)[] = [];
   const listeners = new Set<() => void>();
+  let removeBackListener: (() => void) | undefined;
   let lastHandled = Number.NEGATIVE_INFINITY;
   let releaseTimer: unknown;
   const changed = () => { for (const listener of listeners) listener(); };
@@ -32,21 +33,34 @@ export function backHolds(platform: BackPlatform) {
     return handled;
   };
   const samePress = () => platform.now() - lastHandled < SAME_PRESS_MS;
+  const dispatch = (handlers: readonly (() => boolean)[]) => {
+    for (const handler of [...handlers].reverse()) {
+      if (run(handler)) return true;
+    }
+    return false;
+  };
+  const onHardwareBack = () => dispatch(held) || dispatch(fallbacks);
   return {
     hold(onBack: () => boolean, options: { fallback?: boolean } = {}): () => void {
       const list = options.fallback ? fallbacks : held;
-      const handler = options.fallback ? () => held.length === 0 && run(onBack) : () => run(onBack);
-      const remove = platform.listen(handler);
+      // Use a distinct registration even if two owners share the same callback.
+      const handler = () => onBack();
       list.push(handler);
-      if (held.length + fallbacks.length === 1) platform.menuKey?.(true);
+      if (held.length + fallbacks.length === 1) {
+        removeBackListener = platform.listen(onHardwareBack);
+        platform.menuKey?.(true);
+      }
       changed();
       let released = false;
       return () => {
         if (released) return;
         released = true;
-        remove();
         list.splice(list.indexOf(handler), 1);
-        if (held.length + fallbacks.length === 0) platform.menuKey?.(false);
+        if (held.length + fallbacks.length === 0) {
+          removeBackListener?.();
+          removeBackListener = undefined;
+          platform.menuKey?.(false);
+        }
         changed();
       };
     },
@@ -59,7 +73,7 @@ export function backHolds(platform: BackPlatform) {
     /** A pushed screen's removal: unless the press was already handled, the innermost real hold takes it. */
     fromNavigation(): void {
       if (samePress()) return;
-      held[held.length - 1]?.();
+      dispatch(held);
     },
   };
 }

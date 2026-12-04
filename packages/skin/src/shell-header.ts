@@ -22,7 +22,11 @@ export function shellHeader(root: RNode, ctx: Ctx, env: Env, protectFocus = fals
       if (protectFocus && style.position === 'absolute' && level > 0) {
         // UIKit's directional focus accounts for overlapping views even when they pass
         // pointer input through. Leave decoration above the route and below the controls.
-        for (const sibling of siblings) {
+        for (const child of siblings) {
+          // A repeat draws its item directly beside the header, without an enclosing view.
+          // Record the shared item node so every rendered instance uses the same ceiling.
+          let sibling = child;
+          while (sibling.kind === 'repeat') sibling = sibling.item;
           if (sibling.kind !== 'box' || sibling.role === 'navigation') continue;
           const overlay = styleOf(sibling);
           if (overlay.position === 'absolute' && overlay['pointer-events'] === 'none' && Number(overlay['z-index']) >= level) {
