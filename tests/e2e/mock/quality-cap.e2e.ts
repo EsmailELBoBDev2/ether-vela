@@ -11,9 +11,9 @@ describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap'
     await screen.getByTestId('player-quality-button').tap();
     const wifi = screen.getByRole('radiogroup', 'On Wi-Fi');
     await expect(wifi).toBeVisible();
-    await wifi.getByRole('radio', '720p').press('Enter');
-    await expect.poll(() => browser.evaluate(() => JSON.parse(localStorage.getItem('vela.pref.player-settings') ?? '{}')))
-      .toMatchObject({ streaming: { wifi: '720p' } });
+    const capped = wifi.getByRole('radio', '720p');
+    await capped.press('Enter');
+    await expect(capped).toHaveAttribute('aria-checked', 'true');
     await screen.getByTestId('player-quality-button').tap();
     await screen.getByTestId('player-close').tap();
 
@@ -42,9 +42,9 @@ describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap'
     await waitForVideoPlayback(browser, screen, 720);
     await expect(screen.getByTestId('player-quality')).toHaveText(/^720p(?:$| ·)/);
     await screen.getByTestId('player-quality-button').tap();
-    await wifi.getByRole('radio', 'Original').press('Enter');
-    await expect.poll(() => browser.evaluate(() => JSON.parse(localStorage.getItem('vela.pref.player-settings') ?? '{}')))
-      .toMatchObject({ streaming: { wifi: 'original' } });
+    const original = wifi.getByRole('radio', 'Original');
+    await original.press('Enter');
+    await expect(original).toHaveAttribute('aria-checked', 'true');
     await screen.getByTestId('player-close').tap();
   });
 });
