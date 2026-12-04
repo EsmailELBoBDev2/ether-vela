@@ -101,7 +101,7 @@ describe('Live TV catch-up release gate', () => {
     }
   });
 
-  test('a muted guide preview carries mute when Select opens another channel', async ({ app, browser, screen }) => {
+  test('Select opens a different channel muted and Back restores its programme and focus', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -139,6 +139,12 @@ describe('Live TV catch-up release gate', () => {
       await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
       await browser.mouse.move(720, 440);
       await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+      await screen.getByTestId('player-close').tap();
+      await expect(screen.getByTestId('watch-stage')).toBeHidden();
+      const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+      await expect.poll(() => heading.innerText()).toBe(programme.name);
+      await expect.poll(() => cell.evaluate(node => node === document.activeElement)).toBe(true);
+      expect(starts).toEqual(['channel-1', channel]);
     } finally {
       await app.open('/vela/');
       expect(await delayTune(0)).toBe(true);

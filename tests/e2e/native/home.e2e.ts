@@ -78,9 +78,9 @@ test('Home and detail are ready on the native release build', async ({ app, devi
     await expect(screen.getByTestId('guide-watch')).toBeVisible();
     if (await focusedLabel() === 'Live TV') await client.command.tvRemote({ button: 'down' });
     await expect.poll(focusedLabel).toMatch(/^CHROMA 80\./);
+    await expect(screen.getByRole('button', 'Watch CHROMA 80')).toBeVisible();
+    await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
     await client.command.tvRemote({ button: 'down' });
-    await expect.poll(focusedLabel).toMatch(/^RIOT 90\..+/);
-    const programme = await focusedLabel();
     await client.command.tvRemote({ button: 'select' });
     const player = screen.getByTestId('watch-stage');
     await expect(player).toBeVisible();
@@ -88,7 +88,12 @@ test('Home and detail are ready on the native release build', async ({ app, devi
     await device.back();
     if (await player.isVisible()) await device.back();
     await expect(player).toBeHidden();
-    await expect.poll(focusedLabel).toBe(programme);
+    await expect.poll(focusedLabel).toMatch(/^RIOT 90\..+/);
+    const programme = (await focusedLabel()).split('. ')[1]!;
+    await expect(screen.getByText(programme, { exact: true }).first()).toBeVisible();
+    await device.back();
+    await expect.poll(focusedLabel).toBe('Live TV');
+    await expect(screen.getByText(programme, { exact: true }).first()).toBeVisible();
     await screen.getByTestId('nav-Home').tap();
     await expect(screen.getByTestId('section-home:home')).toBeVisible();
   }

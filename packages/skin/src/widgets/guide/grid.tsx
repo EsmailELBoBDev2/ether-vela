@@ -510,7 +510,7 @@ function SharedGuideGrid(props: GridProps) {
   const onKey = (channel: GuideChannel, p: GuideProgramme | null, key: string, prevent: () => void, sequence?: number, presentWhileMoving = false) => {
     if (p && key === 'Enter' && currentlyAiring(props.liveView().guide ?? model, channel.id, p.id)) {
       prevent();
-      props.onWatch(channel.id);
+      props.onPress(channel, p);
       return;
     }
     const previous = nativeReady ? cursor.current : null;

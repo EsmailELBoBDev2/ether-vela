@@ -26,7 +26,7 @@ interface Navigation {
   toolbar(): void;
   enter(): void;
   inGrid(): boolean;
-  /** Back, Menu or Escape in the grid: focus the top bar and take the guide back to the top. */
+  /** Back, Menu or Escape in the grid hands focus to the top bar. */
   escape(): void;
   /** Up from the first channel on a TV: focus the top bar. */
   top(): void;

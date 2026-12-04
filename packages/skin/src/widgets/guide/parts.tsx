@@ -184,6 +184,7 @@ export function Press(props: PressProps) {
   return (
     <AnimatedPressable
       ref={attachTarget}
+      android_disableSound
       nextFocusDown={!nativeGuide && !props.containedFocus && navigation && (onKey || region === 'toolbar') ? node : undefined}
       nextFocusUp={!props.containedFocus && navigation && onKey ? node : undefined}
       nextFocusLeft={!props.containedFocus && navigation && onKey ? node : undefined}

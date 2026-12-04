@@ -211,7 +211,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     grid.current?.jumpNow();
     setDayReveal(value => value + 1);
   };
-  // Back to the first channel at now; Back, Menu or Escape also hands focus to the top bar.
+  // Pressing the active Live TV destination goes back to the first channel at now.
   const liveLibraries = (env.libraries ?? []).filter(library => library.kind === 'live').map(library => library.id);
   const rewind = () => {
     if (controller.view().day !== 0) controller.chooseDay(0);
@@ -219,7 +219,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     nowList.current?.toTop();
   };
   const toNavigation = () => { focusShellNavigation(liveLibraries); };
-  const escape = () => { toNavigation(); rewind(); };
+  const escape = toNavigation;
   useGuideTopRequest(visible, rewind);
   const shift = (hours: number) => {
     const day = grid.current?.shift(hours);

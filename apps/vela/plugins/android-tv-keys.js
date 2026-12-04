@@ -402,8 +402,10 @@ ${navigationTrace}
         val withinHero = next !== focused && isVelaHeroButton(next)
         val keyDown = event.action == android.view.KeyEvent.ACTION_DOWN
         val directional = type == "up" || type == "down" || type == "left" || type == "right"
-        val observesQuiet = directional &&
-          focused?.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-direction-quiet"
+        val guideAnchor = focused?.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-direction-quiet"
+        // Pressability suppresses its JS sound, but Android's native View still performs the click.
+        if (guideAnchor && type == "select") focused?.isSoundEffectsEnabled = false
+        val observesQuiet = directional && guideAnchor
         val directionSequence = if (observesQuiet && keyDown) {
           window.decorView.removeCallbacks(velaDirectionQuiet)
           ++velaDirectionSequence
