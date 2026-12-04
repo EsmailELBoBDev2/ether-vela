@@ -1,9 +1,10 @@
-import { expect, test } from 'bun:test';
+import { expect, jest, test } from 'bun:test';
 import type { Card } from '../src/models';
 import type { VelaState } from '../src/store';
 import { Catalogue } from '../src/store/catalogue';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
+import { detail, titles } from '../../protocol/fixtures/catalogue';
 import { optimisticWatchState } from '../src/store/watch-state';
 
 const card = (id: string): Card => ({
@@ -50,13 +51,22 @@ test('a refused mutation restores an optimistically removed Continue Watching ca
   };
   const session = { onReset() {}, key: () => 'mutation-key', async ready() { return { adapter }; } };
   const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
-  const mutation = catalogue.setTitleWatch('target', { continueWatching: false });
+  const mutation = catalogue.setTitleWatch('target', { continueWatching: false, played: true, favorite: true });
   await Promise.resolve();
   expect(box.get().home.value!.rows[0]!.items.map(value => value.id)).toEqual(['keep']);
+  box.update('home', home => ({ ...home, progressRevision: 7, value: { ...home.value!,
+    rows: home.value!.rows.map(row => ({ ...row, items: row.items.map(item => ({ ...item, favorite: true })) })),
+  } }));
+  box.update('titles', titles => ({ ...titles, target: { ...titles.target!, value: { ...titles.target!.value!,
+    title: titles.target!.value!.title.map(item => ({ ...item, progressSeconds: 900, watchlisted: true })),
+  } } }));
   reject(new Error('refused'));
   await expect(mutation).rejects.toThrow("That action couldn't be completed.");
-  expect(box.get()).toBe(state);
-  expect(box.get().home.value!.rows[0]!.items.map(value => value.id)).toEqual(['target', 'keep']);
+  expect(box.get().home.progressRevision).toBe(7);
+  expect(box.get().home.value!.rows[0]!.items.map(value => [value.id, value.favorite])).toEqual([['target', false], ['keep', true]]);
+  expect(box.get().titles.target!.value!.title[0]).toMatchObject({
+    played: false, favorite: false, watchlisted: true, progressSeconds: 900,
+  });
 });
 
 test('an unlike takes the title out of the liked lists at once; a like waits for their next read', () => {
@@ -116,4 +126,40 @@ test.each([
   await expect(catalogue.setTitleWatch('target', change)).rejects.toThrow("That action couldn't be completed.");
   expect(writes).toBe(0);
   expect(box.get()).toBe(state);
+});
+
+test('reconciliation retries in the current epoch and cancels scheduled reads on reset', async () => {
+  jest.useFakeTimers();
+  const settle = async () => { for (let step = 0; step < 20; step++) await Promise.resolve(); };
+  try {
+    const id = titles[0]!.id;
+    const state = stateWithCards();
+    state.titles = { [id]: { ...state.titles.target!, value: { ...state.titles.target!.value!, title: [card(id)] } } };
+    const box = new StateBox(state);
+    let reset!: () => void;
+    let reads = 0;
+    const adapter = { async detail() { reads++; return detail(id); }, describe: async () => ({ features: {} }) };
+    const session = {
+      epoch: 1, onReset(fn: () => void) { reset = fn; },
+      ready: async () => ({ adapter, images: async () => ({ origin: 'https://fixture.test' }) }),
+    };
+    const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
+    catalogue.reconcile({ titleId: id, positionSeconds: 900, finished: false });
+    await settle();
+    jest.advanceTimersByTime(1999);
+    expect(reads).toBe(1);
+    jest.advanceTimersByTime(1);
+    await settle();
+    expect(reads).toBe(2);
+    expect(jest.getTimerCount()).toBe(1);
+    session.epoch++;
+    reset();
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(15_000);
+    await settle();
+    expect(reads).toBe(2);
+    expect(box.get().titles).toEqual({});
+  } finally {
+    jest.useRealTimers();
+  }
 });

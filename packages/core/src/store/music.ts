@@ -283,15 +283,18 @@ export class Music {
 
   /** What the viewer last played from (Home's Recently played and quick tiles). */
   async recent(refresh = false): Promise<void> {
+    const epoch = this.session.epoch;
     if (!this.recentAvailable) return;
     const current = this.box.get().music.recent;
     if (current.load === 'loading' || (current.value && !refresh)) return;
     this.box.update('music', music => ({ ...music, recent: loading(current) }));
     try {
       const connection = await this.session.ready();
+      if (epoch !== this.session.epoch) return;
       if (!hasMusicLibrary(connection.adapter)) throw new Error('Recently played is unavailable');
       const answer = await connection.adapter.recentPlayContexts(20);
       const images = await connection.images();
+      if (epoch !== this.session.epoch) return;
       const items: RecentContext[] = answer.items.map(item => item.kind === 'title'
         ? { kind: 'title', card: card(item.title, '', images, this.artWidth()), playedAt: item.playedAt }
         : item.kind === 'playlist'
@@ -299,12 +302,14 @@ export class Music {
           : { kind: 'favorites', role: item.role, playedAt: item.playedAt });
       this.box.update('music', music => ({ ...music, recent: ready(items) }));
     } catch (error) {
+      if (epoch !== this.session.epoch) return;
       this.box.update('music', music => ({ ...music, recent: failed(error, current) }));
     }
   }
 
   /** The viewer's likes of `role`; `more` reads the next page, `refresh` the first again. */
   async liked(role: string, more = false, refresh = false): Promise<void> {
+    const epoch = this.session.epoch;
     if (!this.likedAvailable) return;
     const current = this.box.get().music.liked[role];
     if (current?.load === 'loading') return;
@@ -313,34 +318,42 @@ export class Music {
     this.set('liked', role, loading(current));
     try {
       const connection = await this.session.ready();
+      if (epoch !== this.session.epoch) return;
       if (!hasMusicLibrary(connection.adapter)) throw new Error('Liked lists are unavailable');
       const page = await connection.adapter.favoriteTitles(role, more ? current?.value?.cursor : undefined, 100);
       const images = await connection.images();
+      if (epoch !== this.session.epoch) return;
       const items = page.items.map(item => ({ ...card(item.title as V.Title, item.receiptToken, images, this.artWidth()), likedAt: item.likedAt }));
       const before = more ? current?.value?.items ?? [] : [];
       this.set('liked', role, ready({ items: [...before, ...items], total: page.total, cursor: page.nextCursor ?? '', more: page.continuation === 'more' }));
     } catch (error) {
+      if (epoch !== this.session.epoch) return;
       this.set('liked', role, failed(error, current));
     }
   }
 
   async lyrics(id: string): Promise<void> {
+    const epoch = this.session.epoch;
     if (!this.lyricsAvailable) return;
     const current = this.box.get().music.lyrics[id];
     if (current && current.load !== 'failed') return;
     this.set('lyrics', id, loading(current));
     try {
       const connection = await this.session.ready();
+      if (epoch !== this.session.epoch) return;
       if (!hasMusicLibrary(connection.adapter)) throw new Error('Lyrics are unavailable');
       const answer = await connection.adapter.titleLyrics(id);
+      if (epoch !== this.session.epoch) return;
       this.set('lyrics', id, ready(answer ? { lines: answer.lines, plain: answer.plain ?? '', instrumental: answer.instrumental, source: answer.source ?? '' } : null));
     } catch (error) {
+      if (epoch !== this.session.epoch) return;
       this.set('lyrics', id, failed(error, current));
     }
   }
 
   /** Listening recap ("Rewind") for `period`, optionally scoped to `library` and anchor date `at`. */
   async recap(period: V.HistoryRecapPeriod, library?: string, at?: string, refresh = false): Promise<void> {
+    const epoch = this.session.epoch;
     if (!this.recapAvailable) return;
     const key = recapKey(period, library, at);
     const current = this.box.get().music.recaps[key];
@@ -348,6 +361,7 @@ export class Music {
     this.set('recaps', key, loading(current));
     try {
       const connection = await this.session.ready();
+      if (epoch !== this.session.epoch) return;
       if (!hasHistoryRecap(connection.adapter)) throw new Error('Listening recap is unavailable');
       const tz = browserTimeZone();
       const answer = await connection.adapter.historyRecap({
@@ -357,6 +371,7 @@ export class Music {
         ...(tz ? { tz } : {}),
       });
       const images = await connection.images();
+      if (epoch !== this.session.epoch) return;
       const width = this.artWidth();
       const mapEntry = (e: V.RecapEntry): RecapEntryModel => ({
         card: card(e.title, '', images, width),
@@ -380,6 +395,7 @@ export class Music {
         generatedAt: answer.generatedAt,
       }));
     } catch (error) {
+      if (epoch !== this.session.epoch) return;
       this.set('recaps', key, failed(error, current));
     }
   }

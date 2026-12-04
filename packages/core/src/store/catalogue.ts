@@ -26,7 +26,7 @@ import { PendingTitles } from './pending';
 import type { Session } from './session';
 import { failed, loading, ready, StateBox, type Loadable } from './state';
 import type { VelaState } from './index';
-import { optimisticWatchState, watchRow } from './watch-state';
+import { optimisticTitleWatch, optimisticWatchState, watchRow } from './watch-state';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
 
 /** A library view: sort, direction and filters; absent fields are the server's defaults. */
@@ -153,14 +153,7 @@ export class Catalogue {
         throw new Error(msg('cardMenu.actionFailed'));
       }
     }
-    const before = this.box.get();
-    const next = optimisticWatchState(before, id, change);
-    if (feedbackChange && before.titleFeedback) {
-      const hidden = new Set(before.titleFeedback.hidden);
-      if (change.notInterested === true) hidden.add(id);
-      else if (change.notInterested === false || change.thumbsUp === true) hidden.delete(id);
-      next.titleFeedback = { ...before.titleFeedback, hidden };
-    }
+    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, change);
     this.box.replace(next);
     try {
       const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
@@ -190,9 +183,7 @@ export class Catalogue {
         this.box.update('home', home => ({ ...home, progressRevision: home.progressRevision + 1 }));
       }
     } catch (error) {
-      // A removal has no card left to map back into the row, so restore the captured immutable
-      // snapshot rather than trying to synthesize an inverse mutation.
-      if (epoch === this.session.epoch) this.box.replace(before);
+      if (epoch === this.session.epoch) this.box.updateState(rollback);
       throw new Error(msg('cardMenu.actionFailed'), { cause: error });
     }
   }
@@ -347,6 +338,7 @@ export class Catalogue {
   /** What each collection has read so far, and where the server said to continue. */
   private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string }>();
   /** Titles on screen whose answer was partial, read again until complete. */
+  private readonly reconcileTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly pending = new PendingTitles(id => void this.refreshTitle(id));
 
   constructor(
@@ -368,6 +360,8 @@ export class Catalogue {
       this.collectionReads.clear();
       this.parts.update('held', () => new Map());
       this.pending.clear();
+      for (const timer of this.reconcileTimers) clearTimeout(timer);
+      this.reconcileTimers.clear();
       this.box.update('titleFeedback', () => ({ hidden: new Set(), revision: 0 }));
       this.box.update('titles', () => ({}));
       this.box.update('related', () => ({}));
@@ -548,18 +542,23 @@ export class Catalogue {
     for (const [id, known] of Object.entries(this.box.get().titles)) {
       const value = known.value;
       if (!value || !detailCard(value, watched.titleId)) continue;
-      void this.reconcileTitle(id, watched, attempt);
+      void this.reconcileTitle(id, watched, attempt, this.session.epoch);
     }
   }
 
-  private async reconcileTitle(id: string, watched: Watched, attempt: number): Promise<void> {
-    const epoch = this.session.epoch;
+  private async reconcileTitle(id: string, watched: Watched, attempt: number, epoch: number): Promise<void> {
+    if (epoch !== this.session.epoch) return;
     try {
       const connection = await this.session.ready();
+      if (epoch !== this.session.epoch) return;
       const { model } = await this.detail(connection, id);
       if (epoch !== this.session.epoch) return;
       if (!recorded(detailCard(model, watched.titleId), watched) && attempt < RECONCILE_ATTEMPTS) {
-        setTimeout(() => void this.reconcileTitle(id, watched, attempt + 1), 2000 * 2 ** attempt);
+        const timer = setTimeout(() => {
+          this.reconcileTimers.delete(timer);
+          void this.reconcileTitle(id, watched, attempt + 1, epoch);
+        }, 2000 * 2 ** attempt);
+        this.reconcileTimers.add(timer);
         return;
       }
       this.box.update('titles', titles => ({

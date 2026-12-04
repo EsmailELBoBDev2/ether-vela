@@ -108,6 +108,86 @@ export function optimisticWatchState(state: VelaState, id: string, change: Chang
   };
 }
 
+type Undo = (current: unknown) => unknown;
+
+function fields(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function sameEntry(current: unknown, optimistic: unknown): boolean {
+  if (!fields(optimistic)) return true;
+  if (!fields(current)) return false;
+  return current.id === optimistic.id && current.entryId === optimistic.entryId;
+}
+
+/** Capture only changed fields. Roll each back against the value this action wrote. */
+function watchUndo(before: unknown, optimistic: unknown): Undo | undefined {
+  if (Object.is(before, optimistic)) return;
+  if (Array.isArray(before) && Array.isArray(optimistic)) {
+    if (before.length !== optimistic.length) {
+      // Watch actions only filter arrays. Match surviving entries so their newer fields stay intact.
+      let kept = 0;
+      const slots = before.map(value => value === optimistic[kept] ? kept++ : -1);
+      if (kept !== optimistic.length) return current => current === optimistic ? before : current;
+      return current => {
+        if (!Array.isArray(current) || current.length !== optimistic.length
+            || !current.every((value, index) => sameEntry(value, optimistic[index]))) return current;
+        return slots.map((slot, index) => slot < 0 ? before[index] : current[slot]);
+      };
+    }
+    const undo = optimistic.map((value, index) => watchUndo(before[index], value));
+    if (!undo.some(Boolean)) return;
+    return current => {
+      if (!Array.isArray(current) || current.length !== optimistic.length
+          || !current.every((value, index) => sameEntry(value, optimistic[index]))) return current;
+      const next = current.map((value, index) => undo[index] ? undo[index]!(value) : value);
+      return next.some((value, index) => !Object.is(value, current[index])) ? next : current;
+    };
+  }
+  if (fields(before) && fields(optimistic)) {
+    const changes = Object.keys(optimistic).flatMap(key => {
+      const undo = watchUndo(before[key], optimistic[key]);
+      return undo ? [{ key, undo, present: Object.hasOwn(before, key) }] : [];
+    });
+    if (!changes.length) return;
+    return current => {
+      if (!fields(current)) return current;
+      let next = current;
+      for (const { key, undo, present } of changes) {
+        const value = undo(current[key]);
+        if (Object.is(value, current[key])) continue;
+        if (next === current) next = { ...current };
+        if (!present && value === undefined) delete next[key];
+        else next[key] = value;
+      }
+      return next;
+    };
+  }
+  return current => Object.is(current, optimistic) ? before : current;
+}
+
+export function optimisticTitleWatch(state: VelaState, id: string, change: Change) {
+  const next = optimisticWatchState(state, id, change);
+  const oldHidden = state.titleFeedback?.hidden.has(id) ?? false;
+  const hidden = change.notInterested === true || (change.notInterested !== false && change.thumbsUp !== true && oldHidden);
+  const setHidden = (current: VelaState, value: boolean): VelaState => {
+    if (!current.titleFeedback || current.titleFeedback.hidden.has(id) === value) return current;
+    const hidden = new Set(current.titleFeedback.hidden);
+    if (value) hidden.add(id);
+    else hidden.delete(id);
+    return { ...current, titleFeedback: { ...current.titleFeedback, hidden } };
+  };
+  const undo = watchUndo(state, next);
+  return {
+    next: setHidden(next, hidden),
+    rollback(current: VelaState): VelaState {
+      const rolledBack = undo ? undo(current) as VelaState : current;
+      return oldHidden !== hidden && rolledBack.titleFeedback?.hidden.has(id) === hidden
+        ? setHidden(rolledBack, oldHidden) : rolledBack;
+    },
+  };
+}
+
 export function watchInState(state: VelaState, id: string): CardWatchSnapshot | undefined {
   const home = state.home.value;
   const found = home?.hero.find(card => card.id === id)

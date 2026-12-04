@@ -334,3 +334,25 @@ describe('B6 listening recap, B7 playlist import, B8b duplicate review in @vela/
     expect(calls).toContain('duplicates:prefer:music:US-DRW-19-00101:track-harbour-sessions-deluxe-1-01:track-coastal-anthology-1-01');
   });
 });
+
+test.each(['recent', 'liked', 'lyrics', 'recap'] as const)('music drops stale %s replies after a viewer reset', async method => {
+  const reply = Promise.withResolvers<never>();
+  const calls: string[] = [];
+  const read = () => { calls.push(method); return reply.promise; };
+  const adapter = { recentPlayContexts: read, favoriteTitles: read, titleLyrics: read, historyRecap: read };
+  const on = { available: true };
+  const box = new StateBox({ music: initialMusic } as VelaState);
+  let reset!: () => void;
+  const session = { epoch: 1, features: { playContexts: on, favoritesList: on, lyrics: on, historyRecap: on },
+    onReset(fn: () => void) { reset = fn; }, ready: async () => ({ adapter }) };
+  const music = new Music(box, session as unknown as Session, () => 640);
+  const pending = method === 'liked' ? music.liked('track') : method === 'lyrics' ? music.lyrics('track')
+    : method === 'recap' ? music.recap('week') : music.recent();
+  await Promise.resolve();
+  expect(calls).toEqual([method]);
+  session.epoch++;
+  reset();
+  reply.reject(new Error('old viewer'));
+  await pending;
+  expect(box.get().music).toBe(initialMusic);
+});
