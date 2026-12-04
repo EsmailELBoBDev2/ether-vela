@@ -537,7 +537,7 @@
   "library.view.emptyGenres": "No genres in this library.",
   "library.view.failed": "Library views couldn't be loaded.",
   "library.library": "Library",
-  "library.couldNotOpen": "This library couldn't be opened. Check your connection and try again.",
+  "library.couldNotOpen": "This library couldn't be opened.",
   "live.today": "Today",
   "live.tomorrow": "Tomorrow",
   "live.minutesLeft": "{minutes} min left",

@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryModel } from '@vela/core';
-import { activeFilters, clearFiltersArg, hasFilterControls, lockedFacet, toolbarTabs, tabSearchEnabled } from '../src/widgets/library/toolbar-model';
+import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, toolbarTabs, tabSearchEnabled } from '../src/widgets/library/toolbar-model';
 import type { LibraryPage } from '../src/widgets/library/model';
+
+test('the toolbar shows zero results but hides the previous view’s total during a failed read or retry', () => {
+  const page = { model: { total: 164 } } as LibraryPage;
+  expect(libraryTitleTotal(page, 'failed')).toBeUndefined();
+  expect(libraryTitleTotal({ ...page, viewLoad: 'failed' }, 'ready')).toBeUndefined();
+  expect(libraryTitleTotal({ ...page, loading: true }, 'ready')).toBeUndefined();
+  expect(libraryTitleTotal({ ...page, facetTitle: 'Studio' }, 'ready')).toBeUndefined();
+  expect(libraryTitleTotal({ ...page, model: { ...page.model!, total: 0 } }, 'ready')).toBe(0);
+});
 
 test('toolbar preserves declared order and labels and does not invent explicitly absent tabs', () => {
   const page = { model: { tabs: [{ id: 'studio', label: 'Our Studios', kind: 'collections' }, { id: 'cast', label: 'Performers', kind: 'people' }] } } as LibraryPage;

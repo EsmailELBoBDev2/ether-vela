@@ -10,7 +10,7 @@ import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type 
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
-import { activeFilters, clearFiltersArg, hasFilterControls, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
+import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
 import { useHost, type WidgetProps } from '../../host';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
@@ -197,7 +197,8 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const countString = model.media === 'photo'
     ? model.tabs?.some(tab => tab.id === page?.tabId && tab.level === 'album') ? 'media.count.albums' : 'gallery.photoCount'
     : 'library.count';
-  const total = !page?.facetTitle && model.total !== undefined && !page?.loading ? msg(`${countString}.${plural(model.total)}`, { count: number(model.total) }) : '';
+  const count = libraryTitleTotal(page, host.env.load);
+  const total = count === undefined ? '' : msg(`${countString}.${plural(count)}`, { count: number(count) });
   const filtersLabel = active ? msg('library.filtersActive', { count: active }) : msg('library.filters');
   const jumpBuckets = page?.jumpBuckets;
   const activeJump = activeJumpBucket(jumpBuckets, page?.jumpStart);

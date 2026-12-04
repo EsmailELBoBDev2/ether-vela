@@ -1077,6 +1077,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (method === 'GET' && libraryMatch) {
     const library = visibleLibraries.find(l => l.id === libraryMatch[1]);
     if (!library) fail('not-found', 'library_not_found', 'Library not found');
+    if (faults.libraryBrowseFailures > 0) {
+      faults.libraryBrowseFailures--;
+      fail('transient', 'library_unavailable', 'Library temporarily unavailable', { retry: { allowed: false } });
+    }
     const q = url.searchParams, options = library.browse;
     const invalid = () => fail('request', 'invalid_library_query', 'Unsupported or malformed library query');
     for (const key of q.keys()) if (key.startsWith('facet.') ? !options.filters.facets?.some(f => `facet.${f.id}` === key) : !['cursor','limit','tab','sort','direction','kind','genre','year','played','favorite','collectionId','query'].includes(key) || q.getAll(key).length !== 1) invalid();
