@@ -143,7 +143,7 @@ export function heldColours(value: string, warn: (colour: string) => void): stri
   return out + value.slice(at);
 }
 
-const STYLE_KEYS = new Set(['style', 'small', 'wide', 'tv', 'hover', 'focus', 'groupHover', 'groupFocus', 'active', 'disabledStyle', 'inner']);
+const STYLE_KEYS = new Set(['style', 'small', 'wide', 'tv', 'fold', 'platforms', 'parts', 'below', 'above', 'hover', 'focus', 'groupHover', 'groupFocus', 'active', 'disabledStyle', 'inner']);
 
 /** A node tree with its styles' literal colours held to the rule (a copy). */
 function heldTree(node: unknown, warn: (colour: string) => void, inStyle = false): unknown {
@@ -151,10 +151,7 @@ function heldTree(node: unknown, warn: (colour: string) => void, inStyle = false
   if (Array.isArray(node)) return node.map(child => heldTree(child, warn, inStyle));
   if (!node || typeof node !== 'object') return node;
   return Object.fromEntries(Object.entries(node).map(([key, value]) => {
-    if (STYLE_KEYS.has(key)) return [key, heldTree(value, warn, true)];
-    if (key === 'below' || key === 'above') {
-      return [key, Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([px, style]) => [px, heldTree(style, warn, true)]))];
-    }
+    if (inStyle || STYLE_KEYS.has(key)) return [key, heldTree(value, warn, true)];
     // A `with` value that is a whole colour reaches styles through {arg.*}: held the same.
     if (key === 'with' && value && typeof value === 'object') {
       return [key, Object.fromEntries(Object.entries(value).map(([name, raw]) =>
@@ -310,7 +307,7 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
     doc: pseudo, ui: tokens, strings, width: viewport.width, tv: viewport.tv === true, fold: viewport.fold === true, platform: viewport.platform,
     count: 0, unsupported: new Set(),
     screen: { scope: { strings, args: {}, aliases: new Set(), page: String(tokens.page), ...(doc.owner === 'vela' ? { fallback: velaString } : {}) }, kit: kitTemplates(tokens, viewport.scale ?? 1), palette, warnings, scale: viewport.scale ?? 1, step: viewport.step ?? 0.5,
-      parts: { doc: held(doc.parts ?? {}) as Record<string, PartStyle>, skin: override?.parts ?? {} },
+      parts: { doc: heldTree(doc.parts ?? {}, warn, true) as Record<string, PartStyle>, skin: override?.parts ?? {} },
       paging: new Map(Object.entries(doc.sources ?? {}).flatMap(([source, { paging }]) =>
         paging ? [[`src.${source}.${paging.itemsKey}`, { source, spec: paging }]] : [])),
       partTemplates: { doc: Object.fromEntries(Object.entries(docTemplates).filter(([name]) => PART_TEMPLATES.has(name))),
