@@ -10,6 +10,7 @@ import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from
 import { useAuthLayout } from '../auth/layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
 import { TextField } from './text-field';
+import { FieldFrame } from './field-frame';
 import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
 import { isTvFocus, systemTvFocus, usesOwnTvKeyboard } from '../../tv-focus';
 import Animated from 'react-native-reanimated';
@@ -426,7 +427,6 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   const layout = useAuthLayout();
   const rows = overlaid({ ...fieldRows, ...(layout?.tight ? { height: '44px' } : {}) } as Css, state, {
     hover: { 'border-color': '$ui.glassEdgeStrong' },
-    focus: { 'border-color': '$ui.accent', 'box-shadow': '0px 0px 0px 4px $ui.focusHalo' },
   });
   const box = look.box(rows);
   const ink = look.text({ 'font-size': rows['font-size'] ?? '16px', color: rows.color ?? '$ui.ink' });
@@ -449,7 +449,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   return (
     <View style={{ gap: layout?.tight ? 4 : 8 }}>
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
-      <Animated.View style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
+      <FieldFrame focused={state.focus} style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         <TextField
           ref={editor}
           hasTVPreferredFocus={claim}
@@ -482,7 +482,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
             <Text style={look.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{msg('ui.velaSearchKeyboard')}</Text>
           </Pressable>
         ) : null}
-      </Animated.View>
+      </FieldFrame>
     </View>
   );
 }

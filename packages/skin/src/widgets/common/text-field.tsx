@@ -4,11 +4,12 @@
 // value, so on tvOS the field is made again whenever editing ends, and takes the focus back unless
 // editing moved it on (Next on a username focuses the password).
 import { forwardRef, useCallback, useEffect, useRef, useState, type ComponentRef, type Ref, type RefObject } from 'react';
-import { Platform, TextInput, type TextInputProps } from 'react-native';
+import { Platform, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 
 import { useRevealKeyboardField, type KeyboardFieldBounds } from '../../keyboard-viewport';
 import { useFocusStyles } from '../../focus';
 import { systemTvFocus } from '../../tv-focus';
+import { FieldFrame } from './field-frame';
 
 type Input = ComponentRef<typeof TextInput>;
 
@@ -17,25 +18,39 @@ const RemadeTextField = forwardRef(RemadeField);
 type FieldProps = TextInputProps & {
   /** The full field surface when the editable line occupies only part of it. */
   focusBounds?: RefObject<KeyboardFieldBounds | null>;
+  /** The field's box style. On TV it is painted around the native editor. */
+  frameStyle?: StyleProp<ViewStyle>;
 };
 
-export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, ...props }, ref) {
+export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, ...props }, ref) {
   useFocusStyles();
   const reveal = useRevealKeyboardField();
   const input = useRef<Input | null>(null);
+  const frame = useRef<ComponentRef<typeof View>>(null);
+  const [focused, setFocused] = useState(false);
+  const framed = Platform.isTV && !!frameStyle;
   const attach = useCallback((node: Input | null) => {
     input.current = node;
     if (typeof ref === 'function') ref(node);
     else if (ref) ref.current = node;
   }, [ref]);
   const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
-  return <NativeField {...props}
-    onFocus={event => { props.onFocus?.(event); if (input.current) reveal?.(input.current, focusBounds?.current); }}
-    onLayout={reveal ? event => { props.onLayout?.(event); if (input.current?.isFocused()) reveal(input.current, focusBounds?.current); } : props.onLayout}
+  const bounds = focusBounds ?? frame;
+  const field = <NativeField {...props}
+    onFocus={event => {
+      if (framed) setFocused(true);
+      props.onFocus?.(event);
+      if (input.current) reveal?.(input.current, bounds.current);
+    }}
+    onBlur={framed ? event => { setFocused(false); props.onBlur?.(event); } : props.onBlur}
+    onLayout={reveal ? event => { props.onLayout?.(event); if (input.current?.isFocused()) reveal(input.current, bounds.current); } : props.onLayout}
     disableFullscreenUI={props.disableFullscreenUI ?? true}
     submitBehavior={props.submitBehavior ?? (props.returnKeyType === 'next' ? 'submit' : undefined)}
     underlineColorAndroid={props.underlineColorAndroid ?? 'transparent'}
-    style={[props.style, Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 }]} ref={attach} />;
+    style={[frameStyle && !framed && frameStyle, props.style,
+      Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 },
+      framed && { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 }]} ref={attach} />;
+  return framed ? <FieldFrame ref={frame} focused={focused} style={frameStyle}>{field}</FieldFrame> : field;
 }) as unknown as typeof TextInput & React.ForwardRefExoticComponent<FieldProps & React.RefAttributes<Input>>;
 
 function RemadeField(props: TextInputProps, forwarded: Ref<Input>) {
