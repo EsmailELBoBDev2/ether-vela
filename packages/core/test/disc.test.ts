@@ -453,9 +453,14 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
   const inputReply = gate<DiscSession>();
   const received: DiscInput[] = [];
   let opens = 0;
+  let rejectedEarly = false;
   const f = fixture({
     openDiscSession: async () => ++opens === 1 ? menu : { ...value(1), format: 'bdj' },
     discSessionInput: async (_id, input) => {
+      if (opens === 2 && !rejectedEarly) {
+        rejectedEarly = true;
+        throw new VelaError({ class: 'transient', code: 'disc_menu_not_ready', message: 'Navigation is opening', retry: { allowed: true } }, 425);
+      }
       received.push(input);
       return input.action === 'key' && input.key === 'ok' ? inputReply.promise : { ...menu, revision: input.revision + 1 };
     },
@@ -483,6 +488,7 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
     const openingPoll = f.poll.at(-1)!;
     openingPoll.reply.resolve({ ...menu, revision: 2 });
     expect(await back).toBe(true);
+    expect(rejectedEarly).toBe(entry === 'chapter');
     expect(f.state().session?.state.mode).toBe('stream');
     expect(received).toMatchObject(entry === 'chapter' ? [
       { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },

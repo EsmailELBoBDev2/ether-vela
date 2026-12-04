@@ -46,10 +46,23 @@ test('Quality explains why a 4K selection is playing at 1080p', () => {
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: this device can’t play 4K from this version here.');
   source.qualityLimitations = [{ height: 2160, reason: 'owner_policy' }];
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server owner');
+  source.qualityLimitations = [{ height: 2160, reason: 'future_server_code' }];
+  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: chosen for this device from the 4K version.');
+  source.paths[1]!.decisionReason = 'transcode; tone-map output limited by client processing budget';
+  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: HDR was converted to SDR at a resolution this playback path can sustain.');
   expect(present(source, { ...snapshot, video: { ...snapshot.video!, width: 3840, height: 1600 } }).qualityExplanation).toBe('');
   source.qualityLimitations = undefined;
   expect(present(source, { ...snapshot, sourceId: 'primary' }).qualityExplanation)
     .toBe('The server supplied a 1080p source for the 4K selection.');
+});
+
+test('auto selection shows the server’s explanation or a readable fallback', async () => {
+  const { autoSelectionReasonText } = await import('../src/widgets/player/present');
+  expect(autoSelectionReasonText({ code: 'source_below_4k', message: 'Ether found a lower source that is ready to play.' }))
+    .toBe('Ether found a lower source that is ready to play.');
+  expect(autoSelectionReasonText({ code: 'source_below_4k', message: '' }))
+    .toBe('Ether chose a source below 4K based on playback preferences and availability.');
+  expect(autoSelectionReasonText({ code: 'future_server_code', message: 'future_server_code' })).toBe('Auto chose a source for this device.');
 });
 
 test('an unnamed Plex stream can be selected separately from numbered qualities', () => {

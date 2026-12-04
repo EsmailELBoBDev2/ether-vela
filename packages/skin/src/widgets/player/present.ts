@@ -532,14 +532,27 @@ function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapsho
   return [...originals, ...[...byResolution.values()].sort((a, b) => order(b) - order(a))];
 }
 
-const QUALITY_REASONS = ['output_profile_unavailable', 'transcoding_disabled', 'quality_service_unavailable', 'owner_policy', 'decoder_profile_limit'];
+const QUALITY_REASONS = ['output_profile_unavailable', 'transcoding_disabled', 'quality_service_unavailable', 'owner_policy', 'decoder_profile_limit', 'bitrate_limit', 'display_hdr_undeclared'];
+const DECODER_LIMITS = new Set(['resolution_limit', 'decoder_resolution_limit', 'decoder_profile_limit',
+  'decoder_level_unverified', 'decoder_unavailable', 'decoder_hevc_unavailable']);
+const CONVERSION_LIMITS = new Set(['encoder_tonemap_unavailable', 'encoder_dv5_tonemap_unavailable', 'encoder_hevc_hdr_unavailable']);
+const AUTO_SELECTION_REASONS = new Set(['connection_estimate', 'source_delivery', 'resume_source', 'source_selection', 'source_below_4k']);
 
 /** Ether's quality limitation codes as viewer text; an unknown code is never shown raw. */
-export function qualityLimitReason(code: string | undefined): string {
-  if (!code) return msg('player.qualityUnavailable');
+export function qualityLimitReason(code: string | undefined, fallback?: string): string {
+  if (!code) return fallback ?? msg('player.qualityUnavailable');
   if (QUALITY_REASONS.includes(code)) return msg(`player.qualityReason.${code}`);
+  if (DECODER_LIMITS.has(code)) return msg('player.qualityReason.decoder_profile_limit');
+  if (CONVERSION_LIMITS.has(code)) return msg('player.qualityReason.quality_service_unavailable');
   // A server may already send viewer text; a bare machine code it does not explain stays hidden.
-  return /^[a-z0-9_.-]+$/.test(code) ? msg('player.qualityReason.other') : code;
+  return /^[a-z0-9_.-]+$/i.test(code) ? fallback ?? msg('player.qualityReason.other') : code;
+}
+
+export function autoSelectionReasonText(reason: PlaybackPlan['autoSelectionReason']): string {
+  if (!reason) return '';
+  const message = reason.message?.trim();
+  if (message && !/^[a-z0-9_.-]+$/i.test(message)) return message;
+  return msg(`player.quality.autoReason.${AUTO_SELECTION_REASONS.has(reason.code) ? reason.code : 'other'}`);
 }
 
 function sourceHeight(resolution: string): number {
@@ -562,10 +575,14 @@ function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, s
   if (path.kind === 'direct') return msg('player.quality.playingLowerSource', sizes);
   const limit = plan.qualityLimitations?.find(candidate => candidate.height === sourceHeight(requested));
   const decision = path.decisionReason?.trim();
-  const decoderLimit = limit?.reason === 'decoder_profile_limit' || (!limit && decision
+  if (decision && /tone.map output limited by client processing budget/i.test(decision)) {
+    return msg('player.quality.playingBecause', { resolution: delivered, reason: msg('player.qualityReason.tone_map_limit') });
+  }
+  const decoderLimit = (limit?.reason && DECODER_LIMITS.has(limit.reason)) || (!limit && decision
     && /exceeds \d+p limit|exceeds \d+px width limit|video codec \S+ not supported|client lacks/i.test(decision));
   if (decoderLimit) return msg('player.quality.playingDeviceLimit', sizes);
-  const reason = limit ? qualityLimitReason(limit.reason) : decision && /\s/.test(decision) ? decision : '';
+  const reason = (limit && qualityLimitReason(limit.reason, '')) ||
+    (decision && /\s/.test(decision) && !/^transcode;/i.test(decision) ? decision : '');
   return reason ? msg('player.quality.playingBecause', { resolution: delivered, reason })
     : msg('player.quality.playingLowerOutput', sizes);
 }

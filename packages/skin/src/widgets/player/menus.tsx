@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
-import { adaptiveUnavailableNote, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
+import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionMenuChips, versionMenuGroups, versionRowStatus } from '../versions';
 
@@ -271,7 +271,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   ];
   const source = convertedFrom(groups.versions, selectedVersionId, view.playingLabel);
   const elsewhere = playingElsewhere(groups.versions, view.playingVersionId, view.playingLabel);
-  const autoReason = plan?.autoSelectionReason?.message?.trim() ?? '';
+  const autoReason = autoSelectionReasonText(plan?.autoSelectionReason);
   const adaptiveReason = adaptiveUnavailableNote(plan);
   const convertedTitle = source ? msg('player.quality.convertedFrom', { version: source }) : msg('player.quality.convertedFromCurrent');
   const hasConversions = view.qualityAuto || converted.length > 0 || !!serverStream;

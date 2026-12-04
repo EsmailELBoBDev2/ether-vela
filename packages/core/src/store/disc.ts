@@ -298,7 +298,7 @@ export class Disc {
   get canReturnToMenu(): boolean { return !!this.run?.playbackId; }
 
   menuReturnFailed(): void {
-    if (this.box.get().disc.status !== 'error') this.failStream('ui.discMenuServerEnded');
+    if (this.box.get().disc.status !== 'error') this.failStream('ui.discMenuReturnFailed');
   }
 
   async returnToMenu(): Promise<boolean> {
@@ -313,10 +313,12 @@ export class Disc {
       await opening;
       // BD-J may publish a scene before its real menu stream has even started.
       if (!reopened || !await this.waitForMenu(reopened, undefined, true)) return false;
+      const replayDeadline = Date.now() + streamedMenuReturnMs;
       // The BD-J VM owns the rendered page and focus. Repeat only the accepted input
       // that led to the chapter, stopping if the VM leaves its interactive stream.
       for (const input of steps) {
-        if (this.run !== reopened || !reopened.stream?.ready || !await this.send(input)) return false;
+        if (this.run !== reopened || !reopened.stream?.ready ||
+          !await this.send(input, undefined, undefined, replayDeadline)) return false;
       }
       return this.run === reopened && this.box.get().disc.session?.state.mode === 'stream' && !!reopened.stream?.ready;
     }
@@ -343,7 +345,7 @@ export class Disc {
           this.select(button);
         }
       }
-      return restored.mode === 'scene' || restored.mode === 'stream';
+      return restored.mode === 'scene' && restored.scene.id === scene;
     }
 
     if (state.mode === 'scene' && state.scene.overlay) return true;
@@ -385,7 +387,7 @@ export class Disc {
     return this.send({ action: 'playback', event, positionSeconds });
   }
 
-  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state): Promise<boolean> {
+  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state, replayDeadline?: number): Promise<boolean> {
     const run = this.run;
     const { id, api } = run ?? {};
     if (!run || !state || !id || !api || (state.mode === 'stream' && !run.stream?.ready) || !applies(state, intent)) return Promise.resolve(false);
@@ -393,14 +395,15 @@ export class Disc {
     const buttonInput = intent.action === 'select' || intent.action === 'activate';
     const write = run.writes.then(async () => {
       try {
-        for (let attempt = 0; attempt < 2; attempt++) {
+        let staleRetries = 0;
+        while (replayDeadline === undefined || Date.now() < replayDeadline) {
           const current = this.box.get().disc.session;
           if (this.run !== run || !current || !applies(current.state, intent)) return false;
           if (current.state.mode === 'stream' && !run.stream?.ready) return false;
           // A popup and the feature beneath it are the same target for a playback event.
           if (intent.action === 'playback') {
             if (!playbackId || playbackId !== run.playbackId) return false;
-          } else if ((attempt === 0 || !buttonInput) && !samePage(state, current.state)) return false;
+          } else if ((staleRetries === 0 || !buttonInput) && !samePage(state, current.state)) return false;
           try {
             run.menuInput = (intent.action === 'select' || intent.action === 'activate') &&
               current.state.mode === 'scene' && !current.state.scene.overlay
@@ -423,8 +426,15 @@ export class Disc {
             if (this.run !== run) return false;
             run.menuInput = undefined;
             run.lastStreamInput = undefined;
+            if (replayDeadline !== undefined && error instanceof VelaError && error.status === 425) {
+              // The VM explicitly refused the key before dispatch. It is safe to retry that key.
+              const delay = Math.max(250, serverWait(error));
+              if (Date.now() + delay >= replayDeadline) throw error;
+              await wait(delay, run.abort.signal);
+              continue;
+            }
             const latest = staleSession(error);
-            if (!latest || latest.id !== id) throw error;
+            if (!latest || latest.id !== id || staleRetries++ > 0) throw error;
             this.accept(run, latest);
             // A rejected operation was never applied. Re-check its target before retrying with a fresh key.
           }

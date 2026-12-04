@@ -2,7 +2,7 @@ import { expect, type App, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import type { Request } from 'playwright';
 import { runningBrowserPage } from '../muted-browser';
-import { videoState, waitForVideoPlayback } from './player-ready';
+import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 type Page = ReturnType<typeof runningBrowserPage>;
