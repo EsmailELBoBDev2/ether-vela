@@ -17,21 +17,25 @@ test('signs in and restores the session on an insecure HTTP origin', async ({ ap
     const response = await route.fetch({ url: new URL(requested.pathname + requested.search, mockOrigin).href, headers, maxRedirects: 0 });
     await route.fulfill({ response });
   });
-  await page.goto(insecureOrigin + '/vela/');
-  expect(await page.evaluate(() => ({
-    secure: window.isSecureContext,
-    serviceWorker: typeof navigator.serviceWorker,
-    uuid: typeof crypto.randomUUID,
-    subtle: typeof crypto.subtle,
-  }))).toEqual({ secure: false, serviceWorker: 'undefined', uuid: 'undefined', subtle: 'undefined' });
-  await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
-  await page.getByRole('textbox', { name: 'Username' }).fill('demo');
-  await page.getByRole('textbox', { name: 'Password' }).fill('vela');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  const home = page.getByRole('link', { name: 'Home', exact: true });
-  await home.waitFor();
-  await page.reload();
-  await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
-  await home.waitFor();
-  expect(new URL(page.url()).origin).toBe(insecureOrigin);
+  try {
+    await page.goto(insecureOrigin + '/vela/');
+    expect(await page.evaluate(() => ({
+      secure: window.isSecureContext,
+      serviceWorker: typeof navigator.serviceWorker,
+      uuid: typeof crypto.randomUUID,
+      subtle: typeof crypto.subtle,
+    }))).toEqual({ secure: false, serviceWorker: 'undefined', uuid: 'undefined', subtle: 'undefined' });
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    await page.getByRole('textbox', { name: 'Username' }).fill('demo');
+    await page.getByRole('textbox', { name: 'Password' }).fill('vela');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    const home = page.getByRole('link', { name: 'Home', exact: true });
+    await home.waitFor();
+    await page.reload();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    await home.waitFor();
+    expect(new URL(page.url()).origin).toBe(insecureOrigin);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
 });
