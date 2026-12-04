@@ -1006,3 +1006,40 @@ describe('pages and reads that held a title before it moved', () => {
     expect(store.getState().rows.resume?.value?.items.map(card => `${card.id}@${card.libraryId}`)).toEqual(['m1@library-B']);
   });
 });
+
+test('a See all page reading its next page when it is dropped for a moved title does not bring its old cards back', async () => {
+  const stalled = Promise.withResolvers<void>();
+  let parent = 'library-A';
+  const titles = () => [{ ...film, ParentId: parent }, ...Array.from({ length: 70 }, (_, i) => ({ ...film, Id: `c${i}`, Name: `C ${i}`, ParentId: 'library-C' }))];
+  signedInRoutes({
+    'GET /jf/Users/A/Items/Resume': async ({ url }: Seen) => {
+      const start = Number(url.searchParams.get('StartIndex') ?? 0), limit = Number(url.searchParams.get('Limit') ?? 100);
+      if (start > 0) await stalled.promise;
+      const all = titles();
+      return { Items: all.slice(start, start + limit), TotalRecordCount: all.length };
+    },
+    'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+  });
+  const store = await signedIn();
+  try {
+    hide(store, 'library-B');
+    await store.home.load();
+    await store.rows.load('resume', false, true);
+    const more = store.rows.load('resume', true, true);
+    parent = 'library-B';
+    await store.home.load();
+    expect(store.getState().rows.resume?.value).toBeUndefined();
+    const leaks: string[] = [];
+    const stop = store.subscribe(() => {
+      const state = store.getState();
+      if (withoutHiddenLibraries(state.rows.resume?.value?.items ?? [], homeHiddenLibraries(state)).some(card => card.id === 'm1')) leaks.push(state.rows.resume?.load ?? 'none');
+    });
+    stalled.resolve();
+    await more;
+    await until(() => store.getState().rows.resume?.load !== 'loading');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    stop();
+    expect(leaks).toEqual([]);
+    expect(store.getState().rows.resume?.value?.items.find(card => card.id === 'm1')?.libraryId ?? 'library-B').toBe('library-B');
+  } finally { stalled.resolve(); }
+});
