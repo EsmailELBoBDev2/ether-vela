@@ -202,8 +202,18 @@ export function validate(schema: Schema, value: unknown, at = '', root: Schema =
   if ('const' in schema && value !== schema.const) return [`${at}: is not ${JSON.stringify(schema.const)}`];
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not one of ${schema.enum.length} values`];
   if (Array.isArray(schema.anyOf)) {
+    const options = schema.anyOf as Schema[];
+    const kind = value && typeof value === 'object' && 'type' in value ? value.type : undefined;
+    // Prefer branches whose node type matches. A different node type cannot explain an invalid row.
+    const compatible = kind === undefined ? options : options.filter(option => {
+      const definition = typeof option.$ref === 'string'
+        ? (root.$defs as Record<string, Schema>)[option.$ref.replace('#/$defs/', '')]
+        : option;
+      const tag = (definition?.properties as Record<string, Schema> | undefined)?.type;
+      return !(tag && ('const' in tag && tag.const !== kind || Array.isArray(tag.enum) && !tag.enum.includes(kind)));
+    });
     let closest: string[] | undefined;
-    for (const option of schema.anyOf as Schema[]) {
+    for (const option of compatible.length ? compatible : options) {
       const problems = validate(option, value, at, root);
       if (problems.length === 0) return [];
       // The closest branch (fewest problems) explains the failure best.

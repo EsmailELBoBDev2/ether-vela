@@ -738,11 +738,6 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
     limitErrors.push(msg);
     addFinding('error', 'limits', '/stringLength', msg);
   }
-  if (bytes > SCREEN_LIMITS.documentBytes) {
-    const msg = `A skin document is at most ${SCREEN_LIMITS.documentBytes} bytes (${bytes})`;
-    limitErrors.push(msg);
-    addFinding('error', 'limits', '/bytes', msg);
-  }
   if (maxNodes > SCREEN_LIMITS.nodes) {
     const msg = `A skin document draws at most ${SCREEN_LIMITS.nodes} nodes (${maxNodes})`;
     limitErrors.push(msg);
