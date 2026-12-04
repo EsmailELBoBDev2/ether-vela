@@ -15,6 +15,7 @@ import { useLiveContext } from './live';
 import { logoIdentity } from './logo';
 import { programmeFocusFrame, monogram } from './geometry';
 import { guideEscapeKey } from './navigation';
+import { remoteEventSource } from '../../tv-focus';
 import type { GuideLook } from './look';
 
 export function Glyph({ name, size, color }: { name: string; size: number; color: string }) {
@@ -148,7 +149,8 @@ export function Press(props: PressProps) {
       toolbar: region === 'toolbar',
       focusChanged,
     } : null);
-    if (target && Platform.isTV && focusable !== false) setNode(findNodeHandle(target) ?? undefined);
+    if (target && (Platform.isTV || remoteEventSource() === 'android' && handlesKeys) && focusable !== false)
+      setNode(findNodeHandle(target) ?? undefined);
   }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged]);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
