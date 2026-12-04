@@ -25,6 +25,7 @@ export interface CellProps {
   rowTop: number;
   scrollY: SharedValue<number>;
   selected: boolean;
+  preferFocus?: boolean;
   focus?: GuideRowFocus;
   /** The timeline's horizontal scroll, for the label that keeps clear of the panel's edge. */
   scrollX: SharedValue<number>;
@@ -101,6 +102,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
       lift
       programmeFrame={!Platform.isTV || selected || nearViewportEdge(props) ? { left: left + 2, width: Math.max(2, width - 4), viewportWidth: props.visibleWidth, scrollX, top, height, rowTop: props.rowTop, viewportHeight: props.visibleHeight, scrollY: props.scrollY } : undefined}
       focusable={!Platform.isTV}
+      hasTVPreferredFocus={props.preferFocus || undefined}
       nativeID={id}
       testID={id}
       label={label}
@@ -151,7 +153,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
-  && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.focus === b.focus && a.scrollX === b.scrollX
+  && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.preferFocus === b.preferFocus && a.focus === b.focus && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name
   && a.programme.at === b.programme.at && a.programme.span === b.programme.span

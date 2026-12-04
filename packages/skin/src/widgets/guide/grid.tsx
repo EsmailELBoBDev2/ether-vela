@@ -855,6 +855,8 @@ function SharedGuideGrid(props: GridProps) {
   }, [rowFocus]);
   const keyHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null, key: string, prevent: () => void) => events.current.onKey(channel, programme, key, prevent), []);
   const focusHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
+    if (followsChildFocus && programme)
+      setFocusTarget(target => target?.channel === channel.id && target.programme === programme.id ? undefined : target);
     if (pending.current && !nativeReady) {
       // Keep the details on the actual focused cell while another destination loads.
       events.current.select(channel, programme);
@@ -864,7 +866,7 @@ function SharedGuideGrid(props: GridProps) {
       if (programme) focusMinute.current = programmeMinute(programme, focusMinute.current);
       events.current.select(channel, programme);
     }
-  }, [nativeReady]);
+  }, [nativeReady, followsChildFocus]);
   const onBody = (e: LayoutChangeEvent) => {
     const { width: w, height: h } = e.nativeEvent.layout;
     // A retained route reports zero size while the player covers it. Keep its
@@ -904,6 +906,7 @@ function SharedGuideGrid(props: GridProps) {
     selectedMinute={!nativeReady && item.id === selected.channel ? focusMinute.current : -1}
     selectedProgramme={!nativeReady && item.id === selected.channel ? selected.programme : ''}
     focusTarget={item.id === focusTarget?.channel ? focusTarget.programme : undefined}
+    preferFocus={followsChildFocus && props.active && positioned}
     scrollX={scrollX} onFocus={focusHandler} onPress={props.onPress} onKey={keyHandler} onWatch={props.onWatch}
   />;
   return (
