@@ -19,7 +19,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
-import { declaredPageTop, pageHeaderInset, PageHeaderBottom, pageViewport } from './page-header';
+import { declaredPageTop, PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
 import { clearHeaderPaint, createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
@@ -1007,7 +1007,9 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
-  const translated = selectViewport(host, 'box-style', boxTranslation(own, text.fontSize, stableRadiusFor(node)));
+  const pageBottom = usePageTopForRows(own, host);
+  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
+  const translated = selectViewport(host, 'box-style', pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   if (translated.fx.hidden) return null;
   const style = usePreviewArtworkStyle(node, shrinkFor(translated.style, own, parentDirection) as typeof translated.style);
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
@@ -1257,6 +1259,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
+  // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
+  // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
+  const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
+  if (anchoredNavMenu) rows.top = rows.top!.replace('100%', '0px');
   // Before the measured overflow is available, confine the destinations to a scrollable row.
   // Once More is present its popup needs to draw outside the row.
   if (node.fit === 'nav' && !env.navOut?.length && !measuring) rows['overflow-x'] = 'auto';
@@ -1282,7 +1288,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
   const parentDirection = useContext(Direction);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
-  const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
+  const pageBottom = usePageTopForRows(own, host);
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
   const translated = selectViewport(host, 'box-style', headerTop !== undefined
     ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
@@ -1836,6 +1842,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
+        navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
         guidedTVModal={guidedTV && node.profileMenu && style.position === 'absolute'}>
         {element}
       </EscapeScope>
@@ -2443,7 +2450,7 @@ function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
   const parentDirection = useContext(Direction);
-  const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
+  const pageBottom = usePageTopForRows(own, host);
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
   const { style, fx } = selectViewport(host, 'box-style', pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   const instant = useContext(InstantContent);

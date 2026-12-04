@@ -6,7 +6,7 @@ import { ScreenActive } from './screen-active';
 // the flag. On TV an open scope takes focus when it opens and keeps it until it closes.
 // Press buttons register here by element id, so focus can be moved to one by id (Escape's
 // returnFocus, and a press's `focus`).
-import { createContext, createElement, useContext, useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { msg } from '@vela/core';
 import { useHost } from './host';
@@ -15,11 +15,13 @@ import { holdBack } from './menu-key';
 import { restoreRouteFocus, returnFocusTarget } from './route-focus-policy';
 import { viewerPressedSince } from './route-focus';
 import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
+import { navMenuFrame } from './nav-fit';
 
 /** A press button that can take focus: a DOM element on the web, a native view on TV. */
 export interface Focusable {
   focus?(): void;
   requestTVFocus?(): void;
+  measureInWindow?(callback: (x: number, y: number, width: number, height: number) => void): void;
 }
 
 interface Scope {
@@ -198,26 +200,39 @@ interface ScopeProps {
   /** The scope's own view on TV (a focus guide): it takes focus when the scope opens. */
   guide?: { current: Focusable | null };
   guidedTVModal?: boolean;
+  navMenu?: { width: number; headerBottom: number };
   children: ReactNode;
 }
 
 /** Wraps a node that names `escape` flags: registers its scope and counts it for its descendants. */
-export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, children }: ScopeProps) {
+export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu, children }: ScopeProps) {
   const host = useHost();
   const active = useContext(ScreenActive);
   const level = useContext(Level) + 1;
   const latest = useRef({ host, flags, returnFocus, active });
   latest.current = { host, flags, returnFocus, active };
   const open = active && selectEnv(host.env, 'flags', `scope:${flags.join(',')}`, open => scopeOpen(flags, open));
+  const modal = !!navMenu || guidedTVModal;
+  const anchored = !!navMenu;
+  const [anchor, setAnchor] = useState<{ right: number; bottom: number }>();
+  useLayoutEffect(() => {
+    if (!open || !anchored || !returnFocus) return;
+    const opener = targets.get(returnFocus)?.view ?? domElement(returnFocus);
+    let live = true;
+    opener?.measureInWindow?.((x, y, width, height) => {
+      if (live && width > 0 && height > 0) setAnchor({ right: x + width, bottom: y + height });
+    });
+    return () => { live = false; };
+  }, [open, anchored, returnFocus]);
 
   // Open: Back closes it, and on TV focus moves into it once it is drawn (the guide hands focus
   // to its first item), so a menu over the page is never skipped for what lies behind it.
   useEffect(() => {
-    if (!open || guidedTVModal) return;
+    if (!open || modal) return;
     if (Platform.isTV && guide) requestAnimationFrame(() => guide.current && focusOn(guide.current));
     if (Platform.OS === 'web') return;
     return holdBack(escapeInnermost);
-  }, [open, guide, guidedTVModal]);
+  }, [open, guide, modal]);
 
   useEffect(() => {
     const openFlags = () => openScopeFlags(latest.current.flags, latest.current.host.env.flags, latest.current.active);
@@ -254,18 +269,19 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, children
     });
   };
   const dismiss = () => { escapeInnermost(); };
-  const content = guidedTVModal && open
+  const menuFrame = navMenu && navMenuFrame(host.viewport, anchor ?? { right: host.viewport.width, bottom: navMenu.headerBottom }, navMenu.width);
+  const content = modal && open
     ? createElement(Modal, {
         visible: true, transparent: true, statusBarTranslucent: true, navigationBarTranslucent: true,
         onShow: show, onRequestClose: dismiss,
       }, createElement(View, { style: StyleSheet.absoluteFill, accessibilityViewIsModal: true },
         createElement(Pressable, {
           style: StyleSheet.absoluteFill, focusable: false, onPress: dismiss,
-          accessibilityRole: 'button', accessibilityLabel: msg('ui.close'), testID: 'profile-menu-modal-dismiss',
+          accessibilityRole: 'button', accessibilityLabel: msg('ui.close'), testID: navMenu ? 'nav-menu-modal-dismiss' : 'profile-menu-modal-dismiss',
         }),
-        children,
+        menuFrame ? createElement(View, { pointerEvents: 'box-none', style: { position: 'absolute', ...menuFrame } }, children) : children,
       ))
-    : children;
+    : navMenu ? null : children;
   return createElement(Level.Provider, { value: level }, content);
 }
 

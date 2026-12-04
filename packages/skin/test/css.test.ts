@@ -41,6 +41,16 @@ describe('length expressions', () => {
     expect(length('calc(-1 * 8px)', m)).toBe(-8);
   });
 
+  test('short landscape hero padding starts below the measured navigation', async () => {
+    const { pageViewport } = await import('../src/page-header');
+    const { copyColumn } = await import('../src/resolve/vela-base/home');
+    const short = copyColumn.states!.find(state => state.when.some(condition => condition.test === 'env.shortLandscape'));
+    const padding = short?.style?.['padding-top'];
+    expect(padding).toBeDefined();
+    const landscape = measure(844, 390, 16, 'y');
+    expect(length(padding!, { ...landscape, viewport: pageViewport(landscape.viewport, 78) })).toBe(90);
+  });
+
   test('clamp keeps the preferred value between its bounds', () => {
     const at = (width: number) => length('clamp(12px, 2vw, 24px)', measure(width));
     expect(at(400)).toBe(12);

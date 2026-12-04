@@ -1,7 +1,7 @@
 // A navigation row kept to one line (`fit: 'nav'`): which destinations leave for More, the copy
 // that measures the row, the bindings documents read, and the skins whose top bars use it.
 import { describe, expect, test } from 'bun:test';
-import { fitKey, measureCopy, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
+import { fitKey, measureCopy, navMenuFrame, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 import { navItem } from '../src/resolve/vela-base/shell';
@@ -81,6 +81,13 @@ describe('navOverflow', () => {
     expect(sameOverflow(['a', 'b'], ['b', 'a'])).toBe(false);
     expect(sameOverflow([], ['a'])).toBe(false);
   });
+});
+
+test('the fitted destination menu opens below the trigger and within title-safe edges', () => {
+  const viewport = { width: 1280, height: 720, insets: { left: 35, right: 35, bottom: 25 } };
+  expect(navMenuFrame(viewport, { right: 944, bottom: 91 }, 320)).toEqual({ left: 43, right: 336, top: 91, bottom: 33 });
+  expect(navMenuFrame(viewport, { right: 210, bottom: 91 }, 320).right).toBe(917);
+  expect(navMenuFrame(viewport, { right: 1280, bottom: 700 }, 320)).toMatchObject({ right: 43, top: 643 });
 });
 
 describe('the measuring copy', () => {

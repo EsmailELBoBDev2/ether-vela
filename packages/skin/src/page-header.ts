@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, use, useContext } from 'react';
 import { points, type Viewport } from './css';
 import type { SkinHost } from './host';
 import { headerInsetOf } from './resolve/inherit';
@@ -19,6 +19,12 @@ export function declaredPageTop(host: Pick<SkinHost, 'doc' | 'env' | 'viewport'>
 
 export function usePageTop(host?: SkinHost): number {
   return useContext(PageHeaderBottom) ?? (host ? declaredPageTop(host) : 0);
+}
+
+export function usePageTopForRows(rows: Record<string, string>, host: SkinHost): number | undefined {
+  if (Object.values(rows).some(value => value.includes(pageHeaderInset))) {
+    return use(PageHeaderBottom) ?? declaredPageTop(host);
+  }
 }
 
 export function pageViewport(viewport: Viewport, bottom: number | undefined): Viewport {
