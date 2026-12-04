@@ -9,7 +9,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
 import { createHeaderPaint, hasHomeHero, shellHeader } from './shell-header';
 import { memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
-import { Animated as RNAnimated, Platform, StyleSheet, View } from 'react-native';
+import { Animated as RNAnimated, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { useFocusStyles } from './focus';
@@ -25,12 +25,13 @@ import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
 import { plainBox } from './plain-box';
 import { liteRender } from './device-tier';
-import { sameOverflow } from './nav-fit';
+import { hasNavFit, initialNavOverflow, sameOverflow } from './nav-fit';
 import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, plainBoxes, screenPress, scrollListeners, type RouteLayoutValue, uiOf } from './render-shared';
+import { CompactHeroCopy } from './render-shared';
 
 export { ScreenActive } from './screen-active';
 export { page } from './render-box';
@@ -51,7 +52,11 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   }, [host.doc]);
   // The destinations the navigation row has no room for (nav.more, dest.more): the shell's own state.
   const [fit, setFit] = useState<{ shell: RNode; out: string[] }>();
-  const navOut = fit?.shell === node ? fit.out : undefined;
+  const hasFit = useMemo(() => hasNavFit(node), [node]);
+  const { navigation, libraries, canLive } = host.env;
+  const initialOut = useMemo(() => hasFit ? initialNavOverflow({ navigation, libraries, canLive }) : undefined,
+    [hasFit, navigation, libraries, canLive]);
+  const navOut = fit?.shell === node ? fit.out : initialOut;
   const reportNav = useCallback((out: string[] | undefined) => setFit(old => {
     if (!out) return old?.shell === node ? undefined : old;
     return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
@@ -94,6 +99,8 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
 }) {
   useFocusStyles();
   useSearchPaint(host.env.search, 'settled');
+  const { fontScale } = useWindowDimensions();
+  const compactHero = host.env.route === 'home' && host.env.small && fontScale > 2;
   const opening = useRouteFocus(opensWithFocus(host.env.route, Platform.isTV, Platform.OS));
   const focus = openingFocus ? opening : null;
   const episodeNav = useMemo(episodeNavigation, []);
@@ -159,7 +166,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
     <>
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
-          <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}>
+          <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}><CompactHeroCopy.Provider value={compactHero}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
                 {floatingLibraryNav && host.env.load !== 'ready' ? (
@@ -167,7 +174,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
                 ) : <SkinNode node={node} ctx={rootCtx} route after={after} />}
               </HiddenLibraryNav.Provider>
             </InstantContent.Provider>
-          </RouteLead.Provider></RouteLayout.Provider>
+          </CompactHeroCopy.Provider></RouteLead.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
       </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
       {cover || leaving ? (

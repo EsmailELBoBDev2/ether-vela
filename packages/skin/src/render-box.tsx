@@ -9,7 +9,7 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
-import { heroResumeLayout, restartAction, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction } from './restart-action';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
@@ -120,10 +120,11 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const room = useRef(0);
   const row = useRef(0);
   const items = useRef(new Map<string, FitItem>());
-  const frame = useRef(0);
+  const frame = useRef<number | null>(null);
   const update = useCallback(() => {
-    cancelAnimationFrame(frame.current);
+    if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
+      frame.current = null;
       const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
       // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
       if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
@@ -132,7 +133,11 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   }, [report]);
   useEffect(() => {
     update();
-    return () => { cancelAnimationFrame(frame.current); report(undefined); };
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      report(undefined);
+    };
   }, [report, update]);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
@@ -308,6 +313,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const parentGroup = useGroupLook(node);
   const focusPaint = supportsGroupFocusPaint(node) ? use(GroupFocusPaint) : null;
   const band = useContext(Band);
+  const resume = useContext(PressLabelContent) === 'resume';
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
   if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
@@ -316,6 +322,7 @@ export function PlainBox({ node, ctx, renderNode: SkinNode }: { node: Extract<RN
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
   wrapActionRow(node, rows);
+  if (resume) fitHeroResumePart(node, rows);
   const { text, fx, style } = useBoxLayout(node, rows, host);
   const pointer = useBoxPointer(style);
   if (fx.hidden) return null;
@@ -383,6 +390,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const host = useHost();
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
+  const inResume = useContext(PressLabelContent) === 'resume';
   const lead = useContext(RouteLead);
   const { env } = host;
   const titleControl = node.testId === 'detail-close' || node.testId === 'detail-back' ? node.testId : undefined;
@@ -517,8 +525,13 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
+  const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
   if (actionLabel) rows['max-width'] ??= '100%';
   wrapActionRow(node, rows);
+  if (resume) growHeroResume(rows);
+  if (inResume) fitHeroResumePart(node, rows);
+  const versions = node.press?.action === 'openVersions';
+  if (versions && rows['flex-direction'] === 'row') rows['flex-wrap'] = 'wrap';
   // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
   // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
   const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
@@ -543,7 +556,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   }
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
-  let style = baseStyle;
+  let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
   const availableWidth = cardExpansion ? selectViewport(host, 'preview-width', viewportWidth) : 0;
   const previewLayout = cardExpansion && typeof style.width === 'number'
     ? { artwork: cardExpansion.artwork, artworkHeight: style.width * cardExpansion.artHeightPerWidth, maxWidth: availableWidth, expand: cardExpansion.expand } : null;
@@ -697,7 +710,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       </Inherited.Provider>
     );
   }
-  if (node.press) content = <PressLabelContent.Provider value={actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
+  if (node.press) content = <PressLabelContent.Provider value={resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
   const scrimTail = 32;
   const scrimBarHeight = header?.height || 80;

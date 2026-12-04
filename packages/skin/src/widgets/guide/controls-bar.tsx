@@ -1,3 +1,4 @@
+import { controlHeight } from '../../control-height';
 // The guide's controls: chips, pills and the pieces of its toolbar (days, the time stepper,
 // "Now", zoom, full guide, favourites, the channel filter and the owner's named Guides).
 import { LinearGradient } from 'expo-linear-gradient';
@@ -61,7 +62,7 @@ export function Chip({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 7,
-        height,
+        ...controlHeight(height),
         paddingHorizontal: 14,
         flexShrink: 0,
         borderRadius: look.radiusControl,
@@ -203,7 +204,7 @@ export function DayChips({
               {d.label}
             </Line>
             {d.offset < 0 || d.offset > 1 ? (
-              <Line look={look} size={12} color={on ? look.inkInverse : look.ink} style={{ opacity: 0.62 }}>
+              <Line look={look} size={12} color={on ? look.inkInverse : look.inkSecondary}>
                 {d.date}
               </Line>
             ) : null}
@@ -299,7 +300,7 @@ export function Segments<T extends string | number>({
             onPress={() => onPick(o.value)}
             hitSlop={compact ? { top: 4, bottom: 4 } : undefined}
             style={({ focused }) => ({
-              height: compact ? COMPACT.size : 44,
+              ...controlHeight(compact ? COMPACT.size : 44),
               paddingHorizontal: 12,
               justifyContent: 'center',
               borderRadius: look.radiusControl,

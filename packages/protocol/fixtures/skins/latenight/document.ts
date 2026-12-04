@@ -7,7 +7,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.26';
+const id = 'latenight', version = '1.0.28';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -75,7 +75,7 @@ const moreChannels: Node = { type: 'box', when: [{ test: 'nav.more' }], style: {
 const nav: Node = { type: 'box', role: 'navigation', when: [{ test: 'env.viewer' }], motion: 'navIn',
   style: { position: 'absolute', ...inset(bezel.normal), bottom: 'auto', 'z-index': '20', 'pointer-events': 'none' },
   wide: { ...inset(bezel.wide), bottom: 'auto' }, small: { ...inset(bezel.small), bottom: 'auto' }, children: [
-    { type: 'box', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', 'pointer-events': 'none', 'border-radius': `${radius.normal} ${radius.normal} 0px 0px`, 'background-color': '$scrim-top', 'backdrop-filter': 'blur(6px)' },
+    { type: 'box', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', bottom: '0px', 'pointer-events': 'none', 'border-radius': `${radius.normal} ${radius.normal} 0px 0px`, 'background-color': '$scrim-solid', 'backdrop-filter': 'blur(6px)' },
       wide: { 'border-radius': `${radius.wide} ${radius.wide} 0px 0px` }, small: { 'border-radius': '0px' } },
     { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '8px 8px', height: '78px', 'box-sizing': 'border-box', ...gutter, 'pointer-events': 'auto' },
       small: { height: '58px', ...gutterSmall, gap: '6px 6px', 'padding-top': '0px' } as Style, children: [
@@ -326,10 +326,10 @@ const rankedCard: Node = { type: 'box', style: { display: 'flex', 'flex-directio
 const row: Node = { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', gap: '2px 2px', 'padding-bottom': '22px' }, small: { 'padding-bottom': '14px' }, children: [
   { type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '12px 12px', ...gutter }, small: gutterSmall, children: [
     { type: 'text', text: 'CH {index.label}', style: { ...osdText('22px'), 'font-variant-numeric': 'tabular-nums', 'flex-shrink': '0' }, small: { 'font-size': '19px' } },
-    { type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'min-width': '0px', 'max-width': '100%', height: '38px', 'box-sizing': 'border-box', 'padding-left': '22px', 'padding-right': '16px', 'background-color': '$label', 'border-radius': '2px',
+    { type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'flex-shrink': '1', 'min-width': '0px', 'max-width': '100%', 'min-height': '38px', 'box-sizing': 'border-box', padding: '4px 16px 4px 22px', 'background-color': '$label', 'border-radius': '2px',
         'background-image': 'linear-gradient(90deg, $tape-red 0px, $tape-red 5px, $tape-orange 5px, $tape-orange 10px, $tape-yellow 10px, $tape-yellow 15px, transparent 15px)', 'box-shadow': '3px 3px 0px $shadow', rotate: '-0.6' } as Style,
-      small: { height: '32px', 'padding-left': '20px', 'padding-right': '12px' }, children: [
-        { type: 'text', text: '{row.name}', role: 'heading', level: 2, style: { 'font-family': marker, 'font-size': '21px', 'line-height': '1', color: '$ink-on-label', 'white-space': 'nowrap', 'line-clamp': '1', 'padding-top': '3px' }, small: { 'font-size': '17px' } },
+      small: { 'min-height': '32px', 'padding-left': '20px', 'padding-right': '12px' }, children: [
+        { type: 'text', text: '{row.name}', role: 'heading', level: 2, style: { 'font-family': marker, 'font-size': '21px', 'line-height': '1.1', color: '$ink-on-label', 'line-clamp': '2' }, small: { 'font-size': '17px' } },
       ] },
   ] },
   { type: 'box', style: { position: 'relative', display: 'flex', 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none' }, children: [
