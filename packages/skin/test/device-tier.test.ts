@@ -1,9 +1,24 @@
 import { describe, expect, test } from 'bun:test';
-import { deviceFacts, liteShadow, renderTier, type DeviceFacts } from '../src/device-tier';
+import { artworkWidthForDevice, deviceFacts, liteShadow, renderTier, type DeviceFacts } from '../src/device-tier';
 
 const p720 = { width: 1280, height: 720 };
 const p1080 = { width: 1920, height: 1080 };
 const p4k = { width: 3840, height: 2160 };
+
+describe('TV artwork width', () => {
+  test('caps small-memory televisions without upscaling smaller requests', () => {
+    const facts = { tv: true, totalMemoryMiB: 975 };
+    expect(artworkWidthForDevice(3840, facts)).toBe(1280);
+    expect(artworkWidthForDevice(960, facts)).toBe(960);
+    expect(artworkWidthForDevice(1920, { tv: true, lowRam: true })).toBe(1280);
+  });
+
+  test('preserves requested artwork width for larger TVs, unknown memory and non-TVs', () => {
+    expect(artworkWidthForDevice(3840, { tv: true, totalMemoryMiB: 1950 })).toBe(3840);
+    expect(artworkWidthForDevice(1920, { tv: true, totalMemoryMiB: 0 })).toBe(1920);
+    expect(artworkWidthForDevice(1920, { tv: false, totalMemoryMiB: 975 })).toBe(1920);
+  });
+});
 
 describe('render tier', () => {
   test('the lab tx1-box (H313: 4x A53, 32-bit, 2 GB, low-RAM flag, 720p) renders lite', () => {

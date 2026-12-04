@@ -3,10 +3,11 @@
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
-import { Dimensions, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer, velaDownloads } from '@vela/player';
 import { setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
 
@@ -47,11 +48,7 @@ export function aboutApp(): { version: string; build: string; platform: string }
   return { version: config.appVersion, build: code ? String(code) : '', platform: PLATFORM_NAMES[device().platform] ?? '' };
 }
 
-/** The longer side of the screen in pixels, at most twice its points and never above 4K. */
-export function screenArtWidth(): number {
-  const { width, height, scale } = Dimensions.get('screen');
-  return Math.min(3840, Math.ceil(Math.max(width, height, 960) * Math.min(2, scale)));
-}
+export { screenArtWidth };
 
 export function platform(): VelaPlatform {
   return {
