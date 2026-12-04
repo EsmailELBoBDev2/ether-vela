@@ -288,7 +288,7 @@ export class Home {
     const epoch = this.session.epoch;
     const stop = adapter.onLibrariesNamed((named, moved) => {
       if (epoch !== this.session.epoch) return;
-      this.box.update('home', home => this.withLate(home));
+      this.box.update('home', home => this.withLate(moved ? this.unplaced(home, moved) : home));
       // A page from Home holding a title the server moved (a read was sent its new ParentId) goes,
       // and reads again when opened (at once, open); no card is named anew.
       const shelves = new Set(this.box.get().home.value?.rows.map(row => row.id));
@@ -311,6 +311,30 @@ export class Home {
     // lookups run on behind the read either way and reach Home above.
     adapter.waitForLibraries?.(() => !!homeHiddenLibraries(this.box.get())?.length);
     this.naming = { adapter, stop: () => { stop(); adapter.waitForLibraries?.(undefined); } };
+  }
+
+  /** Home without the library of the titles the server moved (`moved`) on its heroes and on its
+   * server-wide shelves (a library's own shelf names it by that library): they are left out while
+   * a library is hidden until the library they are in now is named. The same Home when none changes. */
+  private unplaced(home: HomeState, moved: ReadonlySet<string>): HomeState {
+    const value = home.value;
+    if (!value) return home;
+    const clear = (cards: Card[]) => {
+      if (!cards.some(card => card.libraryId !== undefined && moved.has(card.showId || card.id))) return cards;
+      return cards.map(card => {
+        if (card.libraryId === undefined || !moved.has(card.showId || card.id)) return card;
+        const { libraryId: _moved, ...rest } = card;
+        return rest;
+      });
+    };
+    const hero = clear(value.hero);
+    const rows = value.rows.map(row => {
+      if (/^library:[^:]+:/.test(row.id)) return row;
+      const items = clear(row.items);
+      return items === row.items ? row : { ...row, items };
+    });
+    if (hero === value.hero && rows.every((row, index) => row === value.rows[index])) return home;
+    return { ...home, value: { ...value, hero, rows } };
   }
 
   /** The libraries the server has named for the viewer so far (LateLibraries.namedLibraries). */

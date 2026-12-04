@@ -1043,3 +1043,108 @@ test('a See all page reading its next page when it is dropped for a moved title 
     expect(store.getState().rows.resume?.value?.items.find(card => card.id === 'm1')?.libraryId ?? 'library-B').toBe('library-B');
   } finally { stalled.resolve(); }
 });
+
+describe('a move learned after Home was read', () => {
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  const reads = (seen: Seen[], path: string) => seen.filter(({ url }) => url.pathname === path).length;
+  type Store = Awaited<ReturnType<typeof signedIn>>;
+  /** Home's titles on show, heroes and shelves, as `id@library`, left out as the viewer's hidden libraries say. */
+  const onHome = (store: Store) => {
+    const state = store.getState();
+    const hidden = homeHiddenLibraries(state);
+    const value = state.home.value;
+    return [...withoutHiddenLibraries(value?.hero ?? [], hidden), ...(value?.rows ?? []).flatMap(row => withoutHiddenLibraries(row.items, hidden))].map(card => card.id);
+  };
+  const labels = (store: Store) => store.getState().home.value!.rows[0]!.items.map(card => `${card.id}@${card.libraryId}`);
+  const heroes = (store: Store) => store.getState().home.value!.hero.map(card => `${card.id}@${card.libraryId}`);
+
+  test('a See all read that learns a title moved to a hidden library takes it off Home', async () => {
+    let parent = 'library-A';
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B')] },
+    });
+    const store = await signedIn();
+    hide(store, 'library-B');
+    await store.home.load();
+    expect(onHome(store)).toContain('m1');
+    parent = 'library-B';
+    await store.rows.load('resume');
+    await settle();
+    expect(onHome(store)).not.toContain('m1');
+    expect(labels(store)).toEqual(['m1@library-B']);
+  });
+
+  test('a refresh whose views are slow takes a moved hero off Home, and places it once they answer', async () => {
+    let parent = 'library-A';
+    let slow: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent, BackdropImageTags: ['b'], UserData: { PlaybackPositionTicks: 600_000_000 } }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': async () => { await slow?.promise; return { Items: [view('library-A'), view('library-B')] }; },
+    });
+    const store = await signedIn();
+    hide(store, 'library-B');
+    await store.home.load();
+    expect(heroes(store)).toEqual(['m1@library-A']);
+    parent = 'library-B';
+    slow = Promise.withResolvers<void>();
+    const leaks: string[] = [];
+    const stop = store.subscribe(() => { if (onHome(store).includes('m1') && heroes(store)[0] !== 'm1@library-A') leaks.push(heroes(store)[0]!); });
+    try {
+      await store.home.refresh('mutation');
+      expect(onHome(store)).not.toContain('m1');
+      slow.resolve();
+      await until(() => heroes(store)[0] === 'm1@library-B');
+      expect(onHome(store)).not.toContain('m1');
+      stop();
+      expect(leaks).toEqual([]);
+    } finally { slow.resolve(); stop(); }
+  }, 5_000);
+
+  for (const from of ['a folder', 'no ParentId'] as const) {
+    test(`a title its ancestors placed, from ${from}, moved to a folder in another library is looked up again`, async () => {
+      let parent: string | undefined = from === 'a folder' ? 'folder-a' : undefined;
+      let library = 'library-A';
+      const seen = signedInRoutes({
+        'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ...(parent ? { ParentId: parent } : {}) }], TotalRecordCount: 1 }),
+        'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+        'GET /jf/Items/m1/Ancestors': () => [view(library)],
+      });
+      const store = await signedIn();
+      hide(store, 'library-C');
+      await store.home.load();
+      expect(labels(store)).toEqual(['m1@library-A']);
+      // Read again unchanged: nothing more is asked.
+      await store.home.load();
+      expect(reads(seen, '/jf/Items/m1/Ancestors')).toBe(1);
+      parent = 'folder-b';
+      library = 'library-B';
+      await store.home.load();
+      expect(labels(store)).toEqual(['m1@library-B']);
+      expect(reads(seen, '/jf/Items/m1/Ancestors')).toBe(2);
+    });
+  }
+
+  test('a title its ancestors placed whose ParentId becomes a hidden library, with slow views, ends in that library', async () => {
+    let parent = 'folder-a';
+    let slow: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+    signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': () => ({ Items: [{ ...film, ParentId: parent }], TotalRecordCount: 1 }),
+      'GET /jf/Users/A/Views': async () => { await slow?.promise; return { Items: [view('library-A'), view('library-B')] }; },
+      'GET /jf/Items/m1/Ancestors': [view('library-A')],
+    });
+    const store = await signedIn();
+    hide(store, 'library-B');
+    await store.home.load();
+    expect(labels(store)).toEqual(['m1@library-A']);
+    parent = 'library-B';
+    slow = Promise.withResolvers<void>();
+    try {
+      await store.home.load();
+      expect(onHome(store)).not.toContain('m1');
+      slow.resolve();
+      await until(() => labels(store)[0] === 'm1@library-B');
+      expect(onHome(store)).not.toContain('m1');
+    } finally { slow.resolve(); }
+  }, 5_000);
+});

@@ -58,8 +58,9 @@ interface LibraryLookups {
     views: Map<string, string>;
     /** Library of each movie or series read server-wide, by its id. */
     libraryOf: Map<string, string>;
-    /** The ParentId (without case or dashes) a library in libraryOf was named by, for those a
-     * row's ParentId named: a read sent another one does not use it (named). */
+    /** The ParentId (without case or dashes; '' for none) the row had when a library in libraryOf
+     * was named, by that ParentId or by the title's ancestors: a read sent another one does not
+     * use it (named). */
     parentOf: Map<string, string>;
     /** Movies and series whose lookup named none of the views (grouped folders, playlists, a
      * server that answered otherwise), by when: asked again after libraryMissMs. */
@@ -500,7 +501,7 @@ export class JellyfinAdapter
                 if (context.libraryOf.has(key)) continue;
                 if (now - (context.missed.get(key) ?? -Infinity) < this.libraryMissMs || context.lookups.has(key)) continue;
                 if (started === 40 || (scope.slots === 0 && scope.queue.length >= 40)) continue;
-                this.lookUpLibrary(scope, context, key, parents.has(key));
+                this.lookUpLibrary(scope, context, key, parents.get(key));
                 started++;
             }
             this.found(scope, context, byParent, parents);
@@ -561,15 +562,17 @@ export class JellyfinAdapter
      * started it. A library found is kept; none found is kept libraryMissMs; a lookup that fails is
      * tried again by the next read that needs it. Lookups a newer read replaced ask nothing more and
      * keep nothing. */
-    private lookUpLibrary(scope: LookupScope, context: LibraryLookups, key: string, hadParent: boolean): void {
+    private lookUpLibrary(scope: LookupScope, context: LibraryLookups, key: string, parent: string | undefined): void {
         const current = () => this.lookups === scope && scope.context === context;
         const lookup = (async () => {
             if (scope.slots > 0) scope.slots--;
             else if (!await new Promise<boolean>(resolve => scope.queue.push(resolve))) return;
             try {
                 if (!current()) return;
-                const library = await this.libraryAncestor(key, scope, context, hadParent);
+                const library = await this.libraryAncestor(key, scope, context, parent !== undefined);
                 if (library) this.found(scope, context, new Map([[key, library]]));
+                // Kept with the ParentId the row had, unless a read's own ParentId named it meanwhile.
+                if (library && current() && context.libraryOf.get(key) === library && !context.parentOf.has(key)) context.parentOf.set(key, plainId(parent));
                 else if (current()) context.missed.set(key, Date.now());
             } finally {
                 const next = scope.queue.shift();
