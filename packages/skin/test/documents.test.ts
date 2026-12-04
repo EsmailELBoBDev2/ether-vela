@@ -707,8 +707,8 @@ test('Vela base adds Versions after the trailer and all stable actions', () => {
   };
   for (const width of WIDTHS) {
     const row = find(resolveDocument(cinematicDoc, width).routes.title!)!;
-    expect(row.slice(0, 5).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
-      'detail-play', 'detail-client-restart', 'detail-disc-menu', 'detail-trailer', 'titleActions',
+    expect(row.slice(0, 6).map(node => node.kind === 'widget' ? node.widget : 'testId' in node ? node.testId : '')).toEqual([
+      'detail-play', 'detail-client-launch-unavailable', 'detail-client-restart', 'detail-disc-menu', 'detail-trailer', 'titleActions',
     ]);
     expect(row.at(-1)?.testId).toBe('detail-versions');
   }
