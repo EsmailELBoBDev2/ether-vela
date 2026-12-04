@@ -1,6 +1,5 @@
 // The guide's way back up. Deep in a lineup of hundreds, the viewer reaches the top bar without
-// scrolling back: Back (Menu on tvOS) or Escape hands focus to the bar's Live TV destination and
-// takes the guide back to its first channel at now, as the Apple TV app and Android TV launchers do.
+// scrolling back: Back (Menu on tvOS) or Escape hands focus to the bar's Live TV destination.
 // Pressing the Live TV destination again while it is showing, or Back to top, does the scrolling.
 import { useEffect, useRef } from 'react';
 import { focusElement, focusPressDoing } from '../../escape';
