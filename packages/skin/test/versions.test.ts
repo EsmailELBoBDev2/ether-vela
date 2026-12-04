@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
@@ -32,10 +32,11 @@ test('quality menu groups originals before converted options', () => {
   expect(groups.converted.map(item => item.id)).toEqual(['720p', '480p']);
 });
 
-test('version preparation gives the server one retry inside the total time budget', () => {
+test('version preparation honours the server attempt limit inside the total time budget', () => {
   expect(preparingRetry('version_preparing', { afterSeconds: 2, maxAttempts: 3 }, 1, 5_000)).toBe(2);
-  expect(preparingRetry('version_preparing', { afterSeconds: 2 }, 2, 5_000)).toBeNull();
-  expect(preparingRetry('version_preparing', { afterSeconds: 2 }, 1, 2_999)).toBeNull();
+  expect(preparingRetry('version_preparing', { afterSeconds: 2, maxAttempts: 3 }, 2, 5_000)).toBe(2);
+  expect(preparingRetry('version_preparing', { afterSeconds: 2, maxAttempts: 3 }, 3, 5_000)).toBeNull();
+  expect(preparingRetry('version_preparing', { afterSeconds: 2 }, 1, 2_000)).toBeNull();
   expect(preparingRetry('version_preparing', { allowed: false }, 1, 8_000)).toBeNull();
   expect(preparingRetry('version_unavailable', { afterSeconds: 2 }, 1, 8_000)).toBeNull();
 });
@@ -45,9 +46,33 @@ test('a capacity refusal retries only with permission and time for another attem
   expect(preparingRetry('playback_capacity', retry, 1, 8_000)).toBe(5);
   expect(preparingRetry('playback_capacity', { afterSeconds: 5 }, 1, 8_000)).toBeNull();
   expect(preparingRetry('playback_capacity', { ...retry, allowed: false }, 1, 8_000)).toBeNull();
-  expect(preparingRetry('playback_capacity', retry, 2, 8_000)).toBeNull();
+  expect(preparingRetry('playback_capacity', retry, 3, 8_000)).toBe(5);
   expect(preparingRetry('playback_capacity', { ...retry, maxAttempts: 1 }, 1, 8_000)).toBeNull();
-  expect(preparingRetry('playback_capacity', retry, 1, 5_999)).toBeNull();
+  expect(preparingRetry('playback_capacity', retry, 1, 5_000)).toBeNull();
+});
+
+test('a version request gets at most twelve seconds within the twenty-second switch', () => {
+  expect(VERSION_SWITCH_LIMIT_MS).toBe(20_000);
+  expect(versionSwitchRequestBudget(VERSION_SWITCH_LIMIT_MS)).toBe(12_000);
+  expect(versionSwitchRequestBudget(12_000)).toBe(12_000);
+  expect(versionSwitchRequestBudget(0)).toBe(0);
+  expect(versionSwitchRequestBudget(-1)).toBe(0);
+});
+
+test('a version retry spends the original deadline on both backoff and the next request', () => {
+  const remainingMs = VERSION_SWITCH_LIMIT_MS - 8_625;
+  const wait = preparingRetry('playback_capacity', { allowed: true, afterSeconds: 5 }, 1, remainingMs);
+  expect(wait).toBe(5);
+  expect(versionSwitchRequestBudget(remainingMs - wait! * 1_000)).toBe(6_375);
+  expect(preparingRetry('version_preparing', { afterSeconds: 5 }, 1, 5_001)).toBe(5);
+});
+
+test('encoder retirement can retry past two attempts until the elapsed time or server cap runs out', () => {
+  const pending = { allowed: true, afterSeconds: 1, maxAttempts: 40 };
+  expect(preparingRetry('encoder_pending', pending, 2, 18_000)).toBe(1);
+  expect(preparingRetry('encoder_pending', pending, 10, 9_000)).toBe(1);
+  expect(preparingRetry('encoder_pending', pending, 12, 1_000)).toBeNull();
+  expect(preparingRetry('encoder_pending', pending, 40, 5_000)).toBeNull();
 });
 
 const auto: VersionItem = { id: 'auto-id', label: 'Auto', recommended: true, availability: 'instant' };

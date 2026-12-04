@@ -16,7 +16,7 @@ import { nativeDeliveryObservation } from './session-delivery';
 import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
-import { preparingRetry, VERSION_SWITCH_LIMIT_MS } from '../versions';
+import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { failedVersionSwitch, versionSwitchOrigin } from './version-switch';
 
 export interface PlaybackSession {
@@ -393,11 +393,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         void vela.playback.refreshVersions(sessionId);
       }
     };
-    versionDeadline.current = setTimeout(() => {
-      request.abort();
-      fail();
-    }, VERSION_SWITCH_LIMIT_MS);
+    versionDeadline.current = setTimeout(() => fail(), VERSION_SWITCH_LIMIT_MS);
     const attempt = async (number: number) => {
+      if (versionAttempt.current !== token) return;
+      const budget = versionSwitchRequestBudget(deadline - Date.now());
+      if (!budget) { fail(); return; }
+      setVersionMessage(msg('player.version.preparing'));
+      const timeout = setTimeout(() => fail(), budget);
+      versionTimer.current = timeout;
       try {
         const next = await vela.playback.switchVersion(sessionId, versionId, latest.current?.seekTarget ?? position.current, request.signal);
         if (versionAttempt.current !== token) return;
@@ -416,6 +419,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           return;
         }
         fail(detail?.code, detail?.reason);
+      } finally {
+        clearTimeout(timeout);
       }
     };
     void attempt(1);

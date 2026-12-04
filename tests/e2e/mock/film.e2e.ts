@@ -236,8 +236,10 @@ describe('Film deterministic release gate', () => {
       await screen.getByTestId('player-quality-button').tap();
       const cursor = await position(scrubber);
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+      const started = performance.now();
       await expect(screen.getByTestId('player-version-notice')).toHaveText(
-        /^Could not switch version\./, { timeout: 11_000 });
+        /^Could not switch version\./, { timeout: 16_000 });
+      expect(performance.now() - started).toBeGreaterThan(10_000);
       await expect(screen.getByTestId('player-use-automatic-version')).toHaveCount(0);
       await app.screenshot('film-version-switch-timeout');
       await expect.poll(() => browser.evaluate(async () => {
