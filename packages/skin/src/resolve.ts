@@ -1036,12 +1036,14 @@ function withEpisodeTargets(tree: RNode, r: Context): RNode {
  * route of a large document took over a second and a half of a 32-bit TV box's start. Validation
  * (tests, installed and previewed documents) stays eager, so a document's errors are still found
  * before it is used; a lazily resolved route that fails is logged and left out. */
-export function resolveDocument(own: SkinDocument, width: number, locale = 'en', branding?: Branding, options: { lazy?: boolean } = {}): ResolvedDocument {
+type DocumentResolveOptions = Pick<Context, 'tv' | 'fold' | 'platform'> & { lazy?: boolean };
+
+export function resolveDocument(own: SkinDocument, width: number, locale = 'en', branding?: Branding, options: DocumentResolveOptions = {}): ResolvedDocument {
   return prepareDocument(own, locale, branding, options)(width);
 }
 
 /** Keep compiled subtrees for this document, locale and branding as viewport facts change. */
-export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Branding, options: { lazy?: boolean } = {}): (width: number) => ResolvedDocument {
+export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Branding, options: DocumentResolveOptions = {}): (width: number) => ResolvedDocument {
   if (own.schema !== 1) throw new Error(`Skin document schema ${String(own.schema)} is not supported`);
   if (own.renderer > RENDERER_VERSION) throw new Error(`${own.name} needs renderer ${own.renderer}; this client draws ${RENDERER_VERSION}`);
   const inherited = own.id === velaBase.id ? own : withBase(own, velaBase);
@@ -1055,7 +1057,8 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
   const libraryViews = { type: 'use', template: 'velaLibraryViews' } as const;
   const mediaTree = mediaTitleTree(doc.routes?.title);
   const pluginTree = pluginPageTree(doc.routes?.title) ?? pluginPageTree(velaBase.routes!.title!)!;
-  return width => resolveWidth({ doc, ui, strings, width, count: 0, unsupported: new Set(), nodeCache, styleCache });
+  const { tv, fold, platform } = options;
+  return width => resolveWidth({ doc, ui, strings, width, tv, fold, platform, count: 0, unsupported: new Set(), nodeCache, styleCache });
 
   function resolveWidth(r: Context): ResolvedDocument {
     const { width } = r;

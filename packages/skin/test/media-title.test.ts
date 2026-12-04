@@ -1,5 +1,6 @@
 // A music, book or audiobook title opens in the document's own title page: the media page takes
 // the frame's scroll region, the frame and its close control stay (resolve/media-title.ts).
+import { velaBase } from '../src/resolve/base';
 import { expect, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,4 +120,10 @@ test('a title frame without a close control gives the plugin page the same bare 
     testId: 'detail-frame', children: [{ type: 'slot', slot: 'children' }],
   });
   expect(JSON.stringify(page)).not.toContain('detail-close');
+});
+
+test('the base person route keeps the title close strip and its back action', () => {
+  const person = resolveDocument(velaBase, 1440).routes.person!;
+  const controls = find(person, node => node.kind === 'box' && node.testId === 'detail-close');
+  expect(controls.some(node => node.kind === 'box' && node.press?.action === 'back')).toBe(true);
 });

@@ -23,6 +23,7 @@ import {
   type SkinHost,
   type Viewport,
 } from '@vela/skin';
+import { devicePlatform } from '@vela/skin/src/screen/platform';
 import { prepareDocument } from '@vela/skin/src/resolve';
 import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
@@ -464,13 +465,16 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const packMark = appearance?.packs.find(pack => pack.id === raw.id)?.wordmark;
   const branding = useMemo(() => packMark ? { ...appearance?.branding, wordmark: { url: packMark, width: 240, height: 60 } } : appearance?.branding, [packMark, appearance?.branding]);
   const lastGoodSkin = useRef<ResolvedDocument | null>(null);
+  const fold = useFold();
+  const folded = fold.posture !== 'flat';
+  const platform = devicePlatform();
   const prepared = useMemo(() => {
     try {
-      return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin }), error: null };
+      return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin, tv: platform === 'tv', fold: folded, platform }), error: null };
     } catch (error) {
       return { read: null, error: String(error) };
     }
-  }, [raw, branding, previewSkin]);
+  }, [raw, branding, previewSkin, folded, platform]);
   const resolved = useMemo(() => {
     try {
       const doc = prepared.read?.(width);
@@ -596,7 +600,6 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   }, [dispatch, pathname, state.auth.phase]);
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
-  const fold = useFold();
   const viewport: Viewport = useMemo(
     () => ({ width, height, insets, headerTop, pxScale: documentPixelScale(width, height), sides: { left: safeArea.left, right: safeArea.right }, ...(fold.posture === 'flat' ? {} : { fold }) }),
     [width, height, insets, headerTop, safeArea.left, safeArea.right, fold],

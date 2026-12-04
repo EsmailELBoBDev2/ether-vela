@@ -2,7 +2,7 @@ import { episodePage } from '@vela/protocol/episode-page';
 // The Vela base: the built-in document every skin document inherits route by route (decision 7).
 // Its look is compiled Cinematic's, written on the document's ui tokens ($ui.*), so each skin
 // wears it in its own colours until it draws a route of its own. Its parts live in vela-base/.
-import type { BoxNode, Node, SkinDocument } from '@vela/protocol/skin';
+import type { Node, SkinDocument } from '@vela/protocol/skin';
 import { auth } from './vela-base/auth';
 import { card, gridCard, heroCard, heroRow, libraryRow, relatedRow, row, seeAll, tileCard, tileRow, wideCard, wideRow } from './vela-base/cards';
 import { collection } from './vela-base/collection';
@@ -15,6 +15,12 @@ import { title, titleLoading, summary, episodeContext, cardContext } from './vel
 import { personRoute } from './vela-base/person';
 import { castPerson } from './vela-base/person-tile';
 import { compiledControl } from './vela-base/controls';
+
+const titleFrame = title.children?.find(node => node.type === 'box' && node.testId === 'detail-frame');
+const personClose = titleFrame?.type === 'box'
+  ? titleFrame.children?.find(node => node.type === 'box' && node.children?.some(child => child.type === 'box' && child.testId === 'detail-close'))
+  : undefined;
+if (!personClose) throw new Error('Vela base title is missing the strip containing detail-close');
 
 export const velaBase: SkinDocument = {
   schema: 1,
@@ -174,7 +180,7 @@ export const velaBase: SkinDocument = {
       still: { keyframes: 'dissolve', duration: 240 },
     },
   },
-  templates: { velaTitleLoading: titleLoading, velaSummary: summary, velaCastPerson: castPerson, velaPersonCard: gridCard, velaPersonClose: (((title as BoxNode).children![0] as BoxNode).children![0] as BoxNode).children![0]!, velaEpisodeContext: episodeContext, velaCardContext: cardContext, velaCard: card, velaCardHero: heroCard, velaCardWide: wideCard, velaCardTile: tileCard, velaRow: row, velaRowHero: heroRow, velaRowWide: wideRow, velaRowTile: tileRow, velaSeeAll: seeAll, velaLibraryRow: libraryRow, velaRelatedRow: relatedRow, velaLibraryViews: libraryViews, velaLibraryFilters: libraryFilters, velaLibraryAlternative: libraryAlternative },
+  templates: { velaTitleLoading: titleLoading, velaSummary: summary, velaCastPerson: castPerson, velaPersonCard: gridCard, velaPersonClose: personClose, velaEpisodeContext: episodeContext, velaCardContext: cardContext, velaCard: card, velaCardHero: heroCard, velaCardWide: wideCard, velaCardTile: tileCard, velaRow: row, velaRowHero: heroRow, velaRowWide: wideRow, velaRowTile: tileRow, velaSeeAll: seeAll, velaLibraryRow: libraryRow, velaRelatedRow: relatedRow, velaLibraryViews: libraryViews, velaLibraryFilters: libraryFilters, velaLibraryAlternative: libraryAlternative },
   slots: { shell, home },
   // Normalize the episode rows inside the frame without treating its root as an episode list.
   routes: { title: { ...title, children: title.children?.map(child => episodePage(child)) }, person: personRoute, library, auth, collection, search },
