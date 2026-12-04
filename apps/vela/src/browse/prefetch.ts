@@ -4,7 +4,7 @@
 // of seconds to answer them, so they are read only when the viewer opens them. Nothing here
 // navigates or draws.
 import { libraryKey, libraryTabs, type LibraryModel, type LibraryQuery, type Vela } from '@vela/core';
-import { libraryOpenParams, queryOf } from './library-query';
+import { libraryOpenParams, libraryRouteQuery, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
 
 /** What a library page opened on `view` (else its first tab) reads first: a level or Smart View
  * tab is read by its own query; the first tab when Recommended (or a library without tabs, which
@@ -28,17 +28,25 @@ export async function prefetchLibrary(store: Vela, id: string, recommendations =
   const library = state.libraries.value?.find(item => item.id === id);
   if (!library || library.kind === 'live') return;
   const params = libraryOpenParams(store, id);
-  const query = queryOf(params);
+  const { query, remembered } = libraryRouteQuery(state, id, params);
+  const live = state.home.value?.libraryLiveAvailable ?? false;
+  const first = remembered ? firstView(library.tabs, live, query, params.view) : { query };
+  if (!first) return;
   const read = async (q: LibraryQuery) => {
-    const held = store.getState().library[libraryKey(id, q)];
+    const key = libraryKey(id, q);
+    const held = store.getState().library[key];
     if (!held?.value && held?.load !== 'failed') await store.catalogue.library(id, q);
-    return store.getState().library[libraryKey(id, q)]?.value;
+    return store.getState().library[key];
   };
-  const model = await read(query);
+  const readView = async (q: LibraryQuery) => {
+    const requested = await read(q);
+    return remembered && rejectedSavedFilters(requested) ? (await read(withoutLibraryFilters(q)))?.value : requested?.value;
+  };
+  const model = await readView(first.query);
   if (!model) return;
-  const view = firstView(model.tabs, state.home.value?.libraryLiveAvailable ?? false, query, params.view);
+  const view = firstView(model.tabs, live, query, params.view);
   if (!view) return;
-  if (view.query !== query) { await read(view.query); return; }
+  if (view.query.tab !== first.query.tab) { await readView(view.query); return; }
   if (!recommendations || !view.recommendations || !store.catalogue.libraryRecommendationsAvailable) return;
   // A held answer at this progress revision is returned without a read.
   await store.catalogue.libraryRecommendations(id, model.kind, store.getState().home.progressRevision > 0);

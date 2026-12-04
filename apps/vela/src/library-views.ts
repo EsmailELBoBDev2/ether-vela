@@ -1,4 +1,4 @@
-// The tab and sort each viewer last chose in each library belong to this device (core
+// The tab, sort and filters each viewer last chose in each library belong to this device (core
 // store/library-views.ts). Each library's entry is stored under its own key, so a save writes only
 // that entry and can never erase another library's, whatever another browser tab writes meanwhile.
 // The entries of the active viewer's libraries are read when that viewer or the library list

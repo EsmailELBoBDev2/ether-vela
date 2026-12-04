@@ -17,7 +17,7 @@ mock.module('../src/router', () => ({ router: {
   replace: (target: unknown) => navigated.push(target),
 } }));
 const { libraryHost } = await import('../src/browse/page-host');
-const { libraryOpening, libraryOpenParams, libraryRemember } = await import('../src/browse/library-query');
+const { filtersToRestore, libraryOpening, libraryOpenParams, libraryRemember, libraryRouteQuery, queryOf, rejectedSavedFilters } = await import('../src/browse/library-query');
 const { openLibrary } = await import('../src/browse/open');
 const { prefetchLibrary } = await import('../src/browse/prefetch');
 
@@ -298,4 +298,43 @@ test('a tab press leaves a saved sort the library does not offer right now exact
   const library = page('library', {}, { model: { tabs: destination().tabs }, library: withoutYear });
   library.dispatch('libraryView', 'recommended');
   expect(library.saved()).toEqual({ sort: 'year', direction: 'desc' });
+});
+
+test('explicit browse links take precedence over the entire saved filter snapshot', () => {
+  const params = { savedFilters: JSON.stringify({ favorite: true, facets: { studios: ['north'] }, query: 'never kept' }) };
+  expect(filtersToRestore(params)).toEqual({ favorite: true, facets: { studios: ['north'] } });
+  for (const explicit of [{ genre: 'Drama' }, { collectionId: 'collection' }, { facets: '{"person":["p1"]}' }, { query: 'local search' }, { fav: '' }]) {
+    expect(filtersToRestore({ ...params, ...explicit })).toBeUndefined();
+  }
+  expect(queryOf({ ...params, genre: 'Drama' })).toMatchObject({ genre: 'Drama', favorite: undefined, facets: undefined });
+});
+
+test('editing filters in an explicit browse view replaces the saved selection without keeping search', () => {
+  const linked = page('library', { genre: 'Drama', query: 'stars' }, { saved: { ...kept, filters: { favorite: true } } });
+  linked.dispatch('libraryFilter', 'query|another search');
+  expect(linked.saved()).toEqual({ ...kept, filters: { favorite: true } });
+  linked.dispatch('libraryFilter', 'played|false');
+  expect(linked.saved()).toEqual({ ...kept, filters: { genre: 'Drama', played: false } });
+});
+
+test('read-ahead uses remembered filters in its first query and skips fields outside the declaration', async () => {
+  const { store, reads } = opener({ [key]: { view: 'library', filters: {
+    favorite: true, played: false, kind: 'show', year: 2020, facets: { studios: ['removed-studio'], removed: ['value'] },
+  } } }, { libraries: [destination({ browse: { ...destination().browse!, filters: {
+    favorite: true, kind: ['movie'], year: true, facets: [{ id: 'studios', label: 'Studios', type: 'strings', multi: true }],
+  } } })] });
+  const params = libraryOpenParams(store, 'movies');
+  const { query, remembered } = libraryRouteQuery(store.getState(), 'movies', params);
+  expect(remembered).toBe(true);
+  expect(query).toMatchObject({ favorite: true, year: 2020, facets: { studios: ['removed-studio'] }, played: undefined, kind: undefined });
+  await prefetchLibrary(store, 'movies');
+  expect(reads).toEqual([query]);
+});
+
+test('fallback is limited to a rejected query without a cached result', () => {
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Bad filter', status: 400 })).toBe(true);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Invalid filter', status: 422 })).toBe(true);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Network unavailable' })).toBe(false);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Try again later', failure: 'temporary', status: 400 })).toBe(false);
+  expect(rejectedSavedFilters({ load: 'failed', error: 'Unavailable', status: 503 })).toBe(false);
 });

@@ -948,6 +948,7 @@ function libraryModel(
     presentation: library.presentation ?? (media === 'music' || media === 'audiobook' || media === 'podcast' ? { card: 'square' } : undefined),
     media,
     tabs: library.tabs,
+    browseFilters: filters,
     facets: libraryBrowseFacets(filters.facets),
     query: query.query,
     facetFilters: query.facets,

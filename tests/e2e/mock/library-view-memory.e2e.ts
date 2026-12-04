@@ -80,6 +80,84 @@ const second = async (route: WebRoute) => {
 };
 
 describe('Library view memory release gate', () => {
+  test('keeps Favorites across Home and clears the saved filters from the toolbar', async ({ agent, app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    const movie = screen.getByTestId('title-title-1-1').first();
+    const toolbarCount = () => browser.evaluate(() => {
+      const toolbar = [...document.querySelectorAll('[data-testid="library-filters"]')].find(button =>
+        button.getBoundingClientRect().width > 0 && !button.closest('[aria-hidden="true"]'));
+      return toolbar?.parentElement?.querySelector('[aria-live="polite"]')?.textContent ?? '';
+    });
+    const filtered = screen.getByRole('button', 'Filters, 1 active').first();
+    const choice = [{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library', filters: { favorite: true } } }];
+    try {
+      await openMovies(app, screen);
+      await screen.getByRole('tab', 'Library').first().tap();
+      await expect(movie).toBeVisible();
+      await screen.getByTestId('library-filters').first().tap();
+      await screen.getByRole('checkbox', /Favou?rites/).tap();
+      await screen.getByRole('button', 'Done').tap();
+      await expect(filtered).toBeVisible();
+      await expect.poll(toolbarCount).toBe('1 title');
+      await expect.poll(() => saved(browser)).toEqual(choice);
+
+      await agent.act('Tap the Home link in the main navigation.');
+      await expect.poll(() => path(browser)).toBe('/vela/');
+      await screen.getByRole('link', 'Movies').first().tap();
+      await expect.poll(() => path(browser)).toBe('/vela/library/movies');
+      await expect(filtered).toBeVisible();
+      await expect.poll(toolbarCount).toBe('1 title');
+      const restored = await shown(browser);
+      await movie.tap();
+      await expect.poll(() => path(browser)).toBe('/vela/title/title-1-1');
+      await browser.back();
+      await expect.poll(() => shown(browser)).toEqual(restored);
+      await expect(filtered).toBeVisible();
+      await expect(movie).toBeVisible();
+
+      // A removed field is skipped; a missing value in a declared field is still a selection.
+      const stale = encodeURIComponent(JSON.stringify({ favorite: true, facets: { removed: ['value'], studios: ['removed-studio'] } }));
+      await openMovies(app, screen, `?view=library&savedFilters=${stale}`);
+      await expect(screen.getByRole('button', 'Filters, 2 active').first()).toBeVisible();
+      await expect.poll(toolbarCount).toBe('0 titles');
+      const obsolete = screen.getByRole('button', 'Remove removed-studio').first();
+      await expect(obsolete).toBeVisible();
+      await obsolete.tap();
+      await expect(filtered).toBeVisible();
+      await expect.poll(toolbarCount).toBe('1 title');
+
+      // The mock rejects years over four digits. The normal browse falls back once, leaving
+      // the saved preference intact.
+      const rejected = encodeURIComponent(JSON.stringify({ favorite: true, year: 12345 }));
+      await openMovies(app, screen, `?view=library&savedFilters=${rejected}`);
+      await expect(screen.getByRole('button', 'Filters', { exact: true }).first()).toBeVisible();
+      await expect.poll(toolbarCount).toBe('164 titles');
+      expect(await saved(browser)).toEqual(choice);
+
+      await openMovies(app, screen, '?view=library&year=2015');
+      await expect(filtered).toBeVisible();
+      await expect(screen.getByTestId('title-title-1-4').first()).toBeVisible();
+      expect(await saved(browser)).toEqual(choice);
+
+      await fromNavigation(browser, screen);
+      await expect(filtered).toBeVisible();
+      await expect.poll(toolbarCount).toBe('1 title');
+      await filtered.tap();
+      await screen.getByRole('button', 'Clear all').tap();
+      await screen.getByRole('button', 'Done').tap();
+      await expect(movie).toBeVisible();
+      await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }]);
+
+      await fromNavigation(browser, screen);
+      await expect(screen.getByRole('button', 'Filters', { exact: true }).first()).toBeVisible();
+      await expect.poll(toolbarCount).toBe('164 titles');
+      await expect(movie).toBeVisible();
+    } finally {
+      await clearPreference(browser);
+    }
+  });
+
   test('a library opened from the navigation opens on the tab and sort its viewer last picked, a reload keeps them, a link with its own view wins, and another viewer gets the library opening', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1440, height: 900 });

@@ -232,8 +232,8 @@ export interface Destination {
   declaredExperience?: string;
   /** The library's declared tabs (absent from a server that declares none). */
   tabs?: V.LibraryTab[];
-  /** The sorts the library advertises with their directions, and its default sort and direction. */
-  browse?: Pick<V.LibraryBrowseOptions, 'sorts' | 'defaultSort' | 'defaultDirection'>;
+  /** Browse options advertised in the library list, before any items have been read. */
+  browse?: Pick<V.LibraryBrowseOptions, 'sorts' | 'defaultSort' | 'defaultDirection'> & { filters?: V.LibraryBrowseOptions['filters'] };
   dateDisplay: 'year' | 'date';
   backdrop: string;
 }
@@ -258,6 +258,8 @@ export interface LibraryJumpBucket {
 
 /** One library, browsed with a sort and filters. */
 export interface LibraryModel {
+  /** Filter capabilities returned by the browse itself, including adapter-discovered facets. */
+  browseFilters?: V.LibraryBrowseOptions['filters'];
   canSearch?: boolean;
   presentation?: V.Library["presentation"];
   /** What the library holds; 'video' for servers without media classes. */
