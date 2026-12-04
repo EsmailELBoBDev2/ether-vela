@@ -3,7 +3,7 @@
 // the clock, then icon transport and the screening controls with their menus). Both slide
 // and fade with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { msg, time } from '@vela/core';
@@ -22,6 +22,7 @@ import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import { Volume } from './volume';
 import type { Focusable } from '../../escape';
+import { useBackHeld } from '../../menu-key';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
@@ -309,6 +310,19 @@ function Controls(props: BottomProps) {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
   };
+  const backHeld = useBackHeld();
+  const afterMenu = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (opened || backHeld || !afterMenu.current) return;
+    const leave = afterMenu.current;
+    afterMenu.current = null;
+    leave();
+  }, [opened, backHeld]);
+  const leaveFromMenu = (leave: () => void) => {
+    // The watch blocks route removal while its menu holds Back.
+    afterMenu.current = leave;
+    closeMenu();
+  };
   const anchorRef = useRef<ComponentRef<typeof View>>(null);
   // Back to live leaves as it takes the picture to the edge (the LIVE mark is not a control): focus
   // goes to the play toggle, not wherever the engine finds next (the top bar's Close on Android TV).
@@ -326,7 +340,7 @@ function Controls(props: BottomProps) {
   const contents = (name: Exclude<Opened, null>): ReactNode => {
     switch (name) {
       case 'more':
-        return <PhoneActions {...props} timeline={timeline} rewind={rewind} showSteps={compact.showSteps} />;
+        return <PhoneActions {...props} timeline={timeline} rewind={rewind} showSteps={compact.showSteps} leaveFromMenu={leaveFromMenu} />;
       case 'chapters':
         return <ChapterStrip look={look} view={view} disabled={blocked} onSeek={seek} />;
       case 'subtitles':
@@ -564,10 +578,11 @@ function Controls(props: BottomProps) {
   );
 }
 
-function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps }: BottomProps & {
+function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, leaveFromMenu }: BottomProps & {
   timeline: boolean;
   rewind: boolean;
   showSteps: boolean;
+  leaveFromMenu(leave: () => void): void;
 }) {
   const multiview = useMultiview();
   const action = (icon: PlayerIconName, label: string, testID: string, onPress: () => void, disabled = false) => (
@@ -596,8 +611,10 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
         'player-next-episode', state.nextEpisode.play) : null}
       {!(live.window?.delayed && live.window.seekable) && (live.live || live.archive === 'catchUp') && (live.behind > 0 || live.archive || (live.paused && !!live.window?.seekable))
         ? action('live', msg('catchUp.backToLive'), 'player-go-live', live.backToLive) : null}
-      {!timeline && !live.archive && multiview && live.channelId ? action('tiles', msg('multiview.add'), 'player-multiview',
-        () => multiview.open(live.channelId, { replace: true, muted: view.muted })) : null}
+      {!timeline && !live.archive && multiview && live.channelId ? (
+        <MenuAction look={look} icon="tiles" label={msg('multiview.add')} testID="player-multiview"
+          onPress={() => leaveFromMenu(() => multiview.open(live.channelId, { replace: true, muted: view.muted }))} />
+      ) : null}
       {!timeline && overlay?.available ? action(overlay.ticker ? 'tickerOn' : 'ticker',
         msg(overlay.ticker ? 'player.hideOverlay' : 'player.showOverlay', { name: overlay.label }), 'player-ticker-button', overlay.toggleTicker) : null}
       {state.disc?.topMenu ? action('chapters', msg('ui.discTopMenu'), 'player-disc-top-menu', state.disc.topMenu) : null}
