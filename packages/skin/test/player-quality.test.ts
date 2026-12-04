@@ -50,6 +50,12 @@ test('Quality explains why a 4K selection is playing at 1080p', () => {
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: chosen for this device from the 4K version.');
   source.paths[1]!.decisionReason = 'transcode; tone-map output limited by client processing budget';
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: HDR was converted to SDR at a resolution this playback path can sustain.');
+  source.qualityLimitations = undefined;
+  source.paths[1]!.decisionReason = 'transcode; client lacks compatible Dolby Vision variant; tone-map output limited by server encoder capacity';
+  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server’s HDR-to-SDR conversion capacity.');
+  source.paths[1]!.decisionReasonCode = 'encoder_tonemap_capacity';
+  source.paths[1]!.decisionReason = undefined;
+  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server’s HDR-to-SDR conversion capacity.');
   expect(present(source, { ...snapshot, video: { ...snapshot.video!, width: 3840, height: 1600 } }).qualityExplanation).toBe('');
   source.qualityLimitations = undefined;
   expect(present(source, { ...snapshot, sourceId: 'primary' }).qualityExplanation)

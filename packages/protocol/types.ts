@@ -442,6 +442,7 @@ export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: bo
   adaptiveUnavailable?: AdaptiveUnavailable | string; adaptiveUnavailableMessage?: string;
   /** Ether's reason for choosing this delivery path, when the server reports one. */
   decisionReason?: string;
+  decisionReasonCode?: string;
   mimeType: string; sourceId?: ID; timelineId?: ID; edition?: string;
   timelineOriginSeconds?: number; initialRenditionId?: ID; audioRenditions?: AudioRendition[];
   /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.

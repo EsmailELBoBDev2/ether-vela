@@ -532,7 +532,7 @@ function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapsho
   return [...originals, ...[...byResolution.values()].sort((a, b) => order(b) - order(a))];
 }
 
-const QUALITY_REASONS = ['output_profile_unavailable', 'transcoding_disabled', 'quality_service_unavailable', 'owner_policy', 'decoder_profile_limit', 'bitrate_limit', 'display_hdr_undeclared'];
+const QUALITY_REASONS = ['output_profile_unavailable', 'transcoding_disabled', 'quality_service_unavailable', 'owner_policy', 'decoder_profile_limit', 'bitrate_limit', 'display_hdr_undeclared', 'encoder_tonemap_capacity'];
 const DECODER_LIMITS = new Set(['resolution_limit', 'decoder_resolution_limit', 'decoder_profile_limit',
   'decoder_level_unverified', 'decoder_unavailable', 'decoder_hevc_unavailable']);
 const CONVERSION_LIMITS = new Set(['encoder_tonemap_unavailable', 'encoder_dv5_tonemap_unavailable', 'encoder_hevc_hdr_unavailable']);
@@ -575,6 +575,10 @@ function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, s
   if (path.kind === 'direct') return msg('player.quality.playingLowerSource', sizes);
   const limit = plan.qualityLimitations?.find(candidate => candidate.height === sourceHeight(requested));
   const decision = path.decisionReason?.trim();
+  if (path.decisionReasonCode === 'encoder_tonemap_capacity' || limit?.reason === 'encoder_tonemap_capacity' ||
+    (decision && /tone.map output limited by server encoder capacity/i.test(decision))) {
+    return msg('player.quality.playingBecause', { resolution: delivered, reason: msg('player.qualityReason.encoder_tonemap_capacity') });
+  }
   if (decision && /tone.map output limited by client processing budget/i.test(decision)) {
     return msg('player.quality.playingBecause', { resolution: delivered, reason: msg('player.qualityReason.tone_map_limit') });
   }

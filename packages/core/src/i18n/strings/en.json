@@ -758,6 +758,7 @@
   "player.qualityReason.bitrate_limit": "Limited by the current bitrate setting",
   "player.qualityReason.display_hdr_undeclared": "This display has no compatible HDR mode",
   "player.qualityReason.tone_map_limit": "HDR was converted to SDR at a resolution this playback path can sustain.",
+  "player.qualityReason.encoder_tonemap_capacity": "Limited by the server’s HDR-to-SDR conversion capacity.",
   "player.qualityReason.higher_output_unavailable": "The server has no higher output profile for this title.",
   "player.qualityReason.other": "Not available",
   "player.qualityReason.insecurePage": "This page can't play the original file; open Vela over https or in the app",
