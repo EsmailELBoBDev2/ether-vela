@@ -30,7 +30,14 @@ describe('Live TV catch-up release gate', () => {
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
     expect(await firstMuteLabel.evaluate(result => result.label)).toBe('Unmute');
     await firstMuteLabel.dispose();
-    await waitForVideoPlayback(browser, screen);
+    // Either the native video surface or the canvas renderer can present this
+    // stream. The watch chrome reports the engine's position for both.
+    const scrubber = page.getByTestId('player-scrub');
+    await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
+    await expect(screen.getByTestId('player-scrub')).toBeEnabled();
+    const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
+    const start = await position();
+    await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
     await browser.mouse.move(720, 440);
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
     await app.screenshot('guide-preview-muted-fullscreen');
