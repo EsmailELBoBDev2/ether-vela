@@ -238,7 +238,7 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cha
         {tile.liveEvent && playing ? (
           <Animated.View style={{ position: 'absolute', left: 0, top: 0 } as never}>
             <View style={{ padding: TV ? 18 : 10 }}>
-              <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={fullscreen ? size.width : Math.min(rect.width, 600)} />
+              <TileOverlays channelId={tile.channelId} eventId={tile.liveEvent.id} feed={tile.liveEvent.feed} width={fullscreen ? rect.width : Math.min(rect.width, 600)} />
             </View>
           </Animated.View>
         ) : null}
