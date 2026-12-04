@@ -59,6 +59,14 @@ export function guideAccessibilityLabel(channel?: GuideChannel, programme?: Guid
   return [channel?.name, programme?.name, programme?.startLabel].filter(Boolean).join('. ');
 }
 
+/** Prefer the requested channel while its current listings are still loading. */
+export function airingGuideRow(rows: readonly GuideChannel[], preferred: number, minute: number): number {
+  const channel = rows[preferred];
+  if (!channel || (!channel.listingsLoaded && !channel.listingsUnavailable) || programmeOverlapping(channel, minute)) return preferred;
+  const airing = rows.findIndex(row => programmeOverlapping(row, minute));
+  return airing < 0 ? preferred : airing;
+}
+
 /** Explicit programme focus keeps its title when the listings cache refreshes. */
 export function guideDetailsProgramme(channel: GuideChannel, wanted: string, snapshot?: GuideProgramme | null) {
   return wanted ? channel.programmes.find(p => p.id === wanted && (snapshot == null || p.at === snapshot.at))

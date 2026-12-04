@@ -56,6 +56,25 @@ const fixtureGuide = (from: number, until: number, ids: string[]) => {
     programmes.push(...catchUpProgrammes.filter(p => (!ids.length || ids.includes(p.channelId))
       && Date.parse(p.start) < until && Date.parse(p.end) > from));
   }
+  if (faults.guideMidnightEpochMinute) {
+    const midnight = faults.guideMidnightEpochMinute * 60_000;
+    const markerChannels = ['channel-1', 'channel-2'];
+    programmes = programmes.filter(p => !markerChannels.includes(p.channelId));
+    for (const [index, channelId] of markerChannels.entries()) {
+      if (ids.length && !ids.includes(channelId)) continue;
+      for (const [name, begin, finish] of [
+        [`Late programme ${index + 1}`, -60, 0],
+        [`Midnight programme ${index + 1}`, 0, 140],
+      ] as const) {
+        const start = midnight + begin * 60_000;
+        const end = midnight + finish * 60_000;
+        if (start < until && end > from) programmes.push({
+          id: `${channelId}:${start}`, channelId, name, summary: '', artwork: [],
+          start: new Date(start).toISOString(), end: new Date(end).toISOString(),
+        });
+      }
+    }
+  }
   return programmes.map(p => flagProgramme(faults.guideProgrammeArtwork
     ? { ...p, artwork: [artwork('guide-preview', 'still')] }
     : p, channelById.get(p.channelId)));

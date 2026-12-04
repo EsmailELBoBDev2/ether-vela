@@ -34,6 +34,12 @@ export function leftFor(minute: number, visibleMinutes: number, dayMinutes: numb
   return Math.max(0, Math.min(dayMinutes - visibleMinutes, minute - visibleMinutes / 3));
 }
 
+/** Recenter the live opening after its time origin changes, or preserve the browsed time. */
+export function rebasedGuideLeft(left: number, added: number, visible: number, total: number, opening?: number): number {
+  if (opening !== undefined) return leftFor(opening, visible, total);
+  return Math.max(0, Math.min(total - visible, left + added));
+}
+
 /** Quantize painting to half-hours without moving the scroll position. */
 export function guideColumn(offset: number, scale: number): number {
   'worklet';

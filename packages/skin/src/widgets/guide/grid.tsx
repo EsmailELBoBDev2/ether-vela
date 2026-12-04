@@ -12,7 +12,7 @@ import { memo, startTransition, useCallback, useDeferredValue, useEffect, useImp
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
-import { cellId, guideColumn, guideColumnMinute, leftFor, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type Zoom } from './geometry';
+import { cellId, guideColumn, guideColumnMinute, rebasedGuideLeft, leftFor, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type Zoom } from './geometry';
 import type { GuideLook } from './look';
 import { prependOffset } from './timeline';
 import { Press } from './parts';
@@ -26,7 +26,7 @@ import type { LiveController } from './controller';
 import { guideRender, startGuideFrames } from './diagnostics';
 import { latestFocusAfterPause, latestFocusFrame } from '../../focus-frame';
 import { guideRowFocus, type GuideRowFocus } from './row-focus';
-import { guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, type GuideSelection } from './focus-selection';
+import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
 
 interface PendingFocus { index: number; minute: number; after?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
@@ -147,6 +147,8 @@ function SharedGuideGrid(props: GridProps) {
   const timeline = useAnimatedRef<Animated.ScrollView>();
   const list = useRef<FlatList<GuideChannel>>(null);
   const landed = useRef(false);
+  const followOpening = useRef(!landing.explicit);
+  const contentCorrection = useRef<{ width: number; x: number } | null>(null);
   const lastScale = useRef(scale);
   const focusMinute = useRef(-1);
   const preview = useRef<{ channel: GuideChannel; programme: GuideProgramme | null } | null>(null);
@@ -240,6 +242,7 @@ function SharedGuideGrid(props: GridProps) {
   const scrollTo = useCallback(
     (minute: number, animated: boolean) => {
       const x = Math.max(0, Math.min(width - (body.width - rail), minute * scale));
+      contentCorrection.current = null;
       position.current.x = x;
       if (Platform.isTV) targetX.value = animated && !still ? withSpring(x, { damping: 30, stiffness: 240, overshootClamping: true }) : x;
       else timeline.current?.scrollTo({ x, animated: animated && !still });
@@ -253,14 +256,14 @@ function SharedGuideGrid(props: GridProps) {
 
   // Open with the landing time a third of the way across, so the past reads to its left.
   useLayoutEffect(() => {
-    if (landed.current || !layout || body.width === 0) return;
+    if (landed.current || !layout || body.width <= rail) return;
     landed.current = true;
     if (Platform.isTV && focusRow > 1) {
       position.current.y = (focusRow - 1) * row;
       rowFocus.setOffset(position.current.y);
     }
-    scrollTo(openingMinute, false);
-  }, [layout, body.width, openingMinute, scrollTo]);
+    if (!originShift) scrollTo(openingMinute, false);
+  }, [layout, body.width, rail, openingMinute, originShift, scrollTo]);
 
   // Zooming keeps the time at the panel's left edge where it was.
   useLayoutEffect(() => {
@@ -275,6 +278,10 @@ function SharedGuideGrid(props: GridProps) {
     previousStarts.current = model.dayStarts ?? {};
     previousOrigin.current = model.startsAt;
     if (added) {
+      const x = contentCorrection.current?.x ?? currentX();
+      followOpening.current = followOpening.current && Math.abs(x - position.current.x) <= 1;
+      const next = rebasedGuideLeft(x / scale, added, visibleMinutes, model.minutes,
+        followOpening.current ? landing.minute : undefined);
       if (focusMinute.current >= 0) focusMinute.current += added;
       if (cursor.current) cursor.current.minute += added;
       if (toolbarMinute.current !== null) toolbarMinute.current += added;
@@ -287,9 +294,12 @@ function SharedGuideGrid(props: GridProps) {
       }
       const focused = rowFocus.current();
       if (focused.minute >= 0) rowFocus.set({ ...focused, minute: focused.minute + added });
-      scrollTo(currentX() / scale + added, false);
+      scrollTo(next, false);
+      // Android may clamp the command to the old content width before layout
+      // reports the expanded canvas. Retry the same offset after that layout.
+      if (Platform.OS === 'android' && !Platform.isTV) contentCorrection.current = { width, x: position.current.x };
     }
-  }, [model.dayStarts, model.startsAt, originShift, scale, scrollTo]);
+  }, [landing.minute, model.dayStarts, model.minutes, model.startsAt, originShift, scale, scrollTo, visibleMinutes, width]);
 
   const enterGrid = (channelId?: string) => {
     clearDirection();
@@ -307,19 +317,34 @@ function SharedGuideGrid(props: GridProps) {
     const picked = channel.programmes.find(p => p.id === selected.programme);
     const forced = toolbarMinute.current !== null;
     const retained = !forced && picked && picked.at + picked.span > left && picked.at < left + visibleMinutes ? picked : null;
-    const minute = toolbarMinute.current ?? (retained ? programmeMinute(retained, focusMinute.current >= 0 ? focusMinute.current : left + visibleMinutes / 3) : left + visibleMinutes / 3);
+    const live = followOpening.current && model.nowMinute >= 0 && Math.abs(currentX() - position.current.x) <= 1;
+    const middle = left + visibleMinutes / 3;
+    const minute = toolbarMinute.current ?? (live ? model.nowMinute : retained
+      ? programmeMinute(retained, focusMinute.current >= 0 ? focusMinute.current : middle) : middle);
     toolbarMinute.current = null;
     focusMinute.current = minute;
-    reveal(index, retained ?? programmeOverlapping(channel, minute) ?? null, channel, true, !forced);
+    if (live) revealAiring(index, minute, true, !forced);
+    else reveal(index, retained ?? programmeOverlapping(channel, minute) ?? null, channel, true, !forced);
   };
-  const applyTimeTarget = () => {
+  const applyTimeTarget = (rewindChannel?: string) => {
     if (!waitingTime.current) return true;
-    const now = props.liveView().guide?.nowMinute ?? model.nowMinute;
-    const target = resolveTimeTarget(waitingTime.current, model.dayStarts ?? {}, now, visibleMinutes, model.minutes);
+    const request = waitingTime.current;
+    const target = resolveTimeTarget(request, model.dayStarts ?? {}, model.nowMinute, visibleMinutes, model.minutes);
     if (!target) return false;
     waitingTime.current = null;
     toolbarMinute.current = target.minute;
-    scrollTo(target.left, true);
+    const live = request.kind === 'now' && request.offset === 0;
+    followOpening.current = live;
+    scrollTo(target.left, !live);
+    if (live) {
+      const index = Math.max(0, rows.findIndex(row => row.id === (rewindChannel ?? selected.channel)));
+      if (!rewindChannel) revealAiring(index, target.minute, navigation?.inGrid() ?? false, false);
+      else {
+        focusMinute.current = target.minute;
+        const channel = rows[index];
+        if (channel) reveal(index, programmeOverlapping(channel, target.minute) ?? null, channel, false, false);
+      }
+    }
     if (deferredEnter.current) { deferredEnter.current = false; enterGrid(); }
     return true;
   };
@@ -359,15 +384,13 @@ function SharedGuideGrid(props: GridProps) {
       else list.current?.scrollToOffset({ offset: 0, animated: !still });
       // Entering again lands at now on the first channel; its details show meanwhile.
       waitingTime.current = { kind: 'now', offset: 0 };
-      applyTimeTarget();
-      const now = props.liveView().guide?.nowMinute ?? model.nowMinute;
-      if (now >= 0) focusMinute.current = now;
-      props.onSelect(channel, now >= 0 ? programmeOverlapping(channel, now) ?? null : null);
+      if (!applyTimeTarget(channel.id)) props.onSelect(channel, null);
     },
     shift(hours) {
       clearDirection();
       pending.current = null; deferredEnter.current = false; initialFocus.current = true;
       if (waitingTime.current) { waitingTime.current.offset += hours * 60; applyTimeTarget(); return; }
+      followOpening.current = false;
       const target = Math.floor(currentX() / scale / 30) * 30 + hours * 60;
       const left = Math.max(0, Math.min(model.minutes - visibleMinutes, target));
       toolbarMinute.current = left + visibleMinutes / 3;
@@ -418,6 +441,7 @@ function SharedGuideGrid(props: GridProps) {
     // listing request is still shared, but its last destination may be stale.
     if (!nativeReady) pending.current = null;
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      followOpening.current = false;
       prevent();
       const minute = focusMinute.current >= 0 ? focusMinute.current : landing.minute;
       const step = guideTimeStep(channel, p, minute, key === 'ArrowRight' ? 1 : -1, model.minutes);
@@ -512,6 +536,14 @@ function SharedGuideGrid(props: GridProps) {
     if (takeFocus && nativeReady) navigation?.request('guide-grid-focus');
   };
 
+  const revealAiring = (preferred: number, minute: number, takeFocus: boolean, alignTime: boolean) => {
+    const index = airingGuideRow(rows, preferred, minute);
+    const channel = rows[index];
+    if (!channel) return;
+    focusMinute.current = minute;
+    reveal(index, programmeOverlapping(channel, minute) ?? null, channel, takeFocus, alignTime);
+  };
+
   presentDirection.current = target => {
     const index = rows.findIndex(row => row.id === target.channel);
     const channel = rows[index];
@@ -523,7 +555,7 @@ function SharedGuideGrid(props: GridProps) {
   };
 
   useEffect(() => {
-    if (!props.active || !layout || !body.width || Platform.isTV && !canvasWidth) return;
+    if (!props.active || !landed.current || Platform.isTV && !canvasWidth) return;
     if (deferredEnter.current && !waitingTime.current) { deferredEnter.current = false; enterGrid(); return; }
     if (pending.current) {
       if (cursor.current && (cursor.current.channel !== rows[pending.current.index]?.id || cursor.current.minute !== pending.current.minute)) return;
@@ -535,7 +567,9 @@ function SharedGuideGrid(props: GridProps) {
         const programme = programmeOverlapping(channel, minute) ?? null;
         if (after && programme?.id === after) { pending.current = null; return; }
         if (cursor.current) cursor.current.programme = programme?.id;
-        reveal(index, programme, channel, takeFocus !== false, alignTime !== false, immediate);
+        if (!initialFocus.current && followOpening.current && !programme && model.nowMinute >= 0)
+          revealAiring(index, model.nowMinute, takeFocus !== false, alignTime !== false);
+        else reveal(index, programme, channel, takeFocus !== false, alignTime !== false, immediate);
       }
       return;
     }
@@ -562,9 +596,12 @@ function SharedGuideGrid(props: GridProps) {
       props.onVisible(rows.slice(range.start, range.end).map(c => c.id));
       return;
     }
-    focusMinute.current = landing.minute;
-    reveal(index, programmeOverlapping(channel, landing.minute) ?? null, channel);
-  }, [model.loadedRanges, rows, layout, body.width, canvasWidth, props.active]);
+    if (!landing.explicit && model.nowMinute >= 0) revealAiring(index, landing.minute, true, true);
+    else {
+      focusMinute.current = landing.minute;
+      reveal(index, programmeOverlapping(channel, landing.minute) ?? null, channel);
+    }
+  }, [model.loadedRanges, rows, landing.minute, landing.channelId, layout, body.width, canvasWidth, props.active]);
 
   const events = useRef({
     onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model,
@@ -820,7 +857,15 @@ function SharedGuideGrid(props: GridProps) {
             // the channel list, not the sideways timeline.
             scrollsToTop={false}
             onScroll={onTimeline}
-            onContentSizeChange={Platform.isTV ? setCanvasWidth : undefined}
+            onScrollBeginDrag={() => { followOpening.current = false; contentCorrection.current = null; }}
+            onContentSizeChange={(measuredWidth) => {
+              if (Platform.isTV) setCanvasWidth(measuredWidth);
+              const correction = contentCorrection.current;
+              if (correction && Math.abs(correction.width - measuredWidth) <= 1) {
+                contentCorrection.current = null;
+                scrollTo(correction.x / scale, false);
+              }
+            }}
             scrollEventThrottle={16}
             showsHorizontalScrollIndicator={false}
             style={{ flex: 1 }}

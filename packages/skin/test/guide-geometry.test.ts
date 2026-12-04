@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { dayChipOffset, guideColumn, guideColumnMinute, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, rulerLabelVisible } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
 
 test('a day chip is brought fully into a narrow strip and stays put when already visible', () => {
   expect(dayChipOffset(216, 70, 0, 104, 880)).toBe(182);
@@ -25,6 +25,34 @@ test('the first frame of a prepended day keeps the current programme inside the 
   expect(guideColumnMinute(guideColumn((1080 + 1440) * 6, 6), 2520, 0)).toBe(after);
 });
 
+test('opening at 00:30 recenters once yesterday supplies the missing lead-in', () => {
+  const firstLeft = leftFor(30, 150, 1440);
+  expect(firstLeft).toBe(0);
+  const left = rebasedGuideLeft(firstLeft, 1440, 150, 2880, 1470);
+  expect(left).toBe(1420);
+  const frame = programmeFocusFrame(1440 * 6, 140 * 6, left * 6, 900, 1);
+  expect(frame.left).toBe(1440 * 6);
+  expect(frame.width).toBeGreaterThan(0);
+});
+
+test('at 01:32 another prepend preserves the opening and a browsed time in the same coordinates', () => {
+  const shortDay = 1380;
+  expect(rebasedGuideLeft(42, shortDay, 150, 2820, shortDay + 92)).toBe(shortDay + 42);
+  expect(rebasedGuideLeft(12, shortDay, 150, 2820)).toBe(shortDay + 12);
+  expect(rebasedGuideLeft(shortDay + 12, -shortDay, 150, 1440)).toBe(12);
+});
+
+test('the midnight boundary belongs to the new programme on each row', () => {
+  for (const today of [0, 1440, 2880]) {
+    const ended = { at: today - 2, span: 2 };
+    const airing = { at: today, span: 140 };
+    const channel = { programmes: [ended, airing] } as import('@vela/core').GuideChannel;
+    expect(programmeOverlapping(channel, today)).toBe(channel.programmes[1]);
+    expect(programmeOverlapping(channel, today + 30)).toBe(channel.programmes[1]);
+    expect(programmeOverlapping(channel, today + 92)).toBe(channel.programmes[1]);
+  }
+});
+
 test('TV guide gives channels more room without changing desktop or phone geometry', () => {
   expect(rowHeight(false, true)).toBeGreaterThan(rowHeight(false));
   expect(railWidth(false, true)).toBeGreaterThan(railWidth(false));
@@ -39,7 +67,7 @@ test('only programmes crossing the viewport edge animate their labels', async ()
   expect(labelFollows(40, 30, 100)).toBe(false);
 });
 test('empty intervals retain their time between channels instead of choosing a distant programme', async () => {
-  const { programmeGap, programmeOverlapping } = await import('../src/widgets/guide/geometry');
+  const { programmeGap } = await import('../src/widgets/guide/geometry');
   const channel = { programmes: [{ at: 60, span: 60 }, { at: 480, span: 60 }] } as import('@vela/core').GuideChannel;
   expect(programmeOverlapping(channel, 300)).toBeUndefined();
   expect(programmeGap(channel, 300, 1440)).toEqual({ at: 120, span: 360 });
