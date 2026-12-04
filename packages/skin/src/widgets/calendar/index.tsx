@@ -9,9 +9,11 @@ import { usePageTop } from '../../page-header';
 import { gutter, gutterSmall } from '../../resolve/vela-base/look';
 import { navBase } from '../../resolve/vela-base/shell';
 import { titleLines } from './title-lines';
+import { monthEventSplit } from './month-capacity';
 import { focusPressed, notePress, trackButton } from '../../escape';
 import type { SkinHost } from '../../host';
 import { resolveUi } from '../../resolve/ui';
+import { supportsImperativeNativeProps } from '../../tv-focus';
 import { SheetModal } from '../common/sheet-modal';
 import { guideLook, type GuideLook } from '../guide/look';
 
@@ -50,7 +52,8 @@ export function CalendarWidget(props: Props) {
   const compactToolbar = pageWidth < length('570px');
   const gap = pageWidth < 410 ? 2 : Math.max(2, Math.round(5 * scale));
   const dayWidth = (pageWidth - 6 * gap) / 7;
-  const top = usePageTop(host);
+  // Leave room below the shell's navigation underline and the toolbar's focus outlines.
+  const top = usePageTop(host) + length('12px');
   const controlHeight = compactToolbar ? 32 : length(navBase.height!);
   const toolbarGap = compactToolbar ? 4 : length('10px');
   const byDay = useMemo(() => {
@@ -88,7 +91,7 @@ export function CalendarWidget(props: Props) {
   });
   const cellHeader = Math.ceil(25 * scale);
   const monthItemHeight = Math.ceil(27 * scale);
-  // Each row gets an equal share of the measured grid. Reserve one item slot for the overflow button.
+  // Each row gets an equal share of the measured grid below its date header.
   const monthSlots = Math.max(0, Math.floor(((gridHeight - gap * (weeks.length - 1)) / weeks.length - cellHeader - 2 * gap - 2) / monthItemHeight));
   const controls = { look, remote, active: active && sheetDay === null && !filtersOpen, scale };
   const toolbarControls = { ...controls, height: controlHeight, compact: compactToolbar,
@@ -210,12 +213,15 @@ function Control({ look, active, remote, label, selected, expanded, onPress, sty
   label: string; selected?: boolean; expanded?: boolean; onPress(): void; style: ViewStyle; testID?: string; children: ReactNode;
 }) {
   const [focused, setFocused] = useState(false);
+  const imperativeOutline = remote && supportsImperativeNativeProps();
   const outline = useRef<ComponentRef<typeof View>>(null);
   useLayoutEffect(() => {
-    if (!active) outline.current?.setNativeProps({ style: { opacity: 0 } });
-  }, [active]);
+    if (active) return;
+    if (imperativeOutline) outline.current?.setNativeProps({ style: { opacity: 0 } });
+    else setFocused(false);
+  }, [active, imperativeOutline]);
   const focus = (on: boolean) => {
-    if (remote) outline.current?.setNativeProps({ style: { opacity: on && active ? 1 : 0 } });
+    if (imperativeOutline) outline.current?.setNativeProps({ style: { opacity: on && active ? 1 : 0 } });
     else setFocused(on);
   };
   const button = useRef<ComponentRef<typeof Pressable> | null>(null);
@@ -232,14 +238,14 @@ function Control({ look, active, remote, label, selected, expanded, onPress, sty
     accessibilityState={selected === undefined && expanded === undefined ? undefined : { selected, expanded }}
     focusable={active} tabIndex={active ? 0 : -1} onPress={press}
     onFocus={() => focus(true)} onBlur={() => focus(false)}
-    // A static remote style keeps Pressable from updating its own focus state. Only the outline
-    // changes, without scheduling animation work or synchronizing animated props back to React.
+    // A static remote style keeps the focus outline separate from the control's own paint.
     style={remote ? style : ({ pressed }) => [style, focused && active && {
       borderColor: selected ? look.onAccent : look.accent,
     }, pressed && styles.pressed]}>
     {children}
-    {remote ? <View ref={outline} collapsable={false} pointerEvents="none" style={[StyleSheet.absoluteFill, {
-      opacity: 0, borderWidth: 2, borderColor: selected ? look.ink : look.accent, borderRadius: style.borderRadius,
+    {remote ? <View ref={imperativeOutline ? outline : undefined} collapsable={false} pointerEvents="none" style={[StyleSheet.absoluteFill, {
+      opacity: !imperativeOutline && focused && active ? 1 : 0,
+      borderWidth: 2, borderColor: selected ? look.ink : look.accent, borderRadius: style.borderRadius,
     }]} /> : null}
   </Pressable>;
 }
@@ -290,35 +296,31 @@ const MonthCell = memo(function MonthCell({ day, today, outside, events, locale,
   cellHeader: number; itemHeight: number; slots: number; showDay(day: string): void; open(target: string): void;
 }) {
   const { look, scale } = controls;
-  const shown = events.length <= slots ? events.length : Math.max(0, slots - 1);
-  const more = events.length - shown;
+  const { shown, more } = monthEventSplit(events.length, slots);
   const date = dayText(locale, day, { day: 'numeric' });
   const style = { height: cellHeader, borderWidth: 1, borderColor: 'transparent', borderRadius: look.radiusCell,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: gap } as const;
-  const items = <>
-    <Text numberOfLines={1} style={{ ...look.font(770), fontSize: 15 * scale,
-      color: today ? look.accent : outside ? look.inkQuiet : look.ink }}>{date}</Text>
-    {more > 0 && slots === 0 ? <Text style={{ ...look.font(750), fontSize: 10 * scale, color: look.accent }}>
-      {msg('calendar.moreCount', { count: number(more) })}
-    </Text> : null}
-  </>;
+    justifyContent: 'center', paddingHorizontal: gap } as const;
+  const dateTextNode = <Text numberOfLines={1} style={{ ...look.font(770), fontSize: 15 * scale,
+    color: today ? look.accent : outside ? look.inkQuiet : look.ink }}>{date}</Text>;
   const inspect = () => showDay(day);
   return <View style={{
     flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', padding: gap,
     borderWidth: 1, borderRadius: look.radiusCell, borderColor: today ? look.accent : look.edge,
     backgroundColor: today ? look.ruler : outside ? look.page : look.panel,
   }}>
-    {events.length ? <Control {...controls} testID={`calendar-day-${day}`}
-      label={dayLabel(locale, day, today)} style={style} onPress={inspect}>{items}</Control> : <View style={style}>{items}</View>}
+    <View style={{ flexDirection: 'row', flexShrink: 0 }}>
+      {events.length ? <Control {...controls} testID={`calendar-day-${day}`}
+        label={dayLabel(locale, day, today)} style={{ ...style, flex: 1 }} onPress={inspect}>{dateTextNode}</Control>
+        : <View style={style}>{dateTextNode}</View>}
+      {more > 0 ? <Control {...controls} testID={`calendar-more-${day}`}
+        label={msg('calendar.more', { count: number(more) })} onPress={inspect}
+        style={{ ...style, flexShrink: 0 }}>
+        <Text numberOfLines={1} style={{ ...look.font(750), fontSize: Math.max(9, 12 * scale), color: look.accent }}>
+          {msg('calendar.moreCount', { count: number(more) })}
+        </Text>
+      </Control> : null}
+    </View>
     {events.slice(0, shown).map(event => <MonthEvent key={event.id} {...controls} event={event} height={itemHeight} width={width - 2 * gap - 2} open={open} />)}
-    {more > 0 && slots > 0 ? <Control {...controls} testID={`calendar-more-${day}`}
-      label={msg('calendar.more', { count: number(more) })} onPress={inspect}
-      style={{ height: itemHeight, flexShrink: 0, borderWidth: 1, borderColor: 'transparent', borderRadius: look.radiusCell,
-        justifyContent: 'center', paddingHorizontal: gap }}>
-      <Text numberOfLines={1} style={{ ...look.font(750), fontSize: Math.max(9, 12 * scale), color: look.accent }}>
-        {msg('calendar.moreCount', { count: number(more) })}
-      </Text>
-    </Control> : null}
   </View>;
 });
 

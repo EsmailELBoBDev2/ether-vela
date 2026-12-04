@@ -3,6 +3,14 @@ name: Vega Release
 on:
   pull_request:
     branches: [main]
+    paths:
+      - '.github/workflows/vega-release.yml'
+      - 'apps/vela/**'
+      - 'apps/vela-vega/**'
+      - 'modules/**'
+      - 'packages/**'
+      - '**/bun.lock'
+      - '**/package-lock.json'
   workflow_dispatch:
     inputs:
       build_vpkg:
@@ -17,6 +25,14 @@ on:
     branches: [main]
     tags:
       - 'vega-v*'
+    paths:
+      - '.github/workflows/vega-release.yml'
+      - 'apps/vela/**'
+      - 'apps/vela-vega/**'
+      - 'modules/**'
+      - 'packages/**'
+      - '**/bun.lock'
+      - '**/package-lock.json'
 
 permissions:
   contents: read
@@ -41,6 +57,28 @@ jobs:
 
       - name: Install workspace dependencies
         run: bun install --frozen-lockfile
+
+      - uses: actions/setup-node@v4
+        if: github.ref_type != 'tag' && inputs.build_vpkg != true
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/vela-vega/package-lock.json
+
+      - name: Install Vega dependencies for the Metro smoke
+        if: github.ref_type != 'tag' && inputs.build_vpkg != true
+        working-directory: apps/vela-vega
+        run: npm ci --no-audit --no-fund
+
+      - name: Resolve and bundle the Vega entry point
+        if: github.ref_type != 'tag' && inputs.build_vpkg != true
+        working-directory: apps/vela-vega
+        run: |
+          # The SDK release build generates the patched Shaka runtime. This smoke checks the app graph.
+          mkdir -p dist/shaka
+          printf 'export default undefined;\n' > dist/shaka/runtime.js
+          npm exec --offline -- metro build index.js --platform kepler --dev false --minify false \
+            --max-workers 2 --out "$RUNNER_TEMP/vela-vega.bundle"
 
       - name: Run Vega unit test suite
         run: |

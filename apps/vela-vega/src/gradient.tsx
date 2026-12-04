@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import { Image, processColor, StyleSheet, View, type ImageURISource, type ViewStyle } from 'react-native';
-import { LinearGradient as NativeGradient } from '@amazon-devices/expo-linear-gradient';
+export { LinearGradient } from '@amazon-devices/expo-linear-gradient';
 import { gradientPixels } from './gradient-pixels';
 import { gradientPng } from './gradient-png';
 import Svg, { Defs, LinearGradient as SvgLinear, RadialGradient as SvgRadial, Rect, Stop } from 'react-native-svg';
@@ -74,24 +74,6 @@ const GradientSurface = memo(function GradientSurface({ cacheKey, gradients }: {
     source={texture(cacheKey, gradients)} onError={() => setFailed(cacheKey)} />;
 });
 const stretch: ViewStyle = { width: '100%', height: '100%' };
-
-export function LinearGradient({
-  colors, locations, start = { x: 0.5, y: 0 }, end = { x: 0.5, y: 1 }, ...props
-}: React.ComponentProps<typeof NativeGradient>) {
-  // Expo also accepts dynamic native colors and coordinate tuples. Keep those on its native path.
-  if (!colors.every(color => typeof color === 'string') || !('x' in start) || !('x' in end)) {
-    return <NativeGradient {...props} colors={colors} locations={locations} start={start} end={end} />;
-  }
-  const layer: Linear = {
-    colors: [...colors],
-    locations: locations ? [...locations] : colors.map((_, index) => index / (colors.length - 1)),
-    start, end,
-  };
-  return <View {...props}>
-    <GradientSurface cacheKey={JSON.stringify(layer)} gradients={[layer]} />
-    {props.children}
-  </View>;
-}
 
 const CssGradient = memo(function CssGradient({ image }: { image: string }) {
   // CSS lists the frontmost layer first. SVG paints in the opposite order.

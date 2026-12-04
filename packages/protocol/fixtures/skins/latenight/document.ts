@@ -7,7 +7,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.25';
+const id = 'latenight', version = '1.0.26';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -248,9 +248,9 @@ const heroInfo = (primary: boolean): Node => ({ type: 'box', press: { action: 's
     { type: 'text', text: '{s:moreInfo}', style: { ...osdText('26px', 'inherit'), 'text-shadow': 'none' } },
   ] });
 
-const lateNightHeroTitle: Node = { type: 'text', text: '{hero.name}', role: 'heading', level: 1, style: { 'font-family': print, 'font-size': '58px', 'line-height': '1.04', 'letter-spacing': '0.01em', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, wide: { 'font-size': '66px' }, small: { 'font-size': '32px' } };
+const lateNightHeroTitle: Node = { type: 'text', text: '{hero.name}', role: 'heading', level: 1, style: { 'font-family': print, 'font-size': 'clamp(32px, 6vw, 58px)', 'line-height': '1.04', 'letter-spacing': '0.01em', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, wide: { 'font-size': 'clamp(32px, 6vw, 66px)' }, small: { 'font-size': 'clamp(22px, 6.9vw, 32px)' } };
 
-const heroCopy: Node = { type: 'repeat', over: 'home.hero', when: [{ test: 'env.searching', not: true }], item: { type: 'box', style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '14px 14px', 'max-width': '50rem' }, small: { ...gutterSmall, gap: '12px 12px', 'max-width': 'none' }, children: [
+const heroCopy: Node = { type: 'repeat', over: 'home.hero', when: [{ test: 'env.searching', not: true }], item: { type: 'box', style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '14px 14px', 'max-width': '60rem' }, small: { ...gutterSmall, gap: '12px 12px', 'max-width': 'none' }, children: [
   { type: 'widget', widget: 'observe', params: { receipt: '{hero.receipt}' } },
   { type: 'box', motion: 'osd1', style: { display: 'flex', 'flex-direction': 'row', gap: '10px 10px', 'align-items': 'center' }, children: [
     { type: 'text', text: '▶ {s:play}', style: { ...osdText('22px'), padding: '3px 8px 1px', 'background-color': '$osd-plate', 'text-shadow': 'none', 'white-space': 'nowrap', 'flex-shrink': '0' }, small: { 'font-size': '18px' } },
@@ -445,7 +445,7 @@ const title: Node = { type: 'box', style: { display: 'flex', 'flex-direction': '
             { type: 'text', text: '▶ {detail.kindLabel}', style: { ...osdText('22px'), padding: '3px 8px 1px', 'background-color': '$osd-plate', 'text-shadow': 'none', 'white-space': 'nowrap' }, small: { 'font-size': '18px' } },
           ] },
           { type: 'image', when: [{ test: 'detail.logo' }], src: '{detail.logo}', alt: '{detail.name}', role: 'heading', level: 1, motion: 'osd2', style: { height: '130px', width: '80%', 'max-width': 'min(500px, 90%)', 'object-fit': 'contain', 'align-self': 'flex-start', filter: 'drop-shadow(-2px 0px 0px $chroma-red) drop-shadow(2px 0px 0px $chroma-cyan)' }, small: { height: '84px' } },
-          { type: 'text', when: [{ test: 'detail.logo', not: true }], text: '{detail.name}', role: 'heading', level: 1, motion: 'osd2', style: { 'font-family': print, 'font-size': '52px', 'line-height': '1.06', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, small: { 'font-size': '30px' } },
+          { type: 'text', when: [{ test: 'detail.logo', not: true }], text: '{detail.name}', role: 'heading', level: 1, motion: 'osd2', style: { 'font-family': print, 'font-size': 'clamp(30px, 5vw, 52px)', 'line-height': '1.06', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, small: { 'font-size': 'clamp(22px, 6.9vw, 30px)' } },
           { type: 'use', template: 'velaEpisodeContext' },
           { type: 'text', text: '{detail.factsLine}', motion: 'osd3', style: { ...osdText('24px', '$ink-dim'), 'text-transform': 'none', 'letter-spacing': '0.02em' }, small: { 'font-size': '20px' } },
           titleRatings('$ink'),

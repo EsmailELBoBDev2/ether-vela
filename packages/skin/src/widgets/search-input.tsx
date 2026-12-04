@@ -66,12 +66,13 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         onBlur={() => interaction.report('focus', false)}
         style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}
       >
-        <Text numberOfLines={1} style={quiet}>{placeholder || ''}</Text>
+        <Text maxFontSizeMultiplier={inherited.maxFontSizeMultiplier} numberOfLines={1} style={quiet}>{placeholder || ''}</Text>
       </Pressable>
     );
   }
   const field = (
     <TextField ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
+      maxFontSizeMultiplier={inherited.maxFontSizeMultiplier}
       placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
       onSubmitEditing={submit} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
       {...clearOnEscape}

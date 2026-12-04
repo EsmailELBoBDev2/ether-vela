@@ -1,5 +1,6 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { reachHomeCollection } from './home-pagination';
 import { signInMockViewer } from './sign-in';
 
 describe('Home collection card shape', () => {
@@ -7,13 +8,9 @@ describe('Home collection card shape', () => {
     await signInMockViewer(app, screen);
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
       await browser.setViewport(viewport);
+      await app.open('/vela/');
       const heading = screen.getByRole('heading', 'Square collections');
-      await browser.mouse.move(viewport.width / 2, viewport.height / 2);
-      await expect.poll(async () => {
-        if (await heading.isVisible()) return true;
-        await browser.mouse.wheel(0, 700);
-        return false;
-      }, { timeout: 30_000 }).toBe(true);
+      await reachHomeCollection(browser, heading);
       await heading.scrollIntoView();
       const artwork = () => browser.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('img[src*="square-collection-"]')]
         .filter(image => image.complete && image.naturalWidth > 0)

@@ -33,6 +33,7 @@
     "@xmldom/xmldom": "0.9.10",
     "base-64": "1.0.0",
     "fflate": "0.8.3",
+    "qrcode-generator": "2.0.4",
     "react": "19.2.0",
     "react-native": "0.83.0"
   },

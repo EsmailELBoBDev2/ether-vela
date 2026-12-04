@@ -33,6 +33,52 @@ test('home shares concurrent reads and stays cached until explicit refresh or a 
   session.epoch++; reset(); await home.ensure(); expect(calls).toBe(3);
 });
 
+test('independent Home fetch starts during declaration and publishes after acceptance', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const declaration = Promise.withResolvers<void>();
+  const bootstrapRead = Promise.withResolvers<void>();
+  const api = {
+    independentHomeBootstrap: true,
+    declareClient: () => declaration.promise,
+    home: async () => { bootstrapRead.resolve(); return bootstrap; },
+  };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: api.declareClient,
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640);
+
+  const reading = home.ensure();
+  await bootstrapRead.promise;
+  expect(box.get().home.load).toBe('loading');
+  declaration.resolve();
+  await reading;
+  expect(box.get().home.load).toBe('ready');
+});
+
+test('a refused declaration cancels its parallel Home fetch and surfaces the refusal', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const declaration = Promise.withResolvers<void>();
+  const bootstrapRead = Promise.withResolvers<AbortSignal>();
+  const api = {
+    independentHomeBootstrap: true,
+    declareClient: () => declaration.promise,
+    home: (_fresh: boolean, signal: AbortSignal) => new Promise<Bootstrap>((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      bootstrapRead.resolve(signal);
+    }),
+  };
+  const session = { epoch: 0, onReset() {}, negotiate: api.declareClient,
+    ready: async () => ({ adapter: api }) };
+  const home = new Home(box, session as unknown as Session, () => 640);
+
+  const reading = home.ensure();
+  const signal = await bootstrapRead.promise;
+  declaration.reject(new Error('Unsupported client build'));
+  await reading;
+  expect(signal.aborted).toBeTrue();
+  expect(box.get().home.load).toBe('failed');
+  expect(box.get().home.error).toMatch('Unsupported client build');
+});
+
 const bootstrapChanged = new VelaError({
   class: 'conflict', code: 'bootstrap_changed', message: 'Home changed while loading',
   retry: { allowed: true, afterSeconds: 4, maxAttempts: 2 },

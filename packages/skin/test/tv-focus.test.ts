@@ -6,6 +6,7 @@ import {
   guidedTvFocus,
   isTvFocus,
   setTvHostFacts,
+  supportsImperativeNativeProps,
   systemTvFocus,
   tvFocus,
   usesOwnTvKeyboard,
@@ -51,6 +52,14 @@ describe('host-supplied TV focus and keyboard facts', () => {
     expect(capturesTvRemote()).toBe(false);
     setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, capturedRemote: true });
     expect(capturesTvRemote()).toBe(true);
+  });
+
+  test('lets guided hosts opt out of imperative updates without changing the TV focus mode', () => {
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true });
+    expect(supportsImperativeNativeProps()).toBe(true);
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, imperativeNativeProps: false });
+    expect(guidedTvFocus()).toBe(true);
+    expect(supportsImperativeNativeProps()).toBe(false);
   });
 
   test('opts into static document motion by host capability', () => {

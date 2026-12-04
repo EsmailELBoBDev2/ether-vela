@@ -41,6 +41,16 @@ describe('length expressions', () => {
     expect(length('calc(-1 * 8px)', m)).toBe(-8);
   });
 
+  test('short landscape hero padding starts below the measured navigation', async () => {
+    const { pageViewport } = await import('../src/page-header');
+    const { copyColumn } = await import('../src/resolve/vela-base/home');
+    const short = copyColumn.states!.find(state => state.when.some(condition => condition.test === 'env.shortLandscape'));
+    const padding = short?.style?.['padding-top'];
+    expect(padding).toBeDefined();
+    const landscape = measure(844, 390, 16, 'y');
+    expect(length(padding!, { ...landscape, viewport: pageViewport(landscape.viewport, 78) })).toBe(90);
+  });
+
   test('clamp keeps the preferred value between its bounds', () => {
     const at = (width: number) => length('clamp(12px, 2vw, 24px)', measure(width));
     expect(at(400)).toBe(12);
@@ -215,4 +225,24 @@ test('equal inherited text from the same parent is the same value, so boxes belo
   expect(inheritText(parent, { color: '#fff', 'font-size': '18px' }, viewport)).not.toBe(first);
   expect(inheritText(parent, { color: '#eee', 'font-size': '18px' }, measure(800, 600).viewport)).toBe(first);
   expect(inheritText(first, {}, viewport)).toBe(first);
+});
+
+test('at system font scale 2 navigation keeps its authored text size while page text doubles', async () => {
+  const { inheritText } = await import('../src/text-inheritance');
+  platform.OS = 'ios'; platform.isTV = false;
+  const viewport = measure(1024, 768).viewport;
+  const parent = { rows: {}, fontSize: 16 };
+  const rows = { 'font-size': '18px' };
+  const pageText = inheritText(parent, rows, viewport);
+  const nav = inheritText(parent, {}, viewport, true);
+  const tabText = inheritText(nav, rows, viewport);
+  const moreText = inheritText(nav, rows, viewport, true);
+  const fontScale = 2;
+  const renderedSize = (text: typeof tabText) => text.fontSize * Math.min(fontScale, text.maxFontSizeMultiplier ?? Infinity);
+
+  expect(renderedSize(tabText)).toBe(tabText.fontSize);
+  expect(renderedSize(moreText)).toBe(tabText.fontSize);
+  expect(renderedSize(pageText)).toBe(tabText.fontSize * 2);
+  expect(inheritText(nav, {}, viewport)).toBe(nav);
+  expect(inheritText(parent, rows, viewport, true)).not.toBe(pageText);
 });

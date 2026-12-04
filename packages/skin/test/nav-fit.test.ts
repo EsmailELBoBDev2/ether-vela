@@ -1,7 +1,7 @@
 // A navigation row kept to one line (`fit: 'nav'`): which destinations leave for More, the copy
 // that measures the row, the bindings documents read, and the skins whose top bars use it.
 import { describe, expect, test } from 'bun:test';
-import { fitKey, measureCopy, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
+import { fitKey, measureCopy, navMenuFrame, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 import { navItem } from '../src/resolve/vela-base/shell';
@@ -48,6 +48,18 @@ describe('navOverflow', () => {
     expect(navOverflow(376, calendarBar.row, calendarBar.items)).toEqual(['@vela/calendar', 'world', 'live']);
   });
 
+  test('a crowded dial reserves room for More and keeps the active tail destination reachable', () => {
+    const crowded = laidOut([
+      ['home', 100], ['movies', 110], ['shows', 135], ['@vela/calendar', 141], ['adult', 101],
+      ['music', 99], ['books', 99], ['audiobooks', 176], ['live', 122], ['sports', 112], ['games', 110],
+      ['photos', 114], ['podcasts', 130], ['more', 103],
+    ], 0, 2);
+    const out = navOverflow(1180, crowded.row, crowded.items);
+    expect(out).toEqual(['live', 'sports', 'games', 'photos', 'podcasts']);
+    const env = { navOut: out, section: 'sports' } as Env;
+    expect(accessor('nav.moreOn')!({ index: 0 }, env)).toBe('true');
+  });
+
   test('Home always stays, however little room there is', () => {
     expect(navOverflow(10, bar.row, bar.items)).toEqual(['movies', 'shows', 'world', 'live', 'books']);
   });
@@ -69,6 +81,13 @@ describe('navOverflow', () => {
     expect(sameOverflow(['a', 'b'], ['b', 'a'])).toBe(false);
     expect(sameOverflow([], ['a'])).toBe(false);
   });
+});
+
+test('the fitted destination menu opens below the trigger and within title-safe edges', () => {
+  const viewport = { width: 1280, height: 720, insets: { left: 35, right: 35, bottom: 25 } };
+  expect(navMenuFrame(viewport, { right: 944, bottom: 91 }, 320)).toEqual({ left: 43, right: 336, top: 91, bottom: 33 });
+  expect(navMenuFrame(viewport, { right: 210, bottom: 91 }, 320).right).toBe(917);
+  expect(navMenuFrame(viewport, { right: 1280, bottom: 700 }, 320)).toMatchObject({ right: 43, top: 643 });
 });
 
 describe('the measuring copy', () => {

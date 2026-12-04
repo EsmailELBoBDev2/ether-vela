@@ -10,21 +10,18 @@
 import { createContext, useContext, useMemo } from 'react';
 import { Dimensions, Platform, TVEventHandler } from 'react-native';
 import type { Focusable } from './escape';
-import { isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus } from './route-focus-policy';
+import { interruptsReturnFocus, isOpeningDirection } from './route-focus-policy';
+import { firstFocus, type RouteFocus } from './first-focus';
 import { viewerScrolledSince } from './opening-scroll';
 
-export interface RouteFocus {
-  /** A press button of the route was drawn. */
-  offer(target: Focusable, action: string, titlePrimary?: boolean): void;
-  /** Something in the route took focus. */
-  focused(): void;
-}
+export type { RouteFocus } from './first-focus';
 
 export const RouteFocusContext = createContext<RouteFocus | null>(null);
 
 /** When the viewer last pressed or swiped on the remote (focus changes are not theirs). */
 let lastViewerPress = 0;
 let lastViewerDirection = 0;
+let lastReturnInterrupt = 0;
 let listening = false;
 function listen(): void {
   if (listening || typeof TVEventHandler?.addListener !== 'function') return;
@@ -32,6 +29,7 @@ function listen(): void {
   TVEventHandler.addListener(event => {
     if (event.eventType === 'focus' || event.eventType === 'blur') return;
     lastViewerPress = Date.now();
+    if (interruptsReturnFocus(event.eventType)) lastReturnInterrupt = lastViewerPress;
     if (isOpeningDirection(event.eventType)) lastViewerDirection = lastViewerPress;
   });
 }
@@ -39,22 +37,25 @@ function listen(): void {
 /** The route's first focus for directional clients; native touch leaves focus to the viewer. */
 export function useRouteFocus(enabled = Platform.isTV): RouteFocus | null {
   if (Platform.isTV && enabled) listen();
-  return useMemo(() => (enabled ? firstFocus() : null), [enabled]);
+  return useMemo(() => enabled ? firstFocus({
+    move, viewerMovedSince, pressedSince,
+    activeElement: () => Platform.OS === 'web' ? document.activeElement : undefined,
+    whenLaidOut: (target, titlePrimary, ready) => {
+      requestAnimationFrame(() => {
+        if (titlePrimary && Platform.isTV) ready();
+        else onFirstScreen(target, visible => { if (visible) ready(); });
+      });
+    },
+  }) : null, [enabled]);
 }
 
 export function useRouteFocusContext(): RouteFocus | null {
   return useContext(RouteFocusContext);
 }
 
-/** How long a route counts as opening (a title's details arrive within it). */
-const OPENING_MS = 5000;
-/** How long a drawn route waits for a play press before settling for its first content press. */
-const PRIMARY_WAIT_MS = 500;
 /** The press that opened a route reaches the remote listener just after the route mounts (its
  * key-up follows the press); presses this soon after opening are that one, not the viewer's next. */
 const OPENING_PRESS_MS = 400;
-/** When a route's opening motion has settled (velaOpen, the longest, runs 640 ms). */
-const SETTLED_MS = 700;
 interface Measurable {
   measureInWindow?(callback: (x: number, y: number, width: number, height: number) => void): void;
 }
@@ -76,6 +77,11 @@ function onFirstScreen(target: Focusable, answer: (visible: boolean) => void): v
 export function viewerPressedSince(time: number): boolean {
   if (Platform.isTV) listen();
   return lastViewerPress > time;
+}
+
+export function viewerInterruptedReturnSince(time: number): boolean {
+  if (Platform.isTV) listen();
+  return lastReturnInterrupt > time;
 }
 
 /** A fresh direction counts immediately. The select that opened the route may still send its key-up. */
@@ -107,57 +113,4 @@ function move(target: Focusable, opened: number): void {
     });
   } else if (target.requestTVFocus) target.requestTVFocus();
   else target.focus?.();
-}
-
-function firstFocus(): RouteFocus {
-  const opened = Date.now();
-  const deadline = opened + OPENING_MS;
-  let settled = false;
-  let priority = 0;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let fallback: ReturnType<typeof setTimeout> | undefined;
-  const open = () => !settled && openingWindowOpen(Date.now(), deadline, priority);
-  const settle = () => {
-    settled = true;
-    clearTimeout(fallback);
-    clearTimeout(retry);
-  };
-  const focus = (target: Focusable, rank: number) => {
-    if (!open() || !takesOpeningFocus(rank, priority, viewerMovedSince(opened))) return;
-    priority = rank;
-    clearTimeout(retry);
-    move(target, opened);
-    // A route that opens with a motion (the title card fades and rises in) cannot take focus while
-    // it is still all but transparent: the engine refuses it and falls back to whatever it likes
-    // (the card's close button). Asked again once the motion has settled, unless the viewer has
-    // pressed something meanwhile.
-    const webDocument = Platform.OS === 'web' ? document : undefined;
-    const openingTarget = webDocument?.activeElement;
-    retry = setTimeout(() => {
-      const focusChanged = webDocument?.activeElement !== openingTarget;
-      if (mayRetryOpeningFocus(viewerMovedSince(opened), focusChanged)) move(target, opened);
-    }, SETTLED_MS);
-  };
-  // Measured once laid out; a control off the first screen is passed over.
-  const tryFocus = (target: Focusable, rank: number, titlePrimary: boolean) => {
-    requestAnimationFrame(() => {
-      if (titlePrimary && Platform.isTV) focus(target, rank);
-      else onFirstScreen(target, visible => { if (visible) focus(target, rank); });
-    });
-  };
-  return {
-    offer(target, action, titlePrimary = false) {
-      const rank = openingFocusPriority(action, titlePrimary);
-      if (!open() || rank <= priority) return;
-      if (action === 'play' || titlePrimary) {
-        tryFocus(target, rank, titlePrimary);
-        return;
-      }
-      if (fallback) return;
-      fallback = setTimeout(() => tryFocus(target, rank, false), PRIMARY_WAIT_MS);
-    },
-    focused() {
-      if (pressedSince(opened)) settle();
-    },
-  };
 }

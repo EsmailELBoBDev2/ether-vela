@@ -19,8 +19,8 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
 import { hasFlowHeader } from './resolve/inherit';
-import { declaredPageTop, pageHeaderInset, PageHeaderBottom, pageViewport } from './page-header';
-import { clearHeaderPaint, createHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
+import { declaredPageTop, PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
+import { clearHeaderPaint, createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, shellHeader } from './shell-header';
 import { isHeroControl, isHeroSegment } from './hero-pager';
 import { holdHero } from './hero-hold';
 import { HERO_RAIL_FOCUSED } from './hero-rotation';
@@ -36,6 +36,7 @@ import {
 import MaskedView from '@react-native-masked-view/masked-view';
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
+import { BackdropImage } from './widgets/common/backdrop-image';
 import type { ComponentRef, ComponentType } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, memo, cloneElement, startTransition, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
@@ -53,7 +54,7 @@ import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from './focus-style
 import { isFocusVisible } from './focus-visible';
 import { RouteFocusContext, useRouteFocus, useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type HomeFocus } from './tv-reveal';
-import { guidedTvFocus, systemTvFocus } from './tv-focus';
+import { guidedTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { selectEnv, selectViewport } from './host-source';
 import { memoizeViewportStyle } from './viewport-style';
@@ -257,7 +258,7 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
 /** The measuring copy's overflow: always none, and always the same list. */
 const NAV_MEASURING_OUT: string[] = [];
 
-/** The hidden copy of a navigation row (`fit: 'nav'`): a zero-height layer across its parent's box
+/** The hidden copy of a navigation row (`fit: 'nav'`): a clipped layer across its parent's box
  * (the room), in which every item and the More control lie side by side at natural width; it reports
  * which destinations do not fit. Nothing in it takes focus or is read out. */
 function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; report(out: string[]): void }) {
@@ -272,6 +273,8 @@ function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'bo
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
+      // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
+      if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
       report(navOverflow(room.current, row.current, measured));
     });
   }, [report]);
@@ -284,8 +287,8 @@ function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'bo
     },
   }), [update]);
   return (
-    <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 0, overflow: 'hidden', opacity: 0 }}
+    <View collapsable={false} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1, overflow: 'hidden', opacity: 0 }}
       onLayout={event => { room.current = event.nativeEvent.layout.width; update(); }}>
       <View style={{ position: 'absolute', left: 0, top: 0, width: 10000, flexDirection: 'row', alignItems: 'flex-start' }}>
         {/* A tracked host: the copy's nodes draw again only for what they read, not for every flag
@@ -1005,7 +1008,9 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
-  const translated = selectViewport(host, 'box-style', boxTranslation(own, text.fontSize, stableRadiusFor(node)));
+  const pageBottom = usePageTopForRows(own, host);
+  const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
+  const translated = selectViewport(host, 'box-style', pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   if (translated.fx.hidden) return null;
   const style = usePreviewArtworkStyle(node, shrinkFor(translated.style, own, parentDirection) as typeof translated.style);
   const pointer = pointerPolicy(style.pointerEvents, parentPointer);
@@ -1014,6 +1019,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   let element: ReactNode = (
     <Frame style={{ ...style, pointerEvents: pointer.box } as ViewStyle} {...(paint ? { paint } : {})} {...a11yProps(node, ctx, env)}>
+      {paintBackground(style.backgroundImage, style as ViewStyle)}
       {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} />)}
     </Frame>
   );
@@ -1255,7 +1261,15 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
-  const paint = mainHeader && header.hero ? header.paint : null;
+  // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
+  // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
+  const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
+  if (anchoredNavMenu) rows.top = rows.top!.replace('100%', '0px');
+  // Before the measured overflow is available, confine the destinations to a scrollable row.
+  // Once More is present its popup needs to draw outside the row.
+  if (node.fit === 'nav' && !env.navOut?.length && !measuring) rows['overflow-x'] = 'auto';
+  const sharesHero = mainHeader && headerSharesHero(node, { position: rows.position, zIndex: rows['z-index'] });
+  const paint = sharesHero && header.hero ? header.paint : null;
   const headerMode = useSyncExternalStore(paint?.subscribe ?? subscribeNothing, paint?.snapshot ?? skinHeaderMode, skinHeaderMode);
   const overHero = headerMode !== 'skin';
   const drawScrim = headerMode === 'scrim';
@@ -1273,10 +1287,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
   }
   const { own, inherited } = split(rows);
-  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
+  const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
   const parentDirection = useContext(Direction);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
-  const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
+  const pageBottom = usePageTopForRows(own, host);
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
   const translated = selectViewport(host, 'box-style', headerTop !== undefined
     ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
@@ -1451,7 +1465,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const scrimBarHeight = header?.height || 80;
   const layers = (
     <>
-      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.55), navColour(0.2), navColour(0)]}
+      {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.88), navColour(0.8), navColour(0)]}
         locations={[0, scrimBarHeight / (scrimBarHeight + scrimTail), 1]}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -scrimTail }} /> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
@@ -1597,6 +1611,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     const press = node.press;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    // A static Home hero is already in its final position at the first native layout.
+    const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
+      && press?.action === 'play' && node.testId === 'hero-primary' && !env.query
+      && !env.flags.includes('focus-search-on-home') && !env.flags.includes('search-focused') && use(ScreenActive);
     const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
@@ -1705,6 +1723,8 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
           target?.measureInWindow((_x, y, _width, height) => {
             if (height > 0 && y >= 0) titleChrome(titleControl, y + height);
           });
+        } : primaryHomeLayout ? ({ nativeEvent }) => {
+          if (nativeEvent.layout.height > 0 && buttonRef.current) routeFocus?.primaryLaidOut(buttonRef.current);
         } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
@@ -1722,7 +1742,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
           }
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, true);
           if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
-          routeFocus?.focused();
+          routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
           if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
@@ -1767,7 +1787,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         const { y, height } = e.nativeEvent.layout;
         // A raised in-flow bar can cover the route. An unpositioned navigation
         // group belongs to its column and keeps the route below it.
-        if (mainHeader) header.setLayout(y, height, style.position === 'relative' && Number(style.zIndex) > 0, style.position === 'absolute');
+        if (mainHeader) header.setLayout(y, height, sharesHero && style.position === 'relative', style.position === 'absolute');
         if (hero && homeLayout) {
           homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
           homeLayout.scrolled();
@@ -1830,6 +1850,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
+        navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
         guidedTVModal={guidedTV && node.profileMenu && style.position === 'absolute'}>
         {element}
       </EscapeScope>
@@ -2437,7 +2458,7 @@ function useLeafStyle(node: RNode, ctx: Ctx, ui: Interaction = IDLE) {
   const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
   const parentDirection = useContext(Direction);
-  const pageBottom = Object.values(own).some(value => value.includes(pageHeaderInset)) ? use(PageHeaderBottom) ?? declaredPageTop(host) : undefined;
+  const pageBottom = usePageTopForRows(own, host);
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
   const { style, fx } = selectViewport(host, 'box-style', pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   const instant = useContext(InstantContent);
@@ -2461,7 +2482,7 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
   const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
-  const lines = { maxFontSizeMultiplier: Platform.OS === 'android' && (drawn.numberOfLines === 1 || typeof style.height === 'number') ? 1.3 : undefined, numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
+  const lines = { maxFontSizeMultiplier: text.maxFontSizeMultiplier, numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
   if (node.summary && (env.route === 'title' || env.route === 'person')) {
     return <ExpandableSummary key={env.entry} value={value} lines={drawn.numberOfLines ?? 3}
       style={style as ViewStyle} textStyle={drawn.style} />;
@@ -2549,13 +2570,15 @@ function ImageNode({ node, ctx }: { node: Extract<RNode, { kind: 'image' }>; ctx
   const hidden = labelContent || !alt;
   const probe = ctx.searchTitle && ctx.index === 0 && ctx.card && src === ctx.card.poster
     ? profileSearchImage(src) : undefined;
+  const Picture = node.detailBackdrop ? BackdropImage : Image;
   // The box carries the node's style and motion; the image fills it.
   const image = (
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
       accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
       {replacement ? <SkinNode node={replacement} ctx={ctx} /> : source ? (
-        <Image
+        <Picture
+          key={Picture === BackdropImage ? src : undefined}
           source={source}
           style={StyleSheet.absoluteFill}
           contentFit={fx.contentFit ?? 'fill'}

@@ -334,7 +334,7 @@ export const heroCopy: Node = {
           'align-self': 'flex-start',
         },
         small: { height: '80px', 'max-width': '72%' },
-        states: [{ when: [shortLandscape], style: { height: '64px' } }],
+        states: [{ when: [shortLandscape], style: { height: '52px' } }],
       },
       {
         type: 'text',
@@ -383,8 +383,8 @@ export const heroCopy: Node = {
         small: { 'font-size': '14px', 'line-clamp': '2' },
         // Over a playing trailer the summary takes the full ink, as compiled Cinematic's did.
         states: [
-          { when: [shortLandscape, { test: 'hero.previewing' }], style: { color: '$ui.ink', 'line-clamp': '2' } },
-          { when: [shortLandscape], style: { 'line-clamp': '2' } },
+          { when: [shortLandscape, { test: 'hero.previewing' }], style: { color: '$ui.ink', 'line-clamp': '1' } },
+          { when: [shortLandscape], style: { 'line-clamp': '1' } },
           { when: [{ test: 'hero.previewing' }], style: { color: '$ui.ink' } },
         ],
       },

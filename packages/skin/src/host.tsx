@@ -6,7 +6,8 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 import type { Action } from '../../protocol/skin';
 import { PX, type Measure, type Viewport } from './css';
 import type { ResolvedDocument } from './resolve';
-import { textStyle, type Css } from './translate';
+import { textStyle } from './translate';
+import type { InheritedText } from './text-inheritance';
 import type { Ctx, Env } from './vocabulary';
 import { HostReader, HostSource } from './host-source';
 export { HostReader, HostSource } from './host-source';
@@ -71,7 +72,7 @@ export interface ScreenPress {
   control: string;
 }
 
-export interface InheritedText { rows: Css; fontSize: number }
+export type { InheritedText } from './text-inheritance';
 export interface GroupState {
   hover: boolean;
   focus: boolean;

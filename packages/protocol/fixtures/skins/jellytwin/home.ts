@@ -47,13 +47,13 @@ const mediaBar: Node = {
     motion: 'fadeIn',
     style: col({
       position: 'relative',
-      height: 'min(54vh, 500px)',
+      'min-height': 'max(min(54vh, 500px), calc(env(vela-page-header-bottom) + 200px))',
       'overflow-x': 'hidden',
       'overflow-y': 'hidden',
       'margin-bottom': '22px',
       'flex-shrink': '0',
     }),
-    small: { height: '300px', 'margin-bottom': '14px' },
+    small: { 'min-height': 'max(300px, calc(env(vela-page-header-bottom) + 160px))', 'margin-bottom': '14px' },
     children: [
       { type: 'widget', widget: 'observe', params: { receipt: '{hero.receipt}' } },
       {
@@ -76,10 +76,11 @@ const mediaBar: Node = {
         type: 'box',
         style: col({
           position: 'relative',
-          height: '100%',
+          'flex-grow': '1',
           'justify-content': 'flex-end',
           'box-sizing': 'border-box',
           ...side,
+          'padding-top': 'calc(env(vela-page-header-bottom) + 16px)',
           'padding-bottom': '34px',
           gap: '12px',
           'max-width': '48rem',

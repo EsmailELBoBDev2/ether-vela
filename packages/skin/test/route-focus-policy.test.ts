@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget } from '../src/route-focus-policy';
+import { interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget } from '../src/route-focus-policy';
 
 test('native touch navigation does not restore TV focus over the keyboard', () => {
   expect(restoreRouteFocus('android', false)).toBe(false);
@@ -10,6 +10,14 @@ test('TV and web keep route opener focus restoration', () => {
   expect(restoreRouteFocus('android', true)).toBe(true);
   expect(restoreRouteFocus('ios', true)).toBe(true);
   expect(restoreRouteFocus('web', false)).toBe(true);
+});
+
+test('a late Back event does not interrupt opener restoration but a direction does', () => {
+  expect(interruptsReturnFocus('back')).toBe(false);
+  expect(interruptsReturnFocus('menu')).toBe(false);
+  expect(interruptsReturnFocus('focus')).toBe(false);
+  expect(interruptsReturnFocus('right')).toBe(true);
+  expect(interruptsReturnFocus('select')).toBe(true);
 });
 
 test('Read All books leaves opening focus with TV navigation', () => {

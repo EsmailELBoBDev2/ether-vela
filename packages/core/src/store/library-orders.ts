@@ -29,6 +29,8 @@ export function viewerLibraryOrder(state: Pick<VelaState, 'auth' | 'libraryOrder
  * Emby connection, whose Home titles name their library. Ether and Silo build Home themselves and
  * their titles name none, so Home leaves nothing out there. */
 export function homeHiddenLibraries(state: Pick<VelaState, 'auth' | 'libraryOrders'>): readonly string[] | undefined {
+  // A store without sign-in state (some tests build one) hides nothing.
+  if (!state.auth) return undefined;
   const kind = state.auth.serverKind;
   return kind === 'ether' || kind === 'silo' ? undefined : viewerLibraryOrder(state)?.hidden;
 }

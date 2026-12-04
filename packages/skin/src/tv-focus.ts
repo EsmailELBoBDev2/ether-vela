@@ -19,6 +19,8 @@ export interface TvHostFacts {
   capturedRemote?: boolean;
   /** The host only renders the settled frame of a finite document motion preset. */
   staticDocumentMotion?: boolean;
+  /** The host can update mounted native views with setNativeProps. */
+  imperativeNativeProps?: boolean;
 }
 
 let facts: TvHostFacts = { tvFocus: 'none', tvKeyboard: false };
@@ -60,4 +62,8 @@ export function capturesTvRemote(): boolean {
 
 export function usesStaticDocumentMotion(): boolean {
   return facts.staticDocumentMotion === true;
+}
+
+export function supportsImperativeNativeProps(): boolean {
+  return facts.imperativeNativeProps !== false;
 }

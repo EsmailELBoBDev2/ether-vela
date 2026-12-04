@@ -5,14 +5,15 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RENDERER_VERSION, resolveDocument, type ResolvedDocument, type RNode } from '../src/resolve';
+import { fill, holds, RENDERER_VERSION, resolveDocument, type ResolvedDocument, type RNode } from '../src/resolve';
 import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
-import { createHeaderPaint, hasHomeHero, headerFill, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
+import { createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, heroHeaderMode, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
-import type { Env } from '../src/vocabulary';
+import { items } from '../src/screen/items';
+import type { Ctx, Env } from '../src/vocabulary';
 
 const fixtures = join(import.meta.dir, '../../protocol/fixtures/skins');
 const folders = readdirSync(fixtures, { withFileTypes: true })
@@ -264,6 +265,9 @@ test('every detail header is field-driven for movies, episodes and plugin media,
   type Env = import('../src/vocabulary').Env;
   type Ctx = import('../src/vocabulary').Ctx;
   type Title = import('../../core/src/wire').Title;
+  const headers = documents.flatMap(([, doc]) => [390, 1440].map(width => ({
+    width, header: resolveDocument(doc, width, 'en').routes.title!,
+  })));
   for (const kind of ['movie', 'episode', 'plugin-audiobook']) {
     for (const logo of [false, true]) {
       for (const context of [false, true]) {
@@ -276,8 +280,7 @@ test('every detail header is field-driven for movies, episodes and plugin media,
         expect(model.title[0]?.name).toBe(name);
         expect(model.title[0]?.logo).toBe(logo ? 'https://media.example/logo.svg' : '');
         expect(model.title[0]?.episodeContext).toBe(context ? 'A series · Season 2, Episode 3' : '');
-        for (const [, doc] of documents) for (const width of [390, 1440]) {
-          const resolved = resolveDocument(doc, width, 'en');
+        for (const { width, header } of headers) {
           const env = { detail: model, load: 'ready', route: 'title', entry: 'probe', small: width < 640, tv: false, still: true, flags: [], season: '' } as unknown as Env;
           const headings: RNode[] = [], contexts: string[] = [];
           const walk = (n: RNode, c: Ctx) => {
@@ -287,7 +290,7 @@ test('every detail header is field-driven for movies, episodes and plugin media,
             if (n.kind === 'box') n.children.forEach(child => walk(child, c));
             if (n.kind === 'repeat') collection(n.over, c, env, n.limit).forEach(item => walk(n.item, item));
           };
-          walk(resolved.routes.title!, { index: 0 });
+          walk(header, { index: 0 });
           expect(headings.length).toBeGreaterThan(0);
           expect(contexts.length > 0).toBe(context);
           if (context) expect(contexts).toEqual(expect.arrayContaining(['show|', 'season|season||show', 'probe|']));
@@ -301,7 +304,7 @@ test('every detail header is field-driven for movies, episodes and plugin media,
       }
     }
   }
-}, 30_000); // Resolves every detail header; slow on a loaded machine.
+}, 30_000);
 
 test('every skin receives only the selected season episodes from the shared collection', async () => {
   const { collection, accessor } = await import('../src/vocabulary');
@@ -564,6 +567,10 @@ test('Home artwork frames use the declared row aspect at TV width', async () => 
       for (const frame of frames) {
         const aspect = fill(frame.base.style['aspect-ratio'], { ...context, row: { ...row, card } }, {} as never);
         expect(aspect, name).toBe(ratio);
+        const levelAspect = fill(frame.base.style['aspect-ratio'], {
+          ...context, row: { ...row, card }, card: { ...context.card, cardShape: 'landscape' },
+        }, {} as never);
+        expect(levelAspect, name).toBe('16 / 9');
       }
     }
   }
@@ -584,6 +591,11 @@ test.each([
     const [header] = headers;
     expect(header?.base.style.position === 'absolute').toBe(overlays.has(name));
     if (overlays.has(name) || name === 'mochi') expect(header?.children.some(headerFill)).toBe(true);
+    if (header && hasHomeHero(resolved.routes.home)) {
+      const { position, 'z-index': zIndex } = header.base.style;
+      expect(headerSharesHero(header, { position: typeof position === 'string' ? position : undefined, zIndex }), name)
+        .toBe(name !== 'mochi' && name !== 'index');
+    }
   }
 });
 
@@ -595,6 +607,20 @@ test('Home header paint follows hero visibility and row focus', () => {
   expect(heroHeaderMode(true, true, false)).toBe('scrim');
   expect(heroHeaderMode(true, false, false)).toBe('solid');
   expect(heroHeaderMode(true, true, true)).toBe('solid');
+});
+
+test('Mochi keeps its tilted poster at TV logical widths and clears room for compact copy', () => {
+  const mochi = documents.find(([id]) => id === 'mochi')![1];
+  function sticker(node: RNode): RNode | undefined {
+    if (node.kind === 'repeat') return sticker(node.item);
+    if (node.kind !== 'box') return undefined;
+    return node.base.style.rotate === '5' ? node : node.children.map(sticker).find(Boolean);
+  }
+  for (const width of [390, 844, 960, 1440, 1920]) {
+    const poster = sticker(resolveDocument(mochi, width).routes.home!);
+    expect(poster, `${width}px`).toBeDefined();
+    expect(poster?.base.style.display === 'none', `${width}px`).toBe(width < 900);
+  }
 });
 
 test('header paint listeners run only when the displayed mode changes', () => {
@@ -661,9 +687,41 @@ test('Vela base lays out Play, Disc menu, Versions and trailer before the round 
   };
   for (const width of WIDTHS) {
     const row = find(resolveDocument(cinematicDoc, width).routes.title!)!;
-    expect(row.slice(0, 5).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
-      'detail-play', 'detail-disc-menu', 'detail-versions', 'detail-trailer', 'titleActions',
+    expect(row.slice(0, 6).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
+      'detail-play', 'detail-client-restart', 'detail-disc-menu', 'detail-versions', 'detail-trailer', 'titleActions',
     ]);
+  }
+});
+
+test('built-in title actions offer at most one trailer, even with several ready extras', async () => {
+  const { detailModel } = await import('../../core/src/discovery/models');
+  const model = detailModel({
+    title: { id: 'movie', name: 'Film', kind: 'movie', summary: '', genres: [], artwork: [] },
+    extras: [], chapters: [], cast: [],
+  });
+  const extras: typeof model.extras = ['first', 'primary', 'third'].map(id => ({ id, name: id, kind: 'trailer', ready: true }));
+  function trailers(node: RNode, ctx: Ctx, env: Env): string[] {
+    if (node.kind === 'repeat') {
+      if (node.over === 'detail.extras') return [];
+      return items(node, ctx, env).filter(item => holds(node.when, item, env)).flatMap(item => trailers(node.item, item, env));
+    }
+    if (!holds(node.when, ctx, env) || (node.kind !== 'box' && node.kind !== 'sections')) return [];
+    const layer = node.states.find(state => holds(state.when, ctx, env))?.layer ?? node.base;
+    if (layer.style.display === 'none') return [];
+    if (node.kind === 'box' && node.press?.action === 'playExtra') return [fill(node.press.arg, ctx, env)];
+    return node.children.flatMap(child => trailers(child, ctx, env));
+  }
+  for (const [name, doc] of documents) for (const width of WIDTHS) {
+    const title = resolveDocument(doc, width).routes.title!;
+    const env = {
+      width, small: width < 600, flags: [], route: 'title', load: 'ready',
+      detail: { ...model, extras, trailerId: 'primary', trailerReady: true, canPlay: true },
+    } as unknown as Env;
+    const actions = trailers(title, { index: 0 }, env);
+    expect(actions.length, `${name} at ${width}px`).toBeLessThanOrEqual(1);
+    for (const id of actions) expect(id, name).toBe('primary');
+    if (name === 'mochi' || name === 'marquee' || name === 'jellytwin') expect(actions, name).toEqual(['primary']);
+    expect(trailers(title, { index: 0 }, { ...env, detail: { ...env.detail!, trailerReady: false } }), name).toEqual([]);
   }
 });
 

@@ -3,7 +3,7 @@
 import type * as V from '../wire';
 import { libraryExperience } from '../library-presentation';
 import { mediaClass } from '../media';
-import { hasLateLibraries, hasLiveTv, type LateLibraries } from '../adapter/capabilities';
+import { hasClientDeclaration, hasLateLibraries, hasLiveTv, type LateLibraries } from '../adapter/capabilities';
 import { advertise } from '../adapter/advertise';
 import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
@@ -214,6 +214,7 @@ export class Home {
     this.controller = controller;
     this.refreshedAt = Date.now();
     const reading = this.read(controller.signal).finally(() => {
+      controller.abort();
       if (this.reading !== reading) return;
       this.reading = undefined;
       this.controller = undefined;
@@ -249,8 +250,11 @@ export class Home {
       connection = await this.session.ready();
       const api = connection.adapter;
       this.followLibraries(api);
-      await this.session.negotiate(api);
-      const home = await this.readBootstrap(connection, false, signal);
+      const declaration = this.session.negotiate(api);
+      if (!hasClientDeclaration(api) || !api.independentHomeBootstrap) await declaration;
+      // The Home answer can arrive while a server checks the declaration and warms playback.
+      // Publication still waits for the compatibility check to succeed.
+      const [home] = await Promise.all([this.readBootstrap(connection, false, signal), declaration]);
       const bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
       if (signal.aborted) return;
       this.session.check(epoch, 'home');

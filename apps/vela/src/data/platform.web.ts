@@ -2,8 +2,8 @@
 // build may point elsewhere; a desktop shell implies no server), secrets in the page's storage, a sign-in link's one-time code read
 // once from the address and removed from it, and what the browser engine's probe says it plays.
 import { Dimensions, PixelRatio, Platform } from 'react-native';
-import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, VelaPlayer } from '@vela/player';
+import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
+import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
 import { setTvHostFacts } from '@vela/skin/src/tv-focus';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
@@ -73,13 +73,18 @@ export function aboutApp(): { version: string; build: string; platform: string }
 }
 
 export function platform(): VelaPlatform {
-  const development = __DEV__ ? config.server || DEVELOPMENT_SERVER : '';
+  // `same-origin`: a development page served beside its demo server on one origin (a remote
+  // preview). It opens as a fresh install does, with no server (as a native app first opens);
+  // `?server=demo` uses the demo server beside it.
+  const sameOrigin = __DEV__ && config.server === 'same-origin';
+  const development = __DEV__ && !sameOrigin ? config.server || DEVELOPMENT_SERVER : '';
+  const standalone = sameOrigin && new URLSearchParams(location.search).get('server') !== 'demo';
   const desktop = desktopShell();
   const link = webHandoff(!!desktop);
   return {
     // Only an http(s) page was served by an Ether server. A desktop bundle whose shell declaration
     // is missing (vela-app://app) must still reach sign-in rather than fail on its own origin.
-    etherOrigin: development || (desktop ? undefined : pageServerOrigin(location.origin)),
+    etherOrigin: development || (desktop || standalone ? undefined : pageServerOrigin(location.origin)),
     secrets,
     device: desktop
       ? { name: `Vela for ${DESKTOP_NAMES[desktop.platform]}`, platform: desktop.platform === 'mac' ? 'macos' : desktop.platform }
@@ -102,6 +107,7 @@ export function platform(): VelaPlatform {
         close: () => { if (popup && !popup.closed) popup.close(); },
       };
     },
+    clientLaunch: canLaunchPluginApp() && !!clientLaunchParentOrigin(),
     trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: Platform.isTV }) && canEmbed(),
     mock: config.mock,
     artWidth: screenArtWidth(),
@@ -122,3 +128,6 @@ export function discInputCapabilities() {
       || (mediaQueries && matchMedia('(any-pointer: coarse)').matches),
   };
 }
+
+/** The embedding origin for the authenticated launch request. Native interactive views have no parent page. */
+export function clientLaunchParentOrigin(): string | undefined { return typeof window === 'undefined' ? undefined : clientLaunchOrigin(window.location.origin); }

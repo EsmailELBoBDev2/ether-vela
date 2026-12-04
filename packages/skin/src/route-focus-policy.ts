@@ -23,6 +23,11 @@ export function isOpeningDirection(event: string): boolean {
   return DIRECTIONAL_EVENTS.has(event);
 }
 
+/** The Back/Menu gesture closing a route can reach the TV listener after the route has changed. */
+export function interruptsReturnFocus(event: string): boolean {
+  return event !== 'back' && event !== 'menu' && event !== 'focus' && event !== 'blur';
+}
+
 export function mayRetryOpeningFocus(viewerMoved: boolean, focusChanged: boolean): boolean {
   return !viewerMoved && !focusChanged;
 }
