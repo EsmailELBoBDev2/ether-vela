@@ -9,6 +9,9 @@ import type * as V from '../wire';
 import type { SubtitleSearchResult } from '../adapter/media-actions';
 import type { SubtitleLanguage } from '../subtitle-languages';
 import { PlaybackSubtitles } from './playback/subtitles';
+import { PlaybackTelemetry, type LastPosition } from './playback/telemetry';
+import { PlaybackTrackMemory } from './playback/track-memory';
+import { LiveTransport, type LiveTransportCommand } from './playback/live-transport';
 import { isOfflinePlayback, offlineCheckpoint, offlineTrackPlan } from './playback/offline';
 import type { SessionLifecycle } from './playback/session-lifecycle';
 import { reopenedOther, showsKind, withoutKinds, type Before, type Echo, type TrackPick, type SentOn, type TracksCommand } from './playback/track-pick';
@@ -109,9 +112,6 @@ export interface MediaAccessGrant {
   nativeURL?(url: string): Promise<string>;
 }
 
-/** The last position the player reported for a session, and whether it said the item ended. */
-interface LastPosition { sessionId: string; seconds: number; ended: boolean }
-
 type TrackCursor = import('../adapter/capabilities').TrackCursor;
 
 interface Intent {
@@ -151,6 +151,9 @@ const TRICKPLAY_OFFER_MS = 20_000;
 
 export class Playback {
   private readonly subtitles: PlaybackSubtitles;
+  private readonly telemetry: PlaybackTelemetry;
+  private readonly trackMemory: PlaybackTrackMemory;
+  private readonly liveCommands: LiveTransport;
   get serverHandoff(): boolean { return this.session.features?.adaptiveHLS?.serverHandoff === true; }
 
   /** The current playback's own token: work for an older one stops when this changes. */
@@ -244,8 +247,6 @@ export class Playback {
   private echoes: { audio?: Echo; subtitle?: Echo } = {};
   /** The session's track commands awaiting their reply, with their numbers. */
   private outstanding = new Map<TracksCommand, number>();
-  /** Series-track context for the active title session: server, viewer, title and series ID. */
-  private sessionContext: { sessionId: string; serverId: string; viewerId: string; titleId: string; showId?: string; connection: Connection } | undefined;
   private externalId: string | undefined;
   private discOwned = false;
   private follow: AbortController | undefined;
@@ -258,12 +259,6 @@ export class Playback {
   /** The version read in flight, so a second ask for the same session shares it. */
   private versionsRead: { run: object; sessionId: string; done: Promise<void> } | undefined;
   private versionsTimer: ReturnType<typeof setTimeout> | undefined;
-
-  /** The last progress report in flight, so a stop is followed by a read of what it recorded. */
-  private reporting: Promise<V.Ack | undefined> = Promise.resolve(undefined);
-
-  /** The last position the player reported for the current session. */
-  private lastPosition: LastPosition | undefined;
 
   /** The session's scrub thumbnail sheets, and an offer read apart from the plan (`trickplayOffer`). */
   private readonly trickplay = new TrickplayCache();
@@ -284,6 +279,17 @@ export class Playback {
     private readonly downloads?: Downloads,
   ) {
     this.subtitles = new PlaybackSubtitles(session, () => box.get().playback);
+    this.trackMemory = new PlaybackTrackMemory(() => box.get(), seriesTracks);
+    this.liveCommands = new LiveTransport(
+      () => box.get().playback.plan,
+      () => session.key(),
+      (sessionId, command) => this.command(sessionId, command),
+    );
+    this.telemetry = new PlaybackTelemetry(
+      session, () => box.get().playback.plan,
+      sessionId => this.liveCommands.retuning(sessionId),
+      sessionId => this.followNow?.(sessionId),
+    );
     this.trickplay.subscribe(() => this.trickplayChanged());
     session.onReset(kind => {
       const plan = this.box.get().playback.plan ?? this.abandoned;
@@ -399,7 +405,7 @@ export class Playback {
       viewerId = (await this.session.tokens?.(connection))?.viewer.id ?? '';
       if (this.run !== run) return;
       if (this.seriesTracks && target.kind === 'title' && !target.audio) {
-        initialShowId = target.showId || this.cachedShowId(target.id);
+        initialShowId = target.showId || this.trackMemory.cachedShowId(target.id);
         const serverId = connection.record?.id ?? '';
         if (!this.recovering && !initialShowId && serverId && viewerId && this.seriesTracks.hasForViewer(serverId, viewerId)) {
           showIdLookup = api.detail(target.id).then(detail => (detail.title.kind === 'episode' ? detail.title.showId : undefined)).catch(() => undefined);
@@ -565,7 +571,7 @@ export class Playback {
           seekGeneration: plan.seekGeneration, idempotencyKey: `cancel-${intent.key}` }).catch(() => {}).finally(() => this.held.delete(sessionId));
         return;
       }
-      this.sessionContext = { sessionId: plan.sessionId, serverId: connection.record.id, viewerId, titleId: target.id, showId, connection };
+      this.trackMemory.set({ sessionId: plan.sessionId, serverId: connection.record.id, viewerId, titleId: target.id, showId, connection });
       const preference = showId && viewerId ? this.seriesTracks?.get(connection.record.id, viewerId, showId) : undefined;
       if (preference) {
         let client: V.ClientCapabilities | undefined;
@@ -623,9 +629,8 @@ export class Playback {
       }
     }
     if (this.seriesTracks && this.recovering && target.kind === 'title' && !target.audio) {
-      this.sessionContext = this.sessionContext
-        ? { ...this.sessionContext, sessionId: plan.sessionId, connection }
-        : { sessionId: plan.sessionId, serverId: connection.record.id, viewerId, titleId: target.id, showId: initialShowId, connection };
+      this.trackMemory.recover({ sessionId: plan.sessionId, serverId: connection.record.id, viewerId,
+        titleId: target.id, showId: initialShowId, connection });
     }
     this.lifecycle = { phase: 'established', abandoned: null };
     this.recoveryAttempt = 0;
@@ -777,7 +782,7 @@ export class Playback {
             // the session alive, an end on the stream is the server's own and takes the end path.
             const onPlan = (plan: V.PlaybackPlan) => {
               const index = plans++;
-              if (resumed && index === 0 && plan.state === 'ended' && !(this.lastPosition?.sessionId === sessionId && this.lastPosition.ended)) {
+              if (resumed && index === 0 && plan.state === 'ended' && !this.telemetry.position(sessionId)?.ended) {
                 lost = true;
                 throw new Error('Session ended while its events were down');
               }
@@ -821,8 +826,8 @@ export class Playback {
           await delay(POLL_SECONDS * 1000, controller.signal);
         } catch (error) {
           if (controller.signal.aborted) break;
-          const goLive = this.goLiveInFlight;
-          if (goLive?.sessionId === sessionId && await goLive.result) continue;
+          const goLive = this.liveCommands.retuning(sessionId);
+          if (goLive && await goLive) continue;
           if (controller.signal.aborted) break;
           // Only the events connection was lost (it ended, the network dropped it, the server was
           // briefly unavailable): the media plays on, so the stream is followed again. A server's
@@ -901,56 +906,7 @@ export class Playback {
       this.subtitleChoice = trackChoice(current.plan, current.plan.subtitleTracks, trackId ?? undefined);
       this.subtitleOff = trackId === null;
     }
-    if (!this.seriesTracks || this.sessionContext?.sessionId !== sessionId) return;
-    const { serverId, viewerId, titleId, connection } = this.sessionContext;
-    if (!viewerId) return;
-    const track = kind === 'audio'
-      ? (trackId ? current.plan.audioTracks.find(t => t.id === trackId) : undefined)
-      : (trackId === null ? null : current.plan.subtitleTracks.find(t => t.id === trackId));
-    if (track === undefined) return;
-    const save = (showId: string) => {
-      if (kind === 'audio') this.seriesTracks!.rememberAudio(serverId, viewerId, showId, track as V.Track);
-      else this.seriesTracks!.rememberSubtitle(serverId, viewerId, showId, track as V.Track | null);
-    };
-    const showId = this.sessionContext.showId || this.cachedShowId(titleId);
-    if (showId) {
-      this.sessionContext.showId = showId;
-      save(showId);
-      return;
-    }
-    void connection.adapter.detail(titleId).then(detail => {
-      if (detail.title.kind === 'episode' && detail.title.showId) {
-        if (this.sessionContext?.sessionId === sessionId) this.sessionContext.showId = detail.title.showId;
-        save(detail.title.showId);
-      }
-    }).catch(() => undefined);
-  }
-
-  /** Find an episode's showId from already-loaded state before making any network call. */
-  private cachedShowId(titleId: string): string | undefined {
-    const state = this.box.get();
-    const titles = state.titles ?? {};
-    const own = titles[titleId]?.value?.title[0];
-    if (own?.kind === 'episode' && own.showId) return own.showId;
-    for (const entry of Object.values(titles)) {
-      const detail = entry?.value;
-      if (!detail) continue;
-      const hit = detail.episodes.find(c => c.id === titleId && c.showId)
-        ?? detail.nextUp?.find(c => c.id === titleId && c.showId);
-      if (hit?.showId) return hit.showId;
-    }
-    const home = state.home?.value;
-    if (home) {
-      const hero = home.hero.find(c => c.id === titleId && c.showId);
-      if (hero?.showId) return hero.showId;
-      for (const row of home.rows) {
-        const card = row.items.find(c => c.id === titleId && c.showId);
-        if (card?.showId) return card.showId;
-      }
-    }
-    const searchHit = state.search?.fast?.items?.find(c => c.id === titleId && c.showId)
-      ?? state.search?.descriptive?.items?.find(c => c.id === titleId && c.showId);
-    return searchHit?.showId || undefined;
+    this.trackMemory.remember(current.plan, kind, trackId);
   }
 
   /**
@@ -961,9 +917,9 @@ export class Playback {
   recover(sessionId: string, reason = 'failed', livePosition?: number): void {
     const run = this.run;
     const current = this.box.get().playback;
-    const goLive = this.goLiveInFlight;
-    if (goLive?.sessionId === sessionId) {
-      void goLive.result.then(accepted => {
+    const goLive = this.liveCommands.retuning(sessionId);
+    if (goLive) {
+      void goLive.then(accepted => {
         if (!accepted && this.run === run) this.recover(sessionId, reason, livePosition);
       });
       return;
@@ -1127,27 +1083,8 @@ export class Playback {
     return added ?? chosen;
   }
 
-  private pendingLiveTransport?: { sessionId: string; result: Promise<boolean> };
-  private goLiveInFlight?: { sessionId: string; result: Promise<boolean> };
-
-  liveTransport(sessionId: string, command: { kind: 'pause' | 'resume' | 'goLive' } | { kind: 'seek'; positionSeconds: number }): Promise<boolean> {
-    const queue = this.pendingLiveTransport?.sessionId === sessionId ? this.pendingLiveTransport.result : Promise.resolve();
-    const result = queue.then(() => {
-      const plan = this.box.get().playback.plan;
-      if (!plan?.live || plan.sessionId !== sessionId) return false;
-      const sent = this.command(sessionId, { ...command, sourceGeneration: plan.sourceGeneration,
-        seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key() });
-      if (command.kind !== 'goLive') return sent;
-      this.goLiveInFlight = { sessionId, result: sent };
-      return sent.finally(() => {
-        if (this.goLiveInFlight?.result === sent) this.goLiveInFlight = undefined;
-      });
-    });
-    this.pendingLiveTransport = { sessionId, result };
-    void result.then(() => {
-      if (this.pendingLiveTransport?.result === result) this.pendingLiveTransport = undefined;
-    });
-    return result;
+  liveTransport(sessionId: string, command: LiveTransportCommand): Promise<boolean> {
+    return this.liveCommands.send(sessionId, command);
   }
 
   /**
@@ -1752,7 +1689,7 @@ export class Playback {
   }
 
   private serverStopped(sessionId: string): boolean {
-    const ended = this.lastPosition?.sessionId === sessionId && this.lastPosition.ended;
+    const ended = this.telemetry.position(sessionId)?.ended === true;
     return !ended && (this.discOwned || serverEnd(this.box.get().playback.target, ended) === 'stopped');
   }
 
@@ -1827,7 +1764,7 @@ export class Playback {
         const marks = { sourceGeneration: Math.max(shown.sourceGeneration, plan.sourceGeneration), seekGeneration: Math.max(shown.seekGeneration, plan.seekGeneration) };
         this.open.clear();
         this.offer({ ...marks, rank: REPORTED, seconds });
-        this.lastPosition = { sessionId, seconds, ended: false };
+        this.telemetry.record({ sessionId, seconds, ended: false });
         this.patch({ plan: { ...plan, positionSeconds: seconds }, phase: 'playing',
           versions: sessionVersionsOf(plan) ?? this.box.get().playback.versions });
         return 'version_unavailable';
@@ -1838,7 +1775,7 @@ export class Playback {
       // The reopened source is where playback is.
       this.taken(plan);
       this.expire(plan.sourceGeneration);
-      this.lastPosition = { sessionId, seconds: plan.positionSeconds, ended: false };
+      this.telemetry.record({ sessionId, seconds: plan.positionSeconds, ended: false });
       this.patch({ plan, phase: 'playing', error: '', errorCode: '', errorClass: '' });
       return 'reopened';
     } catch {
@@ -1882,7 +1819,7 @@ export class Playback {
       if (playback.sessionId === sessionId && !observation.error && observation.state !== 'buffering') {
         const ended = observation.state === 'ended';
         this.offer({ ...this.marks(), rank: REPORTED, seconds: observation.positionSeconds });
-        this.lastPosition = { sessionId, seconds: observation.positionSeconds, ended };
+        this.telemetry.record({ sessionId, seconds: observation.positionSeconds, ended });
         await this.checkpointDownload(observation.observedAt);
       }
       return { accepted: true };
@@ -1892,37 +1829,12 @@ export class Playback {
     if (ended && this.discOwned && (plan?.sessionId !== sessionId || !discReachedEnd(plan, observation, observation.positionSeconds))) {
       return { accepted: true };
     }
-    this.lastPosition = { sessionId, seconds: observation.positionSeconds, ended };
-    // Known as in flight at once, so a stop issued right after (an advance, Stop) waits for it.
-    const held = this.held.get(sessionId);
-    const sent = (async () => {
-      if (held?.owner && (await this.session.tokens(held.owner.connection))?.viewer.id !== held.owner.viewer) {
-        throw new Error('Playback viewer changed');
-      }
-      const adapter = held?.adapter ?? (await this.session.ready()).adapter;
-      try {
-        return await adapter.reportObservation(sessionId, observation);
-      } catch (error) {
-        // Ether can retire the archive media before it publishes Go live's new generations.
-        // An observation of that archive must not restart and stop the retuned session.
-        if (!(error instanceof VelaError) || (error.status !== 404 && error.status !== 410)) throw error;
-        const goLive = this.goLiveInFlight;
-        if (goLive?.sessionId === sessionId && await goLive.result) return { accepted: true } as const;
-        const current = this.box.get().playback.plan;
-        if (current?.sessionId === sessionId && (current.sourceGeneration > observation.sourceGeneration
-          || current.seekGeneration > observation.seekGeneration)) return { accepted: true } as const;
-        throw error;
-      }
-    })();
-    this.reporting = sent.catch(() => undefined);
-    // A session may go on past the player's end (a multi-part title's next part): show its plan at once.
-    if (ended) void sent.then(() => this.followNow?.(sessionId), () => undefined);
-    return sent;
+    return this.telemetry.report(sessionId, observation, this.held.get(sessionId));
   }
 
   /** A disc transition can release the media session as soon as the VM receives its input. */
   async flushObservation(): Promise<void> {
-    await this.reporting;
+    await this.telemetry.pending;
   }
 
   private clearLiveRecoveryNotice(sessionId: string, notice: string): void {
@@ -2122,8 +2034,8 @@ export class Playback {
   adopt(target: PlaybackTarget, plan: V.PlaybackPlan, options: { finishAfterMs?: number } = {}): void {
     const previous = this.box.get().playback;
     const old = previous.plan ?? this.abandoned;
-    const last = old && this.lastPosition?.sessionId === old.sessionId ? this.lastPosition : undefined;
-    const reported = this.reporting;
+    const last = old ? this.telemetry.position(old.sessionId) : undefined;
+    const reported = this.telemetry.pending;
     this.end();
     const run = {};
     this.run = run;
@@ -2143,7 +2055,7 @@ export class Playback {
   /** Persist the latest local position before the app is suspended or the view closes. */
   checkpointDownload(observedAt?: string): Promise<void> | undefined {
     const { sessionId, plan } = this.box.get().playback;
-    const checkpoint = offlineCheckpoint(sessionId, plan, this.lastPosition, observedAt);
+    const checkpoint = offlineCheckpoint(sessionId, plan, this.telemetry.position(sessionId), observedAt);
     if (checkpoint) return this.downloads?.recordProgress({ ...checkpoint, positionSeconds: this.restartAt() });
   }
 
@@ -2151,7 +2063,7 @@ export class Playback {
   async stop(options?: { completeEpisode: string }): Promise<void> {
     const { target, phase } = this.box.get().playback;
     const plan = this.box.get().playback.plan ?? this.abandoned;
-    const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
+    const last = plan ? this.telemetry.position(plan.sessionId) : undefined;
     const checkpoint = this.checkpointDownload()?.catch(() => {});
     this.end();
     this.watch = undefined;
@@ -2164,7 +2076,7 @@ export class Playback {
     if (plan?.state === 'ended') this.held.delete(plan.sessionId);
     if (!plan || plan.state === 'ended') return;
     const completed = !!options && target?.kind === 'title' && plan.titleId === options.completeEpisode;
-    await this.finish(plan, target, phase, last, this.reporting, false, completed);
+    await this.finish(plan, target, phase, last, this.telemetry.pending, false, completed);
   }
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
@@ -2192,7 +2104,7 @@ export class Playback {
   private giveUp(serverEnded = false): void {
     const current = this.box.get().playback;
     const plan = current.plan ?? this.abandoned;
-    const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
+    const last = plan ? this.telemetry.position(plan.sessionId) : undefined;
     this.follow?.abort();
     this.follow = undefined;
     this.followNow = undefined;
@@ -2206,7 +2118,7 @@ export class Playback {
     this.patch({ phase: 'failed', plan: null, sessionId: this.discOwned ? current.sessionId : '', error: '', errorCode: 'playback_stalled', errorClass: 'transient',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
     if (plan && (plan.state === 'ended' || serverEnded)) this.held.delete(plan.sessionId);
-    else if (plan) void this.finish(plan, current.target, current.phase, last, this.reporting);
+    else if (plan) void this.finish(plan, current.target, current.phase, last, this.telemetry.pending);
   }
 
   /** Release a session that played, then publish the resume state the server kept for it. */
@@ -2264,7 +2176,7 @@ export class Playback {
    * resume threshold; drawing it optimistically would make the title action flicker.
    */
   private afterWatching(plan: V.PlaybackPlan, target: PlaybackTarget | null, confirmedPosition?: number,
-    last = this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined, reported = this.reporting): void {
+    last = this.telemetry.position(plan.sessionId), reported = this.telemetry.pending): void {
     const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
     if (!titleId || plan.purpose === 'preview') return;
     const finished = plan.state === 'ended' || last?.ended === true;
@@ -2297,7 +2209,7 @@ export class Playback {
     this.subtitleOff = false;
     this.subtitleReported = undefined;
     this.resetTrackNumbers();
-    this.sessionContext = undefined;
+    this.trackMemory.set(undefined);
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;
     this.externalId = undefined;
