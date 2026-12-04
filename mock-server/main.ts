@@ -1508,6 +1508,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         const version = s.plan.versions.find(version => version.id === body.versionId);
         if (!version) fail('request', 'invalid_version', 'Unknown version');
         if (version.availability === 'unavailable') fail('source', 'version_unavailable', version.note || 'Version unavailable', {}, 409);
+        if (faults.failVersionSwitchOnce) {
+          faults.failVersionSwitchOnce = false;
+          s.plan.state = 'ended';
+          fail('playback', 'version_switch_failed', 'Replacement failed after the previous stream closed', {}, 409);
+        }
         const prepareKey = `${s.plan.sessionId}:${version.id}`;
         if (version.availability === 'fetch' && !preparedVersions.has(prepareKey)) {
           preparedVersions.add(prepareKey);

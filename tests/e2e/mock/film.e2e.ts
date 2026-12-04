@@ -130,6 +130,39 @@ describe('Film deterministic release gate', () => {
     await screen.getByRole('button', 'Close player').tap();
   });
 
+  test('a failed version switch restarts the previous release and continues from its position', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const versionId = `${title}-0000-4000-8000-000000000002`;
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${versionId}`);
+      await waitForVideoPlayback(browser, screen);
+      const scrubber = screen.getByTestId('player-scrub');
+      await expect.poll(() => position(scrubber)).toBeGreaterThanOrEqual(65);
+      expect(await admin(browser, 'faults', { failVersionSwitchOnce: true })).toBe(200);
+      await browser.evaluate(async () => {
+        await fetch('/__e2e/last-playback', { method: 'DELETE' });
+      });
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-quality-button').tap();
+      const cursor = await position(scrubber);
+      await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+      await expect(screen.getByTestId('player-version-notice')).toHaveText('Could not switch version.');
+      await app.screenshot('film-version-switch-rollback');
+      await expect.poll(() => browser.evaluate(async () => {
+        const response = await fetch('/__e2e/last-playback');
+        return response.ok ? await response.json() : null;
+      })).toMatchObject({ titleId: title, versionId });
+      await expect.poll(() => position(scrubber), { timeout: 30_000 }).toBeGreaterThan(cursor + 1);
+      await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
+    } finally {
+      expect(await admin(browser, 'faults', { failVersionSwitchOnce: false })).toBe(200);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('Quality explains the lower output when the selected 4K source is limited', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
