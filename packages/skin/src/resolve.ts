@@ -974,20 +974,44 @@ function withTitleActions(tree: RNode, r: Context): RNode {
     test(node) || childrenOf(node).some(child => contains(child, test));
   const hasDisc = contains(tree, isDisc);
   const hasVersions = contains(tree, isVersions);
-  if (hasDisc && hasVersions) return tree;
-
   const insert = (node: RNode): RNode => {
     if (node.kind !== 'box' && node.kind !== 'sections') return node;
-    const children = node.children.map(insert);
+    const children = node.children.filter(child => !isVersions(child)).map(insert);
     const play = children.findLastIndex(isPlay);
     const disc = children.findLastIndex(isDisc);
     if (!hasDisc && play >= 0) children.splice(play + 1, 0, convert(discMenuAction, 1, r));
-    const anchor = hasDisc ? disc : play >= 0 ? play + 1 : -1;
-    if (!hasVersions && anchor >= 0) children.splice(anchor + 1, 0, convert(versionsAction, 1, r));
+    // Versions arrives asynchronously. Existing controls must keep their positions as it appears.
+    children.push(...node.children.filter(isVersions));
+    if (!hasVersions && (hasDisc ? disc >= 0 : play >= 0)) children.push(convert(versionsAction, 1, r));
     return children.length === node.children.length && children.every((child, i) => child === node.children[i])
       ? node : { ...node, children };
   };
   return insert(tree);
+}
+
+/** Upgrade full-row episode play targets in already-published skin documents. */
+function withEpisodeTargets(tree: RNode, r: Context): RNode {
+  const walk = (node: RNode): RNode => {
+    if (node.kind === 'box' || node.kind === 'sections') return { ...node, children: node.children.map(walk) };
+    if (node.kind !== 'repeat') return node;
+    const item = node.item;
+    if (node.over !== 'detail.episodes' || item.kind !== 'box' || item.press?.action !== 'play') return { ...node, item: walk(item) };
+    const details = convert({ type: 'box', press: { action: 'select', arg: '{card.kindId}' }, label: '{card.label}' }, 1, r) as typeof item;
+    const play = convert({ type: 'box', press: { action: 'play', arg: '{card.id}' }, label: '{episode.playLabel}: {episode.numberTitle}',
+      testId: 'play-episode-{card.id}', when: [{ test: 'episode.unreleased', not: true }], style: {
+        position: 'relative', width: '44px', height: '44px', 'flex-shrink': '0', display: 'flex', 'align-items': 'center', 'justify-content': 'center',
+        'border-radius': '$ui.radiusControl', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge',
+      }, children: [{ type: 'icon', symbol: 'play-fill', style: { width: '16px', height: '16px', color: '$ui.ink' } }] }, 1, r);
+    const hasPoster = item.children.some(child => child.kind === 'box' && !!child.base.style['aspect-ratio']);
+    const text = item.children.find(child => child.kind === 'box' && child.base.style.flex === '1');
+    const children = item.children
+      .filter(child => !(child.kind === 'box' && child.children.length === 1 && child.children[0]?.kind === 'icon' && child.children[0].symbol?.startsWith('play')))
+      .map(child => child.kind === 'box' && (hasPoster ? !!child.base.style['aspect-ratio'] : child === text)
+        ? { ...child, id: item.id, testId: item.testId, press: details.press, label: details.label }
+        : child);
+    return { ...node, item: { ...item, id: undefined, testId: undefined, press: undefined, label: undefined, children: [...children, play] } };
+  };
+  return walk(tree);
 }
 
 /** Resolve a document for a viewport width and locale. A document that needs a newer renderer
@@ -1023,7 +1047,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     const route = (name: string, tree: Node, scope = r) => {
       if (name === 'title') scope = { ...scope, titleRoute: true };
       const resolved = convert(tree, 1, scope);
-      if (name === 'title') return withTitleLoading(withTitleActions(resolved, scope), scope);
+      if (name === 'title') return withTitleLoading(withTitleActions(withEpisodeTargets(resolved, scope), scope), scope);
       return name === 'collection' ? collectionContinuation(resolved, scope) : resolved;
     };
     const media = () => {
@@ -1038,7 +1062,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
     const series = () => {
       const scope = { ...r, count: 0, titleRoute: true };
-      return withTitleActions(convert(velaBase.routes!.title!, 1, scope), scope);
+      return withTitleActions(withEpisodeTargets(convert(velaBase.routes!.title!, 1, scope), scope), scope);
     };
     const resolved: ResolvedDocument = {
       get seriesTitle() {
