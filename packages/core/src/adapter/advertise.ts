@@ -20,6 +20,7 @@ import {
   hasProactiveFallback,
   hasQuickConnectSignIn,
   hasTrackChanges,
+  hasTitleManagement,
   hasTrailerPreviews,
   hasUnifiedSearch,
   hasTypeAheadSearch,
@@ -27,6 +28,7 @@ import {
   hasViewerCalendar,
   hasViewerPlaylists,
 } from './capabilities';
+import { hasSubtitleSearch } from './media-actions';
 
 type FeatureName = Exclude<keyof V.ServerCapabilities['features'], 'downloads'>;
 
@@ -74,6 +76,8 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
         ? { playlists: description.features.playlists }
         : {}),
       ...(hasViewerCalendar(adapter) && description.features.calendar ? { calendar: description.features.calendar } : {}),
+      ...(hasTitleManagement(adapter) && description.features.notInterested ? { notInterested: description.features.notInterested } : {}),
+      ...(hasSubtitleSearch(adapter) && description.features.subtitleSearch ? { subtitleSearch: description.features.subtitleSearch } : {}),
       ...(description.features.favorites ? { favorites: description.features.favorites } : {}),
       // Media classes (docs/media-kinds.md): stated by the server; reading also needs the adapter.
       ...(description.features.mediaClasses ? { mediaClasses: description.features.mediaClasses } : {}),
