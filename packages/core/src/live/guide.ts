@@ -72,7 +72,8 @@ const DAYS = 7;
 const FRESH = 5 * MINUTE;
 
 async function readLineup(api: GuideApi): Promise<Channel[]> {
-  return (await api.guideLineup?.()) ?? readGuidePages(cursor => api.channels(cursor, 100));
+  const batch = api.guideLineup ? await api.guideLineup() : null;
+  return batch ?? readGuidePages(cursor => api.channels(cursor, 100));
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
