@@ -762,7 +762,8 @@ export class Home {
       if (!resolved && supersededRow(error) && epoch === this.session.epoch) again = await this.resolveRow(row).catch(() => undefined);
       else if (connection && epoch === this.session.epoch) await this.session.relocatePlex?.(connection, epoch, error);
     } finally {
-      if (epoch === this.session.epoch) this.setRowLoading(rowId, false);
+      // Paging Home stopped trusting (distrustLibraries) leaves the shelf's loading to a read started since.
+      if (epoch === this.session.epoch && trusted === this.trusted) this.setRowLoading(rowId, false);
     }
     if (again && again.id !== rowId && asked < pages) await this.rowItems(again.id, true, owned, pages - asked);
     // The viewer's own paging ended: a read-on that waited for the shelf may start.

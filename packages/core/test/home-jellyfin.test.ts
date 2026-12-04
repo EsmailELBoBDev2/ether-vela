@@ -868,6 +868,47 @@ describe('paging a Home shelf when the first library is hidden', () => {
       expect(at('20')).toBe(1);
     } finally { held.resolve(); }
   });
+
+  test('the page read before the hide, landing while the same page is read again, leaves that read loading', async () => {
+    const original = Promise.withResolvers<void>();
+    const replacement = Promise.withResolvers<void>();
+    const titles = Array.from({ length: 45 }, (_, i) => ({ ...film, Id: `c${i}`, Name: `C ${i}`, ParentId: 'library-C' }));
+    let pages = 0;
+    const seen = signedInRoutes({
+      'GET /jf/Users/A/Items/Resume': async ({ url }: Seen) => {
+        const start = Number(url.searchParams.get('StartIndex') ?? 0), limit = Number(url.searchParams.get('Limit') ?? 100);
+        if (start > 0) await (++pages === 1 ? original : replacement).promise;
+        return { Items: titles.slice(start, start + limit), TotalRecordCount: titles.length };
+      },
+      'GET /jf/Users/A/Views': { Items: [view('library-A'), view('library-B'), view('library-C')] },
+    });
+    const at = (cursor: string) => seen.filter(({ url }) => url.pathname === '/jf/Users/A/Items/Resume' && url.searchParams.get('StartIndex') === cursor).length;
+    const store = await signedIn();
+    try {
+      await store.home.load();
+      expect(store.getState().home.value!.rows[0]!.nextCursor).toBe('20');
+      // 1. Paging starts; its page at cursor 20 is held.
+      const paging = store.home.rowItems('resume');
+      await until(() => at('20') === 1);
+      // 2. The first library is hidden, Home reads again, and the shelf pages from 20 again, held too.
+      store.libraryOrders.setHidden('library-A', true);
+      await until(() => store.getState().home.load === 'ready' && store.getState().home.value?.rows[0]?.nextCursor === '20');
+      const again = store.home.rowItems('resume');
+      await until(() => at('20') === 2);
+      // 3. Only the page from before the hide lands.
+      original.resolve();
+      await paging;
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const remainedLoading = store.getState().home.rowsLoading.includes('resume');
+      // 4. Paging again asks nothing while the read after the hide is under way.
+      const third = store.home.rowItems('resume');
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect({ remainedLoading, cursor20: at('20') }).toEqual({ remainedLoading: true, cursor20: 2 });
+      replacement.resolve();
+      await Promise.all([again, third]);
+      expect(store.getState().home.rowsLoading).toEqual([]);
+    } finally { original.resolve(); replacement.resolve(); }
+  });
 });
 
 describe('pages opened from Home whose ids name a library', () => {
