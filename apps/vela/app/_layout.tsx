@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { useMemo } from 'react';
+import { KeyboardFrameProvider, KeyboardViewport } from '@vela/skin/src/keyboard-viewport';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, processColor } from 'react-native';
 import { useSideInsets, useVela, VelaProvider } from '../src/vela';
@@ -16,17 +17,21 @@ appRenderTier();
 
 export default function Layout() {
   return (
-    <VelaProvider>
-      <SurfaceProvider>
-        <VisualizerProvider>
-          <SystemBar />
-          <AudioDock>
-            <Screens />
-          </AudioDock>
-          <SurfaceToasts />
-        </VisualizerProvider>
-      </SurfaceProvider>
-    </VelaProvider>
+    <KeyboardFrameProvider>
+      <KeyboardViewport style={{ backgroundColor: '#090b0e' }}>
+        <VelaProvider>
+          <SurfaceProvider>
+            <VisualizerProvider>
+              <SystemBar />
+              <AudioDock>
+                <Screens />
+              </AudioDock>
+              <SurfaceToasts />
+            </VisualizerProvider>
+          </SurfaceProvider>
+        </VelaProvider>
+      </KeyboardViewport>
+    </KeyboardFrameProvider>
   );
 }
 
@@ -108,7 +113,7 @@ function Screens() {
         name="screen/[id]/[page]"
         options={{
           presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
-          contentStyle: { ...bars, backgroundColor: 'transparent' },
+          contentStyle: { backgroundColor: 'transparent' },
         }}
       />
       <Stack.Screen name="person" options={{ presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />

@@ -27,13 +27,16 @@ test('TV sign-in gives the remote focus after the address keyboard and across au
     await focus('connect-address-open');
     await remote('select');
     await focus('connect-address');
-    await remote('select');
-    if (target === 'android-tv') await remote('select');
-    await screen.getByRole('textbox').first().fill('http://den.example.net');
     if (target === 'android-tv') {
+      await remote('right');
+      await focus('connect-address-open-keyboard');
+      await remote('select');
+      await screen.getByTestId('connect-address-keyboard-line').fill('http://den.example.net');
       await device.dismissKeyboard();
       await screen.getByTestId('connect-address-keyboard-done').tap();
     } else {
+      await remote('select');
+      await screen.getByRole('textbox').first().fill('http://den.example.net');
       await client.command.keyboard({ action: 'enter' });
     }
     const confirmAddress = screen.getByTestId('connect-continue');
@@ -57,6 +60,29 @@ test('TV sign-in gives the remote focus after the address keyboard and across au
     await focus('connect-username');
     await remote('down');
     await focus('connect-password');
+
+    if (target === 'android-tv') {
+      await remote('up');
+      for (const [field, value] of [
+        ['connect-username', 'demo'],
+        ['connect-password', 'incorrect'],
+      ] as const) {
+        await focus(field);
+        await remote('right');
+        await focus(`${field}-open-keyboard`);
+        await remote('select');
+        await screen.getByTestId(`${field}-keyboard-line`).fill(value);
+        await device.dismissKeyboard();
+        await screen.getByTestId(`${field}-keyboard-done`).tap();
+      }
+      await expect(screen.getByTestId('auth-alert')).toBeVisible();
+      await expect(screen.getByTestId('connect-password-keyboard')).not.toBeVisible();
+      await focus('connect-password');
+      await remote('right');
+      await focus('connect-password-open-keyboard');
+      await remote('select');
+      await expect(screen.getByTestId('connect-password-keyboard')).toBeVisible();
+    }
 
     for (const state of ['signin-password', 'signin-jellyfin']) {
       await preview(state);

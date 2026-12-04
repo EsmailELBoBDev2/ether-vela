@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { featureBand, ladderHeight, layoutsFor, neighbour, placement, settleLayout, slotRects, type Rect } from '../src/widgets/multiview/layout';
+import { featureBand, ladderHeight, layoutsFor, neighbour, settleLayout, slotRects, type Rect } from '../src/widgets/multiview/layout';
 
 const TV = { width: 1920, height: 1080 };
 const inside = (rect: Rect, size = TV) => rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= size.width + 1e-6 && rect.y + rect.height <= size.height + 1e-6;
@@ -71,12 +71,13 @@ test('a lone tile fills the screen', () => {
   expect(slotRects('grid', 0, TV, 14)).toEqual([]);
 });
 
-test('placement maps a full-screen view onto its rect about the centre', () => {
-  expect(placement({ x: 0, y: 0, width: 1920, height: 1080 }, TV)).toEqual({ translateX: 0, translateY: 0, scale: 1 });
-  const quarter = placement({ x: 960, y: 540, width: 960, height: 540 }, TV);
-  expect(quarter).toEqual({ translateX: 480, translateY: 270, scale: 0.5 });
-  // The centre lands on the rect's centre: 960 + 480 = 1440 = 960 + 960 / 2.
-  expect(TV.width / 2 + quarter.translateX).toBe(960 + 480);
+test('portrait Tab A11 split gives the full video slot to each tile', () => {
+  const tablet = { width: 800, height: 1280 };
+  const [top, bottom] = slotRects('split', 2, tablet, 6) as [Rect, Rect];
+  expect(inside(top, tablet)).toBe(true);
+  expect(inside(bottom, tablet)).toBe(true);
+  expect(sixteenNine(top)).toBe(true);
+  expect(top.y + top.height + 6).toBeCloseTo(bottom.y);
 });
 
 test('a tile asks for the smallest ladder height covering its device pixels', () => {

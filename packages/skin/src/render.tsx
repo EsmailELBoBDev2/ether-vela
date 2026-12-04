@@ -1,9 +1,11 @@
+import { KeyboardScrollRegion } from './keyboard-viewport';
 import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
 import { rowCardAspect } from './resolve/row-presentation';
 import { paintBackground } from './background-paint';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
+import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
@@ -141,7 +143,13 @@ export interface SurfaceSlotViews {
 }
 export const SurfaceSlots = createContext<SurfaceSlotViews | null>(null);
 /** Visible content inside a labelled press target is presentation; the overlay button names it. */
-const PressLabelContent = createContext(false);
+const PressLabelContent = createContext<false | 'press' | 'action'>(false);
+const labelledActions = new Set(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
+function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css) {
+  if (!node.press && rows['flex-direction'] === 'row' && node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) {
+    rows['flex-wrap'] ??= 'wrap';
+  }
+}
 interface TVHeroGroup {
   focus: ReturnType<typeof heroFocusCarry<Focusable>>;
   step?: SkinHost['stepHero'];
@@ -170,6 +178,7 @@ function scrollListeners(): ScrollListeners {
 interface RouteLayoutValue {
   grid(): void;
   drawn(): void;
+  revealHomeSecondary(): void;
   /** The route scrolled: grids drawing ahead of the viewer hear of it. */
   scrolled(): void;
   onScroll(listener: () => void): () => void;
@@ -186,7 +195,7 @@ const RevealPreview = createContext<((card: HostInstance) => void) | null>(null)
 const LoadingLibraryNav = createContext(false);
 const HiddenLibraryNav = createContext(false);
 /** The shell's navigation row (`fit: 'nav'`) reports the destinations it has no room for here. */
-const NavFit = createContext<((out: string[]) => void) | null>(null);
+const NavFit = createContext<((out: string[] | undefined) => void) | null>(null);
 const ShellHeader = createContext<{
   headers: RNode[];
   height: number;
@@ -204,6 +213,7 @@ const Measuring = createContext(false);
 interface Scroller {
   scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
   getNativeScrollRef?(): HostInstance | null;
+  getInnerViewRef?(): unknown;
 }
 const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
 /** The masked-view package's class types predate React 19's JSX types. */
@@ -227,8 +237,12 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
     if (host.doc.unsupported.length) console.warn(`${host.doc.name}: rows outside the React Native style matrix: ${host.doc.unsupported.join(', ')}`);
   }, [host.doc]);
   // The destinations the navigation row has no room for (nav.more, dest.more): the shell's own state.
-  const [navOut, setNavOut] = useState<string[]>([]);
-  const reportNav = useCallback((out: string[]) => setNavOut(old => (sameOverflow(old, out) ? old : out)), []);
+  const [fit, setFit] = useState<{ shell: RNode; out: string[] }>();
+  const navOut = fit?.shell === node ? fit.out : undefined;
+  const reportNav = useCallback((out: string[] | undefined) => setFit(old => {
+    if (!out) return old?.shell === node ? undefined : old;
+    return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
+  }), [node]);
   const headers = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env) : [], [host.doc.shell, node, ctx, host.env]);
   const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0, overlayBottom: 0 });
   const reportHeader = useCallback((y: number, height: number, overlapsHome: boolean, overlay: boolean) => {
@@ -245,7 +259,7 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   const header = useMemo(() => headers.length
     ? { headers, ...layout, setLayout: reportHeader, hero, paint } : null,
   [headers, layout, reportHeader, hero, paint]);
-  const drawn = useMemo(() => (navOut.length ? { ...host, env: { ...host.env, navOut } } : host), [host, navOut]);
+  const drawn = useMemo(() => (navOut === undefined ? host : { ...host, env: { ...host.env, navOut } }), [host, navOut]);
   return (
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>
@@ -261,7 +275,7 @@ const NAV_MEASURING_OUT: string[] = [];
 /** The hidden copy of a navigation row (`fit: 'nav'`): a clipped layer across its parent's box
  * (the room), in which every item and the More control lie side by side at natural width; it reports
  * which destinations do not fit. Nothing in it takes focus or is read out. */
-function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; report(out: string[]): void }) {
+function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; report(out: string[] | undefined): void }) {
   const host = useHost();
   const measuringHost = useMemo(() => ({ ...host, env: { ...host.env, navMeasuring: true, navOut: NAV_MEASURING_OUT } }), [host]);
   const copy = useMemo(() => measureCopy(node), [node]);
@@ -278,7 +292,10 @@ function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'bo
       report(navOverflow(room.current, row.current, measured));
     });
   }, [report]);
-  useEffect(() => () => { cancelAnimationFrame(frame.current); report([]); }, [report]);
+  useEffect(() => {
+    update();
+    return () => { cancelAnimationFrame(frame.current); report(undefined); };
+  }, [report, update]);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
     item(key, item) {
@@ -336,6 +353,10 @@ function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: numbe
   );
 }
 
+function detailRoute(host: SkinHost, node: RNode): boolean {
+  return host.env.route === 'title' || host.env.route === 'person' || node.testId === 'detail-route';
+}
+
 /** A route tree: its root's children scroll in the route's own vertical ScrollView. `after` is a
  * tree drawn in the same view after the route's own nodes (search, in home's view, while a query is
  * open); `lead` is the host's own element drawn first in that scroll (Apple TV search's Back). */
@@ -356,6 +377,11 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const [, reveal] = useState(0);
   const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
+  const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
+  const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
+    && host.env.route === 'home' && host.env.load === 'ready'
+    && !host.env.query && !!host.env.home?.hero.length && hasHomeHero(node);
+  const showHomeSecondary = !stageHome || homeSecondaryReady;
   if (section && host.env.load === 'loading') loading.current = host;
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
@@ -366,7 +392,16 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
       loading.current = null;
       reveal(value => value + 1);
     },
+    revealHomeSecondary() {
+      startTransition(() => setHomeSecondaryReady(true));
+    },
   }), []);
+  useEffect(() => {
+    if (showHomeSecondary) return;
+    // A custom hero may have no primary action, or the viewer may move focus elsewhere.
+    const fallback = setTimeout(layout.revealHomeSecondary, 2000);
+    return () => clearTimeout(fallback);
+  }, [showHomeSecondary, layout]);
   useLayoutEffect(() => {
     if (host.env.load !== 'ready' || !loading.current) return;
     // Non-grid routes (including empty libraries) need a committed layout too.
@@ -397,7 +432,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const navTop = hasFlowHeader(host.doc.document.slots?.shell) ? 0 : 56 + host.viewport.insets.top;
   const content = (
     <>
-      <TrackedHost host={host}><NavFit.Provider value={null}>
+      <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
           <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
@@ -409,12 +444,12 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
             </InstantContent.Provider>
           </RouteLead.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
-      </NavFit.Provider></TrackedHost>
+      </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
       {cover || leaving ? (
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
-      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+      {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
         ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
       {host.env.route === 'home' && host.env.homeSlow ? (
         <View style={StyleSheet.absoluteFill}>
@@ -428,7 +463,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
       ) : null}
     </>
   );
-  return host.env.route === 'title' || host.env.route === 'person'
+  return detailRoute(host, node)
     ? <PaintBoundary>{content}</PaintBoundary>
     : <View style={{ flex: 1 }}>{content}</View>;
 }
@@ -608,6 +643,9 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
   const horizontal = useContext(RowScroll) !== null;
+  // With shelves out of the opening frame, its pagination sentinel must also stay unmounted.
+  if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
+    && !use(HomeSecondaryContent)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
@@ -1006,7 +1044,9 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
     return <Box node={node} ctx={ctx} />;
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
-  const { own, inherited } = split(rowsFor(node, ctx, env, IDLE, parentGroup, disabled));
+  const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
+  wrapActionRow(node, rows);
+  const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
   const pageBottom = usePageTopForRows(own, host);
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node));
@@ -1261,13 +1301,13 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
+  const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
+  if (actionLabel) rows['max-width'] ??= '100%';
+  wrapActionRow(node, rows);
   // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
   // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
   const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
   if (anchoredNavMenu) rows.top = rows.top!.replace('100%', '0px');
-  // Before the measured overflow is available, confine the destinations to a scrollable row.
-  // Once More is present its popup needs to draw outside the row.
-  if (node.fit === 'nav' && !env.navOut?.length && !measuring) rows['overflow-x'] = 'auto';
   const sharesHero = mainHeader && headerSharesHero(node, { position: rows.position, zIndex: rows['z-index'] });
   const paint = sharesHero && header.hero ? header.paint : null;
   const headerMode = useSyncExternalStore(paint?.subscribe ?? subscribeNothing, paint?.snapshot ?? skinHeaderMode, skinHeaderMode);
@@ -1350,7 +1390,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   // Detail routes start at their artwork, even though native focus engines try to pull Play or
   // Resume toward the centre. Both the route and a skin's nested title scroller receive the reset.
   // A route can clip its own frame and delegate scrolling to an inner region.
-  const modalRoot = route && (env.route === 'title' || env.route === 'person');
+  const modalRoot = route && detailRoute(host, node);
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
   const routeScroll = !!route && !clipsModal;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
@@ -1459,7 +1499,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       </Inherited.Provider>
     );
   }
-  if (node.press) content = <PressLabelContent.Provider value>{content}</PressLabelContent.Provider>;
+  if (node.press) content = <PressLabelContent.Provider value={actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
   const scrimTail = 32;
   const scrimBarHeight = header?.height || 80;
@@ -1583,7 +1623,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
-    element = (
+    const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
@@ -1595,6 +1635,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         {content}
       </AScroll>
     );
+    element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
     if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
     else if (guided === 'scope') {
       const Guide = AGuide as typeof AView;
@@ -1611,6 +1652,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     const press = node.press;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    const openingHero = heroButton && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
     // A static Home hero is already in its final position at the first native layout.
     const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
       && press?.action === 'play' && node.testId === 'hero-primary' && !env.query
@@ -1740,7 +1782,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
               parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
             } else leaveHomeCard();
           }
-          if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, true);
+          if (heroButton && buttonRef.current) {
+            buttonCarry?.focused(buttonRef.current, true);
+            openingHero?.revealHomeSecondary();
+          }
           if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
@@ -1841,7 +1886,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       const stack = page && !pair;
       element = resumeLayout
         ? <View style={resumeLayout.pair}><View style={resumeLayout.resume}>{element}</View><SkinNode node={restart} ctx={ctx} /></View>
-        : <View style={stack ? stackedActions : { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;
+        : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '100%' }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;
     }
   }
   if (cardMenu && cardPrimary && menuCard) element = <>{element}<CardContextMenu card={menuCard} primary={cardPrimary} href={cardHref} anchor={cardMenu.anchor} mode={cardMenu.mode} opener={buttonRef.current} continueWatching={ctx.row?.purpose === 'continue'} close={() => setCardMenu(null)} /></>;
@@ -1877,7 +1922,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     </Inherited.Provider>
   );
   // A navigation row measures a hidden copy of itself in its parent's box (the room it has).
-  return node.fit === 'nav' && reportNav ? <>{drawnBox}<NavFitMeasure node={node} ctx={ctx} report={reportNav} /></> : drawnBox;
+  return node.fit === 'nav' && reportNav ? <>
+    {env.navOut === undefined ? null : drawnBox}
+    <NavFitMeasure key={host.doc.id} node={node} ctx={ctx} report={reportNav} />
+  </> : drawnBox;
 }
 
 // Full width in a column of actions and in a wrapping row of them (a phone's title page) alike.
@@ -2473,12 +2521,14 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   const host = useHost();
   const { env } = host;
   const { own, text, style, fx } = useLeafStyle(node, ctx);
+  const labelContent = useContext(PressLabelContent);
+  const actionLabel = labelContent === 'action' && !node.role;
   const drawn = selectViewport(host, 'text-style', textTranslation({
     ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']),
+    ...(actionLabel ? { 'line-clamp': '1', 'text-overflow': 'ellipsis' } : {}),
   }, text.fontSize));
   const Frame = frameFor(node);
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
-  const labelContent = useContext(PressLabelContent);
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
   const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
@@ -2507,7 +2557,8 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
     return <Text key={i} style={selectViewport(host, `span:${i}`, textTranslation({ ...text.rows, ...rows }, text.fontSize)).style}>{fill(span.text, ctx, env)}</Text>;
   });
   return (
-    <Line style={[drawn.style, style as TextStyle, centredBox(own, text.rows, style), tightLine(drawn.style, style, text.fontSize)]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
+    <Line style={[drawn.style, style as TextStyle, centredBox(own, text.rows, style), tightLine(drawn.style, style, text.fontSize),
+      actionLabel && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
       {value}{spans}
     </Line>
   );

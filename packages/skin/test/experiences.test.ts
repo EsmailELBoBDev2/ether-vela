@@ -33,8 +33,8 @@ const textOf = (n: RNode, c: Ctx = root()) => fill((n as Extract<RNode, { kind: 
 const children = (n: RNode) => (n as Extract<RNode, { kind: 'box' }>).children;
 const rich = (n: RNode) => n as Extract<RNode, { kind: 'rich' }>;
 
-describe('renderer 20 and the renderer-bump rule', () => {
-  test('the renderer is 27', () => expect(RENDERER_VERSION).toBe(27));
+describe('renderer 28 and the renderer-bump rule', () => {
+  test('the renderer is 28', () => expect(RENDERER_VERSION).toBe(28));
   test('a document requiring a newer renderer is refused whole', () => {
     const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/renderer-25-page.json'), 'utf8')) as ScreenDocument;
     const over = { ...fixture, renderer: RENDERER_VERSION + 1 };

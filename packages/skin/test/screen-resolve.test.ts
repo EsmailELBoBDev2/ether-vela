@@ -3,14 +3,16 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RENDERER_VERSION, fill, holds, type RNode } from '../src/resolve';
-import { checkScreenDocument, heldColours, resolveScreenDocument } from '../src/resolve/screen';
+import { RENDERER_VERSION, fill, holds, resolveDocument, type RNode } from '../src/resolve';
+import { checkScreenDocument, heldColours, resolveScreenDocument, resolveScreenLoadingShelf } from '../src/resolve/screen';
 import { fold, styleHole } from '../src/resolve/screen-style';
 import { itemKey, items, screenRoot } from '../src/screen/items';
 import type { ScreenDocument } from '../../protocol/screen';
 import type { Node } from '../../protocol/skin';
+import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
+import pagingDocument from '../../protocol/fixtures/screens/paging/index.json';
 
 const env = { small: false, tv: false, still: false, width: 1440 } as Env;
 const doc = (tree: Node, extra: Partial<ScreenDocument> = {}): ScreenDocument =>
@@ -27,6 +29,17 @@ const root = (sources: Record<string, unknown>, extra: Partial<ScreenPageState> 
 const box = (n: RNode) => n as Extract<RNode, { kind: 'box' }>;
 const textOf = (n: RNode, c: Ctx) => fill((n as Extract<RNode, { kind: 'text' }>).text, c, env);
 const style = (n: RNode, row: string, c: Ctx = root({})) => fill(n.base.style[row], c, env);
+
+test('the screen loading shelf uses library cover placeholders at narrow and wide widths', () => {
+  const skin = resolveDocument(cinematicDoc, 1440, 'en', undefined, { lazy: true }).document;
+  const desktop = resolveScreenLoadingShelf(skin, 1440);
+  const phone = resolveScreenLoadingShelf(skin, 390);
+  const covers = (shelf: RNode) => box(box(shelf).children[1]!).children;
+  expect(covers(desktop)).toHaveLength(8);
+  expect(covers(phone)).toHaveLength(8);
+  expect(style(box(covers(desktop)[0]!).children[0]!, 'width')).toBe('clamp(150px, 12.4vw, 232px)');
+  expect(style(box(covers(phone)[0]!).children[0]!, 'width')).toBe('132px');
+});
 
 describe('refusals', () => {
   test('a document over this renderer is refused on its version, never half-drawn', () => {
@@ -52,6 +65,16 @@ describe('refusals', () => {
     expect(() => resolve({ ...doc({ type: 'box' }), schema: 2 } as unknown as ScreenDocument)).toThrow('schema 2');
     expect(() => resolve({ ...doc({ type: 'box' }), kind: 'skin' } as unknown as ScreenDocument)).toThrow('Not a screen document');
   });
+});
+
+test('renderer-28 paging binds only the grid over the declared plugin collection', () => {
+  const source = pagingDocument as ScreenDocument;
+  const resolved = resolve(source).tree as Extract<RNode, { kind: 'sections' }>;
+  const grid = resolved.children[1] as Extract<RNode, { kind: 'grid' }>;
+  expect(grid.paging).toEqual({ source: 'directory', spec: { cursorParam: 'after', itemsKey: 'entries', nextKey: 'nextCursor' } });
+  expect(grid.items.limit).toBeGreaterThan(500);
+  expect(() => resolve({ ...source, renderer: 27 })).toThrow('Source paging needs renderer 28');
+  expect(() => resolve({ ...source, params: {} })).toThrow('Invalid paging declaration for source "directory"');
 });
 
 describe('colours and tokens', () => {

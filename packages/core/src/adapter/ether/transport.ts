@@ -1,3 +1,5 @@
+import { acrossWindows } from '../../session/lock';
+export { acrossWindows } from '../../session/lock';
 import type * as V from '../../wire';
 import type { Credentials } from '../index';
 import type { UnloadRequest } from '../capabilities';
@@ -22,6 +24,8 @@ export interface RequestOptions {
   fresh?: boolean;
   /** Refresh and resend once on 401 (default true). */
   retryAuth?: boolean;
+  /** A request completing a challenge may require the same bearer that opened it. */
+  boundTokens?: V.Tokens;
   signal?: AbortSignal;
   /** Extra request headers (X-Vela-Screen-Renderer). */
   headers?: Record<string, string>;
@@ -89,7 +93,7 @@ export class EtherTransport {
   async request<T>(method: Method, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
     const { auth = true, cacheable = false, persistent = false, fresh = false, retryAuth = true, signal } = options;
     signal?.throwIfAborted();
-    let tokens = auth ? await abortable(this.credentials.get(), signal) : null;
+    let tokens = auth ? options.boundTokens ?? await abortable(this.credentials.get(), signal) : null;
     if (auth && !tokens) throw new Error('Sign in required');
     // Only a cacheable request has a cache identity: a player's observation every second needs none.
     const renderer = options.headers?.['X-Vela-Screen-Renderer'];
@@ -278,6 +282,7 @@ export class EtherTransport {
     let detail: V.ProtocolError;
     try {
       const answer = await response.json() as V.ErrorResponse & { detail?: { session?: V.DiscSession } };
+      if (!answer?.error) throw new Error('Missing protocol error');
       detail = answer.error;
       if (response.status === 409 && detail.code === 'stale_revision' && answer.detail?.session) {
         detail = { ...detail, details: { ...detail.details, session: answer.detail.session } };
@@ -323,10 +328,10 @@ export class EtherTransport {
    * A JSON request under /vela/v0 for a page being unloaded, authorised as the last request was
    * (`fetchBound`), since nothing can await credentials by then. Null before any authorised request.
    */
-  unloadRequest(path: string, body: unknown): UnloadRequest | null {
+  unloadRequest(path: string, body: unknown, method: 'POST' | 'DELETE' = 'POST'): UnloadRequest | null {
     const tokens = this.lastTokens;
     if (!tokens) return null;
-    return { url: this.boundURL(`/vela/v0${path}`), method: 'POST', body: JSON.stringify(body),
+    return { url: this.boundURL(`/vela/v0${path}`), method, body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokens.accessToken}`, 'X-Vela-Device-Id': this.credentials.device.id } };
   }
 
@@ -443,16 +448,6 @@ function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
     );
     if (signal.aborted) abort();
   });
-}
-
-/**
- * Runs `work` while holding a lock shared by every window of this origin (the Web Locks API), so
- * two tabs of the web app never rotate the same refresh token at once: the second waits, then
- * finds the rotated tokens in shared storage. Where there are no Web Locks (native), it just runs.
- */
-export function acrossWindows<T>(name: string, work: () => Promise<T>): Promise<T> {
-  const locks = (globalThis as { navigator?: { locks?: { request(name: string, run: () => Promise<T>): Promise<T> } } }).navigator?.locks;
-  return locks ? locks.request(name, work) : work();
 }
 
 /**

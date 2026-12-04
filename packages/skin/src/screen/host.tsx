@@ -16,7 +16,7 @@ import { tvPixelScale } from '../tv-pixel-scale';
 import type { ScreenPress, SkinHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { focusElement } from '../escape';
-import { formFactor, resolveScreenDocument, type ResolvedScreen } from '../resolve/screen';
+import { formFactor, resolveScreenDocument, resolveScreenLoadingShelf, type ResolvedScreen } from '../resolve/screen';
 import { devicePlatform, foldOpen } from './platform';
 import { resolveUi } from '../resolve/ui';
 import { SkinNodeFor, SkinRoot, SkinRoute } from '../render';
@@ -59,6 +59,8 @@ export interface ScreenViewProps {
   actions: ScreenAppActions;
   /** Draw as a route (the page's scroll, route focus) rather than inline (a surface). */
   route?: boolean;
+  /** The host is a top-level section, even while its document is still loading. */
+  section?: boolean;
   /** Drawn when the document cannot be drawn by this client (default: an "update the app" line). */
   refused?: (reason: string) => ReactNode;
   /** Surfaces: the host's client-only context (chrome, pictureTime, delayed, the playing channel under a
@@ -127,7 +129,7 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
   }, [doc, width, height, ui, skin, fold, host.viewport.pxScale, host.viewport.pxStep]);
 }
 
-export function ScreenView({ target, href, params = {}, context, host, active, actions, route = true, refused, local, quiet = false, scrollKey, handle }: ScreenViewProps) {
+export function ScreenView({ target, href, params = {}, context, host, active, actions, route = true, section = false, refused, local, quiet = false, scrollKey, handle }: ScreenViewProps) {
   const vela = useVela();
   const document = useScreenDocument(href);
   const previewExpired = useVelaState(state => state.screens.preview?.expired === true);
@@ -293,13 +295,14 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     (node, at) => <SkinNodeFor node={node as RNode} ctx={at} />,
     {
       requestNeeds: sources => { if (pageKey) void vela.screens.need(pageKey, sources); },
+      loadNextPage: source => { if (pageKey && active) void vela.screens.nextSourcePage(pageKey, source); },
       pageTitle: title,
       presentation: doc?.presentation === 'page' ? 'page' : 'section',
       ...(scrollKey ? { scrollKey } : {}),
       // Blocks that hold the named element make it the preferred focus from their first frame.
       ...(firstFocus ? { focusInitial: firstFocus } : {}),
     },
-  ), [pageKey, vela, title, doc?.presentation, scrollKey, firstFocus]);
+  ), [pageKey, vela, active, title, doc?.presentation, scrollKey, firstFocus]);
 
   // The element the document names first (focus.initial) takes focus once the page draws; without
   // it (a final game has no Watch button) route focus gives the first control or reading stop.
@@ -319,9 +322,9 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const reason = problem || (document.load === 'failed' && !resolved ? document.error : '');
   if (reason) return <>{quiet ? null : refused ? refused(reason) : <Refused host={host} reason={reason} />}</>;
   if (quiet && (!resolved || !ctx || !page || page.load !== 'ready')) return null;
-  if (!resolved || !ctx || !page) {
-    // Before the document or the first read: the document's own skeleton once it is resolved.
-    return resolved ? <Draw host={screenHost} node={resolved.loading} ctx={screenRoot(LOADING, record, state, pool)} runtime={runtime} route={route} status={statusTop} /> : <View style={{ flex: 1 }} />;
+  if (!resolved) return <ScreenLoadingShelf host={host} inset={section ? look.barTop : 0} />;
+  if (!ctx || !page) {
+    return <Draw host={screenHost} node={resolved.loading} ctx={screenRoot(LOADING, record, state, pool)} runtime={runtime} route={route} status={statusTop} />;
   }
   // The skeleton starts below the shell's bar; the failure centres in the whole section, as the built-in Sports screen drew them.
   const status = page.load !== 'ready';
@@ -337,6 +340,18 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
         <Text testID="screen-toast" accessibilityLiveRegion="polite" style={{ maxWidth: 520 * PX, paddingHorizontal: 18 * PX, paddingVertical: 10 * PX, borderRadius: 12 * PX,
           overflow: 'hidden', backgroundColor: ui.popover, color: ui.ink, fontSize: 14 * PX, fontWeight: '600' }}>{toast}</Text>
       </View>
+    </View>
+  );
+}
+
+function ScreenLoadingShelf({ host, inset }: { host: SkinHost; inset: number }) {
+  const { width } = host.viewport;
+  const skin = host.doc.document;
+  const tree = useMemo(() => resolveScreenLoadingShelf(skin, width), [skin, width]);
+  return (
+    <View testID="screen-document-loading" accessibilityRole="progressbar" accessibilityLabel={msg('ui.findingTitles')}
+      style={{ flex: 1, paddingTop: inset, overflow: 'hidden' }}>
+      <SkinRoot host={host} node={tree} />
     </View>
   );
 }
