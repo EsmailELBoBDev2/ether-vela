@@ -91,7 +91,7 @@ function Preview({ state }: { state: string }) {
     case 'signin': return signedOut({});
     case 'signin-password': return signedOut({ plexAvailable: false });
     case 'signin-jellyfin': return (
-      <HostContext.Provider value={host}><Connect servers={{ ...empty, list: SERVERS, selectedId: 'jelly' }} actions={actions} serverId="jelly" standaloneSignIn /></HostContext.Provider>
+      <HostContext.Provider value={host}><Connect servers={{ ...empty, list: SERVERS, selectedId: 'jelly' }} actions={actions} serverId="jelly" /></HostContext.Provider>
     );
     case 'code-expired': return signedOut({ quick: { code: '482913', expiresLabel: '8:15 PM', status: 'expired' } });
     case 'error': return signedOut({ error: 'That username or password is not right.' });

@@ -6,9 +6,9 @@ export type AuthFlowEvent = { type: 'add' | 'address' | 'plex' | 'back' | 'choos
 export function initialAuthFlow(saved: number): AuthFlow {
   return { step: { page: saved ? 'choose' : 'add' }, history: [] };
 }
-/** Open a selected server directly. A standalone sign-in has no screen behind its Back button. */
-export function selectedAuthFlow(serverId: string, saved: number, canChooseServer = true): AuthFlow {
-  return { step: { page: 'signin', serverId }, history: canChooseServer ? [initialAuthFlow(saved).step] : [] };
+/** Open the selected server's sign-in with a way back when there is another saved server. */
+export function selectedAuthFlow(serverId: string, saved: number): AuthFlow {
+  return { step: { page: 'signin', serverId }, history: saved > 1 ? [{ page: 'choose' }] : [] };
 }
 export function authFlow(state: AuthFlow, event: AuthFlowEvent): AuthFlow {
   if (event.type === 'choose') return { step: { page: 'choose' }, history: [] };
@@ -19,6 +19,10 @@ export function authFlow(state: AuthFlow, event: AuthFlowEvent): AuthFlow {
   if (event.type === 'back') return state.history.length ? { step: state.history[state.history.length - 1]!, history: state.history.slice(0, -1) } : state;
   if (event.type === 'servers') {
     if (state.history.length === 0 && (state.step.page === 'choose' || state.step.page === 'add')) return initialAuthFlow(event.count);
+    // Saved server rows can arrive after the selected sign-in is already visible.
+    if (event.count > 1 && (state.history[0] ?? state.step).page === 'signin') {
+      return { ...state, history: [{ page: 'choose' }, ...state.history] };
+    }
     return state;
   }
   const next: AuthStep = event.type === 'server' ? { page: 'signin', serverId: event.serverId }

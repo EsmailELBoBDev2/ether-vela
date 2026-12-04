@@ -1,0 +1,66 @@
+import { test } from '@e2e-dev/web';
+import { expect } from 'e2e';
+import { runningBrowserPage } from '../muted-browser';
+import { signInMockViewer } from './sign-in';
+
+const plexId = '00000000-0000-4000-8000-000000000001';
+const plexName = 'Mock Plex';
+
+test('signing out of Plex keeps the signed-in Ether server reachable through Back', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const plexApi = (url: URL) => url.hostname === 'plex.tv' || url.hostname.endsWith('.plex.tv')
+    || (url.origin === origin && url.pathname !== '/vela' && !url.pathname.startsWith('/vela/'));
+  await page.route(plexApi, route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.fulfill({ status: 403 });
+    const path = url.pathname;
+    const identity = { machineIdentifier: 'mock-plex', version: 'mock' };
+    const container = path === '/identity' ? identity
+      : path === '/' ? { ...identity, friendlyName: plexName }
+      : { size: 0, Directory: [], Metadata: [] };
+    return route.fulfill({ json: { MediaContainer: container } });
+  });
+
+  try {
+    // Start from an already linked, fictional Plex server. Both the PMS and its
+    // stored grant are fixtures, so the flow never needs to authorize with Plex.
+    await page.evaluate(({ id, name }) => {
+      localStorage.setItem('vela.servers', JSON.stringify({ selectedId: id, servers: [
+        { id, name, kind: 'plex', origin: location.origin, basePath: '/', machineIdentifier: 'mock-plex' },
+      ] }));
+      localStorage.setItem('vela.server-sessions', JSON.stringify({ [id]: {
+        accessToken: 'mock-pms-grant', refreshToken: '', expiresAt: '9999-12-31T23:59:59Z',
+        viewer: { id: 'mock-plex-owner', name: 'Mock Plex Owner', policyRevision: 'plex' },
+      } }));
+    }, { id: plexId, name: plexName });
+    await page.reload();
+    await screen.getByTestId('profile-menu').tap();
+    expect(await page.getByTestId('profile-menu-viewer').getByText('Mock Plex Owner', { exact: true }).isVisible()).toBe(true);
+    await screen.getByTestId('sign-out').tap();
+
+    const signIn = screen.getByRole('button', 'Get a code');
+    const picker = screen.getByTestId('auth-add');
+    const back = screen.getByTestId('auth-back');
+    const plex = screen.getByTestId(`server-${plexId}`);
+    const ether = screen.getByTestId('server-ether');
+    await expect(signIn).toBeVisible();
+    await expect(picker).toBeHidden();
+    await expect(back).toBeVisible();
+
+    await browser.keyboard.press('Escape');
+    await expect(picker).toBeVisible();
+    await expect(plex.getByText('Sign-in required', { exact: true })).toBeVisible();
+    await expect(ether.getByText('Signed in', { exact: true })).toBeVisible();
+
+    await plex.tap();
+    await expect(signIn).toBeVisible();
+    await back.tap();
+    await expect(picker).toBeVisible();
+    await ether.tap();
+    await expect(screen.getByTestId('section-home:home')).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await page.unroute(plexApi);
+  }
+});
