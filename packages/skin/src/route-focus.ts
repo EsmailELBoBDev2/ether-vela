@@ -16,8 +16,10 @@ import { viewerScrolledSince } from './opening-scroll';
 export interface RouteFocus {
   /** A press button of the route was drawn. */
   offer(target: Focusable, action: string, titlePrimary?: boolean): void;
+  /** A static hero's primary button finished its first native layout. */
+  primaryLaidOut(target: Focusable): void;
   /** Something in the route took focus. */
-  focused(): void;
+  focused(target?: Focusable): void;
 }
 
 export const RouteFocusContext = createContext<RouteFocus | null>(null);
@@ -121,6 +123,7 @@ function firstFocus(): RouteFocus {
   const deadline = opened + OPENING_MS;
   let settled = false;
   let priority = 0;
+  let layoutTarget: Focusable | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let fallback: ReturnType<typeof setTimeout> | undefined;
   const open = () => !settled && openingWindowOpen(Date.now(), deadline, priority);
@@ -129,9 +132,10 @@ function firstFocus(): RouteFocus {
     clearTimeout(fallback);
     clearTimeout(retry);
   };
-  const focus = (target: Focusable, rank: number) => {
+  const focus = (target: Focusable, rank: number, fromLayout = false) => {
     if (!open() || !takesOpeningFocus(rank, priority, viewerMovedSince(opened))) return;
     priority = rank;
+    if (fromLayout) layoutTarget = target;
     clearTimeout(retry);
     move(target, opened);
     // A route that opens with a motion (the title card fades and rises in) cannot take focus while
@@ -163,8 +167,11 @@ function firstFocus(): RouteFocus {
       if (fallback) return;
       fallback = setTimeout(() => tryFocus(target, rank, false), PRIMARY_WAIT_MS);
     },
-    focused() {
-      if (pressedSince(opened)) settle();
+    primaryLaidOut(target) {
+      focus(target, openingFocusPriority('play'), true);
+    },
+    focused(target) {
+      if ((target && target === layoutTarget) || pressedSince(opened)) settle();
     },
   };
 }
