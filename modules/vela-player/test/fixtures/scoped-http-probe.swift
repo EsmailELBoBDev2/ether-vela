@@ -27,6 +27,13 @@ import Foundation
                     async let loadedTracks = asset.loadTracks(withMediaType: .audio)
                     let (duration, tracks) = try await (loadedDuration, loadedTracks)
                     precondition(CMTimeGetSeconds(duration) == 1 && tracks.count == 1)
+                    for query in ["X-Plex-Token", "api_key", "ApiKey"] {
+                        var signed = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+                        signed.queryItems = [URLQueryItem(name: query, value: "fixture-grant")]
+                        let signedURL = signed.url!
+                        let direct = await ScopedAudioAsset.make(url: signedURL, access: access)
+                        precondition(direct.url == signedURL)
+                    }
                     print("audio_ok")
                     return
                 }

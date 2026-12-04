@@ -24,7 +24,8 @@ final class ScopedAudioAsset: NSObject, AVAssetResourceLoaderDelegate {
 
     @MainActor static func make(url: URL, access: VelaMediaAuth?) -> AVURLAsset {
         guard let access, !access.headers(for: url).isEmpty,
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              !hasURLGrant(components) else {
             return AVURLAsset(url: url)
         }
         components.scheme = "vela-audio"
@@ -35,6 +36,18 @@ final class ScopedAudioAsset: NSObject, AVAssetResourceLoaderDelegate {
         // AVAssetResourceLoader holds its delegate weakly.
         objc_setAssociatedObject(asset, &association, loader, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return asset
+    }
+
+    /// The trusted audio controller also accepts adapter-minted query grants. AVPlayer can
+    /// play those URLs directly, including HLS and transcodes that do not support byte ranges.
+    private static func hasURLGrant(_ components: URLComponents) -> Bool {
+        components.queryItems?.contains { item in
+            guard item.value?.isEmpty == false else { return false }
+            switch item.name.lowercased() {
+            case "x-plex-token", "api_key", "apikey": return true
+            default: return false
+            }
+        } ?? false
     }
 
     func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
