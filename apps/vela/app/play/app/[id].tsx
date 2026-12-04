@@ -50,6 +50,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
   }, [surface, frame, insets, toolbar]);
   const [launch, setLaunch] = useState<Launch>();
   const [revision, setRevision] = useState(0);
+  const [refreshTicket, setRefreshTicket] = useState(0);
   const [command, setCommand] = useState<string>();
   const [awaitingStart, setAwaitingStart] = useState(false);
   const [startup, setStartup] = useState<'loading' | 'starting'>();
@@ -187,24 +188,35 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     if (!ready || !launch) return;
     const intent = launch.intent;
     const controller = new AbortController();
+    let reportRefresh = refreshTicket > 0;
+    const reconnectFailed = msg(launch.supportsSuspend ? 'ui.clientLaunchReconnectResume' : 'ui.clientLaunchReconnectReopen');
     const stop = startClientAppRenewal((current.current ?? launch).expiresAt, async (accepted, retry) => {
+      const rejected = () => {
+        if (reportRefresh) setMessage(message => message === msg('ui.clientLaunchRefreshing') ? reconnectFailed : message);
+        retry();
+      };
       if (pending.current) { retry(); return; }
       try {
         const renewed = await store.catalogue.launchClientApp(id, parentOrigin, controller.signal, false, current.current?.intent ?? intent);
         if (controller.signal.aborted) return;
-        if (renewed.prefetchOnly === true) { retry(); return; }
+        if (renewed.prefetchOnly === true) { rejected(); return; }
         const acknowledge = () => {
           current.current = renewed;
           accepted(renewed.expiresAt);
+          if (reportRefresh) {
+            reportRefresh = false;
+            setMessage(message => message === msg('ui.clientLaunchRefreshing') || message === reconnectFailed
+              ? msg('ui.clientLaunchRefreshed') : message);
+          }
         };
-        if (send('renew', renewed.payload, acknowledge, retry, retry)) return;
+        if (send('renew', renewed.payload, acknowledge, rejected, rejected)) return;
       } catch {
         if (controller.signal.aborted) return;
       }
-      retry();
-    });
+      rejected();
+    }, undefined, reportRefresh);
     return () => { controller.abort(); stop(); };
-  }, [id, launch, parentOrigin, ready, send, store]);
+  }, [id, launch, parentOrigin, ready, refreshTicket, send, store]);
 
   const back = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -301,6 +313,12 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       if (request && request.id === reply.id) {
         clear();
         if (request.onError) { request.onError(); return; }
+        if (ready && request.type === 'invoke' && reply.payload?.code === 'ticket_expired') {
+          setMessage(msg('ui.clientLaunchRefreshing'));
+          setRefreshTicket(attempt => attempt + 1);
+          setMenu(true);
+          return;
+        }
       }
       if (request?.type === 'init') setFailed(true);
       if (request?.type === 'quit') setExitBlocked(true);

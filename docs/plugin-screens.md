@@ -356,6 +356,12 @@ checkpoint uploads take place while mounted. Ether and the plugin manage compati
 and atomic publication. Nonce-bound `notice` events surface incompatible resume and failed
 checkpoints without interrupting input.
 
+If an invoked action receives a nonce-bound `error` with `code: "ticket_expired"`,
+Vela requests a replacement launch ticket and delivers its payload through `renew`.
+After the player acknowledges, the viewer can retry the action in the same running
+session. Vela never replays the action on its own. If it cannot reconnect, the menu
+offers recovery by reopening the app from its title page.
+
 Client launch POSTs use `intent: "prefetch"` only after the title detail dwell. The player can
 start with that ticket when Ether omits `prefetchOnly`. A warmup-only reply has
 `prefetchOnly: true`, so Play or Resume sends a fresh `intent: "play"` POST before mounting.

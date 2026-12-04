@@ -9,8 +9,9 @@ export const counterTitle: Title = {
 type Ticket = { parent: string; viewer: string; resume: boolean; playRequired: boolean; pending: number; companion: string; available: boolean };
 const tickets = new Map<string, Ticket>();
 const checkpoints = new Map<string, { count: number; resume: NonNullable<Title['clientLaunch']>['resume'] }>();
+const manualStates = new Map<string, number>();
 
-export function resetCounter(): void { tickets.clear(); checkpoints.clear(); }
+export function resetCounter(): void { tickets.clear(); checkpoints.clear(); manualStates.clear(); }
 
 export function counterTitleFor(viewer: string): Title {
   const resume = checkpoints.get(viewer)?.resume;
@@ -28,9 +29,13 @@ export function launchCounter(origin: string, request: ClientLaunchRequest, view
     playerUrl: root + '/player/',
     ...(resume ? { supportsSuspend: true as const } : {}),
     ...(playRequired && source === 'warmup' ? { prefetchOnly: true as const } : {}),
-    menuActions: [{ id: 'reset', label: 'Reset counter', successLabel: 'Counter reset.' }],
+    menuActions: [
+      { id: 'reset', label: 'Reset counter', successLabel: 'Counter reset.' },
+      { id: 'save', label: 'Save counter', successLabel: 'Counter saved.' },
+      { id: 'load', label: 'Load counter', successLabel: 'Counter loaded.' },
+    ],
     companion: { firstSlot: 2, lastSlot: 2, pageUrl: root + '/companion/index.html', assets: ['counter.js'] },
-    payload: { counter: true },
+    payload: { stateUrl: root + '/counter-manual-state' },
   };
 }
 
@@ -40,6 +45,7 @@ let nonce;
 let count = 0;
 let paused = false;
 let deviceName;
+let stateUrl;
 const number = document.getElementById('total');
 const state = document.getElementById('mode');
 const layout = document.getElementById('layout');
@@ -65,6 +71,7 @@ window.addEventListener('message', async event => {
   const {type, id, payload} = message;
   if (!nonce && type === 'init' && /^[a-f0-9]{32}$/.test(message.nonce)) {
     nonce = message.nonce;
+    stateUrl = window.COUNTER.stateUrl;
     clearInterval(hello);
     initialLayout.textContent = JSON.stringify(payload.reserved);
     if (sourceUrl && (await fetch(sourceUrl, {credentials:'omit'})).status === 409) {
@@ -105,7 +112,20 @@ window.addEventListener('message', async event => {
     if (typeof id !== 'string' || !['pause','resume','quit','renew','invoke','reserveController','revokeController'].includes(type)) return;
     if (type === 'pause') paused = true;
     if (type === 'resume') paused = false;
-    if (type === 'invoke' && payload.actionId === 'reset') count = 0;
+    if (type === 'renew') stateUrl = payload.stateUrl;
+    if (type === 'invoke') {
+      if (payload.actionId === 'reset') count = 0;
+      if (payload.actionId === 'save' || payload.actionId === 'load') {
+        const response = await fetch(stateUrl, payload.actionId === 'save'
+          ? { method:'POST', credentials:'omit', body:String(count) }
+          : { credentials:'omit' });
+        if (!response.ok) {
+          send('error', id, (await response.json()));
+          return;
+        }
+        if (payload.actionId === 'load') count = await response.json();
+      }
+    }
     if (type === 'reserveController') {
       await fetch(companionUrl + '/reserve', {method:'POST', credentials:'omit'});
       send('controllerReserved', undefined, {slot:payload.slot, url:companionUrl});
@@ -158,6 +178,7 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
     const scope = origin + '/vela/v0/';
     const resource = scope + 'launch/' + launch[1];
     const config = JSON.stringify({ parentOrigin: ticket.parent, countUrl: resource + '/count',
+      stateUrl: resource + '/counter-manual-state',
       ...(ticket.resume ? { resumeUrl: resource + '/counter-checkpoint' } : {}),
       ...(ticket.playRequired ? { sourceUrl: resource + '/counter-source' } : {}),
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
@@ -170,6 +191,16 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
   if (launch?.[2] === 'player/counter.js') return respond(playerScript, 'text/javascript');
   if (launch?.[2] === 'counter-source' && ticket.playRequired) {
     return Response.json({ code: 'play_required' }, { status: 409, headers });
+  }
+  if (launch?.[2] === 'counter-manual-state') {
+    if (req.method === 'POST') return req.text().then(count => {
+      manualStates.set(ticket.viewer, Number(count));
+      return new Response(null, { status: 204, headers });
+    });
+    const count = manualStates.get(ticket.viewer);
+    return count === undefined
+      ? Response.json({ code: 'save_slot_empty', message: 'This slot is empty.' }, { status: 404, headers })
+      : Response.json(count, { headers });
   }
   if (launch?.[2] === 'counter-checkpoint' && ticket.resume) {
     if (req.method === 'GET') return respond(JSON.stringify(checkpoints.get(ticket.viewer)?.count ?? 0), 'application/json');

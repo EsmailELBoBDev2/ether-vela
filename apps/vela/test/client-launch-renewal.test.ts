@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { startClientAppRenewal } from '../src/interactive/renewal';
 
-function fixture(ttl = 70_000) {
+function fixture(ttl = 70_000, immediate = false) {
   let now = 0;
   let planned: { run: () => void; delay: number } | undefined;
   let attempt: { accepted: (expiresAt: string) => void; retry: () => void } | undefined;
@@ -13,9 +13,10 @@ function fixture(ttl = 70_000) {
     },
     cancel() { planned = undefined; },
   };
-  const stop = startClientAppRenewal(new Date(ttl).toISOString(), (accepted, retry) => { attempt = { accepted, retry }; }, clock);
+  const stop = startClientAppRenewal(new Date(ttl).toISOString(), (accepted, retry) => { attempt = { accepted, retry }; }, clock, immediate);
   return {
     stop,
+    attempt: () => attempt!,
     nextDelay: () => planned?.delay,
     run() {
       const job = planned!;
@@ -27,6 +28,14 @@ function fixture(ttl = 70_000) {
     advance(ms: number) { now += ms; },
   };
 }
+
+test('an expired ticket can be refreshed immediately and schedules renewal of the accepted replacement', () => {
+  const expired = fixture(-1, true);
+  expect(expired.nextDelay()).toBeUndefined();
+  expired.attempt().accepted(new Date(100_000).toISOString());
+  expect(expired.nextDelay()).toBe(40_000);
+  expired.stop();
+});
 
 test('a lost acknowledgement and a rejected renewal both retry against the current ticket', () => {
   const test = fixture();

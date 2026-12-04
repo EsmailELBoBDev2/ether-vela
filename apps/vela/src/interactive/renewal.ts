@@ -20,6 +20,7 @@ export function startClientAppRenewal(
   expiresAt: string,
   renew: (accepted: (expiresAt: string) => void, retry: () => void) => void,
   time = clock,
+  immediate = false,
 ): () => void {
   let expires = Date.parse(expiresAt);
   let failures = 0;
@@ -40,7 +41,9 @@ export function startClientAppRenewal(
     plan(Math.max(minimumDelay, expires - time.now() - renewBeforeExpiry));
   };
   const retry = () => plan(Math.min(maximumRetry, 2_000 * 2 ** failures++));
-  accepted(expiresAt);
+  // A server may revoke a ticket before its advertised expiry, for example on restart.
+  if (immediate) renew(accepted, retry);
+  else accepted(expiresAt);
   return () => {
     stopped = true;
     if (timer !== undefined) time.cancel(timer);

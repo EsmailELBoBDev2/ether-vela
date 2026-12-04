@@ -36,6 +36,56 @@ describe('Interactive plugin apps', () => {
     });
   }
 
+  test('saves and loads with a renewed ticket after the server revokes the original', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      let grants = 0;
+      page.on('request', request => {
+        if (request.method() === 'POST' && request.url().endsWith('/titles/mock-interactive-counter/launch')) grants++;
+      });
+      const writes: string[] = [];
+      await page.route('**/counter-manual-state', async route => {
+        if (route.request().method() !== 'POST') { await route.continue(); return; }
+        writes.push(route.request().url());
+        if (writes.length !== 1) { await route.continue(); return; }
+        await route.fulfill({ status: 404, json: { code: 'ticket_expired' },
+          headers: { 'Access-Control-Allow-Origin': 'null' } });
+      });
+      await app.open('/vela/title/mock-interactive-counter');
+      await screen.getByTestId('detail-play').tap();
+      const menu = screen.getByRole('button', 'App menu');
+      await expect(menu).toBeVisible();
+      const count = page.getByTestId('interactive-display-frame').contentFrame().locator('#total');
+      await page.keyboard.press('Space');
+      await expect.poll(() => count.textContent()).toBe('1');
+      const originalGrants = grants;
+      await menu.tap();
+      const save = screen.getByRole('button', 'Save counter');
+      await save.tap();
+      await expect(screen.getByTestId('interactive-status')).toHaveText('Session refreshed. Try the action again.');
+      expect(grants).toBe(originalGrants + 1);
+      expect(writes).toHaveLength(1);
+      await save.tap();
+      await expect(screen.getByTestId('interactive-status')).toHaveText('Counter saved.');
+      expect(writes).toHaveLength(2);
+      expect(writes[0]).not.toBe(writes[1]);
+      await screen.getByRole('button', 'Reset counter').tap();
+      await expect.poll(() => count.textContent()).toBe('0');
+      await screen.getByRole('button', 'Load counter').tap();
+      await expect(screen.getByTestId('interactive-status')).toHaveText('Counter loaded.');
+      await expect.poll(() => count.textContent()).toBe('1');
+      await screen.getByRole('button', 'Quit app').tap();
+      await expect(screen.getByTestId('detail-play')).toBeVisible();
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   test('suspends a plugin app and restores its checkpoint with a confirmed restart option', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;
