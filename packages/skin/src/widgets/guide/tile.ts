@@ -70,6 +70,7 @@ export class Tile {
   private givenUp = false;
   private generation = 0;
   private requesting = -1;
+  private tuning = false;
   private held: PlaybackPlan | null = null;
   private playing = false;
   private muted = true;
@@ -147,7 +148,10 @@ export class Tile {
   }
 
   private settle(): void {
-    if (this.wanted && !this.held && this.requesting !== this.generation) this.request();
+    // An obsolete tune can still return a session we own. Retire it (or the
+    // held preview) before the next start competes for the same broker/tuner.
+    if (this.wanted && !this.held && !this.tuning && this.stopping.size === 0
+        && this.requesting !== this.generation) this.request();
     if (!this.wanted && (this.held || this.requesting === this.generation)) this.release();
   }
 
@@ -155,8 +159,10 @@ export class Tile {
     const generation = this.generation;
     const channelId = this.target;
     this.requesting = generation;
+    this.tuning = true;
     this.source.tune(channelId).then(
       plan => {
+        this.tuning = false;
         if (generation !== this.generation || !this.wanted || channelId !== this.target) {
           this.stop(plan);
           return;
@@ -170,8 +176,9 @@ export class Tile {
         this.changed();
       },
       error => {
+        this.tuning = false;
         previewFailure('tune', error);
-        if (generation !== this.generation) return;
+        if (generation !== this.generation) { this.settle(); return; }
         if (cancelledTune(error) && !this.askedAgain && this.wanted && channelId === this.target) {
           this.askedAgain = true;
           this.request();
