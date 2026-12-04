@@ -542,52 +542,135 @@ describe('forgetting a server', () => {
     }
   });
 
-  test('Forget that started before a duplicate drop removed the row but joins it after its forget listeners ran returns the reset error with the row put back', async () => {
+  /** Held at `pass()` until `open()`, which can make it throw; `reached` resolves once something waits there. */
+  const gate = () => {
+    let open = (_fails: boolean) => {};
+    let reach = () => {};
+    const reached = new Promise<void>(resolve => { reach = resolve; });
+    const opened = new Promise<boolean>(resolve => { open = resolve; });
+    return { reached, open: (fails = false) => open(fails), pass: async () => {
+      reach();
+      if (await opened) throw new Error('sign-out failed');
+    } };
+  };
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  for (const [when, snapshotFails] of [
+    ['joins a Plex duplicate drop still running', false],
+    ['joins a Plex duplicate drop still running, with its downloads not savable', true],
+    ['finds a Plex duplicate drop already over', false],
+    ['has a Plex duplicate drop start meanwhile', false],
+  ] as const) {
+    test(`Forget held in its sign-out that ${when} whose library views cannot be reset returns that error with the row, its library order, series track choices, downloads and queued progress all kept`, async () => {
+      routeFetch({});
+      try {
+        const { port, state, held } = offline();
+        const setup = removal({}, port);
+        const { vela, listed } = setup;
+        await vela.downloads.hydrate();
+        const kept = choices(vela);
+        state.failWrites = snapshotFails;
+        vela.libraryViews.serverRemoved = () => { throw new Error(RESET); };
+        const drop = duplicates(setup);
+        const signOut = gate(), downloads = gate();
+        const session = (vela.servers as unknown as { session: Session }).session;
+        session.beforeEndSession = () => signOut.pass();
+        const removeDownloads = vela.downloads.removeServer.bind(vela.downloads);
+        vela.downloads.removeServer = async (id: string) => {
+          if (id === TWO) await downloads.pass();
+          return removeDownloads(id);
+        };
+        let refreshing: Promise<void>, forgetting: Promise<{ id: string; error: string }>;
+        if (when.startsWith('has')) {
+          forgetting = vela.servers.remove(TWO);
+          await signOut.reached;
+          refreshing = vela.servers.refresh();
+          await drop.reached;
+        } else {
+          refreshing = vela.servers.refresh();
+          await drop.reached;
+          forgetting = vela.servers.remove(TWO);
+          await signOut.reached;
+        }
+        drop.release();
+        if (when.startsWith('finds')) {
+          downloads.open();
+          await refreshing;
+        } else {
+          await Promise.race([downloads.reached, tick()]);
+        }
+        signOut.open();
+        await tick();
+        downloads.open();
+        expect(await forgetting).toEqual({ id: '', error: RESET });
+        await refreshing;
+        expect(listed()).toEqual([ONE, TWO]);
+        expect(kept()).toEqual({ orders: 2, tracks: 2 });
+        expect(held(vela)).toEqual([ONE, TWO]);
+        expect(state.removed).toEqual([]);
+        // Nothing is left joined: once the views can be reset, a duplicate drop alone removes it all.
+        vela.libraryViews.serverRemoved = undefined;
+        state.failWrites = false;
+        await vela.servers.refresh();
+        expect(listed()).toEqual([ONE]);
+        expect(kept()).toEqual({ orders: 1, tracks: 1 });
+        expect(held(vela)).toEqual([ONE]);
+      } finally {
+        restoreFetch();
+      }
+    });
+  }
+
+  test('Forget whose sign-out fails while a Plex duplicate drop starts and ends ends as removed, with every cleanup the drop did kept done', async () => {
     routeFetch({});
     try {
-      const { port, held } = offline();
+      const { port, state, held } = offline();
       const setup = removal({}, port);
-      const { secrets, vela, listed } = setup;
+      const { vela, listed } = setup;
       await vela.downloads.hydrate();
+      const kept = choices(vela);
+      const drop = duplicates(setup);
+      const signOut = gate();
+      const session = (vela.servers as unknown as { session: Session }).session;
+      session.beforeEndSession = () => signOut.pass();
+      const forgetting = vela.servers.remove(TWO);
+      await signOut.reached;
+      const refreshing = vela.servers.refresh();
+      await drop.reached;
+      drop.release();
+      await refreshing;
+      signOut.open(true);
+      expect(await forgetting).toEqual({ id: TWO, error: '' });
+      expect(listed()).toEqual([ONE]);
+      expect(kept()).toEqual({ orders: 1, tracks: 1 });
+      expect(held(vela)).toEqual([ONE]);
+      expect(state.removed).toEqual([TWO]);
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  test('a Forget that failed leaves a later Plex duplicate drop that no Forget joins to end as removed with every other cleanup done', async () => {
+    routeFetch({});
+    try {
+      const { port, state, held } = offline();
+      const setup = removal({}, port);
+      const { secrets, vela, listed, failing } = setup;
+      await vela.downloads.hydrate();
+      const kept = choices(vela);
       secrets.set('vela.servers', JSON.stringify({ selectedId: ONE, servers: [
         { id: ONE, kind: 'plex', name: 'One', origin: 'http://one.test', basePath: '/', machineIdentifier: 'machine-1' },
         { id: TWO, kind: 'plex', name: 'One', origin: 'http://two.test', basePath: '/', machineIdentifier: 'machine-1' },
       ] }));
-      const events: string[] = [];
-      listeners(vela, events, () => true);
-      const gate = () => {
-        let open = () => {};
-        let reach = () => {};
-        const reached = new Promise<void>(resolve => { reach = resolve; });
-        const opened = new Promise<void>(resolve => { open = resolve; });
-        return { reached, open: () => open(), pass: async () => { reach(); await opened; } };
-      };
-      // The drop pauses in its credentials clear, then in its downloads removal after every forget
-      // listener; Forget pauses while it signs out.
-      const drop = paused(vela);
-      const downloads = gate(), signOut = gate();
-      const removeDownloads = vela.downloads.removeServer.bind(vela.downloads);
-      vela.downloads.removeServer = async (id: string) => {
-        if (id === TWO) await downloads.pass();
-        return removeDownloads(id);
-      };
-      const session = (vela.servers as unknown as { session: Session }).session;
-      session.beforeEndSession = () => signOut.pass();
-      const refreshing = vela.servers.refresh();
-      await drop.reached;
-      const forgetting = vela.servers.remove(TWO);
-      await signOut.reached;
-      drop.release();
-      await downloads.reached;
-      signOut.open();
-      await new Promise(resolve => setTimeout(resolve, 0));
-      downloads.open();
-      expect(await forgetting).toEqual({ id: '', error: RESET });
-      await refreshing;
-      // Too late to keep what the drop already cleared: as a removal put back, the row is listed again.
-      expect(listed()).toEqual([ONE, TWO]);
-      expect(events).toEqual([`series ${TWO}`, `orders ${TWO}`]);
+      failing.add('vela.servers');
+      expect((await vela.servers.remove(TWO)).error).toBe('storage full');
+      failing.clear();
+      vela.libraryViews.serverRemoved = () => { throw new Error(RESET); };
+      await vela.servers.refresh();
+      expect(listed()).toEqual([ONE]);
+      expect(kept()).toEqual({ orders: 1, tracks: 1 });
       expect(held(vela)).toEqual([ONE]);
+      expect(state.removed).toEqual([TWO]);
     } finally {
       restoreFetch();
     }

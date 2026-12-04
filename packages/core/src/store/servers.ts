@@ -144,7 +144,9 @@ export class Servers {
     void work.finally(() => this.siloProbes.delete(record.id)).catch(() => {});
     return work;
   }
-  private readonly forgetting = new Map<string, { work: Promise<void>; joined?: boolean; failed?: { error: unknown; restore: () => void } }>();
+  private readonly forgetting = new Map<string, { work: Promise<void>; joined?: boolean; settled?: boolean; failed?: { error: unknown; restore: () => void } }>();
+  /** Forgets started for a server and not yet returned, counted from before their first wait. */
+  private readonly forgetIntents = new Map<string, number>();
   private readonly plexIdentity = new Map<string, Promise<string | undefined>>();
 
   private async plexEntry(record: ServerRecord) {
@@ -352,6 +354,11 @@ export class Servers {
 
   /** Removing forgets the session either way; revocation is attempted while the server answers. */
   async remove(id: string): Promise<ServerResult> {
+    // Seen at once by a duplicate drop pending or starting while this one signs out: it stops at a
+    // reset error and leaves the row, with what it holds, for this removal to put back.
+    this.forgetIntents.set(id, (this.forgetIntents.get(id) ?? 0) + 1);
+    const pending = this.forgetting.get(id);
+    if (pending) pending.joined = true;
     try {
       if (id === 'ether' && this.session.servers.read().selectedId === id) throw new Error('Cannot remove the selected host server');
       const connection = this.session.connection(id);
@@ -375,13 +382,20 @@ export class Servers {
       return { id, error: '' };
     } catch (error) {
       return { id: '', error: message(error, 'Server could not be removed') };
+    } finally {
+      const left = this.forgetIntents.get(id)! - 1;
+      if (left) this.forgetIntents.set(id, left);
+      else {
+        this.forgetIntents.delete(id);
+        if (this.forgetting.get(id)?.settled) this.forgetting.delete(id);
+      }
     }
   }
 
   /** A forget listener that throws (library views that could not be reset) puts the registry back
    * and stops the removal before the server's downloads or any other choice are dropped, so it can be
-   * tried again; `bestEffort` ends the removal anyway, unless a removal that is not best effort joined
-   * it before its listeners ran (one joining later gets the row back, without what was dropped).
+   * tried again; `bestEffort` ends the removal anyway, unless a removal that is not best effort had
+   * started before its listeners ran: that one gets the row back with the error, even once this ended.
    * Downloads go last: a failure there is returned with the server already removed. */
   private async forgetServer(id: string, bestEffort = false): Promise<void> {
     const pending = this.forgetting.get(id);
@@ -397,7 +411,7 @@ export class Servers {
       }
       return;
     }
-    const entry: { work: Promise<void>; joined?: boolean; failed?: { error: unknown; restore: () => void } } = { work: Promise.resolve() };
+    const entry: { work: Promise<void>; joined?: boolean; settled?: boolean; failed?: { error: unknown; restore: () => void } } = { work: Promise.resolve(), joined: this.forgetIntents.has(id) };
     const work = entry.work = (async () => {
       await this.session.connection(id).credentials.set(null);
       const restore = this.session.servers.remove(id);
@@ -417,7 +431,11 @@ export class Servers {
       await this.downloads?.removeServer(id);
     })();
     this.forgetting.set(id, entry);
-    try { await work; } finally { this.forgetting.delete(id); }
+    try { await work; } finally {
+      entry.settled = true;
+      // Kept for a removal that started meanwhile and has yet to join.
+      if (!this.forgetIntents.has(id)) this.forgetting.delete(id);
+    }
   }
 
   async signOut(id: string): Promise<ServerResult> {
