@@ -797,8 +797,9 @@ describe('forgetting a server', () => {
     }
   });
 
-  test('a registry put back where the host\'s own server was hidden hides it again after another window saved it as the fallback and added a server', () => {
+  test('a registry put back where the host\'s own server was hidden keeps it listed and selected while another window has it selected, even as the fallback, and hides it again otherwise', () => {
     const host = 'https://host.example';
+    const ether = { id: 'ether', name: 'Vela', kind: 'ether' as const, origin: host, basePath: '/' };
     for (const selects of [false, true]) {
       const secrets = new MemoryStore();
       const registry = new ServerRegistry(secrets, host);
@@ -812,8 +813,28 @@ describe('forgetting a server', () => {
       const third = other.add('plex', 'Third', 'https://third.example');
       if (selects) other.select(third.id);
       restore();
-      expect(registry.read()).toEqual({ selectedId: selects ? third.id : added.id, servers: [added, third], hiddenEtherOrigin: host });
+      expect(registry.read()).toEqual(selects
+        ? { selectedId: third.id, servers: [added, third], hiddenEtherOrigin: host }
+        : { selectedId: 'ether', servers: [ether, added, third] });
     }
+  });
+
+  test('a registry put back where the host\'s own server was hidden keeps it listed and selected after another window added and selected a server, removed the host\'s and added and selected it again', () => {
+    const host = 'https://host.example';
+    const secrets = new MemoryStore();
+    const registry = new ServerRegistry(secrets, host);
+    const added = registry.add('jellyfin', 'Added', 'https://added.example');
+    registry.select(added.id);
+    registry.remove('ether');
+    const restore = registry.remove(added.id);
+    const other = new ServerRegistry(secrets, host);
+    const third = other.add('plex', 'Third', 'https://third.example');
+    other.select(third.id);
+    other.remove('ether');
+    expect(other.read()).toMatchObject({ selectedId: third.id, servers: [third], hiddenEtherOrigin: host });
+    other.select(other.add('ether', 'Vela', host).id);
+    restore();
+    expect(registry.read()).toEqual({ selectedId: 'ether', servers: [{ id: 'ether', name: 'Vela', kind: 'ether', origin: host, basePath: '/' }, added, third] });
   });
 
   test('a dropped Plex duplicate ends as removed', async () => {
