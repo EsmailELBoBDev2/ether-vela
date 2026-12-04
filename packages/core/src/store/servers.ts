@@ -144,7 +144,7 @@ export class Servers {
     void work.finally(() => this.siloProbes.delete(record.id)).catch(() => {});
     return work;
   }
-  private readonly forgetting = new Map<string, { work: Promise<void>; failed?: { error: unknown; restore: () => void } }>();
+  private readonly forgetting = new Map<string, { work: Promise<void>; joined?: boolean; failed?: { error: unknown; restore: () => void } }>();
   private readonly plexIdentity = new Map<string, Promise<string | undefined>>();
 
   private async plexEntry(record: ServerRecord) {
@@ -380,11 +380,13 @@ export class Servers {
 
   /** A forget listener that throws (library views that could not be reset) puts the registry back
    * and stops the removal before the server's downloads or any other choice are dropped, so it can be
-   * tried again; `bestEffort` leaves the row removed, unless a removal that is not best effort joined
-   * it. Downloads go last: a failure there is returned with the server already removed. */
+   * tried again; `bestEffort` ends the removal anyway, unless a removal that is not best effort joined
+   * it before its listeners ran (one joining later gets the row back, without what was dropped).
+   * Downloads go last: a failure there is returned with the server already removed. */
   private async forgetServer(id: string, bestEffort = false): Promise<void> {
     const pending = this.forgetting.get(id);
     if (pending) {
+      if (!bestEffort) pending.joined = true;
       try { await pending.work; } catch (error) { if (!bestEffort) throw error; return; }
       if (!bestEffort && pending.failed) {
         // Put back once, whoever joined first; every caller that is not best effort gets the error.
@@ -395,21 +397,23 @@ export class Servers {
       }
       return;
     }
-    const entry: { work: Promise<void>; failed?: { error: unknown; restore: () => void } } = { work: Promise.resolve() };
+    const entry: { work: Promise<void>; joined?: boolean; failed?: { error: unknown; restore: () => void } } = { work: Promise.resolve() };
     const work = entry.work = (async () => {
       await this.session.connection(id).credentials.set(null);
       const restore = this.session.servers.remove(id);
       let failed: { error: unknown } | undefined;
       try {
-        failed = this.session.forget(id, bestEffort);
+        failed = this.session.forget(id, bestEffort && !entry.joined);
       } catch (error) {
+        if (bestEffort) {
+          // Joined: the removals that joined put the row back and report the error.
+          entry.failed = { error, restore };
+          return;
+        }
         try { restore(); } catch { /* The row stays removed. */ }
         throw error;
       }
-      if (failed) {
-        entry.failed = { error: failed.error, restore };
-        return;
-      }
+      if (failed) entry.failed = { error: failed.error, restore };
       await this.downloads?.removeServer(id);
     })();
     this.forgetting.set(id, entry);

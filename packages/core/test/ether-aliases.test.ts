@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { ServerCredentials, ServerRegistry } from '../src/session/servers';
 import { createVela } from '../src/store';
 import { etherAliasMerges } from '../src/store/ether-aliases';
+import type { Session } from '../src/store/session';
 import { device, MemoryStore, restoreFetch, routeFetch, tokens, type Seen } from './helpers';
 
 afterEach(restoreFetch);
@@ -63,7 +64,7 @@ test('adding a working alias keeps the selected sign-in and returns the survivin
 });
 
 
-test('a merged alias ends as removed even when its library views cannot be reset, and no other forget listener hears of it', async () => {
+test('a merged alias ends as removed even when its library views cannot be reset, with every other cleanup done', async () => {
   const { secrets, registry, old, recent, other } = fixture();
   registry.select(old.id);
   routeFetch({
@@ -78,9 +79,11 @@ test('a merged alias ends as removed even when its library views cannot be reset
   vela.libraryViews.serverRemoved = () => { throw new Error('Library views could not be reset for this server'); };
   vela.seriesTracks.removeServer = id => { heard.push(`series ${id}`); };
   vela.libraryOrders.removeServer = id => { heard.push(`orders ${id}`); };
+  (vela.servers as unknown as { session: Session }).session.onServerSessionChange(id => { heard.push(`changed ${id}`); });
   expect(await vela.servers.add('ether', recent.name, recent.origin)).toEqual({ id: old.id, error: '' });
   expect(registry.read()).toMatchObject({ selectedId: old.id, servers: [{ ...old, origin: recent.origin }, other] });
-  expect(heard).toEqual([]);
+  expect(heard).toEqual(expect.arrayContaining([`series ${recent.id}`, `orders ${recent.id}`, `changed ${recent.id}`]));
+  expect(heard.indexOf(`series ${recent.id}`)).toBeLessThan(heard.indexOf(`orders ${recent.id}`));
 });
 test('legacy duplicates move selection to the signed-in record and leave unproved addresses alone', async () => {
   const { secrets, registry, old, recent, other, credentials } = fixture();
