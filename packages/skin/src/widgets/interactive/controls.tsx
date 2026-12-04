@@ -28,6 +28,7 @@ interface Props {
   trigger: Action;
   retry?: Action;
   open: boolean;
+  focusResume?: boolean;
   status?: string;
   notice?: string;
   actions: readonly Row[];
@@ -42,13 +43,14 @@ export function InteractiveAppControls({ host, ...props }: Props) {
   return <HostContext.Provider value={host}><Controls {...props} /></HostContext.Provider>;
 }
 
-function Controls({ trigger, retry, open, status, notice, actions, companions, keyboard, quit, onToolbarLayout }: Omit<Props, 'host'>) {
+function Controls({ trigger, retry, open, focusResume, status, notice, actions, companions, keyboard, quit, onToolbarLayout }: Omit<Props, 'host'>) {
   const host = useHost();
   const { ui, text } = useLook();
   const insets = useSafeAreaInsets();
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
   const toolbarRef = useRef<ComponentRef<typeof View>>(null);
   const exitRef = useRef<ComponentRef<typeof Pressable>>(null);
+  const primaryRef = useRef<ComponentRef<typeof Pressable>>(null);
   const reportToolbar = useCallback(() => {
     const overlay = overlayRef.current;
     if (!overlay || !onToolbarLayout) return;
@@ -61,11 +63,15 @@ function Controls({ trigger, retry, open, status, notice, actions, companions, k
   useLayoutEffect(() => {
     if (Platform.OS === 'web' && open) exitRef.current?.focus();
   }, [open]);
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && open && focusResume) primaryRef.current?.focus();
+  }, [open, focusResume]);
   const pairing = companions.find(item => item.url);
   const widePairing = !!pairing && host.viewport.width >= 720;
   const nav = <ScrollView style={styles.scroll} contentContainerStyle={styles.rows}>
     {status ? <Text accessibilityLiveRegion="polite" style={text({ 'font-size': '14px' })} testID="interactive-status">{status}</Text> : null}
-    {actions.map(({ id, ...action }, index) => <Button key={id} {...action} preferred={index === 0} />)}
+    {actions.map(({ id, ...action }, index) => <Button key={id} {...action} preferred={index === 0}
+      buttonRef={index === 0 ? primaryRef : undefined} />)}
     {keyboard?.length ? <View style={[styles.companion, { borderColor: ui.glassEdge }]} testID="interactive-keyboard">
       {keyboard.map(({ key, label }, index) => <Text key={index} style={text({ color: '$ui.inkSecondary', 'font-size': '14px' })}>{key} · {label}</Text>)}
     </View> : null}

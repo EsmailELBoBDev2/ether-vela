@@ -148,7 +148,14 @@ window.addEventListener('message', async event => {
       return;
     }
     if (typeof id !== 'string' || !['pause','resume','quit','renew','invoke','reserveController','revokeController'].includes(type)) return;
-    if (type === 'pause') paused = true;
+    if (type === 'pause') {
+      paused = true;
+      if (document.documentElement.dataset.pauseSaveFailed === 'true') {
+        draw();
+        send('error', id, {code:'game_failed', message:'Could not save the game.'});
+        return;
+      }
+    }
     if (type === 'resume') paused = false;
     if (type === 'renew') stateUrl = payload.stateUrl;
     if (type === 'invoke') {

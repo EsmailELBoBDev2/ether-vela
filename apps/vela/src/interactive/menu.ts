@@ -1,3 +1,7 @@
+export function canPauseInteractiveApp(type: string, close?: boolean): boolean {
+  return type === 'pause' || (type === 'suspend' && close === false);
+}
+
 export function interactiveMenuAction({
   open, paused, pausing, busy, suspended,
 }: {

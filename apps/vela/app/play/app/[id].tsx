@@ -12,7 +12,7 @@ import { readCompanionBundle, useCompanions } from '../../../src/interactive/com
 import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { interactiveLayout } from '../../../src/interactive/layout';
 import { clientLaunchFailure, clientLaunchRetryDelay } from '../../../src/interactive/launch-failure';
-import { interactiveMenuAction } from '../../../src/interactive/menu';
+import { canPauseInteractiveApp, interactiveMenuAction } from '../../../src/interactive/menu';
 import { startClientAppRenewal } from '../../../src/interactive/renewal';
 import { clientLaunchStartupPhase, type ClientLaunchStartupPhase } from '../../../src/interactive/startup';
 import { backToOrigin } from '../../../src/router';
@@ -130,6 +130,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
       clear();
       if (onTimeout) { onTimeout(); return; }
       if (type === 'init') setFailed(true);
+      if (canPauseInteractiveApp(type, (payload as Pending['payload'])?.close)) setPaused(true);
       setMessage('The app did not respond.');
       setMenu(true);
     }, type === 'init' ? initDeadlineMs : close ? exitDeadlineMs : 15_000);
@@ -327,6 +328,9 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
         setRevision(value => value + 1);
         return;
       }
+      // A player may stop before its save fails. Keep Resume available until
+      // the player acknowledges that it is running again.
+      if (request && request.id === reply.id && canPauseInteractiveApp(request.type, request.payload?.close)) setPaused(true);
       if (request?.type === 'suspend' && request.id === reply.id) {
         setNotice(typeof reply.payload?.message === 'string' ? reply.payload.message.trim().slice(0, 240) : msg('detail.clientResumeFailed'));
         // A failed final checkpoint leaves the last committed state available. Finish at the deadline.
@@ -356,8 +360,8 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     }
     if (reply.type !== 'ack' || !request || reply.id !== request.id) return;
     clear();
-    if (request.type === 'pause' || request.type === 'resume') setPaused(request.type === 'pause');
-    if (request.type === 'suspend' && !request.payload?.close) setPaused(true);
+    if (canPauseInteractiveApp(request.type, request.payload?.close)) setPaused(true);
+    if (request.type === 'resume') setPaused(false);
     if (request.type === 'invoke') {
       const action = current.current?.menuActions?.find(item => item.id === request.payload?.actionId);
       setMessage(action?.successLabel ?? '');
@@ -501,7 +505,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
           onFailure={() => { clear(); setReady(false); setAwaitingStart(false); setFailed(true); setMessage('The app player closed.'); }}
           accessibilityLabel="Interactive app" style={StyleSheet.absoluteFill} testID="interactive-display" />
       )}
-      {skin && <InteractiveAppControls host={skin} open={ready && menu}
+      {skin && <InteractiveAppControls host={skin} open={ready && menu} focusResume={paused}
         onToolbarLayout={setToolbar}
         trigger={ready ? { label: 'App menu', onPress: toggleMenu } : { label: 'Back', onPress: () => finish(back, 'back') }}
         retry={failed && canLaunchPluginApp() ? { label: 'Retry', onPress: retry } : undefined}
