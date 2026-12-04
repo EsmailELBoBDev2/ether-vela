@@ -1,22 +1,44 @@
-/** Expose the last complete provider sample once per display frame. */
+const FRAME_FALLBACK_MS = 100;
+
+/** Publish the first change immediately, then coalesce changes until the next frame. */
 export function frameCoalescer<T>(
   schedule: (callback: () => void) => number,
   cancel: (handle: number) => void,
   publish: (value: T) => void,
 ) {
-  let pending: T;
-  let handle: number | undefined;
+  let pending: { value: T } | undefined;
+  let stop: (() => void) | undefined;
+
+  function offer(value: T) {
+    if (stop) {
+      pending = { value };
+      return;
+    }
+
+    const advance = () => {
+      if (stop !== cancelWait) return;
+      cancelWait();
+      const latest = pending;
+      pending = undefined;
+      if (latest) offer(latest.value);
+    };
+    const handle = schedule(advance);
+    // Background tabs and some headless surfaces can defer animation frames.
+    const timeout = setTimeout(advance, FRAME_FALLBACK_MS);
+    function cancelWait() {
+      stop = undefined;
+      cancel(handle);
+      clearTimeout(timeout);
+    }
+    stop = cancelWait;
+    publish(value);
+  }
+
   return {
-    offer(value: T) {
-      pending = value;
-      if (handle === undefined) handle = schedule(() => {
-        handle = undefined;
-        publish(pending);
-      });
-    },
+    offer,
     dispose() {
-      if (handle !== undefined) cancel(handle);
-      handle = undefined;
+      pending = undefined;
+      stop?.();
     },
   };
 }
