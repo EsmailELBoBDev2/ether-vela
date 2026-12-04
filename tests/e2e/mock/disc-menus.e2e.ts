@@ -160,6 +160,20 @@ describe('Disc menus deterministic release gate', () => {
       element => element.getAttribute('data-testid'),
     ));
     expect(order).toEqual(['detail-play', 'detail-disc-menu', 'detail-versions']);
+    await expect.poll(() => browser.evaluate(() => {
+      const pill = document.querySelector('[data-testid="detail-versions"]')?.parentElement;
+      const disc = document.querySelector('[data-testid="detail-disc-menu"]')?.getBoundingClientRect();
+      if (!pill || !disc) return false;
+      const labels = [...pill.querySelectorAll('[aria-hidden="true"]')].filter(label => label.textContent?.trim());
+      if (!labels.length) return false;
+      const range = document.createRange();
+      range.setStartBefore(labels[0]!);
+      range.setEndAfter(labels[labels.length - 1]!);
+      const text = range.getBoundingClientRect();
+      const frame = pill.getBoundingClientRect();
+      return Math.abs((text.top + text.bottom) - (frame.top + frame.bottom)) <= 8
+        && Math.abs(frame.height - disc.height) <= 1;
+    })).toBe(true);
     await expect(screen.getByTestId('title-ratings')).toBeVisible();
     await versions.tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();

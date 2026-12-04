@@ -540,7 +540,10 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   if (resume) growHeroResume(rows);
   if (inResume) fitHeroResumePart(node, rows);
   const versions = node.press?.action === 'openVersions';
-  if (versions && rows['flex-direction'] === 'row') rows['flex-wrap'] = 'wrap';
+  if (versions && rows['flex-direction'] === 'row') {
+    rows['flex-wrap'] = 'wrap';
+    rows['align-content'] ??= 'center';
+  }
   // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
   // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
   const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');

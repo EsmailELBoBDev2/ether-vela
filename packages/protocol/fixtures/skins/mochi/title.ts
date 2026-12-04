@@ -214,6 +214,21 @@ export const titleActions: Node = {
           ],
         },
         { type: 'widget', widget: 'titleActions' },
+        {
+          type: 'box',
+          when: [set('detail.hasVersions')],
+          press: { action: 'openVersions' },
+          label: '{t:ui.versions}',
+          testId: 'detail-versions',
+          style: { ...Puffy, 'min-height': '62px', padding: '5px 22px', gap: '8px', 'flex-shrink': '0', 'max-width': '100%' },
+          small: { 'min-height': '56px', 'padding-left': '14px', 'padding-right': '14px' },
+          ...puffy,
+          children: [
+            { type: 'text', text: '{t:ui.versions}', style: { 'font-size': '15px' } },
+            { type: 'text', text: '{detail.versionLabel}', when: [set('detail.versionLabel')],
+              style: { 'font-size': '13px', color: '$ink-soft' } },
+          ],
+        },
       ],
     },
     {
