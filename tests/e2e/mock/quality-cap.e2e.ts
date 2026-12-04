@@ -16,7 +16,13 @@ describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap'
     await screen.getByTestId('player-quality-button').tap();
     const wifi = screen.getByRole('radiogroup', 'On Wi-Fi');
     await expect(wifi).toBeVisible();
-    await wifi.getByRole('radio', '720p').press('Enter');
+    const capped = wifi.getByRole('radio', '720p');
+    const original = wifi.getByRole('radio', 'Original');
+    await expect(capped).toHaveCount(1);
+    await expect(original).toHaveCount(1);
+    await capped.press('Enter');
+    await expect(capped).toHaveAttribute('aria-checked', 'true');
+    await expect(original).toHaveAttribute('aria-checked', 'false');
     await expect.poll(wifiCap).toBe('720p');
     await screen.getByTestId('player-quality-button').tap();
     await screen.getByTestId('player-close').tap();
@@ -46,7 +52,10 @@ describe('Quality-cap deterministic release gate', { session: 'mock-quality-cap'
     await waitForVideoPlayback(browser, screen, 720);
     await expect(screen.getByTestId('player-quality')).toHaveText(/^720p(?:$| ·)/);
     await screen.getByTestId('player-quality-button').tap();
-    await wifi.getByRole('radio', 'Original').press('Enter');
+    await expect(capped).toHaveAttribute('aria-checked', 'true');
+    await original.press('Enter');
+    await expect(original).toHaveAttribute('aria-checked', 'true');
+    await expect(capped).toHaveAttribute('aria-checked', 'false');
     await expect.poll(wifiCap).toBe('original');
     await screen.getByTestId('player-close').tap();
   });
