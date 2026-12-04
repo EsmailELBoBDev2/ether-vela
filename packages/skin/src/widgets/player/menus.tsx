@@ -224,6 +224,8 @@ interface QualityProps extends Props {
 }
 
 export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, info, onInfo, pendingQualityId, streaming, autoplay }: QualityProps): ReactNode[] {
+  // Release changes go through the server and can replace a stuck engine path.
+  const canChangeVersion = !!plan && !view.ended && !pendingVersionId;
   const groups = versionMenuGroups(plan?.versions, view.qualities);
   const selectedVersionId = plan?.selectedVersionId;
   const hasVersions = groups.versions.length > 1;
@@ -281,14 +283,14 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     view.qualityExplanation ? <MenuHeading key="playing-quality-explanation" look={look} text={view.qualityExplanation} /> : null,
     autoReason ? <MenuHeading key="source-selection-reason" look={look} text={autoReason} /> : null,
     useAutomaticVersion ? <ChoiceRow key="use-auto-version" look={look} name={msg('player.version.useAutomatic')}
-      selected={false} enabled={!blocked && !pendingVersionId} onChoose={useAutomaticVersion} testID="player-use-automatic-version" /> : null,
+      selected={false} enabled={canChangeVersion} onChoose={useAutomaticVersion} testID="player-use-automatic-version" /> : null,
     hasVersions ? <MenuSection key="versions" look={look} title={msg('player.versions')}>
       {groups.versions.map(version => {
         const unavailable = versionIsUnavailable(version);
         return <VersionChoiceRow key={`version:${version.id}`} look={look} name={versionLabel(version)}
           chips={versionMenuChips(version)} status={versionRowStatus(version, view.playingVersionId)} unavailable={unavailable}
           selected={version.id === selectedVersionId} pending={version.id === pendingVersionId}
-          enabled={!blocked && !pendingVersionId && !unavailable}
+          enabled={canChangeVersion && !unavailable}
           onChoose={() => { if (version.id !== selectedVersionId) switchVersion(version.id); }} />;
       })}
       {elsewhere ? <MenuHeading look={look} text={elsewhere} /> : null}

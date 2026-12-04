@@ -244,7 +244,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         : { attempt: startAttempt, message: msg('player.start.versionsUnavailable') });
     });
   };
-  const chooseStartVersion = !failed?.slowStart ? undefined : (state.plan?.versions?.length ?? 0) > 1 ? () => {
+  const chooseStartVersion = !failed || failed.capacity || failed.unreleased ? undefined : (state.plan?.versions?.length ?? 0) > 1 ? () => {
     state.refreshVersions?.();
     setOpened('quality');
     idle.wake();
@@ -368,6 +368,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     duration: view.duration, ...stepTarget(delta),
   });
   const toggle = (menu: Exclude<Opened, null>) => {
+    if (menu === 'quality' && !state.plan && chooseStartVersion) {
+      chooseStartVersion();
+      return;
+    }
     // One version read per opening of the quality menu, never a poll while it stands open.
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
     setOpened(current => (current === menu ? null : menu));
