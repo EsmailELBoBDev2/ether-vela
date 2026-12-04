@@ -41,7 +41,6 @@ function mockTarget(browser: 'chromium' | 'webkit', port: number) {
           VELA_MOCK_DISC_MENUS: '1',
           VELA_MOCK_COLLECTION_PAGES: '1',
           VELA_MOCK_DELAYED_SCORE: '1',
-          VELA_MOCK_PLUGIN_SEARCH: '1',
           VELA_MOCK_GUIDE_SCALE: process.env.VELA_MOCK_GUIDE_SCALE ?? '',
           VELA_MOCK_LIVE_LINEUP_BATCH: process.env.VELA_MOCK_LIVE_LINEUP_BATCH ?? '',
           VELA_E2E_STATIC_ROOT: staticRoot ?? '',

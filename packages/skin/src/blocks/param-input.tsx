@@ -2,7 +2,7 @@
 // (`param`), dispatching a debounced `setParam` as the user types. Focusable on TV and never a
 // password field (`secureTextEntry={false}`).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { View } from 'react-native';
 import { useHost } from '../host';
 import { fill, type Template } from '../resolve';
 import type { Ctx } from '../vocabulary';
@@ -73,7 +73,7 @@ export function ParamInputBlock({ node, ctx }: { node: ParamInputBlockNode; ctx:
   const id = node.id ? fill(node.id as Template, ctx, host.env).trim() : `param-${paramName}`;
 
   return (
-    <View style={{ paddingHorizontal: look.gutter }} {...(Platform.OS === 'web' ? { dataSet: { velaParamInput: 'true' } } : {})}>
+    <View style={{ paddingHorizontal: look.gutter }}>
       <TextField
         nativeID={id || `param-${paramName}`}
         testID={id || `param-${paramName}`}
@@ -82,7 +82,6 @@ export function ParamInputBlock({ node, ctx }: { node: ParamInputBlockNode; ctx:
         onSubmitEditing={() => commit(value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        accessibilityLabel={placeholder || undefined}
         placeholder={placeholder}
         placeholderTextColor={look.quiet}
         secureTextEntry={false}
