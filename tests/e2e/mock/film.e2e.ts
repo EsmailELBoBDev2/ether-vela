@@ -158,8 +158,13 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 20_000 });
       await screen.getByRole('button', 'Play another version').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
+      const replacement = page.waitForResponse(response => {
+        const request = response.request();
+        return request.method() === 'POST' && playback.test(new URL(request.url()).pathname)
+          && request.postDataJSON().versionId === `${title}-0000-4000-8000-000000000002`;
+      });
       await screen.getByRole('radio', /1080p WEB-DL/).tap();
-      await waitForVideoReady(browser, screen);
+      expect((await replacement).ok()).toBe(true);
     } finally {
       await page.unroute(playback);
       await app.open('/vela/');
