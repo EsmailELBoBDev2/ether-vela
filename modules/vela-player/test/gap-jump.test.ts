@@ -1,10 +1,17 @@
 import { expect, test } from 'bun:test';
-import { gapJump, liveSeekLanding, liveStartupPosition, playableBufferAhead, TINY_GAP_SECONDS } from '../web/engine/gap-jump';
+import { gapJump, liveSeekLanding, playableBufferAhead, startupPosition, TINY_GAP_SECONDS } from '../web/engine/gap-jump';
 
 test('live startup lands inside appended media when the playlist leads the first frame', () => {
-  expect(liveStartupPosition(210, [{ start: 212, end: 248 }])).toBeCloseTo(212.01);
-  expect(liveStartupPosition(215, [{ start: 212, end: 248 }])).toBe(215);
-  expect(liveStartupPosition(210, [])).toBeNull();
+  expect(startupPosition(210, [{ start: 212, end: 248 }])).toBeCloseTo(212.01);
+  expect(startupPosition(215, [{ start: 212, end: 248 }])).toBe(215);
+  expect(startupPosition(210, [])).toBeNull();
+});
+
+test('a resumed remux starts inside its first playable range', () => {
+  const resume = 169.461;
+  expect(startupPosition(resume, [{ start: 170.265, end: 184.435 }])).toBeCloseTo(170.275, 5);
+  expect(startupPosition(resume, [{ start: 165, end: 169.4 }])).toBeNull();
+  expect(startupPosition(resume, [{ start: 169.46, end: 175 }])).toBe(resume);
 });
 
 test('a live start jumps the hole in front of its first media, however wide', () => {
