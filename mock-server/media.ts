@@ -90,6 +90,7 @@ export interface Faults {
   /** The next this many bootstrap reads are refused while the feed is rebuilt. */
   bootstrapChangedReads: number;
   libraryBrowseFailures: number;
+  deleteFixtureCollection: boolean;
   bootstrapEmpty: boolean;
   catchUpFixture: boolean;
   /** Local midnight as an epoch minute for the deterministic two-channel schedule. */
@@ -108,7 +109,7 @@ export interface Faults {
   typeAheadSearch: boolean;
   typeAheadUpdateDelayMs: number;
 }
-export const faults: Faults = { limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, liveTuneDelayMs: 0, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discPointerUnsupported: false, discCapacityFailures: 0, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalLost409: 0, originalLostTruncate: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
+export const faults: Faults = { limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, liveTuneDelayMs: 0, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discPointerUnsupported: false, discCapacityFailures: 0, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalLost409: 0, originalLostTruncate: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
 let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;

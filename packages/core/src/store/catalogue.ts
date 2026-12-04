@@ -89,6 +89,7 @@ interface HeldPart<T = unknown> {
   progressRevision: number;
   load: 'loading' | 'ready' | 'failed';
   value?: T;
+  readAt?: number;
 }
 
 const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringify(['collection', id, row])}`;
@@ -276,7 +277,7 @@ export class Catalogue {
   private readonly libraryReads = new Map<string, { pages: number; promise: Promise<void> }>();
   /** Each library part's last answer in this session (a few dozen at most), so a section drawn
    * again or prefetched shows it at once. Recommendations carry the progress revision they were
-   * read at; collections, genres and jump indices stand for the session unless the viewer asks again. */
+   * read at; collections revalidate on show, and genres and jump indices are held for the session. */
   private readonly parts = new StateBox({ held: new Map<string, HeldPart>() });
   subscribeParts = this.parts.subscribe;
   /** Part reads in flight, shared by a prefetch and the page that then opens. A shared read stops
@@ -637,18 +638,21 @@ export class Catalogue {
 
   /**
    * The first page of a library's collections (or a people tab), read only when a view shows
-   * them, in the side lane. Held for the session: progress never changes them, so they are read
-   * again only when `refresh` asks (the viewer's Try again). A server still preparing the view
+   * them, in the side lane. Revalidate the held page at most once a minute unless `refresh`
+   * asks (the viewer's Try again). A server still preparing the view
    * (503, retry allowed) is asked again on its terms while the view stays loading; the lane's
    * place is given up while waiting.
    */
   async libraryCollectionPage(id: string, tab?: string, search?: string, refresh = false, signal?: AbortSignal): Promise<CollectionPage | undefined> {
-    return this.part('collections', partKey('collections', id, tab, search), 0, refresh, signal, async (connection, shared) => {
+    const key = partKey('collections', id, tab, search);
+    return this.part('collections', key, 0, refresh, signal, async (connection, shared) => {
       const adapter = connection.adapter;
       if (!hasLibraryRecommendations(adapter)) return undefined;
       const [page, images] = await Promise.all([this.retrying(() => this.sideLane.run(() => adapter.libraryCollections(id, undefined, tab, search)), shared), connection.images()]);
       const display = this.dateDisplay(id);
-      return { items: page.items.map(item => withDateDisplay(entry(item, images, this.artWidth()), display)), cursor: page.nextCursor ?? '' };
+      const next = { items: page.items.map(item => withDateDisplay(entry(item, images, this.artWidth()), display)), cursor: page.nextCursor ?? '' };
+      const held = this.heldPart<CollectionPage>(key)?.value;
+      return held && JSON.stringify(held) === JSON.stringify(next) ? held : next;
     });
   }
 
@@ -676,8 +680,10 @@ export class Catalogue {
   private async part<T>(name: 'rows' | 'collections' | 'genres' | 'jump', key: string, progressRevision: number, refresh: boolean, signal: AbortSignal | undefined,
     work: (connection: Connection, signal: AbortSignal) => Promise<T | undefined>): Promise<T | undefined> {
     const epoch = this.session.epoch;
-    const held = this.heldPart<T>(key);
-    if (held && !refresh && (name !== 'rows' || held.progressRevision === progressRevision)) return held.value;
+    const previous = this.partState<T>(key);
+    const held = previous?.value !== undefined ? previous : undefined;
+    const stale = name === 'collections' && Date.now() - (held?.readAt ?? -Infinity) >= COLLECTIONS_REVALIDATE_MS;
+    if (held && !refresh && !stale && (name !== 'rows' || held.progressRevision === progressRevision)) return held.value;
     const shared = this.partReads.get(key);
     if (shared && shared.epoch === epoch && shared.progressRevision === progressRevision && shared.join(signal)) return shared.promise as Promise<T | undefined>;
     const controller = new AbortController();
@@ -703,7 +709,6 @@ export class Catalogue {
         throw error;
       }
     })();
-    const previous = this.partState<T>(key);
     this.partReads.set(key, { epoch, progressRevision, promise, join });
     if (!held) this.setPart(key, { epoch, progressRevision, load: 'loading' });
     const current = () => epoch === this.session.epoch && this.partReads.get(key)?.promise === promise;
@@ -711,13 +716,13 @@ export class Catalogue {
       const value = await promise;
       if (current()) {
         if (controller.signal.aborted || value === undefined) this.setPart(key, held ? previous : undefined);
-        else this.setPart(key, { epoch, progressRevision, load: 'ready', value });
+        else this.setPart(key, { epoch, progressRevision, load: 'ready', value, readAt: name === 'collections' ? Date.now() : undefined });
       }
       return value;
     } catch (error) {
       if (current()) {
         if (controller.signal.aborted) this.setPart(key, held ? previous : undefined);
-        else this.setPart(key, { epoch, progressRevision: held?.progressRevision ?? progressRevision, load: 'failed', value: held?.value });
+        else this.setPart(key, { epoch, progressRevision: held?.progressRevision ?? progressRevision, load: 'failed', value: held?.value, readAt: name === 'collections' ? Date.now() : undefined });
       }
       throw error;
     } finally {
@@ -1002,6 +1007,7 @@ export function personSectionLabels(scope: LibraryScope | undefined): { movies: 
 export interface CollectionPage { items: Card[]; cursor: string }
 
 const PARTS_HELD = 48;
+const COLLECTIONS_REVALIDATE_MS = 60_000;
 /** Collections reads running at once; more wait in the side lane. */
 const SIDE_READS = 2;
 function partKey(part: 'rows' | 'collections' | 'genres' | 'jump', id: string, tab?: string, search?: string): string {
