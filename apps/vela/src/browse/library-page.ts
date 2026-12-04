@@ -7,7 +7,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
 import { useSectionFocus } from '../section-focus';
-import { asQueried, jumpIndexEligible, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
+import { asQueried, jumpIndexEligible, queryForLibraryTab, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
 import { libraryExtras, noPart, viewPart, type Part } from './library-parts';
 
 export interface LibraryState {
@@ -51,14 +51,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   const tabQuery = searchState.tab === searchKey ? searchState.value : '';
   const setSearch = useCallback((value: string) => setSearchState({ tab: searchKey, value: value.trim().slice(0, liveTab ? 256 : 100) }), [searchKey, liveTab]);
   useEffect(() => setSearchState({ tab: searchKey, value: '' }), [searchKey]);
-  const requestedQuery = useMemo<LibraryQuery>(() => viewTab ? {
-    ...query,
-    tab: viewTab.id,
-    sort: viewTab.sort ?? query.sort,
-    direction: viewTab.direction ?? query.direction,
-    query: viewTab.search && tabQuery ? tabQuery : undefined,
-    start: undefined,
-  } : query, [query, viewTab, tabQuery]);
+  const requestedQuery = useMemo(() => queryForLibraryTab(query, viewTab, tabQuery), [query, viewTab, tabQuery]);
   const requestedKey = libraryKey(id, requestedQuery);
   const fallback = useVelaState(state => remembered && rejectedSavedFilters(state.library[requestedKey]));
   const browseQuery = useMemo(() => fallback ? withoutLibraryFilters(requestedQuery) : requestedQuery, [fallback, requestedQuery]);

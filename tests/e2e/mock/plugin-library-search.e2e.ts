@@ -1,0 +1,50 @@
+import { test } from '@e2e-dev/web';
+import { expect } from 'e2e';
+import { runningBrowserPage } from '../muted-browser';
+import { signInMockViewer } from './sign-in';
+
+test('a searchable plugin level tab keeps its query and filtered results on Back', async ({ agent, app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await app.open('/vela/library/games-fixture');
+  const input = screen.getByRole('textbox', 'Search this library').first();
+  await expect(input).toBeVisible();
+  await screen.getByRole('tab', 'Platforms').first().tap();
+  await expect(screen.getByTestId('title-orbit-system').first()).toBeVisible();
+  await expect(input).toBeVisible();
+  await agent.act('Switch the library from the Platforms tab to the Games tab.');
+  await expect(input).toBeVisible();
+  await expect(screen.getByTestId('title-title-1-1').first()).toBeVisible();
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const searchResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/vela/v0/libraries/games-fixture/items' &&
+      url.searchParams.get('tab') === 'games' && url.searchParams.get('query') === 'orbit' && response.ok();
+  });
+  await input.fill('orbit');
+  await searchResponse;
+
+  const first = screen.getByTestId('title-title-1-4').first();
+  const second = screen.getByTestId('title-title-1-13').first();
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await expect(screen.getByTestId('title-title-1-1').first()).toHaveCount(0);
+  await expect(screen.getByTestId('title-orbit-system').first()).toHaveCount(0);
+  for (const [size, width, height] of [
+    ['desktop-1440x900', 1440, 900], ['tv-1920x1080', 1920, 1080],
+    ['compact-960x540', 960, 540], ['phone-390x844', 390, 844],
+  ] as const) {
+    await browser.setViewport({ width, height });
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue('orbit');
+    await expect(first).toBeVisible();
+    await app.screenshot(size);
+  }
+
+  await first.tap();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/title/title-1-4');
+  await screen.getByTestId('detail-close').first().tap();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/library/games-fixture');
+  await expect(input).toHaveValue('orbit');
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+});

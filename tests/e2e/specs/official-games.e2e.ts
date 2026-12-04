@@ -40,8 +40,13 @@ test('the installed Games plugin starts a licensed cartridge and saves through E
   await page.getByTestId('connect-sign-in').click();
   await page.getByRole('navigation').waitFor();
   await page.goto(fixture.href);
-  await page.getByRole('button', { name: 'Game Boy', exact: true }).click();
-  await page.getByRole('button', { name: '2048gb', exact: true }).click();
+  if (fixture.pathname.startsWith('/vela/library/')) {
+    await page.getByRole('textbox', { name: 'Search this library', exact: true }).first().fill('2048gb');
+    await page.getByRole('link', { name: /^Open 2048gb(?:,|$)/ }).first().click();
+  } else {
+    await page.getByRole('button', { name: 'Game Boy', exact: true }).click();
+    await page.getByRole('button', { name: '2048gb', exact: true }).click();
+  }
   await page.getByRole('heading', { name: '2048gb', exact: true }).waitFor();
   const play = page.getByTestId('detail-play');
   const menu = page.getByRole('button', { name: 'App menu', exact: true });

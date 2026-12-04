@@ -55,4 +55,7 @@ VELA_E2E_OFFICIAL_GAMES_URL="$ether_url/vela/screen/games?tab=systems" \
   --target chromium --workers 1 tests/e2e/specs/official-games.e2e.ts
 ```
 
+For a Games package with the searchable library tab, set the fixture URL to
+`/vela/library/<Games library ID>`. The smoke opens the same cartridge by title search.
+
 Run the same command with `--target webkit` after Chromium completes.
