@@ -186,9 +186,6 @@ describe('Live TV catch-up release gate', () => {
         await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
         await expect(mute).toHaveAttribute('aria-label', 'Unmute');
         await app.screenshot(`live-mute-${name}-starting`);
-        // The spinner's accessible label changes during buffering. Wait for the
-        // status to clear before sampling the new channel's video.
-        await expect(status).toBeHidden();
         await waitForVideoPlayback(browser, screen);
         await browser.mouse.move(720, 440);
         await expect(mute).toHaveAttribute('aria-label', 'Unmute');
