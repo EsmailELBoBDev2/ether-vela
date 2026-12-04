@@ -142,10 +142,15 @@ export function SearchField({ ctx }: WidgetProps) {
   const hintColor = lightGlass ? ui.inkSecondary : ui.inkQuiet;
   // Let the input position its prompt within the same line as its typed value.
   const inputText = query.text === '' ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
+  const clearQuery = () => {
+    // Reset the focused input before the search rerender so immediate typing starts empty.
+    input.current?.clear();
+    query.change('');
+  };
   const clearOnEscape = Platform.OS === 'web' ? { onKeyPress: (event: { nativeEvent: { key: string }; preventDefault?(): void }) => {
     if (event.nativeEvent.key !== 'Escape' || query.text === '') return;
     event.preventDefault?.();
-    query.change('');
+    clearQuery();
   } } : {};
 
   // On a TV the field is a focus destination of its own (the focus engine skips a bare text input
@@ -221,7 +226,7 @@ export function SearchField({ ctx }: WidgetProps) {
             if (input.current?.isFocused()) event.preventDefault();
           } } : {})}
           onPress={() => {
-            query.change('');
+            clearQuery();
             // On TV the button leaves with the text: focus goes back to the field, not nowhere.
             if (Platform.isTV) requestAnimationFrame(() => {
               if (ownSearchKeyboard) input.current?.focus();
