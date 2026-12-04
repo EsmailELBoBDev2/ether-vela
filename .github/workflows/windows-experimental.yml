@@ -156,6 +156,10 @@ jobs:
           "VELA_VERSION=$($Matches[1])" >> $env:GITHUB_ENV
           "VELA_BUNDLE_LABEL=candidate-$bundleVersion" >> $env:GITHUB_ENV
 
+      - name: Check host security policies
+        shell: pwsh
+        run: dotnet run --project apps/vela-windows/test/security/Security.Tests.csproj -c Release
+
       - name: Build installer
         id: build
         shell: pwsh
