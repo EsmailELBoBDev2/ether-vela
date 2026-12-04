@@ -58,10 +58,12 @@ actor TopShelfStore {
     /// The folder the app and the extension share; nil without the App Group entitlement.
     static var folder: URL? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "VelaAppGroup") as? String, !group.isEmpty,
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-              let user = shelfUser(group: group) else { return nil }
-        return container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
-            .appendingPathComponent(user.uuidString, isDirectory: true)
+              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        let root = container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
+        if Bundle.main.object(forInfoDictionaryKey: "VelaRunsAsCurrentUser") as? Bool == false {
+            return root.appendingPathComponent("Shared", isDirectory: true)
+        }
+        return shelfUser(group: group).map { root.appendingPathComponent($0.uuidString, isDirectory: true) }
     }
 
     /// Only the current Apple TV user's keychain can name their folder in the App Group.

@@ -30,10 +30,11 @@ struct TopShelfSnapshot: Decodable {
 
     static func content() -> TVTopShelfContent? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "VelaAppGroup") as? String,
-              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-              let user = shelfUser(group: group) else { return nil }
-        let folder = container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
-            .appendingPathComponent(user.uuidString, isDirectory: true)
+              let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        let root = container.appendingPathComponent("Library/Caches/TopShelf", isDirectory: true)
+        let shared = Bundle.main.object(forInfoDictionaryKey: "VelaRunsAsCurrentUser") as? Bool == false
+        guard let subfolder = shared ? "Shared" : shelfUser(group: group)?.uuidString else { return nil }
+        let folder = root.appendingPathComponent(subfolder, isDirectory: true)
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("snapshot.json")),
               let snapshot = try? JSONDecoder().decode(TopShelfSnapshot.self, from: data),
               snapshot.version == version else { return nil }
