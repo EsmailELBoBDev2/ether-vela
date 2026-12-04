@@ -29,6 +29,8 @@
       "companion-controllers.js",
       "preload.js",
       "secrets.js",
+      "security.js",
+      "server-requests.js",
       "package.json",
       "build/icon.png",
       "native-player.js",
@@ -37,7 +39,6 @@
       "bundle-server.js",
       "downloads.js",
       "downloads-paths.js",
-      "embed-referrer.js",
       "mac/**/*.js",
       "linux/**/*.js"
     ],

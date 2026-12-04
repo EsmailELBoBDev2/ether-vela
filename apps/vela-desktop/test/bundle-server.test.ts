@@ -31,6 +31,9 @@ test('app routes are answered by index.html; missing files, other hosts and meth
   for (const path of ['/vela', '/vela/', '/vela/sign-in', '/vela/library/abc']) {
     const response = await get(path);
     expect(response.status).toBe(200);
+    const csp = response.headers.get('content-security-policy');
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).toContain("frame-src 'self'");
     expect(await response.text()).toContain('<title>Vela</title>');
   }
   expect((await get('/vela/missing.js')).status).toBe(404);

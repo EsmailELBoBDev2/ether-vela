@@ -1,6 +1,8 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { app } = require('electron');
+const { developmentEnv } = require('../security');
 const os = require('node:os');
 const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
@@ -11,8 +13,8 @@ const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, au
   isLive, isStartOver, demuxerOptions, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget } = require('./logic');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become the validated local
 // paths, which mpv opens itself; the media proxy and its grant are never involved.
-const downloads = () => downloadsRoot(require('electron').app.getPath('userData'));
-const root = () => process.env.VELA_LINUX_NATIVE_DIR || path.join(process.resourcesPath || path.dirname(__dirname), 'native-linux');
+const downloads = () => downloadsRoot(app.getPath('userData'));
+const root = () => developmentEnv(app).VELA_LINUX_NATIVE_DIR || path.join(process.resourcesPath || path.dirname(__dirname), 'native-linux');
 function available() {
   return process.platform === 'linux' && !!process.env.DISPLAY && fs.existsSync(path.join(root(), 'vela-mpv'))
     && spawnSync(path.join(root(),'vela-mpv'),['--probe'],{env:{...process.env,LD_LIBRARY_PATH:path.join(root(),'lib')},timeout:2000,stdio:'ignore'}).status === 0;
@@ -20,7 +22,6 @@ function available() {
 /** playback.json beside Electron's other app data; the same fields as on Windows. */
 function settings() {
   try {
-    const { app } = require('electron');
     return playbackSettings(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'playback.json'), 'utf8')));
   } catch { return playbackSettings(null); }
 }

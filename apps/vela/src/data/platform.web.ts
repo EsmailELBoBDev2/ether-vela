@@ -59,7 +59,12 @@ export function screenArtWidth(): number {
 
 /** A desktop app (Windows, macOS, Linux) hosting this bundle from its own origin, as its shell
  * declares before the page runs. It is standalone: no server is implied by the page's origin. */
-interface DesktopShell { version: number; platform: 'windows' | 'mac' | 'linux' }
+interface DesktopShell {
+  version: number;
+  platform: 'windows' | 'mac' | 'linux';
+  remoteFrames?: boolean;
+  authorizePlexExchange?(origin: string): Promise<void>;
+}
 const DESKTOP_NAMES: Record<DesktopShell['platform'], string> = { windows: 'Windows', mac: 'Mac', linux: 'Linux' };
 export function desktopShell(): DesktopShell | undefined {
   const shell = (globalThis as { __VELA_DESKTOP__?: DesktopShell }).__VELA_DESKTOP__;
@@ -108,8 +113,9 @@ export function platform(): VelaPlatform {
         close: () => { if (popup && !popup.closed) popup.close(); },
       };
     },
-    clientLaunch: canLaunchPluginApp() && !!clientLaunchParentOrigin(),
-    trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: Platform.isTV }) && canEmbed(),
+    authorizePlexExchange: desktop?.authorizePlexExchange,
+    clientLaunch: desktop?.remoteFrames !== false && canLaunchPluginApp() && !!clientLaunchParentOrigin(),
+    trailerEmbed: desktop?.remoteFrames !== false && platformEmbedsTrailers({ os: Platform.OS, isTV: Platform.isTV }) && canEmbed(),
     mock: config.mock,
     artWidth: screenArtWidth(),
   };

@@ -4,6 +4,7 @@
 // anything else a 404.
 const fs = require('node:fs');
 const path = require('node:path');
+const { CSP } = require('./security');
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
@@ -41,6 +42,7 @@ function bundleServer(root, { downloads } = {}) {
       headers: {
         'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
         'content-length': String(stat.size),
+        ...(path.extname(file).toLowerCase() === '.html' ? { 'content-security-policy': CSP } : {}),
         'cache-control': immutable ? 'max-age=31536000, immutable' : 'no-cache',
       },
     });

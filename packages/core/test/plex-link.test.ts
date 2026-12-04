@@ -40,6 +40,20 @@ test('Ether exchanges the account token and returns only Vela credentials', asyn
   expect(request.headers.has('X-Plex-Token')).toBe(false);
   expect(link.servers('123', true)).toEqual([]);
 });
+test('desktop authorizes only the verified Ether origin before sending the account token', async () => {
+  const { link, seen } = await linked();
+  const authorized: string[] = [];
+  await link.choose('123', 'machine', true, {
+    ...signIn,
+    authorizeExchange: async address => {
+      expect(seen.some(request => request.url.pathname === '/identity')).toBe(true);
+      expect(seen.some(request => request.url.pathname === '/vela/v0/auth/plex')).toBe(false);
+      authorized.push(address);
+    },
+  });
+  expect(authorized).toEqual([origin]);
+  expect(seen.some(request => request.url.pathname === '/vela/v0/auth/plex')).toBe(true);
+});
 test('ordinary PMS keeps its resource token and never exchanges the account token', async () => {
   const { link, seen } = await linked({ ether: false });
   const chosen = await link.choose('123', 'machine', true, signIn);

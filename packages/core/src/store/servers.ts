@@ -496,7 +496,10 @@ export class Servers {
     const code = this.box.get().servers.plex?.code;
     try {
       if (!link || !code) throw new Error(msg('server.plex.again'));
-      const chosen = await link.choose(code, serverId, pageSecure(this.platform), { device: this.session.device, idempotencyKey: this.session.key() });
+      const chosen = await link.choose(code, serverId, pageSecure(this.platform), {
+        device: this.session.device, idempotencyKey: this.session.key(),
+        authorizeExchange: this.platform.authorizePlexExchange,
+      });
       if (this.plexLink !== link) throw new Error(msg('server.plex.again'));
       if (chosen.kind === 'ether') {
         const registry = this.session.servers;

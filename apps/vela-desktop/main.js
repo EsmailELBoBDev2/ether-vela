@@ -11,24 +11,23 @@ const { attachLoadGuard } = require('./load-guard');
 const { bundleServer } = require('./bundle-server');
 const { Downloads, dispatch: downloadsCall } = require('./downloads');
 const { downloadsRoot, downloadsRoute } = require('./downloads-paths');
+const { serverRequests } = require('./server-requests');
 const { protectedSecrets } = require('./secrets');
-const { attachRequestHeaders } = require('./embed-referrer');
+const { SCHEME, START, appDocument, attachNavigation, developmentEnv } = require('./security');
 const nativeAdapter = loadNativeHost();
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SCHEME = 'vela-app';
-const ORIGIN = `${SCHEME}://app`;
-const START = `${ORIGIN}/vela/`;
+const dev = developmentEnv(app);
 const RELEASES = 'https://api.github.com/repos/braedonsaunders/vela/releases/latest';
 const RELEASE_PAGE = 'https://github.com/braedonsaunders/vela/releases/latest';
 
 // The bundled UI: packaged under resources/ui; VELA_UI points a development run at a web release.
-const UI = path.resolve(process.env.VELA_UI || path.join(process.resourcesPath || __dirname, 'ui'));
+const UI = path.resolve(dev.VELA_UI || path.join(process.resourcesPath || __dirname, 'ui'));
 
 // The app's own origin is a secure context (WebGPU, WebCodecs, AudioWorklet) served from the bundle.
 protocol.registerSchemesAsPrivileged([
-  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
+  { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
 ]);
 if (process.platform === 'linux') {
   // Chromium keeps WebGPU behind a switch on Linux; without it the page uses the server's other paths.
@@ -42,7 +41,7 @@ if (process.platform === 'linux') {
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-if (process.env.VELA_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', process.env.VELA_DEBUG_PORT);
+if (dev.VELA_DEBUG_PORT) app.commandLine.appendSwitch('remote-debugging-port', dev.VELA_DEBUG_PORT);
 if (process.env.VELA_DATA_DIR) app.setPath('userData', path.resolve(process.env.VELA_DATA_DIR));
 
 // ---- Window placement: remembered, otherwise fitting the screen's height at 16:10 ----
@@ -107,13 +106,9 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // The page talks to whichever servers the viewer adds, none of which name this origin in CORS
-      // (and LAN servers are often plain HTTP). Only the bundle ever loads here: navigation away from
-      // it is refused and links open in the system browser.
-      webSecurity: false,
       spellcheck: false,
       backgroundThrottling: false,
-      devTools: !app.isPackaged || process.env.VELA_DEVTOOLS === '1',
+      devTools: !app.isPackaged,
     },
   });
   const nativePlayer = nativeAdapter ? attachNativePlayer(window, nativeAdapter) : null;
@@ -130,15 +125,7 @@ function createWindow() {
   if (place.maximized) window.maximize();
   window.once('ready-to-show', () => window.show());
   window.on('close', () => remember(window));
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    openExternal(url);
-    return { action: 'deny' };
-  });
-  window.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith(START) || url === `${ORIGIN}/vela`) return;
-    event.preventDefault();
-    openExternal(url);
-  });
+  attachNavigation(window.webContents, openExternal);
   window.velaFullscreen = attachFullscreen(window);
   window.once('closed', window.velaFullscreen.dispose);
   // A failed load is reported (and recovered) through did-fail-load.
@@ -256,14 +243,28 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     protocol.handle(SCHEME, bundleServer(UI, { downloads: downloadsRoute(downloadsRoot(app.getPath('userData'))) }));
     const trusted = event => event.senderFrame === event.sender.mainFrame
-      && event.senderFrame?.url.startsWith(START);
+      && appDocument(event.senderFrame?.url);
     const secrets = protectedSecrets(app.getPath('userData'), safeStorage);
+    const transport = serverRequests((...args) => net.fetch(...args));
+    for (const scheme of ['http', 'https']) protocol.handle(scheme, transport.respond);
+    ipcMain.handle('vela:plex-exchange', (event, origin) => {
+      if (!trusted(event)) throw new Error('This frame cannot authorize a Plex exchange');
+      transport.permitExchange(origin);
+    });
     ipcMain.on('vela:secrets', (event, method, key, value) => {
       event.returnValue = { ok: false };
       if (!trusted(event)) return;
       try {
-        if (method === 'get') event.returnValue = { ok: true, value: secrets.get(key) };
-        if (method === 'set') { secrets.set(key, value); event.returnValue = { ok: true }; }
+        if (method === 'get') {
+          const value = secrets.get(key);
+          if (key === 'vela.servers') transport.setRegistry(value);
+          event.returnValue = { ok: true, value };
+        }
+        if (method === 'set') {
+          secrets.set(key, value);
+          if (key === 'vela.servers') transport.setRegistry(value);
+          event.returnValue = { ok: true };
+        }
       } catch { /* Keep secret values and storage errors out of IPC and logs. */ }
     });
     // Every document's preload checks in before the page's scripts run; the guard reloads a
@@ -349,7 +350,6 @@ if (!app.requestSingleInstanceLock()) {
       }
     });
     // Only fullscreen, and keeping the screen awake while a film plays, are ever granted to the page.
-    attachRequestHeaders(session.defaultSession);
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen' || permission === 'screen-wake-lock'));
     Menu.setApplicationMenu(menu());
     // A packaged app carries its icon; a development run would otherwise show Electron's.

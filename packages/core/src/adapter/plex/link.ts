@@ -180,7 +180,7 @@ export class PlexLink {
    * The chosen server's first connection that proves it is that server: its own `/identity`
    * must name the resource's machine identifier, read with redirects refused.
    */
-  async choose(code: string, id: string, pageSecure: boolean, signIn: { device: Device; idempotencyKey: string }): Promise<{ kind: 'ether' | 'plex'; name: string; origin: string; origins: string[]; tokens: Tokens | null; accountToken?: string; machineIdentifier?: string; note?: string }> {
+  async choose(code: string, id: string, pageSecure: boolean, signIn: { device: Device; idempotencyKey: string; authorizeExchange?(origin: string): Promise<void> }): Promise<{ kind: 'ether' | 'plex'; name: string; origin: string; origins: string[]; tokens: Tokens | null; accountToken?: string; machineIdentifier?: string; note?: string }> {
     const resource = this.resources.find(r => r.clientIdentifier === id);
     const account = this.account;
     if (!account || this.pin?.code !== code || !resource) throw new Error('Link Plex again to choose a server');
@@ -196,6 +196,10 @@ export class PlexLink {
         this.cancel();
         return { kind: 'ether', name: ether.name || resource.name || 'Ether', origin,
           origins: [origin], tokens: null, note: 'Plex sign-in needs Ether 0.3.16 or later' };
+      }
+      if (ether && signIn.authorizeExchange) {
+        await signIn.authorizeExchange(origin);
+        if (this.account !== account || this.pin?.code !== code) throw new Error('Link Plex again to choose a server');
       }
       const tokens: Tokens = ether
         ? await exchangePlexAccount(origin, account.token, signIn.device, exchangeKey)

@@ -47,6 +47,8 @@ export interface VelaPlatform {
   /** Start an account-authorization window from the viewer's press, before network work loses
    * the browser's user gesture. Browser and desktop hosts provide this; TVs and native apps do not. */
   beginExternalAuth?(): ExternalAuthWindow;
+  /** Permit the account exchange with an independently verified Ether server during desktop linking. */
+  authorizePlexExchange?(origin: string): Promise<void>;
   /** This device plays YouTube trailers in YouTube's privacy-enhanced embed when the server allows it
    * (platformEmbedsTrailers: browsers, desktops, phones and tablets; never TVs). */
   trailerEmbed?: boolean;

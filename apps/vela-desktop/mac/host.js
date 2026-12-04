@@ -1,16 +1,18 @@
 'use strict';
 const path = require('node:path');
+const { app } = require('electron');
+const { developmentEnv } = require('../security');
 const { existsSync } = require('node:fs');
 const { downloadsRoot, localizePlayback } = require('../downloads-paths');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become file:// URLs of the
 // validated local files, which AetherEngine opens directly (no media access headers apply to file URLs).
-const downloads = () => downloadsRoot(require('electron').app.getPath('userData'));
+const downloads = () => downloadsRoot(app.getPath('userData'));
 let addon;
 function load() {
   if (!existsSync(path.join(process.resourcesPath, 'AetherEngine_AetherEngine.bundle')))
     throw new Error('Native engine resource bundle unavailable');
   if (addon) return addon;
-  const root = process.env.VELA_NATIVE_MAC_DIR || path.join(process.resourcesPath, 'native-mac');
+  const root = developmentEnv(app).VELA_NATIVE_MAC_DIR || path.join(process.resourcesPath, 'native-mac');
   return (addon = require(path.join(root, 'vela-native.node')));
 }
 exports.available = () => {

@@ -9,7 +9,10 @@ if (!shell.drop) start(shell);
 
 function start(shell) {
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux';
-  contextBridge.exposeInMainWorld('__VELA_DESKTOP__', { version: 1, platform });
+  contextBridge.exposeInMainWorld('__VELA_DESKTOP__', {
+    version: 1, platform, remoteFrames: false,
+    authorizePlexExchange: origin => ipcRenderer.invoke('vela:plex-exchange', origin),
+  });
 
   if (shell.secrets) {
     const call = (method, key, value) => {
