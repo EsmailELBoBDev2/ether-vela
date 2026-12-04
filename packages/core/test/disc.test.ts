@@ -445,7 +445,8 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
       timelineOriginSeconds: 520 }],
     fallback: { state: 'unsupported' },
   } satisfies Parameters<typeof mediaPlan>[0];
-  const menuStream = { width: 1920, height: 1080, pointer: false,
+  const menuStream = { width: 1920, height: 1080, pointer: true,
+    touch: { planeWidth: 1920, planeHeight: 1080, pointerUnsupported: true },
     plan: { ...chapterPlan, sessionId: 'rendered-menu', positionSeconds: 0, live: { mode: 'low-delay' as const } } };
   const menu: DiscSession = { ...value(1), format: 'bdj', state: { mode: 'stream', stream: menuStream } };
   const inputReply = gate<DiscSession>();
@@ -461,6 +462,8 @@ test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu a
   try {
     await open(f.disc);
     await eventually(() => f.state().status === 'active');
+    await f.disc.pointer(0.5, 0.5, 'press');
+    expect(received).toHaveLength(0);
     if (entry === 'chapter') await f.disc.key('right');
     const input = f.disc.key('ok');
     await eventually(() => received.length === (entry === 'chapter' ? 2 : 1));

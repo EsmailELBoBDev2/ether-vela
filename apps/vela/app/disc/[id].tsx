@@ -249,7 +249,8 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   const position = remote && discRemotePosition(frame.top, remote.insets);
   const idle = useIdleVisibility(!position?.overlapsPicture);
   const picturePressWasVisible = useRef(false);
-  const picturePointer = pointer && stream.pointer;
+  const needsRemote = pointer && stream.touch?.pointerUnsupported === true;
+  const picturePointer = pointer && stream.pointer && !needsRemote;
   const [presented, setPresented] = useState(false);
   const failed = useRef(false);
   const latestError = useRef(onError);
@@ -328,6 +329,9 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
             }
           } : undefined} />}
       </View>
+      {needsRemote && <View pointerEvents="none" style={[styles.hint, { top: (remote?.insets.top ?? 0) + 12 }]}>
+        <Text accessibilityLiveRegion="polite" style={styles.text}>{msg('ui.discMenuUseRemote')}</Text>
+      </View>}
       {remote && position && <DiscTouchRemote position={position} visible={idle.visible}
         onActivity={idle.wake} onKey={remote.onKey} onBack={remote.onBack} />}
     </>
@@ -395,5 +399,7 @@ const styles = StyleSheet.create({
   layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   frame: { position: 'absolute' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
+  hint: { position: 'absolute', zIndex: 1, alignSelf: 'center', maxWidth: '70%', backgroundColor: '#252525',
+    borderRadius: 16, paddingHorizontal: 14, paddingVertical: 9 },
   text: { color: '#fff', fontSize: 16 },
 });

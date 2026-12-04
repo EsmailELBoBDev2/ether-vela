@@ -536,6 +536,32 @@ describe('Disc menus deterministic release gate', () => {
     });
   }
 
+  test('a BD-J menu that rejects pointer input explains how to navigate', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-bdj', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const fault = (discPointerUnsupported: boolean) => page.request.post(
+        new URL('/__admin/faults', page.url()).href, { data: { discPointerUnsupported } });
+      expect((await fault(true)).status()).toBe(200);
+      try {
+        await openDisc(app, screen, page, 'disc-bdj');
+        await expect(screen.getByText('Use the remote for this menu.', { exact: true })).toBeVisible();
+        await app.screenshot('disc-use-remote');
+        const [answered] = await Promise.all([
+          discResponse(page, 'POST', '/input'),
+          screen.getByTestId('disc-stage').press('ArrowRight'),
+        ]);
+        expect(answered.request().postDataJSON()).toMatchObject({ action: 'key', key: 'right' });
+        expect(answered.status()).toBe(200);
+        const deleted = discResponse(page, 'DELETE');
+        await screen.getByTestId('disc-stage').press('Escape');
+        expect((await deleted).status()).toBe(204);
+      } finally {
+        expect((await fault(false)).status()).toBe(200);
+      }
+    });
+  });
+
   test('BD-J renders a stream without chrome and forwards a normalized pointer press', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-bdj', async () => {

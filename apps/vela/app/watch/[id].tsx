@@ -18,8 +18,9 @@ import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { startPosition } from '../../src/play-action';
 import { watchAllowed } from '../../src/watch-gate';
-import { embeddedExtra, TrailerEmbedWatch } from '../../src/trailer-embed';
+import { TrailerEmbedWatch } from '../../src/trailer-embed';
 import { useVela } from '../../src/vela';
+import { extraWatchTitle, watchExtra } from '../../src/watch-extra';
 
 /** "S1 · E2 · Name" for an episode, the name otherwise. */
 function heading(detail: DetailModel | undefined): string {
@@ -72,7 +73,10 @@ function useWatchLaunchReady(ready: boolean) {
 /** An extra: in YouTube's privacy-enhanced embed when its title offers one on this device (never on a TV),
  * else, or once the embed fails, the server-played extra as before. */
 function ExtraWatch({ id }: { id: string }) {
-  const extra = useVelaState(state => embeddedExtra(state.titles, id));
+  const titles = useVelaState(state => state.titles);
+  const info = useMemo(() => watchExtra(titles, id), [titles, id]);
+  const extra = info?.extra;
+  const title = extra && extraWatchTitle(extra, info?.title);
   const [served, setServed] = useState('');
   useWatchLaunchReady(!!extra?.embed && served !== id);
   const close = useCallback(() => {
@@ -80,13 +84,13 @@ function ExtraWatch({ id }: { id: string }) {
     else router.replace('/');
   }, []);
   const fallback = useCallback(() => setServed(id), [id]);
-  if (!extra?.embed || served === id) return <WatchPlayer />;
+  if (!extra?.embed || served === id) return <WatchPlayer extraTitle={title} />;
   const surface = <TrailerEmbedWatch extra={{ ...extra, embed: extra.embed }} close={close} onFallback={fallback} />;
   // A full-screen modal owns its own UIKit/Android view and system bars.
   return Platform.OS === 'web' ? surface : <SafeAreaProvider>{surface}</SafeAreaProvider>;
 }
 
-function WatchPlayer() {
+function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const { id = '', kind, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds, playbackRequest } = useLocalSearchParams<{ id: string; kind?: string; libraryId?: string; tab?: string; mediaSourceId?: string; audioTrackId?: string; positionSeconds?: string; versionId?: string; channelId?: string; from?: string; showId?: string; startAt?: string; durationSeconds?: string; playbackRequest?: string }>();
   const { host, openTitle, store } = useVela();
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
@@ -211,6 +215,8 @@ function WatchPlayer() {
       ? [session.view.plan?.title, !liveChannelId ? programmeChannel?.name : undefined].filter(Boolean).join(' · ') || msg('catchUp.fromArchive')
     : target.kind === 'library-live'
       ? session.view.plan?.title ?? 'Live'
+    : target.kind === 'extra'
+      ? extraTitle || session.view.plan?.title || msg('ui.nowPlaying')
       : heading(skin?.env.detail);
   // Now Playing (the system's controls): the heading the chrome shows, and the title's poster.
   const poster = target.kind === 'title' ? skin?.env.detail?.title[0]?.poster : undefined;

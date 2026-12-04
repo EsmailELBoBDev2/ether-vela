@@ -514,7 +514,7 @@ function applies(state: DiscState, input: Intent): boolean {
     case 'activate':
       return state.mode === 'scene' && state.scene.buttons.some(button => button.id === input.button && !button.disabled);
     case 'pointer':
-      return state.mode === 'stream' && state.stream.pointer;
+      return state.mode === 'stream' && state.stream.pointer && !state.stream.touch?.pointerUnsupported;
     case 'playback':
       return state.mode === 'play' || (state.mode === 'scene' && state.scene.overlay);
     case 'key':

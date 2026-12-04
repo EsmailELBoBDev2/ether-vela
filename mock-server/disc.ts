@@ -99,7 +99,8 @@ const layout = {
 
 function menu(run: Run, page: Page): DiscState {
   if (run.session.format === 'bdj') {
-    return { mode: 'stream', stream: { plan: run.menu.plan, width: 640, height: 360, pointer: run.pointer } };
+    return { mode: 'stream', stream: { plan: run.menu.plan, width: 640, height: 360, pointer: run.pointer,
+      ...(faults.discPointerUnsupported && { touch: { planeWidth: 640, planeHeight: 360, pointerUnsupported: true } }) } };
   }
   const dvd = run.session.format === 'dvd';
   const theme = dvd ? 'dvd' : 'hdmv';
