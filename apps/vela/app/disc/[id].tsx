@@ -198,7 +198,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   );
   return (
     <View testID="disc-stage"
-      nativeID={androidTV && discInputActive && (scene || state?.mode === 'stream') ? 'vela-disc-transport' : undefined}
+      nativeID={Platform.OS === 'android' && discInputActive && (scene || state?.mode === 'stream') ? 'vela-disc-transport' : undefined}
       style={styles.stage} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
