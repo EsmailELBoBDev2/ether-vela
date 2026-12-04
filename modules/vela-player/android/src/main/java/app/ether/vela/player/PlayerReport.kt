@@ -193,6 +193,7 @@ internal class PlayerReport(
       "renditionId" to null,
       "lockedQuality" to null,
       "video" to video(state),
+      "videoPresented" to state.hasFrame.takeIf { state.format.video != null || plan?.selectedPath?.expectsVideo == true },
       "format" to if (previewing) null else format(state),
       "currentBitrateBps" to state.videoBitrate,
       "requiredBandwidthBps" to null,

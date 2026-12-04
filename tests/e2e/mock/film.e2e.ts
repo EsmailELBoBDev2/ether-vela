@@ -228,6 +228,38 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('an acknowledged version switch that keeps the old release explains why', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${title}-0000-4000-8000-000000000001`);
+      await waitForVideoPlayback(browser, screen);
+      const scrubber = screen.getByTestId('player-scrub');
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-quality-button').tap();
+      const outgoing = screen.getByRole('radio', /4K Dolby Vision Remux/);
+      const requested = screen.getByRole('radio', /1080p WEB-DL/);
+      await expect(outgoing).toHaveAttribute('aria-checked', 'true');
+      const cursor = await position(scrubber);
+      expect(await admin(browser, 'faults', { keepVersionOnSwitchOnce: true })).toBe(200);
+      await requested.tap();
+      await expect(screen.getByTestId('player-version-notice')).toHaveText(
+        'Could not switch version. The server returned a different release.');
+      await expect(outgoing).toHaveAttribute('aria-checked', 'true');
+      await expect(requested).toHaveAttribute('aria-checked', 'false');
+      await expect.poll(() => position(scrubber)).toBeGreaterThan(cursor);
+      await app.screenshot('film-version-switch-kept-release');
+      await requested.tap();
+      await expect(requested).toHaveAttribute('aria-checked', 'true');
+      await expect(screen.getByTestId('player-version-notice')).toBeHidden();
+    } finally {
+      expect(await admin(browser, 'faults', { keepVersionOnSwitchOnce: false })).toBe(200);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('an ineligible cached version shows its delivery reason and can play with Auto', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
