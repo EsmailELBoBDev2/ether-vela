@@ -4,6 +4,62 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  test('delivers touch to the player after checkpoint Resume and Close menu', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    test.skip(!await browser.evaluate(() => /Chrome/.test(navigator.userAgent)), 'Uses Chromium touch input');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter?resume=1', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      const input = await page.context().newCDPSession(page);
+      await input.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+      await app.open('/vela/title/mock-interactive-counter');
+      const play = screen.getByTestId('detail-play');
+      const menu = screen.getByRole('button', 'App menu');
+      const panel = screen.getByTestId('interactive-menu');
+      const frame = page.getByTestId('interactive-display-frame').contentFrame();
+      const count = frame.locator('#total');
+      const pad = frame.getByRole('button', { name: 'Touch to increment' });
+      const touch = async () => {
+        await pad.waitFor();
+        const bounds = await pad.boundingBox();
+        if (!bounds) throw new Error('Touch target has no bounding box');
+        const x = bounds.x + bounds.width / 2;
+        const y = bounds.y + bounds.height / 2;
+        await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      const quit = () => screen.getByRole('button', 'Quit app').tap();
+
+      await play.tap();
+      await expect(menu).toBeVisible();
+      await touch();
+      await expect.poll(() => count.textContent()).toBe('1');
+      await menu.tap();
+      await quit();
+      await screen.getByRole('link', 'Resume').tap();
+      await expect(menu).toBeVisible();
+      expect(await count.textContent()).toBe('1');
+      await touch();
+      await expect.poll(() => count.textContent()).toBe('2');
+
+      await menu.tap();
+      await screen.getByRole('button', 'Pause').tap();
+      await expect.poll(() => frame.locator('#mode').textContent()).toBe('Paused');
+      await screen.getByRole('button', 'Close menu').tap();
+      await expect(panel).toHaveCount(0);
+      await touch();
+      await expect.poll(() => count.textContent()).toBe('3');
+      await menu.tap();
+      await quit();
+      await expect(play).toBeVisible();
+    } finally {
+      expect((await fetch(fixture, { method: 'DELETE' })).status).toBe(204);
+    }
+  });
+
   test('keeps the app surface mounted through App menu, Pause and Resume', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;

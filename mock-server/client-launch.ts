@@ -78,6 +78,12 @@ const send = (type, id, payload) => (parent === window ? window : parent).postMe
   JSON.stringify({protocol, version:1, nonce, type, id, payload}), parentOrigin || '*',
 );
 const draw = () => { number.textContent = count; state.textContent = paused ? 'Paused' : 'Active'; };
+document.getElementById('touch-increment').addEventListener('touchend', event => {
+  if (!event.isTrusted || !nonce || paused) return;
+  event.preventDefault();
+  count++;
+  draw();
+});
 let renderedFrames = 0;
 function render() {
   if (state.textContent === 'Active' && !paused) frames.textContent = ++renderedFrames;
@@ -228,6 +234,7 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
       ...(ticket.playRequired || ticket.downloading || ticket.timesOut ? { sourceUrl: resource + '/counter-source' } : {}),
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
     return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div><output id="frames">0</output>
+      <button id="touch-increment" type="button">Touch to increment</button>
       <output id="initial-layout" hidden></output><output id="layout" hidden></output></main>
       <script nonce="${nonce}">window.COUNTER=${config}</script><script type="module" src="counter.js"></script>`, 'text/html', {
       'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}' ${origin}; connect-src ${scope}; frame-ancestors ${ticket.parent || "'none'"}`,
