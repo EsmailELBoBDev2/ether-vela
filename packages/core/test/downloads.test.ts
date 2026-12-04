@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import { describe, expect, test } from 'bun:test';
 import type * as V from '../src/wire';
 import {
@@ -94,8 +95,8 @@ class FakeDownloadsPort implements DownloadsPort {
   private listeners = new Set<(event: DownloadTransferProgress) => void>();
 
   baseDirectoryUrl() { return this.baseUrl; }
-  async readSnapshot() { return structuredClone(this.snapshot); }
-  async writeSnapshot(snapshot: DownloadsSnapshot) { this.snapshot = structuredClone(snapshot); }
+  async readSnapshot() { return cloneJson(this.snapshot); }
+  async writeSnapshot(snapshot: DownloadsSnapshot) { this.snapshot = cloneJson(snapshot); }
   async freeBytes() { return this.free; }
   async startTransfer(request: DownloadTransferRequest) { this.started.push(request); }
   async pauseTransfer(serverId: string, viewerId: string, titleId: string) { this.paused.push({ serverId, viewerId, titleId }); }

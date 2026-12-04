@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -13,7 +14,7 @@ function page(options: { origin?: string; top?: boolean } = {}) {
   const posted: any[] = [];
   const listeners: Listener[] = [];
   const window: any = {
-    chrome: { webview: { postMessage: (message: unknown) => posted.push(structuredClone(message)), addEventListener: (_: string, listener: Listener) => listeners.push(listener) } },
+    chrome: { webview: { postMessage: (message: unknown) => posted.push(cloneJson(message)), addEventListener: (_: string, listener: Listener) => listeners.push(listener) } },
   };
   window.top = options.top === false ? {} : window;
   runInNewContext(script, { window, location: { origin: options.origin ?? 'http://vela.localhost' }, setTimeout, Map, Set, Array, Promise, Error, Object });

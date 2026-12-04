@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import { facetPage, facetValue } from '../library-facets';
 import { jellyfinFacetQuery, jellyfinFacets, type JellyfinFilters } from './facets';
 import type { RemoteSubtitle, SubtitleLanguages, SubtitleSearchResult, TitleActions } from '../media-actions';
@@ -1103,7 +1104,7 @@ export class JellyfinAdapter
             s.plan.subtitleTracks.push({ id: String(t.Index), kind: 'subtitle', name: t.DisplayTitle || t.Language || 'Subtitle', language: t.Language || 'und', codec: 'webvtt', delivery: { kind: 'external', format: 'webvtt', url } });
         }
         s.plan.revision++;
-        return structuredClone(s.plan);
+        return cloneJson(s.plan);
     }
     startPlayback(r: V.PlaybackRequest): Promise<V.PlaybackPlan> {
         let work = this.starts.get(r.idempotencyKey);
@@ -1322,7 +1323,7 @@ export class JellyfinAdapter
             const saved = s.mutations.get(r.idempotencyKey);
             if (saved) return saved;
             this.generation(s, r);
-            if (s.stopped) return structuredClone(s.plan);
+            if (s.stopped) return cloneJson(s.plan);
             if (r.kind === 'seek') {
                 if (!Number.isFinite(r.positionSeconds) || r.positionSeconds < 0)
                     throw this.error('request', 'invalid_position', 'Invalid playback position');
@@ -1352,7 +1353,7 @@ export class JellyfinAdapter
             };
             if (!s.stopped)
                 await this.report(s, r.kind === 'stop');
-            const result = structuredClone(s.plan);
+            const result = cloneJson(s.plan);
             s.mutations.set(r.idempotencyKey, result);
             return result;
         });
@@ -1396,7 +1397,7 @@ export class JellyfinAdapter
             }
             s.plan = { ...s.plan, selectedAudioTrackId: audio, selectedSubtitleTrackId: subtitle, revision: s.plan.revision + 1 };
             await this.report(s);
-            const result = structuredClone(s.plan);
+            const result = cloneJson(s.plan);
             s.mutations.set(r.idempotencyKey, result);
             return result;
         });
@@ -1410,7 +1411,7 @@ export class JellyfinAdapter
     async sessionSnapshot(id: string): Promise<V.SessionSnapshot> {
         const s = this.session(id);
         return {
-            cursor: String(s.plan.revision), revision: s.plan.revision, plan: structuredClone(s.plan), publishedRanges: [], ...(s.sequence >= 0 ? {
+            cursor: String(s.plan.revision), revision: s.plan.revision, plan: cloneJson(s.plan), publishedRanges: [], ...(s.sequence >= 0 ? {
                 lastObservationSequence: s.sequence
             } : {})
         };

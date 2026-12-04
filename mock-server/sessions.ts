@@ -1,3 +1,4 @@
+import { cloneJson } from '@vela/protocol/clone-json';
 import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
 import { liveWindow, videoOnlyLive } from './live';
@@ -120,7 +121,7 @@ export function publish(s: Session) {
   s.plan.revision++;
   refreshLive(s.plan);
   const base = { cursor: String(s.plan.revision), revision: s.plan.revision, sessionId: s.plan.sessionId, ...playingOf(s.plan) };
-  const event: SessionEvent = s.plan.state === 'ended' ? { ...base, type: 'ended', reason: 'stopped' } : { ...base, type: 'plan', plan: structuredClone(s.plan) };
+  const event: SessionEvent = s.plan.state === 'ended' ? { ...base, type: 'ended', reason: 'stopped' } : { ...base, type: 'plan', plan: cloneJson(s.plan) };
   s.history.push(event); if (s.history.length > 128) s.history.shift();
   for (const [c, close] of s.listeners) { c.enqueue(encode(event)); if (event.type === 'ended') close(); }
   if (event.type === 'ended') {
