@@ -77,9 +77,13 @@ jobs:
           dotnet publish apps/vela-windows/Vela.Windows.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:Version=$version
 
   e2e-web:
-    name: e2e web gate (strict cache)
+    name: e2e web gate (strict cache, ${{ matrix.browser }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
 
@@ -99,7 +103,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install pinned browsers
-        run: npx --no-install e2e-web install chromium webkit --with-deps
+        run: npx --no-install e2e-web install ${{ matrix.browser }} --with-deps
 
       - name: Export Vela web
         env:
@@ -130,4 +134,4 @@ jobs:
           VELA_MOCK_MEDIA_ROOT: ${{ runner.temp }}/vela-media
           VELA_MOCK_MUSIC_ROOT: ${{ runner.temp }}/vela-music
           VELA_MOCK_BOOKS_ROOT: ${{ runner.temp }}/vela-books
-        run: VELA_E2E_BUN="$(command -v bun)" npx --no-install e2e run --strict-cache --config e2e.mock.config.ts --target mock-chromium,mock-webkit --workers 1 --retries 0
+        run: VELA_E2E_BUN="$(command -v bun)" npx --no-install e2e run --strict-cache --config e2e.mock.config.ts --target mock-${{ matrix.browser }} --workers 1 --retries 0
