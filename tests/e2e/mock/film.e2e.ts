@@ -59,14 +59,7 @@ describe('Film deterministic release gate', () => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
-    const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const media = '**/sessions/media/**';
-    let releaseMedia!: () => void;
-    const holdMedia = new Promise<void>(resolve => { releaseMedia = resolve; });
-    await page.route(media, async route => {
-      await holdMedia;
-      await route.continue();
-    });
+    expect(await admin(browser, 'faults', { stallMs: 24_000 })).toBe(200);
     try {
       await app.open(`/vela/watch/${title}?positionSeconds=0`);
       await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeVisible({ timeout: 25_000 });
@@ -75,12 +68,11 @@ describe('Film deterministic release gate', () => {
       await app.screenshot('film-slow-first-picture');
       await screen.getByRole('button', 'Play another version').tap();
       await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
-      releaseMedia();
+      expect(await admin(browser, 'faults', { stallMs: 0 })).toBe(200);
       await waitForVideoReady(browser, screen);
       await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeHidden();
     } finally {
-      releaseMedia();
-      await page.unroute(media);
+      expect(await admin(browser, 'faults', { stallMs: 0 })).toBe(200);
       await app.open('/vela/');
       await restore();
     }
@@ -94,16 +86,16 @@ describe('Film deterministic release gate', () => {
     const playback = '**/playback';
     const firstVersion = `${title}-0000-4000-8000-000000000001`;
     const secondVersion = `${title}-0000-4000-8000-000000000002`;
-    let releaseRequest!: () => void;
-    const holdRequest = new Promise<void>(resolve => { releaseRequest = resolve; });
+    const releaseRequest = Promise.withResolvers<void>();
+    const requestAborted = Promise.withResolvers<void>();
     const versions: string[] = [];
     await page.route(playback, async route => {
       if (route.request().method() !== 'POST') return route.continue();
       const request = route.request().postDataJSON() as { versionId: string };
       versions.push(request.versionId);
       if (request.versionId !== firstVersion) return route.continue();
-      await holdRequest;
-      await route.abort();
+      await releaseRequest.promise;
+      try { await route.abort(); } finally { requestAborted.resolve(); }
     });
     try {
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${firstVersion}`);
@@ -115,7 +107,8 @@ describe('Film deterministic release gate', () => {
       await waitForVideoReady(browser, screen);
       expect(versions).toEqual([firstVersion, secondVersion]);
     } finally {
-      releaseRequest();
+      releaseRequest.resolve();
+      if (versions.includes(firstVersion)) await requestAborted.promise;
       await page.unroute(playback);
       await app.open('/vela/');
       await restore();
@@ -141,6 +134,25 @@ describe('Film deterministic release gate', () => {
     await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
     await screen.getByTestId('player-quality-button').tap();
     await screen.getByRole('button', 'Close player').tap();
+  });
+
+  test('Quality explains the lower output when the selected 4K source is limited', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    expect(await admin(browser, 'faults', { limit4kDelivery: true })).toBe(200);
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000001`);
+      await waitForVideoPlayback(browser, screen);
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-quality-button').tap();
+      await expect(screen.getByText(/Playing (?:720p|540p|360p): this device can’t play 4K from this version here\./)).toBeVisible();
+      await app.screenshot('film-limited-4k-quality');
+    } finally {
+      await app.open('/vela/');
+      await restore();
+      expect(await admin(browser, 'faults', { limit4kDelivery: false })).toBe(200);
+    }
   });
 
   test('intro, credits, and final credits expose the right actions', async ({ app, browser, screen }) => {

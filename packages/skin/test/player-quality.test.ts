@@ -33,6 +33,25 @@ test('a server limitation is disabled with its reason; it cannot override an ava
   expect(view.qualities.find(q => q.resolution === '720p')!.disabledReason).toBe('');
 });
 
+test('Quality explains why a 4K selection is playing at 1080p', () => {
+  const source = plan();
+  source.selectedVersionId = '4k';
+  source.versions = [{ id: '4k', label: '4K Remux', availability: 'instant', recommended: true, resolution: '4K' }];
+  const snapshot = {
+    sessionId: 's', sourceGeneration: 1, seekGeneration: 1, sourceId: 'hls',
+    state: 'playing', video: { width: 1920, height: 800 }, capabilities: {},
+  } as Snapshot;
+  expect(present(source, null).qualityExplanation).toBe('');
+  source.paths[1]!.decisionReason = 'transcode; HEVC video codec hevc not supported, 2160p exceeds 1080p limit';
+  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: this device can’t play 4K from this version here.');
+  source.qualityLimitations = [{ height: 2160, reason: 'owner_policy' }];
+  expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server owner');
+  expect(present(source, { ...snapshot, video: { ...snapshot.video!, width: 3840, height: 1600 } }).qualityExplanation).toBe('');
+  source.qualityLimitations = undefined;
+  expect(present(source, { ...snapshot, sourceId: 'primary' }).qualityExplanation)
+    .toBe('The server supplied a 1080p source for the 4K selection.');
+});
+
 test('an unnamed Plex stream can be selected separately from numbered qualities', () => {
   const source = plan();source.paths = source.paths.slice(0, 1);source.selectedPathId = 'primary';
   expect(present(source, null).qualities).toHaveLength(1);

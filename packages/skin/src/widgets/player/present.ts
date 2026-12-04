@@ -109,6 +109,8 @@ export interface PlayerView {
   qualityId: string;
   /** The quality playing, in words ("1080p · 8 Mbps"). */
   quality: string;
+  /** Why the delivered picture falls below the source resolution, shown in the Quality menu. */
+  qualityExplanation?: string;
   path: string;
   /** The release the server says is playing ("1080p WEB-DL · DD+ 5.1 · 4.2 GB"), and its row in
    * the versions menu (null: not a row; undefined: the server does not say). */
@@ -540,6 +542,34 @@ export function qualityLimitReason(code: string | undefined): string {
   return /^[a-z0-9_.-]+$/.test(code) ? msg('player.qualityReason.other') : code;
 }
 
+function sourceHeight(resolution: string): number {
+  return resolution === '4K' ? 2160 : Number.parseInt(resolution, 10) || 0;
+}
+
+function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, snapshot: Snapshot | null): string {
+  const video = snapshot?.video;
+  if (!plan || !path || !video || !video.width || !video.height || plan.sourceFailure) return '';
+  const version = selectedVersion(plan.versions, plan.selectedVersionId);
+  const release = playingRelease(plan);
+  const original = path.originalVideo ?? siblings(plan, path).find(candidate => candidate.originalVideo)?.originalVideo;
+  const originalSize = original?.width && original.height
+    ? resolutionOf({ width: original.width, height: original.height }) : '';
+  const requested = version?.resolution || labelResolution(version?.label ?? '') || labelResolution(release?.label ?? '') || originalSize;
+  const delivered = video.width >= 3800 ? '4K' : video.width >= 2500 ? '1440p'
+    : video.width >= 1900 ? '1080p' : resolutionOf(video);
+  if (sourceHeight(delivered) >= sourceHeight(requested) || widthIs(video.width, requested)) return '';
+  const sizes = { resolution: delivered, requested };
+  if (path.kind === 'direct') return msg('player.quality.playingLowerSource', sizes);
+  const limit = plan.qualityLimitations?.find(candidate => candidate.height === sourceHeight(requested));
+  const decision = path.decisionReason?.trim();
+  const decoderLimit = limit?.reason === 'decoder_profile_limit' || (!limit && decision
+    && /exceeds \d+p limit|exceeds \d+px width limit|video codec \S+ not supported|client lacks/i.test(decision));
+  if (decoderLimit) return msg('player.quality.playingDeviceLimit', sizes);
+  const reason = limit ? qualityLimitReason(limit.reason) : decision && /\s/.test(decision) ? decision : '';
+  return reason ? msg('player.quality.playingBecause', { resolution: delivered, reason })
+    : msg('player.quality.playingLowerOutput', sizes);
+}
+
 /** The server's reason a plan has no adaptive path, in the viewer's words: its localized message, else its own
  * text, or a plain line for a bare machine code it does not explain. */
 export function adaptiveUnavailableText(reason: string | undefined, message?: string): string {
@@ -818,6 +848,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     qualityId,
     qualityCap: cap ? `≤ ${cap}` : undefined,
     quality: currentQuality,
+    qualityExplanation: qualityExplanation(plan, path, snapshot),
     path: snapshot?.strategy || path?.kind ? msg(`data.${snapshot?.strategy ?? path?.kind}`) : '',
     playingLabel: playing?.label ?? '',
     playingVersionId: playing ? playing.versionId : undefined,

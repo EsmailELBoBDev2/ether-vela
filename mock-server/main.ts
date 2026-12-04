@@ -1401,6 +1401,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(s.plan);
     }
     const channel = channels.find(c => c.id === body.channelId);
+    if (channel && faults.liveTuneDelayMs) await Bun.sleep(faults.liveTuneDelayMs);
     const title = videoChild ?? allTitles.find(t => t.id === body.titleId), extra = extras.find(e => e.id === body.extraId);
     if (!title && !extra && !channel) fail('not-found', 'title_not_found', 'Playback target not found');
     // VELA_MOCK_DOWN_CHANNELS (ids or numbers): channels whose provider is down, refused as final the way a lab's broken tuner is.

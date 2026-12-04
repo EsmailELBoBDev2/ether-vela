@@ -12,40 +12,37 @@ describe('Live TV catch-up release gate', () => {
     await waitForVideoPlayback(browser, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const playbackRoute = /\/vela\/v0\/playback$/;
+    const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
+    }).then(reply => reply.ok), ms);
     const mute = screen.getByTestId('player-mute');
     await browser.mouse.move(720, 440);
     if (await mute.getAttribute('aria-label') === 'Unmute') await mute.tap();
     await expect(mute).toHaveAttribute('aria-label', 'Mute');
     await mute.tap();
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-    for (const [button, channel, name] of [
-      ['player-channel-down', 'channel-2', 'next'],
-      ['player-channel-up', 'channel-1', 'previous'],
-    ] as const) {
-      const starting = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      await page.route(playbackRoute, async route => {
-        if (route.request().method() === 'POST' && route.request().postDataJSON().channelId === channel) {
-          starting.resolve();
-          await release.promise;
-        }
-        await route.continue();
-      });
-      try {
+    expect(await delayTune(8_000)).toBe(true);
+    try {
+      for (const [button, channel, name] of [
+        ['player-channel-down', 'channel-2', 'next'],
+        ['player-channel-up', 'channel-1', 'previous'],
+      ] as const) {
+        const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
+          && request.method() === 'POST' && request.postDataJSON().channelId === channel);
         await browser.mouse.move(730, 450);
         await screen.getByTestId(button).tap();
-        await starting.promise;
+        await starting;
         await expect(screen.getByTestId('player-status')).toBeVisible();
         await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
         await expect(mute).toHaveAttribute('aria-label', 'Unmute');
         await app.screenshot(`live-mute-${name}-starting`);
-      } finally {
-        release.resolve();
-        await page.unroute(playbackRoute);
+        await waitForVideoPlayback(browser, screen);
+        await browser.mouse.move(720, 440);
+        await expect(mute).toHaveAttribute('aria-label', 'Unmute');
       }
-      await waitForVideoPlayback(browser, screen);
-      await browser.mouse.move(720, 440);
-      await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    } finally {
+      expect(await delayTune(0)).toBe(true);
+      await app.open('/vela/');
     }
   });
 
