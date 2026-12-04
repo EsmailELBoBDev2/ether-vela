@@ -9,7 +9,7 @@ import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
 import { preferences } from '../../src/data/preferences';
 import { router } from '../../src/router';
-import { switchSection } from '../../src/browse/open';
+import { switchSection } from '../../src/section-route';
 
 export default function Calendar() {
   const { store, host: hostFor } = useVela();

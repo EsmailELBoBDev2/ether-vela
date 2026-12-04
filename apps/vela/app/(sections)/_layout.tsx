@@ -17,8 +17,7 @@ import { SectionFocusContext, SectionShellHostContext } from '../../src/section-
 import { SectionScene } from '../../src/section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../../src/section-motion';
 import { trimSectionCache } from '../../src/section-cache';
-import { sectionBack, sectionRoute, sectionIsActive, type SectionRoute as Section } from '../../src/section-route';
-import { switchSection } from '../../src/browse/open';
+import { sectionBack, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
