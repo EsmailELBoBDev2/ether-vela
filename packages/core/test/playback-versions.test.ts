@@ -210,6 +210,12 @@ test('a version switched to in the player is the one a restart asks for', async 
     await playback.switchVersion('s1', 'b', 30);
     expect(box.get().playback.target).toEqual({ kind: 'title', id: 'psycho', versionId: 'b' });
     playback.snapshot({ sessionId: 's1', live: null, position: 31, state: 'loading' });
+    const pendingSwitch = new AbortController();
+    playback.holdVersionRecovery('s1', pendingSwitch.signal);
+    playback.recover('s1');
+    expect(box.get().playback.phase).toBe('playing');
+    expect([...timers.values()].some(timer => timer.ms === 1000)).toBe(false);
+    pendingSwitch.abort();
     playback.recover('s1');
     const restart = [...timers].find(([, t]) => t.ms === 1000)!;
     timers.delete(restart[0]);

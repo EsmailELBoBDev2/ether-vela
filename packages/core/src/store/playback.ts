@@ -259,6 +259,7 @@ export class Playback {
   /** The session, version, source generation and file (track-match.ts `fileOf`) the last version was taken on (`takeVersion`), and
    * the plan it was taken on; a new session, a recovery and the end of the session clear it. */
   private versionTaken: { sessionId: string; versionId?: string; sourceGeneration: number; file?: string; plan: V.PlaybackPlan } | undefined;
+  private versionRecovery: { sessionId: string; signal: AbortSignal } | undefined;
   /** The track commands not yet answered, with the plan and what they were sent on (`takePick`). */
   private picks: Pick[] = [];
   /** The session's track commands are numbered as sent; for each kind, the number of the newest command or player confirmation
@@ -995,6 +996,8 @@ export class Playback {
    * had its last restart without playing again is not restarted: the viewer is told instead.
    */
   recover(sessionId: string, reason = 'failed', livePosition?: number): void {
+    // A version switch owns recovery of the outgoing release until its request settles.
+    if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
     const run = this.run;
     const current = this.box.get().playback;
     const goLive = this.goLiveInFlight;
@@ -1556,6 +1559,10 @@ export class Playback {
 
   private dropPick(pick: Pick): void {
     this.picks = this.picks.filter(other => other !== pick);
+  }
+
+  holdVersionRecovery(sessionId: string, signal: AbortSignal): void {
+    this.versionRecovery = { sessionId, signal };
   }
 
   async switchVersion(sessionId: string, versionId: string, positionSeconds?: number, signal?: AbortSignal): Promise<V.PlaybackPlan> {

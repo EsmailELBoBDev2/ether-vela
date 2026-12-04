@@ -99,8 +99,13 @@ export function versionMenuChips(version: VersionItem): string[] {
   ].filter((value, index, values): value is string => !!value && values.indexOf(value) === index);
 }
 
+export function versionIsUnavailable(version: VersionItem): boolean {
+  return version.availability === 'unavailable' || version.sourceAvailability === 'unavailable'
+    || version.deliveryEligibility === 'ineligible';
+}
+
 export function versionAvailability(version: VersionItem): string {
-  if (version.availability === 'unavailable' || version.deliveryEligibility === 'ineligible') {
+  if (versionIsUnavailable(version)) {
     return versionUnavailableReason(version.unavailableReason) || version.note || msg('player.version.sourceUnavailable');
   }
   const source = version.sourceAvailability ?? version.availability;
