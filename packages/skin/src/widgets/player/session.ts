@@ -75,8 +75,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const latestSnapshot = useCallback(() => latest.current, []);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
-  const [sound, setSound] = useState<PlaybackSound | undefined>(() => quietPlayback()
-    ? { ...owner?.initialSound, muted: true } : owner?.initialSound);
+  const [sound, setSound] = useState<PlaybackSound | undefined>(() => {
+    const previewSound = owner?.initialSound;
+    return forcedMute() || (previewSound?.muted === undefined && quietPlayback())
+      ? { ...previewSound, muted: true } : previewSound;
+  });
   // A transport command belongs to the session it was sent on.
   const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
   const nextId = useRef(0);

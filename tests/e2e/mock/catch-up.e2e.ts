@@ -14,9 +14,24 @@ describe('Live TV catch-up release gate', () => {
     await tune.tap();
     const previewMute = screen.getByRole('button', 'Unmute preview');
     await expect(previewMute).toBeVisible({ timeout: 25_000 });
-    await screen.getByTestId('guide-tile').tap();
+    await previewMute.tap();
+    await screen.getByRole('button', 'Mute preview').tap();
+    await expect(previewMute).toBeVisible();
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const firstMuteLabel = await page.evaluateHandle(() => ({ label: new Promise<string>(resolve => {
+      const observer = new MutationObserver(() => {
+        const label = document.querySelector('[data-testid="player-mute"]')?.getAttribute('aria-label');
+        if (!label) return;
+        observer.disconnect();
+        resolve(label);
+      });
+      observer.observe(document.body, { subtree: true, attributes: true, childList: true });
+    }) }));
+    await screen.getByRole('button', /^Watch live$/).tap();
     const mute = screen.getByTestId('player-mute');
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    expect(await firstMuteLabel.evaluate(result => result.label)).toBe('Unmute');
+    await firstMuteLabel.dispose();
     await waitForVideoPlayback(browser, screen);
     await browser.mouse.move(720, 440);
     await expect(mute).toHaveAttribute('aria-label', 'Unmute');
