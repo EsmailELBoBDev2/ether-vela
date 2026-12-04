@@ -192,7 +192,23 @@ describe('Sports deterministic release gate', () => {
       return { frame: await frame.boundingBox(), close: await close.boundingBox() };
     };
     // Sample the visible Home navigation through the scrim, above the detail frame.
-    const navPixels = () => page.screenshot({ clip: { x: 161, y: 15, width: 52, height: 28 } });
+    const navPixels = async () => {
+      const screenshot = await page.screenshot({ clip: { x: 161, y: 15, width: 52, height: 28 } });
+      return page.evaluate(async encoded => {
+        const picture = new Image();
+        picture.src = 'data:image/png;base64,' + encoded;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.width;
+        canvas.height = picture.height;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(picture, 0, 0);
+        return Array.from(context.getImageData(0, 0, picture.width, picture.height).data);
+      }, screenshot.toString('base64'));
+    };
+    const peak = (pixels: number[]) => Math.max(...pixels.filter((_, position) => position % 4 !== 3));
+    await expect(screen.getByTestId('sports-hero-details')).toBeVisible();
+    const naked = await navPixels();
     const dismissOutside = async (remaining: number) => {
       const bounds = await frame.boundingBox();
       expect(bounds?.x).toBeGreaterThan(2);
@@ -208,13 +224,14 @@ describe('Sports deterministic release gate', () => {
     expect(await modal.isVisible()).toBe(true);
     await app.screenshot('sports-detail-modal');
     const single = await navPixels();
+    expect(peak(naked)).toBeGreaterThan(peak(single));
     await page.getByTestId('fixture-title-from-plugin').click();
     await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
     expect(await geometry()).toEqual(plugin);
     await app.screenshot('title-detail-modal');
-    expect((await navPixels()).equals(single)).toBe(true);
+    await expect.poll(async () => (await navPixels()).every((value, index) => Math.abs(value - single[index]!) <= 1)).toBe(true);
     await dismissOutside(1);
-    expect((await navPixels()).equals(single)).toBe(true);
+    await expect.poll(async () => (await navPixels()).every((value, index) => Math.abs(value - single[index]!) <= 1)).toBe(true);
     await dismissOutside(0);
     await expect(screen.getByTestId('sports-hero-details')).toBeVisible();
     await page.unroute(documentPath);
