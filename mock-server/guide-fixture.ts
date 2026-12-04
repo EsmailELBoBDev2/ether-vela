@@ -1,4 +1,4 @@
-import type { Channel, Programme } from '../packages/protocol/types';
+import type { Channel, Programme } from '@vela/protocol/types';
 
 /** Opt-in dense lineup, generated only for the requested channels and time window. */
 export function scaleGuide(count: 1000 | 10000) {

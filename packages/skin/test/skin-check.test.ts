@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import { analyzeDocument, analyzeLoadedDocument } from '../../../tools/skin-check';
-import type { ScreenDocument } from '../../protocol/screen';
-import type { SkinDocument } from '../../protocol/skin';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import type { SkinDocument } from '@vela/protocol/skin';
 
 const root = resolve(import.meta.dir, '../../..');
 

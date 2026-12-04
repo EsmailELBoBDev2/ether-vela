@@ -12,9 +12,9 @@ mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
 const { boxStyle } = await import('../src/translate');
 const { GEOMETRY, guidedScrollStyles, scrollGuide, scrollStyles } = await import('../src/scroll-styles');
 const { resolveDocument } = await import('../src/resolve');
-const { cinematicDoc } = await import('../../protocol/fixtures/skins/cinematic');
+const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
 type RNode = import('../src/resolve').RNode;
-type SkinDocument = import('../../protocol/skin').SkinDocument;
+type SkinDocument = import('@vela/protocol/skin').SkinDocument;
 type Box = Extract<RNode, { kind: 'box' }>;
 
 describe('scrollGuide', () => {

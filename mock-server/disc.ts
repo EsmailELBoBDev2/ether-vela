@@ -1,6 +1,6 @@
-import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, MenuButton, MenuScene, Sprite } from '../packages/protocol/disc';
-import type { PlaybackPlan, Title, TitleVersions } from '../packages/protocol/types';
-import { artwork } from '../packages/protocol/fixtures/catalogue';
+import type { DiscFormat, DiscInput, DiscMenusFeature, DiscSession, DiscSessionRequest, DiscState, MenuButton, MenuScene, Sprite } from '@vela/protocol/disc';
+import type { PlaybackPlan, Title, TitleVersions } from '@vela/protocol/types';
+import { artwork } from '@vela/protocol/fixtures/catalogue';
 import { faults } from './media';
 import { rebaseFragment } from './live-fragment';
 import { publish, sessions, type Session } from './sessions';

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { withHeroArtwork } from '../src/resolve/hero-artwork';
-import type { Node } from '../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 
 test('custom skin backdrop slots retain layout and search guards but mount even without artwork', () => {
   const node: Node = { type: 'box', when: [{ test: 'hero.backdrop' }, { test: 'env.searching', not: true }], children: [

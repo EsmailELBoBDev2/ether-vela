@@ -1,6 +1,6 @@
 // The profile menu's default look (renderer 22): compiled Cinematic's menu written on the document's
 // ui tokens. Every look starts from these parts; a document replaces the ones it draws itself.
-import type { Node, ProfileMenuLook, Style } from '../../../../protocol/skin';
+import type { Node, ProfileMenuLook, Style } from '@vela/protocol/skin';
 import { eyebrow, navFocus } from './look';
 
 // The viewer's badge, as shell.ts draws it (the renderer puts their avatar over the initial).

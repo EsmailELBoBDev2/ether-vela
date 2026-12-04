@@ -1,4 +1,4 @@
-import type { BoxNode, Condition, Node, Style } from '../../../../protocol/skin';
+import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
 import { belowBar, chromeDisc, display, gutter, gutterSmall, is, navFocus, phone, sans, small, veil, wordmark } from './look';
 
 // A primary destination: the current one in full ink and weight, with the underline that

@@ -1,6 +1,6 @@
 // Listening recap (B6), playlist import (B7) and duplicate recording review (B8b) for the mock server.
-import type * as V from '../packages/protocol/types';
-import { mediaArtwork, mediaGroups, mediaLibraries, mediaTitle } from '../packages/protocol/fixtures/media';
+import type * as V from '@vela/protocol/types';
+import { mediaArtwork, mediaGroups, mediaLibraries, mediaTitle } from '@vela/protocol/fixtures/media';
 
 // ---------------------------------------------------------------------------------------------
 // B8b: Duplicate recordings and viewer preferences / hidden releases

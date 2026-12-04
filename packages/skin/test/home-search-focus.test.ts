@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import { copyColumn, heroPager } from '../src/resolve/vela-base/home';
 import { holds, resolveDocument } from '../src/resolve';
 import type { Env } from '../src/vocabulary';

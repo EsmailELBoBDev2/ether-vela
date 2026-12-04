@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import type * as V from '../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 
 export const MAX_CONCURRENCY = 8;
 export const MAX_STREAM_TOPICS = 4;

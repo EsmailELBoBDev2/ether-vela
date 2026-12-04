@@ -8,7 +8,7 @@
 // (default ~/.scratch/tmp/vela/media-music, or VELA_MOCK_MUSIC_ROOT).
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { GAPLESS_RATE, gaplessPartFrames, gaplessSources } from '../../packages/protocol/fixtures/media';
+import { GAPLESS_RATE, gaplessPartFrames, gaplessSources } from '@vela/protocol/fixtures/media';
 import { musicRoot } from '../media-kinds';
 
 const root = process.argv[2] ?? musicRoot;

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { pointerPolicy, type PointerMode } from '../src/pointer-policy';
-import lateNightDoc from '../../protocol/fixtures/skins/latenight/document';
+import lateNightDoc from '@vela/protocol/fixtures/skins/latenight/document';
 import { resolveDocument, type RNode } from '../src/resolve';
 
 test('a disabled CSS container permits explicitly enabled descendants', () => {

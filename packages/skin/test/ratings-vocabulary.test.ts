@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { detailModel } from '@vela/core';
-import { detail as fixtureDetail } from '../../protocol/fixtures/catalogue';
+import { detail as fixtureDetail } from '@vela/protocol/fixtures/catalogue';
 import { SYMBOLS, viewBoxAspect } from '../src/icons';
 import { accessor, collection, ratingIcon, type Env } from '../src/vocabulary';
 

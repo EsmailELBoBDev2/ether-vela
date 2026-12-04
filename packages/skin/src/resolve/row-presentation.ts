@@ -1,5 +1,5 @@
 import { libraryCardRatio } from '@vela/core';
-import type { BoxNode, Node, Style } from '../../../protocol/skin';
+import type { BoxNode, Node, Style } from '@vela/protocol/skin';
 
 /** Only explicit shapes override a skin's choice of frame. */
 export function rowCardAspect(card: unknown): string | undefined {

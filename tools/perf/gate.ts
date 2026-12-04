@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import type { ScreenDocument } from '../../packages/protocol/screen';
+import type { ScreenDocument } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../packages/core/src/screens/types';
 import { auditRecordPushIsolation, auditSportsIndexRecordPush, type RecordPushAudit } from './record-push';
 import { PERF_BUDGETS, type RoutePerfResult } from './tv-route';

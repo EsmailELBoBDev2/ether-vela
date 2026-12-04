@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { ServerCapabilities } from '../../packages/protocol/types';
+import type { ServerCapabilities } from '@vela/protocol/types';
 import { launchMock } from './launch';
 
 test('owner switches honor startup flags and invalidate cached capabilities on change', async () => {

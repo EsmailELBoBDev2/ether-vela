@@ -1,4 +1,4 @@
-import type { Branding } from '../../protocol/types';
+import type { Branding } from '@vela/protocol/types';
 /** Apply owner identity to built-in lockups after inheritance, including custom shell slots. */
 export function brandDocument<T>(document: T, branding: Branding | undefined, background?: string): T {
   if (!branding) return document;

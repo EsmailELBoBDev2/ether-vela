@@ -4,11 +4,11 @@
 // white, black and its palette, tokens folded over the active skin's $ui, templates (its own and
 // the kit's) inlined with their arguments, viewport variants picked, and holes compiled to read
 // the page's data. Done once per document, viewport and locale.
-import type { FormFactor, Node, PartStyle, Platform, SkinDocument } from '../../../protocol/skin';
-import { SCREEN_LIMITS, type ScreenDocument } from '../../../protocol/screen';
-import { EXPERIENCE_ID, slotSpec, type ExperienceOverride, type PageOverride } from '../../../protocol/experiences';
-import { RICH_BLOCKS } from '../../../protocol/rich-blocks';
-import { VELA_ACTIONS, VELA_SOURCES } from '../../../protocol/vela-sources';
+import type { FormFactor, Node, PartStyle, Platform, SkinDocument } from '@vela/protocol/skin';
+import { SCREEN_LIMITS, type ScreenDocument } from '@vela/protocol/screen';
+import { EXPERIENCE_ID, slotSpec, type ExperienceOverride, type PageOverride } from '@vela/protocol/experiences';
+import { RICH_BLOCKS } from '@vela/protocol/rich-blocks';
+import { VELA_ACTIONS, VELA_SOURCES } from '@vela/protocol/vela-sources';
 import { twoPanes } from '../widgets/media/window-layout';
 import { msg } from '../../../core/src/i18n';
 import { screenPagingProblem } from '../../../core/src/screens/paging';

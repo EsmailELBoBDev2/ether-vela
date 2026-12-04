@@ -1,8 +1,8 @@
-import { episodePage } from '../../../protocol/episode-page';
+import { episodePage } from '@vela/protocol/episode-page';
 // The Vela base: the built-in document every skin document inherits route by route (decision 7).
 // Its look is compiled Cinematic's, written on the document's ui tokens ($ui.*), so each skin
 // wears it in its own colours until it draws a route of its own. Its parts live in vela-base/.
-import type { BoxNode, Node, SkinDocument } from '../../../protocol/skin';
+import type { BoxNode, Node, SkinDocument } from '@vela/protocol/skin';
 import { auth } from './vela-base/auth';
 import { card, gridCard, heroCard, heroRow, libraryRow, relatedRow, row, seeAll, tileCard, tileRow, wideCard, wideRow } from './vela-base/cards';
 import { collection } from './vela-base/collection';

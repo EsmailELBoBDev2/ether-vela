@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gaplessPartFrames } from '../../packages/protocol/fixtures/media';
+import { gaplessPartFrames } from '@vela/protocol/fixtures/media';
 import { gaplessSignal } from '../scripts/make-gapless-media';
 import { measureJoins } from '../scripts/measure-gapless';
 

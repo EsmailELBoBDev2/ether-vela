@@ -3,7 +3,7 @@
 // while that node rendered, and subscribes to exactly those keys in the shared pool. A pushed record
 // then redraws only the nodes that read it; the page root's reader subscribes to nothing.
 import { useEffect, useMemo, useReducer, useRef } from 'react';
-import type { RecordEntry } from '../../../protocol/screen';
+import type { RecordEntry } from '@vela/protocol/screen';
 import type { Ctx } from '../vocabulary';
 
 /** The context a screen node draws with: its own tracked reader (the context as given elsewhere). */

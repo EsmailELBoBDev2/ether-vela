@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { calendarToday, DAY } from '../../packages/core/src/calendar';
-import type { CalendarResponse, ServerCapabilities, Tokens } from '../../packages/protocol/types';
+import type { CalendarResponse, ServerCapabilities, Tokens } from '@vela/protocol/types';
 import { launchMock } from './launch';
 
 test('Calendar validates queries and revalidates private viewer results', async () => {

@@ -7,8 +7,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveDocument } from '../src/resolve';
 import { watchedMark } from '../src/vocabulary';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
-import type { Node, SkinDocument, Style } from '../../protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import type { Node, SkinDocument, Style } from '@vela/protocol/skin';
 
 const fixtures = join(import.meta.dir, '../../protocol/fixtures/skins');
 const documents: [string, SkinDocument][] = [['cinematic', cinematicDoc]];

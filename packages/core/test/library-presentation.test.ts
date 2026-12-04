@@ -71,7 +71,7 @@ test('a concert level keeps its artwork shape and ordered facts across card and 
 
 test('library search and facets require an adapter operation and a server declaration', async () => {
   const { supportsLibraryBrowse } = await import('../src/adapter/capabilities');
-  const { libraries } = await import('../../protocol/fixtures/libraries');
+  const { libraries } = await import('@vela/protocol/fixtures/libraries');
   const declared = { ...libraries[0]!, tabs: [{ id: 'browse', label: 'Browse', kind: 'library' as const }] };
   expect(supportsLibraryBrowse({} as any, declared)).toBe(false);
   const api = { libraryFacets() {} } as any;

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { DownloadGrant, DownloadRequest, OfflineWatchRequest, TitleDetail, WatchState } from '../packages/protocol/types';
+import type { DownloadGrant, DownloadRequest, OfflineWatchRequest, TitleDetail, WatchState } from '@vela/protocol/types';
 import { faults, formatsRoot, mediaRoot, originalFixture, serveMedia } from './media';
 import { sidecarFixture } from './sessions';
 

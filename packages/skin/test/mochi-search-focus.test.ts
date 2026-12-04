@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import mochiDoc from '../../protocol/fixtures/skins/mochi/document';
+import mochiDoc from '@vela/protocol/fixtures/skins/mochi/document';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import type { Env } from '../src/vocabulary';
 

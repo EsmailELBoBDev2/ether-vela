@@ -5,7 +5,7 @@
 // budget all apply to them as to any other node.
 import type {
   BoxNode, Condition, Node, ProfileMenuEntryLook, ProfileMenuLook, ProfileMenuNode, ProfileMenuSection, SkinDocument,
-} from '../../../protocol/skin';
+} from '@vela/protocol/skin';
 import { PROFILE_MENU_ENTRIES, PROFILE_MENU_HIDEABLE, PROFILE_MENU_SECTIONS, type ProfileMenuEntry } from './entries';
 
 /** What a part reads as {entry.*}. */

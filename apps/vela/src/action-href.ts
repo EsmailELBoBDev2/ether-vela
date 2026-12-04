@@ -1,4 +1,4 @@
-import type { Action } from '../../../packages/protocol/skin';
+import type { Action } from '@vela/protocol/skin';
 import type { Place } from './actions';
 import { CALENDAR_DESTINATION } from './navigation';
 import { playParams } from './play-action';

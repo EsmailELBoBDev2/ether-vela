@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { pressed, useRemote } from '@vela/skin/src/widgets/player/remote';
-import type { DiscKey } from '../../../../packages/protocol/disc';
+import type { DiscKey } from '@vela/protocol/disc';
 import { mapKeyboardKey, mapRemoteKey } from '@vela/skin';
 import { backFromNavigation } from '@vela/skin/src/menu-key';
 

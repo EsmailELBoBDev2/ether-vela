@@ -2,7 +2,7 @@ import { collectionRows } from './resolve/vela-base/collection';
 import { flagBinding } from './route-host';
 import { selectEnv } from './host-source';
 import { brandDocument } from './branding';
-import type { Branding } from '../../protocol/types';
+import type { Branding } from '@vela/protocol/types';
 import { withRowLinks } from './resolve/row-links';
 import { isRowCardFrame, rowCardAspect } from './resolve/row-presentation';
 import { withLibraryPresentation } from './resolve/library-presentation';
@@ -12,10 +12,10 @@ import { inlineMediaTitleTree, mediaTitleTree, pluginPageTree } from './resolve/
 // inlined, viewport variants applied for the current width class, tokens substituted, client
 // and document strings filled, templates and conditions compiled to accessors. Done once per
 // document, viewport width and locale; drawing never re-parses a document.
-import type { Action, BoxNode, Condition, Node, PartLayers, PartStyle, PerClass, Platform, PlayerNode, RichNode, SkinDocument, SlotNode, Style, TabsNode, UseNode, VisualizerNode } from '../../protocol/skin';
-import { slotSpec } from '../../protocol/experiences';
-import { RICH_BLOCKS, type RichBlockName, type RichBlockSpec } from '../../protocol/rich-blocks';
-import { SCREEN_LIMITS, type ScreenSourcePaging } from '../../protocol/screen';
+import type { Action, BoxNode, Condition, Node, PartLayers, PartStyle, PerClass, Platform, PlayerNode, RichNode, SkinDocument, SlotNode, Style, TabsNode, UseNode, VisualizerNode } from '@vela/protocol/skin';
+import { slotSpec } from '@vela/protocol/experiences';
+import { RICH_BLOCKS, type RichBlockName, type RichBlockSpec } from '@vela/protocol/rich-blocks';
+import { SCREEN_LIMITS, type ScreenSourcePaging } from '@vela/protocol/screen';
 import { kitDefaults } from './screen/kit';
 import { velaBase } from './resolve/base';
 import { discMenuAction, titleLoading, versionsAction } from './resolve/vela-base/title';

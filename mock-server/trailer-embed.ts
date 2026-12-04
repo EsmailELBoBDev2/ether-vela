@@ -12,7 +12,7 @@
 //
 // GET /embed/:id is the stand-in, at the mock's own origin. A client points its embed origin here only in
 // a mock build (apps/vela/src/trailer-embed-origin.ts); the server's clientPlayback always names YouTube.
-import type * as V from '../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 
 export type TrailerEmbedMode = V.TrailerEmbedMode | 'off';
 export type EmbedPlayer = 'play' | 'error' | 'silent';

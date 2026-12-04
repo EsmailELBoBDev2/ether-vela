@@ -1,4 +1,4 @@
-import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '../packages/protocol/types';
+import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
 import { liveWindow, videoOnlyLive } from './live';
 import { refreshLive } from './catch-up';

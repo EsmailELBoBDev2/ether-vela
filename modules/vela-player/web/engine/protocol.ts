@@ -1,6 +1,6 @@
 import { localMediaURL } from './local-media';
 import { codecFamily } from './video-info';
-import type { PlaybackPlan, PlaybackPath, PlayerObservation } from '../../../../packages/protocol/types';
+import type { PlaybackPlan, PlaybackPath, PlayerObservation } from '@vela/protocol/types';
 import type { OnDemandSource, PlaybackSession, Snapshot } from './model';
 
 function brokerSwitch(path: PlaybackPath): OnDemandSource {

@@ -1,4 +1,4 @@
-import type { Node } from '../../../protocol/skin';
+import type { Node } from '@vela/protocol/skin';
 
 /** Upgrade document shelves as well as the base, retaining each skin's typography. */
 export function withRowLinks(node: Exclude<Node, { type: 'use' }>, seeAll?: Node): Exclude<Node, { type: 'use' }> {

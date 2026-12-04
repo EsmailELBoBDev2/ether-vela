@@ -18,7 +18,7 @@ import type {
   PlaybackPlan,
   PlayerObservation,
   SessionCommand,
-} from '../../protocol/types';
+} from '@vela/protocol/types';
 
 export type { Command, Failure, PlaybackSession, Snapshot, PlaybackPlan, PlayerObservation, SessionCommand };
 export type {

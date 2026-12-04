@@ -1,4 +1,4 @@
-import type { PlaybackPlan } from '../../../../protocol/types';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import type { Snapshot } from '@vela/player-api';
 
 type Plan = Pick<PlaybackPlan, 'sessionId' | 'sourceGeneration' | 'seekGeneration' | 'selectedVersionId' | 'playingVersionId' | 'sourceFailure' | 'positionSeconds'>;

@@ -6,7 +6,7 @@ import type { Session } from '../src/store/session';
 import type { PlaybackPlan } from '../src/wire';
 import type { PlaybackTarget } from '../src/store/playback';
 import { VelaError } from '../src/adapter/errors';
-import type { SessionCommand } from '../../protocol/types';
+import type { SessionCommand } from '@vela/protocol/types';
 
 const S = 1000;
 

@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import type { SurfaceContext, SurfaceContribution } from '../../../protocol/screen';
+import type { SurfaceContext, SurfaceContribution } from '@vela/protocol/screen';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useHost } from '../host';
 import { EASE_OUT } from '../presence';

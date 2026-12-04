@@ -6,7 +6,7 @@
 // Usage: bun mock-server/scripts/measure-gapless.ts <recording.wav> [reference.wav] [--parts 1,2,3,4]
 // The recording must start at the first part (or earlier); later parts may be a subset (--parts).
 import { join } from 'node:path';
-import { GAPLESS_RATE, gaplessPartFrames } from '../../packages/protocol/fixtures/media';
+import { GAPLESS_RATE, gaplessPartFrames } from '@vela/protocol/fixtures/media';
 import { musicRoot } from '../media-kinds';
 
 /** Channel 0 of a WAV file (PCM 16/24/32-bit or float 32), with its sample rate. */

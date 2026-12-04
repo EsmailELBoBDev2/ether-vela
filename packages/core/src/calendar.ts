@@ -1,4 +1,4 @@
-import type { CalendarEvent, CalendarFilter, Feature } from '../../protocol/types';
+import type { CalendarEvent, CalendarFilter, Feature } from '@vela/protocol/types';
 import { calendarDay } from './i18n/date';
 
 export type CalendarView = 'month' | 'week';

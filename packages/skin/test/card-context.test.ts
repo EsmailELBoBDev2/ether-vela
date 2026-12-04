@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { resolveDocument, holds, fill, type RNode } from '../src/resolve';
 import { collection, VOCABULARY, type Ctx, type Env } from '../src/vocabulary';
-import { cinematicDoc as cinematic } from '../../protocol/fixtures/skins/cinematic';
+import { cinematicDoc as cinematic } from '@vela/protocol/fixtures/skins/cinematic';
 
 const episode = { contextParts: [{ label: 'The Gilded Age', select: 'show:1' }, { label: 'Season 1', select: 'season:2' }, { label: 'Episode 1', select: '' }] };
 const ctx = { index: 0, card: episode } as unknown as Ctx;

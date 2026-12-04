@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { guideBand, guideTop, isLandscapePhone } from '../src/widgets/guide/geometry';
 import { resolveDocument } from '../src/resolve';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import { velaBase } from '../src/resolve/base';
 
 test('floating navigation clears both phone rows and desktop header, flow headers add no gap', () => {

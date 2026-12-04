@@ -1,5 +1,5 @@
-import { titleRatings } from '../../../../protocol/fixtures/skins/title-ratings';
-import type { BoxNode, Node, Style } from '../../../../protocol/skin';
+import { titleRatings } from '@vela/protocol/fixtures/skins/title-ratings';
+import type { BoxNode, Node, Style } from '@vela/protocol/skin';
 import { card, playedBadge, seasonPoster } from './cards';
 import {
   bone,

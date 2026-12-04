@@ -4,7 +4,7 @@
 // Paths walk this data; a `{ "$record": key }` met along the way is followed through the reader,
 // so the component drawing a hole subscribes to exactly the records it reads (the reader is
 // core's useRecordReader()). A missing path reads undefined, which a hole draws as ''.
-import type { RecordEntry } from '../../../protocol/screen';
+import type { RecordEntry } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
 
 /** Reads one record of the shared pool (core's tracked reader: reading subscribes). */

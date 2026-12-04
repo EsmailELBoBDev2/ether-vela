@@ -1,5 +1,5 @@
 import { serveAudioFixture } from './audio-fixtures';
-import type { OriginalVideo, Track } from '../packages/protocol/types';
+import type { OriginalVideo, Track } from '@vela/protocol/types';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 export const fixtureDurationSeconds = 180;

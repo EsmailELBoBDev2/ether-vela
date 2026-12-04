@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BackHandler, Platform, ScrollView, View } from 'react-native';
-import type { PlexHomeProfile } from '../../../../protocol/types';
+import type { PlexHomeProfile } from '@vela/protocol/types';
 import { Alert, Label, Pill, Waiting } from '../common/controls';
 import { Dialog } from '../common/dialog';
 import { ProfilePicker } from './connect/profile-picker';

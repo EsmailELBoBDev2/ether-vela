@@ -45,7 +45,7 @@ export interface LiveOptions {
   scope: string;
   images?: Images;
   /** Whether a guide may tune by itself, only after an explicit action, or not at all. */
-  previewMode?: import('../../../../protocol/types').LivePreviewMode;
+  previewMode?: import('@vela/protocol/types').LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
@@ -300,7 +300,7 @@ export class LiveController {
     this.sync();
   }
 
-  updateWatchPlan(plan: import('../../../../protocol/types').PlaybackPlan): void {
+  updateWatchPlan(plan: import('@vela/protocol/types').PlaybackPlan): void {
     this.tile.updatePlan(plan);
   }
 

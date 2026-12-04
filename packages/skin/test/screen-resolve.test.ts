@@ -7,12 +7,12 @@ import { RENDERER_VERSION, fill, holds, resolveDocument, type RNode } from '../s
 import { checkScreenDocument, heldColours, resolveScreenDocument, resolveScreenLoadingShelf } from '../src/resolve/screen';
 import { fold, styleHole } from '../src/resolve/screen-style';
 import { itemKey, items, screenRoot } from '../src/screen/items';
-import type { ScreenDocument } from '../../protocol/screen';
-import type { Node } from '../../protocol/skin';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import type { Node } from '@vela/protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
-import pagingDocument from '../../protocol/fixtures/screens/paging/index.json';
+import pagingDocument from '@vela/protocol/fixtures/screens/paging/index.json';
 
 const env = { small: false, tv: false, still: false, width: 1440 } as Env;
 const doc = (tree: Node, extra: Partial<ScreenDocument> = {}): ScreenDocument =>

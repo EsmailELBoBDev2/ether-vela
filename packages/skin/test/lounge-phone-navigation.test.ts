@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { resolveDocument, type RNode } from '../src/resolve';
-import lounge from '../../protocol/fixtures/skins/lounge/document';
+import lounge from '@vela/protocol/fixtures/skins/lounge/document';
 
 const find = (node: RNode, match: (node: RNode) => boolean): RNode | undefined => {
   if (match(node)) return node;

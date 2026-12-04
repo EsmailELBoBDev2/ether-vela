@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { TitleDetail, Tokens, WatchResponse } from '../../packages/protocol/types';
+import type { TitleDetail, Tokens, WatchResponse } from '@vela/protocol/types';
 import { launchMock } from './launch';
 
 test('the second viewer has separate watch state on the same mock device', async () => {

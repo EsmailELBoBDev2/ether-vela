@@ -8,12 +8,12 @@
 // old channel plays on until the new one is ready, and stays when the new one is refused.
 import type { Command, Snapshot } from '@vela/player-api';
 import { msg, VelaError } from '@vela/core';
-import type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '../../../../protocol/live-events';
-import type { PlaybackPlan } from '../../../../protocol/types';
+import type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '@vela/protocol/live-events';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { ladderHeight, layoutsFor, MAX_TILES, settleLayout, type MultiviewLayout } from './layout';
 import { capTitle, connectionCap, tileRefusal, type TileRefusal } from './refusal';
 
-export type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '../../../../protocol/live-events';
+export type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '@vela/protocol/live-events';
 
 /** The server operations multiview needs; the app builds one from its adapter. */
 export interface MultiviewSource {

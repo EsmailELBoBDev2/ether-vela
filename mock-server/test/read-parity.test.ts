@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type * as V from '../../packages/protocol/types';
+import type * as V from '@vela/protocol/types';
 import { launchMock } from './launch';
 
 test('the frozen mock preserves the fixture locator and reading progress after a page turn', async () => {

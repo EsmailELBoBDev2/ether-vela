@@ -10,10 +10,10 @@ import { builtinDocument, builtinIndex, builtinScreenId } from '../src/resolve/b
 import { platformOf } from '../src/screen/platform-of';
 import { slotContext, slotSurfaces } from '../src/surfaces/model';
 import { screenRoot } from '../src/screen/items';
-import { builtinHref, parseBuiltinHref, slotSpec, surfaceSlot, SLOTS } from '../../protocol/experiences';
-import { RICH_BLOCKS } from '../../protocol/rich-blocks';
-import type { ScreenDocument, SurfaceContribution } from '../../protocol/screen';
-import type { Node, SkinDocument } from '../../protocol/skin';
+import { builtinHref, parseBuiltinHref, slotSpec, surfaceSlot, SLOTS } from '@vela/protocol/experiences';
+import { RICH_BLOCKS } from '@vela/protocol/rich-blocks';
+import type { ScreenDocument, SurfaceContribution } from '@vela/protocol/screen';
+import type { Node, SkinDocument } from '@vela/protocol/skin';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
 

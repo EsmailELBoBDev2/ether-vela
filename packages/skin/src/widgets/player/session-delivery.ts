@@ -1,5 +1,5 @@
 import { measuredThroughput, type DeliveryWatch } from '@vela/core';
-import type { PlayerObservation } from '../../../../protocol/types';
+import type { PlayerObservation } from '@vela/protocol/types';
 
 /** Pass on current, active receive samples. Native cache speed can reflect pacing or an idle cache. */
 export function nativeDeliveryObservation(sessionId: string, observation: PlayerObservation, watch: DeliveryWatch, now: number): PlayerObservation {

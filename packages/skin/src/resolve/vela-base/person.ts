@@ -1,4 +1,4 @@
-import type { BoxNode, Node } from '../../../../protocol/skin';
+import type { BoxNode, Node } from '@vela/protocol/skin';
 import { title } from './title';
 import { titleGrid } from './cards';
 import { display, focusRing, gutter, gutterSmall, placeholder, pulse } from './look';

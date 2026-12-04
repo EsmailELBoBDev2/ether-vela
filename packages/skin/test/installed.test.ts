@@ -28,7 +28,7 @@ test('valid minimal document resolves on phone desktop and TV; nonportable style
 test('packs layer supported palette roles on the engine without unknown ui keys', async () => {
   const { appearanceModel } = await import('../../core/src/appearance');
   const { packDocument } = await import('../src/installed');
-  const { cinematicDoc } = await import('../../protocol/fixtures/skins/cinematic');
+  const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
   const { resolveDocument } = await import('../src/resolve');
   const model = appearanceModel({ revision: 1, defaultSkinId: 'owner', defaultEngineId: 'cinematic', force: false, packs: [{ schema: 1, id: 'owner', version: '1', name: 'Owner', engine: 'cinematic', palette: { page: '#123456', tide: '#123456' }, images: { wordmark: '/vela/v0/appearance/packs/owner/1/logo.svg' }, swatches: [] }] }, origin);
   const pack = model.packs[0]!;

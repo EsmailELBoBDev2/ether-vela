@@ -7,7 +7,7 @@ import { useCallback, useMemo } from 'react';
 import { msg, opensMediaPage, type Vela as Store } from '@vela/core';
 import { page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
-import type { Action } from '../../../packages/protocol/skin';
+import type { Action } from '@vela/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra, switchSection } from './browse/open';
 import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
@@ -168,9 +168,9 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       case 'openSearchResult':
         return void store.search.openResult(arg, card => select(place, [card.id, card.kind, '', card.showId ?? ''].join('|')));
       case 'searchLibrary': return store.search.setOptions({ library: arg || undefined });
-      case 'searchSort': return store.search.setOptions({ sort: (arg || undefined) as import('../../../packages/protocol/types').SearchSort | undefined });
-      case 'searchDirection': return store.search.setOptions({ direction: arg as import('../../../packages/protocol/types').SearchDirection });
-      case 'searchKind': return store.search.setOptions({ kind: (arg || undefined) as import('../../../packages/protocol/types').SearchKind | undefined });
+      case 'searchSort': return store.search.setOptions({ sort: (arg || undefined) as import('@vela/protocol/types').SearchSort | undefined });
+      case 'searchDirection': return store.search.setOptions({ direction: arg as import('@vela/protocol/types').SearchDirection });
+      case 'searchKind': return store.search.setOptions({ kind: (arg || undefined) as import('@vela/protocol/types').SearchKind | undefined });
       // One list: its next page comes from the lane it shows, whichever lane an older document names.
       case 'searchMore': return store.search.more();
       case 'retryDescriptive':

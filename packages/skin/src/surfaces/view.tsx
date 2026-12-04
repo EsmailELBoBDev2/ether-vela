@@ -5,7 +5,7 @@
 // silently, so a plugin's surface can never break the player, a toast or Home.
 import { Component, createContext, useContext, useMemo, type ReactNode } from 'react';
 import { Platform } from 'react-native';
-import type { SurfaceContext, SurfaceContribution } from '../../../protocol/screen';
+import type { SurfaceContext, SurfaceContribution } from '@vela/protocol/screen';
 import { colour } from '../css';
 import type { SkinHost } from '../host';
 import { Unfocusable } from '../render';

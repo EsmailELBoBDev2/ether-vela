@@ -6,7 +6,7 @@ mock.module('react-native', () => ({ Platform: { OS: 'web' } }));
 mock.module('react-native-reanimated', () => ({ cubicBezier: (...values: number[]) => values }));
 mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
 const { resolveDocument } = await import('../src/resolve');
-const { cinematicDoc } = await import('../../protocol/fixtures/skins/cinematic');
+const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
 type RNode = import('../src/resolve').RNode;
 
 function find(node: RNode | undefined, testId: string, parent?: RNode): { node: RNode; parent?: RNode } | undefined {

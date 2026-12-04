@@ -24,9 +24,9 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
-import { SLOTS } from '../packages/protocol/experiences';
-import { RICH_BLOCKS } from '../packages/protocol/rich-blocks';
-import { VELA_ACTIONS, VELA_SOURCES } from '../packages/protocol/vela-sources';
+import { SLOTS } from '@vela/protocol/experiences';
+import { RICH_BLOCKS } from '@vela/protocol/rich-blocks';
+import { VELA_ACTIONS, VELA_SOURCES } from '@vela/protocol/vela-sources';
 import { RENDERER_VERSION } from '../packages/skin/src/resolve/version';
 
 const root = resolve(import.meta.dir, '..');

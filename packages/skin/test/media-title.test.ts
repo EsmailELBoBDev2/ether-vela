@@ -5,8 +5,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveDocument, type RNode } from '../src/resolve';
 import { inlineMediaTitleCloseTargets, mediaTitleTree, pluginPageTree, TITLE_SCROLL_ID, withInlineMediaTitleActions } from '../src/resolve/media-title';
-import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
-import type { Node, SkinDocument } from '../../protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
+import type { Node, SkinDocument } from '@vela/protocol/skin';
 
 const fixtures = join(import.meta.dir, '../../protocol/fixtures/skins');
 const documents: [string, SkinDocument][] = [['cinematic', cinematicDoc]];

@@ -34,7 +34,7 @@ test('active shelf limit also reaches the title for a complete but truncated row
 
 test('legacy collection grids receive scroll continuation when the skin omits it', async () => {
   const { resolveDocument } = await import('../src/resolve');
-  const { default: mochi } = await import('../../protocol/fixtures/skins/mochi/document');
+  const { default: mochi } = await import('@vela/protocol/fixtures/skins/mochi/document');
   const tree = resolveDocument(mochi, 1280).routes.collection!;
   const sentinels: RNode[] = [];
   const visit = (node: RNode) => {

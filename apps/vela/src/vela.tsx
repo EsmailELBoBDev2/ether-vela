@@ -2,7 +2,7 @@ import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
 import { allowsOfflineRoute, isPlayableDownload, opensMediaPage } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
-import type { SkinDocument } from '../../../packages/protocol/skin';
+import type { SkinDocument } from '@vela/protocol/skin';
 // The app's state for its routes: the core store (sessions, servers, catalogue, search, playback,
 // live TV) under core's provider, the built-in skin documents, and the host each route draws
 // with (the active document, the view state documents read, and what presses do). A signed-out

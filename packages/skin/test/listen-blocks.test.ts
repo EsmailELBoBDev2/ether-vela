@@ -3,7 +3,7 @@
 // come from sources and records, discs group, playlist moves and the bar's side panels.
 import { expect, test } from 'bun:test';
 import type { Card } from '@vela/core';
-import { RICH_BLOCKS, RICH_BLOCK_NAMES, isRichBlock } from '../../protocol/rich-blocks';
+import { RICH_BLOCKS, RICH_BLOCK_NAMES, isRichBlock } from '@vela/protocol/rich-blocks';
 import { fillParts, hasRows, partRows, splitRows } from '../src/blocks/listen/part-style';
 import {
   asCard, barPresses, cardOf, cardsOf, dedupeAlbums, releaseKind, shelfSubtitle, discGroups, litWords, listOf, moveItem, lyricLine, queueMove, nextRowCount, parseBool, parseEnum, parseNumber, playlistMove, propDefault, tableTracks, FIRST_ROWS, MORE_ROWS,

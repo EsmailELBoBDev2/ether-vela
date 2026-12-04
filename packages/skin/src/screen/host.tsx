@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { Platform, Text, View } from 'react-native';
 import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/core/react';
 import { msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
-import type { ScreenDocument, SurfaceContext } from '../../../protocol/screen';
+import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
 import { PX } from '../css';
 import { tvPixelScale } from '../tv-pixel-scale';

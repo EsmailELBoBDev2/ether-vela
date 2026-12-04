@@ -1,9 +1,9 @@
 // The server's appearance: its default skin, the owner's force flag and its installed
 // runtime skin packs, with the viewer-level event stream that pushes changes live.
 // Ether's equivalent is the Vela Apps card (docs/skin-distribution.md).
-import type * as V from '../packages/protocol/types';
-import type { SkinDocument } from '../packages/protocol/skin';
-import { cinematicDoc } from '../packages/protocol/fixtures/skins/cinematic';
+import type * as V from '@vela/protocol/types';
+import type { SkinDocument } from '@vela/protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import { shell } from '../packages/skin/src/resolve/vela-base/shell';
 import { existsSync, readdirSync } from 'node:fs';
 
