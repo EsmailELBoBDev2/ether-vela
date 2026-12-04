@@ -94,7 +94,7 @@ test('a listings-only guide has no ambient tune and releases a preview or full w
     expect(controller.view().tile.state).toBe('off');
 
     controller.watch('one');
-    await Promise.resolve();
+    await Bun.sleep(0);
     expect(tuned).toEqual(['one', 'one']);
     expect(controller.view().tile.fullscreen).toBe(true);
     controller.leaveWatch('one');
@@ -125,7 +125,7 @@ test('a tune that resolves after the preview closes is stopped, and reopening ca
     expect(stopped).toEqual(['late']);
     expect(value.view().plan).toBeNull();
     value.update(inputs);
-    await Promise.resolve();
+    await Bun.sleep(0);
     expect(starts).toBe(2);
     expect(value.view().plan?.sessionId).toBe('next');
   } finally {

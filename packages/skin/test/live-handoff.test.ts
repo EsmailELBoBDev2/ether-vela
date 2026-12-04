@@ -39,20 +39,51 @@ test('preview, fullscreen and back retain exactly one live session', async () =>
   expect(stops).toBe(1);
 });
 
-test('changing channels stops only the previous owner session', async () => {
+test('changing channels opens Watch immediately and waits for the outgoing stop before tuning', async () => {
   const starts: string[] = [], stops: string[] = [];
+  const stopped = Promise.withResolvers<void>();
   const source = {
     tune: async (id: string) => { starts.push(id); return { sessionId: id } as PlaybackPlan; },
-    stop: async (plan: PlaybackPlan) => { stops.push(plan.sessionId); },
+    stop: async (plan: PlaybackPlan) => { stops.push(plan.sessionId); if (plan.sessionId === 'a') await stopped.promise; },
   } as unknown as LiveSource;
   const tile = new Tile(source, () => {}, () => {});
   tile.update({ open: true, canPreview: true, quiet: false, order: ['a', 'b'], remembered: '' });
   await Promise.resolve();
   tile.enterWatch('b');
-  await Promise.resolve();
-  expect(starts).toEqual(['a', 'b']);
   expect(stops).toEqual(['a']);
+  expect(starts).toEqual(['a']);
+  expect(tile.view()).toMatchObject({ fullscreen: true, channelId: 'b', plan: null });
+  stopped.resolve();
+  await Bun.sleep(0);
+  expect(starts).toEqual(['a', 'b']);
   expect(tile.view().plan?.sessionId).toBe('b');
+  tile.dispose();
+});
+
+test('rapid channel changes retire an unanswered tune and only start the latest selection', async () => {
+  const first = Promise.withResolvers<PlaybackPlan>();
+  const stopped = Promise.withResolvers<void>();
+  const starts: string[] = [], stops: string[] = [];
+  const source = {
+    tune: async (channelId: string) => {
+      starts.push(channelId);
+      return channelId === 'a' ? await first.promise : { sessionId: channelId } as PlaybackPlan;
+    },
+    stop: async (plan: PlaybackPlan) => { stops.push(plan.sessionId); if (plan.sessionId === 'a') await stopped.promise; },
+  } as unknown as LiveSource;
+  const tile = new Tile(source, () => {}, () => {});
+  tile.update({ open: true, canPreview: true, quiet: false, order: ['a', 'b', 'c'], remembered: '' });
+  tile.enterWatch('b');
+  tile.enterWatch('c');
+  expect(starts).toEqual(['a']);
+  first.resolve({ sessionId: 'a' } as PlaybackPlan);
+  await Bun.sleep(0);
+  expect(stops).toEqual(['a']);
+  expect(starts).toEqual(['a']);
+  stopped.resolve();
+  await Bun.sleep(0);
+  expect(starts).toEqual(['a', 'c']);
+  expect(tile.view().plan?.sessionId).toBe('c');
   tile.dispose();
 });
 
