@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { HostContext } from '@vela/skin/src/host';
+import { HostContext, type SkinHost } from '@vela/skin/src/host';
 import { Connect, SignedOut, type AuthActions, type ServerActions, type ServersView, type SessionAuth } from '@vela/skin/src/widgets/auth';
 import type { PlexLink } from '@vela/skin/src/widgets/auth/connect/model';
 import { useVela } from './vela';
@@ -78,6 +78,7 @@ function Preview({ state }: { state: string }) {
     <SignedOut host={host} route={app.doc!.routes.auth!} auth={{ ...AUTH, ...auth, ...live }} actions={liveActions} servers={{ ...empty, list: SERVERS.slice(0, 1), selectedId: 'den' }} serverActions={actions} art={art} />
   );
   switch (state) {
+    case 'focus-flow': return <FocusFlow host={host} />;
     case 'choose': return connect({ ...empty, list: SERVERS, selectedId: 'den' });
     case 'choose-one': return connect({ ...empty, list: SERVERS.slice(0, 1), selectedId: 'den' });
     case 'plex-pin': return connect(plex(link('waiting', { code: 'K7Q2', linkUrl: 'https://plex.tv/link' })), true);
@@ -101,4 +102,26 @@ function Preview({ state }: { state: string }) {
     case 'branded': return signedOut({}, { backdrop: 'assets/skins/cinematic.jpg', wordmark: '', name: 'The Den' });
     default: return connect(empty);
   }
+}
+
+/** A deterministic address-to-methods transition for the native D-pad gate. */
+function FocusFlow({ host }: { host: SkinHost }) {
+  const [selected, setSelected] = useState(false);
+  const server = { ...SERVERS[0]!, status: 'signed-out' as const, viewer: '' };
+  const serverActions: ServerActions = {
+    ...actions,
+    probe: async url => ({
+      url, state: 'found', kind: server.kind, kindLabel: server.kindLabel,
+      name: server.name, version: '', normalizedUrl: url, message: '',
+    }),
+    add: async () => ({ id: server.id, error: '' }),
+    select: async () => {
+      setSelected(true);
+      return { id: server.id, error: '' };
+    },
+  };
+  return <HostContext.Provider value={host}>
+    <Connect servers={{ list: selected ? [server] : [], selectedId: selected ? server.id : '', plex: null, jellyfinQuick: null }}
+      actions={serverActions} auth={AUTH} authActions={authActions} />
+  </HostContext.Provider>;
 }

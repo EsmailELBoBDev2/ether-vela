@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Platform, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { animation } from '../../motion';
+import { isTvFocus } from '../../tv-focus';
 import { Words } from '../common/controls';
 import { useLook } from '../common/look';
 import { blockEntrance, exitDrift, STEP_EXIT_MS, type StepDirection } from './connect/steps';
@@ -42,7 +43,7 @@ export function Steps({ id, direction, children }: { id: string; direction: Step
     const timer = setTimeout(() => setShown(s => ({ ...s, leaving: null })), STEP_EXIT_MS + 40);
     return () => clearTimeout(timer);
   }, [shown.leaving]);
-  const leaving = !still && !stage?.immersive && !stage?.layout.compact ? shown.leaving : null;
+  const leaving = !still && !isTvFocus() && !stage?.immersive && !stage?.layout.compact ? shown.leaving : null;
   const first = !!stage?.first && !shown.leaving;
   const entering = useRef(first);
   if (!first) entering.current = false;
@@ -81,7 +82,8 @@ export function Rise({ index, children, style }: { index: number; children: Reac
     const late = !first && since > 0 && Date.now() - since > LATE_MS;
     entrance.current = (leaving ? {} : animation(blockEntrance(late ? Math.max(0, index - from) : index, direction, first, late), {}, look.still, 0) ?? {}) as ViewStyle;
   }
-  return <Animated.View style={[style, !stage?.layout.compact && (entrance.current ?? { opacity: 0 })]}>{children}</Animated.View>;
+  // TV focus engines skip transparent or moving targets. Keep controls settled even as the scenery moves.
+  return <Animated.View style={[style, !isTvFocus() && !stage?.layout.compact && (entrance.current ?? { opacity: 0 })]}>{children}</Animated.View>;
 }
 
 /** Centred lines of even length (the web balances them; native copy breaks by hand). */

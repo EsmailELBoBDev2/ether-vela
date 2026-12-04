@@ -100,11 +100,11 @@ export function PlexStep({
     const why = error || (link?.state === 'expired' ? msg('connect.plex.expired') : msg('connect.plex.failed'));
     // An expired code is said by the title and its line; anything else needs its own words.
     return <StepFrame title={title} subtitle={subtitle} align="centre" body={link?.state === 'expired' && !error ? undefined : <Alert>{why}</Alert>} actions={<>
-      <Pill primary label={link?.state === 'expired' ? 'Get a new code' : 'Try Plex again'} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height}><PlexMark /></Pill>
+      <Pill primary preferFocus label={link?.state === 'expired' ? 'Get a new code' : 'Try Plex again'} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height}><PlexMark /></Pill>
       {onPassword ? <Pill label="Sign in with a username instead" testID="plex-use-password" height={height - 6} disabled={busy} onPress={onPassword} /> : null}
     </>} />;
   }
-  return <StepFrame title={title} subtitle={subtitle} actions={<Pill primary label={msg('connect.plex.start')} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height} />} />;
+  return <StepFrame title={title} subtitle={subtitle} actions={<Pill primary preferFocus label={msg('connect.plex.start')} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height} />} />;
 }
 
 /** A pool of light under the code, breathing while it waits to be entered. */

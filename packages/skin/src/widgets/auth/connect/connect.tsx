@@ -176,7 +176,7 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
       subtitle={copy.subtitle}
       body={alert}
       actions={<>
-        <Pill primary label="Continue with Plex" testID="connect-plex" height={controlHeight} disabled={busy} onPress={startPlex}><PlexMark /></Pill>
+        <Pill primary preferFocus={stage?.ready && !busy} label="Continue with Plex" testID="connect-plex" height={controlHeight} disabled={busy} onPress={startPlex}><PlexMark /></Pill>
         <Pill label="Enter a server address" testID="connect-address-open" height={controlHeight} disabled={busy} onPress={() => send({type: 'address'})} />
         {onDownloads ? <TextAction label="Open Downloads" testID="welcome-downloads" onPress={onDownloads} /> : null}
       </>}
@@ -205,7 +205,7 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
         {ended ? <Alert>{quick!.status === 'expired' ? 'This code expired before it was approved.' : 'This code was turned down on the server.'}</Alert> : quick?.code ? <Rise index={3}><Waiting>Waiting for approval…</Waiting></Rise> : null}
         {quick?.verificationUrl && !ended ? <Pill label="Open verification page" onPress={() => void Linking.openURL(quick.verificationUrl!)} /> : null}
         {quick?.expiresLabel && !ended ? <Words rows={{ 'font-size': '13px', color: '$ui.inkQuiet' }}>{`Code expires at ${quick.expiresLabel}.`}</Words> : null}
-      </View>} actions={ended ? <Pill primary label="Get a new code" testID="connect-quick-again" height={controlHeight} disabled={busy}
+      </View>} actions={ended ? <Pill primary preferFocus label="Get a new code" testID="connect-quick-again" height={controlHeight} disabled={busy}
         onPress={() => void run(async () => { if (kind === 'ether' && authActions) { await authActions.cancelQuick(); await authActions.startQuick(); } else await actions.jellyfinQuickStart(target); })} /> : undefined} />;
   } else if (connecting) {
     page = <StepFrame title={copy.title} align="centre" body={<Rise index={1} style={{ alignItems: 'center' }}><Waiting>{auth!.phase === 'redeeming' ? `Signing in to ${name}…` : `Connecting to ${name}…`}</Waiting></Rise>} />;

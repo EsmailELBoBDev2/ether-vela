@@ -7,6 +7,7 @@ import { View } from 'react-native';
 import { Alert, Pill, Words } from '../../common/controls';
 import { useAuthLayout } from '../layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../layout';
+import { useStage } from '../stage';
 import { StepFrame } from '../step';
 import { Credentials } from './credentials';
 import { PlexMark } from './plex-mark';
@@ -55,9 +56,10 @@ export function ServerSignIn({ server, plex, password, allowsEmptyPassword, quic
   minimal?: boolean;
 }) {
   const layout = useAuthLayout();
+  const ready = useStage()?.ready;
   const height = layout?.controlHeight ?? 56;
   const options = signInOptions({ plex, password, quick, typing: typing || (!!error && !plex) });
-  const plexButton = <Pill primary={options.plexPrimary} label="Continue with Plex" testID="server-plex" height={options.plexPrimary ? height : height - 6} disabled={busy} onPress={onPlex}><PlexMark /></Pill>;
+  const plexButton = <Pill primary={options.plexPrimary} preferFocus={options.plexPrimary && ready && !busy} label="Continue with Plex" testID="server-plex" height={options.plexPrimary ? height : height - 6} disabled={busy} onPress={onPlex}><PlexMark /></Pill>;
   return <StepFrame heading={minimal ? undefined : <ServerHeading server={server} />}
     body={<>
       {options.fields ? <Credentials error={error} busy={busy} canPassword allowsEmptyPassword={allowsEmptyPassword} canQuick={false} compact={minimal}
