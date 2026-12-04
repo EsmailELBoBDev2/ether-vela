@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { ClientLaunch, ClientLaunchRequest, Title } from '@vela/protocol/types';
 
 export const counterTitle: Title = {
@@ -6,8 +7,9 @@ export const counterTitle: Title = {
   artwork: [], genres: [], clientLaunch: { version: 1 },
 };
 
-export type CounterSource = 'local' | 'warmup' | 'raced' | 'downloading';
-type Ticket = { parent: string; viewer: string; resume: boolean; playRequired: boolean; downloading: boolean; pending: number; companion: string; available: boolean };
+export type CounterSource = 'local' | 'warmup' | 'raced' | 'downloading' | 'timeout' | 'timeout-exhausted';
+type Ticket = { parent: string; viewer: string; resume: boolean; playRequired: boolean; downloading: boolean;
+  timesOut: boolean; retry?: 'open' | 'preparing' | 'used'; pending: number; companion: string; available: boolean };
 const tickets = new Map<string, Ticket>();
 const checkpoints = new Map<string, { count: number; resume: NonNullable<Title['clientLaunch']>['resume'] }>();
 const manualStates = new Map<string, number>();
@@ -21,11 +23,12 @@ export function counterTitleFor(viewer: string): Title {
 
 export function launchCounter(origin: string, request: ClientLaunchRequest, viewer: string,
   resume: boolean, source: CounterSource): ClientLaunch {
-  const key = crypto.randomUUID();
+  const key = randomBytes(24).toString('hex');
   const root = origin + '/vela/v0/launch/' + key;
   const playRequired = request.intent === 'prefetch' && (source === 'warmup' || source === 'raced');
+  const timesOut = (source === 'timeout' && !request.retry) || source === 'timeout-exhausted';
   tickets.set(key, { parent: request.parentOrigin ?? '', viewer, resume, playRequired, downloading: source === 'downloading',
-    pending: 0, companion: crypto.randomUUID(), available: false });
+    timesOut, pending: 0, companion: crypto.randomUUID(), available: false });
   return {
     version: 1, titleId: counterTitle.id, expiresAt: new Date(Date.now() + 300_000).toISOString(),
     playerUrl: root + '/player/',
@@ -39,6 +42,22 @@ export function launchCounter(origin: string, request: ClientLaunchRequest, view
     companion: { firstSlot: 2, lastSlot: 2, pageUrl: root + '/companion/index.html', assets: ['counter.js'] },
     payload: { stateUrl: root + '/counter-manual-state' },
   };
+}
+
+/** A fixture fallback prepares once and then consumes the same previous ticket. */
+export function counterRetryRefusal(request: ClientLaunchRequest, viewer: string): Response | undefined {
+  if (!request.retry) return;
+  const previous = tickets.get(request.retry.ticket);
+  if (request.intent !== 'play' || request.retry.reason !== 'source_download_timeout' || !previous?.retry ||
+      previous.retry === 'used' || previous.viewer !== viewer || previous.parent !== (request.parentOrigin ?? '')) {
+    return Response.json({ error: { class: 'request', code: 'invalid_launch_retry', message: 'This retry is no longer available.', retry: { allowed: false } } }, { status: 409 });
+  }
+  if (previous.retry === 'open') {
+    previous.retry = 'preparing';
+    return Response.json({ error: { class: 'transient', code: 'preparing', message: 'Preparing the alternative source.', retry: { allowed: true } } },
+      { status: 503, headers: { 'Retry-After': '2' } });
+  }
+  previous.retry = 'used';
 }
 
 const playerScript = `
@@ -84,6 +103,9 @@ window.addEventListener('message', async event => {
       }
       if (result.status === 503) {
         send('startupProgress', undefined, {phase:'downloading'});
+        if ((await result.json()).code === 'fixture_timeout') {
+          setTimeout(() => send('error', id, {code:'source_download_timeout',message:'The source download timed out.'}), 250);
+        }
         return;
       }
     }
@@ -189,7 +211,7 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
     const config = JSON.stringify({ parentOrigin: ticket.parent, countUrl: resource + '/count',
       stateUrl: resource + '/counter-manual-state',
       ...(ticket.resume ? { resumeUrl: resource + '/counter-checkpoint' } : {}),
-      ...(ticket.playRequired || ticket.downloading ? { sourceUrl: resource + '/counter-source' } : {}),
+      ...(ticket.playRequired || ticket.downloading || ticket.timesOut ? { sourceUrl: resource + '/counter-source' } : {}),
       companionUrl: scope + 'companion/' + ticket.companion }).replace(/</g, '\\u003c');
     return respond(`<!doctype html><main><output id="total">0</output><div id="mode">Starting</div>
       <output id="initial-layout" hidden></output><output id="layout" hidden></output></main>
@@ -198,6 +220,10 @@ export function mockCounterResource(req: Request, origin: string): Response | Pr
     });
   }
   if (launch?.[2] === 'player/counter.js') return respond(playerScript, 'text/javascript');
+  if (launch?.[2] === 'counter-source' && ticket.timesOut) {
+    ticket.retry ??= 'open';
+    return Response.json({ code: 'fixture_timeout' }, { status: 503, headers });
+  }
   if (launch?.[2] === 'counter-source' && ticket.downloading) {
     return Response.json({ code: 'preparing' }, { status: 503, headers: { ...headers, 'Retry-After': '1' } });
   }

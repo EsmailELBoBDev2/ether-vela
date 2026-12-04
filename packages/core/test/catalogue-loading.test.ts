@@ -223,11 +223,11 @@ test('interactive launch uses the adapter operation without requiring an Ether i
   };
   const box = new StateBox({} as VelaState);
   const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, () => {}, false, true);
-  expect(await catalogue.launchClientApp('game', 'https://fixture.test')).toEqual({
+  expect(await catalogue.launchClientApp('game', { parentOrigin: 'https://fixture.test' })).toEqual({
     ...ticket, intent: 'play',
   });
   expect(launches).toEqual([['game', { parentOrigin: 'https://fixture.test', intent: 'play' }]]);
   const noHost = new Catalogue(box, session as unknown as Session, () => 640);
-  await expect(noHost.launchClientApp('game')).rejects.toThrow('Interactive apps are unavailable');
+  await expect(noHost.launchClientApp('game', {})).rejects.toThrow('Interactive apps are unavailable');
   expect(launches).toHaveLength(1);
 });

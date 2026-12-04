@@ -23,6 +23,53 @@ describe('Interactive plugin apps', () => {
     }
   });
 
+  for (const result of ['ready', 'error', 'back'] as const) {
+    test(`a download timeout requests one alternative source and ends at ${result}`, async ({ app, browser, screen }) => {
+      await app.open('/vela/');
+      const origin = new URL(await browser.url()).origin;
+      const fixture = new URL('/__admin/counter?source=' + (result === 'error' ? 'timeout-exhausted' : 'timeout'), origin);
+      expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+      try {
+        await signInMockViewer(app, screen);
+        const page = runningBrowserPage(origin);
+        const path = '/titles/mock-interactive-counter/launch';
+        const launches: unknown[] = [];
+        page.on('request', request => {
+          if (request.method() === 'POST' && request.url().endsWith(path)) launches.push(request.postDataJSON());
+        });
+        const first = page.waitForResponse(response => response.url().endsWith(path) && response.status() === 200);
+        const pending = page.waitForResponse(response => response.url().endsWith(path) && response.status() === 503);
+        await app.open('/vela/screen/counter');
+        await screen.getByRole('button', 'Play counter directly').tap();
+        const initial = await (await first).json() as { playerUrl: string };
+        const ticket = new URL(initial.playerUrl).pathname.split('/').at(-3);
+        const play = { intent: 'play', parentOrigin: origin };
+        const retry = { ...play, retry: { ticket, reason: 'source_download_timeout' } };
+        await pending;
+        if (result === 'back') {
+          await expect(screen.getByTestId('interactive-status')).toHaveText('Downloading…');
+          await screen.getByRole('button', 'Back').tap();
+          await expect(screen.getByRole('button', 'Play counter directly')).toBeVisible();
+          await expect(screen.getByTestId('interactive-display-frame')).toHaveCount(0);
+          // Wait longer than the fixture's Retry-After to catch a poll that survived navigation.
+          await page.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 2300)));
+          expect(launches).toEqual([play, retry]);
+          return;
+        }
+        if (result === 'ready') {
+          await expect(screen.getByRole('button', 'App menu')).toBeVisible();
+          await expect.poll(() => page.getByTestId('interactive-display-frame').contentFrame().locator('#total').textContent()).toBe('0');
+        } else {
+          await expect(screen.getByTestId('interactive-status')).toHaveText('The source download timed out.');
+          await expect(screen.getByRole('button', 'Retry')).toBeVisible();
+        }
+        expect(launches).toEqual([play, retry, retry]);
+      } finally {
+        await fetch(fixture, { method: 'DELETE' });
+      }
+    });
+  }
+
   test('a failed launch backs out through the originating title and plugin screen', async ({ app, browser, screen }) => {
     await app.open('/vela/');
     const origin = new URL(await browser.url()).origin;
