@@ -83,33 +83,25 @@ describe('Film deterministic release gate', () => {
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const playback = '**/playback';
     const firstVersion = `${title}-0000-4000-8000-000000000001`;
     const secondVersion = `${title}-0000-4000-8000-000000000002`;
-    const releaseRequest = Promise.withResolvers<void>();
-    const requestAborted = Promise.withResolvers<void>();
-    const versions: string[] = [];
-    await page.route(playback, async route => {
-      if (route.request().method() !== 'POST') return route.continue();
-      const request = route.request().postDataJSON() as { versionId: string };
-      versions.push(request.versionId);
-      if (request.versionId !== firstVersion) return route.continue();
-      await releaseRequest.promise;
-      try { await route.abort(); } finally { requestAborted.resolve(); }
-    });
+    const requestFor = (versionId: string) => page.waitForRequest(request => request.method() === 'POST'
+      && new URL(request.url()).pathname.endsWith('/playback') && request.postDataJSON().versionId === versionId);
+    expect(await admin(browser, 'faults', { videoStartDelayOnceMs: 24_000 })).toBe(200);
     try {
+      const first = requestFor(firstVersion);
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${firstVersion}`);
+      await first;
       await expect(screen.getByText('Waiting for the server to start playback.')).toBeVisible({ timeout: 20_000 });
       await expect(screen.getByRole('button', 'Try again')).toBeEnabled();
       await app.screenshot('film-waiting-for-server');
       await screen.getByRole('button', 'Play another version').tap();
+      const replacement = requestFor(secondVersion);
       await screen.getByRole('radio', /1080p WEB-DL/).tap();
+      await replacement;
       await waitForVideoReady(browser, screen);
-      expect(versions).toEqual([firstVersion, secondVersion]);
     } finally {
-      releaseRequest.resolve();
-      if (versions.includes(firstVersion)) await requestAborted.promise;
-      await page.unroute(playback);
+      expect(await admin(browser, 'faults', { videoStartDelayOnceMs: 0 })).toBe(200);
       await app.open('/vela/');
       await restore();
     }

@@ -76,10 +76,13 @@ describe('Live TV catch-up release gate', () => {
         heldObservation = true;
         oldObservation.resolve();
         await retireArchive.promise;
-        await route.fulfill({ status: 404, json: {
-          error: { class: 'not-found', code: 'not_found', message: 'Archive tune replaced', retry: { allowed: false } },
-        } });
-        archiveRetired.resolve();
+        try {
+          await route.fulfill({ status: 404, json: {
+            error: { class: 'not-found', code: 'not_found', message: 'Archive tune replaced', retry: { allowed: false } },
+          } });
+        } finally {
+          archiveRetired.resolve();
+        }
       });
       await page.route(commands, async route => {
         const command = route.request().postDataJSON() as typeof seen[number];
@@ -112,8 +115,7 @@ describe('Live TV catch-up release gate', () => {
       ]);
     } finally {
       retireArchive.resolve();
-      await page.unroute(observations);
-      await page.unroute(commands);
+      await page.unrouteAll({ behavior: 'wait' });
       await app.open('/vela/');
       expect(await setFixture(false)).toBe(true);
     }

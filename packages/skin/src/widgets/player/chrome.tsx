@@ -161,17 +161,21 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const sessionId = state.plan?.sessionId ?? '';
   const watching = `${state.target?.kind}:${state.target?.id}:${sessionId}`;
-  // Keep first-frame timing independent of seek and buffering after playback has already begun.
-  const playedSession = useRef('');
-  if ((view.playing || view.state === 'paused') && sessionId) playedSession.current = watching;
   const [retryCount, setRetryCount] = useState(0);
-  const startAttempt = `${watching}:${retryCount}:${state.plan?.selectedVersionId ?? ''}`;
+  // A watchdog can replace the session before a picture ever arrives. It is still the same wait.
+  const startAttempt = `${state.target?.kind}:${state.target?.id}:${retryCount}:${state.startVersion?.selected ?? ''}`;
+  const playedSession = useRef('');
+  const presentedAttempt = useRef('');
+  if ((view.playing || view.state === 'paused') && !view.waiting && sessionId) {
+    playedSession.current = watching;
+    presentedAttempt.current = startAttempt;
+  }
   const [slowAttempt, setSlowAttempt] = useState('');
   const [startVersions, setStartVersions] = useState<{
     attempt: string; loading?: boolean; data?: TitleVersions; open?: boolean; message?: string;
   }>();
   const failure = failureOf(state, view);
-  const awaitingStart = playedSession.current !== watching && !failure && !state.retrying
+  const awaitingStart = presentedAttempt.current !== startAttempt && !failure && !state.retrying
     && !state.pendingVersionId && !state.plan?.sourceFailure && (!state.plan || view.waiting);
   useEffect(() => {
     if (!awaitingStart) return;
