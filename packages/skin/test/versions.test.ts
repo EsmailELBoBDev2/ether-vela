@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
 
 const version: VersionItem = {
   id: 'v1', label: '4K Dolby Vision Remux', recommended: true, remembered: true, pinned: true,
@@ -48,6 +48,22 @@ test('a capacity refusal retries only with permission and time for another attem
   expect(preparingRetry('playback_capacity', retry, 2, 8_000)).toBeNull();
   expect(preparingRetry('playback_capacity', { ...retry, maxAttempts: 1 }, 1, 8_000)).toBeNull();
   expect(preparingRetry('playback_capacity', retry, 1, 5_999)).toBeNull();
+});
+
+test('a version request gets at most twelve seconds within the twenty-second switch', () => {
+  expect(VERSION_SWITCH_LIMIT_MS).toBe(20_000);
+  expect(versionSwitchRequestBudget(VERSION_SWITCH_LIMIT_MS)).toBe(12_000);
+  expect(versionSwitchRequestBudget(12_000)).toBe(12_000);
+  expect(versionSwitchRequestBudget(0)).toBe(0);
+  expect(versionSwitchRequestBudget(-1)).toBe(0);
+});
+
+test('a version retry spends the original deadline on both backoff and the next request', () => {
+  const remainingMs = VERSION_SWITCH_LIMIT_MS - 8_625;
+  const wait = preparingRetry('playback_capacity', { allowed: true, afterSeconds: 5 }, 1, remainingMs);
+  expect(wait).toBe(5);
+  expect(versionSwitchRequestBudget(remainingMs - wait! * 1_000)).toBe(6_375);
+  expect(preparingRetry('version_preparing', { afterSeconds: 5 }, 1, 5_999)).toBeNull();
 });
 
 const auto: VersionItem = { id: 'auto-id', label: 'Auto', recommended: true, availability: 'instant' };

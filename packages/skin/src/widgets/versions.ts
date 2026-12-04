@@ -119,7 +119,12 @@ export function versionAvailability(version: VersionItem): string {
   return msg(version.availability === 'cached' ? 'player.version.sourceCached' : 'player.version.sourceAvailable');
 }
 
-export const VERSION_SWITCH_LIMIT_MS = 8_000;
+export const VERSION_SWITCH_LIMIT_MS = 20_000;
+const VERSION_SWITCH_REQUEST_LIMIT_MS = 12_000;
+
+export function versionSwitchRequestBudget(remainingMs: number): number {
+  return Math.max(0, Math.min(VERSION_SWITCH_REQUEST_LIMIT_MS, remainingMs));
+}
 
 export function preparingRetry(code: string | undefined, retry: { allowed?: boolean; afterSeconds?: number; maxAttempts?: number } | undefined, attempt: number, remainingMs: number): number | null {
   const allowed = retry?.allowed ?? (code === 'version_preparing');
