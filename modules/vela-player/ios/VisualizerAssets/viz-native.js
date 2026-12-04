@@ -517,6 +517,11 @@ const canvas = document.getElementById('c');
 const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
 if (!gl) document.body.innerHTML = '<p style="padding:40px">This visualizer needs WebGL 2.</p>';
 const HDR = !!gl.getExtension('EXT_color_buffer_float');
+// The web host includes layout and input hints. Native hosts report render size and GPU limits.
+const constrainedScene = typeof stage !== 'undefined' ? stage.constrained
+  : typeof __host !== 'undefined' && (__host.constrained ??
+    (Math.max(__host.width, __host.height) <= 1080 || (__host.maxSamples ?? 4) < 4));
+const SAMPLE_LIMIT = constrainedScene ? 2 : 4;
 gl.getExtension('OES_texture_float_linear');
 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
@@ -607,7 +612,7 @@ void main(){
   vec4 c0 = texture(uSrc, uv); float s0 = coc(c0.a);
   vec3 acc = c0.rgb; float tot = 1.;
   float jit = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))*6.2831853;
-  const int N = 32;
+  const int N = ${constrainedScene ? 12 : 32};
   for (int i = 1; i <= N; i++){
     float r = sqrt(float(i)/float(N))*uMaxCoc, a = float(i)*2.39996323+jit;
     vec4 c = texture(uSrc, uv+vec2(cos(a),sin(a))*r*uPx); float s = coc(c.a);
@@ -736,7 +741,7 @@ function target(w, h, fmt, filter) {
 }
 const freeTarget = o => { if (o) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); } };
 // Multisampled HDR colour + depth for the mesh scenes, resolved into the scene's own buffer.
-const SAMPLES = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));
+const SAMPLES = Math.min(SAMPLE_LIMIT, gl.getParameter(gl.MAX_SAMPLES));
 function msTarget(w, h) {
   const f = gl.createFramebuffer(), c = gl.createRenderbuffer(), d = gl.createRenderbuffer();
   gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, SAMPLES, HDR ? gl.RGBA16F : gl.RGBA8, w, h);
@@ -1659,7 +1664,7 @@ scene({ id: 'nebula', name: 'Nebula', from: 'Claude', kind: 'field', group: 'ref
 
 // ───────────────────────── Silk: two million particles drawn off two rings into sheets of woven light ─────────────────────────
 {
-const SILK_W = 2048, SILK_H = 1024, SILK_THREADS = 1500;
+const SILK_W = constrainedScene ? 512 : 2048, SILK_H = constrainedScene ? 256 : 1024, SILK_THREADS = 1500;
 // A divergence-free flow built from a handful of sine modes: the curl of ψ = Σ e·sin(k·p+φ) is Σ (k×e)·cos(k·p+φ).
 const SILK_FLOW = `
 vec3 flow(vec3 p, float t){
@@ -2132,7 +2137,8 @@ scene({ id: 'ink', name: 'Ink in Water', from: 'Organic', kind: 'fluid', group: 
 // Three incense sticks stand in a dark room. The left one is the bass, the middle one the mids, the right
 // one the highs: each gives off smoke of its own colour as fast as its band is sounding, and puffs on its
 // band's onsets. The smoke rises, spreads into a wide fan and lingers; kicks breathe across the room.
-const SMK_W = 256, SMK_H = 160, SMK_DW = 1024, SMK_DH = 640;
+const SMK_W = constrainedScene ? 128 : 256, SMK_H = constrainedScene ? 80 : 160,
+  SMK_DW = constrainedScene ? 512 : 1024, SMK_DH = constrainedScene ? 320 : 640;
 const SMK_COMMON = `
 in vec2 uv; out vec4 o; uniform sampler2D uVel, uDye; uniform float uDt, uAsp; uniform vec3 uTip[3]; uniform float uSide[8];
 vec3 own(int i){ return vec3(float(i == 0), float(i == 1), float(i == 2)); }`;
@@ -2195,7 +2201,7 @@ scene({ id: 'incense', name: 'Incense', from: 'Organic', kind: 'fluid', group: '
   draw(F, out) {
     newPulses(this.last, i => { this.flip = -this.flip; this.side[i] = this.flip * (0.45 + 0.6 * Math.min(1, A.kickAmp / 3)); });
     const set = u => { F.set(u); gl.uniform3fv(u.uTip, this.tips); gl.uniform1fv(u.uSide, this.side); };
-    this.fluid.step(F.dt, { force: this.force, dye: this.dye, set, keepV: 0.985, vort: 2.5 + 4 * A.hitLvl[2], iters: 18, wall: 0 });
+    this.fluid.step(F.dt, { force: this.force, dye: this.dye, set, keepV: 0.985, vort: 2.5 + 4 * A.hitLvl[2], iters: constrainedScene ? 10 : 18, wall: 0 });
     draw(this.show, out, T.sw, T.sh, u => { set(u); bindTex(3, this.fluid.d[0].t); gl.uniform1i(u.uDye, 3); });
   } });
 }

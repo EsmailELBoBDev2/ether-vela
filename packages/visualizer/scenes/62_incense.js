@@ -4,7 +4,8 @@
 // Three incense sticks stand in a dark room. The left one is the bass, the middle one the mids, the right
 // one the highs: each gives off smoke of its own colour as fast as its band is sounding, and puffs on its
 // band's onsets. The smoke rises, spreads into a wide fan and lingers; kicks breathe across the room.
-const SMK_W = 256, SMK_H = 160, SMK_DW = 1024, SMK_DH = 640;
+const SMK_W = constrainedScene ? 128 : 256, SMK_H = constrainedScene ? 80 : 160,
+  SMK_DW = constrainedScene ? 512 : 1024, SMK_DH = constrainedScene ? 320 : 640;
 const SMK_COMMON = `
 in vec2 uv; out vec4 o; uniform sampler2D uVel, uDye; uniform float uDt, uAsp; uniform vec3 uTip[3]; uniform float uSide[8];
 vec3 own(int i){ return vec3(float(i == 0), float(i == 1), float(i == 2)); }`;
@@ -67,7 +68,7 @@ scene({ id: 'incense', name: 'Incense', from: 'Organic', kind: 'fluid', group: '
   draw(F, out) {
     newPulses(this.last, i => { this.flip = -this.flip; this.side[i] = this.flip * (0.45 + 0.6 * Math.min(1, A.kickAmp / 3)); });
     const set = u => { F.set(u); gl.uniform3fv(u.uTip, this.tips); gl.uniform1fv(u.uSide, this.side); };
-    this.fluid.step(F.dt, { force: this.force, dye: this.dye, set, keepV: 0.985, vort: 2.5 + 4 * A.hitLvl[2], iters: 18, wall: 0 });
+    this.fluid.step(F.dt, { force: this.force, dye: this.dye, set, keepV: 0.985, vort: 2.5 + 4 * A.hitLvl[2], iters: constrainedScene ? 10 : 18, wall: 0 });
     draw(this.show, out, T.sw, T.sh, u => { set(u); bindTex(3, this.fluid.d[0].t); gl.uniform1i(u.uDye, 3); });
   } });
 }

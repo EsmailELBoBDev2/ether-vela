@@ -74,12 +74,22 @@ const host: any = {
   canvasImage() { return { id: 0, width: 1, height: 1 }; },
 };
 const run = new Function('__host', bundle + '\n;return __viz;');
-const viz = run(host);
-fs.writeFileSync(path.join(out, 'scenes.json'), JSON.stringify(viz.scenes.map(({ id, name }: { id: string; name: string }) => ({ id, name })), null, 2) + '\n');
-for (let i = 0; i < 200; i++) viz.frame(clock = i * 16.7);          // warms every scene in the bundle
-for (let s = 0; s < viz.scenes.length; s++) { viz.setScene(s); for (let i = 0; i < 90; i++) viz.frame(clock = 3400 + s * 1600 + i * 16.7); }
-const broken = viz.stats().broken;
-if (broken.length) throw new Error('Native scene initialization failed: ' + broken.join(', '));
+const profiles = production ? [false, true] : [false];
+let sceneList: { id: string; name: string }[] = [];
+for (const constrained of profiles) {
+  host.constrained = constrained;
+  clock = 0;
+  const viz = run(host);
+  sceneList = viz.scenes.map(({ id, name }: { id: string; name: string }) => ({ id, name }));
+  for (let i = 0; i < 200; i++) viz.frame(clock = i * 16.7);
+  for (let s = 0; s < sceneList.length; s++) {
+    viz.setScene(s);
+    for (let i = 0; i < 90; i++) viz.frame(clock = 3400 + s * 1600 + i * 16.7);
+  }
+  const broken = viz.stats().broken;
+  if (broken.length) throw new Error('Native scene initialization failed: ' + broken.join(', '));
+}
+fs.writeFileSync(path.join(out, 'scenes.json'), JSON.stringify(sceneList, null, 2) + '\n');
 const uniq = new Map(programs.map(p => [p.vs + '\u0000' + p.fs, p]));
 fs.writeFileSync(path.join(out, 'programs.json'), JSON.stringify([...uniq.values()]));
-console.log(`viz-native.js ${(bundle.length / 1024).toFixed(0)} KB, ${viz.scenes.length} scenes (${viz.scenes.map((s: any) => s.id).join(', ')}), ${uniq.size} programs, ${(words / flushes / 1024).toFixed(1)}k words per flush`);
+console.log(`viz-native.js ${(bundle.length / 1024).toFixed(0)} KB, ${sceneList.length} scenes (${sceneList.map(s => s.id).join(', ')}), ${uniq.size} programs, ${(words / flushes / 1024).toFixed(1)}k words per flush`);

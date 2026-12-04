@@ -1,7 +1,7 @@
 
 // ───────────────────────── Silk: two million particles drawn off two rings into sheets of woven light ─────────────────────────
 {
-const SILK_W = 2048, SILK_H = 1024, SILK_THREADS = 1500;
+const SILK_W = constrainedScene ? 512 : 2048, SILK_H = constrainedScene ? 256 : 1024, SILK_THREADS = 1500;
 // A divergence-free flow built from a handful of sine modes: the curl of ψ = Σ e·sin(k·p+φ) is Σ (k×e)·cos(k·p+φ).
 const SILK_FLOW = `
 vec3 flow(vec3 p, float t){

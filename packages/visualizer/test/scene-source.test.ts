@@ -58,9 +58,12 @@ test('the packaged native bundle regenerates byte for byte and Metal covers ever
     expect(JSON.parse(read(scratch, 'scenes.json'))).toEqual(scenes);
     const pair = (entry: { vs: string; fs: string }) =>
       createHash('sha256').update(entry.vs).update('\0').update(entry.fs).digest('hex');
+    const programs: { vs: string; fs: string }[] = JSON.parse(read(scratch, 'programs.json'));
+    for (const count of [12, 32]) expect(programs.some(({ fs }) => fs.includes('const int N = ' + count + ';'))).toBe(true);
+    for (const width of [512, 2048]) expect(programs.some(({ vs }) => vs.includes('gl_VertexID % ' + width))).toBe(true);
     const metal = JSON.parse(read(assets, 'apple-shaders.json'));
     expect(metal.map(pair).sort())
-      .toEqual(JSON.parse(read(scratch, 'programs.json')).map(pair).sort());
+      .toEqual(programs.map(pair).sort());
     const entries = [...read(assets, 'viz-shaders.metal').matchAll(/host_name\("([^"]+)"\)/g)].map(match => match[1]);
     const reflectedEntries = metal.flatMap((row: { stages: Record<string, { compiledEntry: string; msl?: string }> }) =>
       Object.values(row.stages).map(stage => {
