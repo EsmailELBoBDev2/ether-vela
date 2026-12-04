@@ -18,7 +18,7 @@ import { RICH_BLOCKS, type RichBlockName, type RichBlockSpec } from '../../proto
 import { SCREEN_LIMITS } from '../../protocol/screen';
 import { kitDefaults } from './screen/kit';
 import { velaBase } from './resolve/base';
-import { discMenuAction, versionsAction } from './resolve/vela-base/title';
+import { discMenuAction, titleLoading, versionsAction } from './resolve/vela-base/title';
 import { withBase } from './resolve/inherit';
 import { resolveUi, withUi } from './resolve/ui';
 import { mixColours } from './resolve/colour-mix';
@@ -227,6 +227,7 @@ interface CachedNode {
   node: RNode;
   depth: number;
   rowItem: boolean;
+  titleRoute?: boolean;
   count: number;
   unsupported: Set<string>;
 }
@@ -245,6 +246,7 @@ export interface Context {
   ui: ReturnType<typeof resolveUi>;
   strings: Record<string, string>;
   width: number;
+  titleRoute?: boolean;
   widthRange?: WidthRange;
   nodeCache?: WeakMap<Node, CachedNode[]>;
   styleCache?: Map<string, Map<string, Template>>;
@@ -452,6 +454,7 @@ function convert(node: Node, depth: number, r: Context, rowItem = false): RNode 
   if (!r.nodeCache) return convertUncached(node, depth, r, rowItem);
   const entries = r.nodeCache.get(node);
   const cached = entries?.find(entry => entry.depth === depth && entry.rowItem === rowItem
+    && entry.titleRoute === r.titleRoute
     && entry.range.min <= r.width && r.width < entry.range.max);
   if (cached) {
     r.count += cached.count;
@@ -472,7 +475,7 @@ function convert(node: Node, depth: number, r: Context, rowItem = false): RNode 
   r.unsupported = unsupported;
   try {
     const result = convertUncached(node, depth, r, rowItem);
-    r.nodeCache.set(node, [{ range, node: result, depth, rowItem, count: r.count - before, unsupported }, ...(entries ?? []).slice(0, 3)]);
+    r.nodeCache.set(node, [{ range, node: result, depth, rowItem, titleRoute: r.titleRoute, count: r.count - before, unsupported }, ...(entries ?? []).slice(0, 3)]);
     return result;
   } finally {
     r.widthRange = outerRange;
@@ -607,13 +610,13 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
 /** Rewrites the app applies to skin documents' routes (never to screen documents). */
 function skinRewrites(node: Exclude<Node, UseNode>, r: Context): Exclude<Node, UseNode> {
   node = withRowLinks(node, r.doc.templates?.velaSeeAll);
-  // Loading is app-owned across skins. Keep the document's condition and placement,
-  // but use the same passive branded indicator for status surfaces.
+  // Title loading has its own skeleton or an explicitly authored placeholder. Other loading
+  // surfaces use the passive branded indicator.
   const waiting = node.when?.find(test => !test.not && (
     (test.test === 'env.load' || test.test === 'env.search') && test.is === 'eq' && test.value === 'loading'
     || ['env.libraryMoreLoading', 'env.collectionMoreLoading', 'env.homeMoreLoading'].includes(test.test)
   ));
-  if (node.role === 'status' && waiting) {
+  if (node.role === 'status' && waiting && !(r.titleRoute && waiting.test === 'env.load')) {
     node = { type: 'widget', widget: 'contentLoader', when: node.when,
       params: { inline: waiting.test.endsWith('MoreLoading') ? 'true' : 'false' } };
   }
@@ -945,6 +948,16 @@ function collectionContinuation(tree: RNode, r: Context): RNode {
   return add(tree);
 }
 
+/** An authored loading branch takes precedence over the shared title placeholder. */
+function withTitleLoading(tree: RNode, r: Context): RNode {
+  const load = accessor('env.load');
+  const hasLoading = (node: RNode): boolean => node.when.some(test => test.read === load && test.is === 'eq' && test.value === 'loading' && !test.not)
+    || ((node.kind === 'box' || node.kind === 'sections') && node.children.some(hasLoading));
+  if (tree.kind !== 'box' || hasLoading(tree)) return tree;
+  const skeleton = convert({ ...titleLoading, style: { ...titleLoading.style, position: 'absolute', inset: '0px', 'z-index': '1', 'pointer-events': 'none' } } as Node, 1, r);
+  return { ...tree, children: [...tree.children, skeleton] };
+}
+
 /** Keep authored title actions in place. Supply the shared pills to older documents. */
 function withTitleActions(tree: RNode, r: Context): RNode {
   const childrenOf = (node: RNode) => node.kind === 'box' || node.kind === 'sections' ? node.children : [];
@@ -1008,8 +1021,9 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
   function resolveWidth(r: Context): ResolvedDocument {
     const { width } = r;
     const route = (name: string, tree: Node, scope = r) => {
+      if (name === 'title') scope = { ...scope, titleRoute: true };
       const resolved = convert(tree, 1, scope);
-      if (name === 'title') return withTitleActions(resolved, scope);
+      if (name === 'title') return withTitleLoading(withTitleActions(resolved, scope), scope);
       return name === 'collection' ? collectionContinuation(resolved, scope) : resolved;
     };
     const media = () => {
@@ -1023,7 +1037,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     if (homeTree && !options.lazy) routes.home = convert(homeTree, 1, r);
     const collectionShelves = () => convert(collectionRows, 1, { ...r, count: 0 });
     const series = () => {
-      const scope = { ...r, count: 0 };
+      const scope = { ...r, count: 0, titleRoute: true };
       return withTitleActions(convert(velaBase.routes!.title!, 1, scope), scope);
     };
     const resolved: ResolvedDocument = {

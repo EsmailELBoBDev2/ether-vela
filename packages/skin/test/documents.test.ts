@@ -43,6 +43,23 @@ test('the built-in documents are found', () => {
   expect(new Set(ids).size).toBe(ids.length);
 });
 
+test('title routes get one loading branch and keep an authored replacement', () => {
+  const load = { test: 'env.load', is: 'eq', value: 'loading' } as const;
+  const legacy = (children: Node[]): SkinDocument => ({ ...cinematicDoc, routes: { ...cinematicDoc.routes, title: { type: 'box', children } } });
+  const find = (node: RNode, ready: boolean): RNode[] => {
+    const ctx = { index: 0 };
+    const env = { route: 'title', load: ready ? 'ready' : 'loading' } as Env;
+    if (!holds(node.when, ctx, env)) return [];
+    if (node.testId === 'title-loading-skeleton' || node.testId === 'custom-title-loading') return [node];
+    return node.kind === 'box' ? node.children.flatMap(child => find(child, ready)) : [];
+  };
+  const fallback = resolveDocument(legacy([]), 1280).routes.title!;
+  const custom = resolveDocument(legacy([{ type: 'box', when: [load], testId: 'custom-title-loading' }]), 1280).routes.title!;
+  expect(find(fallback, false).map(node => node.testId)).toEqual(['title-loading-skeleton']);
+  expect(find(custom, false).map(node => node.testId)).toEqual(['custom-title-loading']);
+  expect(find(fallback, true)).toEqual([]);
+});
+
 test('every built-in person route reuses its title close and library card', () => {
   const walk = (node: RNode, predicate: (node: RNode) => boolean): boolean => predicate(node)
     || node.kind === 'box' && node.children.some(child => walk(child, predicate))

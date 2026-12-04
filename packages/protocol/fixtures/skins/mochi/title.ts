@@ -15,11 +15,9 @@ import {
   fredoka,
   icon,
   inset0,
-  is,
   Label,
   lift,
   liftStill,
-  loader,
   mod,
   not,
   Pixel,
@@ -1076,39 +1074,7 @@ export const title: Node = {
               },
               small: { gap: '34px' },
               children: [
-                // Opening: Mochi hopping where the page will be; failed: a sad Mochi.
-                {
-                  type: 'box',
-                  when: [is('env.load', 'loading')],
-                  role: 'status',
-                  label: '{s:openingTitle}',
-                  motion: 'statusIn',
-                  style: { ...col, gap: '34px' },
-                  small: { gap: '26px' },
-                  children: [
-                    {
-                      type: 'box',
-                      style: {
-                        ...col,
-                        position: 'relative',
-                        height: '70vh',
-                        'border-radius': '34px',
-                        'align-items': 'center',
-                        'justify-content': 'center',
-                        'box-sizing': 'border-box',
-                      },
-                      small: { 'border-radius': '26px' },
-                      children: [
-                        { ...loader('{s:openingTitle}', 80), small: { display: 'none' } } as Node,
-                        {
-                          ...loader('{s:openingTitle}', 64),
-                          style: { display: 'none' },
-                          small: { ...col, 'align-items': 'center', gap: '14px' },
-                        } as Node,
-                      ],
-                    },
-                  ],
-                },
+                { type: 'use', template: 'velaTitleLoading' },
                 failed('{env.loadMessage}'),
                 titleHead,
                 episodesSection([set('detail.hasEpisodes')]),
