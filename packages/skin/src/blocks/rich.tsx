@@ -5,7 +5,7 @@
 // below (look.tsx), and draws the engine. Engines keep their own data reads, focus and timing.
 import { useMemo, useState, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
-import { currentInQueue, msg, withBand, type HistoryRecapPeriod } from '@vela/core';
+import { currentInQueue, withBand } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useHost, type ScreenPress } from '../host';
 import { fill, type RNode } from '../resolve';
@@ -19,9 +19,9 @@ import { isRichBlock, type RichBlockName } from '@vela/protocol/rich-blocks';
 import { deref } from '../screen/scope';
 import { DuplicatesBlock } from './duplicates';
 import { PlaylistImportBlock } from './import';
-import { RecapBlock } from './recap';
+import type { Props } from './registry';
 import { EqBlock, SoundBlock } from './sound';
-import { placeOf, useMusic } from './listen/app';
+import { useMusic } from './listen/app';
 import { LyricsPanel } from './listen/lyrics';
 import { QueuePanel } from './listen/queue';
 import { RailChips, RailFirstFocus, RailIcons, Sidebar } from './listen/rail';
@@ -43,15 +43,7 @@ import { TrackList, type TrackListOptions } from './listen/track-table';
 /** A rich block node as resolved (resolve.ts). */
 export type RichNode = Extract<RNode, { kind: 'rich' }>;
 
-/** A block's props read in its context: raw values, text, and the registry's defaults. */
-export interface Props {
-  /** The raw value (a list, a record), or its text when the prop is not a single hole. */
-  value(name: string): unknown;
-  text(name: string): string;
-  bool(name: string): boolean;
-  num(name: string, min?: number, max?: number): number;
-  enum<T extends string>(name: string, values: readonly T[]): T;
-}
+export type { Props } from './registry';
 
 export function readProps(block: RichBlockName, props: Record<string, Arg>, ctx: Ctx, env: Env): Props {
   const text = (name: string) => {
@@ -97,6 +89,10 @@ export function RichBlock({ node, ctx }: { node: RichNode; ctx: Ctx }) {
   }, [JSON.stringify(parts), node.templates, runtime, scoped]);
   if (!isRichBlock(node.block)) return node.fallback && runtime ? runtime.renderNode(node.fallback, ctx) : null;
   const props = readProps(node.block, node.props ?? {}, scoped, env);
+  const Feature = host.featureBlocks?.[node.block];
+  if (Feature) {
+    return <ListenLookProvider look={look}><Feature props={props} ctx={scoped} press={host.screenPress} /></ListenLookProvider>;
+  }
   let drawn: ReactNode;
   switch (node.block) {
     case 'trackTable': drawn = <TrackTableBlock props={props} ctx={scoped} empty={node.templates?.['trackTable.empty'] && runtime ? at => runtime.renderNode(node.templates['trackTable.empty'], at) : undefined} />; break;
@@ -105,7 +101,6 @@ export function RichBlock({ node, ctx }: { node: RichNode; ctx: Ctx }) {
     case 'lyrics': drawn = <LyricsBlock props={props} ctx={scoped} />; break;
     case 'eq': drawn = <EqRichBlock props={props} press={host.screenPress} />; break;
     case 'rail': drawn = <RailFirstFocus.Provider value={runtime?.focusInitial ?? ''}><RailBlock props={props} ctx={scoped} press={host.screenPress} /></RailFirstFocus.Provider>; break;
-    case 'recap': drawn = <RecapRichBlock props={props} ctx={scoped} press={host.screenPress} />; break;
     case 'playlistImport': drawn = <ImportRichBlock props={props} press={host.screenPress} />; break;
     case 'duplicates': drawn = <DuplicatesRichBlock props={props} />; break;
     case 'nowPlaying': drawn = <NowPlayingBlock props={props} press={host.screenPress} background={look.template && look.templates?.has('nowPlaying.background') ? (item, part) => look.template!('nowPlaying.background', item, part, 0) : undefined} />; break;
@@ -249,29 +244,7 @@ function RailBlock({ props, ctx, press }: { props: Props; ctx: Ctx; press?(p: Sc
   return <Sidebar rail={rail} onToggle={toggle} />;
 }
 
-// ——— recap, playlist import, duplicates (the section-B blocks) ——————————————————————
-
-const PERIODS = ['week', 'month', 'year', 'all'] as const;
-
-function RecapRichBlock({ props, ctx, press }: { props: Props; ctx: Ctx; press?(p: ScreenPress): void }) {
-  const app = useMusic();
-  // The period lives in a page param (the vela.recap source re-reads on it) or, older documents, in state.
-  const periodParam = props.text('periodParam');
-  const periodState = props.text('periodState');
-  const chosen = (periodParam ? ctx.screen?.page.params[periodParam] : '') || (periodState ? ctx.screen?.state[periodState] : '');
-  const period: HistoryRecapPeriod = parseEnum(chosen || props.text('period'), PERIODS, 'month');
-  return (
-    <RecapBlock libraryId={props.text('libraryId') || app.libraryId}
-      listening={app.listening === 'audiobook' || app.listening === 'podcast' ? app.listening : 'music'}
-      period={period}
-      onPeriodChange={next => {
-        if (periodParam) press?.({ action: 'setParam', arg: periodParam, args: { name: periodParam, value: next }, control: 'recap-period' });
-        if (periodState) press?.({ action: 'open', arg: `${periodState}=${next}`, args: {}, control: 'recap-period' });
-      }}
-      onSelectCard={card => app.go(placeOf(card))}
-      onPlayCards={(cards, index, picked) => app.play(cards, index, { id: 'rewind', name: msg('music.rewind.title') }, false, undefined, picked)} />
-  );
-}
+// ——— playlist import, duplicates (the section-B blocks) ——————————————————————
 
 function ImportRichBlock({ props, press }: { props: Props; press?(p: ScreenPress): void }) {
   const app = useMusic();

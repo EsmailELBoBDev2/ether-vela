@@ -19,7 +19,7 @@ import { Chip, LikedCover, playlistCard, Byline, FocusGroup, FocusScope, Heart, 
 import { listeningWords } from './listening';
 import { TrackList } from './track-table';
 import { compactMusic, musicTV } from './layout';
-import { RewindCover } from '../recap';
+import { RewindCover } from '../rewind-cover';
 import { musicHomeRows } from './home-rows';
 import { dedupeAlbums } from './props';
 export { compactMusic };

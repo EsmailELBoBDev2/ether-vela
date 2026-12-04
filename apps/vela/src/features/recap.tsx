@@ -1,7 +1,7 @@
 // Self-contained rich block for B6 Listening recap ("Rewind").
 // Exposes the recap charts, headline stats, period switcher, ranked top entries, and shareable
 // summary card modal over `@vela/core`'s `store.music.recap` engine.
-import { joinMeta } from '../meta-line';
+import { joinMeta } from '@vela/skin/src/meta-line';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
@@ -23,12 +23,16 @@ import {
   type RecapLabels,
 } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { FocusPressable as Pressable } from '../focus';
-import { DismissScope } from '../escape';
-import { SheetModal } from '../widgets/common/sheet-modal';
-import { NO_RING, Glyph, useInteraction } from '../widgets/common/controls';
-import { alpha, Cover, useMediaLook } from '../widgets/media/parts';
-import { MediaGlyph } from '../widgets/media/icons';
+import { FocusPressable as Pressable } from '@vela/skin/src/focus';
+import { DismissScope } from '@vela/skin/src/escape';
+import { SheetModal } from '@vela/skin/src/widgets/common/sheet-modal';
+import { NO_RING, Glyph, useInteraction } from '@vela/skin/src/widgets/common/controls';
+import { alpha, Cover, useMediaLook } from '@vela/skin/src/widgets/media/parts';
+import { MediaGlyph } from '@vela/skin/src/widgets/media/icons';
+import { RewindCover } from '@vela/skin/src/blocks/rewind-cover';
+import type { FeatureBlockProps } from '@vela/skin/src/blocks/registry';
+import { placeOf, useMusic } from '@vela/skin/src/blocks/listen/app';
+import { recapPeriod } from './recap-period';
 
 const web = Platform.OS === 'web';
 const transition = (properties: string, ms = 160): ViewStyle =>
@@ -58,16 +62,6 @@ export function useHistoryRecap(period: HistoryRecapPeriod, libraryId?: string, 
     periods,
     retry: () => void store.music.recap(period, libraryId, at, true),
   };
-}
-
-export function RewindCover({ size }: { size: number }) {
-  const m = useMediaLook();
-  return (
-    <View style={[{ width: size, height: size, borderRadius: size > 100 ? 8 : 4, alignItems: 'center', justifyContent: 'center' },
-      m.box({ 'background-image': `linear-gradient(135deg, ${m.ui.accent} 0%, #6d3b9e 52%, #1d2642 100%)`, ...(size > 100 ? { 'box-shadow': '0px 22px 48px -16px rgba(0,0,0,0.7)' } : {}) })]}>
-      <Glyph symbol="sparkles" size={size * 0.4} color="#ffffff" />
-    </View>
-  );
 }
 
 export interface RecapBlockProps {
@@ -568,3 +562,26 @@ export function RewindShareModal({ open, close, recap, viewer, accent, labels }:
 }
 
 export { formatFirstPlayLabel };
+
+export function RecapFeature({ props, ctx, press }: FeatureBlockProps) {
+  const app = useMusic();
+  // The period lives in a page param (the vela.recap source re-reads on it) or, older documents, in state.
+  const periodParam = props.text('periodParam');
+  const periodState = props.text('periodState');
+  const period = recapPeriod(
+    periodParam ? ctx.screen?.page.params[periodParam] : undefined,
+    periodState ? ctx.screen?.state[periodState] : undefined,
+    () => props.text('period'),
+  );
+  return (
+    <RecapBlock libraryId={props.text('libraryId') || app.libraryId}
+      listening={app.listening === 'audiobook' || app.listening === 'podcast' ? app.listening : 'music'}
+      period={period}
+      onPeriodChange={next => {
+        if (periodParam) press?.({ action: 'setParam', arg: periodParam, args: { name: periodParam, value: next }, control: 'recap-period' });
+        if (periodState) press?.({ action: 'open', arg: `${periodState}=${next}`, args: {}, control: 'recap-period' });
+      }}
+      onSelectCard={card => app.go(placeOf(card))}
+      onPlayCards={(cards, index, picked) => app.play(cards, index, { id: 'rewind', name: msg('music.rewind.title') }, false, undefined, picked)} />
+  );
+}

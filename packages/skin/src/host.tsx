@@ -1,6 +1,7 @@
 // What every skin node and widget reads: the host (document, view state, actions, images), the
 // inherited text rows, and the nearest group's hover and focus. Widgets import these hooks; the
 // renderer provides them.
+import type { FeatureBlockRegistry } from './blocks/registry';
 import type { ImageSource } from 'expo-image';
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Action } from '@vela/protocol/skin';
@@ -16,6 +17,7 @@ export { HostReader, HostSource } from './host-source';
  * view) by augmenting this interface from their own files. */
 export interface SkinHost {
   doc: ResolvedDocument;
+  featureBlocks?: FeatureBlockRegistry;
   /** Native font registration changes styles even when the document and viewport match. */
   fontRevision?: number;
   env: Env;

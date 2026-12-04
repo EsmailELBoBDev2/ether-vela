@@ -13,7 +13,7 @@ import { useMediaLook } from '../../widgets/media/parts';
 import { DuplicatesCover } from '../duplicates';
 import { ImportCover, usePlaylistImport } from '../import';
 import { importSubtitle } from '../import-copy';
-import { RewindCover } from '../recap';
+import { RewindCover } from '../rewind-cover';
 import { MusicAlbums } from './albums';
 import { useMusic } from './app';
 import {

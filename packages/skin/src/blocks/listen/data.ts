@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { childrenKey, libraryHomeTab, libraryKey, type Card, type ChildrenModel, type CollectionModel, type DetailModel, type Loadable, type PlaylistModel, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 
-export { useHistoryRecap } from '../recap';
 export { usePlaylistImport } from '../import';
 export { useLibraryDuplicates, useTitleRecording } from '../duplicates';
 

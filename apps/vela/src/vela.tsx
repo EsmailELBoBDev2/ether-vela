@@ -33,6 +33,7 @@ import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
+import { featureBlocks } from './features/skin-blocks';
 import { ViewerPicker } from './viewer-picker';
 import { useViewerPrompt } from './viewer-prompt';
 import { navigatorPadsSystemBars, NO_INSETS, useViewportFrame } from './screen-insets';
@@ -684,6 +685,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
       doc: resolved.doc,
+      featureBlocks,
       fontRevision: nativeFontRevision,
       env,
       viewport: documentViewport,
