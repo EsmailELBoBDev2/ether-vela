@@ -84,6 +84,8 @@ export interface Row {
   items: Card[];
   nextCursor: string;
   continuation: V.Row['continuation'];
+  collectionId?: V.Row['collectionId'];
+  seeAll?: V.Row['seeAll'];
   previewOnFocus: boolean;
   /** A row a plugin surface draws (its id in `HomeModel.surfaces`) and that plugin; the row has no items of its own. */
   surface?: string;

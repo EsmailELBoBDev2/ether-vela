@@ -998,6 +998,14 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const selected: V.Row[] = library.id === 'videos'
       ? Array.from({ length: 30 }, (_, n) => ({ id: n ? `creator-picks-${n + 1}` : 'creator-picks', name: n ? `Creator shelf ${n + 1}` : 'From your creators', purpose: 'recommendation' as const, receiptToken: '', items: items.slice(n % 8, (n % 8) + 16), continuation: 'exhausted' as const }))
       : rows.map(row => ({ ...row, items: row.items.filter(e => e.kind === 'title' && ids.has(e.title.id)) })).filter(row => row.items.length);
+    // Round 4 places both shelves on Recommendations without changing the release-gate fixtures.
+    if (process.env.VELA_MOCK_COLLECTION_ROWS === '1' && library.id === 'all') {
+      const members = items.filter(item => item.kind === 'title' && fixtureCollectionOrder.includes(item.title.id));
+      const shelf: V.Row = { id: 'observatory-shelf', name: 'Observatory Collection', purpose: 'collection',
+        receiptToken: '', items: members, continuation: 'exhausted', collectionId: fixtureCollectionId };
+      selected.unshift({ ...shelf, seeAll: { href: `/vela/v0/libraries/${library.id}/items?collectionId=${fixtureCollectionId}` } },
+        { ...shelf, id: 'legacy-observatory-shelf', name: 'Legacy Observatory Shelf' });
+    }
     const paging = new URL(url);
     if (process.env.VELA_MOCK_LIBRARY_ROW_PAGE) paging.searchParams.set('limit', process.env.VELA_MOCK_LIBRARY_ROW_PAGE);
     return cached(req, page(selected.map(row => boundRow(g, row)), paging, g, `library-rows:${library.id}`), g.id);

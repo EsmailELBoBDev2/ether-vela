@@ -293,6 +293,8 @@ export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2
     items: (row.items ?? []).map(item => entry(item, images, artWidth)),
     nextCursor: row.nextCursor ?? '',
     continuation: row.continuation,
+    ...(row.collectionId ? { collectionId: row.collectionId } : {}),
+    ...(text(row.seeAll?.href) ? { seeAll: row.seeAll } : {}),
     previewOnFocus: row.previewOnFocus ?? false,
     presentation: row.presentation === 'ranked' ? 'ranked' : '',
     layout: known(LAYOUTS, row.layout) ?? 'standard',
