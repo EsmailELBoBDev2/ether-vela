@@ -28,7 +28,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
   const inCollection = !!library.page.facetTitle || !!query.collectionId;
   // A Smart View (or a tab listing one level) reads with its own sort or direction over the route's.
   const tab = model?.tabs?.find(candidate => candidate.id === library.page.tabId);
-  const own = tab?.kind === 'view' || (tab?.kind === 'library' && tab.level) ? tab : undefined;
+  const own = !query.collectionId && (tab?.kind === 'view' || (tab?.kind === 'library' && tab.level)) ? tab : undefined;
   // Kept when the sort or direction on show changes, and when the viewer picks a sort or direction
   // even if it is the one on show (a link can show another over a saved one), unless the tab fixes
   // the field picked: a Smart View's own sort or direction stays on show, so that pick is not kept.
@@ -47,7 +47,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
     const facetQuery = tab ? facetCollectionQuery(target, tab) : undefined;
     if (!model?.canCollectionId && !facetQuery) return undefined;
     const card = library.page.extras?.collections.find(candidate => candidate.id === target);
-    return { target, tab, query: facetQuery ?? { sort: query.sort, direction: query.direction, collectionId: target }, card };
+    return { target, tab, query: facetQuery ?? { collectionId: target }, card };
   };
   const dispatch: SkinHost['dispatch'] = (action, arg) => {
     switch (action) {

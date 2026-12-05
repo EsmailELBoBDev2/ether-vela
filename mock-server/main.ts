@@ -211,6 +211,8 @@ const libraryEntries = (id: string, level?: string): V.RowEntry[] => {
     ...((labPreset ? id === '1' : id === 'movies') ? discEntries : []),
   ];
 };
+const fixtureCollectionId = '00000000000000010011c37937e08001';
+const fixtureCollectionOrder = [titles[2]!.id, titles[0]!.id, titles[1]!.id];
 const findMediaTitle = (id: string) => mediaEnabled ? mediaTitle(id) : undefined;
 const findTitle = (id: string): V.Title | undefined => allTitles.find(title => title.id === id) ?? findMediaTitle(id);
 const libraryLiveItems = Array.from({ length: 75 }, (_, index): V.LibraryLiveItem => ({
@@ -1039,8 +1041,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (process.env.VELA_MOCK_COLLECTION_PAGE_SIZE) paged.searchParams.set('limit', process.env.VELA_MOCK_COLLECTION_PAGE_SIZE);
       return cached(req, page(entries.filter(entry => matches(entry.name)), paged, g, `library-collections:${library.id}:${tab.id}:${query}`), g.id);
     }
-    const members = libraryEntries(library.id).filter(e => e.kind === 'title' && e.title.id === titles[0]!.id);
-    const entries: V.LibraryCollectionEntry[] = members.length && !faults.deleteFixtureCollection ? [{ id: 'fixture-collection', kind: 'collection', receiptToken: '', collection: { id: 'fixture-collection', name: 'Observatory Collection', summary: 'Fixture collection', itemCount: members.length, artwork: [signedArtwork(g, titles[0]!.id, 'poster')] } }] : [];
+    const members = libraryEntries(library.id).filter(e => e.kind === 'title' && fixtureCollectionOrder.includes(e.title.id));
+    const entries: V.LibraryCollectionEntry[] = members.length && !faults.deleteFixtureCollection ? [{ id: fixtureCollectionId, kind: 'collection', receiptToken: '', collection: { id: fixtureCollectionId, name: 'Observatory Collection', summary: 'Fixture collection', itemCount: members.length, artwork: [signedArtwork(g, titles[0]!.id, 'poster')] } }] : [];
     return cached(req, page(entries.filter(entry => matches(entry.collection.name)), url, g, `library-collections:${library.id}:${query}`), g.id);
   }
   const personMatch = /^\/people\/([^/]+)(\/titles)?$/.exec(path);
@@ -1105,8 +1107,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const tab = q.get('tab') ? library.tabs?.find(candidate => candidate.id === q.get('tab') && (candidate.kind === 'view' || candidate.kind === 'library' && (candidate.level !== undefined || isMedia(library.id)))) : undefined;
     if ((q.has('tab') && !tab) || (tab?.kind === 'view' && q.has('query') && !tab.search)) invalid();
     const collectionId = q.get('collectionId');
-    if (collectionId && (process.env.VELA_MOCK_OLD === '1' || !options.filters.collectionId || collectionId !== 'fixture-collection')) invalid();
-    const sort = q.get('sort') ?? options.defaultSort, direction = q.get('direction') ?? options.defaultDirection;
+    if (collectionId && (process.env.VELA_MOCK_OLD === '1' || !options.filters.collectionId || collectionId !== fixtureCollectionId)) invalid();
+    const sort = q.get('sort') ?? (collectionId ? 'server' : options.defaultSort), direction = q.get('direction') ?? options.defaultDirection;
     if (!options.sorts.some(s => s.id === sort && s.directions.includes(direction as V.SortDirection))) invalid();
     const kind = q.get('kind'), genre = q.get('genre'), year = q.get('year');
     if (kind !== null && !options.filters.kind?.includes(kind as V.TitleKind)) invalid();
@@ -1114,15 +1116,17 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (year !== null && (!options.filters.year || !/^\d{1,4}$/.test(year) || Number(year) < 1)) invalid();
     for (const key of ['played','favorite'] as const) if (q.has(key) && (!options.filters[key] || !['true','false'].includes(q.get(key)!))) invalid();
     let items = libraryEntries(library.id, tab?.level).map(e => presentEntry(g, e)).filter(e => {
-      if (e.kind !== 'title') return true;
+      if (e.kind !== 'title') return !collectionId;
       const t = e.title;
       if (notInterested(g, t.id) || isHiddenDuplicateTitle(g.viewer.id, t.id)) return false;
       if (q.get('query') && !t.name.toLowerCase().includes(q.get('query')!.toLowerCase())) return false;
       for (const facet of options.filters.facets ?? []) { const wanted = q.getAll(`facet.${facet.id}`); if (wanted.length && !facetValues(e, facet.id).some(value => wanted.includes(value))) return false; }
-      return (!collectionId || t.id === titles[0]!.id) && (!kind || kind === t.kind) && (!genre || t.genres.some(g => g.toLowerCase() === genre.trim().toLowerCase()))
+      return (!collectionId || fixtureCollectionOrder.includes(t.id)) && (!kind || kind === t.kind) && (!genre || t.genres.some(g => g.toLowerCase() === genre.trim().toLowerCase()))
         && (!year || t.year === Number(year)) && (!q.has('played') || !!t.watch?.played === (q.get('played') === 'true'))
         && (!q.has('favorite') || !!t.watch?.favorite === (q.get('favorite') === 'true'));
     });
+    if (collectionId && sort === 'server') items.sort((a, b) =>
+      fixtureCollectionOrder.indexOf(a.kind === 'title' ? a.title.id : '') - fixtureCollectionOrder.indexOf(b.kind === 'title' ? b.title.id : ''));
     if (sort !== 'server' && sort !== 'index') items.sort((a, b) => {
       if (a.kind !== 'title' || b.kind !== 'title') return 0;
       const cmp = sort === 'title' ? librarySortTitle(a.title.name).localeCompare(librarySortTitle(b.title.name), 'en', { numeric: true }) : sort === 'released' ? (a.title.airDate ?? '').localeCompare(b.title.airDate ?? '')

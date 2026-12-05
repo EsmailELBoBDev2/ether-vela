@@ -31,8 +31,14 @@ test('Ether person and library capabilities use the scoped endpoints', async () 
     expect((await adapter.libraryRows('movies', 'movies')).length).toBeGreaterThan(2);
     expect((await adapter.libraryGenres('movies')).length).toBeGreaterThan(0);
     const collections = await adapter.libraryCollections('movies');
-    expect(collections.items[0]).toMatchObject({ kind: 'collection', targetId: 'fixture-collection' });
-    expect((await adapter.library('movies', { collectionId: 'fixture-collection' })).items).toHaveLength(1);
+    const collection = collections.items[0];
+    const collectionId = collection?.kind === 'collection' ? collection.targetId : undefined;
+    expect(collection).toMatchObject({ kind: 'collection', targetId: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    const names = async (sort?: 'title' | 'year', direction?: 'asc' | 'desc') =>
+      (await adapter.library('movies', { collectionId, sort, direction })).items.map(item => item.kind === 'title' ? item.title.name : '');
+    expect(await names()).toEqual(['Signal from Europa', 'The Last Observatory', 'A Map of Quiet Stars']);
+    expect(await names('title', 'asc')).toEqual(['The Last Observatory', 'A Map of Quiet Stars', 'Signal from Europa']);
+    expect(await names('year', 'desc')).toEqual(['Signal from Europa', 'A Map of Quiet Stars', 'The Last Observatory']);
     await expect(adapter.personDetails('unknown')).rejects.toMatchObject({ status: 404 });
     expect(hasPersonFilmography(adapter)).toBe(true);
     await expect(adapter.rows({ placement: 'home', libraryId: 'movies' })).rejects.toMatchObject({ status: 400 });

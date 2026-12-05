@@ -301,7 +301,7 @@ export function filteredBy(query: LibraryQuery, arg: string): LibraryQuery {
 
 /** The browse toolbar updates the route query. Searchable Smart Views use their own tab query. */
 export function queryForLibraryTab(query: LibraryQuery, tab: NonNullable<LibraryModel['tabs']>[number] | undefined, tabQuery: string): LibraryQuery {
-  if (!tab) return query;
+  if (!tab || query.collectionId) return query;
   return {
     ...query,
     tab: tab.id,

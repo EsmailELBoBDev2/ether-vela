@@ -168,3 +168,14 @@ test('canonical facet labels use Vela strings and preserve custom labels and ser
   expect(Object.fromEntries(labelled!.map(facet => [facet.id, facet.label]))).toEqual(expected);
   expect(facets.every(facet => facet.label === 'Server title')).toBe(true);
 });
+
+test('Ether requests authored collection order until a sort is selected', () => {
+  const collectionId = 'collection-id';
+  const params = (browse: Parameters<typeof libraryBrowseQuery>[0]) =>
+    Object.fromEntries(new URLSearchParams(libraryBrowseQuery(browse)));
+  expect(params({ collectionId })).toEqual({ collectionId, sort: 'server', direction: 'asc' });
+  expect(params({ collectionId, sort: 'title', direction: 'asc' })).toEqual({ collectionId, sort: 'title', direction: 'asc' });
+  expect(params({ collectionId, sort: 'year', direction: 'desc' })).toEqual({ collectionId, sort: 'year', direction: 'desc' });
+  expect(params({ collectionId: 'facet:topic:Drama' })).toEqual({ collectionId: 'facet:topic:Drama' });
+  expect(params({})).toEqual({});
+});
