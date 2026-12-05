@@ -221,6 +221,14 @@ export function gridIntentFocus(options: {
       schedule();
       return true;
     },
+    resetWindow() {
+      inputEpoch++;
+      pending = null;
+      requested = undefined;
+      repeatDirection = undefined;
+      // Keep the outgoing card mounted until native focus moves to the header.
+      renderWindow(0, focused);
+    },
     get pending() { return pending; },
   };
 }

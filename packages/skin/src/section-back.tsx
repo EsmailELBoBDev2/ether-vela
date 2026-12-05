@@ -136,7 +136,7 @@ export function useSectionBackSuspended(suspended: boolean) {
   }, [scope, page, suspended]);
 }
 
-export function useSectionBackScroll(enabled: boolean, top: () => void) {
+export function useSectionBackTop(enabled: boolean, top: () => void) {
   const scope = useContext(SectionBack);
   const page = useContext(SectionPage);
   const active = useContext(ScreenActive);

@@ -103,6 +103,8 @@ export interface GridFocus {
   key(event: GridKey): boolean;
   /** The pending target, if any (for drawing and tests). */
   readonly pending: GridTarget | null;
+  /** Draw the first rows when the section scroll returns to its header. */
+  resetWindow?(): void;
 }
 
 /** One grid's bookkeeping. `wanted` asks the grid to draw at least that many cards; `later` runs a

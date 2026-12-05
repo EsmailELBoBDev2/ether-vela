@@ -67,6 +67,22 @@ test('a reversal retargets the logical cursor, even while the original focus is 
   expect(h.targets).toEqual([37]);
 });
 
+test('returning to the header draws the first rows and cancels a pending move in the grid', () => {
+  const h = setup();
+  h.draw(120);
+  h.grid.focused(120);
+  h.quiet();
+  expect(h.windows.at(-1)).toEqual({ center: 20 });
+  h.key(120);
+
+  h.grid.resetWindow!();
+  h.frame();
+  expect(h.grid.pending).toBeNull();
+  expect(h.targets).toEqual([]);
+  expect(h.windows.at(-1)).toEqual({ center: 0, anchor: 120 });
+  expect(gridIntentIndices(h.windows.at(-1)!, 6, 200)).toEqual([...Array.from({ length: 12 }, (_, index) => index), 120]);
+});
+
 test('a burst prefetches once and retains its destination over a page boundary', () => {
   const h = setup(100);
   for (let i = 0; i < 5; i++) h.key(0);

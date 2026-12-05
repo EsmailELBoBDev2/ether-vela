@@ -11,6 +11,7 @@ import { guidedTvFocus } from './tv-focus';
 import { type Effects } from './translate';
 import { liteRender } from './device-tier';
 import { RouteLayout, RowScroll } from './render-shared';
+import { useSectionBackTop } from './section-back';
 
 /** Android TV grids drawn a batch at a time (GridTrack), and the remote's presses they keep: one
  * listener for all of them, each taking the presses made on its own cards. */
@@ -292,6 +293,8 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
     }
     return guidedTvFocus() ? gridFocus({ wanted: setWanted, page: nextPage, later }) : null;
   }, [intent]);
+  const resetWindow = useCallback(() => focus?.resetWindow?.(), [focus]);
+  useSectionBackTop(intent, resetWindow);
   useEffect(() => (focus ? listenGridKeys(focus) : undefined), [focus]);
   const cellValues = useRef(new Map<number, GridCellValue>());
   const spacer = useRef<HostInstance>(null);

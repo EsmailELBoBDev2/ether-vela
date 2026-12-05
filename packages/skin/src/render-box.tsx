@@ -6,7 +6,7 @@ import { paintBackground } from './background-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
-import { useSectionBackScroll, useSectionBackTarget } from './section-back';
+import { useSectionBackTop, useSectionBackTarget } from './section-back';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
@@ -651,7 +651,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
   const routeScroll = !!route && !clipsModal;
   const scrollSectionTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), []);
-  useSectionBackScroll(routeScroll && !fx.hidden, scrollSectionTop);
+  useSectionBackTop(routeScroll && !fx.hidden, scrollSectionTop);
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   useLayoutEffect(() => {
     if (!openingAtTop || env.load !== 'ready') return;

@@ -11,7 +11,7 @@
 //   memory. `ScopedRecordNode` limits record-driven updates to the section reading the record.
 import { Component, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
-import { useSectionBackScroll } from '../section-back';
+import { useSectionBackTop } from '../section-back';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
@@ -214,7 +214,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const scrollKey = runtime?.scrollKey;
   const resume = useRef(scrollKey ? pageScrollMemory.resume(scrollKey) : 0);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
-  useSectionBackScroll(!!runtime, () => {
+  useSectionBackTop(!!runtime, () => {
     resume.current = 0;
     if (scrollKey) pageScrollMemory.keep(scrollKey, 0);
     scroller.current?.scrollTo({ y: 0, animated: false });
