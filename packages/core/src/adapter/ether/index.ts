@@ -1046,7 +1046,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
 export function libraryBrowseQuery(browse: V.LibraryBrowseQuery): string {
   const { facets, ...rest } = browse;
-  const params = new URLSearchParams(query(rest).slice(1));
+  // Native collections use the authored order until a sort is selected in the collection.
+  const authoredOrder = rest.collectionId && !rest.collectionId.startsWith('facet:') && !rest.sort;
+  const params = new URLSearchParams(query(authoredOrder ? { ...rest, sort: 'server', direction: 'asc' } : rest).slice(1));
   for (const [field, values] of Object.entries(facets ?? {})) for (const value of new Set(values)) params.append(`facet.${field}`, value);
   return queryString(params);
 }

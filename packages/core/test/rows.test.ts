@@ -8,12 +8,19 @@ import { VelaError } from '../src/adapter/errors';
 const card = (id: string) => ({ id, kind: 'movie' } as Card);
 const row = (items = [card('1')]): Row => ({ id: 'r', name: 'Shelf', purpose: 'recommendation', items, nextCursor: '', continuation: 'exhausted', receipt: '', previewOnFocus: false, presentation: '', layout: 'standard', personal: false });
 describe('row See all', () => {
-  test('offers only a continuation or a locally truncated list', () => {
+  test('preserves legacy continuation and locally truncated list rules', () => {
     expect(canSeeAll(row())).toBe(false);
     expect(canSeeAll({ ...row(), continuation: 'unknown' })).toBe(false);
     expect(canSeeAll({ ...row(), continuation: 'more' })).toBe(true);
     expect(canSeeAll({ ...row(), nextCursor: 'next' })).toBe(true);
     expect(canSeeAll(row([card('1'), card('2')]), 1)).toBe(true);
+  });
+  test('an explicit See all link works on an exhausted shelf with every card visible', () => {
+    const collectionId = 'collection-id';
+    const seeAll = { href: `/vela/v0/libraries/movies/items?collectionId=${collectionId}` };
+    const shelf = { ...row(), collectionId };
+    expect(canSeeAll({ ...shelf, seeAll })).toBe(true);
+    expect(canSeeAll(shelf)).toBe(false);
   });
   test('merges pages in order, deduplicates, and rejects stalled cursors', () => {
     const first = { ...row(), nextCursor: 'a', continuation: 'more' as const };

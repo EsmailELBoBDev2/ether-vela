@@ -3,7 +3,7 @@
 // filtering set the route's parameters; paging and retrying read through core's store. Choices the
 // viewer edits are handed to `remember`, so the library opens on them next time.
 import { router } from '../router';
-import { facetCollectionQuery, libraryFilters, watchStateFacet, type LibraryQuery, type LibraryViewChoice } from '@vela/core';
+import { facetCollectionQuery, libraryFilters, watchStateFacet, type LibraryQuery, type LibraryViewChoice, type Row } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import type { CollectionState } from './collection-page';
 import type { LibraryState } from './library-page';
@@ -28,7 +28,7 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
   const inCollection = !!library.page.facetTitle || !!query.collectionId;
   // A Smart View (or a tab listing one level) reads with its own sort or direction over the route's.
   const tab = model?.tabs?.find(candidate => candidate.id === library.page.tabId);
-  const own = tab?.kind === 'view' || (tab?.kind === 'library' && tab.level) ? tab : undefined;
+  const own = !query.collectionId && (tab?.kind === 'view' || (tab?.kind === 'library' && tab.level)) ? tab : undefined;
   // Kept when the sort or direction on show changes, and when the viewer picks a sort or direction
   // even if it is the one on show (a link can show another over a saved one), unless the tab fixes
   // the field picked: a Smart View's own sort or direction stays on show, so that pick is not kept.
@@ -47,7 +47,14 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
     const facetQuery = tab ? facetCollectionQuery(target, tab) : undefined;
     if (!model?.canCollectionId && !facetQuery) return undefined;
     const card = library.page.extras?.collections.find(candidate => candidate.id === target);
-    return { target, tab, query: facetQuery ?? { sort: query.sort, direction: query.direction, collectionId: target }, card };
+    return { target, tab, query: facetQuery ?? { collectionId: target }, card };
+  };
+  const rowDestination = (row: Row) => {
+    const [path, search] = row.seeAll?.href.split('?') ?? [];
+    if (path !== `/vela/v0/libraries/${encodeURIComponent(id)}/items`) return;
+    const collectionId = new URLSearchParams(search).get('collectionId');
+    if (!collectionId) return;
+    return { query: { collectionId }, view: library.page.tabId ?? 'recommended', card: { name: row.name, facts: '' } };
   };
   const dispatch: SkinHost['dispatch'] = (action, arg) => {
     switch (action) {
@@ -108,6 +115,15 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
         ? webHref(collectionHref(id, collection.query, collection.target, collection.tab?.id ?? library.page.tabId ?? 'collections', collection.card))
         : host.href?.(action, arg);
     } : undefined,
+    openRow: host.openRow ? row => {
+      const target = rowDestination(row);
+      if (target) router.push(collectionRoute(id, target.query, target.query.collectionId, target.view, target.card));
+      else host.openRow?.(row);
+    } : undefined,
+    rowHref: host.rowHref ? row => {
+      const target = rowDestination(row);
+      return target ? webHref(collectionHref(id, target.query, target.query.collectionId, target.view, target.card)) : host.rowHref?.(row) ?? '';
+    } : undefined,
     loadMore: (on, entry) => (on === 'library' ? library.more() : on === 'row' ? library.moreRow(entry) : host.loadMore(on, entry)),
   };
 }
@@ -121,10 +137,13 @@ export function libraryHostBuilder(): (host: SkinHost, id: string, query: Librar
   let parent: SkinHost['href'], href: SkinHost['href'];
   const dispatch: SkinHost['dispatch'] = (action, arg) => latest.dispatch(action, arg);
   const loadMore: SkinHost['loadMore'] = (on, entry) => latest.loadMore(on, entry);
+  const openRow: SkinHost['openRow'] = row => latest.openRow?.(row);
+  const rowHref: SkinHost['rowHref'] = row => latest.rowHref?.(row) ?? '';
   return (host, id, query, library, remember) => {
     latest = libraryHost(host, id, query, library, remember);
     if (!href || host.href !== parent) { parent = host.href; href = (action, arg) => latest.href?.(action, arg); }
-    return { ...latest, dispatch, href: latest.href ? href : undefined, loadMore };
+    return { ...latest, dispatch, href: latest.href ? href : undefined, loadMore,
+      openRow: latest.openRow ? openRow : undefined, rowHref: latest.rowHref ? rowHref : undefined };
   };
 }
 

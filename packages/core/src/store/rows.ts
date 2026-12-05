@@ -8,9 +8,9 @@ import { supersededRow } from '../adapter/errors';
 import { hasLateLibraries } from '../adapter/capabilities';
 import { withNamedLibraries } from '../library-order';
 
-/** A bounded shelf may also hold a complete, locally available list. */
-export function canSeeAll(row: Pick<Row, 'items' | 'nextCursor' | 'continuation'>, visible = row.items.length): boolean {
-  return row.continuation === 'more' || !!row.nextCursor || row.items.length > visible;
+/** A shelf can link to a collection, a continuation, or more cards it already holds. */
+export function canSeeAll(row: Pick<Row, 'items' | 'nextCursor' | 'continuation' | 'seeAll'>, visible = row.items.length): boolean {
+  return !!row.seeAll?.href || row.continuation === 'more' || !!row.nextCursor || row.items.length > visible;
 }
 export function mergeRow(previous: Row, page: Row): Row {
   if (page.continuation === 'more' && (!page.nextCursor || page.nextCursor === previous.nextCursor)) throw new Error('Invalid row continuation');

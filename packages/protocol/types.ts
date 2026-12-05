@@ -346,6 +346,9 @@ export interface Row { id: ID;
   key?: ID;
   name: string; purpose: RowPurpose;
   receiptToken: string; presentation?: 'ranked'; previewOnFocus?: boolean; items: RowEntry[]; nextCursor?: Cursor; continuation: 'more' | 'exhausted' | 'unknown';
+  /** A collection represented by this shelf, with a browse link when available. */
+  collectionId?: ID;
+  seeAll?: { href: string };
   /** `tracks`: the items are track leaves with a duration and an album or artist parent (title.media.parents). */
   layout?: RowLayout; card?: RowCard;
   /** The items' media role (movie, show, episode, album, artist, track, playlist, audiobook, book, collection, channel, …). */
