@@ -300,7 +300,7 @@ export function Pill({
     state,
     {
       hover: primary
-        ? { 'background-color': '#ffffff' }
+        ? { 'background-color': '$ui.inkHover' }
         : { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },
       focus: {
         ...(fillOnFocus ? filledPillFocus(look.still) : {}),

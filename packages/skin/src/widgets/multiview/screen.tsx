@@ -183,8 +183,8 @@ export function MultiviewScreen({ controller, Player, channels, onLeave }: Multi
         <View style={{ position: 'absolute', left: gap + 8, bottom: gap + 8, zIndex: 6 }}>
           <Press label={msg('multiview.close')} onPress={() => { if (!back.current()) onLeave(); }} style={({ hovered }) => ({
             height: 36, paddingHorizontal: 14, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 6,
-            backgroundColor: hovered ? 'rgba(11, 15, 26, 0.92)' : 'rgba(11, 15, 26, 0.72)', borderWidth: 1, borderColor: look.edge })}>
-            <Line look={look} size={13} weight={650}>{view.fullscreen >= 0 ? msg('multiview.backToGrid') : msg('multiview.close')}</Line>
+            backgroundColor: hovered ? alpha(look.media, 0.92) : look.previewShade, borderWidth: 1, borderColor: look.edge })}>
+            <Line look={look} color={look.previewInk} size={13} weight={650}>{view.fullscreen >= 0 ? msg('multiview.backToGrid') : msg('multiview.close')}</Line>
           </Press>
         </View>
       ) : null}
@@ -432,8 +432,8 @@ function TileTarget({ tile, rect, look, focusable, preferred, channelName, targe
         <View style={{ position: 'absolute', right: 8, top: 8 }} {...keep}>
           <Press label={msg('multiview.title')} onPress={onOptions} style={({ hovered: over }) => ({
             width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
-            backgroundColor: over ? 'rgba(11, 15, 26, 0.92)' : 'rgba(11, 15, 26, 0.7)' })}>
-            <Line look={look} size={16} weight={800}>⋯</Line>
+            backgroundColor: over ? alpha(look.media, 0.92) : look.previewShade })}>
+            <Line look={look} color={look.previewInk} size={16} weight={800}>⋯</Line>
           </Press>
         </View>
       ) : null}
