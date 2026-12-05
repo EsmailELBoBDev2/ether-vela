@@ -61,6 +61,8 @@ export interface AuthState {
   serverVersion: string;
   viewer: string;
   viewerId: string;
+  /** The roster account that owns the selected viewer session. */
+  accountId?: string;
   crossServerSearch?: boolean;
   passwordAvailable: boolean;
   plexAvailable: boolean;
@@ -476,7 +478,7 @@ export class Auth {
   private noServer(): void {
     this.cancelReconnect();
     this.patch({
-      phase: 'signed-out', serverId: '', serverKind: '', serverName: '', serverVersion: '', viewer: '', viewerId: '',
+      phase: 'signed-out', serverId: '', serverKind: '', serverName: '', serverVersion: '', viewer: '', viewerId: '', accountId: undefined,
       passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeAvailable: false, plexSwitching: false, plexRelink: false, plex: null, secureOrigin: '', error: '',
       revision: this.session.epoch, quick: null,
     });
@@ -539,6 +541,7 @@ export class Auth {
       serverVersion: this.versions.get(connection.record.id) ?? '',
       viewer: tokens?.viewer.name ?? '',
       viewerId: tokens?.viewer.id ?? '',
+      accountId: tokens && connection.credentials instanceof ServerCredentials ? connection.credentials.viewerSelection?.accountId : undefined,
       ...options,
       ...(viewerAdapter ? {
         plexHomeAvailable: sameViewer && previous.plexHomeAvailable,

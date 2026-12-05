@@ -10,7 +10,7 @@ import { Platform, View } from 'react-native';
 import { useVela } from '../../src/vela';
 import { backFromNavigation } from '@vela/skin/src/menu-key';
 import { systemTvFocus } from '@vela/skin/src/tv-focus';
-import { safeReturnTo } from '../../src/return-to';
+import { scopedReturnTo } from '../../src/return-to';
 import { returnSearchQuery } from '../../src/search-address';
 
 export default function SignIn() {
@@ -21,8 +21,8 @@ export default function SignIn() {
   const plexHome = auth.plex?.state === 'profiles' || servers.plex?.state === 'profiles';
   usePreventRemove(systemTvFocus() && plexHome, backFromNavigation);
   const app = useVela();
-  const params = useLocalSearchParams<{ returnTo?: string | string[]; addViewer?: string }>();
-  const returnTo = safeReturnTo(params.returnTo);
+  const params = useLocalSearchParams<{ returnTo?: string | string[]; returnToServer?: string; returnToOwner?: string; addViewer?: string }>();
+  const returnTo = scopedReturnTo(params.returnTo, params.returnToServer, params.returnToOwner, auth);
   const addingRoute = params.addViewer === '1';
   useEffect(() => () => session.auth.cancelAddViewer(), [session]);
   useEffect(() => {
