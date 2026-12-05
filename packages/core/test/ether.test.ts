@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { refreshIdempotencyKey } from '../src/adapter/ether/transport';
 import { EtherAdapter } from '../src/adapter/ether';
-import type { PlayerObservation } from '../src/wire';
+import type { PlayerObservation, VersionItem } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
 import { Catalogue } from '../src/store/catalogue';
 import { StateBox } from '../src/store/state';
 import type { Session } from '../src/store/session';
+import { sessionVersionsOf } from '../src/store/session-versions';
 import type { VelaState } from '../src/store';
 import { FakeCredentials, restoreFetch, routeFetch, tokens, type Seen } from './helpers';
 
@@ -16,6 +17,32 @@ const ether = (credentials = new FakeCredentials(), onRejected?: () => void) => 
 const searchAnswer = { query: 'heat', generation: 1, items: [], continuation: 'exhausted' };
 
 describe('EtherAdapter', () => {
+  test('parses stereo metadata in catalogue and playback version menus without restricting layouts', async () => {
+    const base: VersionItem = { id: 'flat', label: '1080p', recommended: true, availability: 'instant' };
+    const versions: VersionItem[] = [
+      base,
+      { ...base, id: 'stereo', stereo3d: { layout: 'top-bottom', packing: 'half' } },
+      { ...base, id: 'future', stereo3d: { layout: 'future-layout' } },
+    ];
+    const reply = { sessionId: 'watch', sourceGeneration: 1, versions };
+    routeFetch({
+      'GET /vela/v0/titles/film/versions': { titleId: 'film', selectedVersionId: base.id, versions },
+      'POST /vela/v0/playback': reply,
+      'POST /vela/v0/sessions/watch/commands': reply,
+    });
+    const adapter = ether();
+    const client = { device: { id: 'web-1', name: 'Web', platform: 'web', appVersion: '1' },
+      protocolVersions: [0], containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'],
+      subtitleFormats: [], hls: false, mse: false };
+    const start = await adapter.startPlayback({ titleId: 'film', client, idempotencyKey: 'play' });
+    expect(start).toHaveProperty('versions', versions);
+    expect((await adapter.titleVersions('film')).versions).toEqual(versions);
+    const plan = await adapter.switchVersion('watch', { kind: 'version', versionId: 'stereo',
+      positionSeconds: 0, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'switch' });
+    expect(plan.versions).toEqual(versions);
+    expect(sessionVersionsOf(plan)?.versions).toEqual(versions);
+  });
+
   test('plugin level actions narrow the viewer policy while omitted declarations retain defaults', async () => {
     routeFetch({
       'GET /vela/v0/capabilities': { features: { notInterested: { available: true, thumbsUp: true }, removeFromContinue: { available: true } } },

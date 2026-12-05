@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { VersionItem } from '@vela/core';
-import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionSummary, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
+import { convertedFrom, playingElsewhere, preparingRetry, selectedVersion, titleVersionArg, versionAvailability, versionBadge, versionChips, versionControlLayout, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionSheetEntry, versionSheetFacts, versionStereoLabel, versionSummary, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../src/widgets/versions';
 
 test('a tall version card keeps its content clear of the rounded focus stroke', () => {
   const square = versionControlLayout(4);
@@ -28,6 +28,22 @@ test('version presentation applies badge priority and tidy, de-duplicated chips'
   expect(versionChips(version)).toEqual(['4K', 'Dolby Vision', 'HEVC', 'Dolby Atmos', 'TrueHD', '7.1', 'Remux', 'Director’s Cut', 'English', '63.1 GB']);
   expect(versionMenuChips(version)).toEqual(['Your choice', '4K', 'Dolby Vision', 'Dolby Atmos', '63.1 GB']);
   expect(versionAvailability(version)).toBe('May take a moment to prepare');
+});
+
+test('stereo rows replace the leading 3D prefix with a chip and spell out the layout', () => {
+  const label = '3D · Half Top/Bottom · 4K · Extended · 123 GB';
+  const legacy = { ...version, label, releaseName: label };
+  const stereo: VersionItem = { ...legacy, stereo3d: { layout: 'top-bottom', packing: 'half' } };
+  expect(versionLabel(legacy)).toBe(label);
+  expect(versionMenuChips(legacy)).not.toContain('3D');
+  expect(versionStereoLabel(legacy)).toBe('');
+  expect(versionLabel(stereo)).toBe('Half Top/Bottom · 4K · Extended · 123 GB');
+  expect(versionSheetFacts(stereo)).toMatchObject({ name: versionLabel(stereo), release: '' });
+  expect(versionMenuChips(stereo)).toEqual(['3D', ...versionMenuChips(legacy)]);
+  expect(versionStereoLabel(stereo)).toBe('3D, half top and bottom');
+  expect(versionLabel({ ...stereo, label: 'Extended Cut' })).toBe('Extended Cut');
+  expect(versionStereoLabel({ ...stereo, stereo3d: { layout: 'side-by-side', packing: 'full' } })).toBe('3D, full side by side');
+  expect(versionStereoLabel({ ...stereo, stereo3d: { layout: 'future-layout' } })).toBe('3D, future layout');
 });
 
 test('an unavailable source or an ineligible delivery prevents a working version choice', () => {
