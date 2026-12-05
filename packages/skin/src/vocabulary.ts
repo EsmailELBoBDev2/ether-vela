@@ -350,6 +350,14 @@ export const VOCABULARY: Record<string, Accessor> = {
   // values read standard), its card (poster|landscape|square|round, or ''), the items' media role,
   // whether its titles are the viewer's own, its library and experience (watch|listen|read|gallery|live).
   'row.layout': c => c.row?.layout ?? '',
+  'row.libraryLayout': ({ row }, { route, library }) => {
+    if (!row) return '';
+    if (route === 'library' && library?.view === 'recommended' && library.model?.kind === 'shows'
+      && row.layout === 'standard' && !row.card && row.presentation !== 'ranked'
+      && (row.purpose === 'continue' || row.purpose === 'nextUp')
+      && row.items.length > 0 && row.items.every(item => item.kind === 'episode')) return 'wide';
+    return row.layout;
+  },
   'row.card': c => c.row?.card ?? '',
   'row.role': c => c.row?.role ?? '',
   'row.personal': c => (c.row ? yes(c.row.personal) : ''),
