@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { audioKey, isLiked, playingItem, runAudioKey, setTitleLiked, type Vela as Store } from '@vela/core';
 import { holdBack } from '@vela/skin/src/menu-key';
-import { isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
+import { isTvFocus } from '@vela/skin/src/tv-focus';
 import { listeningWords, type Listening } from '@vela/skin/src/blocks/listen/listening';
 import { MusicKeysSheet } from './keys-sheet';
 
@@ -88,21 +88,15 @@ export function ListenKeys({ store, app }: { store: Store; app: ListenKeysApp })
   return <MusicKeysSheet open={open} close={close} listening={app.listening} />;
 }
 
-/**
- * The TV remote's Menu/Back inside the audio app. tvOS gives Menu to the app only while something
- * holds it (menu-key.ts); an audio page is not a screen of its own, so Menu on an album would leave
- * Vela for the system's Home. Held on every page but the app's home, Menu goes back a page, as Back
- * does on Android TV; on the app's home the sections' fallback hold takes it to Vela's Home. Search
- * is one of the app's roots: Back from it goes to the app's home on both TVs.
- */
-export function useListenBack({ active = true, home, searching, back, toHome }: { active?: boolean; home: boolean; searching: boolean; back(): boolean; toHome(): void }): void {
-  const latest = useRef({ back, toHome });
-  latest.current = { back, toHome };
+/** Music Search is a rail root. The section navigator owns Back for pushed pages. */
+export function useListenBack({ active = true, searching, toHome }: { active?: boolean; searching: boolean; toHome(): void }): void {
+  const latest = useRef(toHome);
+  latest.current = toHome;
   useEffect(() => {
-    if (!active || home || !(systemTvFocus() || isTvFocus() && searching)) return;
+    if (!active || !searching || !isTvFocus()) return;
     return holdBack(() => {
-      if (searching || !latest.current.back()) latest.current.toHome();
+      latest.current();
       return true;
     });
-  }, [active, home, searching]);
+  }, [active, searching]);
 }

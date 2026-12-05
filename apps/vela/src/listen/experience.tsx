@@ -1,7 +1,6 @@
 // The listen experience's non-visual behaviour beside its documents (ExperienceView draws the pages):
 // the keyboard with its `?` sheet, and the TV Menu/Back hold. Mount it once with the library route
 // that shows the experience; it is the same module the music widgets use (./keys.tsx).
-import { router } from '../router';
 import { useMemo } from 'react';
 import type { Vela as Store } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
@@ -30,8 +29,7 @@ export function ListenBehaviour({ store, libraryId, place, go, toggleQueue }: Li
   const listening = listeningOf(useVelaState(state => state.libraries.value?.find(library => library.id === libraryId)?.media));
   const app = useMemo(() => listenKeysApp(listening, place, go, toggleQueue), [listening, place, go, toggleQueue]);
   useListenBack({
-    home: place.page === 'home', searching: place.page === 'search',
-    back: () => { if (!router.canGoBack()) return false; router.back(); return true; },
+    searching: place.page === 'search',
     toHome: () => go({ page: 'home', params: {} }, { replace: true }),
   });
   return <ListenKeys store={store} app={app} />;

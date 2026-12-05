@@ -13,7 +13,7 @@
 // is not "held" for the pushed screens above it.
 import { useSyncExternalStore } from 'react';
 import { BackHandler, Platform, TVEventControl } from 'react-native';
-import { backHolds } from './back-holds';
+import { backHolds, type BackHoldOptions } from './back-holds';
 import { systemTvFocus } from './tv-focus';
 
 const holds = backHolds({
@@ -33,9 +33,9 @@ const holds = backHolds({
 
 /**
  * While held, Back (Menu on tvOS) runs `onBack` first; it answers whether it handled the press. A
- * `fallback` hold runs only when no other hold is open.
+ * `route` hold runs after transient controls decline. A `fallback` hold runs last.
  */
-export function holdBack(onBack: () => boolean, options: { fallback?: boolean } = {}): () => void {
+export function holdBack(onBack: () => boolean, options: BackHoldOptions = {}): () => void {
   if (Platform.OS === 'web') return () => undefined;
   return holds.hold(onBack, options);
 }

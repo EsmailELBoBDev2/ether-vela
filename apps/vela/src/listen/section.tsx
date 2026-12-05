@@ -71,17 +71,9 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   const go = useCallback((next: MusicPlace) => {
     router.push({ pathname: '/library/[id]', params: { id: libraryId, m: placeParam(next) } });
   }, [libraryId]);
-  // tvOS gives Menu to the app only while something holds it (menu-key.ts); a music page is not a
-  // screen of its own, so Menu on an album left Vela for the system's Home. Held on every page but
-  // music Home, Menu goes back a page, as Back does on Android TV; on music Home the sections'
-  // fallback hold takes it to Vela's Home, as from any other section's root.
-  // Search is one of the rail's roots: Back from it goes to music Home on both TVs, whatever page
-  // it was opened from (then, from music Home, to Vela's Home).
-  const home = place.kind === 'home';
   const searching = place.kind === 'search';
   useListenBack({
-    active: focused, home, searching,
-    back: () => { if (!router.canGoBack()) return false; router.back(); return true; },
+    active: focused, searching,
     toHome: () => router.replace({ pathname: '/library/[id]', params: { id: libraryId } }),
   });
   const app = useMemo<MusicApp>(() => ({

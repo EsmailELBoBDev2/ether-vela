@@ -19,7 +19,7 @@ import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../..
 import { trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
 import { holdBack } from '@vela/skin/src/menu-key';
-import { guidedTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
+import { guidedTvFocus, isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 
 export default function SectionsLayout() {
@@ -28,7 +28,7 @@ export default function SectionsLayout() {
 }
 
 function SectionsContent() {
-  const { state } = Navigator.useContext();
+  const { state, navigation } = Navigator.useContext();
   const activeRoute = state.routes[state.index];
   const pathname = usePathname();
   const navigationFocused = useIsFocused();
@@ -77,22 +77,22 @@ function SectionsContent() {
     previousOrder.current = order;
   }, [key, order]);
 
-  // tvOS gives Menu to the app only while something holds it (menu-key.ts); otherwise Menu leaves
-  // Vela for the system's Home, from any section. Android TV's Back goes to Vela's Home first, so on
-  // tvOS each section but Home holds it too, as a fallback for whatever else is open (a menu, Now
-  // Playing, a music page going back a page): Menu on a page inside the section goes back, on the
-  // section's root to Home, and on Home it leaves Vela.
-  // A plugin section opened by a deep link may have no Home in its Android history.
-  const menuBack = focused && (systemTvFocus() || rootBackLeavesApp && (section.current.route === 'screen' || section.current.route === 'calendar'))
-    ? sectionBack(state.routes, state.index) : null;
+  // Retained section pages can be drawn without a mounted route descriptor. Pop the
+  // section stack directly so Back can reach the previous page from any focused control.
+  const back = focused ? sectionBack(state.routes, state.index) : null;
+  const popPage = isTvFocus() && back === 'back';
+  const goHome = back === 'home' && (systemTvFocus()
+    || rootBackLeavesApp && (section.current.route === 'screen' || section.current.route === 'calendar'));
   useEffect(() => {
-    if (!menuBack) return;
-    return holdBack(() => {
-      if (menuBack === 'back' && router.canGoBack()) router.back();
-      else switchSection(options => router.dismissTo('/', options));
+    if (popPage) return holdBack(() => {
+      navigation.dispatchSync({ type: 'POP', target: state.key, payload: { count: 1 } });
+      return true;
+    }, { route: true });
+    if (goHome) return holdBack(() => {
+      switchSection(options => router.dismissTo('/', options));
       return true;
     }, { fallback: true });
-  }, [menuBack]);
+  }, [popPage, goHome, navigation, state.key]);
 
   const session = useVelaState(state => state.auth.revision);
   const content = useMemo(() => (

@@ -1,6 +1,6 @@
 // The bookkeeping behind menu-key.ts, free of React Native so it can be tested: which holds are open,
-// which one takes a Back press, and when tvOS's menu key must be enabled. Ordinary holds get the
-// first chance to handle a press, whatever order the holds were made in.
+// which one takes a Back press, and when tvOS's menu key must be enabled. Open controls get
+// the first chance, then route history, then root fallbacks.
 
 /** A removal this soon after Back was handled is that same press reaching the native stack. */
 export const SAME_PRESS_MS = 600;
@@ -15,8 +15,15 @@ export interface BackPlatform {
   cancel(timer: unknown): void;
 }
 
+export interface BackHoldOptions {
+  fallback?: boolean;
+  /** A route pop takes precedence over root fallbacks and yields to open overlays. */
+  route?: boolean;
+}
+
 export function backHolds(platform: BackPlatform) {
   const held: (() => boolean)[] = [];
+  const routes: (() => boolean)[] = [];
   const fallbacks: (() => boolean)[] = [];
   const listeners = new Set<() => void>();
   let removeBackListener: (() => void) | undefined;
@@ -39,14 +46,14 @@ export function backHolds(platform: BackPlatform) {
     }
     return false;
   };
-  const onHardwareBack = () => dispatch(held) || dispatch(fallbacks);
+  const onHardwareBack = () => dispatch(held) || dispatch(routes) || dispatch(fallbacks);
   return {
-    hold(onBack: () => boolean, options: { fallback?: boolean } = {}): () => void {
-      const list = options.fallback ? fallbacks : held;
+    hold(onBack: () => boolean, options: BackHoldOptions = {}): () => void {
+      const list = options.route ? routes : options.fallback ? fallbacks : held;
       // Use a distinct registration even if two owners share the same callback.
       const handler = () => onBack();
       list.push(handler);
-      if (held.length + fallbacks.length === 1) {
+      if (held.length + routes.length + fallbacks.length === 1) {
         removeBackListener = platform.listen(onHardwareBack);
         platform.menuKey?.(true);
       }
@@ -56,7 +63,7 @@ export function backHolds(platform: BackPlatform) {
         if (released) return;
         released = true;
         list.splice(list.indexOf(handler), 1);
-        if (held.length + fallbacks.length === 0) {
+        if (held.length + routes.length + fallbacks.length === 0) {
           removeBackListener?.();
           removeBackListener = undefined;
           platform.menuKey?.(false);
@@ -68,7 +75,7 @@ export function backHolds(platform: BackPlatform) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    /** Something open (not a fallback) holds Back, or a press was just handled. */
+    /** An open control holds Back, or a press was just handled. */
     held: () => held.length > 0 || samePress(),
     /** A pushed screen's removal: unless the press was already handled, the innermost real hold takes it. */
     fromNavigation(): void {
