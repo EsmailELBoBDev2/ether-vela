@@ -41,4 +41,15 @@ function protectedSecrets(userData, safeStorage) {
   };
 }
 
-module.exports = { protectedSecrets };
+// The renderer's synchronous secrets request: Electron sends the first value assigned to
+// returnValue, so the whole reply is decided here and assigned once by the caller.
+function secretsReply(trusted, secrets, method, key, value) {
+  if (!trusted) return { ok: false };
+  try {
+    if (method === 'get') return { ok: true, value: secrets.get(key) };
+    if (method === 'set') { secrets.set(key, value); return { ok: true }; }
+  } catch { /* Keep secret values and storage errors out of IPC and logs. */ }
+  return { ok: false };
+}
+
+module.exports = { protectedSecrets, secretsReply };

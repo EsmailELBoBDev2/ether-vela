@@ -11,7 +11,7 @@ const { attachLoadGuard } = require('./load-guard');
 const { bundleServer } = require('./bundle-server');
 const { Downloads, dispatch: downloadsCall } = require('./downloads');
 const { downloadsRoot, downloadsRoute } = require('./downloads-paths');
-const { protectedSecrets } = require('./secrets');
+const { protectedSecrets, secretsReply } = require('./secrets');
 const { attachRequestHeaders } = require('./embed-referrer');
 const nativeAdapter = loadNativeHost();
 const fs = require('node:fs');
@@ -259,12 +259,7 @@ if (!app.requestSingleInstanceLock()) {
       && event.senderFrame?.url.startsWith(START);
     const secrets = protectedSecrets(app.getPath('userData'), safeStorage);
     ipcMain.on('vela:secrets', (event, method, key, value) => {
-      event.returnValue = { ok: false };
-      if (!trusted(event)) return;
-      try {
-        if (method === 'get') event.returnValue = { ok: true, value: secrets.get(key) };
-        if (method === 'set') { secrets.set(key, value); event.returnValue = { ok: true }; }
-      } catch { /* Keep secret values and storage errors out of IPC and logs. */ }
+      event.returnValue = secretsReply(trusted(event), secrets, method, key, value);
     });
     // Every document's preload checks in before the page's scripts run; the guard reloads a
     // document that finishes loading without it.

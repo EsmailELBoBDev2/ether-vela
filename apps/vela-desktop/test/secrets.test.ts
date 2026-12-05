@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const { protectedSecrets } = require('../secrets');
+const { protectedSecrets, secretsReply } = require('../secrets');
 
 test('protected secrets persist ciphertext and distinguish an empty value from a missing key', () => {
   const directory = mkdtempSync(join(tmpdir(), 'vela-secret-test-'));
@@ -30,4 +30,19 @@ test('protected secrets persist ciphertext and distinguish an empty value from a
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('the secrets reply is decided before it is sent: stored values come back, failures and untrusted frames do not', () => {
+  const store = new Map<string, string>([['vela.token', 'abc']]);
+  const secrets = {
+    get: (key: string) => store.get(key) ?? null,
+    set: (key: string, value: string) => { if (key === 'vela.locked') throw new Error('locked'); store.set(key, value); },
+  };
+  expect(secretsReply(true, secrets, 'get', 'vela.token')).toEqual({ ok: true, value: 'abc' });
+  expect(secretsReply(true, secrets, 'get', 'vela.missing')).toEqual({ ok: true, value: null });
+  expect(secretsReply(true, secrets, 'set', 'vela.next', 'xyz')).toEqual({ ok: true });
+  expect(store.get('vela.next')).toBe('xyz');
+  expect(secretsReply(true, secrets, 'set', 'vela.locked', 'x')).toEqual({ ok: false });
+  expect(secretsReply(false, secrets, 'get', 'vela.token')).toEqual({ ok: false });
+  expect(secretsReply(true, secrets, 'delete', 'vela.token')).toEqual({ ok: false });
 });
