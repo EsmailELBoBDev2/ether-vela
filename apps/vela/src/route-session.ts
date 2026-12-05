@@ -1,5 +1,19 @@
 import type { NavigationState } from 'expo-router';
 
+/** Keep cold links and same-viewer reauthentication. A route from a prior visit
+ * stays stale even when its original viewer becomes active again. */
+export function shouldResetRoute(
+  previousOwner: string | undefined,
+  currentOwner: string,
+  serverChanged: boolean,
+  routeVisit: number | undefined,
+  currentVisit: number,
+): boolean {
+  return !!currentOwner && (serverChanged
+    || (previousOwner !== undefined && previousOwner !== currentOwner)
+    || (routeVisit !== undefined && routeVisit !== currentVisit));
+}
+
 type RouteTree = {
   index?: number;
   routes: readonly { key?: string; state?: RouteTree }[];

@@ -9,7 +9,7 @@ import type { SkinDocument } from '@vela/protocol/skin';
 // server sends the viewer to /sign-in.
 import { useNavigationContainerRef, usePathname, useRootNavigationState } from 'expo-router';
 import { routeOwner } from './return-to';
-import { homeReset, focusedRouteKey } from './route-session';
+import { homeReset, focusedRouteKey, shouldResetRoute } from './route-session';
 import { router } from './router';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform } from 'react-native';
@@ -332,7 +332,8 @@ function useRouteSession(state: VelaState): void {
   const lastServer = useRef('');
   const serverChanged = useRef(false);
   // Browser Back can restore a snapshot even after the in-app stack was reset.
-  const visited = useRef(new Map<string, string>());
+  const visit = useRef(0);
+  const visited = useRef(new Map<string, number>());
   const sequence = useRef(0);
   const allowed = offlineAccess(state, pathname);
   const waiting = (phase === 'offline' || phase === 'signed-out') && state.downloads.supported && !state.downloads.hydrated;
@@ -342,17 +343,18 @@ function useRouteSession(state: VelaState): void {
     lastServer.current = serverId;
     if (phase !== 'signed-in' || !key || !currentOwner) return;
     const previous = lastViewer.current;
-    const routeViewer = visited.current.get(key);
+    const routeVisit = visited.current.get(key);
     const reset = homeReset(navigationState, sequence.current);
     if (!reset) return;
     sequence.current = reset.payload.routeKeySeq;
-    if (serverChanged.current || previous && previous.owner !== currentOwner || routeViewer && routeViewer !== currentOwner) {
-      lastViewer.current = { serverId, owner: currentOwner };
+    lastViewer.current = { serverId, owner: currentOwner };
+    if (shouldResetRoute(previous?.owner, currentOwner, serverChanged.current, routeVisit, visit.current)) {
+      if (serverChanged.current || previous?.owner !== currentOwner) visit.current++;
       serverChanged.current = false;
-      navigation.dispatch(reset);
+      // Replace the entire sections navigator before queued route restores can use its state.
+      navigation.dispatchSync(reset);
     } else {
-      lastViewer.current = { serverId, owner: currentOwner };
-      if (!SIGNED_OUT_ROUTES.includes(pathname)) visited.current.set(key, currentOwner);
+      if (!SIGNED_OUT_ROUTES.includes(pathname)) visited.current.set(key, visit.current);
     }
   }, [currentOwner, key, navigation, navigationState, pathname, phase, serverId]);
 
@@ -397,10 +399,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const fontsReady = fontRevision > 0;
   const nativeFontRevision = Platform.OS === 'web' ? undefined : fontRevision;
   const origin = state.servers.list.find(s => s.selected)?.origin ?? '';
-  // Open menus and panels belong to the session they were opened in: signing out or in, or
-  // switching server, closes them (a menu left open on sign-out would greet the next sign-in).
+  // Open menus and panels belong to the viewer and sign-in state they were opened in.
   const { resetFlags } = view;
-  const session = `${state.auth.phase === 'signed-in'}|${origin}`;
+  const session = `${state.auth.phase === 'signed-in'}|${routeOwner(state.auth)}|${origin}`;
   useEffect(() => resetFlags(), [session, resetFlags]);
 
   const appearance = state.appearance.value;
