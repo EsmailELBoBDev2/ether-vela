@@ -19,7 +19,7 @@ if (server) {
   }
 }
 
-function mockTarget(browser: 'chromium' | 'webkit', port: number) {
+function mockTarget(browser: Parameters<typeof mutedBrowser>[0], port: number) {
   const name = `mock-${browser}`;
   const url = `http://127.0.0.1:${port}/vela/`;
   return {
@@ -63,7 +63,11 @@ export default {
   projectId: 'vela-release-gates-mock',
   tests: 'tests/e2e/mock/**/*.e2e.ts',
   // Each browser starts with the same watch state and fault counters.
-  targets: [mockTarget('chromium', 43253), mockTarget('webkit', 43255)],
+  targets: [
+    mockTarget('chromium', 43253),
+    mockTarget('webkit', 43255),
+    ...(process.env.VELA_E2E_MOCK_FIREFOX === '1' ? [mockTarget('firefox', 43257)] : []),
+  ],
   agents: {
     default: {
       executor: codex({
