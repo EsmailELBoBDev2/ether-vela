@@ -58,10 +58,19 @@ const lastPlayback = (browser: Browser) => browser.evaluate(async () => {
   throw new Error('playback request was not captured within 15 seconds');
 }) as Promise<Capture>;
 
+// The title played here, and its watch state on the mock: playing it writes a position there.
+const TITLE = 'title-4-2';
+const watchPath = `/__admin/download-watch/${TITLE}`;
+
 describe('Settings deterministic release gate', () => {
   test('streaming quality chosen in Settings stays with the viewer and caps the next playback', async ({ app, browser, screen }) => {
     await browser.addInitScript(simulatedNetwork);
     await signInMockViewer(app, screen);
+    const savedWatch = await browser.evaluate(async path => {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error('Reading mock watch state failed');
+      return response.json();
+    }, watchPath);
     try {
       // Chosen before anything plays.
       await openSettings(screen);
@@ -107,9 +116,9 @@ describe('Settings deterministic release gate', () => {
 
       // On Wi-Fi the next playback asks for 720p at most, and the player's menu shows the same choice.
       await clearPlayback(browser);
-      await app.open('/vela/watch/title-4-2?positionSeconds=0');
+      await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
       await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
-      expect(await lastPlayback(browser)).toMatchObject({ titleId: 'title-4-2', client: { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 } });
+      expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 } });
       // The menu is the player's own: what it shows needs no picture to have arrived.
       await screen.getByTestId('player-quality-button').tap();
       await expect(chosen(screen, 'On Wi-Fi', '720p')).toHaveAttribute('aria-checked', 'true');
@@ -126,11 +135,16 @@ describe('Settings deterministic release gate', () => {
       await expect(screen.getByText('On mobile data now · from the next title')).toBeVisible();
       await leaveSettings(screen);
       await clearPlayback(browser);
-      await app.open('/vela/watch/title-4-2?positionSeconds=0');
+      await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
       await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
-      expect(await lastPlayback(browser)).toMatchObject({ titleId: 'title-4-2', client: { maxWidth: 854, maxHeight: 480, maxBitrate: 1_500_000 } });
+      expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 854, maxHeight: 480, maxBitrate: 1_500_000 } });
       await screen.getByTestId('player-close').tap();
     } finally {
+      // Leaves any player open, then puts the title's watch state back.
+      await app.open('/vela/');
+      expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+      })).status, { path: watchPath, saved: savedWatch })).toBe(200);
       await browser.evaluate(() => {
         try {
           sessionStorage.removeItem('vela-e2e-network');
