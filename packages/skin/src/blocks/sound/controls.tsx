@@ -9,6 +9,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { useHost } from '../../host';
 import { NO_RING, useInteraction } from '../../widgets/common/controls';
 import { useFocusClaim } from '../../widgets/common/focus-claim';
+import { tvFocusOutline } from '../../tv-focus';
 import { useLook, type Look } from '../../widgets/common/look';
 
 const web = Platform.OS === 'web';
@@ -79,7 +80,8 @@ export function Chip({ label, on, onPress, disabled = false, height = 32, prefer
       accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} {...(web ? { 'aria-checked': on } : {})}
       style={[NO_RING, { ...controlHeight(height), paddingHorizontal: 14, borderRadius: height / 2, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
         // A hairline keeps an unchosen chip visible where the control tone is the surface's own.
-        borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 }, state.focus && !disabled ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {}, transition('background-color', 120)]}>
+        borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 }, state.focus && !disabled ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {},
+        tvFocusOutline(state.focus && !disabled, m.ui.ink), transition('background-color', 120)]}>
       <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>
     </Pressable>
   );

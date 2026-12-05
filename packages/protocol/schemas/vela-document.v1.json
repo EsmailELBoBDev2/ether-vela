@@ -3119,13 +3119,13 @@
             "manageLibraries": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
+            "playbackSettings": {
+              "$ref": "#/$defs/ProfileMenuEntryLook"
+            },
             "playlists": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "servers": {
-              "$ref": "#/$defs/ProfileMenuEntryLook"
-            },
-            "settings": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "signOut": {

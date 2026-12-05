@@ -238,7 +238,7 @@ export type BlockNode = SectionsNode | ShelfNode | GridNode | TabsNode | TableNo
 export type Node = BoxNode | TextNode | ImageNode | IconNode | RepeatNode | UseNode | SlotNode | WidgetNode | BlockNode | ProfileMenuNode;
 
 /** Renderer 22: the profile menu's entries, which the app supplies (docs/skin-schema.md: Profile menu). */
-export type ProfileMenuEntryId = 'viewer' | 'switchProfile' | 'playlists' | 'downloads' | 'manageLibraries' | 'settings' | 'appearance' | 'trailerPreviews' | 'confirmExit'
+export type ProfileMenuEntryId = 'viewer' | 'switchProfile' | 'playlists' | 'downloads' | 'manageLibraries' | 'playbackSettings' | 'appearance' | 'trailerPreviews' | 'confirmExit'
   | 'servers' | 'addServer' | 'signOut' | 'about';
 
 /** Renderer 22: the profile menu. The node is the menu's box (its style, variants, motion, role, `escape` and

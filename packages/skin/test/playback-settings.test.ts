@@ -64,5 +64,7 @@ describe('Settings groups', () => {
     const menus = readFileSync(join(src, 'player/menus.tsx'), 'utf8');
     expect(menus).toContain("from '../playback-settings'");
     expect(menus).not.toContain("'player.autoplayAfter'");
+    // A chosen chip is filled in ink, so a TV marks focus with an outline outside it, not a shadow.
+    expect(readFileSync(join(src, '../blocks/sound/controls.tsx'), 'utf8')).toContain('tvFocusOutline(state.focus && !disabled');
   });
 });
