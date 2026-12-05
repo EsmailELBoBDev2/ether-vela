@@ -15,7 +15,7 @@ function sectionBack() {
   const scrollers = new Map<() => void, string>();
   const suspended = new Set<string>();
 
-  const destination = (contentFocused: boolean) => {
+  const header = () => {
     let tab: Focusable | undefined;
     let navigation: Focusable | undefined;
     let current: Focusable | null = null;
@@ -24,10 +24,11 @@ function sectionBack() {
       if (entry.kind === 'navigation') navigation = target;
       if (focus && entry.tag === focus.tag) current = target;
     }
-    return sectionBackTarget({
-      active: activePage !== null && !suspended.has(activePage), contentFocused, current, tab, navigation,
-    });
+    return { tab, navigation, current };
   };
+  const destination = (contentFocused: boolean) => sectionBackTarget({
+    active: activePage !== null && !suspended.has(activePage), contentFocused, ...header(),
+  });
   const canJump = () => frame === undefined && destination(!!focus && focus.page === activePage);
   const update = () => {
     if (canJump()) {
@@ -56,6 +57,13 @@ function sectionBack() {
   };
 
   return {
+    focusNavigation() {
+      if (activePage === null) return false;
+      const { navigation } = header();
+      if (!navigation) return false;
+      focusOn(navigation);
+      return true;
+    },
     active(page: string | null) {
       activePage = page;
       if (focus?.page !== page) focus = undefined;
@@ -95,6 +103,11 @@ function sectionBack() {
 
 const SectionBack = createContext<ReturnType<typeof sectionBack> | null>(null);
 const SectionPage = createContext<string | null>(null);
+
+/** An inner Back owner can hand focus to the active shell without changing its own scroll. */
+export function useSectionNavigationFocus() {
+  return useContext(SectionBack)?.focusNavigation;
+}
 
 export function SectionBackScope({ page, active, children }: { page: string; active: boolean; children: ReactNode }) {
   const scope = useMemo(() => isTvFocus() ? sectionBack() : null, []);

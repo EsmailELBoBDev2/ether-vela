@@ -27,6 +27,7 @@ import { GuideStatus } from './status';
 import { tvPixelScale } from '../../tv-pixel-scale';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
+import { useSectionNavigationFocus } from '../../section-back';
 
 /** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
 export interface GuideFocus {
@@ -218,7 +219,10 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     grid.current?.toTop();
     nowList.current?.toTop();
   };
-  const toNavigation = () => { focusShellNavigation(liveLibraries); };
+  const focusSectionNavigation = useSectionNavigationFocus();
+  const toNavigation = () => {
+    if (!focusSectionNavigation?.()) focusShellNavigation(liveLibraries);
+  };
   const escape = toNavigation;
   useGuideTopRequest(visible, rewind);
   const shift = (hours: number) => {
