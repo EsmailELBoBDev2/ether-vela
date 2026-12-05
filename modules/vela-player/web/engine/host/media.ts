@@ -7,6 +7,7 @@ import type { Source } from '../model';
 import { cancelled, type Generation } from '../session';
 import { PlaybackFault, SegmentPipeline } from '../pipeline';
 import { nativeMediaPlaylist } from '../native-hls';
+import { finiteTailTarget } from '../gap-jump';
 import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
@@ -227,8 +228,13 @@ export async function activateSource(
       context.media.pipeline.startupPositionPending = false;
     }
     context.surface.video.playbackRate = context.playback.speed;
-    if (context.media.backend !== 'mse' && (position > 0 || context.session.current?.startOver))
-      context.surface.video.currentTime = Math.max(0, position - context.media.nativeOrigin);
+    if (context.media.backend !== 'mse' && (position > 0 || context.session.current?.startOver)) {
+      const video = context.surface.video;
+      const target = Math.max(0, position - context.media.nativeOrigin);
+      video.currentTime = context.media.backend === 'native-hls' && !context.session.current?.live && Number.isFinite(video.duration)
+        ? finiteTailTarget(target, 0, video.duration)
+        : target;
+    }
     applySubtitle(context);
     applyNativeAudio(context);
     context.playback.status = context.playback.wantsPlay ? 'loading' : 'paused';

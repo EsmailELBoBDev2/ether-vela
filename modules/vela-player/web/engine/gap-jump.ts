@@ -67,3 +67,9 @@ export function liveSeekLanding(target: number, ranges: readonly MediaRange[]): 
 export function startupPosition(target: number, ranges: readonly MediaRange[]): number | null {
   return liveSeekLanding(target, ranges)?.position ?? gapJump(target, ranges, true);
 }
+
+/** An explicit EOF seek must leave some media for the browser to play through. */
+export function finiteTailTarget(target: number, start: number, end: number): number {
+  if (target < end - TINY_GAP_SECONDS || target > end + TINY_GAP_SECONDS) return target;
+  return Math.min(target, Math.max(start, end - TINY_GAP_SECONDS));
+}

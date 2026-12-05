@@ -1,5 +1,18 @@
 import { expect, test } from 'bun:test';
-import { gapJump, liveSeekLanding, playableBufferAhead, startupPosition, TINY_GAP_SECONDS } from '../web/engine/gap-jump';
+import { finiteTailTarget, gapJump, liveSeekLanding, playableBufferAhead, startupPosition, TINY_GAP_SECONDS } from '../web/engine/gap-jump';
+
+test('a finite HLS seek to EOF leaves playable media in the final segment', () => {
+  const start = 2760;
+  const end = 2762.88;
+  const ranges = [{ start, end: 2762.84 }];
+  expect(startupPosition(end, ranges)).toBeNull();
+  expect(startupPosition(finiteTailTarget(end, start, end), ranges)).toBe(2762.63);
+  expect(finiteTailTarget(2762.87, start, end)).toBe(2762.63);
+  expect(finiteTailTarget(2762.90, start, end)).toBe(2762.63);
+  expect(finiteTailTarget(2762, start, end)).toBe(2762);
+  expect(finiteTailTarget(2764, start, end)).toBe(2764);
+  expect(finiteTailTarget(5, 4.9, 5)).toBe(4.9);
+});
 
 test('live startup lands inside appended media when the playlist leads the first frame', () => {
   expect(startupPosition(210, [{ start: 212, end: 248 }])).toBeCloseTo(212.01);
