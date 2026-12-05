@@ -115,10 +115,20 @@ describe('Viewer Calendar', () => {
       }
       const title = page.getByTestId(eventId).getByTestId('calendar-title-lines');
       expect(await title.locator(':scope > div').allTextContents()).toEqual(['Meridian', 'Station']);
-      const observatory = page.getByTestId('calendar-week').getByRole('button', { name: /^The Last Observatory/ })
-        .getByTestId('calendar-title-lines').locator(':scope > div');
+      const observatoryEvent = page.getByTestId('calendar-week').getByRole('button', { name: /^The Last Observatory/ });
+      // The fixture dates this release tomorrow, which on the week's last day is next week.
+      const nextWeek = await observatoryEvent.count() === 0;
+      if (nextWeek) {
+        await screen.getByRole('button', 'Next period').tap();
+        await expect.poll(() => observatoryEvent.count()).toBe(1);
+      }
+      const observatory = observatoryEvent.getByTestId('calendar-title-lines').locator(':scope > div');
       expect(await observatory.allTextContents()).toEqual(['The', 'Last…']);
       expect(await observatory.evaluateAll(lines => lines.every(line => line.scrollWidth <= line.clientWidth + 1))).toBe(true);
+      if (nextWeek) {
+        await screen.getByRole('button', 'Today').tap();
+        await expect(event).toBeVisible();
+      }
       await capture('phone-week');
       await menu.click();
       await expect(screen.getByTestId('calendar-filter-sheet')).toBeVisible();
