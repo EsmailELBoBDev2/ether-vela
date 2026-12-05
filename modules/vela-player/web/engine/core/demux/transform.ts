@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 /** Source-complete build adaptation; the pinned MPL library stays pristine. */
 export function transformCoreDemux(path: string, source: string): string | null {
   const normalized = path.replaceAll('\\', '/');
@@ -23,8 +24,8 @@ export function transformCoreDemux(path: string, source: string): string | null 
       'if (startOffset !== null && segment.lastReadCluster?.elementStartPos === startOffset) {\n\t\t\tstartCluster = segment.lastReadCluster;';
     if ([anchor, cues, method, fast, lookup].some((value) => source.split(value).length !== 2))
       throw new Error('Pinned Matroska cluster tap changed');
-    const module = JSON.stringify(new URL('./subtitle-stream.ts', import.meta.url).pathname);
-    const cache = JSON.stringify(new URL('./cluster-cache.ts', import.meta.url).pathname);
+    const module = JSON.stringify(fileURLToPath(new URL('./subtitle-stream.ts', import.meta.url)));
+    const cache = JSON.stringify(fileURLToPath(new URL('./cluster-cache.ts', import.meta.url)));
     let result =
       `import {publishSubtitleCluster} from ${module};\nimport {cachedCluster,loadCluster} from ${cache};\n` +
       source
@@ -64,7 +65,7 @@ export function transformCoreDemux(path: string, source: string): string | null 
         }
         ` + anchor,
         );
-    const streamModule = JSON.stringify(new URL('./matroska-stream.ts', import.meta.url).pathname);
+    const streamModule = JSON.stringify(fileURLToPath(new URL('./matroska-stream.ts', import.meta.url)));
     result =
       `import {parseDtsFrame,parseAc3SyncFrame,parseEac3SyncFrame} from '../codec-data';\nimport {parseAacAudioSpecificConfig} from '../../shared/aac-misc';\nconst velaAudioFrameParsers={dts:parseDtsFrame,ac3:parseAc3SyncFrame,eac3:parseEac3SyncFrame,aac:parseAacAudioSpecificConfig};\nimport {streamingMatroskaTrack,preloadMatroskaStreaming} from ${streamModule};\n` +
       result;
@@ -136,7 +137,7 @@ export function transformCoreDemux(path: string, source: string): string | null 
   if (normalized.endsWith('/src/hls/hls-segmented-input.ts')) {
     const anchor = 'input._onFormatDetermined = (format) => {';
     if (source.split(anchor).length !== 2) throw new Error('Pinned HLS source clock hook changed');
-    const module = JSON.stringify(new URL('./fragment-time.ts', import.meta.url).pathname);
+    const module = JSON.stringify(fileURLToPath(new URL('./fragment-time.ts', import.meta.url)));
     return (
       `import {inheritFragmentTiming,contextualizeHlsInput} from ${module};\n` +
       source.replace(
@@ -149,7 +150,7 @@ export function transformCoreDemux(path: string, source: string): string | null 
   if (!normalized.endsWith('/src/isobmff/isobmff-demuxer.ts')) return null;
   const anchor = 'const baseMediaDecodeTime = version === 0 ? readU32Be(slice) : readU64Be(slice);';
   if (source.split(anchor).length !== 2) throw new Error('Pinned fragment clock hook changed');
-  const module = JSON.stringify(new URL('./fragment-time.ts', import.meta.url).pathname);
+  const module = JSON.stringify(fileURLToPath(new URL('./fragment-time.ts', import.meta.url)));
   return (
     `import {fragmentDecodeTime} from ${module};\n` +
     source.replace(
