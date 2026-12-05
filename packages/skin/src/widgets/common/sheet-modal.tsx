@@ -1,7 +1,7 @@
 // A dialog over the page (Versions, playlists, a library filter): its scrim dissolves in while the
 // sheet rises a little and settles, and both leave the same way, quicker, before the modal closes.
 // The shared motion of presence.tsx; under reduced motion it simply appears and goes.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { KeyboardScrollRegion, KeyboardViewport } from '../../keyboard-viewport';
 import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
@@ -70,7 +70,8 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
     const timer = setTimeout(finishClose, 100);
     return () => clearTimeout(timer);
   }, [open, mounted, onClosed, finishClose]);
-  useEffect(() => {
+  // Attach before the sheet paints: a sheet on screen must already answer Escape.
+  useLayoutEffect(() => {
     if (!open || !dismissOnBackdrop || typeof document === 'undefined') return;
     // React Native Web handles Escape on keyup. Claim keydown before the title behind the sheet sees it.
     const escape = (event: KeyboardEvent) => {
