@@ -1,10 +1,26 @@
 import { expect, test } from 'bun:test';
 import type { NavigationState } from 'expo-router';
-import { focusedRouteKey, homeReset } from '../src/route-session';
+import { focusedRouteKey, homeReset, shouldResetRoute } from '../src/route-session';
 import { routeOwner, scopedReturnTo } from '../src/return-to';
 
 const alice = { serverId: 'ether', accountId: 'alice', viewerId: 'shared-profile' };
 const href = '/library/movies?view=all';
+
+test('a viewer change resets navigation across account and profile switches', () => {
+  const previous = routeOwner(alice);
+  expect(shouldResetRoute(previous, routeOwner({ ...alice, accountId: 'bob' }), false, 0, 0)).toBe(true);
+  expect(shouldResetRoute(previous, routeOwner({ ...alice, viewerId: 'kids' }), false, undefined, 0)).toBe(true);
+  expect(shouldResetRoute(previous, '', false, 0, 0)).toBe(false);
+  expect(shouldResetRoute(previous, routeOwner(alice), false, 0, 0)).toBe(false);
+});
+
+test('route history expires on a viewer visit even after switching back', () => {
+  const owner = routeOwner(alice);
+  expect(shouldResetRoute(owner, owner, false, 0, 2)).toBe(true);
+  expect(shouldResetRoute(owner, owner, false, 2, 2)).toBe(false);
+  expect(shouldResetRoute(undefined, owner, false, undefined, 0)).toBe(false);
+  expect(shouldResetRoute(owner, owner, true, undefined, 0)).toBe(true);
+});
 
 test('restores a suspended route only to the same server, account and profile', () => {
   const owner = routeOwner(alice);
