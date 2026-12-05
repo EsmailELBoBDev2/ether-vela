@@ -18,3 +18,18 @@ export function keyboardScrollDelta(top: number, height: number, visibleTop: num
   if (top < visibleTop || height >= visibleBottom - visibleTop) return top - visibleTop;
   return Math.max(0, top + height - visibleBottom);
 }
+
+interface VerticalBounds {
+  top: number;
+  height: number;
+}
+
+/** Reveal the action with the focused field whenever both fit in the scroll region. */
+export function keyboardFormScrollDelta(field: VerticalBounds, action: VerticalBounds | undefined, visibleTop: number, visibleBottom: number): number {
+  if (action && action.height > 0) {
+    const top = Math.min(field.top, action.top);
+    const bottom = Math.max(field.top + field.height, action.top + action.height);
+    if (bottom - top <= visibleBottom - visibleTop) return keyboardScrollDelta(top, bottom - top, visibleTop, visibleBottom);
+  }
+  return keyboardScrollDelta(field.top, field.height, visibleTop, visibleBottom);
+}

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { msg } from '@vela/core';
+import { KeyboardScrollAction } from '../../../keyboard-viewport';
 import { display, eyebrow } from '../../../resolve/vela-base/look';
 import { Alert, Field, Label, Pill, Waiting, Words } from '../../common/controls';
 import { useLook } from '../../common/look';
@@ -70,7 +71,7 @@ export function AddressStep({
     if (found && !busy) onAdd(found);
   };
   return (
-    <View style={{ gap: layout?.gap ?? 26, minHeight: 0, flexShrink: 1 }}>
+    <View style={{ gap: layout?.gap ?? 26 }}>
 
       <Field
         label={msg('connect.address')}
@@ -107,15 +108,17 @@ export function AddressStep({
               <Words rows={{ 'font-size': '13px', color: '$ui.inkQuiet' }}>{found.version}</Words>
             ) : null}
           </View>
-          <Pill
-            primary
-            height={layout?.controlHeight ?? 56}
-            label={msg('connect.continue')}
-            onPress={add}
-            disabled={busy}
-            busy={busy}
-            testID="connect-continue"
-          />
+          <KeyboardScrollAction>
+            <Pill
+              primary
+              height={layout?.controlHeight ?? 56}
+              label={msg('connect.continue')}
+              onPress={add}
+              disabled={busy}
+              busy={busy}
+              testID="connect-continue"
+            />
+          </KeyboardScrollAction>
         </Animated.View>
       ) : null}
       {checked.answer && FAILED.has(checked.answer.state) ? <Alert>{checked.answer.message}</Alert> : null}
