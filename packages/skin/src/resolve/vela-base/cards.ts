@@ -540,8 +540,8 @@ export const heroRow: Node = { ...heroShelfRow, children: (heroShelfRow.children
 }) } as Node;
 export const wideRow = shelfRow(true, 'velaCardWide');
 export const tileRow = shelfRow(true, 'velaCardTile');
-const layout = (value: string) => ({ test: 'row.layout', is: 'eq' as const, value });
-/** A library page's recommended row: its layout's row, else the standard shelf. */
+const layout = (value: string) => ({ test: 'row.libraryLayout', is: 'eq' as const, value });
+/** A library row uses its declared layout or the appropriate default shelf. */
 export const libraryRow: Node = {
   type: 'box',
   children: [
