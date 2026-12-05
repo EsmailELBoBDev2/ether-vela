@@ -99,6 +99,22 @@ const moreFailed = (view: string): Node => ({
 });
 const loadMore = (view: string): Node => ({ type: 'box', when: [is('library.view', view), { test: 'library.collectionsMore' }, { test: 'env.libraryExtrasFailed', not: true }], press: { action: 'libraryMore' }, disabled: [{ test: 'env.libraryMoreLoading' }], label: '{t:library.loadMore}', style: { ...pill(false, 48), 'align-self': 'center' }, focus: { 'box-shadow': focusRing }, children: [{ type: 'text', text: '{t:library.loadMore}' }] });
 
+const tabSearching: Condition = { test: 'library.tabSearching' };
+const emptyTab = (view: 'collections' | 'people', empty: string, noMatches: string): Node => ({
+  type: 'box', when: [is('library.view', view), is('library.collectionCount', '0'), is('library.viewLoad', 'ready')],
+  style: { display: 'flex', 'flex-direction': 'column', 'align-items': 'flex-start', gap: '12px', ...gutter },
+  small: { ...gutterSmall },
+  children: [
+    { type: 'text', when: [{ ...tabSearching, not: true }], text: empty, style: { color: '$ui.inkSecondary' } },
+    { type: 'text', when: [tabSearching], text: noMatches, style: { color: '$ui.inkSecondary' } },
+    {
+      type: 'box', when: [tabSearching], press: { action: 'libraryFilter', arg: 'tabQuery|' },
+      label: '{t:ui.clearSearch}', style: { ...pill(false, 48) }, focus: { 'box-shadow': focusRing },
+      children: [{ type: 'text', text: '{t:ui.clearSearch}' }],
+    },
+  ],
+});
+
 const libraryViewsContent: Node = {
   type: 'box', id: 'vela-library-alternative', when: [ready, { test: 'library.catalogView', is: 'ne', value: 'library' }],
   style: { display: 'flex', 'flex-direction': 'column', 'padding-top': '24px', 'padding-bottom': '60px', gap: '16px' },
@@ -111,12 +127,12 @@ const libraryViewsContent: Node = {
     { type: 'repeat', over: 'library.rows', when: [is('library.view', 'recommended')], item: { type: 'use', template: 'velaLibraryRow' } },
     { type: 'text', when: [is('library.view', 'recommended'), is('library.recommendationCount', '0'), is('library.viewLoad', 'ready')], text: '{t:ui.yourLibraryHasNoRowsYet}', style: { ...gutter, color: '$ui.inkSecondary' } },
     { ...titleGrid, when: [is('library.view', 'collections')], children: [{ type: 'repeat', over: 'library.collections', item: gridCard }] } as Node,
-    { type: 'text', when: [is('library.view', 'collections'), is('library.collectionCount', '0'), is('library.viewLoad', 'ready')], text: '{t:library.view.emptyCollections}', style: { ...gutter, color: '$ui.inkSecondary' } },
+    emptyTab('collections', '{t:library.view.emptyCollections}', '{t:library.view.noMatchingCollections}'),
     { type: 'widget', widget: 'sentinel', params: { on: 'library' }, when: [is('library.view', 'collections'), { test: 'library.collectionsMore' }, { test: 'env.libraryMoreLoading', not: true }, { test: 'env.libraryExtrasFailed', not: true }] },
     loadMore('collections'),
     moreFailed('collections'),
     { ...titleGrid, style: { ...titleGrid.style, 'grid-template-columns': 'repeat(auto-fill, minmax(124px, 1fr))' }, small: { ...titleGrid.small, 'grid-template-columns': 'repeat(auto-fill, minmax(96px, 1fr))' }, when: [is('library.view', 'people')], children: [{ type: 'repeat', over: 'library.people', item: peopleTile(castPerson) }] } as Node,
-    { type: 'text', when: [is('library.view', 'people'), is('library.collectionCount', '0'), is('library.viewLoad', 'ready')], text: '{t:library.view.emptyPeople}', style: { ...gutter, color: '$ui.inkSecondary' } },
+    emptyTab('people', '{t:library.view.emptyPeople}', '{t:library.view.noMatchingPeople}'),
     { type: 'widget', widget: 'sentinel', params: { on: 'library' }, when: [is('library.view', 'people'), { test: 'library.collectionsMore' }, { test: 'env.libraryMoreLoading', not: true }, { test: 'env.libraryExtrasFailed', not: true }] },
     loadMore('people'),
     moreFailed('people'),

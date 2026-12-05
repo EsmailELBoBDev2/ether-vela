@@ -534,6 +534,8 @@
   "library.view.genres": "Genres",
   "library.view.emptyPeople": "No people in this library.",
   "library.view.emptyCollections": "No collections in this library.",
+  "library.view.noMatchingPeople": "No people match this search.",
+  "library.view.noMatchingCollections": "No collections match this search.",
   "library.view.emptyGenres": "No genres in this library.",
   "library.view.failed": "Library views couldn't be loaded.",
   "library.library": "Library",
