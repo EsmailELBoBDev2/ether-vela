@@ -114,12 +114,14 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
             testID="auth-stage-scroll"
             style={{ flex: 1 }}
             scrollEnabled={!immersive}
-            contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', justifyContent: plan.split ? 'center' : undefined, paddingVertical: splitPadding, paddingBottom: plan.split ? splitPadding : 4 }}
-            keyboardDismissMode="on-drag"
+            contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', paddingVertical: splitPadding, paddingBottom: plan.split ? splitPadding : 4 }}
+            automaticallyAdjustContentInsets={false}
+            keyboardDismissMode="none"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View testID="auth-card" style={immersive ? { flex: 1 } : { width: layout.contentWidth, flexGrow: plan.split ? 0 : 1 }}>
+            {/* Auto margins center a short card and give all of a tall card to the scroll content. */}
+            <View testID="auth-card" style={immersive ? { flex: 1 } : { width: layout.contentWidth, flexShrink: 0, ...(plan.split ? { marginVertical: 'auto' } : { flexGrow: 1 }) }}>
               <StageContext.Provider value={api}>
                 <AuthLayoutContext.Provider value={layout}>{children}</AuthLayoutContext.Provider>
               </StageContext.Provider>

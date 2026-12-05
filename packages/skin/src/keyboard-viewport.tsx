@@ -1,7 +1,7 @@
 import { cloneElement, createContext, useContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type TextInput, type ViewStyle } from 'react-native';
 import { subscribeKeyboardFrame } from './keyboard-frame';
-import { keyboardInset, keyboardScrollDelta, type KeyboardRect } from './keyboard-inset';
+import { keyboardFormScrollDelta, keyboardInset, keyboardScrollDelta, type KeyboardRect } from './keyboard-inset';
 
 const KeyboardFrame = createContext<KeyboardRect | undefined>(undefined);
 const KeyboardInset = createContext(0);
@@ -74,17 +74,28 @@ interface KeyboardScroller {
   scrollTo(options: { y: number; animated: boolean }): void;
 }
 
+type ActionBounds = { current: KeyboardFieldBounds | null };
+const RevealAction = createContext<((bounds: ActionBounds) => void) | undefined>(undefined);
+
+/** Include a form's primary action in its scroll region's focus reveal. */
+export function KeyboardScrollAction({ children }: { children: ReactNode }) {
+  const reveal = useContext(RevealAction);
+  const bounds = useRef<ComponentRef<typeof View>>(null);
+  return <View ref={bounds} collapsable={false} onLayout={reveal ? () => reveal(bounds) : undefined}>{children}</View>;
+}
+
 /** Text fields in a scroll region can remain visible when the content is taller than the viewport. */
 export function KeyboardScrollRegion({ scroll, children }: { scroll: { current: KeyboardScroller | null }; children: ReactElement<{ onLayout?: (event: LayoutChangeEvent) => void }> }) {
   const keyboard = useContext(KeyboardFrame);
   const pending = useRef(0);
   const previousHeight = useRef(0);
   const field = useRef<FocusTarget | null>(null);
+  const action = useRef<ActionBounds | null>(null);
   const reveal = (layoutShrank = false) => {
     const target = field.current;
     if ((!keyboard && !layoutShrank) || !target?.input.isFocused()) return;
     cancelAnimationFrame(pending.current);
-    pending.current = requestAnimationFrame(() => {
+    const attempt = requestAnimationFrame(() => {
       const scroller = scroll.current;
       const content = scroller?.getInnerViewRef?.();
       if (!target || !scroller || !content) return;
@@ -92,29 +103,42 @@ export function KeyboardScrollRegion({ scroll, children }: { scroll: { current: 
       target.bounds.measureLayout(content as never, (_x, y) => {
         scroller.getNativeScrollRef?.()?.measureInWindow?.((left, top, width, height) => {
           target.bounds.measureInWindow((_x, fieldTop, _width, fieldHeight) => {
-            if (!target.input.isFocused() || !fieldHeight || !height) return;
+            if (!fieldHeight || !height) return;
             const surface = { x: left, y: top, width, height };
-            const delta = keyboardScrollDelta(fieldTop, fieldHeight, top, top + height - keyboardInset(surface, keyboard));
-            if (Math.abs(delta) >= 1) scroller.scrollTo({ y: Math.max(0, y + top - fieldTop + delta), animated: false });
+            const visibleBottom = top + height - keyboardInset(surface, keyboard);
+            const show = (actionBounds?: { top: number; height: number }) => {
+              if (pending.current !== attempt || field.current !== target || !target.input.isFocused()) return;
+              const delta = keyboardFormScrollDelta({ top: fieldTop, height: fieldHeight }, actionBounds, top, visibleBottom);
+              if (delta !== 0) scroller.scrollTo({ y: Math.max(0, y + top - fieldTop + delta), animated: false });
+            };
+            const button = action.current?.current;
+            if (button) button.measureInWindow((_left, actionTop, _width, actionHeight) => show({ top: actionTop, height: actionHeight }));
+            else show();
           });
         });
       }, () => {});
     });
+    pending.current = attempt;
   };
   useLayoutEffect(() => {
     reveal();
-    return () => cancelAnimationFrame(pending.current);
+    return () => {
+      cancelAnimationFrame(pending.current);
+      pending.current = 0;
+    };
   }, [keyboard]);
   return <RevealField.Provider value={(input, bounds) => { field.current = { input, bounds: bounds ?? input }; reveal(); }}>
-    {cloneElement(children, {
-      onLayout: event => {
-        children.props.onLayout?.(event);
-        const { height } = event.nativeEvent.layout;
-        const shrank = height > 0 && height < previousHeight.current;
-        previousHeight.current = height;
-        reveal(shrank);
-      },
-    })}
+    <RevealAction.Provider value={bounds => { action.current = bounds; reveal(); }}>
+      {cloneElement(children, {
+        onLayout: event => {
+          children.props.onLayout?.(event);
+          const { height } = event.nativeEvent.layout;
+          const shrank = height > 0 && height < previousHeight.current;
+          previousHeight.current = height;
+          reveal(shrank);
+        },
+      })}
+    </RevealAction.Provider>
   </RevealField.Provider>;
 }
 
