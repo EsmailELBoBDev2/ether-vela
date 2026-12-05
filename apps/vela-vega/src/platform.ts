@@ -38,5 +38,7 @@ export function listenWebHandoff() { return () => {}; }
 
 export const rootBackLeavesApp = true;
 export const exitConfirmationRequired = true;
+// Our flat host stack can open a section with no Home entry beneath it.
+export const sectionBackNeedsHomeFallback = true;
 export const hasPlayerPointer = () => false;
 export const discInputCapabilities = () => ({ pointer: false, touch: false });

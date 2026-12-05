@@ -12,6 +12,11 @@ export type Href = VegaHref;
 export const navigation = createNavigationContainerRef<Record<string, VegaRouteParams | undefined>>();
 export const routes = vegaRoutes;
 
+/** The shared Expo Router hook refers to the container mounted by App. */
+export function useNavigationContainerRef() {
+  return navigation;
+}
+
 function dispatch(action: 'push' | 'replace' | 'popTo', href: Href) {
   const { name, params } = resolveVegaHref(href);
   if (!navigation.isReady() || !routes.some(route => route === name)) return;

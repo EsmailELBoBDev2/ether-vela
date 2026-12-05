@@ -30,6 +30,7 @@ if (!globalThis.crypto?.getRandomValues) {
 /** Native hosts that leave the app when the root Back press falls through. */
 export const rootBackLeavesApp = Platform.OS === 'android';
 export const exitConfirmationRequired = false;
+export const sectionBackNeedsHomeFallback = false;
 
 function device(): VelaPlatform['device'] {
   if (Platform.OS === 'ios') {

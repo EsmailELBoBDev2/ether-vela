@@ -54,11 +54,17 @@ test('section selection dispatches immediately outside the router transition', (
   expect(calls).toEqual([{ inTransition: false }]);
 });
 
-test('TV Back returns from a library root to Home even with no history', () => {
+test('a guided host without native section return gets a Home fallback for Music Home', () => {
   const music = { name: 'library/[id]', params: { id: 'music' } };
+  const androidBack = { systemTv: false, guidedTvNeedsFallback: false, backLeavesApp: true };
+  const guidedBack = { ...androidBack, guidedTvNeedsFallback: true };
   expect(sectionBack([music], 0)).toBe('home');
-  expect(sectionReturnsHome('library', true, true)).toBe(true);
-  expect(sectionReturnsHome('home', true, true)).toBe(false);
-  expect(sectionReturnsHome('library', false, true)).toBe(false);
-  expect(sectionReturnsHome('calendar', false, true)).toBe(true);
+  expect(sectionReturnsHome('library', guidedBack)).toBe(true);
+  expect(sectionReturnsHome('live', guidedBack)).toBe(true);
+  expect(sectionReturnsHome('home', guidedBack)).toBe(false);
+  expect(sectionReturnsHome('library', androidBack)).toBe(false);
+  expect(sectionReturnsHome('live', androidBack)).toBe(false);
+  expect(sectionReturnsHome('calendar', androidBack)).toBe(true);
+  expect(sectionReturnsHome('screen', androidBack)).toBe(true);
+  expect(sectionReturnsHome('library', { ...androidBack, systemTv: true, backLeavesApp: false })).toBe(true);
 });
