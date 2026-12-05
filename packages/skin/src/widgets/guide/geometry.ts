@@ -79,12 +79,22 @@ export function guideRowProgrammes(programmes: readonly GuideProgramme[], window
   selected: string, destination?: string, focused?: GuideProgramme): GuideProgramme[] {
   const painted = programmes.filter(p => p.id === selected || p.id === destination ||
     p.id === focused?.id || guidePaints(window, p.at, p.at + p.span));
-  if (focused && !painted.some(p => p.id === focused.id)) {
-    // Moving the existing DOM node to the end of the row can also clear focus.
-    const next = painted.findIndex(p => p.at > focused.at);
-    painted.splice(next < 0 ? painted.length : next, 0, focused);
+  return retainFocusedCell(painted, focused, programme => programme.id);
+}
+
+export interface GuideGap { at: number; span: number }
+
+export function guideRowGaps(gap?: GuideGap, focused?: GuideGap): GuideGap[] {
+  return retainFocusedCell(gap ? [gap] : [], focused, gap => gap.at);
+}
+
+function retainFocusedCell<T extends { at: number }>(cells: T[], focused: T | undefined, key: (cell: T) => string | number): T[] {
+  if (focused && !cells.some(cell => key(cell) === key(focused))) {
+    // Keep the existing host in place until another cell takes focus.
+    const next = cells.findIndex(cell => cell.at > focused.at);
+    cells.splice(next < 0 ? cells.length : next, 0, focused);
   }
-  return painted;
+  return cells;
 }
 
 /** The mounted time window follows the landing or the current viewport across a timeline rebase. */
@@ -156,7 +166,7 @@ export function programmeOverlapping(channel: GuideChannel, minute: number): Gui
 }
 
 /** Empty time keeps its own geometry instead of moving focus to a distant programme. */
-export function programmeGap(channel: GuideChannel, minute: number, minutes: number): { at: number; span: number } | undefined {
+export function programmeGap(channel: GuideChannel, minute: number, minutes: number): GuideGap | undefined {
   let from = 0, to = minutes;
   for (const programme of channel.programmes) {
     const end = programme.at + programme.span;

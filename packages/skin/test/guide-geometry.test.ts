@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideProgramme } from '@vela/core';
-import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
 
 test('a scroll command waits for its own rows and a superseded command cannot run', () => {
   const jump = { serial: 4, animated: false };
@@ -189,4 +189,16 @@ test('a listings refresh keeps the focused programme in time order until focus m
   const updated = { ...focused, span: 25 };
   expect(guideRowProgrammes([earlier, updated, later, destination], window, later.id, undefined, focused))
     .toEqual([updated, later]);
+});
+
+test('a gap keeps its host until blur when the next listings reshape the row', () => {
+  const focused = { at: 60, span: 30 };
+  const earlier = { at: 0, span: 30 };
+  const resized = { at: 60, span: 15 };
+
+  expect(guideRowGaps(undefined, focused)).toEqual([focused]);
+  expect(guideRowGaps(earlier, focused)).toEqual([earlier, focused]);
+  expect(guideRowGaps(resized, focused)).toEqual([resized]);
+  expect(guideRowGaps(earlier)).toEqual([earlier]);
+  expect(guideRowGaps()).toEqual([]);
 });
