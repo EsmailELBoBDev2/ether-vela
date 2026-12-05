@@ -1,4 +1,4 @@
-import { rootBackLeavesApp } from '../../src/data/platform';
+import { rootBackLeavesApp, sectionBackNeedsHomeFallback } from '../../src/data/platform';
 import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -17,7 +17,7 @@ import { SectionFocusContext, SectionShellHostContext } from '../../src/section-
 import { SectionScene } from '../../src/section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../../src/section-motion';
 import { trimSectionCache } from '../../src/section-cache';
-import { sectionBack, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
+import { sectionBack, sectionReturnsHome, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
@@ -81,8 +81,11 @@ function SectionsContent() {
   // section stack directly so Back can reach the previous page from any focused control.
   const back = focused ? sectionBack(state.routes, state.index) : null;
   const popPage = isTvFocus() && back === 'back';
-  const goHome = back === 'home' && (systemTvFocus()
-    || rootBackLeavesApp && (section.current.route === 'screen' || section.current.route === 'calendar'));
+  const goHome = back === 'home' && sectionReturnsHome(section.current.route, {
+    systemTv: systemTvFocus(),
+    guidedTvNeedsFallback: guidedTvFocus() && sectionBackNeedsHomeFallback,
+    backLeavesApp: rootBackLeavesApp,
+  });
   useEffect(() => {
     if (popPage) return holdBack(() => {
       navigation.dispatchSync({ type: 'POP', target: state.key, payload: { count: 1 } });

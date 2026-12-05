@@ -11,6 +11,8 @@ import { secrets } from './secrets';
 import { webDownloads } from './downloads-web';
 
 export const rootBackLeavesApp = false;
+export const exitConfirmationRequired = false;
+export const sectionBackNeedsHomeFallback = false;
 setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
 
 let handoff: { code?: string; consoleUrl?: string } | undefined;

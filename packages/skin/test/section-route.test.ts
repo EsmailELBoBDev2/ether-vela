@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { sectionBack, sectionRoute, sectionPathVisible, sectionIsActive, switchSection } from '../../../apps/vela/src/section-route';
+import { sectionBack, sectionRoute, sectionPathVisible, sectionReturnsHome, sectionIsActive, switchSection } from '../../../apps/vela/src/section-route';
 
 test('section selection follows the active navigator route when returning to Home', () => {
   expect(sectionRoute('library/[id]', 'movies')).toEqual({ route: 'library', entry: 'movies' });
@@ -52,4 +52,19 @@ test('section selection dispatches immediately outside the router transition', (
   const calls: unknown[] = [];
   switchSection(options => calls.push(options));
   expect(calls).toEqual([{ inTransition: false }]);
+});
+
+test('a guided host without native section return gets a Home fallback for Music Home', () => {
+  const music = { name: 'library/[id]', params: { id: 'music' } };
+  const androidBack = { systemTv: false, guidedTvNeedsFallback: false, backLeavesApp: true };
+  const guidedBack = { ...androidBack, guidedTvNeedsFallback: true };
+  expect(sectionBack([music], 0)).toBe('home');
+  expect(sectionReturnsHome('library', guidedBack)).toBe(true);
+  expect(sectionReturnsHome('live', guidedBack)).toBe(true);
+  expect(sectionReturnsHome('home', guidedBack)).toBe(false);
+  expect(sectionReturnsHome('library', androidBack)).toBe(false);
+  expect(sectionReturnsHome('live', androidBack)).toBe(false);
+  expect(sectionReturnsHome('calendar', androidBack)).toBe(true);
+  expect(sectionReturnsHome('screen', androidBack)).toBe(true);
+  expect(sectionReturnsHome('library', { ...androidBack, systemTv: true, backLeavesApp: false })).toBe(true);
 });

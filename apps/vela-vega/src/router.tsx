@@ -1,9 +1,9 @@
-import { createNavigationContainerRef, StackActions, useRoute } from '@react-navigation/native';
+import { createNavigationContainerRef, StackActions, useNavigation, useNavigationState, useRoute } from '@react-navigation/native';
 import { createElement, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import Calendar from '../../vela/app/(sections)/calendar';
 import Live from '../../vela/app/(sections)/live';
 import PluginScreen from '../../vela/app/(sections)/screen/[id]';
-import { formatVegaPathname, resolveVegaHref, vegaRoutes, type VegaHref, type VegaRouteParams } from './route-path';
+import { formatVegaPathname, resolveVegaHref, sectionNavigationState, vegaRoutes, type VegaHref, type VegaRouteParams } from './route-path';
 
 export { useFocusEffect, useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
 export { formatVegaPathname, resolveVegaHref, useRoute };
@@ -11,6 +11,11 @@ export { formatVegaPathname, resolveVegaHref, useRoute };
 export type Href = VegaHref;
 export const navigation = createNavigationContainerRef<Record<string, VegaRouteParams | undefined>>();
 export const routes = vegaRoutes;
+
+/** The shared Expo Router hook refers to the container mounted by App. */
+export function useNavigationContainerRef() {
+  return navigation;
+}
 
 function dispatch(action: 'push' | 'replace' | 'popTo', href: Href) {
   const { name, params } = resolveVegaHref(href);
@@ -87,14 +92,6 @@ export function Redirect({ href }: { href: Href }) {
   return null;
 }
 
-const sectionNames: Record<string, string> = {
-  '/': 'index',
-  '/library/[id]': 'library/[id]',
-  '/live': 'live',
-  '/calendar': 'calendar',
-  '/screen/[id]': 'screen/[id]',
-};
-
 const sectionScreens: Record<string, ComponentType> = {
   '/live': Live,
   '/calendar': Calendar,
@@ -104,14 +101,17 @@ const sectionScreens: Record<string, ComponentType> = {
 export const Navigator = Object.assign(({ children }: { children: ReactNode }) => children, {
   useContext() {
     const route = useRoute();
+    const nav = useNavigation();
+    const stack = useNavigationState(state => state);
     return useMemo(() => {
       const Screen = sectionScreens[route.name];
       return {
-        state: { index: 0, routes: [{ ...route, name: sectionNames[route.name] }] },
+        state: sectionNavigationState(stack, route),
+        navigation: { dispatchSync: nav.dispatch },
         descriptors: Screen
           ? { [route.key]: { render: () => createElement(Screen) } }
           : {},
       };
-    }, [route]);
+    }, [route, nav, stack]);
   },
 });

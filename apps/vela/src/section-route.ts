@@ -33,6 +33,16 @@ export function sectionBack(routes: readonly { name: string; params?: object }[]
   return below?.route === section.route && below.entry === section.entry ? 'back' : 'home';
 }
 
+/** Provide Home navigation when the host cannot supply it through native Back history. */
+export function sectionReturnsHome(route: SectionRoute['route'], { systemTv, guidedTvNeedsFallback, backLeavesApp }: {
+  systemTv: boolean;
+  guidedTvNeedsFallback: boolean;
+  backLeavesApp: boolean;
+}): boolean {
+  return route !== 'home' && (systemTv || guidedTvNeedsFallback
+    || backLeavesApp && (route === 'screen' || route === 'calendar'));
+}
+
 /** Commit the selected route urgently. Retained scenes can paint their last host while
  * DocumentScreen defers its content update and focus-dependent rendering. */
 export function switchSection(go: (options: { inTransition: false }) => void): void {
