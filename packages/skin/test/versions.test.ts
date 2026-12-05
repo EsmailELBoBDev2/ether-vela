@@ -43,6 +43,8 @@ test('stereo rows replace the leading 3D prefix with a chip and spell out the la
   expect(versionStereoLabel(stereo)).toBe('3D, half top and bottom');
   expect(versionLabel({ ...stereo, label: 'Extended Cut' })).toBe('Extended Cut');
   expect(versionStereoLabel({ ...stereo, stereo3d: { layout: 'side-by-side', packing: 'full' } })).toBe('3D, full side by side');
+  expect(versionStereoLabel({ ...stereo, stereo3d: { layout: 'multiview' } })).toBe('3D, multiview');
+  expect(versionStereoLabel({ ...stereo, stereo3d: { layout: 'other' } })).toBe('3D, other');
   expect(versionStereoLabel({ ...stereo, stereo3d: { layout: 'future-layout' } })).toBe('3D, future layout');
 });
 

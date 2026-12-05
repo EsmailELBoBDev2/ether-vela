@@ -22,11 +22,27 @@ const codecs: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1'
 const versionSize = /^(\d+(?:[.,]\d+)?)\s*(bytes?|[kmgt]i?b)$/i;
 const stereoPrefix = /^3D\s*·\s*/i;
 
+function stereoLayoutLabel(layout: string): string {
+  switch (layout) {
+    case 'side-by-side': return msg('player.version.stereo.layout.sideBySide');
+    case 'top-bottom': return msg('player.version.stereo.layout.topBottom');
+    case 'multiview': return msg('player.version.stereo.layout.multiview');
+    case 'other': return msg('player.version.stereo.layout.other');
+    default: return layout.replaceAll('-', ' ');
+  }
+}
+
 export function versionStereoLabel(version: VersionItem): string {
   const stereo = version.stereo3d;
   if (!stereo) return '';
-  const layout = stereo.layout === 'top-bottom' ? 'top and bottom' : stereo.layout?.replaceAll('-', ' ');
-  return ['3D', [stereo.packing, layout].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const label = msg('player.version.stereo.label');
+  if (!stereo.layout) return label;
+  const layout = stereoLayoutLabel(stereo.layout);
+  const packing = stereo.packing === 'half' ? msg('player.version.stereo.packing.half')
+    : stereo.packing === 'full' ? msg('player.version.stereo.packing.full') : '';
+  return msg('player.version.stereo.withLayout', {
+    label, layout: packing ? msg('player.version.stereo.withPacking', { packing, layout }) : layout,
+  });
 }
 
 /** Some server labels contain the same size in more than one fact. Keep its first occurrence. */
