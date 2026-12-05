@@ -9,6 +9,8 @@ const NativeFocusGuide = TVFocusGuideView as ComponentType<ComponentProps<typeof
 type Props = Omit<ViewProps, 'safePadding'> & {
   active: boolean;
   enterWhenReady?: boolean;
+  /** Keep directional focus inside a modal while it is active. */
+  trap?: boolean;
   /** Non-tvOS TV hosts: the boundary is a guide that is entered (a page or modal). Off, keeps a plain view. */
   entered?: boolean;
 };
@@ -19,7 +21,7 @@ type Props = Omit<ViewProps, 'safePadding'> & {
  * the remote's presses under the page or player above it. A focus guide that is not focusable takes
  * its whole subtree out; an active route is a plain view again (see below), so its own focus
  * requests stand. */
-export function FocusBoundary({ active, enterWhenReady = false, entered: guided = true, ...props }: Props) {
+export function FocusBoundary({ active, enterWhenReady = false, entered: guided = true, trap = false, ...props }: Props) {
   const guide = useRef<Focusable>(null);
   const entered = useRef(false);
   const mode = tvFocus();
@@ -49,8 +51,10 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
   // pointerEvents="none". Keep the route's native parent stable as screens cover and uncover it.
   const common = { ...props, collapsable: false, pointerEvents: active ? 'auto' as const : 'none' as const };
   if (mode === 'none') return <View {...common} />;
+  const trapped = active && trap;
+  const directions = { trapFocusUp: trapped, trapFocusDown: trapped, trapFocusLeft: trapped, trapFocusRight: trapped };
   if (guidedTV) {
-    return guided ? <NativeFocusGuide ref={guide} autoFocus {...common} focusable={active} /> : <View {...common} />;
+    return guided ? <NativeFocusGuide ref={guide} autoFocus {...common} {...directions} focusable={active} /> : <View {...common} />;
   }
-  return <NativeFocusGuide ref={guide} {...common} focusable={active ? undefined : false} />;
+  return <NativeFocusGuide ref={guide} {...common} {...directions} focusable={active ? undefined : false} />;
 }
