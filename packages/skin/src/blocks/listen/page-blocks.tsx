@@ -129,7 +129,7 @@ function ActionBarBlock({ props, read }: { props: Props; read: RecordReader }) {
           case 'shuffle': return blocked ? null : <IconButton key={button} symbol="shuffle" label={msg('media.ui.shuffle')} size={44} iconSize={24} onPress={() => app.play(playable, 0, source, true)} />;
           case 'heart': return card ? <Heart key={button} card={card} size={44} iconSize={26} /> : null;
           case 'follow': return card ? <FollowButton key={button} on={following} onPress={() => app.like(card, !following)} /> : null;
-          case 'more': return card ? <MoreButton key={button} card={card} /> : null;
+          case 'more': return card ? <MoreButton key={button} card={card} opensPage={!!blocked && buttons.includes('play')} /> : null;
           case 'edit': return playlist ? <IconButton key={button} symbol="more" label={msg('music.editDetails')} size={44} iconSize={24} testID="music-playlist-edit"
             onPress={() => app.drawer({ mode: 'edit', id: playlist, name: props.text('sourceName') || card?.name || '', summary: props.text('summary') })} /> : null;
           default: return null;

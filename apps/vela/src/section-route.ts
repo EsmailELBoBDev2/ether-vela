@@ -22,11 +22,8 @@ export function sectionIsActive(path: string, navigationFocused: boolean, tv: bo
   return sectionPathVisible(path) && (!tv || navigationFocused);
 }
 
-/**
- * Where tvOS's Menu goes from the section on top of the navigator's history when nothing open holds
- * it, as Back goes on Android TV: a page inside the section (an album, a collection) goes back to the
- * page under it, the root of any section but Home goes to Home, and Home leaves the app (null).
- */
+/** Classify the visible section's history for Back. A page inside a section can pop to its
+ * predecessor. A section root can return to Home, and Home leaves Back to the host. */
 export function sectionBack(routes: readonly { name: string; params?: object }[], index: number): 'back' | 'home' | null {
   const id = (route: { params?: object } | undefined) => (route?.params as { id?: unknown } | undefined)?.id;
   const top = routes[index];

@@ -62,3 +62,26 @@ test('a hold that declines Back lets the section fallback handle it', () => {
   expect(press()).toBe(true);
   expect(taken).toEqual(['closing menu', 'section']);
 });
+
+test('a section route pops after overlays decline and before root fallbacks', () => {
+  const { holds, press } = tvOS();
+  const taken: string[] = [];
+  const pop = holds.hold(() => { taken.push('album pop'); return true; }, { route: true });
+  holds.hold(() => { taken.push('root'); return true; }, { fallback: true });
+  expect(holds.held()).toBe(false);
+  holds.fromNavigation();
+  expect(taken).toEqual([]);
+
+  const closeMenu = holds.hold(() => { taken.push('menu'); return true; });
+  expect(press()).toBe(true);
+  closeMenu();
+  const decline = holds.hold(() => { taken.push('decline'); return false; });
+  expect(press()).toBe(true);
+  expect(taken).toEqual(['menu', 'decline', 'album pop']);
+
+  pop();
+  decline();
+  holds.hold(() => false, { route: true });
+  expect(press()).toBe(true);
+  expect(taken.at(-1)).toBe('root');
+});

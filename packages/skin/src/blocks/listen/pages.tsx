@@ -68,13 +68,13 @@ export function ActionBar({ children }: { children: ReactNode }) {
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 18, paddingBottom: 28 }}>{children}</View>;
 }
 
-export function MoreButton({ card }: { card: Card }) {
+export function MoreButton({ card, opensPage }: { card: Card; opensPage?: boolean }) {
   const app = useMusic();
   const ref = useRef<ComponentRef<typeof View>>(null);
   return (
     <View ref={ref}>
       <IconButton symbol="more" label={msg('cardMenu.actionsFor', { title: card.name })} size={44} iconSize={24}
-        onPress={() => ref.current?.measureInWindow((x: number, y: number, width: number, height: number) => app.menu({ card, anchor: { kind: 'card', rect: { left: x, top: y, right: x + width, bottom: y + height } } }))} testID="music-page-more" />
+        onPress={() => ref.current?.measureInWindow((x: number, y: number, width: number, height: number) => app.menu({ card, anchor: { kind: 'card', rect: { left: x, top: y, right: x + width, bottom: y + height } } }))} testID="music-page-more" opensPage={opensPage} />
     </View>
   );
 }
@@ -274,7 +274,7 @@ function AlbumView({ card }: { card: Card }) {
             <IconButton symbol="shuffle" label={msg('media.ui.shuffle')} size={44} iconSize={24} onPress={() => app.play(tracks, 0, source, true)} />
           </>}
           <Heart card={card} size={44} iconSize={26} />
-          <MoreButton card={card} />
+          <MoreButton card={card} opensPage={!!release} />
         </ActionBar>
         <TrackList tracks={tracks} options={{ source, albumAirDate: card.airDate }} />
         <View style={{ paddingVertical: 28, gap: 4 }}>

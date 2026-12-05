@@ -126,7 +126,7 @@ export function FocusGroup({ children, style }: { children: ReactNode; style?: S
   return <TVFocusGuideView autoFocus style={style}>{children}</TVFocusGuideView>;
 }
 
-/** On a TV a page opens with focus on its Play button, unless you are coming back to a spot. */
+/** A page can nominate a TV control for opening focus when there is no remembered spot. */
 function useOpensHere(wanted: boolean): boolean {
   const app = useMusic();
   return wanted && Platform.isTV && !remembered.has(placeParam(app.place));
@@ -147,15 +147,17 @@ export function PlayFab({ playing, onPress, size = 56, label, testID, opensPage 
   );
 }
 
-export function IconButton({ symbol, label, onPress, size = 40, iconSize = 20, active = false, color, testID }: {
-  symbol: string; label: string; onPress(): void; size?: number; iconSize?: number; active?: boolean; color?: string; testID?: string;
+export function IconButton({ symbol, label, onPress, size = 40, iconSize = 20, active = false, color, testID, opensPage = false }: {
+  symbol: string; label: string; onPress(): void; size?: number; iconSize?: number; active?: boolean; color?: string; testID?: string; opensPage?: boolean;
 }) {
   const m = useMediaLook();
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
+  const preferred = useOpensHere(opensPage);
   const ink = color ?? (active ? m.ui.accent : lit ? m.ui.ink : m.ui.inkSecondary);
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: active }}
+      {...(preferred ? { hasTVPreferredFocus: true } : {})}
       style={[NO_RING, { width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: lit ? m.ui.control : 'transparent',
         transform: [{ scale: state.pressed ? 0.92 : state.focus && musicTV() ? 1.1 : 1 }] }, state.focus && musicTV() ? { borderWidth: 2, borderColor: m.ui.ink } : {}, transition('transform, background-color', 140)]}>
       <Icon name={symbol} size={iconSize} color={ink} />
