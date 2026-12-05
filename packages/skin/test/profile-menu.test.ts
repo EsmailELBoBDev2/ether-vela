@@ -91,8 +91,8 @@ describe('the entries', () => {
     expect(value(ctx, everything(1440, ['menu'], { confirmExit: false }))).toBe('Off');
   });
 
-  test('Appearance, the servers, Add a server and Sign out always show; the About line while there is one', () => {
-    for (const id of ['viewer', 'appearance', 'servers', 'addServer', 'signOut']) expect(shows(id, { canPlaylists: false, canDownloads: false }), id).toBe(true);
+  test('Settings, Appearance, the servers, Add a server and Sign out always show; the About line while there is one', () => {
+    for (const id of ['viewer', 'settings', 'appearance', 'servers', 'addServer', 'signOut']) expect(shows(id, { canPlaylists: false, canDownloads: false }), id).toBe(true);
     expect(shows('about', {})).toBe(true);
     expect(shows('about', { about: undefined })).toBe(false);
   });
@@ -104,7 +104,7 @@ describe('the arrangement', () => {
   test('by default: who you are, what you do, your servers, signing out and which Vela this is', () => {
     expect(ids({})).toEqual([
       'viewer: viewer',
-      'you: switchProfile playlists downloads manageLibraries appearance trailerPreviews confirmExit',
+      'you: switchProfile playlists downloads manageLibraries settings appearance trailerPreviews confirmExit',
       'servers: servers addServer',
       'session: signOut',
       'about: about',
@@ -115,7 +115,7 @@ describe('the arrangement', () => {
     const look: ProfileMenuLook = { sections: [{ id: 'you', entries: ['appearance'] }, { id: 'about', entries: ['about'] }] };
     expect(ids(look)).toEqual([
       'viewer: viewer',
-      'you: appearance switchProfile playlists downloads manageLibraries trailerPreviews confirmExit',
+      'you: appearance switchProfile playlists downloads manageLibraries settings trailerPreviews confirmExit',
       'servers: servers addServer',
       'session: signOut',
       'about: about',

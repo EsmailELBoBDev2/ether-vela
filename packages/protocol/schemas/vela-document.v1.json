@@ -58,6 +58,7 @@
         "searchSort",
         "select",
         "setParam",
+        "settings",
         "signIn",
         "signOut",
         "startQuick",
@@ -3122,6 +3123,9 @@
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "servers": {
+              "$ref": "#/$defs/ProfileMenuEntryLook"
+            },
+            "settings": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "signOut": {
