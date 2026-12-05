@@ -248,12 +248,13 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
 
 interface VersionChoice extends Omit<Choice, 'detail'> {
   chips: string[];
+  stereoLabel?: string;
   status: string;
   unavailable?: boolean;
 }
 
 /** A source version gets the horizontal room it deserves: name first, compact facts below. */
-export function VersionChoiceRow({ look, name, chips, status, selected, pending, enabled, unavailable, onChoose, testID, focus: preferred }: VersionChoice) {
+export function VersionChoiceRow({ look, name, chips, stereoLabel, status, selected, pending, enabled, unavailable, onChoose, testID, focus: preferred }: VersionChoice) {
   const claim = useFocusClaim(selected || preferred);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -264,7 +265,7 @@ export function VersionChoiceRow({ look, name, chips, status, selected, pending,
       accessibilityRole="radio"
       accessibilityState={{ checked: selected, disabled: !enabled, busy: !!pending }}
       {...(Platform.OS === 'web' ? { 'aria-checked': selected, 'aria-busy': !!pending } : {})}
-      accessibilityLabel={`${name}, ${[...chips, status].filter(Boolean).join(', ')}`}
+      accessibilityLabel={`${name}, ${[...chips.map(chip => chip === '3D' ? stereoLabel || chip : chip), status].filter(Boolean).join(', ')}`}
       disabled={!enabled}
       hasTVPreferredFocus={claim}
       testID={testID}

@@ -15,7 +15,7 @@ import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
-import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionSummary } from './versions';
+import { selectedVersion, versionSheetEntry, titleVersionArg, versionAvailability, versionControlLayout, versionIsUnavailable, versionSheetFacts, versionStereoLabel, versionSummary } from './versions';
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, children }: {
@@ -140,11 +140,12 @@ function VersionRow({ version, selected, disabled, small, run, controlRef }: {
   const { name, facts, release } = versionSheetFacts(version);
   const unavailable = versionIsUnavailable(version);
   const status = versionAvailability(version);
+  const stereoLabel = versionStereoLabel(version);
   const badge = version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
   const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
   return (
     <VersionControl controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
-      label={[name, facts, release, badge, status].filter(Boolean).join('. ')}>
+      label={[name, stereoLabel, facts, release, badge, status].filter(Boolean).join('. ')}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
         <Text style={[look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' }), { flex: 1 }]}>{name}</Text>
         {selected ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -155,6 +156,9 @@ function VersionRow({ version, selected, disabled, small, run, controlRef }: {
       {facts ? <Text style={secondary}>{facts}</Text> : null}
       {release ? <Text style={secondary}>{release}</Text> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+        {stereoLabel ? <Text style={[look.text({ 'font-size': small ? '10px' : '13px', 'font-weight': '600', color: '$ui.inkSecondary' }), {
+          alignSelf: 'center', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: look.ui.control,
+        }]}>3D</Text> : null}
         {badge ? <Text style={secondary}>{badge}</Text> : null}
         <Text style={secondary}>{status}</Text>
       </View>

@@ -446,11 +446,17 @@ export interface QualityTarget { width: number; height: number;
   dynamicRange?: 'sdr' | 'hdr10' | 'hlg' | 'dv' }
 export interface Quality extends QualityTarget { id: ID; videoCodec: string; audioCodec?: string; url: string; audioGroupId?: ID }
 export type VersionAvailability = 'instant' | 'cached' | 'fetch' | 'unavailable';
+export interface Stereo3D {
+  /** Ether sends side-by-side, top-bottom, multiview or other. Accept future layouts. */
+  layout: string;
+  packing?: 'half' | 'full';
+}
 export interface VersionItem {
   id: ID; label: string; recommended: boolean; remembered?: true; pinned?: true;
   disc?: Omit<TitleDisc, 'versionId'>;
   resolution?: '4K' | '1080p' | '720p' | '576p' | '480p' | 'SD';
   dynamicRange?: 'sdr' | 'hdr10' | 'hdr10+' | 'hlg' | 'dv'; videoCodec?: string;
+  stereo3d?: Stereo3D;
   audio?: { codec: string; channels?: string; atmos?: true };
   source?: 'Remux' | 'Blu-ray' | 'WEB-DL' | 'WEBRip' | 'HDTV' | 'DVD' | 'Local';
   edition?: string; sizeBytes?: number; languages?: string[];

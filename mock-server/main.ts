@@ -658,6 +658,13 @@ function versionsFor(titleId: string, owner: string): V.TitleVersions {
       sourceAvailability: 'cached', deliveryEligibility: 'ineligible', unavailableReason: 'no_compatible_path' },
   ];
   const selected = remembered || pinned ? full[1]!.id : auto.id;
+  // Opt in for manual 3D coverage so existing release recordings see the same version menus.
+  if (process.env.VELA_MOCK_STEREO3D === '1' && titleId === 'title-1-1') {
+    const label = '3D · Half Top/Bottom · 4K · Extended · 123 GB';
+    full.push({ id: versionId(titleId, '5'), label, releaseName: label, recommended: false,
+      availability: 'fetch', resolution: '4K', dynamicRange: 'sdr', edition: 'Extended', sizeBytes: 132_297_366_000,
+      stereo3d: { layout: 'top-bottom', packing: 'half' } });
+  }
   return { titleId, selectedVersionId: selected, ...(remembered ? { rememberedChoice: { scope: title.kind === 'episode' ? 'show' as const : 'title' as const, active: true, label: full[1]!.label } } : {}), versions: full };
 }
 interface MockPlaylist { id: string; name: string; summary?: string; smart: boolean; updatedAt: string; entries: { entryId: string; titleId: string }[] }

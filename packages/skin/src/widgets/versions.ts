@@ -20,6 +20,30 @@ const ranges: Record<string, string> = { sdr: 'SDR', hdr10: 'HDR10', 'hdr10+': '
 const codecs: Record<string, string> = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1', aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital+', truehd: 'TrueHD', dts: 'DTS' };
 
 const versionSize = /^(\d+(?:[.,]\d+)?)\s*(bytes?|[kmgt]i?b)$/i;
+const stereoPrefix = /^3D\s*·\s*/i;
+
+function stereoLayoutLabel(layout: string): string {
+  switch (layout) {
+    case 'side-by-side': return msg('player.version.stereo.layout.sideBySide');
+    case 'top-bottom': return msg('player.version.stereo.layout.topBottom');
+    case 'multiview': return msg('player.version.stereo.layout.multiview');
+    case 'other': return msg('player.version.stereo.layout.other');
+    default: return layout.replaceAll('-', ' ');
+  }
+}
+
+export function versionStereoLabel(version: VersionItem): string {
+  const stereo = version.stereo3d;
+  if (!stereo) return '';
+  const label = msg('player.version.stereo.label');
+  if (!stereo.layout) return label;
+  const layout = stereoLayoutLabel(stereo.layout);
+  const packing = stereo.packing === 'half' ? msg('player.version.stereo.packing.half')
+    : stereo.packing === 'full' ? msg('player.version.stereo.packing.full') : '';
+  return msg('player.version.stereo.withLayout', {
+    label, layout: packing ? msg('player.version.stereo.withPacking', { packing, layout }) : layout,
+  });
+}
 
 /** Some server labels contain the same size in more than one fact. Keep its first occurrence. */
 export function versionLabel(version: VersionItem): string {
@@ -32,7 +56,8 @@ export function versionLabel(version: VersionItem): string {
       ? facts : msg('player.version.alternative', { facts: facts ? `${facts} · ` : '', number: alternative[1]! });
   }
   const sizes = new Set<string>();
-  return version.label.split(' · ').filter(fact => {
+  const label = version.stereo3d ? version.label.replace(stereoPrefix, '') : version.label;
+  return label.split(' · ').filter(fact => {
     const size = fact.match(versionSize);
     if (!size) return true;
     const key = `${Number(size[1]!.replace(',', '.'))} ${size[2]!.toLowerCase()}`;
@@ -80,10 +105,11 @@ export function versionSheetFacts(version: VersionItem): { name: string; facts: 
   const size = name.split(' · ').some(part => versionSize.test(part)) ? '' : sizeChip(version.sizeBytes);
   const facts = [source, version.resolution].filter(value => value && !words.has(value.toLowerCase()));
   const release = version.releaseName?.trim() ?? '';
+  const comparableRelease = version.stereo3d ? release.replace(stereoPrefix, '') : release;
   return {
     name,
     facts: [...facts, size].filter(Boolean).join(' · '),
-    release: release && !name.toLowerCase().includes(release.toLowerCase()) ? release : '',
+    release: comparableRelease && !name.toLowerCase().includes(comparableRelease.toLowerCase()) ? release : '',
   };
 }
 
@@ -103,6 +129,7 @@ export function titleVersionArg(titleId: string, version: VersionItem | undefine
 export function versionMenuChips(version: VersionItem): string[] {
   const range = ranges[version.dynamicRange ?? ''] ?? '';
   return [
+    version.stereo3d ? '3D' : '',
     versionBadge(version),
     version.resolution ?? '',
     range,
