@@ -315,7 +315,6 @@ const rowItemStyle: Style = {
   'align-items': 'flex-end',
   'z-index': '0',
 };
-const defaultLandscape: Condition = { test: 'row.defaultLandscape' };
 /** The compact rank follows the rendered artwork height, including an explicit row shape. */
 function rowNumerals(template: string): Node[] {
   const { width, aspect } = phoneShapes[template as keyof typeof phoneShapes] ?? phoneShapes.velaCard;
@@ -324,31 +323,21 @@ function rowNumerals(template: string): Node[] {
     landscape: phoneShapes.velaCardWide.aspect,
     square: phoneShapes.velaCardTile.aspect,
   });
-  const states: { when: Condition[]; style: Style }[] = shapes.map(([shape, [across, down]]) => ({
+  const states = shapes.map(([shape, [across, down]]) => ({
     when: [small, { test: 'row.card', is: 'eq' as const, value: shape }],
     style: compactNumeral(width * down / across),
   }));
-  if (template === 'velaCard') {
-    const { width: wideWidth, aspect: [across, down] } = phoneShapes.velaCardWide;
-    states.push({ when: [small, defaultLandscape], style: compactNumeral(wideWidth * down / across) });
-  }
   return [false, true].map(ten => ({ ...numeral(ten, width * aspect[1] / aspect[0]), states }));
 }
 
-const rowItemOf = (template: string): Node => {
-  const cards: Node[] = template === 'velaCard' ? [
-    { type: 'use', template, when: [{ ...defaultLandscape, not: true }] },
-    { type: 'use', template: 'velaCardWide', when: [defaultLandscape] },
-  ] : [{ type: 'use', template }];
-  return {
-    type: 'box',
-    motion: 'velaCard',
-    stagger: { step: 45, cap: 8 },
-    style: rowItemStyle,
-    children: [...(template === 'velaCardHero' ? [] : rowNumerals(template)), ...cards],
-  };
-};
-const rowItem = rowItemOf('velaCard');
+const rowItemOf = (template: string): Node => ({
+  type: 'box',
+  motion: 'velaCard',
+  stagger: { step: 45, cap: 8 },
+  style: rowItemStyle,
+  children: [...(template === 'velaCardHero' ? [] : rowNumerals(template)), { type: 'use', template }],
+});
+export const rowItem: Node = rowItemOf('velaCard');
 /** Every expandable row's final card. Skins may override the `velaSeeAll` template. */
 export const seeAll: Node = {
   type: 'widget',

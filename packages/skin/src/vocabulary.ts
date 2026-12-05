@@ -181,8 +181,6 @@ export function ratingIcon(rating: NonNullable<Ctx['rating']>): string {
 }
 
 const yes = (value: boolean) => (value ? 'true' : 'false');
-const landscapeRow = (row: NonNullable<Ctx['row']>) =>
-  row.items.length > 0 && row.items.every(item => item.kind === 'episode' || (item.progressSeconds > 0 && !item.played));
 const pct = (at: number, of: number) => (of > 0 ? String(Math.min(100, (at / of) * 100)) : '0');
 const t = (key: string, params: Record<string, string> = {}) => msg(key, params);
 
@@ -345,8 +343,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'row.presentation': c => c.row?.presentation ?? '',
   'row.hasMore': c => (c.row ? yes(c.row.nextCursor !== '') : ''),
   'row.nameLength': c => (c.row ? String(c.row.name.length) : ''),
-  'row.landscape': c => (c.row ? yes(landscapeRow(c.row)) : ''),
-  'row.defaultLandscape': c => c.row ? yes(!c.row.card && (!c.row.layout || c.row.layout === 'standard') && landscapeRow(c.row)) : '',
+  'row.landscape': c => (c.row ? yes(c.row.items.length > 0 && c.row.items.every(i => i.kind === 'episode' || (i.progressSeconds > 0 && !i.played))) : ''),
   'row.resume': c => (c.row ? yes(c.row.items.length > 0 && c.row.items.every(i => i.progressSeconds > 0 && !i.played)) : ''),
   'row.previewOnFocus': c => (c.row ? yes(c.row.previewOnFocus) : ''),
   // Recommendations presentation (Ether): how the row draws (standard|hero|wide|tiles|tracks; unknown
