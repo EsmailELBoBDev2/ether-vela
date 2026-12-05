@@ -10,7 +10,7 @@ import {
 import { cancelled, delay } from './session';
 import { codecKnown, type LiveSnapshot, type Rendition } from './model';
 import { livePlaylistReloadDelayMs } from './core/source/reload';
-import { gapJump, liveSeekLanding, playableBufferAhead, startupPosition, timeRanges } from './gap-jump';
+import { finiteTailTarget, gapJump, liveSeekLanding, playableBufferAhead, startupPosition, timeRanges } from './gap-jump';
 import { fragmentStart, initFacts } from './init-codecs';
 import type { MediaFetch } from './media-auth';
 import { MediaHttpError, transientMediaHttpStatus } from './read-retry';
@@ -388,15 +388,17 @@ export class SegmentPipeline {
       );
       await this.audio.start(rendition.audioGroupId, this.initialAudioTrackId, list, signal);
     }
-    if (!live && list.ended)
-      media.duration = this.timelineOriginSeconds + list.segments.reduce((sum, s) => sum + s.duration, 0);
+    if (!live && list.ended) {
+      const last = list.segments.at(-1)!;
+      media.duration = last.start + last.duration;
+      position = finiteTailTarget(position, last.start, media.duration);
+    }
     if (live && this.lowDelay && this.startLiveAtEdge) position = 0;
     const liveStart = Math.max(list.segments[0].start, (this.publishedEdge ?? 0) - this.liveTargetSeconds);
     let next = live
       ? (list.segments.find((s) => s.start + s.duration > (position > 0 || !this.startLiveAtEdge ? position : liveStart)) ??
         list.segments.at(-1))
-      : (list.segments.find((s) => s.start + s.duration > position) ??
-        (list.ended && position === media.duration ? list.segments.at(-1) : undefined));
+      : list.segments.find((s) => s.start + s.duration > position);
     if (!next) throw new PlaybackFault('Position outside source timeline', 'source');
     let sequence = next.sequence,
       init = '',

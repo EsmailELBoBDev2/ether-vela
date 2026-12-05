@@ -217,6 +217,17 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     plan.selectedAudioTrackId = videoOnlyLive ? undefined : tracks[0].id;
     plan.subtitleTracks = []; plan.selectedSubtitleTrackId = null; plan.chapters = [];
   }
+  if (faults.audioLanguageVersions && request.titleId === 'episode-1-3' && !request.extraId) {
+    const remux = plan.paths.find(path => path.id === 'remux');
+    if (remux?.readiness === 'ready') {
+      plan.paths = [{ id: 'primary', kind: 'remux', transport: 'hls', url: remux.url,
+        mimeType: remux.mimeType, readiness: 'ready', timelineOriginSeconds: 0,
+        decisionReasonCode: 'compatible_remux', qualities: remux.qualities, boundaries: [] }];
+      plan.selectedPathId = 'primary';
+      plan.playingVersionId = 'synthetic-original';
+      plan.playingLabel = '720p SDR WEB-DL · AAC 2.0';
+    }
+  }
   const s: Session = { owner, mediaToken: token, plan, history: [], listeners: new Map(), sequence: 0, expires: Date.now() + 86400000 };
   if (pending) {
     s.pendingCodecs = { neverVerify: pending.neverVerify, values: new Map(), timers: new Map() };
@@ -264,6 +275,15 @@ export function applyCommand(s: Session, cmd: SessionCommand) {
       s.plan.seekGeneration++;
       s.plan.positionSeconds = cmd.positionSeconds;
       const selected = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
+      if (faults.audioLanguageVersions && s.plan.titleId === 'episode-1-3' &&
+          selected?.id === 'primary' && selected.readiness === 'ready') {
+        const atTail = cmd.positionSeconds >= fixtureDurationSeconds - 1;
+        const playlist = atTail ? 'seek-tail.m3u8' : 'index.m3u8';
+        const url = `/sessions/media/${s.plan.sessionId}/${s.mediaToken}/v720/${playlist}`;
+        selected.timelineOriginSeconds = atTail ? fixtureDurationSeconds - 8 : 0;
+        selected.url = url;
+        selected.qualities = selected.qualities.map(quality => ({ ...quality, url }));
+      }
       // With a loss armed, make the next seek read the original over the wire even
       // if the browser still has bytes buffered for its previous media URL.
       if (faults.originalLost409 > 0 && selected?.original && selected.url) {

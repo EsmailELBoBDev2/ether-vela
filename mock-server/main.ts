@@ -631,6 +631,15 @@ function versionsFor(titleId: string, owner: string): V.TitleVersions {
   if (!title) fail('not-found', 'title_not_found', 'Title not found');
   if (!['movie', 'episode'].includes(title.kind)) fail('request', 'not_playable', 'Versions are available for movies and episodes');
   if (titleId === multiDiscVersions.titleId) return multiDiscVersions;
+  if (faults.audioLanguageVersions && titleId === 'episode-1-3') {
+    // Ether rc.75 cold resolver: Auto carries the probed facts and the language slot is unselected.
+    const auto: V.VersionItem = { id: 'ether-slot:v1:eyJrIjoiYXV0byJ9', label: 'Auto', recommended: true,
+      availability: 'fetch', resolution: '720p', dynamicRange: 'sdr', videoCodec: 'h264', source: 'WEB-DL',
+      audio: { codec: 'aac', channels: '2.0' }, languages: ['en'], durationSeconds: fixtureDurationSeconds };
+    const english: V.VersionItem = { id: 'ether-slot:v1:eyJrIjoibGFuZ3VhZ2UiLCJsIjoiZW5nbGlzaCJ9',
+      label: 'English version', availability: 'fetch', resolution: '4K', recommended: false };
+    return { titleId, selectedVersionId: auto.id, versions: [auto, english] };
+  }
   const cold = titleId === 'title-1-3';
   const remembered = !clearedVersionChoices.has(`${owner}:${titleId}`) && (titleId === 'title-1-1' || title.kind === 'episode');
   const pinned = titleId === 'title-1-2';
