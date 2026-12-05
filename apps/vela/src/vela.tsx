@@ -55,7 +55,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { documentPixelScale } from './document-viewport';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
@@ -714,7 +714,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       skinName: resolved.doc.name,
       app: ABOUT_APP,
       canVisualize: visualizes,
-      confirmExit: rootBackLeavesApp ? confirmExit : undefined,
+      confirmExit: rootBackLeavesApp && !exitConfirmationRequired ? confirmExit : undefined,
     });
     const documentViewport = modalViewport ?? routeViewport;
     const playerPointer = hasPlayerPointer();
@@ -784,7 +784,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
-        {pathname === '/' && state.auth.phase === 'signed-in' && <ExitConfirmation
+        {(pathname === '/' && state.auth.phase === 'signed-in' || exitConfirmationRequired && pathname === '/sign-in') && <ExitConfirmation
           host={host('home', '')} enabled={confirmExit}
           overlayOpen={pickerOpen || viewerPickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
         />}

@@ -33,7 +33,8 @@ const holds = backHolds({
 
 /**
  * While held, Back (Menu on tvOS) runs `onBack` first; it answers whether it handled the press. A
- * `route` hold runs after transient controls decline. A `fallback` hold runs last.
+ * `route` hold runs after transient controls decline. A `fallback` hold runs before the host’s
+ * `unhandled` callback.
  */
 export function holdBack(onBack: () => boolean, options: BackHoldOptions = {}): () => void {
   if (Platform.OS === 'web') return () => undefined;

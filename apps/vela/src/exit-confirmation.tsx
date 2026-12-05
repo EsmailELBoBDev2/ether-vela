@@ -4,7 +4,7 @@ import { msg } from '@vela/core';
 import { HostContext, type SkinHost } from '@vela/skin/src/host';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { ConfirmDialog } from '@vela/skin/src/widgets/common/confirm';
-import { rootBackLeavesApp } from './data/platform';
+import { exitConfirmationRequired, rootBackLeavesApp } from './data/platform';
 import { preferences } from './data/preferences';
 import { exitBack } from './exit-back';
 import { router } from './router';
@@ -13,11 +13,11 @@ const PREFERENCE = 'confirm-exit';
 
 export function useExitPreference() {
   const [enabled, setEnabled] = useState(() => {
-    if (!rootBackLeavesApp) return true;
+    if (!rootBackLeavesApp || exitConfirmationRequired) return true;
     try { return preferences.get(PREFERENCE) !== 'off'; } catch { return true; }
   });
   const toggle = useCallback(() => {
-    if (!rootBackLeavesApp) return;
+    if (!rootBackLeavesApp || exitConfirmationRequired) return;
     const next = !enabled;
     setEnabled(next);
     try { preferences.set(PREFERENCE, next ? 'on' : 'off'); } catch { /* Kept for this run only. */ }

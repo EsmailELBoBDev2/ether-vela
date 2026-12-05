@@ -1,4 +1,4 @@
-import { NavigationContainer, DarkTheme } from '@react-navigation/native';
+import { BaseNavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createVegaStack } from './stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
@@ -24,13 +24,20 @@ import Multiview from '../../vela/app/multiview';
 import { config } from './config';
 import { reportMediaProbe } from './media-probe';
 import { loadPreferences, loadSecrets } from './storage';
-import { navigation } from './router';
+import { holdBack } from '@vela/skin/src/menu-key';
+import { navigation, router } from './router';
 
 const Stack = createVegaStack();
 appRenderTier();
 
 export function App() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  // BaseNavigationContainer leaves the remote to the shared Back dispatcher.
+  // Consume Back even if navigation has no history, to suppress the OS default exit.
+  useEffect(() => holdBack(() => {
+    router.back();
+    return true;
+  }, { unhandled: true }), []);
   useEffect(() => {
     if (config.probeMedia) void reportMediaProbe().catch(() => console.info('Vela Vega media probe unavailable'));
     void Promise.all([loadPreferences(config.skin), loadSecrets()])
@@ -41,7 +48,7 @@ export function App() {
   </View>;
   return (
     <SafeAreaProvider>
-      <NavigationContainer ref={navigation} theme={DarkTheme}>
+      <BaseNavigationContainer ref={navigation} theme={DarkTheme}>
         <VelaProvider>
           <SurfaceProvider>
             <Stack.Navigator initialRouteName="/sign-in">
@@ -68,7 +75,7 @@ export function App() {
             <SurfaceToasts />
           </SurfaceProvider>
         </VelaProvider>
-      </NavigationContainer>
+      </BaseNavigationContainer>
     </SafeAreaProvider>
   );
 }

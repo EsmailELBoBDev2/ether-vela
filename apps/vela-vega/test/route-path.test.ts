@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { formatVegaPathname, resolveVegaHref, routeVisibility } from '../src/route-path';
+import { sectionBack } from '../../vela/src/section-route';
+import { formatVegaPathname, resolveVegaHref, routeVisibility, sectionNavigationState } from '../src/route-path';
 
 describe('resolveVegaHref & formatVegaPathname', () => {
   test('decodes colon-bearing title IDs and formats pathname like Expo Router', () => {
@@ -37,4 +38,22 @@ test('resolves the shared Calendar and disc routes', () => {
     name: '/disc/[id]',
     params: { id: 'item:42', versionId: 'disc' },
   });
+});
+
+test('Vega exposes section history for Music Home and its pushed album', () => {
+  const home = { key: 'home', name: '/' };
+  const music = { key: 'music', name: '/library/[id]', params: { id: 'music' } };
+  const album = { key: 'album', name: '/library/[id]', params: { id: 'music', m: 'album:1' } };
+  const stack = { key: 'root', routes: [home, music, album] };
+
+  const albumState = sectionNavigationState(stack, album);
+  expect(albumState.key).toBe('root');
+  expect(sectionBack(albumState.routes, albumState.index)).toBe('back');
+
+  const musicState = sectionNavigationState(stack, music);
+  expect(musicState.routes[musicState.index]?.key).toBe('music');
+  expect(sectionBack(musicState.routes, musicState.index)).toBe('home');
+
+  const linkedMusic = sectionNavigationState({ key: 'root', routes: [music] }, music);
+  expect(sectionBack(linkedMusic.routes, linkedMusic.index)).toBe('home');
 });

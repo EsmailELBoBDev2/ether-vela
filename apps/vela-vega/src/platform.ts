@@ -37,5 +37,6 @@ export function platform(): VelaPlatform {
 export function listenWebHandoff() { return () => {}; }
 
 export const rootBackLeavesApp = true;
+export const exitConfirmationRequired = true;
 export const hasPlayerPointer = () => false;
 export const discInputCapabilities = () => ({ pointer: false, touch: false });

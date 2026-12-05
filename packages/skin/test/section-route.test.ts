@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { sectionBack, sectionRoute, sectionPathVisible, sectionIsActive, switchSection } from '../../../apps/vela/src/section-route';
+import { sectionBack, sectionRoute, sectionPathVisible, sectionReturnsHome, sectionIsActive, switchSection } from '../../../apps/vela/src/section-route';
 
 test('section selection follows the active navigator route when returning to Home', () => {
   expect(sectionRoute('library/[id]', 'movies')).toEqual({ route: 'library', entry: 'movies' });
@@ -52,4 +52,13 @@ test('section selection dispatches immediately outside the router transition', (
   const calls: unknown[] = [];
   switchSection(options => calls.push(options));
   expect(calls).toEqual([{ inTransition: false }]);
+});
+
+test('TV Back returns from a library root to Home even with no history', () => {
+  const music = { name: 'library/[id]', params: { id: 'music' } };
+  expect(sectionBack([music], 0)).toBe('home');
+  expect(sectionReturnsHome('library', true, true)).toBe(true);
+  expect(sectionReturnsHome('home', true, true)).toBe(false);
+  expect(sectionReturnsHome('library', false, true)).toBe(false);
+  expect(sectionReturnsHome('calendar', false, true)).toBe(true);
 });

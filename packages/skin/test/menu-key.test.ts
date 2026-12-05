@@ -85,3 +85,23 @@ test('a section route pops after overlays decline and before root fallbacks', ()
   expect(press()).toBe(true);
   expect(taken.at(-1)).toBe('root');
 });
+
+test('the host default runs only after section navigation and exit confirmation decline', () => {
+  const { holds, press, wait } = tvOS();
+  const taken: string[] = [];
+  const confirm = holds.hold(() => { taken.push('confirm'); return true; }, { fallback: true });
+  const home = holds.hold(() => { taken.push('Home'); return true; }, { route: true });
+  // Even when installed last, the host default comes after app handlers.
+  const guard = holds.hold(() => { taken.push('host'); return true; }, { unhandled: true });
+
+  expect(press()).toBe(true);
+  home();
+  expect(press()).toBe(true);
+  confirm();
+  wait(SAME_PRESS_MS + 1);
+  expect(press()).toBe(true);
+  expect(holds.held()).toBe(false);
+  expect(taken).toEqual(['Home', 'confirm', 'host']);
+  guard();
+  expect(press()).toBe(false);
+});

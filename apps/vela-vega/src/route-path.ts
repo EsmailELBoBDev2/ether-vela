@@ -38,3 +38,22 @@ export function routeVisibility(routes: readonly { name: string }[], activeIndex
   if (index === activeIndex - 1 && TRANSPARENT_OVERLAYS.has(routes[activeIndex]?.name ?? '')) return 'underlay';
   return 'hidden';
 }
+
+const sectionNames: Record<string, string> = {
+  '/': 'index',
+  '/library/[id]': 'library/[id]',
+  '/live': 'live',
+  '/calendar': 'calendar',
+  '/screen/[id]': 'screen/[id]',
+};
+
+/** Section screens share the host stack, including history for pages inside a library. */
+export function sectionNavigationState<Route extends { key: string; name: string }>(
+  state: { key: string; routes: readonly Route[] },
+  route: Route,
+) {
+  const routes = state.routes.map(entry => ({ ...entry, name: sectionNames[entry.name] ?? entry.name }));
+  const index = routes.findIndex(entry => entry.key === route.key);
+  return index >= 0 ? { key: state.key, routes, index }
+    : { key: state.key, routes: [{ ...route, name: sectionNames[route.name] ?? route.name }], index: 0 };
+}

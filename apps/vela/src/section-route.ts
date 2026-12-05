@@ -33,6 +33,11 @@ export function sectionBack(routes: readonly { name: string; params?: object }[]
   return below?.route === section.route && below.entry === section.entry ? 'back' : 'home';
 }
 
+/** TV returns to Home from a section root. Touch hosts also cover standalone screens and Calendar. */
+export function sectionReturnsHome(route: SectionRoute['route'], tv: boolean, backLeavesApp: boolean): boolean {
+  return route !== 'home' && (tv || backLeavesApp && (route === 'screen' || route === 'calendar'));
+}
+
 /** Commit the selected route urgently. Retained scenes can paint their last host while
  * DocumentScreen defers its content update and focus-dependent rendering. */
 export function switchSection(go: (options: { inTransition: false }) => void): void {
