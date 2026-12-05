@@ -11,6 +11,7 @@
 //   memory. `ScopedRecordNode` limits record-driven updates to the section reading the record.
 import { Component, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
+import { useSectionBackScroll } from '../section-back';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
@@ -213,9 +214,13 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const scrollKey = runtime?.scrollKey;
   const resume = useRef(scrollKey ? pageScrollMemory.resume(scrollKey) : 0);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  useSectionBackScroll(!!runtime, () => {
+    resume.current = 0;
+    if (scrollKey) pageScrollMemory.keep(scrollKey, 0);
+    scroller.current?.scrollTo({ y: 0, animated: false });
+  });
   const keep = (event: NativeSyntheticEvent<NativeScrollEvent>) => { if (scrollKey) pageScrollMemory.keep(scrollKey, event.nativeEvent.contentOffset.y); };
   const memory = scrollKey ? {
-    ref: scroller,
     onScrollBeginDrag: () => { resume.current = 0; },
     onScrollEndDrag: keep,
     onMomentumScrollEnd: keep,
@@ -237,6 +242,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
     <InheritedContext.Provider value={text}>
       <PageContentWidth.Provider value={contentWidth}>
       <ScrollView
+        ref={scroller}
         testID={testID}
         style={{ flex: 1, marginTop: viewportTop }}
         contentContainerStyle={{

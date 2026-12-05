@@ -362,7 +362,7 @@ function stopListening(): void {
   unlisten = undefined;
 }
 
-function focusOn(target: Focusable): void {
+export function focusOn(target: Focusable): void {
   if (target.requestTVFocus) target.requestTVFocus();
   else target.focus?.();
 }

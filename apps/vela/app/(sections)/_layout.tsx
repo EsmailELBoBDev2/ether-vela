@@ -19,6 +19,7 @@ import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../..
 import { trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
 import { holdBack } from '@vela/skin/src/menu-key';
+import { SectionBackContent, SectionBackScope } from '@vela/skin/src/section-back';
 import { guidedTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 
@@ -103,7 +104,9 @@ function SectionsContent() {
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   if (!framedHost || !shell) return content;
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
-  const drawn = <SectionShellHostContext.Provider value={publishShellHost}><ScreenActive.Provider value={focused}><SkipToContent /><SkinRoot host={framedHost} node={shell} /></ScreenActive.Provider></SectionShellHostContext.Provider>;
+  const drawn = <SectionBackScope page={key} active={focused}>
+    <SectionShellHostContext.Provider value={publishShellHost}><ScreenActive.Provider value={focused}><SkipToContent /><SkinRoot host={framedHost} node={shell} /></ScreenActive.Provider></SectionShellHostContext.Provider>
+  </SectionBackScope>;
   return guidedTvFocus()
     ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
     : drawn;
@@ -163,7 +166,7 @@ function SectionScenes({ focused, sectionKey, reducedMotion, reducedMotionSettin
             transitionKey={sectionKey}
           >
             <SectionFocusContext.Provider value={focused && isCurrent}>
-              {scene.content}
+              <SectionBackContent page={scene.key}>{scene.content}</SectionBackContent>
             </SectionFocusContext.Provider>
           </SectionScene>
         );

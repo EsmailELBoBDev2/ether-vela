@@ -5,7 +5,7 @@
 // button for title-sorted libraries and the count. Filters in force show as removable chips under
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
@@ -19,6 +19,7 @@ import { shouldReflowLibraryToolbar, tabOverflow } from './toolbar-layout';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
+import { useSectionBackTarget } from '../../section-back';
 
 /** A horizontal strip that scrolls on its own and shows real buttons at a clipped edge, so
  * hidden tabs or filters are both hinted at and reachable with a pointer. Keyboard and remote
@@ -87,6 +88,12 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   select(id: string): void;
 }) {
   const largeText = shouldReflowLibraryToolbar(useWindowDimensions().fontScale);
+  const activeButton = useRef<ComponentRef<typeof Button>>(null);
+  const registerActive = useSectionBackTarget('tab');
+  const hasActiveTab = tabs.some(tab => tab.id === activeId);
+  useLayoutEffect(() => {
+    if (hasActiveTab && activeButton.current) return registerActive?.(activeButton.current);
+  }, [registerActive, activeId, hasActiveTab]);
   const positions = useRef<Record<string, { x: number; width: number }>>({});
   const reveal = (id: string, animated: boolean) => {
     const position = positions.current[id];
@@ -103,7 +110,7 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   return <View style={[{ position: 'relative', minWidth: 0, flexShrink: 1 }, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>
     <ScrollView horizontal showsHorizontalScrollIndicator={largeText} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
       {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 8, padding: 3 }}>
-      {tabs.map(tab => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
+      {tabs.map(tab => <Button key={tab.id} ref={activeId === tab.id ? activeButton : undefined} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
         onLayout={event => { positions.current[tab.id] = event.nativeEvent.layout; if (activeId === tab.id) reveal(tab.id, false); }}
         onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
     </ScrollView>

@@ -33,9 +33,10 @@ const holds = backHolds({
 
 /**
  * While held, Back (Menu on tvOS) runs `onBack` first; it answers whether it handled the press. A
- * `fallback` hold runs only when no other hold is open.
+ * `fallback` hold runs after ordinary holds. The section focus handoff runs between ordinary holds
+ * and navigation fallbacks.
  */
-export function holdBack(onBack: () => boolean, options: { fallback?: boolean } = {}): () => void {
+export function holdBack(onBack: () => boolean, options: { fallback?: boolean | 'section' } = {}): () => void {
   if (Platform.OS === 'web') return () => undefined;
   return holds.hold(onBack, options);
 }

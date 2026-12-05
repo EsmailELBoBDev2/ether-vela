@@ -6,6 +6,7 @@ import { paintBackground } from './background-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
+import { useSectionBackScroll, useSectionBackTarget } from './section-back';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
@@ -460,6 +461,8 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const gridCell = useContext(GridCell);
   const offsetY = useRef(0);
   const inHeader = useContext(InHeader);
+  const registerSectionNavigation = useSectionBackTarget('navigation');
+  const registerSectionTab = useSectionBackTarget('tab');
   const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
   const header = route || hero || node.role === 'navigation' || canFocusHome ? use(ShellHeader) : null;
   const mainHeader = header?.headers.includes(node) === true;
@@ -647,6 +650,8 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const modalRoot = route && detailRoute(host, node);
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
   const routeScroll = !!route && !clipsModal;
+  const scrollSectionTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), []);
+  useSectionBackScroll(routeScroll && !fx.hidden, scrollSectionTop);
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   useLayoutEffect(() => {
     if (!openingAtTop || env.load !== 'ready') return;
@@ -925,6 +930,13 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       if (heroRank >= 0) buttonCarry?.add(target, heroRank);
       const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
+      const unsection = !disabled && focusable && !measuring && press
+        ? node.role === 'tab' && a11y.accessibilityState?.selected
+          ? registerSectionTab?.(target)
+          : registerSectionNavigation && node.a11y?.current && holds(node.a11y.current, ctx, env)
+            ? registerSectionNavigation(target)
+            : undefined
+        : undefined;
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
       const contextTarget = web && cardPrimary ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
@@ -944,6 +956,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
         if (releaseButton.current !== release) return;
         releaseButton.current = undefined;
         buttonRef.current = null;
+        unsection?.();
         // When the focused action disappears outside a directional turn, restore the primary action.
         unbindAndroidHero?.();
         if (heroRank >= 0 && buttonCarry?.remove(target) && tvHero?.pending === undefined) {

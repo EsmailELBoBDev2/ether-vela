@@ -17,6 +17,7 @@ export interface BackPlatform {
 
 export function backHolds(platform: BackPlatform) {
   const held: (() => boolean)[] = [];
+  const sections: (() => boolean)[] = [];
   const fallbacks: (() => boolean)[] = [];
   const listeners = new Set<() => void>();
   let removeBackListener: (() => void) | undefined;
@@ -39,14 +40,15 @@ export function backHolds(platform: BackPlatform) {
     }
     return false;
   };
-  const onHardwareBack = () => dispatch(held) || dispatch(fallbacks);
+  const onHardwareBack = () => dispatch(held) || dispatch(sections) || dispatch(fallbacks);
+  const count = () => held.length + sections.length + fallbacks.length;
   return {
-    hold(onBack: () => boolean, options: { fallback?: boolean } = {}): () => void {
-      const list = options.fallback ? fallbacks : held;
+    hold(onBack: () => boolean, options: { fallback?: boolean | 'section' } = {}): () => void {
+      const list = options.fallback === 'section' ? sections : options.fallback ? fallbacks : held;
       // Use a distinct registration even if two owners share the same callback.
       const handler = () => onBack();
       list.push(handler);
-      if (held.length + fallbacks.length === 1) {
+      if (count() === 1) {
         removeBackListener = platform.listen(onHardwareBack);
         platform.menuKey?.(true);
       }
@@ -56,7 +58,7 @@ export function backHolds(platform: BackPlatform) {
         if (released) return;
         released = true;
         list.splice(list.indexOf(handler), 1);
-        if (held.length + fallbacks.length === 0) {
+        if (count() === 0) {
           removeBackListener?.();
           removeBackListener = undefined;
           platform.menuKey?.(false);

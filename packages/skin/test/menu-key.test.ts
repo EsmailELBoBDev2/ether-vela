@@ -62,3 +62,19 @@ test('a hold that declines Back lets the section fallback handle it', () => {
   expect(press()).toBe(true);
   expect(taken).toEqual(['closing menu', 'section']);
 });
+
+test('the section handoff follows inner holds and precedes navigation and exit fallbacks', () => {
+  const { holds, press } = tvOS();
+  const taken: string[] = [];
+  const handoff = holds.hold(() => { taken.push('header'); return true; }, { fallback: 'section' });
+  holds.hold(() => { taken.push('navigation'); return true; }, { fallback: true });
+  const guide = holds.hold(() => { taken.push('guide'); return true; });
+  const menu = holds.hold(() => { taken.push('menu'); return true; });
+
+  for (const close of [menu, guide, handoff]) {
+    expect(press()).toBe(true);
+    close();
+  }
+  expect(press()).toBe(true);
+  expect(taken).toEqual(['menu', 'guide', 'header', 'navigation']);
+});

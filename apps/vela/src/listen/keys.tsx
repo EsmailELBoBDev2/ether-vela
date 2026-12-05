@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import { audioKey, isLiked, playingItem, runAudioKey, setTitleLiked, type Vela as Store } from '@vela/core';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
+import { useSectionBackSuspended } from '@vela/skin/src/section-back';
 import { listeningWords, type Listening } from '@vela/skin/src/blocks/listen/listening';
 import { MusicKeysSheet } from './keys-sheet';
 
@@ -96,6 +97,7 @@ export function ListenKeys({ store, app }: { store: Store; app: ListenKeysApp })
  * is one of the app's roots: Back from it goes to the app's home on both TVs.
  */
 export function useListenBack({ active = true, home, searching, back, toHome }: { active?: boolean; home: boolean; searching: boolean; back(): boolean; toHome(): void }): void {
+  useSectionBackSuspended(active && !home);
   const latest = useRef({ back, toHome });
   latest.current = { back, toHome };
   useEffect(() => {
