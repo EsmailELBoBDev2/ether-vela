@@ -4,6 +4,7 @@ import { HomeWarmup } from './home-warmup';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerState, readsPager, subscribePager } from './pager-book';
 import { sameRouteHost } from './route-host';
+import { routeLoading } from './route-loading';
 import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
@@ -112,12 +113,20 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const [, reveal] = useState(0);
   const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
+  const { holdCover, showRoute, showSlowHome } = routeLoading(host.env, !!after);
+  // Keep Home's scroll surface and append search there, even before its feed is available.
+  const routeNode = useMemo(() => !showRoute && node.kind === 'box' ? { ...node, children: [] } : node, [showRoute, node]);
   const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
   const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
     && host.env.route === 'home' && host.env.load === 'ready'
     && !host.env.query && !!host.env.home?.hero.length && hasHomeHero(node);
   const showHomeSecondary = !stageHome || homeSecondaryReady;
-  if (section && host.env.load === 'loading') loading.current = host;
+  if (!holdCover) {
+    loading.current = null;
+    gridWaiting.current = false;
+  } else if (host.env.load === 'loading') {
+    loading.current = host;
+  }
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
     heroEnds: new Map(),
@@ -146,19 +155,22 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
     });
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
   }, [host.env.load, layout]);
-  const cover = host.env.load === 'ready' ? loading.current : null;
+  const cover = holdCover && host.env.load === 'ready' ? loading.current : null;
   // The cover is the skeleton held over the content until it has laid out. It is opaque (the page's
   // own ground): a see-through cover showed the skeleton and the content over each other. Once the
   // content is drawn the cover leaves with a short fade.
   const [leaving, setLeaving] = useState<SkinHost | null>(null);
   const shown = useRef<SkinHost | null>(null);
   useLayoutEffect(() => {
-    if (cover) shown.current = cover;
+    if (!holdCover) {
+      shown.current = null;
+      setLeaving(null);
+    } else if (cover) shown.current = cover;
     else if (shown.current) {
       setLeaving(shown.current);
       shown.current = null;
     }
-  }, [cover]);
+  }, [cover, holdCover]);
   const ground = uiOf(host.doc).page;
   const clearLeaving = useCallback(() => setLeaving(null), []);
   const loadingLibraryNav = host.env.route === 'library' && (host.env.load !== 'ready' || !!cover || !!leaving);
@@ -181,20 +193,20 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
                 {floatingLibraryNav && host.env.load === 'loading' ? (
-                  <View style={{ flex: 1, paddingTop: navTop === 0 ? 48 : 16 }}><SkinNode node={node} ctx={rootCtx} route after={after} /></View>
-                ) : <SkinNode node={node} ctx={rootCtx} route after={after} />}
+                  <View style={{ flex: 1, paddingTop: navTop === 0 ? 48 : 16 }}><SkinNode node={routeNode} ctx={rootCtx} route after={after} /></View>
+                ) : <SkinNode node={routeNode} ctx={rootCtx} route after={after} />}
               </HiddenLibraryNav.Provider>
             </InstantContent.Provider>
           </ReflowTitleActions.Provider></CompactHeroCopy.Provider></RouteLead.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
       </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
-      {cover || leaving ? (
+      {holdCover && (cover || leaving) ? (
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
       {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
         ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
-      {host.env.route === 'home' && host.env.homeSlow ? (
+      {showSlowHome ? (
         <View style={StyleSheet.absoluteFill}>
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>
         </View>
