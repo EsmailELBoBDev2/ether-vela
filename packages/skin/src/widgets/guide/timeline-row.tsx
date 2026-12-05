@@ -1,9 +1,9 @@
 // One channel's row on the timeline: the programmes near the visible time, or, for a channel
 // without listings, one wide "No listings · Watch live" button that stays in view.
 import { rowContentKey } from './content';
-import { programmeGap, gapId, guidePaints, type GuidePaintWindow } from './geometry';
+import { programmeGap, gapId, guideRowGaps, guideRowProgrammes, type GuideGap, type GuidePaintWindow } from './geometry';
 import { ProgrammeSlots } from './navigation';
-import { memo, useMemo, useRef } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useLiveContext } from './live';
 import { rowDrawing } from './drawing';
 import { Platform, View } from 'react-native';
@@ -53,20 +53,32 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const selectedChannel = Boolean(focused) || props.selectedChannel;
   const selectedMinute = focused?.minute ?? props.selectedMinute;
   const slots = useRef(new ProgrammeSlots()).current;
-  // The focused press target must survive a paint-window change.
-  const near = useMemo(() =>
-    channel.programmes.filter(p => p.id === props.selectedProgramme || p.id === props.focusTarget || guidePaints(window, p.at, p.at + p.span)),
-  [channel, props.selectedProgramme, props.focusTarget, window]);
+  // A listing response can replace the window while a key still owns its
+  // destination. Keep the actual focus target mounted until focus moves.
+  const [focusedProgramme, setFocusedProgramme] = useState<GuideProgramme>();
+  const onProgrammeFocus = useCallback((channel: GuideChannel, programme: GuideProgramme) => {
+    setFocusedProgramme(programme);
+    props.onFocus(channel, programme);
+  }, [props.onFocus]);
+  const onProgrammeBlur = useCallback(() => setFocusedProgramme(undefined), []);
+  const near = useMemo(() => guideRowProgrammes(channel.programmes, window, props.selectedProgramme, props.focusTarget, focusedProgramme),
+    [channel, props.selectedProgramme, props.focusTarget, focusedProgramme, window]);
   const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
     [Drawing, channel, scale, row, window, look, props.small]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
     ? programmeGap(channel, selectedMinute, width / scale) : undefined;
+  const [focusedGap, setFocusedGap] = useState<GuideGap>();
+  // A listings or viewport update can replace the selected gap before the
+  // destination's ref is attached. Keep the focused node until focus moves.
+  const gaps = guideRowGaps(gap, focusedGap);
   const keys = Platform.isTV ? slots.keys(near.map(p => p.id)) : [];
+  // Drawing owns a single host view for the row. Its programme focus event
+  // updates selection without moving host focus onto an individual cell.
   return (
     <View style={{ width, height: row, borderBottomWidth: 1, borderBottomColor: look.hairline }}>
       {!channel.listingsLoaded && !channel.listingsUnavailable ? <View pointerEvents="none" style={{ position: 'absolute', left: Math.max(0, window.from) * scale, width: Math.max(0, window.to - Math.max(0, window.from)) * scale, top: 5, height: row - 11, backgroundColor: look.cell, opacity: 0.5 }} /> : null}
       {(channel.listingsUnavailable && !near.length) || channel.listingsLoaded && !channel.listed ? <WatchChannelCell {...props} selectedChannel={selectedChannel} /> : null}
-      {gap ? <GapCell {...props} gap={gap} /> : null}
+      {gaps.map(gap => <GapCell key={gap.at} {...props} gap={gap} retainFocus={setFocusedGap} />)}
       {Drawing && drawing ? <Drawing drawing={drawing} selected={selectedProgramme}
         style={{ position: 'absolute', left: drawing.originX, top: 0, width: drawing.width, height: row }}
         onFocusProgramme={event => { const p = near.find(p => p.id === event.nativeEvent.id); if (p) props.onFocus(channel, p); }}
@@ -90,7 +102,8 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
           focus={props.focus}
           selected={p.id === selectedProgramme}
           scrollX={props.scrollX}
-          onFocus={props.onFocus}
+          onFocus={onProgrammeFocus}
+          onBlur={onProgrammeBlur}
           onPress={props.onPress}
           onKey={props.onKey}
         />
@@ -147,13 +160,18 @@ function WatchChannelCell({ look, channel, row, visibleWidth, scrollX, onWatch, 
 }
 
 /** A focused, known-empty interval stays at the same time when moving between channels. */
-function GapCell({ look, channel, scale, row, gap, scrollX, onFocus, onKey, onWatch }: RowProps & { gap: { at: number; span: number } }) {
+function GapCell({ look, channel, scale, row, gap, scrollX, onFocus, onKey, onWatch, retainFocus }: RowProps & {
+  gap: GuideGap;
+  retainFocus(gap?: GuideGap): void;
+}) {
   const left = gap.at * scale;
   const width = Math.max(2, gap.span * scale - 4);
   const label = useAnimatedStyle(() => ({ transform: [{ translateX: Math.max(0, Math.min(scrollX.value - left, width - 160)) }] }));
   return <Press nativeID={gapId(channel.id, gap.at)} focusable={!Platform.isTV}
     label={`${msg('live.noListings')}. ${msg('ui.watchChannel', { channel: channel.name })}`}
-    onFocus={() => onFocus(channel, null)} onKey={(key, prevent) => onKey(channel, null, key, prevent)} onPress={() => onWatch(channel.id)}
+    onFocus={() => { retainFocus(gap); onFocus(channel, null); }}
+    onBlur={() => retainFocus()}
+    onKey={(key, prevent) => onKey(channel, null, key, prevent)} onPress={() => onWatch(channel.id)}
     style={({ focused }) => ({ position: 'absolute', left: left + 2, top: 5, width, height: row - 11, overflow: 'hidden',
       borderWidth: 1, borderStyle: 'dashed', borderColor: focused || Platform.isTV ? look.accent : look.edge, borderRadius: look.radiusCell, backgroundColor: look.cell })}>
     <Animated.View style={[{ flex: 1, justifyContent: 'center', paddingLeft: 16 }, label]}>
