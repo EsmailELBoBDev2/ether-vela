@@ -21,6 +21,36 @@ Use `--headed` to run the same gate with a visible browser. To check the
 shared sign-in helper in a shorter run, select `tests/e2e/mock/film.e2e.ts`.
 Each Film case signs in with a fresh mock grant.
 
+## Firefox Film playback smoke
+
+Run from the repository root after installing the frozen workspace dependencies.
+This opt-in target runs the deterministic Film cases for direct MP4 playback,
+in-player version selection, and HLS playback under a quality limit. The proxy
+starts a fresh mock server and the browser and generated audio are muted.
+
+```sh
+ff_run=$(mktemp -d)
+mkdir -p "$ff_run/metro" "$ff_run/firefox-home"
+export PLAYWRIGHT_SKIP_BROWSER_GC=1
+bun run playwright-core install firefox
+export VELA_E2E_STATIC_ROOT="$ff_run/web"
+export VELA_MOCK_MEDIA_ROOT="$ff_run/media"
+export VELA_MOCK_SILENT_MEDIA=1
+export VELA_E2E_BUN="$(command -v bun)"
+(cd apps/vela && TMPDIR="$ff_run/metro" \
+  EXPO_PUBLIC_VELA_PLAYER_ASSETS=$(printf '%064d' 0) \
+  "$VELA_E2E_BUN" run export:web --clear --output-dir "$VELA_E2E_STATIC_ROOT")
+"$VELA_E2E_BUN" mock-server/scripts/make-media.ts
+env -u VELA_E2E_SERVER VELA_E2E_MOCK_FIREFOX=1 CFFIXED_USER_HOME="$ff_run/firefox-home" \
+  bun run e2e run --strict-cache --config e2e.mock.config.ts --target mock-firefox \
+  --workers 1 --retries 0 \
+  --grep 'the title keeps the played runtime|an acknowledged version switch|Quality explains the lower output' \
+  tests/e2e/mock/film.e2e.ts
+```
+
+`CFFIXED_USER_HOME` gives the automation browser a separate application-data
+directory on macOS 27, where Firefox can otherwise fail to open its profile.
+
 ## Original-file presentation gap
 
 The presentation gap regression needs an Expo export built with a real

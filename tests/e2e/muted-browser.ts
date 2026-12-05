@@ -36,7 +36,7 @@ export function mutePageMedia() {
   });
 }
 
-export function mutedBrowser(browser: 'chromium' | 'webkit', options: {
+export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options: {
   allowSoftwareVisualizer?: boolean;
   connect?: WebOptions['connect'];
 } = {}) {
