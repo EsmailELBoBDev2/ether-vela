@@ -39,3 +39,10 @@ export function addressOfPlace(place: ExperiencePlace): { m: string; rest: Recor
 /** The key a place's page is drawn under (a new key starts a new page, at its top). */
 export const placeKey = (place: ExperiencePlace): string =>
   `${place.page}?${Object.keys(place.params).sort().map(k => `${k}=${place.params[k]}`).join('&')}`;
+
+/** Keep the page being left beside its successor so a return can reveal the same tree. */
+export function retainExperiencePages(pages: readonly ExperiencePlace[], previous: ExperiencePlace, next: ExperiencePlace): readonly ExperiencePlace[] {
+  const key = placeKey(next);
+  if (pages.some(page => placeKey(page) === key)) return pages;
+  return [previous, next];
+}

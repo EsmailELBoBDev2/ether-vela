@@ -1,6 +1,6 @@
 // The experience host's address (screen/experience-route.ts) and page scroll memory (screen/scroll-memory.ts).
 import { describe, expect, test } from 'bun:test';
-import { addressOfPlace, placeKey, placeOfAddress } from '../src/screen/experience-route';
+import { addressOfPlace, placeKey, placeOfAddress, retainExperiencePages } from '../src/screen/experience-route';
 import { createScrollMemory } from '../src/screen/scroll-memory';
 
 describe('experience addresses', () => {
@@ -37,4 +37,14 @@ describe('page scroll memory', () => {
     memory.keep('a', 1); memory.keep('b', 2); memory.keep('c', 3);
     expect([memory.resume('a'), memory.resume('b'), memory.resume('c')]).toEqual([0, 2, 3]);
   });
+});
+
+test('returning to the previous experience page reuses the mounted pair', () => {
+  const home = placeOfAddress(undefined);
+  const album = placeOfAddress('title:album');
+  const artist = placeOfAddress('title:artist');
+  const opened = retainExperiencePages([home], home, album);
+  expect(opened).toEqual([home, album]);
+  expect(retainExperiencePages(opened, album, placeOfAddress(''))).toBe(opened);
+  expect(retainExperiencePages(opened, album, artist)).toEqual([album, artist]);
 });

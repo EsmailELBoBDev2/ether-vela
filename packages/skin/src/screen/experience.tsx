@@ -5,13 +5,14 @@
 // page of the same experience moves the address; the rest leaves as any screen's actions do. Each
 // page keeps its scroll by its key. The active skin's overrides of the experience apply to both
 // (resolveScreenDocument). The app shows this only where the experience has a shell.
-import { useCallback, useMemo, type MutableRefObject, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type Ref, type MutableRefObject, type ReactNode } from 'react';
+import { StyleSheet, TVFocusGuideView, View } from 'react-native';
+import { ScreenActive } from '../screen-active';
 import type { SkinHost } from '../host';
 import { usePageTop } from '../page-header';
 import { builtinDocument, builtinHref, builtinScreenId } from '../resolve/builtin';
 import { ScreenView, type ScreenAppActions, type ScreenDestination, type ScreenStateHandle } from './host';
-import { HOME_PLACE, placeKey, type ExperiencePlace } from './experience-route';
+import { HOME_PLACE, placeKey, retainExperiencePages, type ExperiencePlace } from './experience-route';
 
 export interface ExperienceViewProps {
   experience: string;
@@ -30,6 +31,8 @@ export interface ExperienceViewProps {
   pageHeader?: ReactNode;
   /** Drawn when the experience has no shell (or the page none and no home): the app's fallback. */
   missing?: ReactNode;
+  /** Keep the last in-shell page mounted and wrap each page in its own experience context. */
+  retainPage?(place: ExperiencePlace, page: ReactNode): ReactNode;
   /** The shell document's local state for app code: `shell.current?.toggle('queue', { clear: ['sound'] })`. */
   shell?: MutableRefObject<ScreenStateHandle | null>;
 }
@@ -42,10 +45,14 @@ export function drawnPlace(experience: string, place: ExperiencePlace): Experien
   return builtinDocument(builtinHref(experience, place.page)) ? place : HOME_PLACE;
 }
 
-export function ExperienceView({ experience, libraryId, place: asked, go, host, active, actions, content, pageHeader, missing = null, shell }: ExperienceViewProps) {
+export function ExperienceView({ experience, libraryId, place: asked, go, host, active, actions, content, pageHeader, missing = null, retainPage, shell }: ExperienceViewProps) {
   const screen = builtinScreenId(experience);
   const place = drawnPlace(experience, asked);
   const key = placeKey(place);
+  const [history, setHistory] = useState(() => ({ current: place, pages: [place] as readonly ExperiencePlace[] }));
+  if (retainPage && placeKey(history.current) !== key) {
+    setHistory({ current: place, pages: retainExperiencePages(history.pages, history.current, place) });
+  }
   // A navigate within the experience is a new address; setParams replaces the page's.
   const navigate = useCallback((to: ScreenDestination) => {
     if (to.kind === 'page' && (!to.screen || to.screen === screen)) {
@@ -59,17 +66,26 @@ export function ExperienceView({ experience, libraryId, place: asked, go, host, 
     setParams: params => go({ page: place.page, params: Object.fromEntries(Object.entries(params).filter(([name]) => name !== 'library')) }, { replace: true }),
   }), [actions, navigate, go, place.page]);
   const shellParams = useMemo(() => ({ library: libraryId }), [libraryId]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const pageParams = useMemo(() => ({ ...place.params, library: libraryId }), [key, libraryId]);
   const shellTarget = useMemo(() => ({ kind: 'screen' as const, id: screen, page: 'shell' }), [screen]);
-  const pageTarget = useMemo(() => ({ kind: 'screen' as const, id: screen, page: place.page }), [screen, place.page]);
   const inline = content !== undefined;
   const pageChildren = inline ? content : pageHeader;
   const pageHost = useMemo(() => pageChildren === undefined ? host : { ...host, children: pageChildren }, [pageChildren, host]);
-  const page = (
-    <ScreenView key={key} target={pageTarget} href={builtinHref(experience, place.page)} params={pageParams} host={pageHost} active={active} route={!inline && pageHeader === undefined}
-      actions={pageActions} scrollKey={pageHeader === undefined ? `${experience}:${libraryId}:${key}` : undefined} />
+  const pageFor = (entry: ExperiencePlace) => (
+    <ExperiencePage key={placeKey(entry)} place={entry} experience={experience} libraryId={libraryId} host={pageHost}
+      active={active} route={!inline && pageHeader === undefined} actions={actions} navigate={navigate} go={go} rememberScroll={pageHeader === undefined} />
   );
+  const page = retainPage ? (
+    <View style={{ flex: 1 }}>
+      {history.pages.map(entry => {
+        const shown = placeKey(entry) === key;
+        return (
+          <RetainedPage key={placeKey(entry)} shown={shown} active={active}>
+            {retainPage(entry, pageFor(entry))}
+          </RetainedPage>
+        );
+      })}
+    </View>
+  ) : pageFor(place);
   // The shell draws the page where its document puts the `children` slot.
   const shellHost = useMemo<SkinHost>(() => ({ ...host, children: page }), [host, page]);
   // The shell starts below the skin's navigation, wherever the skin draws it (overlay or in flow): the
@@ -82,5 +98,52 @@ export function ExperienceView({ experience, libraryId, place: asked, go, host, 
     <View pointerEvents="box-none" style={{ flex: 1, paddingTop: top }} testID="experience-shell">
       {shellView}
     </View>
+  );
+}
+
+function ExperiencePage({ place, experience, libraryId, host, active, route, actions, navigate, go, rememberScroll }: {
+  place: ExperiencePlace; experience: string; libraryId: string; host: SkinHost;
+  active: boolean; route: boolean; actions: ScreenAppActions; rememberScroll: boolean;
+  navigate(to: ScreenDestination): void; go: ExperienceViewProps['go'];
+}) {
+  const key = placeKey(place);
+  const screen = builtinScreenId(experience);
+  const target = useMemo(() => ({ kind: 'screen' as const, id: screen, page: place.page }), [screen, place.page]);
+  // The route key compares params by value.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const params = useMemo(() => ({ ...place.params, library: libraryId }), [key, libraryId]);
+  const pageActions = useMemo<ScreenAppActions>(() => ({
+    ...actions, navigate,
+    setParams: next => go({ page: place.page, params: Object.fromEntries(Object.entries(next).filter(([name]) => name !== 'library')) }, { replace: true }),
+  }), [actions, navigate, go, place.page]);
+  return <ScreenView target={target} href={builtinHref(experience, place.page)} params={params} host={host}
+    active={active} route={route} actions={pageActions} scrollKey={rememberScroll ? `${experience}:${libraryId}:${key}` : undefined} />;
+}
+
+type FocusGuideHandle = { requestTVFocus(): void };
+const FocusGuide = TVFocusGuideView as ComponentType<ComponentProps<typeof TVFocusGuideView> & { ref?: Ref<FocusGuideHandle> }>;
+
+function RetainedPage({ shown, active, children }: { shown: boolean; active: boolean; children: ReactNode }) {
+  const guide = useRef<FocusGuideHandle>(null);
+  const wasCovered = useRef(false);
+  useEffect(() => {
+    if (!shown) {
+      wasCovered.current = true;
+      return;
+    }
+    if (!active || !wasCovered.current) return;
+    const frame = requestAnimationFrame(() => {
+      wasCovered.current = false;
+      guide.current?.requestTVFocus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [shown, active]);
+  // Preserve the covered page's layout and native focus memory while it is off screen.
+  return (
+    <FocusGuide ref={guide} autoFocus focusable={shown && active} pointerEvents={shown ? 'auto' : 'none'}
+      accessibilityElementsHidden={!shown} importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+      style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]}>
+      <ScreenActive.Provider value={shown && active}>{children}</ScreenActive.Provider>
+    </FocusGuide>
   );
 }

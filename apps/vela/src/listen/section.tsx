@@ -3,7 +3,7 @@
 // worded for what the library holds (music, audiobooks, podcasts). The page in view lives in the
 // address (`?m=`).
 import { router } from '../router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { audioCardsOf, isUnreleased, likedTitleIds, setTitleLiked, type Card } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
@@ -24,6 +24,7 @@ import { addressOfPlace, placeOfAddress, type ExperiencePlace } from '@vela/skin
 import type { ScreenStateHandle } from '@vela/skin/src/screen/host';
 import { useAppScreenActions } from '../screen-actions';
 import { useSectionFocus } from '../section-focus';
+import { isTvFocus } from '@vela/skin/src/tv-focus';
 
 /** Titles the audio app opens in place: its roles (and the card kinds media titles carry). */
 const OPENS_IN_PLACE = ['artist', 'album', 'track', 'season', 'show', 'audiobook', 'part', 'series', 'episode', 'podcast', 'podcastEpisode'];
@@ -76,10 +77,9 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
     active: focused, searching,
     toHome: () => router.replace({ pathname: '/library/[id]', params: { id: libraryId } }),
   });
-  const app = useMemo<MusicApp>(() => ({
+  const music = useMemo<Omit<MusicApp, 'place'>>(() => ({
     libraryId,
     listening,
-    place,
     go,
     play: (items: Card[], index: number, source, shuffle, positionSeconds, picked) => store.audio.play({ items, index: Math.max(0, index), source, shuffle, positionSeconds, picked }),
     playCard: (card: Card, shuffle?: boolean) => {
@@ -99,7 +99,8 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
     searches,
     noteSearch: (query: string) => keepSearches(list => rememberSearch(list, query)),
     dropSearch: (query?: string) => keepSearches(list => (query === undefined ? [] : forgetSearch(list, query))),
-  }), [libraryId, listening, place, go, store, setLike, likes, likedIds, searches, keepSearches]);
+  }), [libraryId, listening, go, store, setLike, likes, likedIds, searches, keepSearches]);
+  const app = useMemo(() => ({ ...music, place }), [music, place]);
 
   // The shell document's state: Q toggles its queue panel (the wide shell's; Sound closes).
   const shell = useRef<ScreenStateHandle | null>(null);
@@ -127,6 +128,9 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   const back = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/')), []);
   const setParams = useCallback((next: Record<string, string>) => router.setParams(next), []);
   const screenActions = useAppScreenActions({ host, back, setParams });
+  const retainPage = useCallback((entry: ExperiencePlace, page: ReactNode) => (
+    <RetainedListenPage music={music} entry={entry}>{page}</RetainedListenPage>
+  ), [music]);
   const closeDrawer = useCallback(() => setDrawer(null), []);
   useEffect(() => {
     if (playlistsAvailable === false) setDrawer(null);
@@ -140,7 +144,7 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
     <TrackedHost host={host}>
       <MusicContext.Provider value={app}>
         <View pointerEvents="box-none" style={{ flex: 1 }}>
-          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active={focused} actions={screenActions} shell={shell} />
+          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active={focused} actions={screenActions} shell={shell} retainPage={isTvFocus() ? retainPage : undefined} />
           {playlistsAvailable !== false ? <PlaylistDrawer request={drawer} close={closeDrawer} /> : null}
           <ListenKeys store={store} app={keysApp} />
           {menu ? (
@@ -153,4 +157,11 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
       </MusicContext.Provider>
     </TrackedHost>
   );
+}
+
+function RetainedListenPage({ music, entry, children }: {
+  music: Omit<MusicApp, 'place'>; entry: ExperiencePlace; children: ReactNode;
+}) {
+  const app = useMemo(() => ({ ...music, place: parsePlace(addressOfPlace(entry).m) }), [music, entry]);
+  return <MusicContext.Provider value={app}>{children}</MusicContext.Provider>;
 }
