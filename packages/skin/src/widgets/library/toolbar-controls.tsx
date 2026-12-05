@@ -44,10 +44,11 @@ export interface ButtonProps {
   /** A count in an accent badge after the label (active filters). */
   badge?: number;
   expanded?: boolean;
+  wrapLabel?: boolean;
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false,
 }, ref) {
   const look = useLook();
   const compact = useCompactControls();
@@ -80,7 +81,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     : <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
       {checked && selected && <Glyph symbol="checkmark" size={glyphSize} color={ink} />}
       {icon && <Glyph symbol={icon} size={glyphSize} color={ink} />}
-      {!iconOnly && <Text accessible={false} numberOfLines={1} style={[text, CENTRED]}>{label}</Text>}
+      {!iconOnly && <Text accessible={false} numberOfLines={wrapLabel ? undefined : 1} style={[text, CENTRED, wrapLabel && { flexShrink: 1, minWidth: 0 }]}>{label}</Text>}
       {!!badge && <View style={[look.box({ 'min-width': '20px', height: '20px', padding: '0px 6px', 'border-radius': '10px', 'background-color': '$ui.accent', 'align-items': 'center', 'justify-content': 'center' }),
         iconOnly ? { position: 'absolute', top: compact ? -10 : -14, right: compact ? -10 : -14 } : null]}>
         <Text accessible={false} style={[look.text({ color: '$ui.onAccent', 'font-size': '12px', 'font-weight': '700' }), CENTRED]}>{badge}</Text>
@@ -92,7 +93,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded } : {})}
     hasTVPreferredFocus={claim} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') (event.target as unknown as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
-    style={compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill}>
+    style={[compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill, wrapLabel && { maxWidth: '100%' }]}>
     {compact ? <View style={pill}>{content}</View> : content}
   </FocusPressable>;
 });
@@ -101,6 +102,6 @@ export function ToolbarField({ children, width, flex }: { children: ReactNode; w
   const look = useLook();
   return <InheritedContext.Provider value={{ rows: { color: look.ui.ink, 'font-family': look.ui.font, 'font-size': `${look.ui.controlFontSize}px`, 'font-weight': '500' }, fontSize: look.ui.controlFontSize }}>
     {/* On the web the edge is drawn inside, so the select or field itself fills the whole 44px target. */}
-    <View style={[look.box(control), width ? { width } : {}, flex ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : {}, Platform.OS === 'web' && { borderWidth: 0, boxShadow: `inset 0px 0px 0px 1px ${look.ui.glassEdge}` } as never]}>{children}</View>
+    <View style={[look.box({ ...control, height: 'auto', ...controlHeightRows(control.height) }), width ? { width } : {}, flex ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : {}, Platform.OS === 'web' && { borderWidth: 0, boxShadow: `inset 0px 0px 0px 1px ${look.ui.glassEdge}` } as never]}>{children}</View>
   </InheritedContext.Provider>;
 }

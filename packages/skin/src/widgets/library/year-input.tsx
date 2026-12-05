@@ -31,7 +31,8 @@ export function YearInput({ params }: WidgetProps) {
     }
   };
   const style: TextStyle = {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
     alignSelf: 'stretch',
     minWidth: 0,
     padding: 0,

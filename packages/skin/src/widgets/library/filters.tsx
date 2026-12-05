@@ -7,6 +7,7 @@ import { Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 're
 import { msg, number, type LibraryJumpBucket } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import type { FacetValue, LibraryFacet } from '@vela/protocol/types';
+import { controlHeightRows } from '../../control-height';
 import { FocusPressable } from '../../focus';
 import { useHost, type WidgetProps } from '../../host';
 import { holdBack } from '../../menu-key';
@@ -29,6 +30,14 @@ export interface Anchor { x: number; y: number; width: number; height: number }
 type Placement = 'popover' | 'sheet' | 'centre';
 /** Back requests closer together than this are one press. */
 const SAME_PRESS_MS = 400;
+
+const facetField = {
+  padding: '0px 12px',
+  ...controlHeightRows('$ui.controlHeight'),
+  border: '1px solid $ui.glassEdge',
+  'border-radius': '$ui.radiusControl',
+  'background-color': '$ui.control',
+};
 
 function usePlacement(anchor: Anchor | undefined): Placement {
   const host = useHost();
@@ -99,7 +108,7 @@ function PanelHeader({ title, onDone, back }: { title: string; onDone(): void; b
   const look = useLook();
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
     {back && <Button icon="back" iconOnly label={back.label} onPress={back.onPress} />}
-    <Text accessibilityRole="header" numberOfLines={1} style={[look.text({ 'font-size': '18px', 'font-weight': '650' }), { flex: 1 }]}>{title}</Text>
+    <Text accessibilityRole="header" style={[look.text({ 'font-size': '18px', 'font-weight': '650' }), { flex: 1 }]}>{title}</Text>
     <Button label={msg('library.done')} quiet onPress={onDone} />
   </View>;
 }
@@ -174,10 +183,12 @@ function FacetRow({ label, summary, chosen, onPress }: { label: string; summary:
   const look = useLook();
   const [focused, focus] = useState(false);
   return <FocusPressable accessibilityRole="button" accessibilityLabel={`${label}: ${summary}`} onPress={onPress} onFocus={() => focus(true)} onBlur={() => focus(false)}
-    style={look.box({ display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '12px', height: '$ui.controlHeight', padding: '0px 12px',
+    style={look.box({ display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '12px', padding: '0px 12px', ...controlHeightRows('$ui.controlHeight'), 'flex-shrink': '0',
       'border-radius': '$ui.radiusControl', 'background-color': focused ? '$ui.controlHover' : '$ui.control', border: `1px solid ${focused ? '$ui.accent' : '$ui.glassEdge'}` })}>
-    <Text accessible={false} numberOfLines={1} style={[look.text({ 'font-size': '$ui.controlFontSize', 'font-weight': '600' }), { flexShrink: 0 }]}>{label}</Text>
-    <Text accessible={false} numberOfLines={1} style={[look.text({ color: chosen ? '$ui.ink' : '$ui.inkSecondary', 'font-size': '$ui.controlFontSize' }), { flex: 1, textAlign: 'right' }]}>{summary}</Text>
+    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12 }}>
+      <Text accessible={false} style={[look.text({ 'font-size': '$ui.controlFontSize', 'font-weight': '600' }), { maxWidth: '100%' }]}>{label}</Text>
+      <Text accessible={false} style={[look.text({ color: chosen ? '$ui.ink' : '$ui.inkSecondary', 'font-size': '$ui.controlFontSize' }), { maxWidth: '100%', marginStart: 'auto', textAlign: 'right' }]}>{summary}</Text>
+    </View>
     <Text accessible={false} style={look.text({ color: '$ui.inkSecondary', 'font-size': '18px' })}>›</Text>
   </FocusPressable>;
 }
@@ -189,10 +200,10 @@ function ValueRow({ label, count, selected, multi, onPress }: { label: string; c
   const ink = selected ? look.ui.ink : look.ui.inkSecondary;
   return <FocusPressable accessibilityRole={multi ? 'checkbox' : 'radio'} accessibilityLabel={count === undefined ? label : `${label}, ${number(count)}`} accessibilityState={{ checked: selected }}
     {...(Platform.OS === 'web' ? { 'aria-checked': selected } : {})} onPress={onPress} onFocus={() => focus(true)} onBlur={() => focus(false)}
-    style={look.box({ display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '10px', 'min-height': '40px', padding: '0px 12px', 'flex-shrink': '0',
+    style={look.box({ display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '10px', padding: '0px 12px', ...controlHeightRows('40px'), 'flex-shrink': '0',
       'border-radius': '$ui.radiusControl', 'background-color': focused ? '$ui.controlHover' : selected ? '$ui.control' : 'transparent', border: `1px solid ${focused ? '$ui.accent' : 'transparent'}` })}>
     <View style={{ width: 18, alignItems: 'center' }}>{selected && <Glyph symbol="checkmark" size={16} color={look.ui.accent} />}</View>
-    <Text accessible={false} numberOfLines={1} style={[look.text({ 'font-size': '$ui.controlFontSize', 'font-weight': selected ? '650' : '500' }), { flex: 1 }]}>{label}</Text>
+    <Text accessible={false} style={[look.text({ 'font-size': '$ui.controlFontSize', 'font-weight': selected ? '650' : '500' }), { flex: 1, minWidth: 0 }]}>{label}</Text>
     {count !== undefined && <Text accessible={false} style={[look.text({ 'font-size': '13px', 'font-weight': '500' }), { color: ink }]}>{number(count)}</Text>}
   </FocusPressable>;
 }
@@ -203,7 +214,7 @@ function YearRange({ facet, selected, onBack, onClose }: { facet: LibraryFacet; 
   const [from, setFrom] = useState(selected?.split(':')[0] ?? '');
   const [to, setTo] = useState(selected?.split(':')[1] ?? '');
   const valid = /^\d{4}$/.test(from) && /^\d{4}$/.test(to) && Number(from) > 0 && from <= to;
-  const style = [look.text({}), look.box({ height: '$ui.controlHeight', padding: '0px 12px', border: '1px solid $ui.glassEdge', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control' }), { flex: 1 }];
+  const style = [look.text({}), look.box(facetField), { flexGrow: 1, flexBasis: 0, minWidth: 0 } as const];
   function apply(value?: string) {
     const facets = { ...host.env.library?.model?.facetFilters };
     if (value) facets[facet.id] = [value];
@@ -219,9 +230,9 @@ function YearRange({ facet, selected, onBack, onClose }: { facet: LibraryFacet; 
       <TextField accessibilityLabel={msg('library.yearTo')} placeholder={msg('library.yearTo')} placeholderTextColor={look.ui.inkSecondary}
         value={to} onChangeText={setTo} keyboardType="number-pad" maxLength={4} style={style} />
     </View>
-    <View style={{ flexDirection: 'row', gap: 8 }}>
-      <Button label={msg('library.applyRange')} disabled={!valid} onPress={() => apply(`${from}:${to}`)} />
-      {selected && <Button label={msg('library.clearRange')} quiet onPress={() => apply()} />}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <Button wrapLabel label={msg('library.applyRange')} disabled={!valid} onPress={() => apply(`${from}:${to}`)} />
+      {selected && <Button wrapLabel label={msg('library.clearRange')} quiet onPress={() => apply()} />}
     </View>
   </>;
 }
@@ -268,7 +279,7 @@ function FacetValues({ facet, selected, onBack, onClose, onLabels }: {
   return <>
     <PanelHeader title={facet.label} onDone={onClose} back={{ label: msg('library.filters'), onPress: onBack }} />
     <TextField accessibilityLabel={msg('library.facetSearch', { facet: facet.label })} placeholder={msg('library.facetSearch', { facet: facet.label })} placeholderTextColor={look.ui.inkSecondary} value={query} onChangeText={setQuery}
-      style={[look.text({}), look.box({ height: '$ui.controlHeight', padding: '0px 12px', border: '1px solid $ui.glassEdge', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control' }), { flexShrink: 0 }, Platform.OS === 'web' && { fontSize: 16 }]} />
+      style={[look.text({}), look.box(facetField), { flexShrink: 0 }, Platform.OS === 'web' && { fontSize: 16 }]} />
     {loading && !values.length ? <ContentLoader inline={false} /> : failed ? <View style={{ flexDirection: 'row' }}><Button label={msg('ui.tryAgain')} onPress={() => retry(v => v + 1)} /></View> : <>
       {!values.length && <Text style={look.text({ color: '$ui.inkSecondary' })}>{msg('library.facetNone')}</Text>}
       <PanelList contentStyle={{ gap: 2 }}>
@@ -369,11 +380,11 @@ export function SortPanel({ anchor, onClose }: { anchor?: Anchor; onClose(): voi
     <PanelHeader title={msg('library.sort')} onDone={onClose} />
     <PanelList contentStyle={{ gap: 18 }}>
       <Section title={msg('library.sortBy')}>
-        {model.sorts.map(sort => <Button key={sort.id} role="radio" label={sort.label} selected={model.sort === sort.id} onPress={() => host.dispatch('librarySort', sort.id)} />)}
+        {model.sorts.map(sort => <Button key={sort.id} wrapLabel role="radio" label={sort.label} selected={model.sort === sort.id} onPress={() => host.dispatch('librarySort', sort.id)} />)}
       </Section>
       {current?.directions.length === 2 && <Section title={msg('library.order')}>
-        <Button role="radio" label={msg('library.ascending')} selected={model.direction === 'asc'} onPress={() => host.dispatch('librarySortFlip', 'asc')} />
-        <Button role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => host.dispatch('librarySortFlip', 'desc')} />
+        <Button wrapLabel role="radio" label={msg('library.ascending')} selected={model.direction === 'asc'} onPress={() => host.dispatch('librarySortFlip', 'asc')} />
+        <Button wrapLabel role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => host.dispatch('librarySortFlip', 'desc')} />
       </Section>}
     </PanelList>
   </Panel>;
