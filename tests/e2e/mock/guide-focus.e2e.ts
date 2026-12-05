@@ -37,15 +37,23 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
       }
       const positions = new Set([await activeCell()]);
       const monitor = await page.evaluateHandle(() => {
-        const gaps: { at: number; element: string }[] = [];
+        const gaps: { at: number; element: string; previous: string; previousConnected: boolean }[] = [];
         const started = performance.now();
         let frame = 0;
+        let previous = '';
+        let previousCell: Element | null = null;
         const sample = () => {
           const focused = document.activeElement;
           const id = focused?.getAttribute('data-testid') || focused?.id || '';
-          if (!/^guide-(programme|gap|empty)-/.test(id) && gaps.length < 20)
-            gaps.push({ at: Math.round(performance.now() - started), element: id || focused?.tagName || '' });
+          if (/^guide-(programme|gap|empty)-/.test(id)) {
+            previous = id;
+            previousCell = focused;
+          } else if (gaps.length < 20) gaps.push({
+            at: Math.round(performance.now() - started), element: id || focused?.tagName || '',
+            previous, previousConnected: previousCell?.isConnected ?? false,
+          });
         };
+        sample();
         const nextFrame = () => { sample(); frame = requestAnimationFrame(nextFrame); };
         const afterBlur = () => queueMicrotask(sample);
         const mutation = new MutationObserver(sample);
@@ -61,7 +69,8 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
           },
         };
       });
-      let gaps: { at: number; element: string }[];
+      let gaps: { at: number; element: string; previous: string; previousConnected: boolean }[];
+      let failedInput: { input: number; element: string } | undefined;
       try {
         const started = performance.now();
         for (let step = 0; step * 75 < 5000; step++) {
@@ -69,8 +78,10 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
           const remaining = started + (step + 1) * 75 - performance.now();
           if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
           const focused = await activeCell();
-          expect({ input: step + 1, guideFocus: guideCell.test(focused) })
-            .toEqual({ input: step + 1, guideFocus: true });
+          if (!guideCell.test(focused)) {
+            failedInput = { input: step + 1, element: focused };
+            break;
+          }
           positions.add(focused);
         }
       } finally {
@@ -78,7 +89,7 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
         gaps = await monitor.evaluate(state => state.stop());
         await monitor.dispose();
       }
-      expect(gaps).toEqual([]);
+      expect({ failedInput, gaps }).toEqual({ failedInput: undefined, gaps: [] });
       expect(positions.size).toBeGreaterThan(2);
       let afterHold = '';
       let stableSince = 0;

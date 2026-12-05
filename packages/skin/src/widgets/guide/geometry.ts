@@ -74,6 +74,19 @@ export function guidePaints(window: GuidePaintWindow, start: number, end: number
     !!previous && end > previous.from && start < previous.to;
 }
 
+/** Keep the focused host in time order, even when a listing response omits it. */
+export function guideRowProgrammes(programmes: readonly GuideProgramme[], window: GuidePaintWindow,
+  selected: string, destination?: string, focused?: GuideProgramme): GuideProgramme[] {
+  const painted = programmes.filter(p => p.id === selected || p.id === destination ||
+    p.id === focused?.id || guidePaints(window, p.at, p.at + p.span));
+  if (focused && !painted.some(p => p.id === focused.id)) {
+    // Moving the existing DOM node to the end of the row can also clear focus.
+    const next = painted.findIndex(p => p.at > focused.at);
+    painted.splice(next < 0 ? painted.length : next, 0, focused);
+  }
+  return painted;
+}
+
 /** The mounted time window follows the landing or the current viewport across a timeline rebase. */
 export function guideColumnMinute(column: number, openingMinute: number, originShift: number): number {
   const minute = column < 0 ? openingMinute : column * 30 + originShift;

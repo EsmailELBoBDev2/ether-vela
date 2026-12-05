@@ -100,6 +100,7 @@ interface PressProps {
   };
   onPress?: () => void;
   onFocus?: () => void;
+  onBlur?: () => void;
   onLayout?(event: LayoutChangeEvent): void;
   label: string;
   style: (state: Interaction) => StyleProp<ViewStyle>;
@@ -123,7 +124,7 @@ interface PressProps {
 
 /** A pressable that tracks its own hover and focus, so focus looks work on web, TV and touch alike. */
 export function Press(props: PressProps) {
-  const { onPress, onFocus, label, style, children, nativeID, testID, selected, toggled, role = 'button', onKey, onDirectionQuiet } = props;
+  const { onPress, onFocus, onBlur, label, style, children, nativeID, testID, selected, toggled, role = 'button', onKey, onDirectionQuiet } = props;
   const navigation = useGuideNavigation();
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
   const region = useContext(GuideRegion);
@@ -131,11 +132,12 @@ export function Press(props: PressProps) {
   const id = nativeID ?? generatedId;
   const [node, setNode] = useState<number | undefined>();
   const [focused, setFocused] = useState(false);
-  const callbacks = useRef({ onKey, onDirectionQuiet, onFocus });
-  callbacks.current = { onKey, onDirectionQuiet, onFocus };
+  const callbacks = useRef({ onKey, onDirectionQuiet, onFocus, onBlur });
+  callbacks.current = { onKey, onDirectionQuiet, onFocus, onBlur };
   const focusChanged = useCallback((focused: boolean) => {
     setFocused(focused);
     if (focused) callbacks.current.onFocus?.();
+    else callbacks.current.onBlur?.();
   }, []);
   const handlesKeys = Boolean(onKey);
   const handlesQuiet = Boolean(onDirectionQuiet);

@@ -29,6 +29,7 @@ export interface CellProps {
   /** The timeline's horizontal scroll, for the label that keeps clear of the panel's edge. */
   scrollX: SharedValue<number>;
   onFocus(channel: GuideChannel, programme: GuideProgramme): void;
+  onBlur?(): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
   onKey(channel: GuideChannel, programme: GuideProgramme, key: string, prevent: () => void): void;
 }
@@ -103,6 +104,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
       focusable={!Platform.isTV}
       nativeID={id}
       testID={id}
+      onBlur={props.onBlur}
       label={label}
       selected={selected}
       onPress={() => props.onPress(channel, p)}
@@ -151,7 +153,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.focus === b.focus && a.scrollX === b.scrollX
-  && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey
+  && a.onFocus === b.onFocus && a.onBlur === b.onBlur && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name
   && a.programme.at === b.programme.at && a.programme.span === b.programme.span
   && (!Platform.isTV || nearViewportEdge(a) === nearViewportEdge(b))

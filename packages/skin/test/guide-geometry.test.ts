@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
+import type { GuideProgramme } from '@vela/core';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible } from '../src/widgets/guide/geometry';
 
 test('a scroll command waits for its own rows and a superseded command cannot run', () => {
   const jump = { serial: 4, animated: false };
@@ -170,4 +171,22 @@ test('a native jump retains the old and new programme windows without mounting t
   expect(guidePaints(window, 1560, 1620)).toBe(true);
   expect(guidePaints(window, 120, 1580)).toBe(false);
   expect(guidePaints({ from: window.from, to: window.to }, 90, 135)).toBe(false);
+});
+
+test('a listings refresh keeps the focused programme in time order until focus moves', () => {
+  const programme = (id: string, at: number) => ({ id, at, span: 30 }) as GuideProgramme;
+  const earlier = programme('earlier', 0);
+  const focused = programme('focused', 30);
+  const later = programme('later', 60);
+  const destination = programme('destination', 90);
+  const window = { from: 60, to: 90 };
+  const refreshed = [earlier, later, destination];
+
+  expect(guideRowProgrammes(refreshed, window, earlier.id, destination.id, focused))
+    .toEqual([earlier, focused, later, destination]);
+  expect(guideRowProgrammes(refreshed, window, later.id, destination.id))
+    .toEqual([later, destination]);
+  const updated = { ...focused, span: 25 };
+  expect(guideRowProgrammes([earlier, updated, later, destination], window, later.id, undefined, focused))
+    .toEqual([updated, later]);
 });
