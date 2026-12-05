@@ -74,7 +74,7 @@ function sectionBack() {
     },
     target(target: Focusable, kind: 'tab' | 'navigation', page: string | null) {
       if (!target.requestTVFocus && !target.focus) return;
-      targets.set(target, { kind, page, tag: findNodeHandle(target as Parameters<typeof findNodeHandle>[0]) });
+      targets.set(target, { kind, page, tag: findNodeHandle(target as Parameters<typeof findNodeHandle>[0]) ?? null });
       update();
       return () => {
         targets.delete(target);
