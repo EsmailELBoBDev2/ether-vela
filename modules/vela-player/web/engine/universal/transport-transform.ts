@@ -1,9 +1,10 @@
+import { fileURLToPath } from 'node:url';
 /** Small pinned-library hooks; no vendor changes or separate playback policy. */
 export function transformUpstreamTransport(path:string,source:string,audit=false):string|null{
   const normalized=path.replaceAll('\\','/');
-  const module=JSON.stringify(new URL('./transport.ts',import.meta.url).pathname);
-  const authModule=JSON.stringify(new URL('../media-auth.ts',import.meta.url).pathname);
-  const auditModule=JSON.stringify(new URL('./buffer-audit.ts',import.meta.url).pathname);
+  const module=JSON.stringify(fileURLToPath(new URL('./transport.ts',import.meta.url)));
+  const authModule=JSON.stringify(fileURLToPath(new URL('../media-auth.ts',import.meta.url)));
+  const auditModule=JSON.stringify(fileURLToPath(new URL('./buffer-audit.ts',import.meta.url)));
   if(normalized.endsWith('/pipeline/DecodeWorkerProtocol.ts')){
     // The desktop shell serves immutable engine assets from its secure origin.
     // Restrict the extra scheme to that origin and its asset path.

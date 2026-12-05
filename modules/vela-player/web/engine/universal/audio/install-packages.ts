@@ -2,6 +2,7 @@
 // Installs binaries WITH corresponding source and licenses, never into app bundle.
 import { mkdir, copyFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { audioPackages, audioPackageRelease, audioSourceFiles } from './packages';
 const target = process.argv[2];
 if (!target) throw new Error('Supply an output directory for separately served audio modules and source');
@@ -43,6 +44,6 @@ for (const file of [...Object.entries(audioPackages).filter(([id]) => id !== 've
 await Bun.write(resolve(target, 'SOURCE.txt'), `Vela separately loads LGPL-2.1-or-later audio decoders from WebGPU Player decoders v0.1.1.\nCorresponding FFmpeg, libdcadec and decoder bridge source archives and license texts are served in this same directory. You may replace/relink these modules under LGPL terms. No Vela restriction forbids reverse engineering to debug such modifications.\nUpstream source: https://github.com/alchemyyy/webgpu-player-decoders/tree/672c83e67ce2b0de0070602980f98023e0baaddd\nAtmos HRIR credit: MIT KEMAR measurements, Bill Gardner and Keith Martin, MIT Media Lab, 1994.\n`);
 
 if (process.argv.includes('--general')) {
-  const child = Bun.spawn([process.execPath, new URL('./ffmpeg/build.ts', import.meta.url).pathname, resolve(target)], { stdout: 'inherit', stderr: 'inherit' });
+  const child = Bun.spawn([process.execPath, fileURLToPath(new URL('./ffmpeg/build.ts', import.meta.url)), resolve(target)], { stdout: 'inherit', stderr: 'inherit' });
   if (await child.exited) throw new Error('General audio package build failed');
 }
