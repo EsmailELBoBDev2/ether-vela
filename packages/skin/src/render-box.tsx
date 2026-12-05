@@ -237,6 +237,9 @@ interface StickyHeaderProps {
  * authored order below foreground content, just as position: sticky does on the web. */
 const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, StickyHeaderProps>(function NativeStickyHeader(props, ref) {
   const { scrollAnimatedValue } = props;
+  // The page's programmatic scroll can reach the top before the native sticky transform does.
+  const resetSticky = useCallback(() => scrollAnimatedValue.setValue(0), [scrollAnimatedValue]);
+  useSectionBackTop(true, resetSticky);
   type ChildProps = { node?: RNode; ctx?: Ctx; children?: ReactNode; onLayout?: (event: LayoutChangeEvent) => void };
   const children = Children.only(props.children) as ReactElement<ChildProps>;
   const host = useHost();
