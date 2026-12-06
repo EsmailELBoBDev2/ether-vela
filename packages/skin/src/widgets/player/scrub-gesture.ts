@@ -8,6 +8,8 @@ type ScrubTrack = {
 export type ScrubGesture = {
   pageX: number;
   released: boolean;
+  moved?: boolean;
+  lastSeek?: { seconds: number; at: number };
   bounds?: ScrubBounds;
 };
 
@@ -29,10 +31,13 @@ export function scrubPosition(pageX: number, { x, width }: ScrubBounds, duration
 }
 
 /** A quick release can precede native measurement. Keep its position, without issuing a seek yet. */
-export function scrubResult(gesture: ScrubGesture, duration: number) {
+export function scrubResult(gesture: ScrubGesture, duration: number, liveSeekAt?: number) {
   const position = gesture.bounds ? scrubPosition(gesture.pageX, gesture.bounds, duration) : null;
+  const last = gesture.lastSeek;
+  const liveSeek = gesture.moved && liveSeekAt !== undefined &&
+    (!last || liveSeekAt - last.at >= 250);
   return {
     preview: gesture.released ? null : position,
-    seek: gesture.released ? position : null,
+    seek: (gesture.released || liveSeek) && position !== last?.seconds ? position : null,
   };
 }

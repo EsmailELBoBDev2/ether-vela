@@ -234,6 +234,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
         onSeek={seek}
         onActive={onActive}
         thumbnail={state.thumbnail}
+        liveScrubSeek={state.liveScrubSeek}
       />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={[look.text(12, 400, look.inkSecondary), { fontVariant: ['tabular-nums'] }]}>{view.elapsed}</Text>

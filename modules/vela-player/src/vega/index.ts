@@ -1,4 +1,4 @@
-import type { PlayerCapabilities, VelaPlayerModule } from '@vela/player-api';
+import type { PlayerCapabilities, VelaPlayerModule, VelaPlayerViewProps } from '@vela/player-api';
 import type { VelaEmbedViewProps } from '../embed/types';
 import { setBrokerOrigin, setMediaAccess } from './media-access';
 export { VelaPlayerView } from './view';
@@ -20,6 +20,7 @@ export const canEmbed = () => false;
 export const canLaunchPluginApp = () => false;
 export const VelaEmbedView = (_props: VelaEmbedViewProps) => null;
 export const velaDownloads = undefined;
+export const liveScrubSeek = (_props: VelaPlayerViewProps) => false;
 export const pictureInPicture = () => false;
 // This spike package targets the lab 4K Select. Vega's device status reports 975 MiB.
 export const deviceProfile = () => ({ totalMemoryMiB: 975, is64Bit: false });

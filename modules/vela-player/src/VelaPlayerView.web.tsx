@@ -90,9 +90,10 @@ const mountBrowserPlayback: Mount = (node, initial) => {
 // multiview belong inside their own composited surfaces.
 const mountNativePlayback: Mount = (node, props) =>
   createWindowsPlayerHost(node, props, next => mountBrowserPlayback(node, next));
-const browserVideo = { mount: mountBrowserPlayback, capabilities: playerCapabilities };
-const nativeVideo = { mount: mountNativePlayback, capabilities: () => windowsCapabilities().catch(() => playerCapabilities()) };
+const browserVideo = { mount: mountBrowserPlayback, capabilities: playerCapabilities, liveScrubSeek: true };
+const nativeVideo = { liveScrubSeek: false, mount: mountNativePlayback, capabilities: () => windowsCapabilities().catch(() => playerCapabilities()) };
 const videoEngine = (surface: PlaybackSurface) => playbackEngine(surface, browserVideo, isWindowsHost() ? nativeVideo : undefined);
+export const liveScrubSeek = (props: VelaPlayerViewProps) => videoEngine(playbackSurface(props)).liveScrubSeek;
 const mountPlayback: Mount = (node, props) => videoEngine(playbackSurface(props)).mount(node, props);
 
 const mountPreview: Mount = (node, props) => {

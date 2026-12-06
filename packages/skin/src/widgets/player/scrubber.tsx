@@ -1,5 +1,6 @@
 // The timeline: buffered ranges, the played fill, chapter marks and a thumb. Dragging (pointer
-// or touch) moves the thumb at once and seeks on release; the thumb stays where it was let go
+// or touch) moves the thumb at once, with limited seeks during a drag on capable hosts.
+// The final seek lands on release; the thumb stays where it was let go
 // until the engine's position catches up, so it never jumps back. On TV the focused timeline
 // takes left and right as ten-second steps and seeks when the presses stop. On the web the
 // timeline is a focusable slider: the arrows step ten seconds (the chrome's shortcuts), Page Up and
@@ -31,6 +32,7 @@ interface Props {
   look: PlayerLook;
   view: PlayerView;
   disabled: boolean;
+  liveScrubSeek?: boolean;
   onSeek(seconds: number): void;
   /** Dragging or stepping: the chrome stays up meanwhile. */
   onActive(active: boolean): void;
@@ -43,7 +45,7 @@ interface Props {
   live?: { label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, preferred, stepFrom, live }: Props) {
+export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   const claim = useFocusClaim(preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
@@ -73,14 +75,14 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
   }, []);
   useEffect(() => { if (!focused || disabled) { clearInterval(repeat.current); repeat.current = undefined; } }, [focused, disabled]);
 
-  const commit = (seconds: number) => {
+  const commit = (seconds: number, alreadySent = false) => {
     const clamped = Math.max(0, Math.min(duration, seconds));
     clearTimeout(settle.current);
     stepTarget.current = null;
     setTarget(null);
     setHeld({ seconds: clamped, at: Date.now() });
     onActive(false);
-    onSeek(clamped);
+    if (!alreadySent) onSeek(clamped);
   };
 
   const cancelGesture = () => {
@@ -90,14 +92,21 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
   };
 
   const updateGesture = (press: ScrubGesture) => {
-    const { preview, seek } = scrubResult(press, duration);
+    const now = performance.now();
+    const { preview, seek } = scrubResult(press, duration, liveScrubSeek ? now : undefined);
+    if (press.released) {
+      if (seek !== null || press.lastSeek) {
+        gesture.current = null;
+        commit(seek ?? press.lastSeek!.seconds, seek === null);
+      } else if (press.bounds) {
+        cancelGesture();
+      }
+      return;
+    }
+    setTarget(preview);
     if (seek !== null) {
-      gesture.current = null;
-      commit(seek);
-    } else if (press.released && press.bounds) {
-      cancelGesture();
-    } else {
-      setTarget(preview);
+      press.lastSeek = { seconds: seek, at: now };
+      onSeek(seek);
     }
   };
 
@@ -120,6 +129,7 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
   const updatePointer = (event: GestureResponderEvent, released: boolean) => {
     const press = gesture.current;
     if (!press || press.released) return;
+    if (!released && press.pageX !== event.nativeEvent.pageX) press.moved = true;
     press.pageX = event.nativeEvent.pageX;
     press.released = released;
     updateGesture(press);

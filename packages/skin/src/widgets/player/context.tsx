@@ -52,6 +52,8 @@ export interface PlayerChromeState {
   title: string;
   /** Whether a pushed watch can take Back; another watch may cover it. */
   routeFocused?: boolean;
+  /** The playback host supports low-cost seeks during a VOD drag. */
+  liveScrubSeek?: boolean;
   /** What the route asked to play (absent for a host that only has a plan). */
   target?: ChromeTarget;
   plan: PlaybackPlan | null;

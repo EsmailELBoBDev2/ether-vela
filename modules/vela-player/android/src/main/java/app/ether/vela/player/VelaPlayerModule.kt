@@ -42,6 +42,7 @@ class VelaPlayerModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("VelaPlayer")
+    Constant("liveScrubSeek") { true }
 
     // Local playback of downloads needs the downloads root's scope even before any downloads call.
     OnCreate {
