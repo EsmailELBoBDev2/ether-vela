@@ -141,7 +141,11 @@ function Control({ label, column, disabled, preferred, onClaimed, onFocus, onPre
   }, [claim, onClaimed]);
   return <Pressable ref={button} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
     {...(Platform.OS === 'web' && column !== undefined ? { dataSet: { libraryColumn: String(column) }, onKeyDown: moveLibraryFocus } : {})}
-    focusable={!disabled} hasTVPreferredFocus={claim} onPress={onPress} onFocus={() => { setFocused(true); onFocus?.(); onClaimed?.(); }} onBlur={() => setFocused(false)}
+    focusable={!disabled} hasTVPreferredFocus={claim} onPress={onPress} onFocus={() => {
+      setFocused(true);
+      onFocus?.();
+      if (preferred) onClaimed?.();
+    }} onBlur={() => setFocused(false)}
     style={[styles.control, style, disabled && styles.disabled, focused && Platform.OS !== 'web' && styles.focused]}>{children}</Pressable>;
 }
 
