@@ -207,9 +207,15 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const openAfterEnd = async (titleId: string, endedSessionId: string) => {
     if (!navigation.isFocused() || store.getState().playback.sessionId !== endedSessionId) return;
     await store.playback.stop();
-    if (!navigation.isFocused() || store.getState().playback.target) return;
+    const { auth, playback } = store.getState();
+    if (!navigation.isFocused() || playback.target) return;
     setClosing(true);
     allowClose();
+    // Downloads is the available destination when the route guard requires an online detail page.
+    if (auth.phase === 'offline' || auth.phase === 'signed-out') {
+      router.dismissTo('/downloads');
+      return;
+    }
     const stack = navigation.getState();
     const previous = stack?.routes[stack.index - 1];
     requestPlaybackEndFocus(titleId);
