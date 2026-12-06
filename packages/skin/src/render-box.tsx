@@ -1,3 +1,4 @@
+import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
 import { KeyboardScrollRegion } from './keyboard-viewport';
 import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
@@ -212,6 +213,11 @@ function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontS
     return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1, transform: style.transform ?? [] };
   };
   return { focus, idle: variant(false), selected: variant(true), reactFocused: group?.focus ?? false, childFocused: group?.childFocused, hideFocus: group?.hideFocus };
+}
+
+function detailLabel(env: Env): string {
+  const title = env.detail?.title[0];
+  return title ? episodeSpoilerCard(title, env.episodeSpoilers).name : '';
 }
 
 /** The web ARIA a pressable box's own state carries, on the button that takes its focus. */
@@ -788,7 +794,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const [geometry, inner] = masked ? partition(drawn, GEOMETRY) : [{}, drawn];
   const boxStyleFinal = masked ? { ...inner, flexGrow: 1 } : drawn;
   const dialog = web && modalRoot
-    ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': env.detail?.title[0]?.name ?? 'Details' }
+    ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': detailLabel(env) || 'Details' }
     : {};
   const a11y = a11yProps(node, ctx, env);
   const hitEdge = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => {

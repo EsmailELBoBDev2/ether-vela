@@ -17,9 +17,9 @@ const store = () => {
 const shown = (rows: SettingRow[]) => rows.map(row => `${row.name}: ${row.choices.map(choice => choice.value === row.current ? `[${choice.label}]` : choice.label).join(' ')}${row.enabled ? '' : ' (off)'}`);
 
 describe('Settings groups', () => {
-  test('Streaming quality and Episodes offer the player menus\' choices', () => {
+  test('Settings offers the player menus\' choices', () => {
     const groups = store().groups();
-    expect(groups.map(group => group.title)).toEqual(['Streaming quality', 'Episodes']);
+    expect(groups.map(group => group.title)).toEqual(['Streaming quality', 'Episodes', 'Playback', 'Spoilers']);
     expect(shown(groups[0]!.rows)).toEqual([
       'On Wi-Fi: [Original] 1080p 720p 480p',
       'On mobile data: Original 1080p [720p] 480p',
@@ -28,6 +28,14 @@ describe('Settings groups', () => {
       'Autoplay next episode: [On] Off',
       'Are you still watching?: [After 3 episodes] After 5 episodes Off',
     ]);
+    expect(shown(groups[2]!.rows)).toEqual([
+      'Skip intro: [Button] Automatic Off',
+      'Skip credits: [Button] Automatic Off',
+      'Back step: 5 s [10 s] 15 s 30 s',
+      'Forward step: 5 s [10 s] 15 s 30 s',
+      'Up Next countdown: 5 s [10 s] 20 s',
+    ]);
+    expect(groups[3]!.rows.map(row => row.current)).toEqual(['off', 'off', 'off']);
   });
 
   test('a TV names the networks by metering, as the player does', () => {
@@ -53,9 +61,19 @@ describe('Settings groups', () => {
   });
 
   test('a change made in the player shows on the screen', () => {
-    const { settings, groups } = store();
+    const { box, settings, groups } = store();
     settings.setStreaming({ wifi: '1080p' });
+    settings.setPlaybackChoice('seekForward', 30);
     expect(groups()[0]!.rows[0]!.current).toBe('1080p');
+    expect(groups()[2]!.rows.find(row => row.id === 'seekForward')!.current).toBe('30');
+    groups()[2]!.rows.find(row => row.id === 'seekBack')!.pick('15');
+    groups()[3]!.rows.find(row => row.id === 'hideEpisodeNames')!.pick('on');
+    expect(box.get().playerSettings).toMatchObject({ seekBack: 15, episodeSpoilers: { hideEpisodeNames: true } });
+    settings.setAutoplayNext(false);
+    const countdown = groups()[2]!.rows.find(row => row.id === 'upNextSeconds')!;
+    expect(countdown.enabled).toBe(false);
+    countdown.pick('20');
+    expect(box.get().playerSettings.upNextSeconds).toBe(10);
   });
 
   test('the screen is the same on every host, and shares the player menus\' definitions', () => {

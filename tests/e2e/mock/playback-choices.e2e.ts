@@ -2,6 +2,7 @@ import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
+import { choiceIn, leaveSettings, openSettings } from './settings-controls';
 
 test('viewer playback choices control seeking, skip ranges and the Up Next card', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
@@ -18,7 +19,7 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
   const scrubber = screen.getByTestId('player-scrub');
   const toggle = screen.getByTestId('player-toggle');
   const pick = async (row: string, label: string) => {
-    const option = screen.getByRole('radiogroup', row).getByRole('radio', label);
+    const option = choiceIn(screen, row, label);
     await option.press('Enter');
     await expect(option).toHaveAttribute('aria-checked', 'true');
   };
@@ -33,18 +34,26 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
     return video.hasFrame && !video.seeking && video.position >= from && video.position < to;
   }, { timeout: 30_000 }).toBe(true);
 
+  const selections = [
+    ['Skip intro', 'Automatic'],
+    ['Skip credits', 'Off'],
+    ['Back step', '15 s'],
+    ['Forward step', '30 s'],
+    ['Up Next countdown', '20 s'],
+  ] as const;
   try {
+    await openSettings(screen);
+    for (const [row, value] of selections) await pick(row, value);
+    await leaveSettings(screen);
     await app.open('/vela/watch/' + episode + '?positionSeconds=65');
     await waitForVideoPlayback(browser, screen);
     await browser.mouse.move(720, 440);
     await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
     await settings.tap();
-    await pick('Skip intro', 'Automatic');
-    await pick('Skip credits', 'Off');
-    await pick('Back step', '15 s');
-    await pick('Forward step', '30 s');
-    await pick('Up Next countdown', '20 s');
+    for (const [row, value] of selections) {
+      await expect(choiceIn(screen, row, value)).toHaveAttribute('aria-checked', 'true');
+    }
     await settings.tap();
 
     const back = screen.getByTestId('player-back-10');
@@ -78,6 +87,10 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
     await expect(screen.getByTestId('player-up-next-seconds')).toHaveText(/^Starts in (?:1[1-9]|20) s$/);
     await screen.getByRole('button', 'Keep watching').tap();
     await expect(screen.getByTestId('player-up-next')).toBeHidden();
+    await app.open('/vela/');
+    await openSettings(screen);
+    await expect(choiceIn(screen, 'Skip credits', 'Automatic')).toHaveAttribute('aria-checked', 'true');
+    await leaveSettings(screen);
   } finally {
     try {
       await app.open('/vela/');

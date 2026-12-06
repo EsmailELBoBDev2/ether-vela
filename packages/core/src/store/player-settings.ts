@@ -32,25 +32,43 @@ function choice<T>(options: readonly T[], value: unknown, fallback: T): T {
   return options.find(option => option === value) ?? fallback;
 }
 
+export interface EpisodeSpoilerSettings {
+  hideEpisodeStills: boolean;
+  hideEpisodeSummaries: boolean;
+  hideEpisodeNames: boolean;
+}
+
+const defaultEpisodeSpoilers: EpisodeSpoilerSettings = {
+  hideEpisodeStills: false, hideEpisodeSummaries: false, hideEpisodeNames: false,
+};
+
 export interface PlayerSettingsState extends PlaybackChoices {
   streaming: StreamingSettings;
   /** On a metered network (mobile data, a personal hotspot, Low Data Mode), as the device says. */
   metered: boolean;
+  episodeSpoilers: EpisodeSpoilerSettings;
   picture: PictureFit;
   autoplayNext: boolean;
   trailerPreviews: boolean;
   stillWatchingAfter: number;
 }
 
-export const initialPlayerSettings: PlayerSettingsState = { ...defaultPlaybackChoices, streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: false, stillWatchingAfter: 3 };
+export const initialPlayerSettings: PlayerSettingsState = { ...defaultPlaybackChoices, episodeSpoilers: defaultEpisodeSpoilers, streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: false, stillWatchingAfter: 3 };
 
 /** Playback choices saved for the active viewer. */
-export type StoredPlayerSettings = PlaybackChoices & Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'stillWatchingAfter'>;
+export type StoredPlayerSettings = PlaybackChoices & Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'stillWatchingAfter' | 'episodeSpoilers'>;
 
 /** Stored settings, read defensively: anything unknown is the default. */
 export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
   const stored = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const spoilers = stored.episodeSpoilers && typeof stored.episodeSpoilers === 'object'
+    ? stored.episodeSpoilers as Record<string, unknown> : {};
   return {
+    episodeSpoilers: {
+      hideEpisodeStills: spoilers.hideEpisodeStills === true,
+      hideEpisodeSummaries: spoilers.hideEpisodeSummaries === true,
+      hideEpisodeNames: spoilers.hideEpisodeNames === true,
+    },
     skipIntro: choice(SKIP_MODES, stored.skipIntro, defaultPlaybackChoices.skipIntro),
     skipCredits: choice(SKIP_MODES, stored.skipCredits, defaultPlaybackChoices.skipCredits),
     seekBack: choice(SEEK_STEP_SECONDS, stored.seekBack, defaultPlaybackChoices.seekBack),
@@ -102,6 +120,12 @@ export class PlayerSettings {
 
   setPlaybackChoice<K extends keyof PlaybackChoices>(key: K, value: PlaybackChoices[K]): void {
     this.box.update('playerSettings', settings => ({ ...settings, [key]: value }));
+  }
+
+  setEpisodeSpoiler(key: keyof EpisodeSpoilerSettings, value: boolean): void {
+    this.box.update('playerSettings', settings => ({
+      ...settings, episodeSpoilers: { ...settings.episodeSpoilers, [key]: value },
+    }));
   }
 
   private patch(change: Partial<PlayerSettingsState>): void {

@@ -21,6 +21,7 @@ import { DismissScope, type Focusable } from '../escape';
 import Reanimated from 'react-native-reanimated';
 import { MOTION, presenceStyle } from '../presence';
 import { FocusPressable } from '../focus';
+import { episodeSpoilerCard } from '../episode-spoilers';
 import { useHost } from '../host';
 import { useMultiview } from './multiview/context';
 import { MINI_PLAYER_HEIGHT } from './media/player';
@@ -82,9 +83,10 @@ async function copyLink(href: string): Promise<void> {
   if (!copied) throw new Error(msg('cardMenu.copyLinkFailed'));
 }
 
-export function CardContextMenu({ card, primary, href, anchor, mode, opener, continueWatching, playlistEntry, favorite, close }: Props) {
-  useRefreshOwnerFeaturesOnOpen(`${card.kind}:${card.id}`);
+export function CardContextMenu({ card: item, primary, href, anchor, mode, opener, continueWatching, playlistEntry, favorite, close }: Props) {
+  useRefreshOwnerFeaturesOnOpen(`${item.kind}:${item.id}`);
   const host = useHost();
+  const card = episodeSpoilerCard(item, host.env.episodeSpoilers);
   const vela = useVela();
   const look = useLook();
   const showFeedback = useWatchFeedback();

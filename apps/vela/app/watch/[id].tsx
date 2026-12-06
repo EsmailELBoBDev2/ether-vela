@@ -13,6 +13,7 @@ import { liveScrubSeek, onVideoBeneathPage, pictureInPicture, VelaPlayerView } f
 import type { DetailModel } from '@vela/skin';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
+import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
@@ -155,9 +156,11 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   useEffect(() => {
     if (episodeHandoff === id && (sessionId || terminalPlaybackFailure)) setEpisodeHandoff(null);
   }, [episodeHandoff, id, terminalPlaybackFailure, sessionId]);
-  const nextEpisode = useMemo<NextEpisode | null>(() => next ? {
-    episode: next,
-    label: episodeLabel(next),
+  const episodeSpoilers = useVelaState(state => state.playerSettings.episodeSpoilers);
+  const nextDisplay = useMemo(() => next && episodeSpoilerCard(next, episodeSpoilers), [next, episodeSpoilers]);
+  const nextEpisode = useMemo<NextEpisode | null>(() => next && nextDisplay ? {
+    episode: nextDisplay,
+    label: episodeLabel(nextDisplay),
     play: completeEpisode => {
       // Keep the native window's mode request alive while the next plan is fetched.
       if (Platform.OS === 'android' && Platform.isTV) setEpisodeHandoff(next.id);
@@ -165,7 +168,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
       router.setParams({ id: next.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined,
         audioTrackId: undefined, versionId: undefined, showId: next.showId || showId });
     },
-  } : null, [id, next, showId, store]);
+  } : null, [id, next, nextDisplay, showId, store]);
   const plex = useVelaState(state => state.servers.list.some(server => server.selected && server.kind === 'plex'));
   const sleepingEnd = useRef('');
   type ObservationEvent = Parameters<NonNullable<typeof session.view.onObservation>>[0];

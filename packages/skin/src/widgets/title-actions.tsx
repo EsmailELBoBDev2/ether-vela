@@ -1,3 +1,4 @@
+import { episodeSpoilerCard } from '../episode-spoilers';
 // Capability-backed title mutations shown on every built-in title surface.
 import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
@@ -189,7 +190,8 @@ export function TitleActions() {
   const vela = useVela();
   const host = useHost();
   const look = useLook();
-  const title = host.env.detail?.title[0];
+  const item = host.env.detail?.title[0];
+  const title = item && episodeSpoilerCard(item, host.env.episodeSpoilers);
   const id = title?.id ?? '';
   const showFeedback = useWatchFeedback();
   const [actions, setActions] = useState<Actions | null>(null);

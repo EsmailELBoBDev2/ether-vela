@@ -1,7 +1,7 @@
 // The viewer's playback choices, as the player menus and the Settings screen both offer them: the
 // streaming cap for each kind of network, autoplay and the still-watching prompt. Both read and write
 // the same player settings (core store/player-settings.ts), so a change on one shows on the other.
-import { msg, STREAMING_QUALITIES, type PlayerSettingsState, type StreamingQuality, type StreamingSettings } from '@vela/core';
+import { msg, SEEK_STEP_SECONDS, SKIP_MODES, STREAMING_QUALITIES, UP_NEXT_SECONDS, type EpisodeSpoilerSettings, type PlaybackChoices, type PlayerSettingsState, type StreamingQuality, type StreamingSettings } from '@vela/core';
 
 export interface SettingChoice { value: string; label: string }
 
@@ -37,13 +37,48 @@ export interface PlaybackSettingsActions {
   setStreaming(next: Partial<StreamingSettings>): void;
   setAutoplayNext(on: boolean): void;
   setStillWatchingAfter(count: 0 | 3 | 5): void;
+  setPlaybackChoice<K extends keyof PlaybackChoices>(key: K, value: PlaybackChoices[K]): void;
+  setEpisodeSpoiler(key: keyof EpisodeSpoilerSettings, value: boolean): void;
 }
 
 export interface SettingRow { id: string; name: string; choices: SettingChoice[]; current: string; enabled: boolean; pick(value: string): void }
 
 export interface SettingsGroup { id: string; title: string; note?: string; rows: SettingRow[] }
 
-type Settings = Pick<PlayerSettingsState, 'streaming' | 'metered' | 'autoplayNext' | 'stillWatchingAfter'>;
+type Settings = PlaybackChoices & Pick<PlayerSettingsState, 'streaming' | 'metered' | 'autoplayNext' | 'stillWatchingAfter' | 'episodeSpoilers'>;
+type SetPlaybackChoice = PlaybackSettingsActions['setPlaybackChoice'];
+
+function playbackRow<K extends keyof PlaybackChoices>(
+  id: K, name: string, current: PlaybackChoices[K], options: readonly PlaybackChoices[K][],
+  label: (value: PlaybackChoices[K]) => string, setChoice: SetPlaybackChoice, enabled = true,
+): SettingRow {
+  return {
+    id, name: msg(name), current: String(current), enabled,
+    choices: options.map(value => ({ value: String(value), label: label(value) })),
+    pick: value => {
+      const option = options.find(candidate => String(candidate) === value);
+      if (option !== undefined && enabled) setChoice(id, option);
+    },
+  };
+}
+
+const secondsLabel = (seconds: number) => msg('player.secondsOption', { seconds });
+
+export function playbackChoiceRows(choices: PlaybackChoices, setChoice: SetPlaybackChoice): SettingRow[] {
+  const modeLabel = (mode: PlaybackChoices['skipIntro']) => msg(`player.skipMode.${mode}`);
+  return [
+    playbackRow('skipIntro', 'player.skipIntro', choices.skipIntro, SKIP_MODES, modeLabel, setChoice),
+    playbackRow('skipCredits', 'player.skipCredits', choices.skipCredits, SKIP_MODES, modeLabel, setChoice),
+    playbackRow('seekBack', 'player.backStep', choices.seekBack, SEEK_STEP_SECONDS, secondsLabel, setChoice),
+    playbackRow('seekForward', 'player.forwardStep', choices.seekForward, SEEK_STEP_SECONDS, secondsLabel, setChoice),
+  ];
+}
+
+export function upNextCountdownRow(choices: PlaybackChoices, setChoice: SetPlaybackChoice, autoplay: boolean): SettingRow {
+  return playbackRow('upNextSeconds', 'player.upNextCountdown', choices.upNextSeconds, UP_NEXT_SECONDS, secondsLabel, setChoice, autoplay);
+}
+
+const spoilerKeys = ['hideEpisodeStills', 'hideEpisodeSummaries', 'hideEpisodeNames'] as const;
 
 /** The Settings screen's groups, in order. A later group (Languages) is appended here. */
 export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean): SettingsGroup[] {
@@ -51,6 +86,8 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
     id: `streaming-${network}`, name: streamingNetworkName(network, tv), choices: streamingChoices(), current: settings.streaming[network], enabled: true,
     pick: value => { if (value !== settings.streaming[network]) actions.setStreaming({ [network]: value as StreamingQuality }); },
   });
+  const setChoice: SetPlaybackChoice = (key, value) => actions.setPlaybackChoice(key, value);
+  const spoilerChoices = [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }];
   return [
     { id: 'streaming', title: msg('player.streaming'), note: msg(settings.metered ? 'player.streaming.onMobile' : 'player.streaming.nextTitle'),
       rows: [streaming('wifi'), streaming('mobile')] },
@@ -60,5 +97,13 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
       { id: 'still-watching', name: msg('player.stillWatching'), choices: stillWatchingChoices(), current: String(settings.stillWatchingAfter),
         enabled: settings.autoplayNext, pick: value => actions.setStillWatchingAfter(stillWatchingCount(value)) },
     ] },
+    { id: 'playback', title: msg('ui.playback'), rows: [
+      ...playbackChoiceRows(settings, setChoice),
+      upNextCountdownRow(settings, setChoice, settings.autoplayNext),
+    ] },
+    { id: 'spoilers', title: msg('ui.spoilers'), rows: spoilerKeys.map(id => ({
+      id, name: msg(`ui.${id}`), choices: spoilerChoices, current: settings.episodeSpoilers[id] ? 'on' : 'off', enabled: true,
+      pick: value => actions.setEpisodeSpoiler(id, value === 'on'),
+    })) },
   ];
 }

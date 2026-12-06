@@ -2,6 +2,7 @@
 // over the binding context (the repeated item a node sits in) and the environment (the app's
 // view state). The semantics are those of the Contract renderer's table (tools/renderer.ts),
 // key for key. A template calls only the accessors it names.
+import { episodeSpoilerCard, episodeSpoilersFor } from './episode-spoilers';
 import { cardFacts, joinMeta, mediaFactsLine } from './meta-line';
 import { identityKeys } from './identity-keys';
 import { pagerBinding, pagerState } from './pager-book';
@@ -9,7 +10,7 @@ import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, vid
 import { shouldRotateHero } from './hero-rotation';
 import { selectEnv } from './host-source';
 import { aboutLabel, aboutLine, type About } from './about';
-import type { detailModel, entry, GuideChannel, homeModel } from '@vela/core';
+import type { detailModel, entry, EpisodeSpoilerSettings, GuideChannel, homeModel } from '@vela/core';
 import type { Hit, SearchView } from './widgets/search/model';
 import type { AuthView } from './widgets/auth/model';
 import { AUTH_VOCABULARY, quickChars } from './widgets/auth/vocabulary';
@@ -58,6 +59,7 @@ export interface Env {
   canDownloads?: boolean;
   confirmExit?: boolean;
   trailerPreviews?: boolean;
+  episodeSpoilers?: EpisodeSpoilerSettings;
   width: number;
   height?: number;
   /** Screen documents (env.canMultiview, env.canPlay): multiview is available here; playback is (default true). */
@@ -252,9 +254,9 @@ function detailPlaybackCard(d: DetailModel): Card | undefined {
 
 /** A card or hero field, read from whichever the context holds. */
 function from(field: 'card' | 'hero', read: (x: Card) => string): Accessor {
-  return c => {
+  return (c, e) => {
     const x = c[field];
-    return x ? read(x) : '';
+    return x ? read(episodeSpoilerCard(x, e.episodeSpoilers)) : '';
   };
 }
 
@@ -268,7 +270,7 @@ function cardContextParts(c: Ctx, e: Env): Card['contextParts'] {
 function title(read: (x: Card, d: DetailModel) => string, none = ''): Accessor {
   return (_, e) => {
     const x = e.detail?.title[0];
-    return e.detail && x ? read(x, e.detail) : none;
+    return e.detail && x ? read(episodeSpoilerCard(x, e.episodeSpoilers), e.detail) : none;
   };
 }
 function detail(read: (d: DetailModel, e: Env) => string, none = ''): Accessor {
@@ -442,7 +444,12 @@ export const VOCABULARY: Record<string, Accessor> = {
 
   'season.on': (c, e) => (c.card ? yes(c.card.id === selectedSeason(e.detail, e.season)) : ''),
   'season.pick': (c, e) => (c.card ? `${c.card.id}|season||${e.entry}` : ''),
-  'episode.numberTitle': c => (c.card ? (c.card.episodeNumber > 0 ? t('ui.numberTitle', { number: c.card.episodeNumberLabel, title: c.card.name }) : c.card.name) : ''),
+  'episode.numberTitle': (c, e) => {
+    if (!c.card) return '';
+    const { name, episodeNumber, episodeNumberLabel } = episodeSpoilerCard(c.card, e.episodeSpoilers);
+    return episodeNumber > 0 && !episodeSpoilersFor(c.card, e.episodeSpoilers)?.hideEpisodeNames
+      ? t('ui.numberTitle', { number: episodeNumberLabel, title: name }) : name;
+  },
   'episode.upNextLabel': c => (c.card ? t(c.card.progressSeconds > 0 ? 'ui.continueWatching' : 'ui.upNext') : ''),
   'episode.unreleased': from('card', x => yes(isUnreleased(x.airDate))),
   'episode.facts': from('card', x => releaseLabel(x.airDate) || joinMeta([x.facts])),

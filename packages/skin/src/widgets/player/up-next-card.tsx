@@ -64,7 +64,7 @@ export function UpNextCard({ episode, look, width, height, deadline, remainingMs
         <Text testID="player-up-next-title" numberOfLines={compact && !portrait ? 1 : 2}
           style={look.display(titleSize)}>{episode.name}</Text>
         {metadata ? <Text numberOfLines={1} style={look.text(compact ? 13 : 16, 600, look.inkSecondary)}>{metadata}</Text> : null}
-        {episode.summary ? <Text numberOfLines={1}
+        {episode.summary ? <Text testID="player-up-next-summary" numberOfLines={1}
           style={look.text(compact ? 13 : 17, 400, look.inkSecondary)}>{episode.summary}</Text> : null}
         <View pointerEvents="box-none" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
           gap: look.size(compact ? 8 : 16), marginTop: look.size(compact ? 6 : 14) }}>
@@ -87,7 +87,7 @@ export function UpNextBackdrop({ episode, look, progress, portrait, around }: {
 }) {
   const art = episode.backdrop || episode.thumbnail || episode.poster;
   const layer = <>
-    {art ? <Image source={{ uri: art }} contentFit="cover" contentPosition={portrait ? 'top center' : 'center'}
+    {art ? <Image testID="player-up-next-art" source={{ uri: art }} contentFit="cover" contentPosition={portrait ? 'top center' : 'center'}
       style={portrait ? { width: '100%', height: '68%' } : StyleSheet.absoluteFill} /> : null}
     <LinearGradient colors={portrait ? ['transparent', look.page, look.page] : [look.page, look.scrim, 'transparent']}
       locations={portrait ? [0.17, 0.68, 1] : [0, 0.34, 0.86]}

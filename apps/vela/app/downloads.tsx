@@ -1,5 +1,6 @@
 import { downloadPercent, formatDownloadBytes, isPlayableDownload, type DownloadRecord, type DownloadsState } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
+import { episodeSpoilersFor, numberedEpisode } from '@vela/skin/src/episode-spoilers';
 import { HostContext, useHost } from '@vela/skin/src/host';
 import { Alert as Notice, Glyph, Heading, Pill, Words } from '@vela/skin/src/widgets/common/controls';
 import { useLook } from '@vela/skin/src/widgets/common/look';
@@ -51,8 +52,8 @@ function DownloadLibrary() {
     catch (cause) { setFailure(cause instanceof Error ? cause.message : 'Could not update download'); }
     finally { setBusy(''); }
   };
-  const remove = async (item: DownloadRecord) => {
-    if (!await confirmAction('Delete download?', item.title.name, 'Delete')) return;
+  const remove = async (item: DownloadRecord, name: string) => {
+    if (!await confirmAction('Delete download?', name, 'Delete')) return;
     const current = store.downloads.item(item.titleId);
     if (current?.viewerId === item.viewerId && current.serverId === item.serverId) {
       void perform(item.titleId, () => store.downloads.remove(item.titleId));
@@ -99,7 +100,7 @@ function DownloadLibrary() {
           play={() => router.push({ pathname: '/watch/[id]', params: { id: item.titleId } })}
           pause={() => void perform(item.titleId, () => store.downloads.pause(item.titleId))}
           resume={() => void perform(item.titleId, () => store.downloads.resume(item.titleId))}
-          remove={() => void remove(item)} />)}
+          remove={name => void remove(item, name)} />)}
         {!items.length ? <View style={[styles.empty, { borderColor: ui.glassEdge, backgroundColor: ui.control }]}>
           <Glyph symbol="download" size={28} color={ui.inkQuiet} />
           <Words rows={{ 'font-size': '18px', 'font-weight': '650' }}>{hydrated ? 'No downloaded titles' : 'Loading downloads…'}</Words>
@@ -128,7 +129,7 @@ function storageNotice(traits: DownloadsState['traits'], persisted: boolean | nu
 }
 
 function DownloadRow({ item, first, online, wide, busy, play, pause, resume, remove, reveal, exportCopy }: {
-  item: DownloadRecord; first: boolean; online: boolean; wide: boolean; busy: boolean; play(): void; pause(): void; resume(): void; remove(): void;
+  item: DownloadRecord; first: boolean; online: boolean; wide: boolean; busy: boolean; play(): void; pause(): void; resume(): void; remove(name: string): void;
   reveal?: () => void; exportCopy?: () => void;
 }) {
   const store = useVela();
@@ -136,6 +137,13 @@ function DownloadRow({ item, first, online, wide, busy, play, pause, resume, rem
   const look = useLook();
   const { ui } = look;
   const { title, titleId, status, bytesWritten, byteLength } = item;
+  const current = useVelaState(state => state.titles[titleId]?.value?.title[0]);
+  const spoilers = episodeSpoilersFor({
+    kind: title.kind,
+    played: current?.played === true || title.watch?.played === true,
+    progressSeconds: Math.max(current?.progressSeconds ?? 0, title.watch?.positionSeconds ?? 0),
+  }, host.env.episodeSpoilers);
+  const name = spoilers?.hideEpisodeNames ? numberedEpisode(title.episodeNumber ?? 0) : title.name;
   const [poster, setPoster] = useState<string>();
   const [badLocal, setBadLocal] = useState<string>();
   const [badRemote, setBadRemote] = useState<string>();
@@ -148,7 +156,8 @@ function DownloadRow({ item, first, online, wide, busy, play, pause, resume, rem
   }, [store, titleId, item.serverId, item.viewerId, status, storedPosterPath]);
   const remotePoster = online ? item.posterUrl : undefined;
   const localArt = poster && poster !== badLocal ? poster : undefined;
-  const art = localArt ? { uri: localArt } : remotePoster && remotePoster !== badRemote ? host.image(remotePoster) : undefined;
+  const art = spoilers?.hideEpisodeStills ? undefined
+    : localArt ? { uri: localArt } : remotePoster && remotePoster !== badRemote ? host.image(remotePoster) : undefined;
   const percent = downloadPercent(item);
   const transferring = status === 'queued' || status === 'downloading';
   const playable = isPlayableDownload(item);
@@ -170,7 +179,7 @@ function DownloadRow({ item, first, online, wide, busy, play, pause, resume, rem
       <View style={[styles.details, wide && styles.wideDetails]}>
         <View style={[styles.metadata, wide && styles.wideMetadata]}>
           {episode ? <Words rows={{ 'font-size': '12px', color: '$ui.inkSecondary' }}>{episode}</Words> : null}
-          <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '650' }}>{title.name}</Words>
+          <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '650' }}>{name}</Words>
           <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>
             {`${transferStatus[status]} · ${size}${status === 'downloading' && percent !== undefined ? ` · ${percent}%` : ''}`}
           </Words>
@@ -189,7 +198,7 @@ function DownloadRow({ item, first, online, wide, busy, play, pause, resume, rem
           ) : null}
           {playable && reveal ? <Pill label={Platform.OS === 'web' && desktopMac() ? 'Show in Finder' : 'Show in folder'} height={40} onPress={reveal} disabled={busy} testID={`download-reveal-${titleId}`} /> : null}
           {playable && exportCopy ? <Pill label="Save a copy…" height={40} onPress={exportCopy} disabled={busy} testID={`download-export-${titleId}`} /> : null}
-          <Pill label="Delete" height={40} onPress={remove} disabled={busy} testID={`download-delete-${titleId}`} />
+          <Pill label="Delete" height={40} onPress={() => remove(name)} disabled={busy} testID={`download-delete-${titleId}`} />
         </View>
       </View>
     </View>

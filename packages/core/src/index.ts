@@ -79,7 +79,7 @@ export { AUDIO_RATES, chapterEnd, preloadLead, type AudioEngine, type AudioEngin
 export { AWAKE, holdsNext, sleepDue, sleepFrom, sleepLeftMs, type Sleep } from './sleep';
 export { adaptivePath, deliveryEvidence, deliveryWatch, heardDelivery, measuredThroughput, pathRate, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, type DeliveryWatch, type StepDown, type StepOptions } from './delivery';
 export { DEFAULT_STREAMING, STREAMING_LIMITS, STREAMING_QUALITIES, streamingSettings, type StreamingQuality, type StreamingSettings } from './streaming';
-export { storedPlayerSettings, defaultPlaybackChoices, SKIP_MODES, SEEK_STEP_SECONDS, UP_NEXT_SECONDS, type PlaybackChoices, type UpNextSeconds, type PictureFit, type PlayerSettingsState, type StoredPlayerSettings } from './store/player-settings';
+export { storedPlayerSettings, defaultPlaybackChoices, SKIP_MODES, SEEK_STEP_SECONDS, UP_NEXT_SECONDS, type PlaybackChoices, type EpisodeSpoilerSettings, type UpNextSeconds, type PictureFit, type PlayerSettingsState, type StoredPlayerSettings } from './store/player-settings';
 export { matchSeriesTracks, matchTrack, MAX_SERIES_TRACKS, parseSeriesTrackKey, pruneSeriesTracks, removeServerSeriesTracks, seriesTrackKey, storedSeriesTracks, trackChoiceOf, trackCodecFamily, type SeriesTrackChoice, type SeriesTrackMap, type SeriesTrackMatch, type SeriesTrackPreference } from './series-tracks';
 export type { SeriesTracksState } from './store/series-tracks';
 export { arrangeLibraries, libraryQualifiers, orderLibraries, shownHeroCards, withoutHiddenLibraries, type LibraryOrder, type LibraryQualifier, type OrderedLibrary } from './library-order';
