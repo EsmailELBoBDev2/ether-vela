@@ -3,7 +3,7 @@ import { useVelaState } from '@vela/core/react';
 // screen through VelaPlayerView, under the player chrome in the active document's look. Core's
 // playback slice starts, follows and stops the session; this route is the trusted host that hands
 // the server's media authorization to the player.
-import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { backToOrigin, router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -16,6 +16,7 @@ import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@ve
 import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
+import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
 import { watchAllowed } from '../../src/watch-gate';
 import { TrailerEmbedWatch } from '../../src/trailer-embed';
@@ -90,6 +91,7 @@ function ExtraWatch({ id }: { id: string }) {
 function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const { id = '', kind, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds, playbackRequest } = useLocalSearchParams<{ id: string; kind?: string; libraryId?: string; tab?: string; mediaSourceId?: string; audioTrackId?: string; positionSeconds?: string; versionId?: string; channelId?: string; from?: string; showId?: string; startAt?: string; durationSeconds?: string; playbackRequest?: string }>();
   const { host, openTitle, store } = useVela();
+  const navigation = useNavigation();
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
   const live = useLiveContext();
   const liveView = useLiveView(target.kind === 'channel' || target.kind === 'programme');
@@ -206,6 +208,30 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     backToOrigin(offline || local ? '/downloads' : '/');
   }, [allowClose, stop, offline, local]);
 
+  const openAfterEnd = async (titleId: string, endedSessionId: string) => {
+    if (!navigation.isFocused() || store.getState().playback.sessionId !== endedSessionId) return;
+    await store.playback.stop();
+    const { auth, playback } = store.getState();
+    if (!navigation.isFocused() || playback.target) return;
+    setClosing(true);
+    allowClose();
+    // Downloads is the available destination when the route guard requires an online detail page.
+    if (auth.phase === 'offline' || auth.phase === 'signed-out') {
+      router.dismissTo('/downloads');
+      return;
+    }
+    const stack = navigation.getState();
+    const previous = stack?.routes[stack.index - 1];
+    requestPlaybackEndFocus(titleId);
+    if (previous?.name === 'title/[id]' && (previous.params as { id?: string } | undefined)?.id === titleId) {
+      router.back();
+    } else {
+      router.replace({ pathname: '/title/[id]', params: { id: titleId } });
+    }
+  };
+  const endReturn = target.kind === 'title' && detailTitle?.id === id
+    ? { title: detailTitle, nextKnown: next !== undefined, open: openAfterEnd } : undefined;
+
   const liveChannelId = session.view.plan?.channelId || (target.kind === 'channel' ? id : '');
   const channel = liveChannelId ? channels?.find(c => c.id === liveChannelId) : undefined;
   const programmeChannel = target.kind === 'programme' ? channels?.find(c => c.id === target.channelId) : undefined;
@@ -223,7 +249,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), title, close, nextEpisode, nextEpisodePending, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), title, close, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan || episodeHandoff !== null ? (
         <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

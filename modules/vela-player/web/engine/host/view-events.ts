@@ -56,7 +56,7 @@ export function createViewEvents(props: () => VelaPlayerProps, engine: () => Pla
     ]);
     const now = performance.now();
     if (
-      now - lastReport < 1000 &&
+      snapshot.state !== 'ended' && now - lastReport < 1000 &&
       (!failureKey || failureKey === reportedFailure) &&
       trackKey === reportedTracks
     )

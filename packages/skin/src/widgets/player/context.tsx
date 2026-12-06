@@ -89,6 +89,12 @@ export interface PlayerChromeState {
   /** The quality menu opened: re-read the session's versions (the plan prop shows the result). */
   refreshVersions?(): void;
   close(): void;
+  /** Video title facts and the route's navigation for returning to detail at EOF. */
+  endReturn?: {
+    title: Pick<import('@vela/core').Card, 'id' | 'kind' | 'media' | 'showId'>;
+    nextKnown: boolean;
+    open(titleId: string, sessionId: string): void;
+  };
   disc?: { topMenu?: () => void; popupMenu?: () => void; stop(): void };
   retry(): void;
   useAutomatic?(): void;

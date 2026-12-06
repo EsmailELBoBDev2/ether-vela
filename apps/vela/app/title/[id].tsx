@@ -1,4 +1,5 @@
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { usePlaybackEndFocus } from '../../src/playback-end-focus';
 import { backToOrigin } from '../../src/router';
 import { useCallback, useEffect, useRef } from 'react';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
@@ -46,6 +47,7 @@ export default function Title() {
     ? { pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } }
     : '/'), [store, library]));
   const focused = useIsFocused();
+  usePlaybackEndFocus(id, focused);
   const launchable = useVelaState(state => {
     const detail = state.titles[id ?? '']?.value;
     return detail?.canPlay && detail.playTarget === `${id}|app`;

@@ -925,6 +925,8 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       if (heroRank >= 0) buttonCarry?.add(target, heroRank);
       const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
+      const unfocusPrimary = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
+        ? focusTarget(`detail-play:${env.detail?.title[0]?.id}`)(target) : undefined;
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
       const contextTarget = web && cardPrimary ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
@@ -950,6 +952,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
           requestAnimationFrame(() => buttonCarry.take()?.requestTVFocus?.());
         }
         unregister?.();
+        unfocusPrimary?.();
         untrack?.();
         leaveButton(target);
         if (contextTarget && contextHandler) contextTarget.removeEventListener('contextmenu', contextHandler);
