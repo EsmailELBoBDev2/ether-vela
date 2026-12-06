@@ -22,23 +22,24 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByRole('button', 'Mark watched')).toBeVisible();
   }
 
-  const quality = screen.getByTestId('player-quality-button');
   const autoplay = screen.getByRole('radiogroup', 'Autoplay next episode');
   const autoplayOn = autoplay.getByRole('radio', 'On');
   const autoplayOff = autoplay.getByRole('radio', 'Off');
   let restoreAutoplay = false;
   const restorePlayerSettings = async () => {
     if (!restoreAutoplay) return;
-    if (!(await autoplay.isVisible())) {
-      await browser.mouse.move(720, 440);
-      await quality.tap();
-    }
+    await app.open('/vela/settings');
+    await expect(autoplay).toBeVisible({ timeout: 30_000 });
     await autoplayOn.press('Enter');
     await expect(autoplayOn).toHaveAttribute('aria-checked', 'true');
-    restoreAutoplay = false;
-    await quality.tap();
   };
   try {
+    await app.open('/vela/settings');
+    await expect(autoplay).toBeVisible({ timeout: 30_000 });
+    restoreAutoplay = await autoplayOn.getAttribute('aria-checked') === 'true';
+    if (restoreAutoplay) await autoplayOff.press('Enter');
+    await expect(autoplayOff).toHaveAttribute('aria-checked', 'true');
+
     await app.open('/vela/');
     const rowHeadings = screen.getByRole('heading', /^See all /);
     await expect(rowHeadings.first()).toBeVisible({ timeout: 30_000 });
@@ -73,23 +74,12 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByText('S1 · E1 · Heartbreak')).toBeVisible({ timeout: 30_000 });
     const scrubber = screen.getByTestId('player-scrub');
     await expect(scrubber).toBeEnabled({ timeout: 30_000 });
-    // Use the signed-in player's settings so the test works with any credential store.
     await browser.mouse.move(720, 440);
-    await quality.tap();
-    await expect(autoplay).toBeVisible();
-    restoreAutoplay = await autoplayOn.getAttribute('aria-checked') === 'true';
-    if (restoreAutoplay) await autoplayOff.press('Enter');
-    await expect(autoplayOff).toHaveAttribute('aria-checked', 'true');
-    await quality.tap();
     await scrubber.press('End');
     await expect(screen.getByText('46:02')).toBeVisible({ timeout: 30_000 });
-    // Seeking to the end may already finish the episode (playback was running); otherwise start it.
-    const finished = screen.getByRole('button', 'Finished');
-    const play = screen.getByRole('button', 'Play');
-    if (!(await finished.isVisible()) && (await play.isVisible())) await play.tap().catch(() => {});
-    await expect(finished).toBeVisible({ timeout: 45_000 });
-    await restorePlayerSettings();
-    await screen.getByRole('button', 'Close player').tap();
+    await expect(screen.getByRole('heading', 'Campus Drivers')).toBeVisible({ timeout: 45_000 });
+    await expect(screen.getByTestId('watch-stage')).toBeHidden();
+    await app.open('/vela/');
     await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByRole('heading', 'Up Next')).toHaveCount(1, { timeout: 30_000 });
     await expect(screen.getByRole('link', 'Open New Girl, 2026')).toHaveCount(2);
