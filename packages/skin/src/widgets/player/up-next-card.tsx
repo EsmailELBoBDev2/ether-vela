@@ -16,13 +16,14 @@ interface Props {
   deadline: number | null;
   remainingMs: number;
   countdownMs: number;
+  waitingForEnd: boolean;
   prompt: boolean;
   preferPlay: boolean;
   play(): void;
   dismiss(): void;
 }
 
-export function UpNextCard({ episode, look, width, height, deadline, remainingMs, countdownMs, prompt, preferPlay, play, dismiss }: Props) {
+export function UpNextCard({ episode, look, width, height, deadline, remainingMs, countdownMs, waitingForEnd, prompt, preferPlay, play, dismiss }: Props) {
   const [entrance] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (look.still) {
@@ -46,6 +47,7 @@ export function UpNextCard({ episode, look, width, height, deadline, remainingMs
       : '',
     episode.durationLabel,
   ].filter(Boolean).join('  ·  ');
+  const showCountdown = !prompt && !waitingForEnd;
   const screenTitle = msg(prompt ? 'player.stillWatching' : 'player.upNext');
   const playLabel = msg(prompt ? 'player.continueWatching' : 'player.playNextNow');
   const keepLabel = msg('player.keepWatching');
@@ -70,11 +72,11 @@ export function UpNextCard({ episode, look, width, height, deadline, remainingMs
           gap: look.size(compact ? 8 : 16), marginTop: look.size(compact ? 6 : 14) }}>
           <ChromeButton look={look} icon="play" label={playLabel} text={playLabel} size={compact ? 54 : 62} primary roomy preferred={preferPlay}
             testID="player-up-next-play" onPress={play}
-            leading={prompt ? undefined : ink => <CountdownRing look={look} ink={ink} deadline={deadline} remainingMs={remainingMs} countdownMs={countdownMs} />} />
+            leading={showCountdown ? ink => <CountdownRing look={look} ink={ink} deadline={deadline} remainingMs={remainingMs} countdownMs={countdownMs} /> : undefined} />
           <ChromeButton look={look} icon="back" label={keepLabel} text={keepLabel} roomy size={44}
             testID="player-up-next-keep" onPress={dismiss} />
         </View>
-        {!prompt ? <CountdownText look={look} deadline={deadline} remainingMs={remainingMs} countdownMs={countdownMs} /> : null}
+        {showCountdown ? <CountdownText look={look} deadline={deadline} remainingMs={remainingMs} countdownMs={countdownMs} /> : null}
       </Animated.View>
     </Animated.View>
   );

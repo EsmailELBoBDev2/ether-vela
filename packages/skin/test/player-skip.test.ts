@@ -16,13 +16,14 @@ test('the two skip modes are independent and Button keeps the Next episode actio
 
 test('automatic seeks once per range and lets Up Next handle the final credits', () => {
   const choices = { skipIntro: 'automatic', skipCredits: 'automatic' } as const;
+  const start = { seconds: 115, source: 'credits' } as const;
   const skipped = new Set<string>();
   for (const [position, end] of [[5, 25], [100, 110]] as const) {
-    const result = playbackSkip(markers, position, choices, true, 115, skipped);
+    const result = playbackSkip(markers, position, choices, true, start, skipped);
     expect(result?.action).toMatchObject({ toSeconds: end });
     if (result?.mode === 'automatic') skipped.add(result.key);
-    expect(playbackSkip(markers, position, choices, true, 115, skipped)).toBeNull();
+    expect(playbackSkip(markers, position, choices, true, start, skipped)).toBeNull();
   }
-  expect(playbackSkip(markers, 115, choices, true, 115, skipped)).toBeNull();
+  expect(playbackSkip(markers, 115, choices, true, start, skipped)).toBeNull();
   expect(playbackSkip(markers, 115, choices, true, null, skipped)?.action).toEqual({ kind: 'credits', toSeconds: 120 });
 });

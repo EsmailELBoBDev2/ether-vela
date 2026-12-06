@@ -297,7 +297,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     next: state.nextEpisode ?? null,
     eligible: autoplayEligible,
     busy: playbackBusy,
-    inCredits: start !== null && view.position >= start,
+    startSource: start && view.position >= start.seconds ? start.source : null,
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
     playing: view.playing && !view.waiting && !server,
     ended,
@@ -749,7 +749,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {!tv ? infoCard : null}
       </> : (
         <UpNextCard episode={card.episode} look={look} width={width - frame.left - frame.right} height={height - frame.top - frame.bottom}
-          deadline={card.deadline} remainingMs={card.remainingMs} countdownMs={card.countdownMs} prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
+          deadline={card.deadline} remainingMs={card.remainingMs} countdownMs={card.countdownMs} waitingForEnd={card.waitingForEnd}
+          prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
       )}
       </View>
       {tv && infoCard ? (
