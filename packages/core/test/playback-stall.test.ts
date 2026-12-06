@@ -282,6 +282,32 @@ test('an in-place resume retry is due only after the quiet deadline and stays in
   expect(retryStalledSource(retry, 230 * S)).toBeUndefined();
 });
 
+test.each(['playing', 'paused'] as const)('a seek from %s can reopen after it lands and briefly plays', state => {
+  const { watch, now } = feed([
+    { state, position: 100, loadProgress: 800 },
+    { state: 'buffering', position: 90, seekTarget: 90, loadProgress: 800 },
+    { state: 'playing', position: 90, loadProgress: 801 },
+    { state: 'playing', position: 90.6, loadProgress: 801 },
+    { state: 'buffering', position: 90.6, loadProgress: 801 },
+  ]);
+  const due = now + 10 * S;
+  expect(retryStalledSource(watch, due - 1)).toBeUndefined();
+  const retry = retryStalledSource(watch, due)!;
+  expect(retry.attempt).toBe(0);
+  expect(stallDeadline(retry)).toBe(due + 10 * S);
+  expect(retryStalledSource(retry, due + 10 * S)).toBeUndefined();
+});
+
+test('steady playback after a seek ends its eligibility for an in-place reopen', () => {
+  const { watch, now } = feed([
+    { state: 'buffering', position: 90, seekTarget: 90 },
+    ...Array.from({ length: 11 }, (_, i) => ({ state: 'playing', position: 90 + i })),
+    { state: 'buffering', position: 100 },
+  ]);
+  expect(stallDeadline(watch)).toBe(now + 10 * S);
+  expect(retryStalledSource(watch, now + 10 * S)).toBeUndefined();
+});
+
 test('a silent original resume reopens in place before Stop, then reports the reason if still stalled', async () => {
   await withPlayback({}, async ({ playback, advance, requests, stops, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
