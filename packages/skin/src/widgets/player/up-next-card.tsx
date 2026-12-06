@@ -15,13 +15,14 @@ interface Props {
   height: number;
   deadline: number | null;
   remainingMs: number;
+  countdownMs: number;
   prompt: boolean;
   preferPlay: boolean;
   play(): void;
   dismiss(): void;
 }
 
-export function UpNextCard({ episode, look, width, height, deadline, remainingMs, prompt, preferPlay, play, dismiss }: Props) {
+export function UpNextCard({ episode, look, width, height, deadline, remainingMs, countdownMs, prompt, preferPlay, play, dismiss }: Props) {
   const [entrance] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (look.still) {
@@ -69,11 +70,11 @@ export function UpNextCard({ episode, look, width, height, deadline, remainingMs
           gap: look.size(compact ? 8 : 16), marginTop: look.size(compact ? 6 : 14) }}>
           <ChromeButton look={look} icon="play" label={playLabel} text={playLabel} size={compact ? 54 : 62} primary roomy preferred={preferPlay}
             testID="player-up-next-play" onPress={play}
-            leading={prompt ? undefined : ink => <CountdownRing look={look} ink={ink} deadline={deadline} remainingMs={remainingMs} />} />
+            leading={prompt ? undefined : ink => <CountdownRing look={look} ink={ink} deadline={deadline} remainingMs={remainingMs} countdownMs={countdownMs} />} />
           <ChromeButton look={look} icon="back" label={keepLabel} text={keepLabel} roomy size={44}
             testID="player-up-next-keep" onPress={dismiss} />
         </View>
-        {!prompt ? <CountdownText look={look} deadline={deadline} remainingMs={remainingMs} /> : null}
+        {!prompt ? <CountdownText look={look} deadline={deadline} remainingMs={remainingMs} countdownMs={countdownMs} /> : null}
       </Animated.View>
     </Animated.View>
   );
@@ -123,6 +124,7 @@ interface CountdownProps {
   look: PlayerLook;
   deadline: number | null;
   remainingMs: number;
+  countdownMs: number;
 }
 
 function useCountdown({ deadline, remainingMs }: CountdownProps, interval: number) {
@@ -133,7 +135,7 @@ function useCountdown({ deadline, remainingMs }: CountdownProps, interval: numbe
     const tick = setInterval(() => setNow(performance.now()), interval);
     return () => clearInterval(tick);
   }, [deadline, interval]);
-  return (deadline === null ? remainingMs : Math.max(0, Math.min(10_000, deadline - now))) / 1000;
+  return (deadline === null ? remainingMs : Math.max(0, Math.min(remainingMs, deadline - now))) / 1000;
 }
 
 function CountdownText(props: CountdownProps) {
@@ -154,7 +156,7 @@ function CountdownRing({ ink, ...props }: CountdownProps & { ink: string }) {
       <Svg width={size} height={size} viewBox="0 0 28 28" style={StyleSheet.absoluteFill}>
         <Circle cx={14} cy={14} r={radius} fill="none" stroke={ink} strokeOpacity={0.22} strokeWidth={2} />
         <Circle cx={14} cy={14} r={radius} fill="none" stroke={ink} strokeWidth={2}
-          strokeLinecap="round" strokeDasharray={[length, length]} strokeDashoffset={length * (1 - seconds / 10)}
+          strokeLinecap="round" strokeDasharray={[length, length]} strokeDashoffset={length * (1 - seconds * 1000 / props.countdownMs)}
           rotation={-90} origin="14, 14" />
       </Svg>
       <Text style={[props.look.text(17, 700, ink), { fontVariant: ['tabular-nums'] }]}>{number(Math.ceil(seconds))}</Text>

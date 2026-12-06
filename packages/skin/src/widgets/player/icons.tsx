@@ -39,6 +39,7 @@ export type PlayerIconName =
 
 interface Props {
   name: PlayerIconName;
+  stepSeconds?: number;
   size: number;
   color: string;
 }
@@ -53,7 +54,7 @@ const FULLSCREEN = [
 
 const STROKE = { fill: 'none', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
-function Skip({ forward, color }: { forward: boolean; color: string }) {
+function Skip({ forward, color, seconds }: { forward: boolean; color: string; seconds?: number }) {
   return (
     <>
       <Path
@@ -63,7 +64,7 @@ function Skip({ forward, color }: { forward: boolean; color: string }) {
       />
       <Path d={forward ? 'M11 2.6 14.2 5.5 11 8.4' : 'M13 2.6 9.8 5.5 13 8.4'} stroke={color} {...STROKE} />
       <SvgText x={12} y={16} fontSize={7} fontWeight="700" textAnchor="middle" fill={color}>
-        10
+        {seconds}
       </SvgText>
     </>
   );
@@ -79,7 +80,7 @@ function Captions({ on, color }: { on: boolean; color: string }) {
   );
 }
 
-function Shape({ name, color }: { name: PlayerIconName; color: string }) {
+function Shape({ name, color, stepSeconds }: Omit<Props, 'size'>) {
   switch (name) {
     case 'back':
       return <Path d="M15 5l-7 7 7 7" stroke={color} {...STROKE} />;
@@ -90,9 +91,9 @@ function Shape({ name, color }: { name: PlayerIconName; color: string }) {
     case 'restart':
       return <Path d="M4 10a8 8 0 1 1 1 8M4 4v6h6" stroke={color} {...STROKE} />;
     case 'skipBack':
-      return <Skip forward={false} color={color} />;
+      return <Skip forward={false} color={color} seconds={stepSeconds} />;
     case 'skipForward':
-      return <Skip forward color={color} />;
+      return <Skip forward color={color} seconds={stepSeconds} />;
     case 'speaker':
       return (
         <Path
@@ -215,11 +216,11 @@ function Shape({ name, color }: { name: PlayerIconName; color: string }) {
 /** In a view of its own, so it stacks in order over a panel's absolutely placed glass (on the web too).
  * Drawn again only when its name, size or colour change: the chrome redraws its controls every second for
  * the clock, and an SVG's props cost a slow TV box more than the rest of its button. */
-export const PlayerIcon = memo(function PlayerIcon({ name, size, color }: Props) {
+export const PlayerIcon = memo(function PlayerIcon({ name, size, color, stepSeconds }: Props) {
   return (
     <View pointerEvents="none" style={{ width: size, height: size }}>
       <Svg width={size} height={size} viewBox="0 0 24 24">
-        <Shape name={name} color={color} />
+        <Shape name={name} color={color} stepSeconds={stepSeconds} />
       </Svg>
     </View>
   );

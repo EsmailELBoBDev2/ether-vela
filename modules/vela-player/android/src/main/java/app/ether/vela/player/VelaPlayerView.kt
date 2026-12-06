@@ -188,6 +188,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private var videoFill = false
 
   /** What the system's media session shows for this player (full watch only). */
+  fun setSeekSteps(value: Map<String, Any?>?) = controller.setSeekSteps(value)
   fun setMetadata(value: Map<String, Any?>?) = controller.setMetadata(value)
   fun setSystemMediaControls(value: Boolean) { controller.systemMediaControls = value }
 

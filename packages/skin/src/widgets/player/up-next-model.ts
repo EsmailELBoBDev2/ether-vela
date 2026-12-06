@@ -1,6 +1,5 @@
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 
-export const UP_NEXT_COUNTDOWN_MS = 10_000;
 export const UP_NEXT_FALLBACK_SECONDS = 25;
 
 /** Up Next starts at the tail credits: a `final` range, or an unflagged one that reaches the known end (a range
@@ -45,6 +44,7 @@ export function upNextEnded(watch: EndWatch, server: boolean): boolean {
 }
 
 interface Clock {
+  durationMs: number;
   remainingMs: number;
   startedAt: number | null;
 }
@@ -55,11 +55,12 @@ export interface UpNextState {
 }
 
 export const UP_NEXT_INITIAL: UpNextState = {
-  phase: 'waiting', clock: { remainingMs: UP_NEXT_COUNTDOWN_MS, startedAt: null },
+  phase: 'waiting', clock: { durationMs: 0, remainingMs: 0, startedAt: null },
 };
 
 interface Frame {
   now: number;
+  countdownMs: number;
   available: boolean;
   inCredits: boolean;
   playing: boolean;
@@ -87,11 +88,14 @@ export function tickUpNext(state: UpNextState, frame: Frame): UpNextState {
 
   if (frame.available && frame.ended) return finish();
   if (!frame.available || !frame.playing) {
-    return clock.startedAt === null ? state : { ...state, clock: { remainingMs: remaining, startedAt: null } };
+    return clock.startedAt === null ? state : { ...state, clock: { ...clock, remainingMs: remaining, startedAt: null } };
   }
   if (!frame.inCredits) return UP_NEXT_INITIAL;
+  if (state.phase === 'waiting') {
+    return { phase: 'counting', clock: { durationMs: frame.countdownMs, remainingMs: frame.countdownMs, startedAt: frame.now } };
+  }
   if (remaining === 0) return finish();
   return clock.startedAt === null
-    ? { phase: 'counting', clock: { remainingMs: remaining, startedAt: frame.now } }
+    ? { phase: 'counting', clock: { ...clock, remainingMs: remaining, startedAt: frame.now } }
     : state;
 }

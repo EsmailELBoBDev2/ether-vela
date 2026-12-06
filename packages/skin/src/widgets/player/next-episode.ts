@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { msg, type Card } from '@vela/core';
 import { useVela } from '@vela/core/react';
 
-/** The next episode of `title` when it is a video episode with one; null until known, or when none. */
-export function useNextEpisode(title: Card | undefined): Card | null {
+/** The next episode, undefined while looking it up, or null when there is none. */
+export function useNextEpisode(title: Card | undefined): Card | null | undefined {
   const vela = useVela();
   const [found, setFound] = useState<{ of: string; next: Card | null } | null>(null);
   const episode = title && title.kind === 'episode' && !title.media && title.showId ? title : undefined;
@@ -17,7 +17,8 @@ export function useNextEpisode(title: Card | undefined): Card | null {
       .then(next => { if (current) setFound({ of: id, next }); }, () => { if (current) setFound({ of: id, next: null }); });
     return () => { current = false; };
   }, [vela, id, showId, seasonId, seasonNumber]);
-  return found && found.of === id ? found.next : null;
+  if (!id) return null;
+  return found?.of === id ? found.next : undefined;
 }
 
 /** An episode's name as the player offers it: "S1 · E3 · Name", or the name. */

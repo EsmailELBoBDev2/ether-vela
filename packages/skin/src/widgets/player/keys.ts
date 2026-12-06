@@ -1,5 +1,4 @@
-// Shortcuts. On a keyboard: Space or K plays and pauses, J/L and the side arrows step ten
-// seconds, the vertical arrows set the volume, M mutes, I shows the info card, F goes
+// Shortcuts. On a keyboard: Space or K plays and pauses, J/L and the side arrows step by the viewer’s chosen intervals, the vertical arrows set the volume, M mutes, I shows the info card, F goes
 // fullscreen, Escape closes a menu. On a TV remote: play/pause always toggles (Android's
 // separate play, pause, rewind and fast-forward keys do what they say), Back (Menu on tvOS)
 // closes an open menu; directional input wakes hidden controls and otherwise belongs to focus.
@@ -25,6 +24,8 @@ export interface Shortcuts {
   play(): void;
   pause(): void;
   stop?(): void;
+  seekBack: number;
+  seekForward: number;
   seekBy(seconds: number): void;
   volumeBy(delta: number): void;
   toggleMute(): void;
@@ -97,12 +98,12 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         case 'ArrowLeft':
         case 'j':
         case 'J':
-          act(() => seek(-10));
+          act(() => seek(-s.seekBack));
           return;
         case 'ArrowRight':
         case 'l':
         case 'L':
-          act(() => seek(10));
+          act(() => seek(s.seekForward));
           return;
         case 'ArrowUp':
           act(() => s.volumeBy(0.05));

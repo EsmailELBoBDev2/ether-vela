@@ -14,7 +14,7 @@ export function onPicture(focus: string | undefined, visible: boolean): boolean 
 /** Directional input is navigation, even during the render/native focus handoff. Explicit
  * transport buttons still seek, but a stale hidden flag can never turn a direction into one.
  * A press on the picture itself (the chrome hidden) works playback: select plays or pauses and
- * the side presses step ten seconds, each bringing the chrome up (on the timeline after a step,
+ * the side presses step by the chosen intervals, each bringing the chrome up (on the timeline after a step,
  * so that further side presses keep stepping). */
 export function remotePress(type: string, actions: Shortcuts, focus?: string): void {
   switch (type) {
@@ -24,8 +24,8 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
     case 'play': actions.play(); return;
     case 'stop': (actions.stop ?? actions.pause)(); return;
     case 'pause': actions.pause(); return;
-    case 'rewind': actions.seekBy(-10); return;
-    case 'fastForward': actions.seekBy(10); return;
+    case 'rewind': actions.seekBy(-actions.seekBack); return;
+    case 'fastForward': actions.seekBy(actions.seekForward); return;
   }
   const picture = onPicture(focus, actions.visible);
   switch (type) {
@@ -39,7 +39,7 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
     case 'right':
       // A channel plays at the live edge: nothing to step through, unless it has a rewind window.
       if (picture && (!actions.liveKey || actions.liveSteps)) {
-        actions.seekBy(type === 'right' ? 10 : -10);
+        actions.seekBy(type === 'right' ? actions.seekForward : -actions.seekBack);
         actions.wake('timeline');
         return;
       }

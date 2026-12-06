@@ -15,6 +15,7 @@ import { useFocusClaim } from '../common/focus-claim';
 interface Props {
   look: PlayerLook;
   icon: PlayerIconName;
+  stepSeconds?: number;
   leading?(ink: string): ReactNode;
   roomy?: boolean;
   label: string;
@@ -40,6 +41,7 @@ export function ChromeButton({
   look,
   icon,
   leading,
+  stepSeconds,
   roomy,
   label,
   text,
@@ -112,7 +114,7 @@ export function ChromeButton({
       style={style}
     >
       <View pointerEvents="none" style={faceStyle}>
-        {leading ? leading(ink) : <PlayerIcon name={icon} size={look.size(text ? 18 : 22)} color={ink} />}
+        {leading ? leading(ink) : <PlayerIcon name={icon} stepSeconds={stepSeconds} size={look.size(text ? 18 : 22)} color={ink} />}
         {text ? <Text numberOfLines={1} style={look.text(roomy ? 16 : 13, 600, ink)}>{text}</Text> : null}
       </View>
     </Pressable>

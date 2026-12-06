@@ -185,6 +185,17 @@ final class PlaybackSession {
         if value != nil, !hasMuteCommand { report.muted = true }
     }
 
+    private(set) var videoSeekSteps = VideoSeekSteps()
+
+    func setSeekSteps(_ map: [String: Any]?) {
+        let defaults = VideoSeekSteps()
+        let steps = VideoSeekSteps(back: map?["back"] as? Double ?? defaults.back,
+                                   forward: map?["forward"] as? Double ?? defaults.forward)
+        guard videoSeekSteps != steps else { return }
+        videoSeekSteps = steps
+        updateNowPlaying()
+    }
+
     func setMetadata(_ map: [String: Any]?) {
         nowPlayingTitle = map?["title"] as? String ?? ""
         nowPlayingSubtitle = map?["subtitle"] as? String

@@ -4,17 +4,11 @@
 // top corners, and above the bottom band) and stands over the bottom bar while the chrome is up. On
 // TV it takes focus as it appears over a hidden chrome, so select skips; with the chrome up it sits
 // above the timeline, one press up from it.
-import { msg, skipAction, type SkipAction } from '@vela/core';
+import { msg, type SkipAction } from '@vela/core';
 import { Platform, View } from 'react-native';
-import type { PlaybackPlan } from '@vela/player-api';
 import { ChromeButton } from './button';
 import type { NextEpisode } from './context';
 import type { PlayerLook } from './look';
-
-/** The skip button's action at a position, or null (ended, or outside every range). */
-export function skipHere(markers: PlaybackPlan['markers'], position: number, ended: boolean, next: NextEpisode | null | undefined): SkipAction | null {
-  return ended ? null : skipAction(markers, position, !!next);
-}
 
 interface Props {
   look: PlayerLook;

@@ -19,7 +19,7 @@ final class SystemMediaControls {
     private var published: NowPlayingState?
     private var publishedAt = Date.distantPast
     private var artworkFor: URL?
-    private let skipInterval = 10.0
+    private var registeredVideoSteps: VideoSeekSteps?
     /// While set, the remote's play/pause belongs to the app (an alert toast's action), not to the player:
     /// its play, pause and toggle commands call this instead. tvOS delivers that button as a remote command to
     /// the Now Playing app, so JavaScript never sees it as a press while a player owns the controls.
@@ -39,11 +39,13 @@ final class SystemMediaControls {
             artworkFor = nil
         }
         let style = owner.systemMediaStyle
-        if registeredStyle == style, !registrations.isEmpty {
+        let videoSteps = style == .video ? owner.videoSeekSteps : nil
+        if registeredStyle == style, registeredVideoSteps == videoSteps, !registrations.isEmpty {
             return
         }
         unregister()
         registeredStyle = style
+        registeredVideoSteps = videoSteps
         let center = MPRemoteCommandCenter.shared()
         register(center.playCommand) { _ in .play }
         register(center.pauseCommand) { _ in .pause }
@@ -55,7 +57,7 @@ final class SystemMediaControls {
             return .seek(to: event.positionTime)
         }
         let skips: (back: Double, forward: Double)? = switch style {
-        case .video: (skipInterval, skipInterval)
+        case .video: videoSteps.map { ($0.back, $0.forward) }
         case .music: nil
         case .spoken: (15, 30)
         }
@@ -116,6 +118,7 @@ final class SystemMediaControls {
         guard self.owner === owner else {
             return
         }
+        claim(owner)
         let elapsed = Date().timeIntervalSince(publishedAt)
         if let previous = published, !Self.differs(previous, state, elapsed: elapsed) {
             return

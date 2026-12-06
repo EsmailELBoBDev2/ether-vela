@@ -13,9 +13,9 @@ test('directions only wake controls, even if visibility is stale during native f
 
 test('dedicated transport presses retain their meaning', () => {
   const calls: (string | number)[] = [];
-  const actions = { seekBy: (n: number) => calls.push(n), togglePlay: () => calls.push('toggle'), play: () => calls.push('play'), pause: () => calls.push('pause'), wake: () => calls.push('wake') } as unknown as Shortcuts;
+  const actions = { seekBack: 5, seekForward: 30, seekBy: (n: number) => calls.push(n), togglePlay: () => calls.push('toggle'), play: () => calls.push('play'), pause: () => calls.push('pause'), wake: () => calls.push('wake') } as unknown as Shortcuts;
   for (const key of ['rewind', 'fastForward', 'playPause', 'play', 'pause']) remotePress(key, actions);
-  expect(calls).toEqual([-10, 10, 'toggle', 'play', 'pause']);
+  expect(calls).toEqual([-5, 30, 'toggle', 'play', 'pause']);
 });
 
 
@@ -32,6 +32,8 @@ function recorder(visible: boolean, live = false) {
   const calls: (string | number)[] = [];
   const actions = {
     visible,
+    seekBack: 15,
+    seekForward: 5,
     wake: (focus?: string) => calls.push(focus ? `wake:${focus}` : 'wake'),
     seekBy: (n: number) => calls.push(n),
     togglePlay: () => calls.push('toggle'),
@@ -43,7 +45,7 @@ function recorder(visible: boolean, live = false) {
 test('a press on the focused picture plays, pauses and steps, bringing the chrome up', () => {
   const { calls, actions } = recorder(false);
   for (const key of ['select', 'right', 'left', 'up']) remotePress(key, actions, PICTURE_TEST_ID);
-  expect(calls).toEqual(['toggle', 'wake:toggle', 10, 'wake:timeline', -10, 'wake:timeline', 'wake']);
+  expect(calls).toEqual(['toggle', 'wake:toggle', 5, 'wake:timeline', -15, 'wake:timeline', 'wake']);
 });
 
 test('the picture is trusted over a visibility flag a render behind', () => {
@@ -67,7 +69,7 @@ test('with nothing focused, presses act only while the chrome is hidden', () => 
   const hidden = recorder(false);
   remotePress('select', hidden.actions, 'none');
   remotePress('right', hidden.actions, 'none');
-  expect(hidden.calls).toEqual(['toggle', 'wake:toggle', 10, 'wake:timeline']);
+  expect(hidden.calls).toEqual(['toggle', 'wake:toggle', 5, 'wake:timeline']);
   const shown = recorder(true);
   remotePress('select', shown.actions, 'none');
   remotePress('right', shown.actions, 'none');

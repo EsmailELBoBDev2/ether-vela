@@ -34,7 +34,7 @@ export { hasUnloadStop, type UnloadRequest, type UnloadStop } from './adapter/ca
 export { hasMediaDownloads, hasOfflineProgress, type DownloadResolution, type DownloadSidecar, type MediaDownloads, type OfflineProgress, type OfflineProgressEntry, type ResolveDownloadOptions } from './adapter/capabilities';
 export { allowsOfflineRoute, autoResumable, awaitingElsewhere, checkDownloadSpace, DEFAULT_DOWNLOAD_SETTINGS, DEFAULT_DOWNLOAD_TRAITS, downloadFileName, downloadFilePaths, downloadOffer, downloadOfferReason, downloadPathSegments, downloadTraits, reserveFor, validDownloadsBase, WEB_RESERVE_MIN_BYTES, downloadedDetailModel, downloadNeedsReplacement, downloadPercent, formatDownloadBytes, FREE_SPACE_RESERVE_BYTES, initialDownloads, isPlayableDownload, localPlaybackPlan, resolveDownloadFileUrl, storedDownloadSettings, totalDownloadedBytes, visibleDownloads, type DownloadErrorCode, type DownloadFileResolver, type DownloadOffer, type DownloadRecord, type DownloadSaveRequest, type DownloadsStorage, type DownloadsTraits, type DownloadsPort, type DownloadsSettings, type DownloadsSnapshot, type DownloadsState, type DownloadStatus, type DownloadTransferProgress, type DownloadTransferRequest, type SpaceCheckResult, type VerifiedDownloadCopy } from './store/downloads';
 export { trickplayCell, type TrickplayCell, type TrickplayFrame } from './protocol/trickplay';
-export { skipAction, type SkipAction } from './protocol/markers';
+export { markerAt, skipAction, type SkipAction } from './protocol/markers';
 export type { EpisodeRef } from './adapter/series';
 export { coldVersion, hasColdVersion, withSessionVersions, type SessionVersions } from './store/session-versions';
 export { playingRelease, withPlaying } from './store/playing-release';
@@ -79,7 +79,7 @@ export { AUDIO_RATES, chapterEnd, preloadLead, type AudioEngine, type AudioEngin
 export { AWAKE, holdsNext, sleepDue, sleepFrom, sleepLeftMs, type Sleep } from './sleep';
 export { adaptivePath, deliveryEvidence, deliveryWatch, heardDelivery, measuredThroughput, pathRate, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, type DeliveryWatch, type StepDown, type StepOptions } from './delivery';
 export { DEFAULT_STREAMING, STREAMING_LIMITS, STREAMING_QUALITIES, streamingSettings, type StreamingQuality, type StreamingSettings } from './streaming';
-export { storedPlayerSettings, type PictureFit, type PlayerSettingsState, type StoredPlayerSettings } from './store/player-settings';
+export { storedPlayerSettings, defaultPlaybackChoices, SKIP_MODES, SEEK_STEP_SECONDS, UP_NEXT_SECONDS, type PlaybackChoices, type UpNextSeconds, type PictureFit, type PlayerSettingsState, type StoredPlayerSettings } from './store/player-settings';
 export { matchSeriesTracks, matchTrack, MAX_SERIES_TRACKS, parseSeriesTrackKey, pruneSeriesTracks, removeServerSeriesTracks, seriesTrackKey, storedSeriesTracks, trackChoiceOf, trackCodecFamily, type SeriesTrackChoice, type SeriesTrackMap, type SeriesTrackMatch, type SeriesTrackPreference } from './series-tracks';
 export type { SeriesTracksState } from './store/series-tracks';
 export { arrangeLibraries, libraryQualifiers, orderLibraries, shownHeroCards, withoutHiddenLibraries, type LibraryOrder, type LibraryQualifier, type OrderedLibrary } from './library-order';
