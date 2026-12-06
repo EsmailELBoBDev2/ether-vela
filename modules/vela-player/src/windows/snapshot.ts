@@ -31,7 +31,7 @@ export function windowsSnapshot(value: unknown, props: VelaPlayerProps, subtitle
     preparation: state === 'loading' ? 'media-metadata' : null, position,
     duration: nullable(raw.duration) ?? plan?.durationSeconds ?? null,
     playable: bufferAheadSeconds !== null && bufferAheadSeconds > 0 ? [{ start: position, end: position + bufferAheadSeconds }] : [],
-    throughputBps: nullable(raw.throughputBps), droppedFrames: nullable(raw.droppedFrames), totalFrames: nullable(raw.totalFrames),
+    loadProgress: nullable(raw.loadProgress), throughputBps: nullable(raw.throughputBps), droppedFrames: nullable(raw.droppedFrames), totalFrames: nullable(raw.totalFrames),
     audioTrackIds: audioTracks.map(track => track.id), audioTrackId: raw.audioTrackId === null ? null : raw.audioTrackId ?? plan?.selectedAudioTrackId ?? null,
     pendingAudioTrackId: null, subtitleTrackId: raw.subtitleTrackId === null ? null : raw.subtitleTrackId ?? plan?.selectedSubtitleTrackId ?? null,
     failure: props.serverError ?? raw.failure ?? null,

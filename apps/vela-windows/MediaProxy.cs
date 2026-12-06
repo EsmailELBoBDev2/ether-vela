@@ -22,6 +22,8 @@ public sealed class MediaProxy : IDisposable
     private readonly Uri endpoint;
     private readonly Action<int>? mediaWritten;
     private double targetDuration;
+    private long mediaBytes;
+    internal long MediaBytes => Interlocked.Read(ref mediaBytes);
     private int disposed;
 
     /// <summary>The newest media playlist's EXT-X-TARGETDURATION (the live segment length), or null before one.</summary>
@@ -70,6 +72,7 @@ public sealed class MediaProxy : IDisposable
 
     private async Task ServeAsync(HttpListenerContext context)
     {
+        bool startedBody = false;
         try
         {
             var request = context.Request;
@@ -126,6 +129,7 @@ public sealed class MediaProxy : IDisposable
                         return match.Groups[1].Success ? url : "URI=\"" + url + "\"";
                     });
                     byte[] bytes = Encoding.UTF8.GetBytes(rewritten); response.ContentLength64 = bytes.Length;
+                    startedBody = true;
                     await response.OutputStream.WriteAsync(bytes, stopping.Token).ConfigureAwait(false);
                 }
                 else
@@ -133,7 +137,8 @@ public sealed class MediaProxy : IDisposable
                     if (upstream.Content.Headers.ContentLength is long length) response.ContentLength64 = length;
                     if (request.HttpMethod != "HEAD")
                     {
-                        if (resource.Media && upstream.IsSuccessStatusCode && mediaWritten != null)
+                        startedBody = true;
+                        if (resource.Media && upstream.IsSuccessStatusCode)
                             await CopyMediaAsync(upstream.Content, response.OutputStream).ConfigureAwait(false);
                         else await upstream.Content.CopyToAsync(response.OutputStream, stopping.Token).ConfigureAwait(false);
                     }
@@ -141,7 +146,16 @@ public sealed class MediaProxy : IDisposable
             }
             finally { upstream?.Dispose(); }
         }
-        catch (Exception) { try { context.Response.StatusCode = 502; } catch { } }
+        catch (Exception)
+        {
+            // A partial response must remain a failed read, including for chunked upstream media.
+            try
+            {
+                if (startedBody) context.Response.Abort();
+                else { context.Response.StatusCode = 502; context.Response.ContentLength64 = 0; }
+            }
+            catch { }
+        }
         finally { try { context.Response.Close(); } catch { } }
     }
 
@@ -155,7 +169,8 @@ public sealed class MediaProxy : IDisposable
             while ((read = await input.ReadAsync(buffer.AsMemory(0, 64 * 1024), stopping.Token).ConfigureAwait(false)) > 0)
             {
                 await output.WriteAsync(buffer.AsMemory(0, read), stopping.Token).ConfigureAwait(false);
-                mediaWritten!(read);
+                Interlocked.Add(ref mediaBytes, read);
+                mediaWritten?.Invoke(read);
             }
         }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }

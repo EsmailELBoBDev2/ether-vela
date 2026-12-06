@@ -15,7 +15,7 @@ import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
 import { finalRefusal, serverRefused, startRefusal, startRetry } from './start-retry';
-import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, type StallSample, type StallWatch } from './stall';
+import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
@@ -2325,6 +2325,27 @@ export class Playback {
         this.stall = reopened;
         retry.run();
         this.armWatchdog(sessionId);
+        return;
+      }
+      const remux = path?.original && path.sourceId && path.transport === 'file' && stall.retriedSource && !stall.triedRemux &&
+        stall.eventsLost === null && now < stall.moved + PATIENCE_SECONDS * 1000 && !playerAdapts(plan)
+        ? plan.paths.find(candidate => candidate.kind === 'remux' && candidate.transport === 'hls' &&
+          candidate.sourceId === path.sourceId &&
+          (candidate.readiness === 'ready' || candidate.readiness === 'on-demand'))
+        : undefined;
+      if (remux) {
+        this.stall = { ...stall, triedRemux: true, heard: now };
+        this.armWatchdog(sessionId);
+        const marks = this.marks();
+        void this.command(sessionId, {
+          kind: 'switch', pathId: remux.id, atSeconds: stall.marks?.seekTarget ?? this.restartAt(),
+          sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key(),
+        }, 'engine').then(accepted => {
+          const active = this.box.get().playback.plan;
+          const current = this.marks();
+          if (!accepted && active?.sessionId === sessionId && current.sourceGeneration === marks.sourceGeneration &&
+              current.seekGeneration === marks.seekGeneration) this.recover(sessionId, stallReason(stall, now), undefined, true);
+        });
         return;
       }
       this.recover(sessionId, stallReason(stall, now), undefined, true);

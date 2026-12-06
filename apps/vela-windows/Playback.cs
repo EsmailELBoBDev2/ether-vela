@@ -20,7 +20,7 @@ internal sealed class Playback : IDisposable
         string Path, string? Attachment, FirstFrameWatchdog Watchdog);
     internal Opening? FirstFrame => Volatile.Read(ref firstFrame);
     Opening? firstFrame;
-    bool waitingForFrame;
+    bool waitingForFrame, fileStarted, seekFailed;
     volatile bool abandoned;
     AudioEndpointInfo endpoint;
     Uri? origin;
@@ -35,7 +35,8 @@ internal sealed class Playback : IDisposable
     long sequence;
     DateTime observed, described;
     bool disposed, fullscreen;
-    double? pendingSeek, earliestEnd;
+    double? pendingSeek, earliestEnd, vodSeekTarget;
+    double lastPosition;
     string appliedAudio = "", appliedSubtitle = "", matchedSource = "";
     object? facts, output;
     // Live timeshift: when the plan arrived (a Start over edge grows from then), the behind-live verdict held
@@ -140,7 +141,7 @@ internal sealed class Playback : IDisposable
             Volatile.Write(ref proxy, created);
             if (abandoned) CloseMediaProxy();
         }
-        return Volatile.Read(ref proxy)?.Register(url, startup, watchdog != null).ToString()
+        return Volatile.Read(ref proxy)?.Register(url, startup, media: true).ToString()
             ?? throw new InvalidOperationException("Media access was closed.");
     }
 
@@ -182,7 +183,11 @@ internal sealed class Playback : IDisposable
             var nextAttachment = Str(props, "attachmentKey");
             earliestEnd = Get(props, "earliestEnd") is { ValueKind: JsonValueKind.Number } boundary && boundary.TryGetDouble(out var minimum)
                 && double.IsFinite(minimum) && minimum > 0 ? minimum : null;
-            bool opening = source != key || attachmentKey != nextAttachment;
+            var cmd = Get(props,"command");
+            bool retry = source == key && attachmentKey == nextAttachment && !LiveTimeline.IsLive(plan)
+                && Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand;
+            double start = retry ? vodSeekTarget ?? lastPosition : Num(plan, "positionSeconds");
+            bool opening = retry || source != key || attachmentKey != nextAttachment;
             if (opening)
             {
                 FirstFrame?.Watchdog.Finished();
@@ -206,23 +211,28 @@ internal sealed class Playback : IDisposable
                 var pathUrl = Str(path, "url") ?? throw new InvalidOperationException();
                 var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
                     && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
+                waitingForFrame = fileStarted = seekFailed = false;
+                while (mpv.NextEvent(out _) != 0) { }
                 if (watchdog != null)
                 {
-                    waitingForFrame = false;
-                    while (mpv.NextEvent() != 0) { }
                     Volatile.Write(ref firstFrame, new Opening(Str(plan, "sessionId") ?? "", Num(plan, "sourceGeneration"),
                         Str(path, "id") ?? "", nextAttachment, watchdog));
                 }
                 var url = Url(pathUrl, liveStartup, watchdog);
-                mpv.Command(LiveTimeline.LoadCommand(url, plan, Num(plan, "positionSeconds"), offset));
+                mpv.Command(LiveTimeline.LoadCommand(url, plan, start, offset));
+                // keep-open pauses mpv at EOF. Replacing that file must restore the viewer's intent.
+                mpv.TrySet("pause", controls.Paused ? "yes" : "no");
             }
             if (opening || seek != seekKey)
             {
-                pendingSeek = LiveTimeline.PendingSeek(plan, Num(plan, "positionSeconds"), offset, opening);
+                pendingSeek = LiveTimeline.PendingSeek(plan, start, offset, opening);
+                seekFailed = false;
+                if (!retry)
+                    vodSeekTarget = !LiveTimeline.IsLive(plan) && (!opening || start > offset) ? start : null;
+                if (opening && !retry) lastPosition = start;
                 seek = seekKey;
             }
 
-            var cmd = Get(props,"command");
             // Fullscreen and picture-in-picture belong to the page and the window, never the session.
             if (cmd.ValueKind == JsonValueKind.Object && Num(cmd, "id") is var id && id > lastCommand)
             {
@@ -242,6 +252,7 @@ internal sealed class Playback : IDisposable
                     : type == "catchUp" ? (refusal = "Only a live stream can catch up to live") == null
                     : type switch
                 {
+                    "retry" => retry,
                     "seek" or "seekBy" => Session(type, Get(cmd, "seconds")),
                     "audio" or "subtitle" => Session(type, Get(cmd, "trackId")),
                     "switchPath" => Session(type, Get(cmd, "pathId")),
@@ -349,7 +360,12 @@ internal sealed class Playback : IDisposable
             case "pause": mpv.Command("set", "pause", "yes"); break;
             case "seek": case "seekBy":
                 double target = Math.Max(0, (type == "seekBy" ? now : 0) + value.TryGetDoubleSafe());
-                payload["positionSeconds"] = target; pendingSeek = Math.Max(0, target - offset); break;
+                payload["positionSeconds"] = target;
+                if (Str(plan, "sessionId")?.StartsWith("local-", StringComparison.Ordinal) == true)
+                {
+                    pendingSeek = Math.Max(0, target - offset);
+                }
+                break;
             case "audio": payload["audioTrackId"] = value.ValueKind == JsonValueKind.String ? value.GetString() : null; break;
             case "subtitle": payload["subtitleTrackId"] = value.ValueKind == JsonValueKind.String ? value.GetString() : null; break;
             case "switchPath": payload["pathId"] = value.ValueKind == JsonValueKind.String ? value.GetString() : null; payload["atSeconds"] = now; break;
@@ -444,22 +460,25 @@ internal sealed class Playback : IDisposable
         if (disposed || abandoned || source.Length == 0) return;
         try {
             var opening = FirstFrame;
-            for (int kind; (kind = mpv.NextEvent()) != 0;)
+            for (int kind; (kind = mpv.NextEvent(out bool failed)) != 0;)
             {
-                if (kind == Mpv.StartFile) waitingForFrame = true;
-                else if (waitingForFrame && kind is Mpv.PlaybackRestart or Mpv.EndFile)
+                if (kind == Mpv.StartFile) waitingForFrame = fileStarted = true;
+                if (failed && fileStarted)
+                {
+                    if (vodSeekTarget == null) { Fail("The media read failed.", recoverable: true, position: lastPosition); return; }
+                    seekFailed = true;
+                }
+                if (waitingForFrame && kind is Mpv.PlaybackRestart or Mpv.EndFile)
                 {
                     opening?.Watchdog.Finished();
                     waitingForFrame = false;
                 }
             }
-            if (opening?.Watchdog.Pending == true)
+            if (seekFailed || !fileStarted || opening?.Watchdog.Pending == true || mpv.Property("time-pos") == null)
             {
-                emit("snapshot", new { state = "loading", muted = controls.Muted, volume = controls.Volume });
+                ReportWaiting();
                 return;
             }
-            string? time = mpv.Property("time-pos");
-            if (time == null) { emit("snapshot", new { state = "loading" }); return; }
             if (liveStartup?.Selected is { } startupLanding)
             {
                 offset = startupLanding.SegmentStart;
@@ -482,31 +501,50 @@ internal sealed class Playback : IDisposable
             }
             if (pendingSeek is double target)
             {
-                mpv.Command("seek", Format(target), "absolute+exact"); pendingSeek = null;
+                pendingSeek = null;
+                try { mpv.Command("seek", Format(target), "absolute+exact"); }
+                catch (InvalidOperationException) when (vodSeekTarget != null) { seekFailed = true; }
+                ReportWaiting();
+                return;
             }
             ApplyTrack("audio", Str(plan, "selectedAudioTrackId"));
             ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
             Describe();
             double position=Read("time-pos")+offset, ahead=Read("demuxer-cache-duration");
             bool eof = mpv.Property("eof-reached") == "yes";
+            bool buffering = mpv.Property("paused-for-cache") == "yes";
+            bool seeking = mpv.Property("seeking") == "yes";
+            if (vodSeekTarget is double landingPoint)
+            {
+                if (seeking || buffering || Math.Abs(position - landingPoint) > 2 || eof && earliestEnd is double end && position < end)
+                {
+                    ReportWaiting();
+                    return;
+                }
+                vodSeekTarget = null;
+            }
+            lastPosition = position;
             if (eof && earliestEnd is double minimum && position < minimum)
             {
                 Fail("The stream ended before the title finished.", recoverable: true, position: position);
                 return;
             }
-            string state=eof ? "ended" : mpv.Property("paused-for-cache")=="yes" ? "buffering" : mpv.Property("pause")=="yes" ? "paused" : "playing";
+            string state=eof ? "ended" : buffering ? "buffering" : mpv.Property("pause")=="yes" ? "paused" : "playing";
             Awake(state == "playing" || state == "buffering");
             Dictionary<string, object?>? live = null;
             if (LiveTimeline.IsLive(plan))
             {
-                bool seeking = mpv.Property("seeking") == "yes";
                 if (liveSeekTarget is double landing && (!seeking && Math.Abs(position - landing) < 2 || (DateTime.UtcNow - liveSeekAt).TotalSeconds > 10)) liveSeekTarget = null;
                 // A stall while playing is the connection, not a seek or a pause.
                 bool reconnecting = state == "buffering" && mpv.Property("pause") != "yes" && !seeking && liveSeekTarget == null && pendingSeek == null;
                 (live, liveBehind) = LiveTimeline.Snapshot(ReadLiveWindow(), liveSeekTarget ?? position, liveBehind, reconnecting);
             }
+            // A partial, unindexed original may report only the duration mpv has scanned.
+            // Keep the plan's title clock until mpv can describe the whole title.
+            double duration = Read("duration") + offset;
+            double? trustedDuration = live == null && duration > 0 && duration >= (earliestEnd ?? 0) ? duration : null;
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,position,duration=live != null ? (double?)null : Read("duration")+offset,live,seekTarget=liveSeekTarget,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                state,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
                 speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
@@ -515,6 +553,14 @@ internal sealed class Playback : IDisposable
             }
         } catch { Fail(); }
     }
+    void ReportWaiting()
+    {
+        emit("snapshot", new { sessionId = Str(plan, "sessionId"), sourceGeneration = Num(plan, "sourceGeneration"),
+            seekGeneration = Num(plan, "seekGeneration"), state = vodSeekTarget == null ? "loading" : "buffering",
+            position = lastPosition, seekTarget = vodSeekTarget, loadProgress = seekFailed ? null : proxy?.MediaBytes,
+            muted = controls.Muted, volume = controls.Volume });
+    }
+
     void Fail(string message = "Native playback failed", bool recoverable = false, double? position = null) {
         FirstFrame?.Watchdog.Finished();
         double at = position ?? Read("time-pos") + offset;
@@ -530,7 +576,7 @@ internal sealed class Playback : IDisposable
             seekGeneration = Num(plan, "seekGeneration"), state = "failed", position = at,
             failure = new { message, kind = "source", recoverable } });
     }
-    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";attachmentKey=null;seek="";phase="idle";matchedSource="";facts=null;RestoreDisplay();Awake(false); }
+    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";attachmentKey=null;seek="";phase="idle";vodSeekTarget=null;pendingSeek=null;seekFailed=false;matchedSource="";facts=null;RestoreDisplay();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
     // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);

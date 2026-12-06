@@ -58,6 +58,7 @@ export interface Faults {
   /** Buffering observations at the same generations before the fixture completes an adaptive handoff. Zero disables it. */
   serverHandoffObservations: number;
   originalMkv: boolean;
+  unindexedMkv: boolean;
   originalLost409: number;
   originalLostTruncate: number;
   originalRangeDelayMs: number;
@@ -113,7 +114,7 @@ export interface Faults {
   typeAheadSearch: boolean;
   typeAheadUpdateDelayMs: number;
 }
-export const faults: Faults = { audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, liveTuneDelayMs: 0, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discPointerUnsupported: false, discCapacityFailures: 0, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, originalLost409: 0, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
+export const faults: Faults = { audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, liveTuneDelayMs: 0, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discPointerUnsupported: false, discCapacityFailures: 0, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, unindexedMkv: false, originalLost409: 0, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
 let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;
@@ -171,7 +172,7 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   }
   const original = /^original\/(.+)$/.exec(resource)?.[1];
   if (original !== undefined && !originalFixtureName.test(original)) return new Response('Not found', { status: 404 });
-  if (original === undefined && !/^(master\.m3u8|mse-master\.m3u8|ts-master\.m3u8|direct\.(?:mp4|mkv)|download\.mp4|universal-avc\.mp4|subtitles\.vtt|(?:v(?:360|540|720)|video(?:360|540|720)|a_(?:en|es))\/(?:index\.m3u8|init\.mp4|seg-\d+\.m4s)|ts(?:360|540|720)\/(?:index\.m3u8|seg-\d+\.ts))$/.test(resource)) return new Response('Not found', { status: 404 });
+  if (original === undefined && !/^(master\.m3u8|mse-master\.m3u8|ts-master\.m3u8|direct\.(?:mp4|mkv)|direct-unindexed\.mkv|download\.mp4|universal-avc\.mp4|subtitles\.vtt|(?:v(?:360|540|720)|video(?:360|540|720)|a_(?:en|es))\/(?:index\.m3u8|init\.mp4|seg-\d+\.m4s)|ts(?:360|540|720)\/(?:index\.m3u8|seg-\d+\.ts))$/.test(resource)) return new Response('Not found', { status: 404 });
   const file = Bun.file(original ? join(formatsRoot, original) : join(mediaRoot, resource));
   if (original && !await file.exists()) return new Response('Not found', { status: 404 });
   if (!await file.exists()) return Response.json({ error: 'media_not_generated', message: 'Run bun mock-server/scripts/make-media.ts' }, { status: 503 });
@@ -183,7 +184,7 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   const segment = resource.endsWith('.m4s') || resource.endsWith('.ts'), count = segment ? ++segmentCount : 0;
   if (segment && f.failEvery > 0 && count % f.failEvery === 0) return new Response('Injected source failure', { status: 502 });
   const audio = resource.startsWith('a_');
-  const headers = new Headers({ 'Content-Type': original ? originalTypes[original.slice(original.lastIndexOf('.') + 1)]! : resource === 'direct.mkv' ? 'video/x-matroska' : resource.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : resource.endsWith('.vtt') ? 'text/vtt' : resource.endsWith('.ts') ? 'video/mp2t' : resource.endsWith('.m4s') ? (audio ? 'audio/iso.segment' : 'video/iso.segment') : (audio ? 'audio/mp4' : 'video/mp4'), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+  const headers = new Headers({ 'Content-Type': original ? originalTypes[original.slice(original.lastIndexOf('.') + 1)]! : resource.endsWith('.mkv') ? 'video/x-matroska' : resource.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : resource.endsWith('.vtt') ? 'text/vtt' : resource.endsWith('.ts') ? 'video/mp2t' : resource.endsWith('.m4s') ? (audio ? 'audio/iso.segment' : 'video/iso.segment') : (audio ? 'audio/mp4' : 'video/mp4'), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
   let start = 0, end = file.size - 1, status = 200;
   if (etag) headers.set('ETag', etag);
   const ifRange = req.headers.get('if-range');
@@ -197,17 +198,21 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
     if (start > end || start >= file.size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${file.size}` } });
     headers.set('Content-Range', `bytes ${start}-${end}/${file.size}`); status = 206;
   }
+  // Cap the unindexed original's readable prefix so a far seek cannot be served from mpv's cache.
+  // The remux and the indexed control file retain their complete media.
+  const readLimit = resource === 'direct-unindexed.mkv' ? 8 * 1024 * 1024 : file.size;
+  if (start >= readLimit) return new Response('Injected original range read failure', { status: 502 });
   const length = end - start + 1;
   headers.set('Content-Length', String(length));
   if (req.method === 'HEAD') return new Response(null, { status, headers });
-  const truncate = truncateOriginal || (segment && f.truncateEvery > 0 && count % f.truncateEvery === 0);
+  const truncate = end >= readLimit || truncateOriginal || (segment && f.truncateEvery > 0 && count % f.truncateEvery === 0);
   // Bun automatically applies Range to a file-backed response. Use the chunk reader below
   // when If-Range rejected the client's validator and the full original must be sent.
   if (!ignoreRange && !f.bandwidthBps && !f.stallMs && !truncate) return new Response(file.slice(start, end + 1), { status, headers });
   // Bun sends ReadableStream responses chunked, dropping Content-Length.
   // The local gate proxy can preserve the known size for native media loaders.
   if (!truncate && process.env.VELA_MOCK_PROXY_MEDIA_LENGTH === '1') headers.set('X-Vela-Mock-Media-Length', String(length));
-  const stop = truncate ? start + Math.floor(length / 2) : end + 1;
+  const stop = end >= readLimit ? readLimit : truncate ? start + Math.floor(length / 2) : end + 1;
   let pos = start, first = true, cancelled = false;
   const wait = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(done, ms); function done() { clearTimeout(timer); req.signal.removeEventListener('abort', done); resolve(); } req.signal.addEventListener('abort', done, { once: true }); if (req.signal.aborted) done(); });
   const body = new ReadableStream<Uint8Array>({

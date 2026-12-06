@@ -160,9 +160,9 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean }, run: (h: {
+async function withPlayback(options: { echo?: boolean; remuxSource?: string }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number) => Promise<void>; now: () => number;
-  requests: string[]; stops: string[]; switches: string[]; observations: PlayerObservation[];
+  requests: string[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
@@ -184,25 +184,35 @@ async function withPlayback(options: { echo?: boolean }, run: (h: {
   try {
     const requests: string[] = [], stops: string[] = [], switches: string[] = [];
     const observations: PlayerObservation[] = [];
+    const switchTargets: number[] = [];
+    const remuxed = new Set<string>();
     let sessions = 0;
     const revisions = new Map<string, number>();
     const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: 'playing', positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
       sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration: 0,
-      selectedPathId: 'direct', paths: [{ id: 'direct', original: true, transport: 'file' }] } as unknown as PlaybackPlan);
+      selectedPathId: remuxed.has(id) ? 'remux' : 'direct',
+      paths: [{ id: 'direct', original: true, transport: 'file', sourceId: 'source' },
+        ...(options.remuxSource ? [{ id: 'remux', kind: 'remux', transport: 'hls', readiness: 'on-demand', sourceId: options.remuxSource }] : [])] } as unknown as PlaybackPlan);
     const adapter = {
       startPlayback: async () => { requests.push(`s${++sessions}`); return plan(requests.at(-1)!); },
       // A server echoing the player (as Ether and the mock do): each observation a new revision, and
       // its "buffering" the plan's "recovering".
       sessionSnapshot: async (id: string) => ({ plan: options.echo ? { ...plan(id), revision: 100 + clock, state: 'recovering' } : plan(id) }),
       command: async (id: string, c: any) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
-      switchPath: async (id: string) => { switches.push(id); revisions.set(id, (revisions.get(id) ?? 1) + 1); return plan(id); },
+      switchPath: async (id: string, command: { pathId: string; atSeconds: number }) => {
+        switches.push(id);
+        switchTargets.push(command.atSeconds);
+        if (command.pathId === 'remux') remuxed.add(id);
+        revisions.set(id, (revisions.get(id) ?? 1) + 1);
+        return plan(id);
+      },
       detail: async () => ({ title: {} }),
       reportObservation: async (_id: string, observation: PlayerObservation) => { observations.push(observation); return { accepted: true }; },
     };
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-    await run({ playback, box, advance, now: () => clock, requests, stops, switches, observations });
+    await run({ playback, box, advance, now: () => clock, requests, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
 
@@ -329,6 +339,35 @@ test('a silent original resume reopens in place before Stop, then reports the re
     expect(stops).toEqual(['s1']);
     expect(requests).toEqual(['s1', 's2']);
     detach();
+  });
+});
+
+test.each(['source', 'different-source'])('a stalled far seek retries once and only switches to a same-source remux (%s)', async remuxSource => {
+  await withPlayback({ remuxSource }, async ({ playback, box, advance, requests, stops, switchTargets }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 10 });
+    const sample = { sessionId: 's1', live: null, position: 10, sourceGeneration: 0, seekGeneration: 0 };
+    let reopens = 0;
+    playback.onSourceRetry('s1', () => { reopens++; });
+    playback.snapshot({ ...sample, state: 'playing' });
+    playback.snapshot({ ...sample, state: 'buffering', seekTarget: 2468 });
+    await advance(10 * S);
+    expect(reopens).toBe(1);
+    expect(switchTargets).toEqual([]);
+    await advance(10 * S);
+    if (remuxSource === 'source') {
+      expect(switchTargets).toEqual([2468]);
+      expect(box.get().playback.plan?.selectedPathId).toBe('remux');
+      expect(stops).toEqual([]);
+      expect(requests).toEqual(['s1']);
+      playback.snapshot({ ...sample, sourceGeneration: 1, state: 'buffering', position: 2468 });
+      await advance(10 * S);
+    } else {
+      expect(switchTargets).toEqual([]);
+    }
+    await advance(S);
+    expect(reopens).toBe(1);
+    expect(stops).toEqual(['s1']);
+    expect(requests).toEqual(['s1', 's2']);
   });
 });
 
