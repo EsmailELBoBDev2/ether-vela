@@ -42,6 +42,11 @@ export async function episodeAfter(episode: EpisodeRef, detail: (id: string) => 
   const seasons = seriesOrder((show.seasons ?? []).filter(t => t.kind === 'season'));
   const own = seasons.findIndex(s => episode.seasonId ? s.id === episode.seasonId : episode.seasonNumber !== undefined && s.seasonNumber === episode.seasonNumber);
   if (own < 0) return null;
+  // Known only by its season number: that season's own list, before skipping ahead (#1204).
+  if (!episode.seasonId && found === undefined) {
+    found = after((await read(seasons[own]!.id))?.episodes);
+    if (found) return found;
+  }
   for (const season of seasons.slice(own + 1, own + 1 + SEASONS_AHEAD)) {
     const first = seriesOrder(((await read(season.id))?.episodes ?? []).filter(t => t.kind === 'episode'))[0];
     if (first) return first;

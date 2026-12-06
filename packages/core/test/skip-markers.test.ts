@@ -220,6 +220,12 @@ describe('the next episode', () => {
     expect(await episodeAfter(ref(ep(0, 1)), read)).toBeNull();
   });
 
+  test('known only by its season number, its season\'s next before the next season (#1204)', async () => {
+    const { read } = server({ 1: [ep(1, 1)], 7: [ep(7, 19), ep(7, 20), ep(7, 21)], 8: [ep(8, 1)] });
+    expect((await episodeAfter({ id: 'e7-20', showId: 'show', seasonNumber: 7 }, read))?.id).toBe('e7-21');
+    expect((await episodeAfter({ id: 'e7-21', showId: 'show', seasonNumber: 7 }, read))?.id).toBe('e8-1');
+  });
+
   test('without a readable season, the show\'s own list', async () => {
     const { read } = server({ 1: [ep(1, 1), ep(1, 2)] });
     expect((await episodeAfter({ id: 'e1-1', showId: 'show', seasonId: 'gone' }, read))?.id).toBe('e1-2');
