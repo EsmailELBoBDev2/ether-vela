@@ -9,7 +9,7 @@ import { readPosition, readDuration, readFrameMetrics } from './position';
 import { detachMedia } from './native-events';
 import { resetMedia, activateSource, releaseOriginal } from './media';
 import { emitHostEvent, publishHostState } from './events';
-import { routeKey, candidateSources } from './quality';
+import { routeKey, candidateSources, startupFallbackSource } from './quality';
 import { requestSwitch } from './authorizations';
 export function failPlayback(context: HostContext, failure: Failure) {
   const position = readPosition(context);
@@ -154,7 +154,7 @@ export async function recoverPlayback(context: HostContext, error: unknown, toke
     const currentSource = context.media.source;
     const startupFallback = session?.serverControlled && !context.watchdog.everPlayed &&
       currentSource?.strategy === 'direct' && currentSource.id === session.selectedSourceId
-      ? session.startupFallbackSources?.find(s => !context.recovery.attempted.has(s.id))
+      ? startupFallbackSource(context)
       : undefined;
     if (startupFallback) {
       context.recovery.attempted.add(startupFallback.id);

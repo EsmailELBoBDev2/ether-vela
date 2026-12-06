@@ -69,11 +69,12 @@ export function sessionFromPlan(plan: PlaybackPlan, mediaBase: string = location
       hearingImpaired: t.hearingImpaired,
     })),
     onDemandSources: plan.paths.filter(p => p.readiness === 'on-demand' && sameSource(p)).map(brokerSwitch),
-    // A failed original has no running stream to splice. The broker can start its transcode
+    // An unusable original has no running stream to splice. The broker can start HLS
     // at the requested position on the same source, even if a ready path has no splice point there.
     startupFallbackSources: local || selected.kind !== 'direct' || selected.transport !== 'file' ? [] : plan.paths
-      .filter(p => p.kind === 'transcode' && p.transport === 'hls' &&
+      .filter(p => (p.kind === 'remux' || p.kind === 'transcode') && p.transport === 'hls' &&
         (p.readiness === 'on-demand' || p.readiness === 'ready') && sameSource(p))
+      .sort((a, b) => Number(a.kind === 'transcode') - Number(b.kind === 'transcode'))
       .map(brokerSwitch),
     sources: plan.paths
       .filter(

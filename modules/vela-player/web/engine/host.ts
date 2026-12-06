@@ -52,7 +52,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
   }
 
   async function apply(next: VelaPlayerProps, currentRevision: number) {
-    const changed = await media.refresh();
+    const [changed] = await Promise.all([media.refresh(), next.plan || next.session ? runtimes.probe() : undefined]);
     if (disposed || currentRevision !== revision) return;
     if (changed) {
       engine.retireMediaAuthorization();

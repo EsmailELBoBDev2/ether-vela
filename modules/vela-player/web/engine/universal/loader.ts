@@ -109,7 +109,11 @@ export { canAttemptOriginal };
 
 /** The Exact host's runtime services: the payload's runtime.js, loaded by URL. The Expo web app
  * bundles the core instead (host/bundled-runtime.ts); this goes with the Exact app. */
+const resolvedOriginal = new Map<string, NonNullable<ClientCapabilities['originalPlayback']>>();
 export const loadedRuntimeServices: BrowserRuntimeServices = {
+  get originalPlayback() {
+    return resolvedOriginal.get(capabilityIdentity());
+  },
   get hls() {
     return hasCoreHls();
   },
@@ -288,11 +292,13 @@ export async function originalPlaybackCapabilities(
     return null;
   const videoDecoders = declaration.videoDecoders.filter((codec) => QUALIFIED_ORIGINAL_VIDEO.includes(codec));
   if (!videoDecoders.length) return null;
-  return {
+  const capabilities = {
     ...declaration,
     videoDecoders,
     audioDecoders: declaration.audioDecoders.filter((codec) => QUALIFIED_ORIGINAL_AUDIO.includes(codec)),
   };
+  resolvedOriginal.set(capabilityIdentity(), capabilities);
+  return capabilities;
 }
 
 /** Warm only a verified core payload, after first paint or a title hover/focus.

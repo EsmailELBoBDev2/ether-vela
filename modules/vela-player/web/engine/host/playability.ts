@@ -1,13 +1,12 @@
-import { canAttemptOriginal } from '../original-support';
-import { pathUnplayable, refusedReason, type PageAbility, type Unplayable } from '../path-playability';
+import { nativeFileSupported, packetFileSupported, pathUnplayable, refusedReason, type PageAbility, type Unplayable } from '../path-playability';
 import type { HostContext } from './state';
 import { supportsSource } from './quality';
 
 export function pageAbility(context: HostContext): PageAbility {
   return {
     secure: typeof isSecureContext === 'boolean' ? isSecureContext : true,
-    originalRoute: canAttemptOriginal(),
-    canPlay: (mime) => !!context.surface.video.canPlayType(mime),
+    packetFile: (path) => packetFileSupported(path, context.runtimes.originalPlayback),
+    canPlay: (mime) => nativeFileSupported(mime, context.surface.video.canPlayType(mime), context.session.current?.serverControlled === true),
   };
 }
 
