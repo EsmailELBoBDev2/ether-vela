@@ -25,7 +25,7 @@ function assertion(email: string, key: string) {
   return `${unsigned}.${sign('RSA-SHA256', Buffer.from(unsigned), key).toString('base64url')}`;
 }
 
-export function trackRelease(track: string, versionCode: number, releaseNotes: string) {
+export function trackRelease(track: string, versionCodes: readonly number[], releaseNotes: string) {
   const notes = Array.from(releaseNotes.trim());
   if (!notes.length) throw new Error('GitHub release notes are empty');
   const text = notes.length > 500 ? notes.slice(0, 499).join('').trimEnd() + '…' : notes.join('');
@@ -33,21 +33,21 @@ export function trackRelease(track: string, versionCode: number, releaseNotes: s
     track,
     releases: [{
       status: 'completed',
-      versionCodes: [String(versionCode)],
+      versionCodes: versionCodes.map(String),
       releaseNotes: [{ language: 'en-US', text }],
     }],
   };
 }
 
-export function testTrack(alias: string, tv: boolean, trackIds: readonly string[]) {
-  if (!/^[a-z0-9][a-z0-9_-]*$/.test(alias) || ['production', 'beta'].includes(alias)) {
-    throw new Error('Use internal, alpha, or an existing closed test track alias');
+export function releaseTracks(requested: readonly string[] | undefined, trackIds: readonly string[]) {
+  const tracks = [...new Set(requested ?? ['internal', 'alpha'])];
+  for (const track of tracks) {
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(track) || track === 'production') {
+      throw new Error('Use an existing shared testing track');
+    }
+    if (!trackIds.includes(track)) throw new Error(`No matching testing track in Play Console (${track})`);
   }
-  const aliases = alias === 'internal' ? ['internal', 'qa'] : [alias];
-  const candidates = aliases.map(name => tv ? `tv:${name}` : name);
-  const track = candidates.find(name => trackIds.includes(name));
-  if (!track) throw new Error(`No matching testing track in Play Console (${candidates.join(' or ')})`);
-  return track;
+  return tracks;
 }
 
 export function bundleRequest(edit: string, bundle: Blob) {
@@ -117,8 +117,7 @@ async function main() {
     options: {
       phone: { type: 'string' },
       tv: { type: 'string' },
-      track: { type: 'string', default: 'internal' },
-      'tv-track': { type: 'string' },
+      track: { type: 'string', multiple: true },
       'dry-run': { type: 'boolean' },
       'list-tracks': { type: 'boolean' },
     },
@@ -142,10 +141,7 @@ async function main() {
     if (bundlePaths[0] === bundlePaths[1] || bundles.some(bundle => !bundle.size)) {
       throw new Error('Pass two distinct, non-empty AABs');
     }
-    const tracks = [
-      testTrack(values.track, false, trackIds),
-      testTrack(values['tv-track'] ?? values.track, true, trackIds),
-    ];
+    const tracks = releaseTracks(values.track, trackIds);
 
     const codes = [false, true].map(tv => playVersionCode(app.expo.android.versionCode, tv));
     const tag = `v${app.expo.version}`;
@@ -154,7 +150,7 @@ async function main() {
     });
     if (!release.ok) throw new Error(`GitHub release ${tag}: HTTP ${release.status}`);
     const { body } = await release.json() as { body: string | null };
-    const updates = tracks.map((track, index) => trackRelease(track, codes[index], body ?? ''));
+    const updates = tracks.map(track => trackRelease(track, codes, body ?? ''));
 
     const { bundles: existing = [] } = await play<{ bundles?: { versionCode: number; sha256: string }[] }>(
       `${edit}/bundles`, { method: 'GET' },
@@ -172,7 +168,7 @@ async function main() {
       const { path, init } = bundleRequest(edit, bundle);
       const { versionCode } = await play<{ versionCode: number }>(path, init);
       if (versionCode !== codes[index]) {
-        throw new Error(`Bundle for ${tracks[index]} has versionCode ${versionCode}, expected ${codes[index]}`);
+        throw new Error(`${bundlePaths[index]} has versionCode ${versionCode}, expected ${codes[index]}`);
       }
     }
     for (const update of updates) {

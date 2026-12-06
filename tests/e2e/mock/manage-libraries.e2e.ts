@@ -258,6 +258,12 @@ describe('Manage libraries release gate', () => {
       };
       try {
         await drawer();
+        if (phone) {
+          const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true });
+          const close = navigation.getByRole('button', { name: 'Close navigation', exact: true });
+          await close.waitFor({ state: 'visible' });
+          await navigation.locator('img').first().waitFor({ state: 'visible' });
+        }
         await expect.poll(order).toEqual(['/vela/library/movies', '/vela/library/shows']);
         await open('TV Shows');
         await app.screenshot(`sidebar-library-menu-${input}`);
@@ -265,6 +271,7 @@ describe('Manage libraries release gate', () => {
         await screen.getByRole('menuitem', 'Move up').tap();
         await expect.poll(order).toEqual(['/vela/library/shows', '/vela/library/movies']);
         await open('TV Shows');
+        expect(await page.getByTestId('card-context-hide').locator('svg path[d="M3 3l18 18"]').count()).toBe(1);
         await screen.getByRole('menuitem', 'Hide').tap();
         await expect.poll(order).toEqual(['/vela/library/movies']);
         await open('Movies');

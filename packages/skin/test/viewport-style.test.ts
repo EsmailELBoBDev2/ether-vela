@@ -1,12 +1,30 @@
 import { expect, mock, test } from 'bun:test';
 import type { Viewport } from '../src/css';
 import { memoizeViewportStyle } from '../src/viewport-style';
+import { resolveDocument } from '../src/resolve';
+import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
+import marquee from '@vela/protocol/fixtures/skins/marquee/document';
 mock.module('react-native', () => ({ Platform: { OS: 'ios', isTV: false } }));
 const { length } = await import('../src/css');
 const { inheritText } = await import('../src/text-inheritance');
 
 const viewport = (width: number, height = 700, top = 0): Viewport => ({
   width, height, insets: { top, right: 0, bottom: 0, left: 0 }, pxScale: 1,
+});
+
+test('phone drawer backgrounds reach the top while their content starts below the host inset', () => {
+  for (const document of [marquee, jellytwin]) {
+    const shell = resolveDocument(document, 390).shell;
+    if (shell?.kind !== 'box') throw new Error(`Missing ${document.name} shell`);
+    const drawer = shell.children.find(node =>
+      (node.role === 'navigation' || node.role === 'dialog') && node.escape?.includes('drawer'));
+    if (!drawer) throw new Error(`Missing ${document.name} drawer`);
+    for (const top of [0, 48]) {
+      const measure = { viewport: viewport(390, 844, top), axis: 'y', fontSize: 16 } as const;
+      expect(length(drawer.base.style.top, measure)).toBe(0);
+      expect(length(drawer.base.style['padding-top'], measure)).toBe(top);
+    }
+  }
 });
 
 test('a fixed card keeps its translated geometry across viewport changes', () => {

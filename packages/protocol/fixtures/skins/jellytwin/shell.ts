@@ -397,6 +397,7 @@ const drawer: Node[] = [
       bottom: '0px',
       'z-index': '40',
       width: '300px',
+      'padding-top': 'env(safe-area-inset-top)',
       'overflow-y': 'auto',
       'overflow-x': 'hidden',
       'background-color': '$drawer',
