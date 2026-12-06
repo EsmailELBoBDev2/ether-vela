@@ -19,10 +19,12 @@ test('phone drawer backgrounds reach the top while their content starts below th
     const drawer = shell.children.find(node =>
       (node.role === 'navigation' || node.role === 'dialog') && node.escape?.includes('drawer'));
     if (!drawer) throw new Error(`Missing ${document.name} drawer`);
+    const { top: offset, 'padding-top': padding } = drawer.base.style;
+    if (typeof offset !== 'string' || typeof padding !== 'string') throw new Error(`Missing ${document.name} drawer styles`);
     for (const top of [0, 48]) {
       const measure = { viewport: viewport(390, 844, top), axis: 'y', fontSize: 16 } as const;
-      expect(length(drawer.base.style.top, measure)).toBe(0);
-      expect(length(drawer.base.style['padding-top'], measure)).toBe(top);
+      expect(length(offset, measure)).toBe(0);
+      expect(length(padding, measure)).toBe(top);
     }
   }
 });
