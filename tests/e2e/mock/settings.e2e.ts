@@ -63,6 +63,25 @@ const TITLE = 'title-4-2';
 const watchPath = `/__admin/download-watch/${TITLE}`;
 
 describe('Settings deterministic release gate', () => {
+  test('arrows move between Settings choices and Escape returns to the originating section', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/live');
+    await openSettings(screen);
+    await screen.getByTestId('settings-back').press('ArrowDown');
+    const original = chosen(screen, 'On Wi-Fi', 'Original');
+    await expect(original).toBeFocused();
+    await original.press('ArrowRight');
+    const next = chosen(screen, 'On Wi-Fi', '1080p');
+    await expect(next).toBeFocused();
+    await expect(original).toHaveAttribute('aria-checked', 'true');
+    await next.press('ArrowDown');
+    const mobile = chosen(screen, 'On mobile data', '1080p');
+    await expect(mobile).toBeFocused();
+    await mobile.press('Escape');
+    await expect(screen.getByTestId('settings-screen')).toBeHidden();
+    await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/live');
+  });
+
   test('streaming quality chosen in Settings stays with the viewer and caps the next playback', async ({ app, browser, screen }) => {
     await browser.addInitScript(simulatedNetwork);
     await signInMockViewer(app, screen);
