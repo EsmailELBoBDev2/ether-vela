@@ -36,7 +36,21 @@ internal sealed class Mpv : IDisposable
     internal List<string> Skipped { get; } = new();
     // mpv_event starts with mpv_event_id. These IDs are part of the stable client ABI.
     internal const int StartFile = 6, EndFile = 7, PlaybackRestart = 21;
-    internal int NextEvent() => Marshal.ReadInt32(mpv_wait_event(handle, 0));
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Event
+    {
+        public int Id, Error;
+        public ulong ReplyUserdata;
+        public IntPtr Data;
+    }
+
+    internal int NextEvent(out bool failed)
+    {
+        var next = Marshal.PtrToStructure<Event>(mpv_wait_event(handle, 0));
+        // mpv_event_end_file starts with the reason. MPV_END_FILE_REASON_ERROR is 4.
+        failed = next.Id == EndFile && next.Data != IntPtr.Zero && Marshal.ReadInt32(next.Data) == 4;
+        return next.Id;
+    }
     /// <summary>Sets a property, reporting rather than throwing when this build refuses the value.</summary>
     internal bool TrySet(string name, string value)
     {

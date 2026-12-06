@@ -58,8 +58,8 @@ describe('windowsSnapshot', () => {
   });
 
   test('buffering waits, and buffered time ahead is playable from the position', () => {
-    const snapshot = windowsSnapshot({ state: 'buffering', position: 10, bufferAheadSeconds: 5.5, droppedFrames: 2, totalFrames: 900 }, { plan });
-    expect(snapshot).toMatchObject({ waiting: true, preparation: null, bufferAheadSeconds: 5.5, droppedFrames: 2, totalFrames: 900 });
+    const snapshot = windowsSnapshot({ state: 'buffering', position: 10, seekTarget: 90, loadProgress: 524288, bufferAheadSeconds: 5.5, droppedFrames: 2, totalFrames: 900 }, { plan });
+    expect(snapshot).toMatchObject({ waiting: true, preparation: null, seekTarget: 90, loadProgress: 524288, bufferAheadSeconds: 5.5, droppedFrames: 2, totalFrames: 900 });
     expect(snapshot.playable).toEqual([{ start: 10, end: 15.5 }]);
     expect(windowsSnapshot({ state: 'playing', bufferAheadSeconds: 0 }, { plan }).playable).toEqual([]);
   });

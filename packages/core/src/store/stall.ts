@@ -96,6 +96,7 @@ export interface StallWatch {
   /** A seek or resume can reopen once until playback advances steadily. Null means no steady run yet. */
   sourceRetryFrom?: number | null;
   retriedSource: boolean;
+  triedRemux?: boolean;
   lastLoadAt?: number;
   marks: Marks | null;
 }
@@ -168,6 +169,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     ...watch, idle: false, marks,
     sourceRetryFrom: newSeek || last?.state === 'paused' ? null : watch.sourceRetryFrom,
     retriedSource: newSeek ? false : watch.retriedSource,
+    triedRemux: newSeek ? false : watch.triedRemux,
     lastLoadAt: load.grew || (load.mark > 0 && !Number.isFinite(last?.load)) ? now : watch.lastLoadAt,
     reconnectingSince: state === 'recovering' ? watch.reconnectingSince ?? now : watch.reconnectingSince,
   };
