@@ -312,12 +312,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     return () => clearTimeout(timer);
   }, [sleep, sleepNow]);
 
-  // An engine failure it can recover from is retried in place; anything else starts over where it stopped.
+  // Core's stall policy may reopen a stalled seek or resume in place once before it rebuilds the session.
   useEffect(() => {
     if (!sessionId || external) return;
     return vela.playback.onSourceRetry(sessionId, () => send({ type: 'retry' }));
   }, [vela, sessionId, external, send]);
 
+  // An engine failure it can recover from is retried in place; anything else starts over where it stopped.
   const retry = useCallback(() => {
     if (failure?.recoverable && playback.plan) {
       setFailure(null);
