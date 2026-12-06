@@ -21,7 +21,8 @@ export function SettingsScreen({ onBack }: { onBack(): void }) {
   const controls = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => {
     const panel = controls.current;
-    if (typeof HTMLElement === 'undefined' || !(panel instanceof HTMLElement)) return;
+    // React Native also exposes HTMLElement, but its native views have no CSS selector API.
+    if (typeof HTMLElement === 'undefined' || !(panel instanceof HTMLElement) || typeof panel.querySelector !== 'function') return;
     const back = panel.querySelector<HTMLElement>('[data-testid="settings-back"]');
     if (panel.ownerDocument.activeElement === panel.ownerDocument.body) back?.focus();
     const keyDown = (event: KeyboardEvent) => {
