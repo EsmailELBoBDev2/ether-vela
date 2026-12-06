@@ -51,6 +51,7 @@ for (const [height] of mseLadder) if (await Bun.file(`${mediaRoot}/video${height
 if (!mseOnly) {
 await makeDownload();
 await ff(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-f', 'lavfi', '-i', tone(440), '-f', 'lavfi', '-i', tone(660), '-t', String(fixtureDurationSeconds), '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level:v', '3.1', '-pix_fmt', 'yuv420p', '-b:v', '2200k', '-g', '96', '-keyint_min', '96', '-sc_threshold', '0', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=spa', '-movflags', '+faststart', `${mediaRoot}/direct.mp4`]);
+await ff(['-i', `${mediaRoot}/direct.mp4`, '-map', '0:v:0', '-map', '0:a:0', '-c', 'copy', `${mediaRoot}/direct.mkv`]);
 for (const [height, bitrate] of [[360, '500k'], [540, '1100k'], [720, '2200k']] as const) {
   const dir = `${mediaRoot}/v${height}`; await mkdir(dir, { recursive: true });
   await ff(['-i', `${mediaRoot}/direct.mp4`, '-map', '0:v:0', '-map', '0:a:0', ...(height === 720 ? ['-c:v', 'copy'] : ['-vf', `scale=-2:${height}`, '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level:v', '3.1', '-b:v', bitrate, '-g', '96', '-keyint_min', '96', '-sc_threshold', '0']), '-c:a', 'copy', '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4', '-hls_flags', 'independent_segments', '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', `${dir}/seg-%03d.m4s`, `${dir}/index.m3u8`]);

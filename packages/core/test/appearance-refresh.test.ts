@@ -119,3 +119,33 @@ test('an exhausted read keeps the last appearance and the next load can recover 
   expect(box.get().appearance.load).toBe('ready');
   expect(box.get().appearance.value?.revision).toBe(2);
 });
+
+test('launch settles with bundled appearance when the catalog body stalls, and can retry', async () => {
+  const { Appearance } = await import('../src/store/appearance');
+  const { StateBox, idle } = await import('../src/store/state');
+  const appOrigin = 'https://stalled-catalog.test';
+  const session = { epoch: 0, onReset() {}, hasServer: () => false };
+  const box = new StateBox({ appearance: idle<ReturnType<typeof model>>() });
+  const appearance = new Appearance(box as never, session as never, 16, appOrigin);
+  const realFetch = globalThis.fetch;
+  let canceled = false;
+  let signal: AbortSignal | null | undefined;
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    signal = init?.signal;
+    return new Response(new ReadableStream({ cancel() { canceled = true; } }));
+  }) as unknown as typeof fetch;
+  try {
+    await appearance.load();
+    expect(signal?.aborted).toBe(true);
+    expect(canceled).toBe(true);
+    expect(box.get().appearance).toMatchObject({ load: 'ready', value: { defaultSkinId: 'cinematic', docs: [] } });
+
+    globalThis.fetch = (async () => Response.json({ documents: [
+      { renderer: 16, id: 'available', name: 'Available', url: '/vela/skins/available/document.json' },
+      { renderer: 17, id: 'newer', name: 'Newer', url: '/vela/skins/newer/document.json' },
+    ] })) as unknown as typeof fetch;
+    session.epoch++;
+    await appearance.load();
+    expect(box.get().appearance.value?.docs.map(doc => doc.id)).toEqual(['available']);
+  } finally { globalThis.fetch = realFetch; }
+});

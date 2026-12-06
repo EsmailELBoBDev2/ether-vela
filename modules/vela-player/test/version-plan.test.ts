@@ -43,13 +43,13 @@ test('startup recovery offers brokered HLS on the same source, timeline and edit
   const { url: _, ...lazy } = converted;
   const plan = {
     sessionId: 's', revision: 1, state: 'ready', positionSeconds: 15, sourceGeneration: 1, seekGeneration: 1,
-    selectedSubtitleTrackId: null, selectedPathId: original.id, paths: [original, converted, { ...lazy, id: 'lazy', readiness: 'on-demand' },
+    selectedSubtitleTrackId: null, selectedPathId: original.id, paths: [original, converted, { ...converted, id: 'remux', kind: 'remux' }, { ...lazy, id: 'lazy', readiness: 'on-demand' },
       { ...converted, id: 'other-source', sourceId: 'other' }, { ...converted, id: 'other-edition', edition: '' },
       { ...converted, id: 'unknown-timeline', timelineId: undefined }, { ...converted, id: 'unavailable', readiness: 'unavailable' }],
     audioTracks: [], subtitleTracks: [], chapters: [], fallback: { state: 'idle' },
   } satisfies PlaybackPlan;
   const session = sessionFromPlan(plan, 'https://ether.test/vela/');
-  expect(session.startupFallbackSources?.map(path => path.id)).toEqual(['converted', 'lazy']);
+  expect(session.startupFallbackSources?.map(path => path.id)).toEqual(['remux', 'converted', 'lazy']);
   expect(session.sources.find(source => source.id === 'converted')?.recoveryAllowed).toBe(false);
   expect(session.onDemandSources?.map(path => path.id)).toEqual(['lazy']);
   expect(sessionFromPlan({ ...plan, selectedPathId: converted.id }, 'https://ether.test/').startupFallbackSources).toEqual([]);

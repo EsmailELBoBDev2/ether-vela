@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test';
-import { pathUnplayable, refusedReason, unplayableMessage, type PageAbility } from '../web/engine/path-playability';
+import { nativeFileSupported, packetFileSupported, pathUnplayable, refusedReason, unplayableMessage, type PageAbility } from '../web/engine/path-playability';
 
 // Chrome: its own player takes MP4, not Matroska.
 const chromePlays = (mime: string) => mime.startsWith('video/mp4');
-const httpChrome: PageAbility = { secure: false, originalRoute: false, canPlay: chromePlays };
-const httpsChrome: PageAbility = { secure: true, originalRoute: true, canPlay: chromePlays };
-const httpsNoGpu: PageAbility = { secure: true, originalRoute: false, canPlay: chromePlays };
+const httpChrome: PageAbility = { secure: false, packetFile: () => false, canPlay: chromePlays };
+const httpsChrome: PageAbility = { secure: true, packetFile: path => packetFileSupported(path, {
+  version: 1, range: true, webgpu: true, demuxContainers: ['mkv'], videoDecoders: ['h264'], audioDecoders: ['aac'],
+}), canPlay: chromePlays };
+const httpsNoGpu: PageAbility = { secure: true, packetFile: () => false, canPlay: chromePlays };
 const mkv = { delivery: 'file' as const, mime: 'video/x-matroska', original: true };
 
 test('an original MKV on a plain-http page is refused for the page, not the file', () => {
@@ -35,4 +37,17 @@ test('an HLS original no player here takes is the page\'s fault over http, the b
   expect(refusedReason(remux, httpsNoGpu)).toBe('browser');
   expect(refusedReason(mkv, httpChrome)).toBe('insecure-page');
   expect(refusedReason({ delivery: 'file', mime: 'video/x-matroska' }, httpsNoGpu)).toBe('browser');
+});
+
+test('the packet route requires an installed container and a qualified video codec', () => {
+  expect(pathUnplayable({ ...mkv, originalVideo: { codec: 'avc1.64001f' } }, httpsChrome)).toBeNull();
+  expect(pathUnplayable({ ...mkv, originalVideo: { codec: 'hevc' } }, httpsChrome)).toBe('browser');
+  expect(pathUnplayable({ ...mkv, mime: 'video/quicktime' }, httpsChrome)).toBe('browser');
+});
+
+test('server playback requires a definite Matroska report or a packet route', () => {
+  expect(nativeFileSupported('video/x-matroska', 'maybe', true)).toBe(false);
+  expect(nativeFileSupported('video/matroska; codecs="avc1.64001f,mp4a.40.2"', 'probably', true)).toBe(true);
+  expect(nativeFileSupported('video/x-matroska', 'maybe', false)).toBe(true);
+  expect(nativeFileSupported('video/mp4', 'maybe', true)).toBe(true);
 });

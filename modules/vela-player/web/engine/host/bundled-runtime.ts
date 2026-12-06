@@ -1,8 +1,10 @@
+import { playerCapabilities } from '../../capabilities';
+import type { OriginalPlaybackCapabilities } from '@vela/protocol/types';
 import type { OriginalRuntimeOptions } from '../universal/loader';
 import type { BrowserRuntimeServices } from './services';
 
 /** Metro owns core JavaScript. This base contains static decoder/worklet/subtitle assets only. */
-export function bundledRuntimeServices(assetBaseURL: string): BrowserRuntimeServices {
+export function bundledRuntimeServices(assetBaseURL: string): BrowserRuntimeServices & { probe(): Promise<void> } {
   const base = new URL(assetBaseURL, location.origin);
   const identity = /\/player\/([a-f0-9]{64})\/$/.exec(base.pathname);
   if (
@@ -21,7 +23,12 @@ export function bundledRuntimeServices(assetBaseURL: string): BrowserRuntimeServ
     subtitleBaseURL: new URL('libraries/subtitles/', base).href,
     assetKey: identity[1],
   };
+  let originalPlayback: OriginalPlaybackCapabilities | undefined;
   return {
+    get originalPlayback() { return originalPlayback; },
+    async probe() {
+      originalPlayback = (await playerCapabilities().catch(() => undefined))?.originalPlayback;
+    },
     hls: true,
     live: true,
     async create(options) {

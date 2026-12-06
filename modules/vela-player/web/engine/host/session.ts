@@ -6,7 +6,7 @@ import { bindMedia, detachMedia } from './native-events';
 import { resetMedia, activateSource, releaseOriginal } from './media';
 import { checkWaiting, resetProgress } from './watchdog';
 import { adaptLive } from './live';
-import { adaptCoreQuality, candidateSources } from './quality';
+import { adaptCoreQuality, candidateSources, startupFallbackSource, supportsSource } from './quality';
 import { publishHostState, emitHostEvent } from './events';
 import { retainedSeekPosition, seekRetainedSource } from './file-retention';
 import { mediaAttachmentKey } from '@vela/player-api';
@@ -196,10 +196,22 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     context.tracks.subtitlePreference !== undefined
       ? context.tracks.subtitlePreference
       : (session.subtitleTrackId ?? null);
-  const source =
-    candidateSources(context).find((s) => s.id === session.selectedSourceId) ??
-    candidateSources(context).find((s) => !context.tracks.audio || s.audioTrackId === context.tracks.audio) ??
-    candidateSources(context)[0];
+  const startupFallback = session.serverControlled && selected && !supportsSource(context, selected)
+    ? startupFallbackSource(context)
+    : undefined;
+  if (startupFallback) {
+    context.media.source = selected;
+    context.recovery.attempted.add(startupFallback.id);
+    resetProgress(context, position);
+    context.playback.status = 'recovering';
+    requestSwitch(context, startupFallback, position, true);
+    publishHostState(context);
+    return;
+  }
+  const candidates = candidateSources(context);
+  const source = candidates.find((s) => s.id === session.selectedSourceId) ??
+    candidates.find((s) => !context.tracks.audio || s.audioTrackId === context.tracks.audio) ??
+    candidates[0];
   if (!source) {
     failPlayback(context, {
       kind: 'unsupported',

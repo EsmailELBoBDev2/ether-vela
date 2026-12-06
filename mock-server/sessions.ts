@@ -182,6 +182,18 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       boundaries: Array.from({ length: fixtureDurationSeconds / 4 }, (_, n) => ({ atSeconds: n * 4, independent: true,
         timelineId: `synthetic-${fixtureDurationSeconds}`, compatibility: 'same-source', audioTrackIds: ['audio-en', 'audio-es'], subtitleTrackIds: ['sub-en'] })) });
   }
+  if (faults.originalMkv && !request.channelId && !request.extraId) {
+    const direct = plan.paths.find(path => path.id === 'direct');
+    const remux = plan.paths.find(path => path.id === 'remux');
+    if (direct?.readiness === 'ready' && remux) {
+      plan.paths = [
+        { ...direct, url: `${base}/direct.mkv`, mimeType: 'video/x-matroska',
+          original: true, range: true, originalVideo: { codec: 'h264' } },
+        { ...remux, boundaries: [{ atSeconds: 0, independent: true, timelineId: remux.timelineId!,
+          compatibility: 'same-source', audioTrackIds: ['audio-en'], subtitleTrackIds: ['sub-en'] }] },
+      ];
+    }
+  }
   if (sidecarFixture.enabled && available && !request.channelId && !request.extraId && !originalFixture.name) withSidecar(plan, base);
   if (!request.channelId && !request.extraId && originalFixture.name) {
     // A format-matrix fixture leads as the original file; the synthetic paths stay as the fallback.

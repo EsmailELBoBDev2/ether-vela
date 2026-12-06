@@ -3,6 +3,7 @@
 // carries reaches the page except colours, lengths and same-origin asset URLs.
 import type { Appearance, PackFont, ServerEvent, SkinDocumentRef, SkinPack } from '../wire';
 import type { EventHandler } from '../protocol/sse';
+import { fetchBounded, readJsonBody } from '../protocol/timeout';
 
 /** Compiled engines a pack may style. A pack for any other engine is not offered. */
 const ENGINES = ['cinematic', 'mochi', 'marquee', 'jellytwin', 'index', 'lounge', 'latenight', 'kids', 'broadcast'];
@@ -68,19 +69,33 @@ function pack(p: SkinPack, origin: string): PackEntryModel | undefined {
 
 /** The release's own skin documents (/vela/skins/catalog.json): none in a development build.
  * A document needing a newer renderer than this client draws is not offered. */
-let builtIn: Promise<SkinDocumentRef[]> | undefined;
-let builtInList: SkinDocumentRef[] = [];
+const BUILT_IN_CATALOG_TIMEOUT_MS = 2500;
+const builtInRequests = new Map<string, Promise<SkinDocumentRef[]>>();
+
 export function builtInDocuments(origin: string, rendererVersion: number): Promise<SkinDocumentRef[]> {
+  if (!origin) return Promise.resolve([]);
   type Listed = SkinDocumentRef & { renderer?: number };
-  builtIn ??= fetch(`${origin}/vela/skins/catalog.json`)
-    .then(response => (response.ok ? response.json() : { documents: [] }))
-    .then((catalog: { documents?: Listed[] }) => {
+  const key = JSON.stringify([origin, rendererVersion]);
+  const pending = builtInRequests.get(key);
+  if (pending) return pending;
+  const request = fetchBounded(
+    `${origin}/vela/skins/catalog.json`,
+    {},
+    async (response, onCancel) => {
+      if (response.status === 404) return [];
+      if (!response.ok) throw new Error(`Built-in skin catalog: ${response.status}`);
+      const catalog = await readJsonBody(response, onCancel) as { documents?: Listed[] };
       const listed = Array.isArray(catalog?.documents) ? catalog.documents : [];
       return listed.filter(d => typeof d?.renderer === 'number' && d.renderer <= rendererVersion).slice(0, 32);
-    })
-    .catch(() => [])
-    .then(list => (builtInList = list));
-  return builtIn;
+    },
+    BUILT_IN_CATALOG_TIMEOUT_MS,
+  ).catch(() => {
+    // The app can launch with its bundled appearance and retry on a later load.
+    builtInRequests.delete(key);
+    return [];
+  });
+  builtInRequests.set(key, request);
+  return request;
 }
 
 /** `origin` is the server's (its own documents and packs); `builtInOrigin` serves the release's built-ins. */
@@ -104,12 +119,14 @@ export function followAppearance(
   open: (onEvent: EventHandler) => Promise<void>,
   floor: number,
   onAppearance: (model: AppearanceModel) => void,
+  builtIns: () => { documents: SkinDocumentRef[]; origin: string },
 ): Promise<void> {
   let newest = floor;
   return open(event => {
     const value = JSON.parse(event.data) as ServerEvent;
     if (value.type !== 'appearance') return;
-    const next = appearanceModel(value.appearance, origin, builtInList);
+    const catalog = builtIns();
+    const next = appearanceModel(value.appearance, origin, catalog.documents, catalog.origin);
     if (next.revision < newest) return;
     newest = next.revision;
     onAppearance(next);

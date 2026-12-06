@@ -3,6 +3,36 @@
 // or a Matroska/HEVC file the browser's own player does not take), and a switch to one is refused
 // with the reason rather than accepted and forgotten.
 
+import type { OriginalPlaybackCapabilities } from '@vela/protocol/types';
+import { codecFamily } from './video-info';
+
+const originalContainers: Record<string, string> = {
+  'video/x-matroska': 'mkv',
+  'video/matroska': 'mkv',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
+function fileContainer(mime: string): string | undefined {
+  return originalContainers[mime.split(';')[0].trim().toLowerCase()];
+}
+
+/** A bare Matroska MIME can return "maybe" even when the file's codecs are unsupported. */
+export function nativeFileSupported(mime: string, support: CanPlayTypeResult, serverControlled: boolean): boolean {
+  return support === 'probably' || (support === 'maybe' && (!serverControlled || fileContainer(mime) !== 'mkv'));
+}
+
+type FilePath = { mime?: string; original?: boolean; originalVideo?: { codec?: string } };
+
+export function packetFileSupported(path: FilePath, capabilities?: OriginalPlaybackCapabilities | null): boolean {
+  if (!path.original || !path.mime || !capabilities) return false;
+  const container = fileContainer(path.mime);
+  const codec = path.originalVideo?.codec;
+  return !!container && capabilities.demuxContainers.includes(container) &&
+    (!codec || capabilities.videoDecoders.includes(codecFamily(codec)));
+}
+
 /** Why a path cannot play on this page: the original-file route needs a secure page (WebGPU and
  * WebCodecs exist only there), or this browser has no player for the file at all. */
 export type Unplayable = 'insecure-page' | 'browser';
@@ -10,17 +40,17 @@ export type Unplayable = 'insecure-page' | 'browser';
 export interface PageAbility {
   /** The page is a secure context (https, or localhost). */
   secure: boolean;
-  /** The core's original-file route can run here (canAttemptOriginal). */
-  originalRoute: boolean;
+  /** The core can open this original file with the negotiated capabilities. */
+  packetFile(path: FilePath): boolean;
   /** The browser's own media element plays this type. */
   canPlay(mime: string): boolean;
 }
 
 /** A file path's playability. HLS paths are judged at activation, from their renditions; a path
  * without a known type is taken as playable (the engine finds out when it plays). */
-export function pathUnplayable(path: { delivery?: 'file' | 'hls'; mime?: string; original?: boolean }, page: PageAbility): Unplayable | null {
+export function pathUnplayable(path: FilePath & { delivery?: 'file' | 'hls' }, page: PageAbility): Unplayable | null {
   if (path.delivery !== 'file' || !path.mime) return null;
-  if (path.original && page.originalRoute) return null;
+  if (page.packetFile(path)) return null;
   if (page.canPlay(path.mime)) return null;
   return path.original && !page.secure ? 'insecure-page' : 'browser';
 }

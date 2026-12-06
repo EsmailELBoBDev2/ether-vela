@@ -1699,6 +1699,15 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
 
 async function dispatch(req: Request): Promise<Response> {
   const url = new URL(req.url);
+  if (url.pathname === '/__admin/stalled-appearance-catalog') {
+    // Send the headers and leave the catalog body incomplete until the browser gives up.
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"documents":['));
+      },
+    });
+    return new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
   if (url.pathname.startsWith('/jellyfin/')) return mockJellyfin(req, url);
   const counter = mockCounterResource(req, origin);
   if (counter) return counter;

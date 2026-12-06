@@ -66,6 +66,7 @@ export class Appearance {
     return this.appOrigin ?? this.origin;
   }
 
+  private catalog?: { documents: V.SkinDocumentRef[]; origin: string };
   private reading?: { key: string; at: number; done: boolean; controller: AbortController; promise: Promise<void> };
 
   cancelLoad(): void {
@@ -111,6 +112,7 @@ export class Appearance {
       if (signal.aborted || epoch !== this.session.epoch) return;
       const builtIns = await builtInDocuments(this.builtInOrigin, this.rendererVersion);
       if (signal.aborted || epoch !== this.session.epoch) return;
+      this.catalog = { documents: builtIns, origin: this.builtInOrigin };
       const model = appearanceModel(appearance, this.origin, builtIns, this.builtInOrigin);
       this.box.update('appearance', current => refreshed(current, model));
     } catch (error) {
@@ -131,7 +133,8 @@ export class Appearance {
           const api = (await this.session.ready()).adapter;
           if (!hasAppearance(api) || !hasEventStream(api)) return;
           const floor = this.box.get().appearance.value?.revision ?? 0;
-          await followAppearance(this.origin, onEvent => api.streamViewerEvents(onEvent, controller.signal), floor, show);
+          await followAppearance(this.origin, onEvent => api.streamViewerEvents(onEvent, controller.signal), floor, show,
+            () => this.catalog?.origin === this.builtInOrigin ? this.catalog : { documents: [], origin: this.builtInOrigin });
           failures = 0;
         } catch (error) {
           if (controller.signal.aborted || missing(error)) return;

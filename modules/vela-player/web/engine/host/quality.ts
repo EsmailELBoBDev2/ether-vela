@@ -1,4 +1,4 @@
-import { canAttemptOriginal } from '../original-support';
+import { nativeFileSupported, packetFileSupported } from '../path-playability';
 import { codecKnown } from '../model';
 import type { Source } from '../model';
 import { mediaSourceClass } from '../pipeline';
@@ -41,7 +41,7 @@ export function hlsRouteFacts(context: HostContext, source: Source): HlsRouteFac
   const key = routeKey(context, source);
   return {
     packetOffered: context.session.current?.live ? context.runtimes.live : context.runtimes.hls,
-    packetCapable: canAttemptOriginal(),
+    packetCapable: !!context.runtimes.originalPlayback,
     packetFailed: context.recovery.browserFallbacks.has(key),
     segmentsFailed: context.recovery.segmentFallbacks.has(key),
     lowDelay: context.session.current?.lowDelay,
@@ -57,7 +57,7 @@ export function hlsRouteFacts(context: HostContext, source: Source): HlsRouteFac
 }
 export function backendFor(context: HostContext, source: Source): HlsBackend | null {
   if (source.delivery !== 'hls')
-    return source.original && canAttemptOriginal() && !context.recovery.browserFallbacks.has(routeKey(context, source))
+    return packetFileSupported(source, context.runtimes.originalPlayback) && !context.recovery.browserFallbacks.has(routeKey(context, source))
       ? 'packet'
       : null;
   return hlsBackend(hlsRouteFacts(context, source));
@@ -68,7 +68,8 @@ export function usesPacketRuntime(context: HostContext, source: Source) {
 export function supportsSource(context: HostContext, source: Source) {
   if (source.edition !== context.session.current?.edition) return false;
   if (source.delivery === 'file')
-    return (source.original && canAttemptOriginal()) || !!context.surface.video.canPlayType(source.mime);
+    return packetFileSupported(source, context.runtimes.originalPlayback) ||
+      nativeFileSupported(source.mime, context.surface.video.canPlayType(source.mime), context.session.current?.serverControlled === true);
   // Whether any player takes it, before a failure moved the route along.
   return hlsBackend({ ...hlsRouteFacts(context, source), packetFailed: false, segmentsFailed: false }) !== null;
 }
@@ -77,4 +78,13 @@ export function candidateSources(context: HostContext) {
   return (context.session.current?.sources ?? [])
     .filter((s) => supportsSource(context, s))
     .sort((a, b) => priority[a.strategy] - priority[b.strategy]);
+}
+
+/** A server-authorized startup handoff can open HLS at the requested position. */
+export function startupFallbackSource(context: HostContext) {
+  const session = context.session.current;
+  return session?.startupFallbackSources?.find(path =>
+    !context.recovery.attempted.has(path.id) &&
+    (session.sources.some(source => source.id === path.id && supportsSource(context, source)) ||
+      session.onDemandSources?.some(source => source.id === path.id)));
 }
