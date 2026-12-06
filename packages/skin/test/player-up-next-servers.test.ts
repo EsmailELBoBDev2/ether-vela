@@ -10,7 +10,7 @@ test('Up Next waits for the end after credits a Plex or Jellyfin server ends bef
   const jellyfin = (start: number, end: number) => jellyfinMarkers([{ Type: 'Outro', StartTicks: t(start), EndTicks: t(end) }], 180);
   expect(upNextStart(plex(120, 179), 180)).toBeNull();
   expect(upNextStart(jellyfin(120, 179), 180)).toBeNull();
-  expect(upNextStart(plex(150, 180), 180)).toBe(150);
-  expect(upNextStart(jellyfin(150, 180), 180)).toBe(150);
-  expect(upNextStart(plex(120, 179, '1'), 180)).toBe(120);
+  expect(upNextStart(plex(150, 180), 180)).toEqual({ seconds: 150, source: 'credits' });
+  expect(upNextStart(jellyfin(150, 180), 180)).toEqual({ seconds: 150, source: 'credits' });
+  expect(upNextStart(plex(120, 179, '1'), 180)).toEqual({ seconds: 120, source: 'credits' });
 });

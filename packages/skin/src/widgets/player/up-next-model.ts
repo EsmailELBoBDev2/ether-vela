@@ -3,16 +3,21 @@ import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 
 export const UP_NEXT_FALLBACK_SECONDS = 25;
 
+export interface UpNextStart {
+  seconds: number;
+  source: 'credits' | 'fallback';
+}
+
 /** Up Next starts at the tail credits: a `final` range, or an unflagged one that reaches the known end (a range
  * that runs to or past it ends exactly there). Credits with a scene after them and no tail credits leave it to the end. */
-export function upNextStart(markers: PlaybackPlan['markers'], duration: number): number | null {
+export function upNextStart(markers: PlaybackPlan['markers'], duration: number): UpNextStart | null {
   const credits = (markers ?? []).filter(marker => marker.kind === 'credits' &&
     Number.isFinite(marker.startSeconds) && marker.startSeconds >= 0 && marker.endSeconds > marker.startSeconds);
   const known = Number.isFinite(duration) && duration > 0;
   const marker = credits.find(item => item.final) ?? (known ? credits.findLast(item => item.endSeconds >= duration) : undefined);
-  if (marker) return marker.startSeconds;
+  if (marker) return { seconds: marker.startSeconds, source: 'credits' };
   if (credits.length) return null;
-  return known ? Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS) : null;
+  return known ? { seconds: Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS), source: 'fallback' } : null;
 }
 
 /** What the engine has said about the end of one session: whether it is paused (by the viewer, a headset,
@@ -77,7 +82,7 @@ interface Frame {
   now: number;
   countdownMs: number;
   available: boolean;
-  inCredits: boolean;
+  startSource: UpNextStart['source'] | null;
   playing: boolean;
   ended: boolean;
   streak: number;
@@ -105,11 +110,14 @@ export function tickUpNext(state: UpNextState, frame: Frame): UpNextState {
   if (!frame.available || !frame.playing) {
     return clock.startedAt === null ? state : { ...state, clock: { ...clock, remainingMs: remaining, startedAt: null } };
   }
-  if (!frame.inCredits) return UP_NEXT_INITIAL;
+  if (!frame.startSource) return UP_NEXT_INITIAL;
   if (state.phase === 'waiting') {
     return { phase: 'counting', clock: { durationMs: frame.countdownMs, remainingMs: frame.countdownMs, startedAt: frame.now } };
   }
-  if (remaining === 0) return finish();
+  if (remaining === 0) {
+    if (frame.startSource === 'credits') return finish();
+    return clock.startedAt === null ? state : { ...state, clock: { ...clock, remainingMs: 0, startedAt: null } };
+  }
   return clock.startedAt === null
     ? { phase: 'counting', clock: { ...clock, remainingMs: remaining, startedAt: frame.now } }
     : state;

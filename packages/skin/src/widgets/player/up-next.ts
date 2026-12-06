@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { NextEpisode } from './context';
-import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, type UpNextState } from './up-next-model';
+import { dismissUpNext, playbackActivity, tickUpNext, UP_NEXT_INITIAL, type UpNextStart, type UpNextState } from './up-next-model';
 
 interface Options {
   titleId: string;
   next: NextEpisode | null;
   eligible: boolean;
   busy: boolean;
-  inCredits: boolean;
+  startSource: UpNextStart['source'] | null;
   playing: boolean;
   ended: boolean;
   promptAfter: number;
@@ -24,7 +24,7 @@ export function useUpNext(options: Options) {
     return () => subscription?.remove();
   }, []);
 
-  const { titleId, next, eligible, busy, playing, ended, inCredits, promptAfter, countdownMs } = options;
+  const { titleId, next, eligible, busy, playing, ended, startSource, promptAfter, countdownMs } = options;
   const available = !!next && eligible && foreground && !busy;
   const streak = useRef(0);
   const advancingTo = useRef('');
@@ -60,7 +60,7 @@ export function useUpNext(options: Options) {
   useLayoutEffect(() => {
     const evaluate = () => {
       const before = current.current;
-      const after = tickUpNext(before, { now: performance.now(), available, playing, ended, inCredits, promptAfter, countdownMs, streak: streak.current });
+      const after = tickUpNext(before, { now: performance.now(), available, playing, ended, startSource, promptAfter, countdownMs, streak: streak.current });
       if (before === after) return;
       if (after.phase === 'confirm' && !ended) latest.current.pause();
       if (after.phase === 'advance') advance(true);
@@ -71,9 +71,9 @@ export function useUpNext(options: Options) {
     const deadline = model.clock.startedAt + model.clock.remainingMs;
     const timer = setTimeout(evaluate, Math.max(1, Math.ceil(deadline - performance.now())));
     return () => clearTimeout(timer);
-  }, [titleId, next, available, playing, ended, inCredits, promptAfter, countdownMs, model]);
+  }, [titleId, next, available, playing, ended, startSource, promptAfter, countdownMs, model]);
 
-  const showing = available && (model.phase === 'confirm' || (inCredits && model.phase === 'counting'));
+  const showing = available && (model.phase === 'confirm' || (startSource && model.phase === 'counting'));
   return {
     foreground,
     pending: !!advancingTo.current || (!!next && eligible && model.phase !== 'dismissed'),
@@ -82,6 +82,7 @@ export function useUpNext(options: Options) {
       deadline: model.clock.startedAt === null ? null : model.clock.startedAt + model.clock.remainingMs,
       remainingMs: model.clock.remainingMs,
       countdownMs: model.clock.durationMs,
+      waitingForEnd: startSource === 'fallback' && model.clock.startedAt === null && model.clock.remainingMs === 0,
       prompt: model.phase === 'confirm',
       play: () => advance(false, true),
       dismiss: () => {

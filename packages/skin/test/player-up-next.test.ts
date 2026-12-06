@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
 
-const frame = { now: 100, countdownMs: 10_000, available: true, inCredits: true, playing: true, ended: false, streak: 0, promptAfter: 3 };
+const frame = { now: 100, countdownMs: 10_000, available: true, startSource: 'credits' as const, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
 test('tail credits win over the first credits break and fallback starts 25 seconds from the end', () => {
   const markers: PlaybackPlan['markers'] = [
@@ -10,21 +10,42 @@ test('tail credits win over the first credits break and fallback starts 25 secon
     { kind: 'credits', startSeconds: 120, endSeconds: 140 },
     { kind: 'credits', startSeconds: 160, endSeconds: 180, final: true },
   ];
-  expect(upNextStart(markers, 180)).toBe(160);
+  expect(upNextStart(markers, 180)).toEqual({ seconds: 160, source: 'credits' });
   expect(upNextStart(markers.slice(0, 2), 180)).toBeNull();
-  expect(upNextStart(markers.slice(0, 1), 180)).toBe(155);
-  expect(upNextStart(undefined, 20)).toBe(10);
+  expect(upNextStart(markers.slice(0, 1), 180)).toEqual({ seconds: 155, source: 'fallback' });
+  expect(upNextStart(undefined, 20)).toEqual({ seconds: 10, source: 'fallback' });
   expect(upNextStart(undefined, 0)).toBeNull();
 });
 
 test('waits for presenting playback in the credits and counts 10 seconds', () => {
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, available: false })).toBe(UP_NEXT_INITIAL);
-  expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, inCredits: false })).toBe(UP_NEXT_INITIAL);
+  expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, startSource: null })).toBe(UP_NEXT_INITIAL);
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, playing: false })).toBe(UP_NEXT_INITIAL);
   const running = tickUpNext(UP_NEXT_INITIAL, frame);
   expect(running).toEqual({ phase: 'counting', clock: { durationMs: 10_000, startedAt: 100, remainingMs: 10_000 } });
   expect(tickUpNext(running, { ...frame, now: 10_099 })).toBe(running);
   expect(tickUpNext(running, { ...frame, now: 10_100 }).phase).toBe('advance');
+});
+
+test('a fallback holds at zero until playback ends, then advances or asks for confirmation', () => {
+  const start = upNextStart(undefined, 180)!;
+  const fallback = { ...frame, startSource: start.source };
+  const running = tickUpNext(UP_NEXT_INITIAL, fallback);
+  expect(running).toEqual({ phase: 'counting', clock: { durationMs: 10_000, startedAt: 100, remainingMs: 10_000 } });
+  expect(tickUpNext(running, { ...fallback, now: 10_099 })).toBe(running);
+  const held = tickUpNext(running, { ...fallback, now: 10_100 });
+  expect(held).toEqual({ phase: 'counting', clock: { durationMs: 10_000, startedAt: null, remainingMs: 0 } });
+
+  const tail = { ...fallback, now: 25_100 };
+  expect(tickUpNext(held, tail)).toBe(held);
+  expect(tickUpNext(held, { ...tail, startSource: null })).toBe(UP_NEXT_INITIAL);
+
+  const ended = { ...tail, playing: false, ended: true };
+  expect(tickUpNext(held, { ...ended, available: false })).toBe(held);
+  expect(tickUpNext(held, ended).phase).toBe('advance');
+  expect(tickUpNext(held, { ...ended, streak: 3 }).phase).toBe('confirm');
+  const dismissed = dismissUpNext(held);
+  expect(tickUpNext(dismissed, ended)).toBe(dismissed);
 });
 
 test('a busy timeline or pause holds the clock and a backward seek re-arms it', () => {
@@ -35,7 +56,7 @@ test('a busy timeline or pause holds the clock and a backward seek re-arms it', 
   const resumed = tickUpNext(held, { ...frame, now: 20_000 });
   expect(tickUpNext(resumed, { ...frame, now: 26_999 })).toBe(resumed);
   expect(tickUpNext(resumed, { ...frame, now: 27_000 }).phase).toBe('advance');
-  expect(tickUpNext(resumed, { ...frame, now: 21_000, inCredits: false })).toBe(UP_NEXT_INITIAL);
+  expect(tickUpNext(resumed, { ...frame, now: 21_000, startSource: null })).toBe(UP_NEXT_INITIAL);
 });
 
 test('end wins over an active countdown while Keep watching survives end', () => {
@@ -43,7 +64,7 @@ test('end wins over an active countdown while Keep watching survives end', () =>
   expect(tickUpNext(running, { ...frame, now: 200, ended: true, playing: false }).phase).toBe('advance');
   const dismissed = dismissUpNext(running);
   expect(tickUpNext(dismissed, { ...frame, now: 12_000, ended: true })).toBe(dismissed);
-  expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, inCredits: false, ended: true }).phase).toBe('advance');
+  expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, startSource: null, ended: true }).phase).toBe('advance');
 });
 
 test('three consecutive autoplays require confirmation unless the viewer intervenes or turns it off', () => {
@@ -198,13 +219,13 @@ test('credits with a scene after them leave Up Next to the end of the episode', 
   expect(upNextStart(credits, 180)).toBeNull();
   expect(upNextStart([{ kind: 'intro', startSeconds: 4, endSeconds: 12 }, ...credits], 180)).toBeNull();
   // Unflagged credits are the tail credits only when they reach the known end.
-  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 180 }], 180)).toBe(150);
+  expect(upNextStart([{ kind: 'credits', startSeconds: 150, endSeconds: 180 }], 180)).toEqual({ seconds: 150, source: 'credits' });
   expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179 }], 180)).toBeNull();
-  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179, final: true }], 180)).toBe(120);
+  expect(upNextStart([{ kind: 'credits', startSeconds: 120, endSeconds: 179, final: true }], 180)).toEqual({ seconds: 120, source: 'credits' });
   // With the duration unknown only flagged tail credits count.
   for (const unknown of [0, Number.NaN]) {
     expect(upNextStart(credits, unknown)).toBeNull();
-    expect(upNextStart([{ ...credits[0]!, final: true }], unknown)).toBe(120);
+    expect(upNextStart([{ ...credits[0]!, final: true }], unknown)).toEqual({ seconds: 120, source: 'credits' });
   }
 });
 
