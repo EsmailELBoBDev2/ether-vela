@@ -169,6 +169,8 @@
   "ui.pip": "PiP",
   "ui.exitFullscreen": "Exit full screen",
   "ui.fullscreen": "Fullscreen",
+  "ui.playback": "Playback",
+  "ui.spoilers": "Spoilers",
   "ui.playbackSettings": "Playback settings",
   "ui.tracksQuality": "Tracks & quality",
   "ui.audioTrack": "Audio track",

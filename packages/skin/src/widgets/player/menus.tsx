@@ -1,4 +1,3 @@
-import { SKIP_MODES, SEEK_STEP_SECONDS, UP_NEXT_SECONDS } from '@vela/core';
 // The four player menus: subtitles (with their appearance where the engine draws the text),
 // audio, quality (grouped by resolution, each by its bitrate and what it needs, with the info
 // card's switch) and speed. Items the engine cannot switch to right now stay listed, dimmed.
@@ -12,7 +11,7 @@ import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoic
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
-import { autoplayChoices, stillWatchingChoices, stillWatchingCount, streamingChoices, streamingNetworkName } from '../playback-settings';
+import { autoplayChoices, playbackChoiceRows, stillWatchingChoices, stillWatchingCount, streamingChoices, streamingNetworkName, upNextCountdownRow, type SettingRow } from '../playback-settings';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
 
@@ -354,26 +353,17 @@ type ChoiceProps = {
   setChoice: NonNullable<PlayerChromeState['setPlaybackChoice']>;
 };
 
+function PlayerSettingRow({ look, row }: { look: PlayerLook; row: SettingRow }) {
+  return <SegmentRow look={look} name={row.name} enabled={row.enabled} current={row.current} options={row.choices} onPick={row.pick} />;
+}
+
 function PlaybackChoiceRows({ look, choices, setChoice }: ChoiceProps) {
-  const modes = SKIP_MODES.map(value => ({ value, label: msg(`player.skipMode.${value}`) }));
-  const steps = secondsOptions(SEEK_STEP_SECONDS);
   return (
     <>
       <MenuRule look={look} />
-      <SegmentRow look={look} name={msg('player.skipIntro')} enabled current={choices.skipIntro}
-        options={modes} onPick={value => { const mode = SKIP_MODES.find(mode => mode === value); if (mode) setChoice('skipIntro', mode); }} />
-      <SegmentRow look={look} name={msg('player.skipCredits')} enabled current={choices.skipCredits}
-        options={modes} onPick={value => { const mode = SKIP_MODES.find(mode => mode === value); if (mode) setChoice('skipCredits', mode); }} />
-      <SegmentRow look={look} name={msg('player.backStep')} enabled current={String(choices.seekBack)}
-        options={steps} onPick={value => { const seconds = SEEK_STEP_SECONDS.find(seconds => String(seconds) === value); if (seconds) setChoice('seekBack', seconds); }} />
-      <SegmentRow look={look} name={msg('player.forwardStep')} enabled current={String(choices.seekForward)}
-        options={steps} onPick={value => { const seconds = SEEK_STEP_SECONDS.find(seconds => String(seconds) === value); if (seconds) setChoice('seekForward', seconds); }} />
+      {playbackChoiceRows(choices, setChoice).map(row => <PlayerSettingRow key={row.id} look={look} row={row} />)}
     </>
   );
-}
-
-function secondsOptions(values: readonly number[]) {
-  return values.map(seconds => ({ value: String(seconds), label: msg('player.secondsOption', { seconds }) }));
 }
 
 function AutoplaySettingsRows({ look, autoplay, choices, setChoice }: Pick<ChoiceProps, 'look'> & Partial<Omit<ChoiceProps, 'look'>> & { autoplay: NonNullable<PlayerChromeState['autoplay']> }) {
@@ -382,9 +372,7 @@ function AutoplaySettingsRows({ look, autoplay, choices, setChoice }: Pick<Choic
       <SegmentRow look={look} name={msg('player.autoplayNext')} enabled current={autoplay.enabled ? 'on' : 'off'}
         options={autoplayChoices()}
         onPick={value => autoplay.setEnabled(value === 'on')} />
-      {choices && setChoice ? <SegmentRow look={look} name={msg('player.upNextCountdown')} enabled={autoplay.enabled}
-        current={String(choices.upNextSeconds)} options={secondsOptions(UP_NEXT_SECONDS)}
-        onPick={value => { const seconds = UP_NEXT_SECONDS.find(seconds => String(seconds) === value); if (seconds) setChoice('upNextSeconds', seconds); }} /> : null}
+      {choices && setChoice ? <PlayerSettingRow look={look} row={upNextCountdownRow(choices, setChoice, autoplay.enabled)} /> : null}
       <SegmentRow look={look} name={msg('player.stillWatching')} enabled={autoplay.enabled}
         current={String(autoplay.promptAfter)} options={stillWatchingChoices()} onPick={value => autoplay.setPromptAfter(stillWatchingCount(value))} />
     </>

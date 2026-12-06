@@ -1,6 +1,8 @@
 import { expect, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
+import { runningBrowserPage } from '../muted-browser';
+import { choiceIn as chosen, leaveSettings, openSettings } from './settings-controls';
 
 type Capture = { titleId?: string; client?: { maxWidth?: number; maxHeight?: number; maxBitrate?: number } };
 
@@ -26,16 +28,6 @@ const reload = async (browser: Browser) => {
   await browser.reload();
   await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 30_000 }).toBe(false);
 };
-const openSettings = async (screen: Screen) => {
-  await screen.getByTestId('profile-menu').tap();
-  await screen.getByTestId('profile-settings').tap();
-  await expect(screen.getByRole('heading', 'Settings')).toBeVisible({ timeout: 30_000 });
-};
-const leaveSettings = async (screen: Screen) => {
-  await screen.getByTestId('settings-back').tap();
-  await expect(screen.getByRole('heading', 'Settings')).toBeHidden();
-};
-const chosen = (screen: Screen, group: string, label: string) => screen.getByRole('radiogroup', group).getByRole('radio', label);
 const expectChosen = async (screen: Screen, wifi: string, mobile: string) => {
   await expect(chosen(screen, 'On Wi-Fi', wifi)).toHaveAttribute('aria-checked', 'true');
   await expect(chosen(screen, 'On mobile data', mobile)).toHaveAttribute('aria-checked', 'true');
@@ -80,6 +72,30 @@ describe('Settings deterministic release gate', () => {
     await mobile.press('Escape');
     await expect(screen.getByTestId('settings-screen')).toBeHidden();
     await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/live');
+  });
+
+  test('Playback and Spoilers options fit at phone and TV widths', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await screen.getByTestId('profile-menu').tap();
+    await expect(screen.getByRole('switch', 'Hide unwatched episode stills')).toHaveCount(0);
+    await screen.getByTestId('profile-settings').tap();
+    await expect(screen.getByTestId('settings-screen')).toBeVisible();
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    for (const [name, width, height] of [['phone', 390, 844], ['tv', 1920, 1080]] as const) {
+      await browser.setViewport({ width, height });
+      await expect(chosen(screen, 'Back step', '10 s')).toHaveAttribute('aria-checked', 'true');
+      await expect(chosen(screen, 'Hide unwatched episode names', 'Off')).toHaveAttribute('aria-checked', 'true');
+      for (const group of ['playback', 'spoilers']) {
+        const section = page.getByTestId(`settings-${group}`);
+        await section.scrollIntoViewIfNeeded();
+        const clipped = await section.getByRole('radio').evaluateAll(options => options.some(option => {
+          const rect = option.getBoundingClientRect();
+          return rect.left < 0 || rect.right > innerWidth || option.scrollWidth > option.clientWidth + 1;
+        }));
+        expect(clipped).toBe(false);
+        await app.screenshot(`settings-${name}-${group}`);
+      }
+    }
   });
 
   test('streaming quality chosen in Settings stays with the viewer and caps the next playback', async ({ app, browser, screen }) => {

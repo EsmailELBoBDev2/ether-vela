@@ -2,18 +2,18 @@ import { test } from '@e2e-dev/web';
 import { expect, type Screen } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
-
-const switches = ['hide-episode-stills', 'hide-episode-summaries', 'hide-episode-names'];
+import { choiceIn, leaveSettings, openSettings } from './settings-controls';
 
 async function hideSpoilers(screen: Screen) {
-  await screen.getByRole('button', 'Profile and appearance').click();
-  for (const id of switches) {
-    const setting = screen.getByTestId(id);
-    await expect(setting).toHaveAttribute('role', 'switch');
-    await expect(setting).toHaveAttribute('aria-checked', 'false');
-    await setting.press('Enter');
-    await expect(setting).toHaveAttribute('aria-checked', 'true');
+  await openSettings(screen);
+  for (const field of ['stills', 'summaries', 'names']) {
+    const group = `Hide unwatched episode ${field}`;
+    await expect(choiceIn(screen, group, 'Off')).toHaveAttribute('aria-checked', 'true');
+    const on = choiceIn(screen, group, 'On');
+    await on.press('Enter');
+    await expect(on).toHaveAttribute('aria-checked', 'true');
   }
+  await leaveSettings(screen);
 }
 
 test('Episode rows keep watched and resumed metadata and remember the three spoiler choices', async ({ app, browser, screen }) => {
