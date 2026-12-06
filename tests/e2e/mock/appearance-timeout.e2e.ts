@@ -13,7 +13,8 @@ test('a stalled appearance catalog releases the launch cover', async ({ app, bro
     const stalled = page.waitForResponse(response => response.url() === stalledUrl || response.url().endsWith('/vela/skins/catalog.json'));
     await app.open('/vela/');
     expect((await stalled).status()).toBe(200);
-    await expect(screen.getByTestId('vela-launch')).toBeVisible();
+    // The 2.5 s deadline may already have released the cover by the time the stalled response
+    // is seen on a slow runner, so only its release and Home are asserted.
     await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 10_000 });
     await expect(screen.getByRole('link', 'Home')).toBeVisible();
   } finally {
