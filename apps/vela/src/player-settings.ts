@@ -17,7 +17,7 @@ export function usePlayerSettings(store: Vela): void {
     const update = () => {
       if (restoring) return;
       const { auth, playerSettings } = store.getState();
-      if (!auth.serverId || !auth.viewerId || auth.phase !== 'signed-in') {
+      if (!auth.serverId || !auth.viewerId || (auth.phase !== 'signed-in' && auth.phase !== 'offline')) {
         scope = '';
         return;
       }

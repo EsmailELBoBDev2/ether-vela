@@ -1,8 +1,9 @@
 // The web page's title for each route: what is on show, then the server's name, so tabs, history
 // and screen readers can tell pages apart.
 import { msg, type VelaState } from '@vela/core';
+import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
 
-type Titles = Pick<VelaState, 'libraries' | 'titles' | 'collections' | 'rows'> & { search?: { query: string }; home?: Pick<VelaState['home'], 'value'> };
+type Titles = Pick<VelaState, 'libraries' | 'titles' | 'collections' | 'rows'> & { playerSettings?: Pick<VelaState['playerSettings'], 'episodeSpoilers'>; search?: { query: string }; home?: Pick<VelaState['home'], 'value'> };
 
 /** The route's own part of the title, or '' for Home. */
 function pagePart(pathname: string, query: URLSearchParams, state: Titles): string {
@@ -13,8 +14,11 @@ function pagePart(pathname: string, query: URLSearchParams, state: Titles): stri
     case '': return searching ? msg('page.searchFor', { query: searching }) : '';
     case 'library': return state.libraries.value?.find(library => library.id === id)?.name ?? '';
     case 'title':
+    case 'disc': {
+      const card = state.titles[id]?.value?.title[0];
+      return card ? episodeSpoilerCard(card, state.playerSettings?.episodeSpoilers).name : '';
+    }
     case 'read':
-    case 'disc':
     case 'watch': return state.titles[id]?.value?.title[0]?.name ?? '';
     case 'play': return id === 'app' ? state.titles[playedId]?.value?.title[0]?.name ?? '' : msg('page.notFound');
     case 'collection': return state.collections[id]?.value?.name ?? '';

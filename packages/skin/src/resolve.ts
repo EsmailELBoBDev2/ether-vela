@@ -1048,7 +1048,7 @@ function withEpisodeTargets(tree: RNode, r: Context): RNode {
       .map(child => child.kind === 'box' && (hasPoster ? !!child.base.style['aspect-ratio'] : child === text)
         ? { ...child, id: item.id, testId: item.testId, press: details.press, label: details.label }
         : child);
-    return { ...node, item: { ...item, id: undefined, testId: undefined, press: undefined, label: undefined, children: [...children, play] } };
+    return { ...node, item: { ...item, id: undefined, testId: compile('episode-row-{card.id}', r), press: undefined, label: undefined, children: [...children, play] } };
   };
   return walk(tree);
 }

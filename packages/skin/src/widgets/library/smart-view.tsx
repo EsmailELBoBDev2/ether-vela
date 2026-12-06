@@ -6,6 +6,7 @@ import { FocusPressable } from '../../focus';
 import { useHost, type WidgetProps } from '../../host';
 import { useLook } from '../common/look';
 import { timelineGroups, watchedTime } from './timeline';
+import { episodeSpoilerCard } from '../../episode-spoilers';
 import { watchedMark } from '../../vocabulary';
 
 function WatchState({ card }: { card: Card }) {
@@ -21,10 +22,11 @@ function WatchState({ card }: { card: Card }) {
   </View>;
 }
 
-function SmartRow({ card, timeline = false }: { card: Card; timeline?: boolean }) {
+function SmartRow({ card: item, timeline = false }: { card: Card; timeline?: boolean }) {
   const host = useHost();
   const look = useLook();
   const [focused, setFocused] = useState(false);
+  const card = episodeSpoilerCard(item, host.env.episodeSpoilers);
   const small = !!host.env.small;
   const width = small ? 104 : 148;
   const height = Math.round(width * 9 / 16);

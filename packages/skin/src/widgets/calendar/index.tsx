@@ -1,3 +1,4 @@
+import { episodeSpoilersFor, numberedEpisode } from '../../episode-spoilers';
 import { controlHeight } from '../../control-height';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
@@ -57,15 +58,27 @@ export function CalendarWidget(props: Props) {
   const top = usePageTop(host) + length('12px');
   const controlHeight = compactToolbar ? 32 : length(navBase.height!);
   const toolbarGap = compactToolbar ? 4 : length('10px');
+  const episodeSpoilers = host.env.episodeSpoilers;
   const byDay = useMemo(() => {
     const days = new Map<string, CalendarItem[]>();
-    for (const event of answer.value ?? noEvents) {
+    for (const item of answer.value ?? noEvents) {
+      const hide = episodeSpoilersFor({
+        kind: item.kind, played: item.watched || item.title.watch?.played === true,
+        progressSeconds: item.title.watch?.positionSeconds ?? 0,
+      }, episodeSpoilers);
+      const name = hide?.hideEpisodeNames ? numberedEpisode(item.episode ?? item.title.episodeNumber ?? 0) : undefined;
+      const event = {
+        ...item,
+        artwork: hide?.hideEpisodeStills ? '' : item.artwork,
+        episodeName: name ?? item.episodeName,
+        title: name && !item.show ? { ...item.title, name } : item.title,
+      };
       const events = days.get(event.date);
       if (events) events.push(event);
       else days.set(event.date, [event]);
     }
     return days;
-  }, [answer.value]);
+  }, [answer.value, episodeSpoilers]);
   const weeks = useMemo(() => Array.from({ length: window.days.length / 7 },
     (_, index) => window.days.slice(index * 7, index * 7 + 7)), [window.days]);
   const [gridHeight, setGridHeight] = useState(0);

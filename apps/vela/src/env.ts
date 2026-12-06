@@ -55,6 +55,7 @@ export function environment({ state, view, live, route, entry, library, width, h
   const selectedDetail = selectedDetailRaw ? detailDateDisplay(selectedDetailRaw, dateDisplay) : undefined;
   return {
     confirmExit,
+    episodeSpoilers: state.playerSettings.episodeSpoilers,
     trailerPreviews: state.playerSettings.trailerPreviews,
     canVisualize: canVisualize === true,
     viewer: state.auth.viewer,
@@ -118,7 +119,7 @@ export function createEnvironmentReader() {
       route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
       resume, view.flags, view.heroIndex, view.heldHero, view.still,
       input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, state.previews.rowId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit, state.playerSettings.trailerPreviews,
-      state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];
+      state.playerSettings.episodeSpoilers, state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];
     const key = `${route}:${entry}:${library ?? ''}`, previous = routes.get(key);
     if (previous && inputs.every((v, i) => v === previous.inputs[i])) return previous.env;
     const env = environment(input, resume);
