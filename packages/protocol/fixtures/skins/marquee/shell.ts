@@ -499,6 +499,7 @@ const drawer: Node[] = [
       left: '0px',
       bottom: '0px',
       'z-index': '41',
+      'padding-top': 'env(safe-area-inset-top)',
       width: 'min(300px, 84vw)',
       'box-sizing': 'border-box',
       display: 'flex',

@@ -176,7 +176,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
 }
 
 type MenuAction = Pick<CardContextAction, 'id' | 'label' | 'group' | 'tone'> & {
-  icon: CardContextAction['icon'] | 'up' | 'down';
+  icon: CardContextAction['icon'] | 'hide' | 'up' | 'down';
 };
 
 export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, anchor, mode, opener, actions, busy = false, error, close, run }: {
@@ -395,7 +395,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
     play: 'play-fill', restart: 'restart', info: 'info', checked: 'check-circle', unchecked: 'circle',
     external: 'external', copy: 'copy', 'thumbs-up': 'thumbs-up', 'thumbs-down': 'thumbs-down',
     heart: 'heart', 'heart-filled': 'heart-fill', bookmark: 'bookmark', 'bookmark-filled': 'bookmark-fill',
-    remove: 'remove', show: 'layers', season: 'list', 'playlist-add': 'playlist-add', multiview: 'multiview',
+    remove: 'remove', hide: 'eye-off', show: 'layers', season: 'list', 'playlist-add': 'playlist-add', multiview: 'multiview',
     up: 'arrow-up', down: 'arrow-down', 'play-next': 'play-next', queue: 'queue', artist: 'artist', album: 'album',
   };
   const move = (event: NativeSyntheticEvent<unknown> & { key?: string; currentTarget?: unknown }) => {

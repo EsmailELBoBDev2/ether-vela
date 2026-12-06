@@ -24,7 +24,7 @@ export function LibraryContextMenu({ library, anchor, mode, opener, close }: {
   const actions = [
     ...(at > 0 ? [{ id: 'move-up', label: msg('libraries.moveUp'), icon: 'up', group: 'details' }] as const : []),
     ...(at < visible.length - 1 ? [{ id: 'move-down', label: msg('libraries.moveDown'), icon: 'down', group: 'details' }] as const : []),
-    { id: 'hide', label: msg('libraries.hide'), icon: 'remove', group: 'details' } as const,
+    { id: 'hide', label: msg('libraries.hide'), icon: 'hide', group: 'details' } as const,
     ...(rows.some(row => row.hidden) ? [{ id: 'show-hidden', label: msg('libraries.showHidden'), icon: 'show', group: 'details' }] as const : []),
   ];
   return <AnchoredContextMenu title={library.name} anchor={anchor} mode={mode} opener={opener} close={close} actions={actions}
