@@ -3,7 +3,7 @@ import { SKIP_MODES, SEEK_STEP_SECONDS, UP_NEXT_SECONDS } from '@vela/core';
 // audio, quality (grouped by resolution, each by its bitrate and what it needs, with the info
 // card's switch) and speed. Items the engine cannot switch to right now stay listed, dimmed.
 import { SubtitleSearch, SubtitleSearchEntry } from './subtitle-search';
-import { clock, msg, number, sleepLeftMs, STREAMING_QUALITIES, type StreamingQuality, type StreamingSettings } from '@vela/core';
+import { clock, msg, number, sleepLeftMs, type StreamingQuality, type StreamingSettings } from '@vela/core';
 import { useEffect } from 'react';
 import { useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
@@ -12,6 +12,7 @@ import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoic
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
+import { autoplayChoices, stillWatchingChoices, stillWatchingCount, streamingChoices, streamingNetworkName } from '../playback-settings';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
 
@@ -329,20 +330,18 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   ];
 }
 
-const STREAMING_LABELS: Record<StreamingQuality, string> = { original: 'player.streaming.original', '1080p': '1080p', '720p': '720p', '480p': '480p' };
-
 /** The streaming cap for each network type, applied from the next start. */
 function StreamingSettingsRows({ look, streaming }: { look: PlayerLook; streaming: NonNullable<PlayerChromeState['streaming']> }) {
-  const options = STREAMING_QUALITIES.map(value => ({ value, label: value === 'original' ? msg(STREAMING_LABELS[value]) : STREAMING_LABELS[value] }));
+  const options = streamingChoices();
   const pick = (network: keyof StreamingSettings) => (value: string) => {
     if (value !== streaming.settings[network]) streaming.set({ [network]: value as StreamingQuality });
   };
   return (
     <>
       <MenuHeading look={look} text={msg('player.streaming')} />
-      <SegmentRow look={look} name={msg(look.tv ? 'player.streaming.unmetered' : 'player.streaming.wifi')} enabled
+      <SegmentRow look={look} name={streamingNetworkName('wifi', look.tv)} enabled
         current={streaming.settings.wifi} options={options} onPick={pick('wifi')} />
-      <SegmentRow look={look} name={msg(look.tv ? 'player.streaming.metered' : 'player.streaming.mobile')} enabled
+      <SegmentRow look={look} name={streamingNetworkName('mobile', look.tv)} enabled
         current={streaming.settings.mobile} options={options} onPick={pick('mobile')} />
       <MenuHeading look={look} text={msg(streaming.metered ? 'player.streaming.onMobile' : 'player.streaming.nextTitle')} />
     </>
@@ -381,17 +380,13 @@ function AutoplaySettingsRows({ look, autoplay, choices, setChoice }: Pick<Choic
   return (
     <>
       <SegmentRow look={look} name={msg('player.autoplayNext')} enabled current={autoplay.enabled ? 'on' : 'off'}
-        options={[{ value: 'on', label: msg('player.autoplayOn') }, { value: 'off', label: msg('ui.off') }]}
+        options={autoplayChoices()}
         onPick={value => autoplay.setEnabled(value === 'on')} />
       {choices && setChoice ? <SegmentRow look={look} name={msg('player.upNextCountdown')} enabled={autoplay.enabled}
         current={String(choices.upNextSeconds)} options={secondsOptions(UP_NEXT_SECONDS)}
         onPick={value => { const seconds = UP_NEXT_SECONDS.find(seconds => String(seconds) === value); if (seconds) setChoice('upNextSeconds', seconds); }} /> : null}
       <SegmentRow look={look} name={msg('player.stillWatching')} enabled={autoplay.enabled}
-        current={String(autoplay.promptAfter)} options={[
-          { value: '3', label: msg('player.autoplayAfter', { count: 3 }) },
-          { value: '5', label: msg('player.autoplayAfter', { count: 5 }) },
-          { value: '0', label: msg('ui.off') },
-        ]} onPick={value => autoplay.setPromptAfter(value === '5' ? 5 : value === '3' ? 3 : 0)} />
+        current={String(autoplay.promptAfter)} options={stillWatchingChoices()} onPick={value => autoplay.setPromptAfter(stillWatchingCount(value))} />
     </>
   );
 }

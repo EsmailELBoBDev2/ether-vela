@@ -1,0 +1,42 @@
+// Settings (/settings), from the profile menu. The screen is the skin's, the same on every device;
+// this route gives it the safe area, the page's colour and Back to wherever it was opened from.
+import { HostContext } from '@vela/skin/src/host';
+import { holdBack } from '@vela/skin/src/menu-key';
+import { isTvFocus } from '@vela/skin/src/tv-focus';
+import { useLook } from '@vela/skin/src/widgets/common/look';
+import { SettingsScreen } from '@vela/skin/src/widgets/settings';
+import { useFocusEffect, useIsFocused } from 'expo-router';
+import { useCallback } from 'react';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { FocusBoundary } from '../src/focus-boundary';
+import { useNativeDismissal } from '../src/native-dismissal';
+import { backToOrigin } from '../src/router';
+import { useVela } from '../src/vela';
+
+const leaveSettings = () => backToOrigin();
+
+export default function Settings() {
+  const { host } = useVela();
+  const skin = host('home', '');
+  const active = useIsFocused();
+  useFocusEffect(useCallback(() => {
+    if (!isTvFocus()) return;
+    return holdBack(() => { leaveSettings(); return true; }, { route: true });
+  }, []));
+  // tvOS can close the contained modal on Menu without the navigator hearing of it.
+  useNativeDismissal();
+  return skin ? (
+    <FocusBoundary active={active} enterWhenReady trap style={{ flex: 1 }}>
+      <HostContext.Provider value={skin}><SettingsPage /></HostContext.Provider>
+    </FocusBoundary>
+  ) : null;
+}
+
+function SettingsPage() {
+  const { ui } = useLook();
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: ui.page }}>
+      <SettingsScreen onBack={leaveSettings} />
+    </SafeAreaView>
+  );
+}
