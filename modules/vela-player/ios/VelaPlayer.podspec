@@ -51,7 +51,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   spm_dependency(s, url: 'https://github.com/superuser404notfound/AetherEngine',
-    requirement: {kind: 'exactVersion', version: '7.70.0'}, products: ['AetherEngine'])
+    requirement: {kind: 'exactVersion', version: '7.78.0'}, products: ['AetherEngine'])
 
   s.frameworks = 'AVKit', 'AVFoundation', 'CoreAudio', 'AudioToolbox', 'CoreVideo', 'CoreFoundation',
                  'CoreMedia', 'GameController', 'Metal', 'VideoToolbox', 'QuartzCore', 'Network', 'Accelerate', 'JavaScriptCore'

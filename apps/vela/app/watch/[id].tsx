@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type PlaybackTarget } from '@vela/core';
-import { onVideoBeneathPage, pictureInPicture, VelaPlayerView } from '@vela/player';
+import { liveScrubSeek, onVideoBeneathPage, pictureInPicture, VelaPlayerView } from '@vela/player';
 import type { DetailModel } from '@vela/skin';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
@@ -219,7 +219,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, title, close, nextEpisode, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), title, close, nextEpisode, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan || episodeHandoff !== null ? (
         <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

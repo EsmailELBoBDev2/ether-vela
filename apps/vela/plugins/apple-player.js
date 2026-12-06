@@ -111,7 +111,7 @@ function withApplePlayer(config) {
       objects.XCRemoteSwiftPackageReference[ref].requirement = { kind: 'exactVersion', version };
       return ref;
     };
-    const id = pin('FFmpegBuild', '3.15.0');
+    const id = pin('FFmpegBuild', '3.19.3');
     // The TrueHDObjectAudio trait's decoder floats on its minor inside AetherEngine; the app pins it.
     pin('LibTrueHD', '3.2.0');
     // CocoaPods compiles the static engine, but Xcode needs app product references

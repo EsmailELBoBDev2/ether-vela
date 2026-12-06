@@ -135,6 +135,7 @@ public final class VelaPlayerModule: Module {
 
     public func definition() -> ModuleDefinition {
         Name("VelaPlayer")
+        Constant("liveScrubSeek") { false }
 
         AsyncFunction("sampleUIFrames") { (enabled: Bool) -> [String: Any] in
             let result = UIFrameTiming.shared.sample(enabled)

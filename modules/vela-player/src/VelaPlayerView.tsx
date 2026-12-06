@@ -32,6 +32,7 @@ interface NativeMediaAccess {
 }
 
 interface NativeModule {
+  liveScrubSeek?: boolean;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
@@ -76,6 +77,7 @@ interface NativeViewProps {
 const nativeModule = requireNativeModule<NativeModule>('VelaPlayer');
 const NativeView = requireNativeViewManager<NativeViewProps>('VelaPlayer');
 const apple = Platform.OS === 'ios';
+export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
 
 /** UI display-link intervals for opt-in benchmarks; missed opportunities are not GPU measurements. */
 export const sampleUIFrames = (enabled: boolean): Promise<Record<string, number> | undefined> =>

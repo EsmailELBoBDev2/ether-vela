@@ -51,3 +51,23 @@ test('native measurement keeps the latest release coordinate while layout is pen
   finishMeasurement!(15, 0, 200);
   expect(scrubResult(press, 100)).toEqual({ preview: null, seek: 25 });
 });
+
+test('live scrub starts on movement, previews every move and throttles seeks to 250 ms', () => {
+  const press: ScrubGesture = { pageX: 20, released: false, bounds: { x: 0, width: 100 } };
+  expect(scrubResult(press, 100, 0)).toEqual({ preview: 20, seek: null });
+  const drag = { ...press, moved: true, pageX: 40 };
+  expect(scrubResult(drag, 100, 10)).toEqual({ preview: 40, seek: 40 });
+  const next = { ...drag, pageX: 60, lastSeek: { seconds: 40, at: 10 } };
+  expect(scrubResult(next, 100, 259)).toEqual({ preview: 60, seek: null });
+  expect(scrubResult(next, 100, 260)).toEqual({ preview: 60, seek: 60 });
+  expect(scrubResult({ ...next, pageX: 40 }, 100, 260)).toEqual({ preview: 40, seek: null });
+  expect(scrubResult(next, 100)).toEqual({ preview: 60, seek: null });
+});
+
+test('release skips an already-sent target and immediately sends a different one', () => {
+  const release: ScrubGesture = {
+    pageX: 35, released: true, moved: true, bounds: { x: 0, width: 100 }, lastSeek: { seconds: 35, at: 200 },
+  };
+  expect(scrubResult(release, 100, 201)).toEqual({ preview: null, seek: null });
+  expect(scrubResult({ ...release, pageX: 75 }, 100, 201)).toEqual({ preview: null, seek: 75 });
+});

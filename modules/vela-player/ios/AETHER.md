@@ -1,6 +1,6 @@
 # Apple playback
 
-Vela's tvOS and iOS apps use AetherEngine 7.70.0 exclusively. AVPlayer and
+Vela's tvOS and iOS apps use AetherEngine 7.78.0 exclusively. AVPlayer and
 software decoding are routes inside that engine. No MPVKit, libmpv, MoltenVK,
 libplacebo or mpv-only libraries are linked or bundled on Apple mobile
 platforms; libass is Vela's own subtitle renderer (Subtitles, below). The macOS Electron host reuses these playback sources through an AppKit rendering
@@ -9,7 +9,7 @@ implementations. See `apps/vela-desktop/NATIVE_PLAYER.md` for the IPC contract.
 
 The pod compiles only the AetherEngine product, with no optional traits or GPL
 products. The Expo apple-player plugin pins its LGPL FFmpegBuild dependency to
-3.15.0. Aether's own dynamic AetherLib frameworks supply FFmpeg; there is no
+3.19.3. Aether's own dynamic AetherLib frameworks supply FFmpeg; there is no
 second provider or static FFmpeg symbol override. Deployment targets are 18.0.
 
 ## Audio and picture delivery
@@ -144,7 +144,20 @@ evicts history behind the playhead and waits instead of writing past it. Session
 `session.lock` no live engine holds (AetherEngine keeps an flock on it for a session's lifetime) are
 swept at launch and before every load. If the volume still runs out, the title reloads at its position
 with half the share (twice at most) instead of asking the server for a transcode, which needs the same
-disk. The earlier "no Vela cache sizing policy ships" decision above is superseded.
+disk. The historical runs below used the engine defaults before this policy shipped.
+
+**AetherEngine 7.78.0.** Progressive segment delivery stays enabled. On the
+loopback VOD route AVPlayer can begin reading the staging segment in roughly
+half-second fragments while the muxer is still writing it. Aether's
+`SegmentCache` still admits staging writes against the configured hard limit and
+free-space reserve, so the Vela sizing and recovery policy still applies. The
+upstream startup path now reports `storageExhausted` if the volume fills before
+the first segment. See the [7.75.0 and 7.76.0 release notes](https://github.com/superuser404notfound/AetherEngine/blob/7.78.0/CHANGELOG.md#7760---2026-11-26)
+and [segment cache source](https://github.com/superuser404notfound/AetherEngine/blob/7.78.0/Sources/AetherEngine/Video/SegmentCache.swift).
+
+Since 7.75.0, container font attachments can arrive after the first frame. Vela
+reads the current `engine.fontAttachments` when drawing ASS subtitles and
+registers newly arrived fonts with libass on subsequent draws.
 
 **Needs a real receiver** (the simulator outputs none of this): TrueHD Atmos and DTS:X showing Atmos,
 E-AC-3 JOC showing Atmos, lossless 7.1 reaching the receiver as 8-channel PCM, Dolby Digital Plus 5.1
@@ -342,9 +355,9 @@ changed and the temporary Fall lab pin was removed.
 ## Distribution notices
 
 AetherEngine: LGPL-3.0 with App Store exception, unmodified source:
-https://github.com/superuser404notfound/AetherEngine/tree/7.70.0 .
-FFmpegBuild 3.15.0: dynamic LGPL FFmpeg provider and dependency notices:
-https://github.com/superuser404notfound/FFmpegBuild/tree/3.15.0 .
+https://github.com/superuser404notfound/AetherEngine/tree/7.78.0 .
+FFmpegBuild 3.19.3: dynamic LGPL FFmpeg provider and dependency notices:
+https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3 .
 LibDovi and Anime4K: MIT. The VelaPlayerLicenses resource bundle carries their
 texts and FFmpegBuild's LGPL, dav1d, zimg and libzvbi notices, and ass/build.sh's
 libass (ISC), HarfBuzz (MIT), FreeType (FTL) and FriBidi (LGPL-2.1, with
