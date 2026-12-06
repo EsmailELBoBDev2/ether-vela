@@ -38,6 +38,8 @@ interface Props {
   retry(): void;
 }
 
+type DisplayEvent = CalendarItem & { hideArtwork?: boolean };
+
 const noEvents: CalendarItem[] = [];
 const modes = ['month', 'week'] as const;
 const filters = Object.keys(CALENDAR_FILTERS) as CalendarFilter[];
@@ -60,7 +62,7 @@ export function CalendarWidget(props: Props) {
   const toolbarGap = compactToolbar ? 4 : length('10px');
   const episodeSpoilers = host.env.episodeSpoilers;
   const byDay = useMemo(() => {
-    const days = new Map<string, CalendarItem[]>();
+    const days = new Map<string, DisplayEvent[]>();
     for (const item of answer.value ?? noEvents) {
       const hide = episodeSpoilersFor({
         kind: item.kind, played: item.watched || item.title.watch?.played === true,
@@ -69,7 +71,7 @@ export function CalendarWidget(props: Props) {
       const name = hide?.hideEpisodeNames ? numberedEpisode(item.episode ?? item.title.episodeNumber ?? 0) : undefined;
       const event = {
         ...item,
-        artwork: hide?.hideEpisodeStills ? '' : item.artwork,
+        hideArtwork: hide?.hideEpisodeStills,
         episodeName: name ?? item.episodeName,
         title: name && !item.show ? { ...item.title, name } : item.title,
       };
@@ -280,7 +282,7 @@ function Chip({ label, text, selected, expanded, onPress, testID, height, compac
 }
 
 const WeekColumn = memo(function WeekColumn({ day, today, events, locale, timezone, gap, width, open, ...controls }: Controls & {
-  day: string; today: boolean; events: CalendarItem[]; locale: string; timezone: string; gap: number; width: number; open(target: string): void;
+  day: string; today: boolean; events: DisplayEvent[]; locale: string; timezone: string; gap: number; width: number; open(target: string): void;
 }) {
   const { look, scale } = controls;
   return <View testID={`calendar-day-${day}`} style={{
@@ -306,7 +308,7 @@ const WeekColumn = memo(function WeekColumn({ day, today, events, locale, timezo
 });
 
 const MonthCell = memo(function MonthCell({ day, today, outside, events, locale, gap, width, cellHeader, itemHeight, slots, showDay, open, ...controls }: Controls & {
-  day: string; today: boolean; outside: boolean; events: CalendarItem[]; locale: string; gap: number; width: number;
+  day: string; today: boolean; outside: boolean; events: DisplayEvent[]; locale: string; gap: number; width: number;
   cellHeader: number; itemHeight: number; slots: number; showDay(day: string): void; open(target: string): void;
 }) {
   const { look, scale } = controls;
@@ -343,7 +345,7 @@ function eventName(event: CalendarItem) {
 }
 
 const MonthEvent = memo(function MonthEvent({ event, height, width, open, ...controls }: Controls & {
-  event: CalendarItem; height: number; width: number; open(target: string): void;
+  event: DisplayEvent; height: number; width: number; open(target: string): void;
 }) {
   const { look, scale } = controls;
   const title = eventName(event);
@@ -355,9 +357,7 @@ const MonthEvent = memo(function MonthEvent({ event, height, width, open, ...con
     height, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap, paddingHorizontal: padding,
     borderWidth: 1, borderColor: look.edge, borderRadius: 5 * scale, backgroundColor: look.control,
   }}>
-    {event.artwork ? <Image source={event.artwork} recyclingKey={event.id} style={{
-      width: art, aspectRatio: 1.1, borderRadius: 3,
-    }} /> : null}
+    <EventArtwork event={event} placeholder={look.logoTile} style={{ width: art, aspectRatio: 1.1, borderRadius: 3 }} />
     <View style={{ flex: 1, minWidth: 0 }}>
       <TitleLines title={title} width={width - (art ? art + gap : 0) - 2 * padding - 2}
         size={Math.max(8, 12 * scale)} limit={2} minimum={narrow ? 6 : undefined} look={look} />
@@ -366,7 +366,7 @@ const MonthEvent = memo(function MonthEvent({ event, height, width, open, ...con
 });
 
 const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet, width, ...controls }: Controls & {
-  event: CalendarItem; locale: string; timezone: string; open(target: string): void; sheet?: boolean; width: number;
+  event: DisplayEvent; locale: string; timezone: string; open(target: string): void; sheet?: boolean; width: number;
 }) {
   const { look, scale } = controls;
   const title = eventName(event);
@@ -390,10 +390,10 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
     style={{ borderWidth: 1, borderColor: look.edge, borderRadius: look.radiusTile, flexShrink: 0,
       overflow: 'hidden', backgroundColor: look.control, flexDirection: sheet ? 'row' : 'column',
       ...(sheet && { alignItems: 'center', padding: 6 * scale, gap: 10 * scale }) }}>
-    {event.artwork ? <Image source={event.artwork} recyclingKey={event.id} contentFit="cover" style={{
+    <EventArtwork event={event} placeholder={look.logoTile} style={{
       width: sheet ? 96 * scale : '100%', aspectRatio: !sheet && narrow ? 2 : 1.7, backgroundColor: look.logoTile,
       ...(sheet && { borderRadius: look.radiusCell }),
-    }} /> : null}
+    }} />
     <View style={{ ...(sheet && { flex: 1 }), padding: 3 * scale, gap: 3 * scale }}>
       <TitleLines title={title} width={titleWidth} size={Math.max(8, (narrow ? 14 : 15) * scale)} limit={3} look={look} />
       {episodeText ? <Text numberOfLines={1} style={{ ...look.font(650), color: look.inkSecondary, fontSize: Math.max(9, 12 * scale) }}>
@@ -409,6 +409,16 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
     </View>
   </Control>;
 });
+
+function EventArtwork({ event, style, placeholder }: {
+  event: DisplayEvent;
+  style: Pick<ViewStyle, 'width' | 'aspectRatio' | 'borderRadius' | 'backgroundColor'>;
+  placeholder: string;
+}) {
+  if (!event.artwork) return null;
+  if (event.hideArtwork) return <View testID="calendar-hidden-art" style={[style, { backgroundColor: placeholder }]} />;
+  return <Image source={event.artwork} recyclingKey={event.id} contentFit="cover" style={style} />;
+}
 
 function TitleLines({ title, width, size, limit, minimum, look }: {
   title: string; width: number; size: number; limit: number; minimum?: number; look: Look;

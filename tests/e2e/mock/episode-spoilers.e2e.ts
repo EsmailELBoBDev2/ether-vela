@@ -46,6 +46,11 @@ test('Episode rows keep watched and resumed metadata and remember the three spoi
   await expect(screen.getByRole('heading', 'Episode 3', { exact: true })).toBeVisible();
   await expect(screen.getByTestId('detail-summary-text')).toHaveCount(0);
   await expect.poll(() => browser.evaluate(() => document.title)).toBe('Episode 3 – Demo Server');
+
+  await app.open('/vela/calendar');
+  const event = screen.getByTestId('calendar-event-release:episode-1-3');
+  await expect(event).toHaveAttribute('aria-label', /^Meridian Station, S1 · E3, Episode 3,/);
+  await expect(event.getByTestId('calendar-hidden-art')).toBeVisible();
 });
 
 test('Up Next conceals the next unplayed episode through the credits and reveals it on play', async ({ app, browser, screen }) => {
