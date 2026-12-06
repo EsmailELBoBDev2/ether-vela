@@ -151,6 +151,8 @@ export const SYMBOLS: Record<string, SymbolSpec> = {
   circle: { paths: ['M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'], stroke: true },
   search: { paths: ['M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20 20'], stroke: true },
   lock: { paths: ['M6.5 11h11v9h-11zM8.5 11V8a3.5 3.5 0 0 1 7 0v3'], stroke: true },
+  'arrow-up': { paths: ['M12 19V5m-6 6 6-6 6 6'], stroke: true },
+  'arrow-down': { paths: ['M12 5v14m-6-6 6 6 6-6'], stroke: true },
   'forward-chevron': { paths: ['M9 5l7 7-7 7'], stroke: true },
   back: { paths: ['M15 5l-7 7 7 7'], stroke: true },
   alert: { paths: ['M12 3.5l9.5 16.5h-19zM12 10v4.5M12 17.4v.1'], stroke: true },

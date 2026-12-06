@@ -12,6 +12,7 @@ import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
+import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
@@ -534,30 +535,34 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
+  const library = ctx.dest && env.canManageLibraries && ctx.dest.kind !== 'screen' && ctx.dest.kind !== 'calendar'
+    && ((node.press?.action === 'library' && cardArg === ctx.dest.id)
+      || (node.press?.action === 'live' && ctx.dest.kind === 'live')) ? ctx.dest : undefined;
+  const hasContextMenu = !disabled && (!!cardPrimary || !!library);
   const searchCard = ctx.card && (ctx.searchResult || ctx.searchSource || ctx.searchTitle)
     && (node.press?.action === 'openSearchResult' || cardPrimary?.action === 'select');
   const searchLayout = useSearchCardLayout(searchTimingEnabled && searchCard && ctx.index === 0 ? env.search : undefined, ctx.card?.id);
   const openAnchoredMenu = useCallback((mode: CardMenuOpenMode) => {
-    if (!cardPrimary) return;
+    if (!hasContextMenu) return;
     if (mode !== 'keyboard') {
       suppressPress.current = true;
       setTimeout(() => { suppressPress.current = false; }, 500);
     }
     const target = buttonRef.current as (Focusable & { measureInWindow?(callback: (x: number, y: number, width: number, height: number) => void): void }) | null;
     target?.measureInWindow?.((x, y, width, height) => setCardMenu({ mode, anchor: { kind: 'card', rect: { left: x, top: y, right: x + width, bottom: y + height } } }));
-  }, [cardPrimary?.action, cardPrimary?.arg]);
+  }, [hasContextMenu]);
   const openPointerMenu = useCallback((e: { preventDefault(): void; stopPropagation(): void; clientX?: number; clientY?: number; nativeEvent?: { clientX?: number; clientY?: number; pageX?: number; pageY?: number } }) => {
-    if (!cardPrimary) return;
+    if (!hasContextMenu) return;
     e.preventDefault(); e.stopPropagation();
     const x = e.clientX ?? e.nativeEvent?.clientX ?? e.nativeEvent?.pageX ?? 0;
     const y = e.clientY ?? e.nativeEvent?.clientY ?? e.nativeEvent?.pageY ?? 0;
     setCardMenu({ mode: 'pointer', anchor: { kind: 'point', point: { x, y } } });
-  }, [cardPrimary?.action, cardPrimary?.arg]);
-  const tvMenuOpen = Platform.isTV && cardMenu !== null && !!cardPrimary;
+  }, [hasContextMenu]);
+  const tvMenuOpen = Platform.isTV && cardMenu !== null && hasContextMenu;
   // The TV modal can take focus in a separate window without blurring the opener.
   const cardUi = tvMenuOpen ? { hover: false, focus: false, active: false } : ui;
-  useFocusedTVKeys(cardUi.focus && !!cardPrimary, event => {
-    if (!cardPrimary) return;
+  useFocusedTVKeys(cardUi.focus && hasContextMenu, event => {
+    if (!hasContextMenu) return;
     // Android TV's Menu key opens the card's menu; tvOS's Menu is Back (it reaches here while anything
     // holds Back, a section's root included), so there only a long select does.
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
@@ -934,7 +939,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       const unfocusPrimary = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
         ? focusTarget(`detail-play:${env.detail?.title[0]?.id}`)(target) : undefined;
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
-      const contextTarget = web && cardPrimary ? target as unknown as HTMLElement : undefined;
+      const contextTarget = web && hasContextMenu ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
       if (contextTarget && contextHandler) contextTarget.addEventListener('contextmenu', contextHandler);
       const arg = press ? fill(press.arg, ctx, env) : '';
@@ -1012,7 +1017,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
             if (target !== null) host.dispatch('pickHero', String(target));
             return;
           }
-          if (cardPrimary && (key === 'ContextMenu' || (key === 'F10' && (event as unknown as { shiftKey?: boolean }).shiftKey))) {
+          if (hasContextMenu && (key === 'ContextMenu' || (key === 'F10' && (event as unknown as { shiftKey?: boolean }).shiftKey))) {
             event.preventDefault(); event.stopPropagation(); openAnchoredMenu('keyboard'); return;
           }
           if (cardPrimary && moveWebRowFocus(event.currentTarget as unknown as HTMLElement, key)) {
@@ -1023,8 +1028,8 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
         {...(web ? pressAria(a11y, node, expanded) : {})}
         {...(web && node.directionalFocus === false ? { tabIndex: -1 } : {})}
         {...(heroSegment ? { 'aria-current': ctx.index === env.heroIndex ? 'true' : undefined } : {})}
-        onLongPress={cardPrimary ? () => openAnchoredMenu(Platform.isTV ? 'tv' : 'touch') : undefined}
-        {...(web && cardPrimary ? { onContextMenu: openPointerMenu } : {})}
+        onLongPress={hasContextMenu ? () => openAnchoredMenu(Platform.isTV ? 'tv' : 'touch') : undefined}
+        {...(web && hasContextMenu ? { onContextMenu: openPointerMenu } : {})}
         onPress={onPress}
         onLayout={titleControl && titleChrome ? () => {
           const target = buttonRef.current as ComponentRef<typeof View> | null;
@@ -1155,6 +1160,8 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
         : <View style={stack ? stackedActions : { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '100%' }}>{element}<SkinNode node={restart} ctx={ctx} /></View>;
     }
   }
+  if (cardMenu && library) element = <>{element}<LibraryContextMenu library={library}
+    anchor={cardMenu.anchor} mode={cardMenu.mode} opener={buttonRef.current} close={() => setCardMenu(null)} /></>;
   if (cardMenu && cardPrimary && menuCard) element = <>{element}<CardContextMenu card={menuCard} primary={cardPrimary} href={cardHref} anchor={cardMenu.anchor} mode={cardMenu.mode} opener={buttonRef.current} continueWatching={ctx.row?.purpose === 'continue'} close={() => setCardMenu(null)} /></>;
   if (masked) element = <Mask linear={fx.mask} radial={fx.radialMask} style={geometry}>{element}</Mask>;
   if (node.escape?.length) {

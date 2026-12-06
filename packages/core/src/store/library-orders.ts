@@ -64,12 +64,12 @@ export class LibraryOrders {
     this.box.update('libraryOrders', current => ({ ...loaded, ...current }));
   }
 
-  moveUp(id: string): void {
-    this.change(preference => moveLibrary(manageableLibraries(this.box.get()), preference, id, -1));
+  moveUp(id: string, visibleOnly = false): void {
+    this.change(preference => moveLibrary(manageableLibraries(this.box.get()), preference, id, -1, visibleOnly));
   }
 
-  moveDown(id: string): void {
-    this.change(preference => moveLibrary(manageableLibraries(this.box.get()), preference, id, 1));
+  moveDown(id: string, visibleOnly = false): void {
+    this.change(preference => moveLibrary(manageableLibraries(this.box.get()), preference, id, 1, visibleOnly));
   }
 
   setHidden(id: string, hidden: boolean): void {

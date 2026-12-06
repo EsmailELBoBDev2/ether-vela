@@ -186,21 +186,35 @@ describe('Manage libraries release gate', () => {
     }
   });
 
-  test('Enter on a move keeps focus in the moved row, also once it reaches the end', async ({ app, browser, screen }) => {
+  test('arrows from Back reach row controls and a move keeps focus in the moved row, also once it reaches the end', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1440, height: 900 });
     try {
       await openManager(screen);
       await expect.poll(() => managerRows(browser)).toEqual(['movies', 'shows', 'documentaries', ...later]);
-      const middle = screen.getByRole('button', 'Move TV Shows down');
-      await middle.focus();
-      await middle.press('Enter');
+      const { keyboard } = runningBrowserPage(new URL(await browser.url()).origin);
+      const focused = () => expect.poll(() => focusedRow(browser));
+      await focused().toEqual({ row: '', label: 'Back' });
+      await keyboard.press('ArrowDown');
+      await focused().toEqual({ row: 'library-row-movies', label: 'Hide Movies' });
+      await keyboard.press('Enter');
+      await expect(screen.getByRole('button', 'Show Movies')).toBeVisible();
+      await keyboard.press('Enter');
+      await keyboard.press('ArrowRight');
+      await focused().toEqual({ row: 'library-row-movies', label: 'Move Movies down' });
+      await keyboard.press('ArrowDown');
+      await focused().toEqual({ row: 'library-row-shows', label: 'Move TV Shows down' });
+      await keyboard.press('ArrowLeft');
+      await focused().toEqual({ row: 'library-row-shows', label: 'Move TV Shows up' });
+      await keyboard.press('ArrowRight');
+      await keyboard.press('Enter');
       await expect.poll(() => managerRows(browser)).toEqual(['movies', 'documentaries', 'shows', ...later]);
-      await expect.poll(() => focusedRow(browser)).toEqual({ row: 'library-row-shows', label: 'Move TV Shows down' });
+      await focused().toEqual({ row: 'library-row-shows', label: 'Move TV Shows down' });
+      await app.screenshot('manage-libraries-arrow-focus');
       // Podcasts reaches the bottom: its Move down turns off and focus goes to its Move up.
-      const end = screen.getByRole('button', 'Move Podcasts down');
-      await end.focus();
-      await end.press('Enter');
+      for (const _ of later.slice(1)) await keyboard.press('ArrowDown');
+      await focused().toEqual({ row: 'library-row-podcasts', label: 'Move Podcasts down' });
+      await keyboard.press('Enter');
       await expect.poll(() => managerRows(browser)).toEqual(['movies', 'documentaries', 'shows', 'live', 'videos', 'all', 'music', 'books', 'audiobooks', 'photos', 'podcasts']);
       await expect(screen.getByRole('button', 'Move Podcasts down')).toBeDisabled();
       await expect.poll(() => focusedRow(browser)).toEqual({ row: 'library-row-podcasts', label: 'Move Podcasts up' });
@@ -208,6 +222,65 @@ describe('Manage libraries release gate', () => {
       await clearPreference(browser);
     }
   });
+
+  for (const input of ['hold', 'right-click'] as const) {
+    test(`Marquee libraries can be arranged from the sidebar by ${input}`, async ({ app, browser, screen }) => {
+      await signInMockViewer(app, screen);
+      await screen.getByTestId('profile-menu').tap();
+      await screen.getByTestId('skin-picker').tap();
+      await pickSkin(screen, 'Marquee');
+
+      const phone = input === 'hold';
+      await browser.setViewport(phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const sidebar = page.getByTestId('marquee-sidebar').filter({ visible: true });
+      const edit = sidebar.getByTestId('sidebar-manage-libraries');
+      const order = () => sidebar.locator('a[href]').evaluateAll(links => links
+        .map(link => link.getAttribute('href')).filter(href => /\/library\/(movies|shows)$/.test(href ?? '')));
+      const open = async (name: string) => {
+        const row = sidebar.getByTestId(`nav-${name}`);
+        await row.click(phone ? { delay: 850 } : { button: 'right' });
+        await expect(screen.getByRole('menu', `Actions for ${name}`)).toBeVisible();
+        await expect.poll(() => page.getByTestId('card-context-menu').evaluate(panel => Number(getComputedStyle(panel).opacity))).toBe(1);
+      };
+      const drawer = async () => {
+        if (phone) {
+          const trigger = page.getByRole('button', { name: 'Open navigation', exact: true });
+          await trigger.waitFor({ state: 'visible' });
+          if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click();
+        }
+        await edit.waitFor({ state: 'visible' });
+      };
+      const back = async () => {
+        await screen.getByRole('button', 'Back').tap();
+        await expect(screen.getByRole('heading', 'Manage libraries')).toBeHidden();
+        await drawer();
+      };
+      try {
+        await drawer();
+        await expect.poll(order).toEqual(['/vela/library/movies', '/vela/library/shows']);
+        await open('TV Shows');
+        await app.screenshot(`sidebar-library-menu-${input}`);
+        await expect(screen.getByRole('menuitem', 'Show hidden libraries')).toBeHidden();
+        await screen.getByRole('menuitem', 'Move up').tap();
+        await expect.poll(order).toEqual(['/vela/library/shows', '/vela/library/movies']);
+        await open('TV Shows');
+        await screen.getByRole('menuitem', 'Hide').tap();
+        await expect.poll(order).toEqual(['/vela/library/movies']);
+        await open('Movies');
+        await screen.getByRole('menuitem', 'Show hidden libraries').tap();
+        await screen.getByRole('button', 'Show TV Shows').tap();
+        await back();
+        await expect.poll(order).toEqual(['/vela/library/shows', '/vela/library/movies']);
+        await edit.click();
+        await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible();
+        await expect.poll(() => managerRows(browser)).toEqual(['shows', 'movies', 'documentaries', ...later]);
+      } finally {
+        await clearPreference(browser);
+        await clearSkin(browser);
+      }
+    });
+  }
 
   test('Broadcast and Index offer the manager, and a hidden Live TV leaves their navigation while Home still loads', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);

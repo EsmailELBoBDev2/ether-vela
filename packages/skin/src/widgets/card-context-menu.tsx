@@ -88,18 +88,10 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
   const host = useHost();
   const card = episodeSpoilerCard(item, host.env.episodeSpoilers);
   const vela = useVela();
-  const look = useLook();
   const showFeedback = useWatchFeedback();
   const [management, setManagement] = useState<TitleActions | null | undefined>(undefined);
-  const [menuSize, setMenuSize] = useState<Size>({ width: PANEL_WIDTH, height: 1 });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const first = useRef<ComponentRef<typeof FocusPressable> | null>(null);
-  const guide = useRef<Focusable | null>(null);
-  const layerRef = useRef<unknown>(null);
-  const pressedInLayer = useRef(false);
-  const panelRef = useRef<unknown>(null);
-
   useEffect(() => {
     let live = true;
     setManagement(undefined);
@@ -109,6 +101,104 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
       .catch(() => { if (live) setManagement(null); });
     return () => { live = false; };
   }, [vela, card.id, card.kind]);
+
+  const link = web && href ? new URL(href, window.location.href).href : undefined;
+  const multiview = useMultiview() !== null;
+  const liked = favorite?.on;
+  const { canPlaylists, favoritesAllowed } = host.env;
+  const actions = useMemo(() => cardContextActions(card, primary, management, { continueWatching, playlists: canPlaylists, favoritesAllowed, href: link, multiview, playlistEntry: canPlaylists ? playlistEntry : undefined, liked }), [card, primary, management, continueWatching, canPlaylists, favoritesAllowed, link, multiview, playlistEntry, liked]);
+  const run = useCallback(async (item: CardContextAction, dismiss: (returnFocus?: boolean) => void) => {
+    if (busy) return;
+    if (item.command.kind === 'dispatch') {
+      dismiss(false);
+      host.dispatch(item.command.action, item.command.arg);
+      return;
+    }
+    if (item.command.kind === 'openLink') {
+      dismiss(false);
+      window.open(item.command.href, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (item.command.kind === 'audio') {
+      const op = item.command.op;
+      dismiss(false);
+      const cards = await audioCardsOf(vela, card);
+      if (op === 'play') vela.audio.play({ items: cards, index: 0, source: card.media?.role === 'track' ? undefined : { id: card.id, name: card.name, kind: card.kind === 'playlist' ? 'playlist' : 'title' } });
+      else if (op === 'next') vela.audio.playNext(cards);
+      else vela.audio.addToQueue(cards);
+      return;
+    }
+    if (item.command.kind === 'removeEntry') {
+      setBusy(true);
+      await vela.playlists.removeEntry(item.command.playlistId, item.command.entryId);
+      dismiss();
+      return;
+    }
+    if (item.command.kind === 'copyLink') {
+      setBusy(true);
+      setError('');
+      try {
+        await copyLink(item.command.href);
+        dismiss();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : msg('cardMenu.copyLinkFailed'));
+        setBusy(false);
+      }
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const change = item.command.change;
+      if (favorite && change.favorite !== undefined && Object.keys(change).length === 1) {
+        // The music app likes it: its hearts, Liked Songs and Your Library change with it.
+        await favorite.set(change.favorite);
+        dismiss();
+        return;
+      }
+      await vela.catalogue.setTitleWatch(card.id, change);
+      if (change.notInterested === true) showFeedback(card.id, card.name, management?.watch.thumbsUp === true);
+      // A like from here shows in Liked Songs and Your Library as one from the heart does: their
+      // lists are read again (they were read once and kept, so the new like never appeared).
+      if ('favorite' in item.command.change) {
+        const role = card.media?.role;
+        if (vela.music.likedAvailable && role) void vela.music.liked(role, false, true);
+      }
+      dismiss();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : msg('cardMenu.actionFailed'));
+      setBusy(false);
+    }
+  }, [busy, card.id, card.name, card.media?.role, favorite, host, management, showFeedback, vela]);
+
+  return <AnchoredContextMenu title={card.name} meta={episodeLine(card)} anchor={anchor} mode={mode}
+    opener={opener} actions={actions} busy={busy} error={error} close={close} run={run} />;
+}
+
+type MenuAction = Pick<CardContextAction, 'id' | 'label' | 'group' | 'tone'> & {
+  icon: CardContextAction['icon'] | 'up' | 'down';
+};
+
+export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, anchor, mode, opener, actions, busy = false, error, close, run }: {
+  title: string;
+  meta?: string;
+  anchor: CardMenuAnchor;
+  mode: CardMenuOpenMode;
+  opener: Focusable | null;
+  actions: Action[];
+  busy?: boolean;
+  error?: string;
+  close(): void;
+  run(action: Action, dismiss: (returnFocus?: boolean) => void): void;
+}) {
+  const host = useHost();
+  const look = useLook();
+  const [menuSize, setMenuSize] = useState<Size>({ width: PANEL_WIDTH, height: 1 });
+  const first = useRef<ComponentRef<typeof FocusPressable> | null>(null);
+  const guide = useRef<Focusable | null>(null);
+  const layerRef = useRef<unknown>(null);
+  const pressedInLayer = useRef(false);
+  const panelRef = useRef<unknown>(null);
 
   // Reveal the panel once placed and keep it opaque throughout its entrance and exit.
   const measured = menuSize.height > 1;
@@ -121,11 +211,6 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
     setTimeout(close, MOTION.quick);
   }, [leaving, still, close]);
 
-  const link = web && href ? new URL(href, window.location.href).href : undefined;
-  const multiview = useMultiview() !== null;
-  const liked = favorite?.on;
-  const { canPlaylists, favoritesAllowed } = host.env;
-  const actions = useMemo(() => cardContextActions(card, primary, management, { continueWatching, playlists: canPlaylists, favoritesAllowed, href: link, multiview, playlistEntry: canPlaylists ? playlistEntry : undefined, liked }), [card, primary, management, continueWatching, canPlaylists, favoritesAllowed, link, multiview, playlistEntry, liked]);
   const focusFirst = mode === 'keyboard' || mode === 'tv';
   useEffect(() => {
     if (!focusFirst || menuSize.height <= 1) return;
@@ -200,70 +285,6 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
     };
   }, [close, mode, opener]);
 
-  const run = useCallback(async (item: CardContextAction) => {
-    if (busy) return;
-    if (item.command.kind === 'dispatch') {
-      dismiss(false);
-      host.dispatch(item.command.action, item.command.arg);
-      return;
-    }
-    if (item.command.kind === 'openLink') {
-      dismiss(false);
-      window.open(item.command.href, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    if (item.command.kind === 'audio') {
-      const op = item.command.op;
-      dismiss(false);
-      const cards = await audioCardsOf(vela, card);
-      if (op === 'play') vela.audio.play({ items: cards, index: 0, source: card.media?.role === 'track' ? undefined : { id: card.id, name: card.name, kind: card.kind === 'playlist' ? 'playlist' : 'title' } });
-      else if (op === 'next') vela.audio.playNext(cards);
-      else vela.audio.addToQueue(cards);
-      return;
-    }
-    if (item.command.kind === 'removeEntry') {
-      setBusy(true);
-      await vela.playlists.removeEntry(item.command.playlistId, item.command.entryId);
-      dismiss();
-      return;
-    }
-    if (item.command.kind === 'copyLink') {
-      setBusy(true);
-      setError('');
-      try {
-        await copyLink(item.command.href);
-        dismiss();
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : msg('cardMenu.copyLinkFailed'));
-        setBusy(false);
-      }
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      const change = item.command.change;
-      if (favorite && change.favorite !== undefined && Object.keys(change).length === 1) {
-        // The music app likes it: its hearts, Liked Songs and Your Library change with it.
-        await favorite.set(change.favorite);
-        dismiss();
-        return;
-      }
-      await vela.catalogue.setTitleWatch(card.id, change);
-      if (change.notInterested === true) showFeedback(card.id, card.name, management?.watch.thumbsUp === true);
-      // A like from here shows in Liked Songs and Your Library as one from the heart does: their
-      // lists are read again (they were read once and kept, so the new like never appeared).
-      if ('favorite' in item.command.change) {
-        const role = card.media?.role;
-        if (vela.music.likedAvailable && role) void vela.music.liked(role, false, true);
-      }
-      dismiss();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : msg('cardMenu.actionFailed'));
-      setBusy(false);
-    }
-  }, [busy, card.id, card.name, card.media?.role, dismiss, favorite, host, management, showFeedback, vela]);
-
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     setMenuSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
@@ -283,7 +304,6 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
   const broadcast = skin.includes('broadcast');
   const radius = kids ? 20 : broadcast ? 5 : 13;
   const Trap = Platform.isTV ? TVFocusGuideView : View;
-  const meta = episodeLine(card);
 
   return (
     <DismissScope open dismiss={leave} returnTarget={opener} guide={guide}>
@@ -303,7 +323,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
             onLayout={onLayout}
             testID="card-context-menu"
             accessibilityRole="menu"
-            accessibilityLabel={msg('cardMenu.actionsFor', { title: card.name })}
+            accessibilityLabel={msg('cardMenu.actionsFor', { title })}
             style={[
               panelStyle,
               { borderRadius: radius },
@@ -322,7 +342,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
                 'letter-spacing': broadcast ? '0.06em' : '0',
                 'text-transform': broadcast ? 'uppercase' : 'none',
                 color: '$ui.ink',
-              })}>{card.name}</Text>
+              })}>{title}</Text>
               {meta ? <Text style={look.text({ 'font-size': '12px', 'font-weight': '550', color: '$ui.inkQuiet' })}>{meta}</Text> : null}
             </View>
             <View style={[look.box({ height: '1px', 'background-color': '$ui.glassEdge' }), { marginHorizontal: 6 }]} />
@@ -343,7 +363,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
                       disabled={busy}
                       radius={kids ? 14 : broadcast ? 3 : 9}
                       bold={kids}
-                      run={() => void run(action)}
+                      run={() => run(action, dismiss)}
                     />
                   </Fragment>
                 ))}
@@ -358,7 +378,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
 }
 
 const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
-  action: CardContextAction;
+  action: MenuAction;
   disabled: boolean;
   radius: number;
   bold: boolean;
@@ -371,12 +391,12 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   const highlighted = hover || focus;
   const warning = action.tone === 'warning';
   const colour = warning ? look.ui.live : look.ui.ink;
-  const symbols: Record<CardContextAction['icon'], string> = {
+  const symbols: Record<MenuAction['icon'], string> = {
     play: 'play-fill', restart: 'restart', info: 'info', checked: 'check-circle', unchecked: 'circle',
     external: 'external', copy: 'copy', 'thumbs-up': 'thumbs-up', 'thumbs-down': 'thumbs-down',
     heart: 'heart', 'heart-filled': 'heart-fill', bookmark: 'bookmark', 'bookmark-filled': 'bookmark-fill',
     remove: 'remove', show: 'layers', season: 'list', 'playlist-add': 'playlist-add', multiview: 'multiview',
-    'play-next': 'play-next', queue: 'queue', artist: 'artist', album: 'album',
+    up: 'arrow-up', down: 'arrow-down', 'play-next': 'play-next', queue: 'queue', artist: 'artist', album: 'album',
   };
   const move = (event: NativeSyntheticEvent<unknown> & { key?: string; currentTarget?: unknown }) => {
     if (!web) return;

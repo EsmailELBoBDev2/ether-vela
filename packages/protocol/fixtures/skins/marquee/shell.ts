@@ -149,7 +149,22 @@ const destinations = (full: boolean, extra: Style = {}): Node => {
     padding: slim ? '10px 8px' : '10px 10px',
     ...extra,
   });
-  const heading: Style = { ...label, padding: '18px 12px 8px', 'white-space': 'nowrap' };
+  const heading: Style = { ...label, 'white-space': 'nowrap' };
+  const headingRow: Style = {
+    display: 'flex', 'flex-direction': 'row', 'align-items': 'center',
+    'justify-content': 'space-between', padding: '4px 4px 4px 12px',
+  };
+  const edit: Node = {
+    type: 'box', group: true, testId: 'sidebar-manage-libraries',
+    when: [set('env.canManageLibraries')],
+    press: { action: 'manageLibraries' }, label: '{t:ui.manageLibraries}',
+    style: {
+      position: 'relative', display: 'flex', width: '44px', height: '44px', 'border-radius': '6px',
+      'align-items': 'center', 'justify-content': 'center', color: '$ink-dim',
+    },
+    hover: { 'background-color': '$hover', color: '$ink' }, focus: navFocus,
+    children: [{ ...glyph('rows', 18), groupFocus: { color: '$ui.onAccent' } } as Node],
+  };
   const divider: Style = { display: 'flex', height: '1px', margin: '10px 8px', 'background-color': '$line' };
   return {
     type: 'box',
@@ -167,11 +182,13 @@ const destinations = (full: boolean, extra: Style = {}): Node => {
         'nav-Home',
       ),
       {
-        type: 'text',
-        text: '{s:libraries}',
-        when: [{ test: 'env.libraryCount', is: 'gt', value: '0' }],
-        style: heading,
-        states: full ? [] : rail(heading, { display: 'none' }),
+        type: 'box',
+        style: headingRow,
+        states: full ? [] : rail(headingRow, { ...headingRow, padding: '0px', 'justify-content': 'center' }),
+        children: [
+          { type: 'text', text: '{s:libraries}', style: heading, states: full ? [] : rail(heading, { display: 'none' }) },
+          edit,
+        ],
       } as Node,
       {
         type: 'box',
