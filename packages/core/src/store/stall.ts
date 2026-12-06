@@ -93,7 +93,8 @@ export interface StallWatch {
   engineGenerations: string | null;
   /** First engine reconnect since it last presented. Repeated reconnects cannot extend it. */
   reconnectingSince?: number;
-  resumed: boolean;
+  /** A seek or resume can reopen once until playback advances steadily. Null means no steady run yet. */
+  sourceRetryFrom?: number | null;
   retriedSource: boolean;
   lastLoadAt?: number;
   marks: Marks | null;
@@ -105,7 +106,7 @@ export type StallVerdict = 'restart' | 'give-up';
 export function stallWatch(now: number, attempt = 0): StallWatch {
   return { attempt, heard: now, moved: now, idle: false, serverPreparing: false, playedFrom: null, played: now,
     eventsLost: null, eventsDown: false, serverMark: null, engineCommands: 0, engineGenerations: null,
-    resumed: false, retriedSource: false, marks: null };
+    retriedSource: false, marks: null };
 }
 
 const WAITING = new Set(['idle', 'loading', 'buffering', 'recovering']);
@@ -162,22 +163,24 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     preparation: sample.preparation ?? null,
     generations: `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`,
   };
+  const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
     ...watch, idle: false, marks,
+    sourceRetryFrom: newSeek || last?.state === 'paused' ? null : watch.sourceRetryFrom,
+    retriedSource: newSeek ? false : watch.retriedSource,
     lastLoadAt: load.grew || (load.mark > 0 && !Number.isFinite(last?.load)) ? now : watch.lastLoadAt,
     reconnectingSince: state === 'recovering' ? watch.reconnectingSince ?? now : watch.reconnectingSince,
   };
   if (state === 'paused' || state === 'ended' || state === 'failed') {
-    return { ...next, idle: true, resumed: false, retriedSource: false, reconnectingSince: undefined,
+    return { ...next, idle: true, sourceRetryFrom: undefined, retriedSource: false, reconnectingSince: undefined,
       heard: now, moved: now, played: now, playedFrom: null };
   }
   // Coming back from a pause, or a first sample: the clocks start now.
-  if (watch.idle || !last) return { ...next, resumed: last?.state === 'paused', heard: now, moved: now, played: now };
+  if (watch.idle || !last) return { ...next, heard: now, moved: now, played: now };
   const positionChanged = marks.position !== undefined && last.position !== undefined && Math.abs(marks.position - last.position) > EPSILON;
   // The engine's own path switch or fallback moves the generations, and its new source may start a
   // moment off the old position: neither is a position the viewer asked for, nor progress.
   if (marks.generations !== last.generations && marks.generations === watch.engineGenerations) return { ...next, playedFrom: null };
-  const newSeek = marks.seekTarget !== null && marks.seekTarget !== last.seekTarget;
   const newIntent = marks.generations !== last.generations || newSeek;
   // Playing forward: real progress. Any other move (a seek honoured, a new generation) is a new
   // position the viewer asked for, and its own wait starts now.
@@ -189,11 +192,16 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     // headroom, but require a series of advancing samples before forgiving a restart.
     const continuous = elapsed < QUIET_SECONDS[0]
       && marks.position! - last.position! <= 2 + 4 * elapsed;
-    return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now, resumed: false, reconnectingSince: undefined,
+    // A seek can land and briefly present before starving. A short burst of playback still
+    // belongs to that seek or resume, even after the engine clears its seek target.
+    const retryFrom = next.sourceRetryFrom === undefined ? undefined
+      : continuous ? next.sourceRetryFrom ?? last.position! : null;
+    return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now, reconnectingSince: undefined,
+      sourceRetryFrom: retryFrom != null && marks.position! - retryFrom >= QUIET_SECONDS[0] ? undefined : retryFrom,
       eventsLost: watch.eventsDown ? watch.eventsLost : null };
   }
-  if (positionChanged || newIntent) return { ...next, heard: now, moved: now, playedFrom: null,
-    retriedSource: newSeek ? false : next.retriedSource };
+  if (next.sourceRetryFrom !== undefined && (state !== 'playing' || newIntent || positionChanged)) next.sourceRetryFrom = null;
+  if (positionChanged || newIntent) return { ...next, heard: now, moved: now, playedFrom: null };
   // An engine that says it is waiting is believed while its buffer grows, bytes keep arriving or
   // it moves through its preparation, unless its playhead is parked in front of a gap that all of
   // that lands beyond. One that says it is playing must move its position.
@@ -288,8 +296,7 @@ export function stallVerdict(watch: Pick<StallWatch, 'attempt'>): StallVerdict {
 
 /** One in-place reopen for a stalled seek or resume, within the current session attempt. */
 export function retryStalledSource(watch: StallWatch, now: number): StallWatch | undefined {
-  const seeking = watch.marks?.seekTarget != null;
-  if (watch.idle || (!watch.resumed && !seeking) || watch.retriedSource || watch.eventsLost !== null ||
+  if (watch.idle || watch.sourceRetryFrom === undefined || watch.retriedSource || watch.eventsLost !== null ||
       now >= watch.moved + PATIENCE_SECONDS * 1000 || now < (stallDeadline(watch) ?? Infinity)) return undefined;
   return { ...watch, heard: now, retriedSource: true };
 }
