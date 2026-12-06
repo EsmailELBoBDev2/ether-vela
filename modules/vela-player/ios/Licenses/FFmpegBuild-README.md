@@ -1,8 +1,8 @@
 # Third-party licenses
 
-Vela ships FFmpegBuild 3.15.0 as AetherEngine’s sole FFmpeg provider.
+Vela ships FFmpegBuild 3.19.3 as AetherEngine’s sole FFmpeg provider.
 Source, build configuration, patches and corresponding notices:
-https://github.com/superuser404notfound/FFmpegBuild/tree/3.15.0
+https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3
 
 
 FFmpegBuild's shipped xcframeworks aggregate the following components. Apps

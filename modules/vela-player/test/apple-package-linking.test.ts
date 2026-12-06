@@ -25,7 +25,7 @@ test('Apple uses pinned Aether FFmpeg without static provider overrides', async 
   const p = project();
   await apply(p);
   expect(p.configs.appRelease.buildSettings.OTHER_LDFLAGS).toBeUndefined();
-  expect(p.objects.XCRemoteSwiftPackageReference.package.requirement).toEqual({ kind: 'exactVersion', version: '3.15.0' });
+  expect(p.objects.XCRemoteSwiftPackageReference.package.requirement).toEqual({ kind: 'exactVersion', version: '3.19.3' });
   expect(p.configs.projectDebug.buildSettings.OTHER_LDFLAGS).toEqual(['"$(inherited)"', '-lCustom']);
   expect(p.configs.testsDebug.buildSettings.OTHER_LDFLAGS).toEqual(['"$(inherited)"', '-framework', 'XCTest']);
 });

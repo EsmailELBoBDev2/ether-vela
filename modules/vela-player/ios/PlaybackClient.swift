@@ -442,7 +442,8 @@ final class PlaybackClient {
                 var opts = LoadOptions(httpHeaders: [:], matchContentEnabled: !preview,
                                        isLive: self.isLive, nativeRemoteHLS: self.remoteHLS && self.headers.isEmpty,
                                        initialSubtitleTrackID: self.subtitle, autoplay: !self.paused)
-                // Keep live HLS on AVPlayer: the software feeder in Aether 7.70
+                opts.progressiveSegmentDelivery = true
+                // Keep live HLS on AVPlayer: the software feeder
                 // automatically re-places the playhead after a rebuffer.
                 if self.isLive { opts.clampsLiveResumeToWindow = false }
                 if self.isLive && opts.nativeRemoteHLS {
