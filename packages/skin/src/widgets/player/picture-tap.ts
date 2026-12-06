@@ -1,6 +1,6 @@
 // What a finger or a pen on the picture does (phones, tablets and touch browsers, chrome.tsx). One
 // tap shows a hidden chrome or hides a standing one at once, as it always has; a second tap on the
-// same half within the double-tap window makes it a double tap, which steps ten seconds (back on
+// same half within the double-tap window makes it a double tap, which steps by the chosen interval (back on
 // the left half, forward on the right) and leaves the chrome as it stood before the first tap.
 // Each further tap on that half while the run lasts steps again, and one badge counts the run.
 import { clampSeek, type TimeshiftWindow } from '@vela/core';
@@ -11,8 +11,6 @@ export const DOUBLE_TAP_MS = 300;
 /** Once a double tap has stepped, a tap on the same half within this long steps again; the badge
  * stands this long after the last tap, so a tap while it shows adds to it. */
 export const TAP_RUN_MS = 800;
-/** One step, as the step buttons, the keyboard and the remote take it. */
-export const TAP_STEP_SECONDS = 10;
 
 export type TapSide = 'back' | 'forward';
 
@@ -99,7 +97,7 @@ export interface PictureTap {
   side: TapSide | null;
   /** The chrome stands. */
   chromeUp: boolean;
-  /** How far a step that way would move the picture: ten seconds, less near either end, nothing
+  /** How far a step that way would move the picture: the chosen interval, less near either end, nothing
    * at it or where the picture cannot be stepped (a channel at the live edge, no plan, the end). */
   reach: number;
   /** When (the same clock) a control, a menu or a scrub was last used, or the title or the session

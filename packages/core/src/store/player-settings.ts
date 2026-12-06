@@ -8,7 +8,31 @@ import type { VelaState } from './index';
 /** Fit shows the whole picture (bars where the shapes differ); fill covers the screen, cropping. */
 export type PictureFit = 'fit' | 'fill';
 
-export interface PlayerSettingsState {
+export const SKIP_MODES = ['button', 'automatic', 'off'] as const;
+export const SEEK_STEP_SECONDS = [5, 10, 15, 30] as const;
+export const UP_NEXT_SECONDS = [5, 10, 20] as const;
+
+export type SkipMode = typeof SKIP_MODES[number];
+export type SeekStepSeconds = typeof SEEK_STEP_SECONDS[number];
+export type UpNextSeconds = typeof UP_NEXT_SECONDS[number];
+
+export interface PlaybackChoices {
+  skipIntro: SkipMode;
+  skipCredits: SkipMode;
+  seekBack: SeekStepSeconds;
+  seekForward: SeekStepSeconds;
+  upNextSeconds: UpNextSeconds;
+}
+
+export const defaultPlaybackChoices: PlaybackChoices = {
+  skipIntro: 'button', skipCredits: 'button', seekBack: 10, seekForward: 10, upNextSeconds: 10,
+};
+
+function choice<T>(options: readonly T[], value: unknown, fallback: T): T {
+  return options.find(option => option === value) ?? fallback;
+}
+
+export interface PlayerSettingsState extends PlaybackChoices {
   streaming: StreamingSettings;
   /** On a metered network (mobile data, a personal hotspot, Low Data Mode), as the device says. */
   metered: boolean;
@@ -18,15 +42,20 @@ export interface PlayerSettingsState {
   stillWatchingAfter: number;
 }
 
-export const initialPlayerSettings: PlayerSettingsState = { streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: false, stillWatchingAfter: 3 };
+export const initialPlayerSettings: PlayerSettingsState = { ...defaultPlaybackChoices, streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: false, stillWatchingAfter: 3 };
 
 /** Playback choices saved for the active viewer. */
-export type StoredPlayerSettings = Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'stillWatchingAfter'>;
+export type StoredPlayerSettings = PlaybackChoices & Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'stillWatchingAfter'>;
 
 /** Stored settings, read defensively: anything unknown is the default. */
 export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
   const stored = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   return {
+    skipIntro: choice(SKIP_MODES, stored.skipIntro, defaultPlaybackChoices.skipIntro),
+    skipCredits: choice(SKIP_MODES, stored.skipCredits, defaultPlaybackChoices.skipCredits),
+    seekBack: choice(SEEK_STEP_SECONDS, stored.seekBack, defaultPlaybackChoices.seekBack),
+    seekForward: choice(SEEK_STEP_SECONDS, stored.seekForward, defaultPlaybackChoices.seekForward),
+    upNextSeconds: choice(UP_NEXT_SECONDS, stored.upNextSeconds, defaultPlaybackChoices.upNextSeconds),
     streaming: streamingSettings(stored.streaming),
     picture: stored.picture === 'fill' ? 'fill' : 'fit',
     autoplayNext: stored.autoplayNext !== false,
@@ -69,6 +98,10 @@ export class PlayerSettings {
 
   setStillWatchingAfter(stillWatchingAfter: 0 | 3 | 5): void {
     this.patch({ stillWatchingAfter });
+  }
+
+  setPlaybackChoice<K extends keyof PlaybackChoices>(key: K, value: PlaybackChoices[K]): void {
+    this.box.update('playerSettings', settings => ({ ...settings, [key]: value }));
   }
 
   private patch(change: Partial<PlayerSettingsState>): void {

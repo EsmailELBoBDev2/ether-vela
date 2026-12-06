@@ -24,7 +24,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
-/** Which commands the system offers: a video's 10-second skips, music's previous and next, spoken word's
+/** Which commands the system offers: a video's chosen skips, music's previous and next, spoken word's
  * 15/30-second skips (with previous and next for the headset's double and triple press). */
 internal enum class SessionStyle(val back: Double, val forward: Double, val tracks: Boolean) {
   VIDEO(10.0, 10.0, false),
@@ -54,11 +54,16 @@ internal interface SessionOwner {
   val sessionPlayer: Player?
   val sessionIsOnDemandVideo: Boolean get() = false
   val sessionPositionOffsetMs: Long get() = 0
+  val videoSeekSteps: SessionSeekSteps? get() = null
   val sessionStyle: SessionStyle
   val sessionMetadata: MediaMetadata?
   /** play, pause, next, previous, seek (to `seconds`), skip (by `seconds`). */
   fun sessionCommand(command: String, seconds: Double?)
 }
+
+internal data class SessionSeekSteps(
+  val back: Double, val forward: Double, val backLabel: String? = null, val forwardLabel: String? = null,
+)
 
 internal object MediaSessionHub {
   private var owner: SessionOwner? = null
@@ -91,6 +96,8 @@ internal object MediaSessionHub {
   internal val onDemandVideo: Boolean get() = owner?.sessionIsOnDemandVideo == true
   internal val positionOffsetMs: Long get() = owner?.sessionPositionOffsetMs ?: 0
   internal val style: SessionStyle get() = owner?.sessionStyle ?: SessionStyle.MUSIC
+  internal val seekSteps: SessionSeekSteps get() =
+    owner?.videoSeekSteps ?: style.let { SessionSeekSteps(it.back, it.forward) }
   internal val metadata: MediaMetadata? get() = owner?.sessionMetadata
 
   /** The player to show: the owner's, else the audio player (empty unless something is queued). */
@@ -132,12 +139,29 @@ internal object MediaSessionHub {
     val style = style
     session.setMediaButtonPreferences(when (style) {
       SessionStyle.MUSIC -> emptyList()
-      SessionStyle.VIDEO -> listOf(
-        CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10).setDisplayName("Back 10 seconds")
-          .setPlayerCommand(Player.COMMAND_SEEK_BACK).setSlots(CommandButton.SLOT_BACK).build(),
-        CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10).setDisplayName("Forward 10 seconds")
-          .setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setSlots(CommandButton.SLOT_FORWARD).build(),
-      )
+      SessionStyle.VIDEO -> {
+        val steps = seekSteps
+        val backIcon = when (steps.back) {
+          5.0 -> CommandButton.ICON_SKIP_BACK_5
+          10.0 -> CommandButton.ICON_SKIP_BACK_10
+          15.0 -> CommandButton.ICON_SKIP_BACK_15
+          30.0 -> CommandButton.ICON_SKIP_BACK_30
+          else -> CommandButton.ICON_SKIP_BACK
+        }
+        val forwardIcon = when (steps.forward) {
+          5.0 -> CommandButton.ICON_SKIP_FORWARD_5
+          10.0 -> CommandButton.ICON_SKIP_FORWARD_10
+          15.0 -> CommandButton.ICON_SKIP_FORWARD_15
+          30.0 -> CommandButton.ICON_SKIP_FORWARD_30
+          else -> CommandButton.ICON_SKIP_FORWARD
+        }
+        listOf(
+          CommandButton.Builder(backIcon).setDisplayName(steps.backLabel ?: "Back ${steps.back.toInt()} seconds")
+            .setPlayerCommand(Player.COMMAND_SEEK_BACK).setSlots(CommandButton.SLOT_BACK).build(),
+          CommandButton.Builder(forwardIcon).setDisplayName(steps.forwardLabel ?: "Forward ${steps.forward.toInt()} seconds")
+            .setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setSlots(CommandButton.SLOT_FORWARD).build(),
+        )
+      }
       SessionStyle.SPOKEN -> listOf(
         CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15).setDisplayName("Back 15 seconds")
           .setPlayerCommand(Player.COMMAND_SEEK_BACK).setSlots(CommandButton.SLOT_BACK).build(),
@@ -199,8 +223,8 @@ internal class SessionPlayer(val context: Context, player: Player) : ForwardingS
       Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
     val builder = state.buildUpon()
       .setAvailableCommands(commands.build())
-      .setSeekBackIncrementMs((style.back * 1000).toLong())
-      .setSeekForwardIncrementMs((style.forward * 1000).toLong())
+      .setSeekBackIncrementMs((MediaSessionHub.seekSteps.back * 1000).toLong())
+      .setSeekForwardIncrementMs((MediaSessionHub.seekSteps.forward * 1000).toLong())
     // The notification's seek bar shares the app's title clock, even when a new HLS
     // source begins at the resume or seek point. Keep the live suppliers so the position
     // advances between events. A growing VOD or Start over playlist also needs its live
@@ -238,8 +262,8 @@ internal class SessionPlayer(val context: Context, player: Player) : ForwardingS
     when (seekCommand) {
       Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> if (style.tracks) MediaSessionHub.command("next", null)
       Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> if (style.tracks) MediaSessionHub.command("previous", null)
-      Player.COMMAND_SEEK_BACK -> MediaSessionHub.command("skip", -style.back)
-      Player.COMMAND_SEEK_FORWARD -> MediaSessionHub.command("skip", style.forward)
+      Player.COMMAND_SEEK_BACK -> MediaSessionHub.command("skip", -MediaSessionHub.seekSteps.back)
+      Player.COMMAND_SEEK_FORWARD -> MediaSessionHub.command("skip", MediaSessionHub.seekSteps.forward)
       Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_MEDIA_ITEM ->
         if (positionMs != C.TIME_UNSET) MediaSessionHub.command("seek", positionMs.coerceAtLeast(0) / 1000.0)
     }

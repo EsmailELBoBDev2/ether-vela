@@ -59,6 +59,7 @@ interface NativeViewProps {
   sound?: VelaPlayerViewProps['sound'];
   ambient?: boolean;
   systemMediaControls?: boolean;
+  seekSteps?: VelaPlayerViewProps['seekSteps'];
   tile?: number;
   videoFill?: boolean;
   captionInsets?: CaptionInsets;
@@ -256,6 +257,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     sound: props.sound,
     ambient: props.ambient,
     systemMediaControls: props.systemMediaControls,
+    seekSteps: props.seekSteps,
     tile: props.tile,
     videoFill: props.videoFill === true,
     captionInsets: props.captionInsets,

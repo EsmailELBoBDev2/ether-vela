@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { dismissUpNext, END_WATCH_INITIAL, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
 
-const frame = { now: 100, available: true, inCredits: true, playing: true, ended: false, streak: 0, promptAfter: 3 };
+const frame = { now: 100, countdownMs: 10_000, available: true, inCredits: true, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
 test('tail credits win over the first credits break and fallback starts 25 seconds from the end', () => {
   const markers: PlaybackPlan['markers'] = [
@@ -22,7 +22,7 @@ test('waits for presenting playback in the credits and counts 10 seconds', () =>
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, inCredits: false })).toBe(UP_NEXT_INITIAL);
   expect(tickUpNext(UP_NEXT_INITIAL, { ...frame, playing: false })).toBe(UP_NEXT_INITIAL);
   const running = tickUpNext(UP_NEXT_INITIAL, frame);
-  expect(running).toEqual({ phase: 'counting', clock: { startedAt: 100, remainingMs: 10_000 } });
+  expect(running).toEqual({ phase: 'counting', clock: { durationMs: 10_000, startedAt: 100, remainingMs: 10_000 } });
   expect(tickUpNext(running, { ...frame, now: 10_099 })).toBe(running);
   expect(tickUpNext(running, { ...frame, now: 10_100 }).phase).toBe('advance');
 });
@@ -30,7 +30,7 @@ test('waits for presenting playback in the credits and counts 10 seconds', () =>
 test('a busy timeline or pause holds the clock and a backward seek re-arms it', () => {
   const running = tickUpNext(UP_NEXT_INITIAL, frame);
   const held = tickUpNext(running, { ...frame, now: 3_100, available: false });
-  expect(held.clock).toEqual({ remainingMs: 7000, startedAt: null });
+  expect(held.clock).toEqual({ durationMs: 10_000, remainingMs: 7000, startedAt: null });
   expect(tickUpNext(held, { ...frame, now: 20_000, playing: false })).toBe(held);
   const resumed = tickUpNext(held, { ...frame, now: 20_000 });
   expect(tickUpNext(resumed, { ...frame, now: 26_999 })).toBe(resumed);
@@ -206,4 +206,13 @@ test('credits with a scene after them leave Up Next to the end of the episode', 
     expect(upNextStart(credits, unknown)).toBeNull();
     expect(upNextStart([{ ...credits[0]!, final: true }], unknown)).toBe(120);
   }
+});
+
+test.each([5000, 20_000])('the chosen %d ms countdown survives a pause and resumes with its remaining time', countdownMs => {
+  const running = tickUpNext(UP_NEXT_INITIAL, { ...frame, countdownMs });
+  const paused = tickUpNext(running, { ...frame, now: 1100, playing: false });
+  expect(paused.clock.remainingMs).toBe(countdownMs - 1000);
+  const resumed = tickUpNext(paused, { ...frame, now: 5000 });
+  expect(tickUpNext(resumed, { ...frame, now: 3999 + countdownMs })).toBe(resumed);
+  expect(tickUpNext(resumed, { ...frame, now: 4000 + countdownMs }).phase).toBe('advance');
 });

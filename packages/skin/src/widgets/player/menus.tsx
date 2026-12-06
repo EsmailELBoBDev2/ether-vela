@@ -1,3 +1,4 @@
+import { SKIP_MODES, SEEK_STEP_SECONDS, UP_NEXT_SECONDS } from '@vela/core';
 // The four player menus: subtitles (with their appearance where the engine draws the text),
 // audio, quality (grouped by resolution, each by its bitrate and what it needs, with the info
 // card's switch) and speed. Items the engine cannot switch to right now stay listed, dimmed.
@@ -211,6 +212,8 @@ export function AudioMenu({ look, view, blocked, send }: Props) {
 }
 
 interface QualityProps extends Props {
+  playbackChoices?: PlayerChromeState['playbackChoices'];
+  setPlaybackChoice?: PlayerChromeState['setPlaybackChoice'];
   plan: PlaybackPlan | null;
   streaming?: PlayerChromeState['streaming'];
   autoplay?: PlayerChromeState['autoplay'];
@@ -223,7 +226,7 @@ interface QualityProps extends Props {
   onInfo(): void;
 }
 
-export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, info, onInfo, pendingQualityId, streaming, autoplay }: QualityProps): ReactNode[] {
+export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, info, onInfo, pendingQualityId, streaming, autoplay, playbackChoices, setPlaybackChoice }: QualityProps): ReactNode[] {
   // Release changes go through the server and can replace a stuck engine path.
   const canChangeVersion = !!plan && !view.ended && !pendingVersionId;
   const groups = versionMenuGroups(plan?.versions, view.qualities);
@@ -308,7 +311,10 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     ) : null,
     ...(streaming ? [<MenuRule key="streaming-divider" look={look} />, <StreamingSettingsRows key="streaming" look={look} streaming={streaming} />] : []),
     ...(autoplay ? [<MenuRule key="autoplay-divider" look={look} />,
-      <AutoplaySettingsRows key="autoplay" look={look} autoplay={autoplay} />] : []),
+      <AutoplaySettingsRows key="autoplay" look={look} autoplay={autoplay} choices={playbackChoices} setChoice={setPlaybackChoice} />] : []),
+    ...(playbackChoices && setPlaybackChoice ? [
+      <PlaybackChoiceRows key="playback-choices" look={look} choices={playbackChoices} setChoice={setPlaybackChoice} />,
+    ] : []),
     <MenuRule key="info-divider" look={look} />,
     <ChoiceRow
       key="info"
@@ -343,12 +349,43 @@ function StreamingSettingsRows({ look, streaming }: { look: PlayerLook; streamin
   );
 }
 
-function AutoplaySettingsRows({ look, autoplay }: { look: PlayerLook; autoplay: NonNullable<PlayerChromeState['autoplay']> }) {
+type ChoiceProps = {
+  look: PlayerLook;
+  choices: NonNullable<PlayerChromeState['playbackChoices']>;
+  setChoice: NonNullable<PlayerChromeState['setPlaybackChoice']>;
+};
+
+function PlaybackChoiceRows({ look, choices, setChoice }: ChoiceProps) {
+  const modes = SKIP_MODES.map(value => ({ value, label: msg(`player.skipMode.${value}`) }));
+  const steps = secondsOptions(SEEK_STEP_SECONDS);
+  return (
+    <>
+      <MenuRule look={look} />
+      <SegmentRow look={look} name={msg('player.skipIntro')} enabled current={choices.skipIntro}
+        options={modes} onPick={value => { const mode = SKIP_MODES.find(mode => mode === value); if (mode) setChoice('skipIntro', mode); }} />
+      <SegmentRow look={look} name={msg('player.skipCredits')} enabled current={choices.skipCredits}
+        options={modes} onPick={value => { const mode = SKIP_MODES.find(mode => mode === value); if (mode) setChoice('skipCredits', mode); }} />
+      <SegmentRow look={look} name={msg('player.backStep')} enabled current={String(choices.seekBack)}
+        options={steps} onPick={value => { const seconds = SEEK_STEP_SECONDS.find(seconds => String(seconds) === value); if (seconds) setChoice('seekBack', seconds); }} />
+      <SegmentRow look={look} name={msg('player.forwardStep')} enabled current={String(choices.seekForward)}
+        options={steps} onPick={value => { const seconds = SEEK_STEP_SECONDS.find(seconds => String(seconds) === value); if (seconds) setChoice('seekForward', seconds); }} />
+    </>
+  );
+}
+
+function secondsOptions(values: readonly number[]) {
+  return values.map(seconds => ({ value: String(seconds), label: msg('player.secondsOption', { seconds }) }));
+}
+
+function AutoplaySettingsRows({ look, autoplay, choices, setChoice }: Pick<ChoiceProps, 'look'> & Partial<Omit<ChoiceProps, 'look'>> & { autoplay: NonNullable<PlayerChromeState['autoplay']> }) {
   return (
     <>
       <SegmentRow look={look} name={msg('player.autoplayNext')} enabled current={autoplay.enabled ? 'on' : 'off'}
         options={[{ value: 'on', label: msg('player.autoplayOn') }, { value: 'off', label: msg('ui.off') }]}
         onPick={value => autoplay.setEnabled(value === 'on')} />
+      {choices && setChoice ? <SegmentRow look={look} name={msg('player.upNextCountdown')} enabled={autoplay.enabled}
+        current={String(choices.upNextSeconds)} options={secondsOptions(UP_NEXT_SECONDS)}
+        onPick={value => { const seconds = UP_NEXT_SECONDS.find(seconds => String(seconds) === value); if (seconds) setChoice('upNextSeconds', seconds); }} /> : null}
       <SegmentRow look={look} name={msg('player.stillWatching')} enabled={autoplay.enabled}
         current={String(autoplay.promptAfter)} options={[
           { value: '3', label: msg('player.autoplayAfter', { count: 3 }) },

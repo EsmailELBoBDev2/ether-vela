@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { msg, time } from '@vela/core';
+import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
 import { ChromeButton } from './button';
 import { ChapterStrip } from './chapters';
@@ -229,6 +229,8 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
         look={look}
         view={view}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
+        seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
+        seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={stepFrom}
         disabled={blocked}
         onSeek={seek}
@@ -261,6 +263,8 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
         look={look}
         view={relative}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
+        seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
+        seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
         disabled={blocked}
         onSeek={seconds => seek(window.start + seconds)}
@@ -304,7 +308,7 @@ function Controls(props: BottomProps) {
     overlaySwitches,
   } = props;
   // A channel plays at the live edge: channel up and down and the LIVE mark take the place of
-  // the ten-second steps; no speed, no chapters. A rewind window brings the steps back.
+  // the seek steps; no speed, no chapters. A rewind window brings the steps back.
   const timeline = !live.live;
   const rewind = live.live && !!live.window?.seekable;
   const [rowWidth, setRowWidth] = useState<number>();
@@ -384,6 +388,7 @@ function Controls(props: BottomProps) {
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
           useAutomaticVersion: state.useAutomaticVersion,
           pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
+          playbackChoices: state.playbackChoices, setPlaybackChoice: state.setPlaybackChoice,
         });
       case 'speed':
         return <SpeedMenu look={look} view={view} blocked={blocked} send={send} />;
@@ -417,23 +422,24 @@ function Controls(props: BottomProps) {
       onPress={() => { if (view.playing) live.leftLive(); send({ type: view.playing ? 'pause' : 'play' }); }}
     />
   );
+  const { seekBack, seekForward } = state.playbackChoices ?? defaultPlaybackChoices;
   const steps = (
     <>
       <ChromeButton
         look={look}
-        icon="skipBack"
-        label={msg('ui.back10Seconds')}
+        icon="skipBack" stepSeconds={seekBack}
+        label={msg('ui.backSeconds', { seconds: seekBack })}
         disabled={blocked}
         testID="player-back-10"
-        onPress={() => seekBy(-10)}
+        onPress={() => seekBy(-seekBack)}
       />
       <ChromeButton
         look={look}
-        icon="skipForward"
-        label={msg('ui.forward10Seconds')}
+        icon="skipForward" stepSeconds={seekForward}
+        label={msg('ui.forwardSeconds', { seconds: seekForward })}
         disabled={blocked || (rewind ? !live.window?.delayed && !live.window?.startOver : view.duration <= 0)}
         testID="player-forward-10"
-        onPress={() => seekBy(10)}
+        onPress={() => seekBy(seekForward)}
       />
     </>
   );
@@ -624,8 +630,9 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
   leaveFromMenu(leave: () => void): void;
 }) {
   const multiview = useMultiview();
-  const action = (icon: PlayerIconName, label: string, testID: string, onPress: () => void, disabled = false) => (
-    <MenuAction look={look} icon={icon} label={label} testID={testID} disabled={disabled}
+  const { seekBack, seekForward } = state.playbackChoices ?? defaultPlaybackChoices;
+  const action = (icon: PlayerIconName, label: string, testID: string, onPress: () => void, disabled = false, stepSeconds?: number) => (
+    <MenuAction look={look} icon={icon} label={label} testID={testID} disabled={disabled} stepSeconds={stepSeconds}
       onPress={() => { closeMenu(); onPress(); }} />
   );
   const submenu = (icon: PlayerIconName, label: string, id: Exclude<Opened, null>, testID: string, disabled = false) => (
@@ -635,9 +642,9 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
   return (
     <>
       {!showSteps && (timeline || rewind) ? <>
-        {action('skipBack', msg('ui.back10Seconds'), 'player-back-10', () => seekBy(-10), blocked)}
-        {action('skipForward', msg('ui.forward10Seconds'), 'player-forward-10', () => seekBy(10),
-          blocked || (rewind ? !live.window?.delayed && !live.window?.startOver : view.duration <= 0))}
+        {action('skipBack', msg('ui.backSeconds', { seconds: seekBack }), 'player-back-10', () => seekBy(-seekBack), blocked, seekBack)}
+        {action('skipForward', msg('ui.forwardSeconds', { seconds: seekForward }), 'player-forward-10', () => seekBy(seekForward),
+          blocked || (rewind ? !live.window?.delayed && !live.window?.startOver : view.duration <= 0), seekForward)}
       </> : null}
       {!timeline && (rewind || !showSteps) ? <>
         {action('channelUp', msg('live.channelUp'), 'player-channel-up', () => live.zap(-1), !live.canZap)}

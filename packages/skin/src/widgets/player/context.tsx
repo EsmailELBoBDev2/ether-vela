@@ -2,7 +2,7 @@
 // view's latest snapshot, why a start failed, and the few things the chrome can ask for. The
 // chrome never sees media credentials, URLs or the server: it sends view commands and asks the
 // route to close or retry.
-import type { Sleep, SleepMode, StreamingSettings, TrickplayFrame } from '@vela/core';
+import type { PlaybackChoices, Sleep, SleepMode, StreamingSettings, TrickplayFrame } from '@vela/core';
 import { createContext, useContext } from 'react';
 import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 
@@ -105,7 +105,10 @@ export interface PlayerChromeState {
   picture?: { fill: boolean; set(fill: boolean): void };
   /** An episode's next one, once known (null: none, or not an episode). */
   nextEpisode?: NextEpisode | null;
+  nextEpisodePending?: boolean;
   autoplaySleepEnded?: boolean;
+  playbackChoices?: PlaybackChoices;
+  setPlaybackChoice?<K extends keyof PlaybackChoices>(key: K, value: PlaybackChoices[K]): void;
   autoplay?: {
     enabled: boolean;
     promptAfter: number;

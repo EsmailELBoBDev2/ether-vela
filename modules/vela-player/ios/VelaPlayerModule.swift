@@ -332,6 +332,9 @@ public final class VelaPlayerModule: Module {
             Prop("videoFill") { (view: VelaPlayerView, fill: Bool?) in
                 view.setVideoFill(fill ?? false)
             }
+            Prop("seekSteps") { (view: VelaPlayerView, steps: [String: Any]?) in
+                view.setSeekSteps(steps)
+            }
             Prop("metadata") { (view: VelaPlayerView, metadata: [String: Any]?) in
                 view.setMetadata(metadata)
             }

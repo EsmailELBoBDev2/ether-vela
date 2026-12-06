@@ -133,18 +133,19 @@ export function MenuPanel({
   </Modal>;
 }
 
-export function MenuAction({ look, icon, label, disabled, onPress, testID }: {
+export function MenuAction({ look, icon, label, disabled, onPress, testID, stepSeconds }: {
   look: PlayerLook;
   icon: PlayerIconName;
   label: string;
   disabled?: boolean;
   onPress(): void;
   testID?: string;
+  stepSeconds?: number;
 }) {
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} testID={testID}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, opacity: disabled ? 0.35 : 1 }}>
-      <PlayerIcon name={icon} size={20} color={look.ink} />
+      <PlayerIcon name={icon} size={20} color={look.ink} stepSeconds={stepSeconds} />
       <Text style={[look.text(14), { flex: 1 }]}>{label}</Text>
     </Pressable>
   );

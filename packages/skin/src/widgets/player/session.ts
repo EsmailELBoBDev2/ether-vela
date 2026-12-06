@@ -5,7 +5,7 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -545,6 +545,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const actionError = playback.phase === 'playing' ? playback.error : '';
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
   const view: VelaPlayerProps = {
+    seekSteps: { back: settings.seekBack, forward: settings.seekForward,
+      backLabel: msg('ui.backSeconds', { seconds: settings.seekBack }),
+      forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
     plan: enginePlan,
     ...watchViewControls(sound, sent, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
@@ -666,6 +669,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setEnabled: (enabled: boolean) => vela.playerSettings.setAutoplayNext(enabled),
     setPromptAfter: (count: 0 | 3 | 5) => vela.playerSettings.setStillWatchingAfter(count),
   }), [settings.autoplayNext, settings.stillWatchingAfter, vela]);
+  const setPlaybackChoice = useCallback(<K extends keyof PlaybackChoices>(key: K, value: PlaybackChoices[K]) => {
+    vela.playerSettings.setPlaybackChoice(key, value);
+  }, [vela]);
   const sleepTimer = useMemo(() => ({ value: sleep, set: setSleep }), [sleep, setSleep]);
   const setPicture = useCallback((fill: boolean) => vela.playerSettings.setPicture(fill ? 'fill' : 'fit'), [vela]);
   const picture = useMemo(() => (pictureChoice ? { fill: settings.picture === 'fill', set: setPicture } : undefined), [pictureChoice, settings.picture, setPicture]);
@@ -708,6 +714,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       streaming,
       sleep: sleepTimer,
       autoplay,
+      playbackChoices: settings,
+      setPlaybackChoice,
       picture,
     },
     view,

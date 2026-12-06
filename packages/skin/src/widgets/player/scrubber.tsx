@@ -1,8 +1,8 @@
 // The timeline: buffered ranges, the played fill, chapter marks and a thumb. Dragging (pointer
 // or touch) moves the thumb at once and seeks on release; the thumb stays where it was let go
 // until the engine's position catches up, so it never jumps back. On TV the focused timeline
-// takes left and right as ten-second steps and seeks when the presses stop. On the web the
-// timeline is a focusable slider: the arrows step ten seconds (the chrome's shortcuts), Page Up and
+// takes left and right as the chosen intervals and seeks when the presses stop. On the web the
+// timeline is a focusable slider: the arrows use the same intervals (the chrome's shortcuts), Page Up and
 // Page Down a minute, Home and End go to the start and the end. A bubble over the thumb shows the
 // target time and, once a session offers trickplay, its frame: while dragging, and on TV while the
 // remote steps and until the picture gets there.
@@ -19,7 +19,6 @@ import { pressed, useRemote } from './remote';
 import { measureScrubTrack, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
 
-const STEP_SECONDS = 10;
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
 const SETTLE_MS = 650;
@@ -30,6 +29,8 @@ const HOLD_MS = 5000;
 interface Props {
   look: PlayerLook;
   view: PlayerView;
+  seekBack: number;
+  seekForward: number;
   disabled: boolean;
   onSeek(seconds: number): void;
   /** Dragging or stepping: the chrome stays up meanwhile. */
@@ -43,7 +44,7 @@ interface Props {
   live?: { label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, preferred, stepFrom, live }: Props) {
+export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, onActive, thumbnail, preferred, stepFrom, live }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   const claim = useFocusClaim(preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
@@ -152,7 +153,7 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
 
   const step = (direction: -1 | 1) => {
     const from = stepTarget.current ?? held?.seconds ?? stepFrom?.() ?? view.position;
-    const next = Math.max(0, Math.min(duration, from + direction * STEP_SECONDS));
+    const next = Math.max(0, Math.min(duration, from + (direction > 0 ? seekForward : -seekBack)));
     stepTarget.current = next;
     onActive(true);
     setTarget(next);
@@ -227,7 +228,7 @@ export function Scrubber({ look, view, disabled, onSeek, onActive, thumbnail, pr
         aria-valuetext={say(shown)}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={e =>
-          commit(shown + (e.nativeEvent.actionName === 'increment' ? STEP_SECONDS : -STEP_SECONDS))
+          commit(shown + (e.nativeEvent.actionName === 'increment' ? seekForward : -seekBack))
         }
         disabled={disabled || duration <= 0}
         focusable={(look.tv || Platform.OS === 'web') && !disabled && duration > 0}

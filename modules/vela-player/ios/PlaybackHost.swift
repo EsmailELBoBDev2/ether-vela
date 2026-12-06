@@ -76,9 +76,16 @@ protocol SystemMediaOwner: AnyObject {
     @discardableResult
     func systemMediaCommand(_ command: SystemMediaCommand) -> Bool
     var systemMediaStyle: SystemMediaStyle { get }
+    var videoSeekSteps: VideoSeekSteps { get }
+}
+
+struct VideoSeekSteps: Equatable {
+    var back: Double = 10
+    var forward: Double = 10
 }
 
 extension SystemMediaOwner {
+    var videoSeekSteps: VideoSeekSteps { .init() }
     var systemMediaStyle: SystemMediaStyle { .video }
 }
 

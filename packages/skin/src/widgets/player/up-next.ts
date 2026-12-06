@@ -12,6 +12,7 @@ interface Options {
   playing: boolean;
   ended: boolean;
   promptAfter: number;
+  countdownMs: number;
   pause(): void;
   resume(): void;
 }
@@ -23,7 +24,7 @@ export function useUpNext(options: Options) {
     return () => subscription?.remove();
   }, []);
 
-  const { titleId, next, eligible, busy, playing, ended, inCredits, promptAfter } = options;
+  const { titleId, next, eligible, busy, playing, ended, inCredits, promptAfter, countdownMs } = options;
   const available = !!next && eligible && foreground && !busy;
   const streak = useRef(0);
   const advancingTo = useRef('');
@@ -59,7 +60,7 @@ export function useUpNext(options: Options) {
   useLayoutEffect(() => {
     const evaluate = () => {
       const before = current.current;
-      const after = tickUpNext(before, { now: performance.now(), available, playing, ended, inCredits, promptAfter, streak: streak.current });
+      const after = tickUpNext(before, { now: performance.now(), available, playing, ended, inCredits, promptAfter, countdownMs, streak: streak.current });
       if (before === after) return;
       if (after.phase === 'confirm' && !ended) latest.current.pause();
       if (after.phase === 'advance') advance(true);
@@ -70,7 +71,7 @@ export function useUpNext(options: Options) {
     const deadline = model.clock.startedAt + model.clock.remainingMs;
     const timer = setTimeout(evaluate, Math.max(1, Math.ceil(deadline - performance.now())));
     return () => clearTimeout(timer);
-  }, [titleId, next, available, playing, ended, inCredits, promptAfter, model]);
+  }, [titleId, next, available, playing, ended, inCredits, promptAfter, countdownMs, model]);
 
   const showing = available && (model.phase === 'confirm' || (inCredits && model.phase === 'counting'));
   return {
@@ -78,6 +79,7 @@ export function useUpNext(options: Options) {
       episode: next.episode,
       deadline: model.clock.startedAt === null ? null : model.clock.startedAt + model.clock.remainingMs,
       remainingMs: model.clock.remainingMs,
+      countdownMs: model.clock.durationMs,
       prompt: model.phase === 'confirm',
       play: () => advance(false, true),
       dismiss: () => {

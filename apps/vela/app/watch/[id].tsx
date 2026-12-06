@@ -142,7 +142,11 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   // An episode's next one: the chrome offers it (and on the final credits, in place of Skip
   // credits). Starting it keeps this route, so the session in hand stops before the next begins.
   const detailTitle = skin?.env.detail?.title[0];
-  const next = useNextEpisode(!offline && !local && target.kind === 'title' && detailTitle?.id === id ? detailTitle : undefined);
+  const lookUpNext = !offline && !local && target.kind === 'title';
+  const titleLoad = useVelaState(state => state.titles[id]?.load);
+  const next = useNextEpisode(lookUpNext && detailTitle?.id === id ? detailTitle : undefined);
+  const nextEpisodePending = lookUpNext && (next === undefined
+    || (detailTitle?.id !== id && titleLoad !== 'ready' && titleLoad !== 'failed'));
   const [episodeHandoff, setEpisodeHandoff] = useState<string | null>(null);
   const terminalPlaybackFailure = useVelaState(state => state.playback.target?.id === id &&
     state.playback.phase === 'failed' && state.playback.retryAfterSeconds === 0);
@@ -219,7 +223,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, title, close, nextEpisode, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, title, close, nextEpisode, nextEpisodePending, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan || episodeHandoff !== null ? (
         <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

@@ -1,14 +1,13 @@
 // Viewer playback choices stay with the viewer across switches. Network metering is a host fact.
 import { useEffect } from 'react';
-import type { Vela, VelaState } from '@vela/core';
+import { storedPlayerSettings, type Vela, type VelaState } from '@vela/core';
 import { onNetwork } from '@vela/player';
 import { preferences } from './data/preferences';
 
 const PLAYER_SETTINGS = 'player-settings';
 const MIGRATED = 'player-settings-migrated';
 
-const serialize = ({ streaming, picture, autoplayNext, trailerPreviews, stillWatchingAfter }: VelaState['playerSettings']) =>
-  JSON.stringify({ streaming, picture, autoplayNext, trailerPreviews, stillWatchingAfter });
+const serialize = (settings: VelaState['playerSettings']) => JSON.stringify(storedPlayerSettings(settings));
 
 export function usePlayerSettings(store: Vela): void {
   useEffect(() => {

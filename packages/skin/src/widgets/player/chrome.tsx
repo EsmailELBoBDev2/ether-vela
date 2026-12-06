@@ -6,7 +6,7 @@
 import { FocusPressable as Pressable } from '../../focus';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
-import { clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
+import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
 import { BottomBar, TopBar, bottomFade, type Opened, type Reveal, type TickerToggle } from './bars';
@@ -24,14 +24,15 @@ import { usePlayerLook } from './look';
 import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
-import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, TAP_STEP_SECONDS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
+import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
-import { SkipButton, skipHere } from './skip';
+import { SkipButton } from './skip';
+import { playbackSkip } from './skip-model';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
 import { END_WATCH_INITIAL, upNextEnded, upNextStart, watchEnd } from './up-next-model';
@@ -286,17 +287,21 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     position: view.position, duration });
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
   const ended = upNextEnded(watch, server);
+  const choices = state.playbackChoices ?? defaultPlaybackChoices;
+  const autoplayEligible = !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
+    && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
+    && !live.live && !live.archive;
+  const playbackBusy = active || settlingSeek || opened !== null || info || snapshot?.seekTarget != null;
   const upNext = useUpNext({
     titleId: state.target?.id ?? '',
     next: state.nextEpisode ?? null,
-    eligible: !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
-      && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
-      && !live.live && !live.archive,
-    busy: active || settlingSeek || opened !== null || info || snapshot?.seekTarget != null,
+    eligible: autoplayEligible,
+    busy: playbackBusy,
     inCredits: start !== null && view.position >= start,
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
     playing: view.playing && !view.waiting && !server,
     ended,
+    countdownMs: choices.upNextSeconds * 1000,
     promptAfter: state.autoplay?.promptAfter ?? 3,
     pause: () => send({ type: 'pause' }),
     resume: () => send({ type: 'play' }),
@@ -322,7 +327,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   // A channel's rewind window bounds every seek; one that reaches the live edge goes back to live.
   const rewind = live.live && live.window?.seekable ? live.window : null;
-  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5) => {
+  const seek = (seconds: number, toLive = !!rewind && seconds >= rewind.edge - 0.5, viewer = true) => {
     if (rewind) {
       if (!live.archive && toLive) {
         lastStep.current = null;
@@ -333,7 +338,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       live.leftLive();
       if (state.plan) setLiveSeek({ sessionId: state.plan.sessionId, generation: state.plan.seekGeneration, seconds });
     }
-    upNext.activity();
+    if (viewer) upNext.activity();
     if (state.nextEpisode) {
       clearTimeout(seekTimer.current);
       setSettlingSeek(true);
@@ -421,6 +426,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     play,
     pause,
     stop: state.disc?.stop,
+    seekBack: choices.seekBack,
+    seekForward: choices.seekForward,
     seekBy,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
@@ -437,12 +444,25 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   const tv = look.tv && Platform.isTV;
   // Skip intro, Skip credits or Next episode, while the position is inside a range the plan names.
-  const skip = showUpNext || failed || live.live || live.archive ? null : skipHere(state.plan?.markers, view.position, view.ended, state.nextEpisode);
+  const skipTitle = state.target?.id ?? '';
+  const skipMemory = useRef({ title: skipTitle, ranges: new Set<string>() });
+  const skipChoice = showUpNext || failed || live.live || live.archive || view.ended ? null
+    : playbackSkip(state.plan?.markers, view.position, choices, !!state.nextEpisode,
+      autoplayEligible && (state.nextEpisode || state.nextEpisodePending) ? start : null,
+      skipMemory.current.title === skipTitle ? skipMemory.current.ranges : new Set<string>());
+  useEffect(() => {
+    if (skipMemory.current.title !== skipTitle) skipMemory.current = { title: skipTitle, ranges: new Set() };
+    if (skipChoice?.mode !== 'automatic' || !view.playing || view.waiting || playbackBusy
+      || server || state.routeFocused === false || skipMemory.current.ranges.has(skipChoice.key)) return;
+    skipMemory.current.ranges.add(skipChoice.key);
+    seek(skipChoice.action.toSeconds, false, false);
+  });
+  const skip = skipChoice?.mode === 'button' ? skipChoice.action : null;
   const fade = bottomFade(look);
   const skipBottom = surfaces.lift + (chromeUp && barHeight > fade ? barHeight - fade + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
-  // a second tap on the same half steps ten seconds (picture-tap.ts).
+  // a second tap on the same half steps by the chosen interval (picture-tap.ts).
   const tapStage = (event: GestureResponderEvent) => {
     upNext.activity();
     // Every press takes the gesture's mark, so no later click can use it.
@@ -481,7 +501,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     else {
       // Only a finger or a pen taps a half; anything else stays a single press.
       const side = finger ? tapSide(event.nativeEvent, watchWidth(viewport)) : null;
-      const delta = side === 'back' ? -TAP_STEP_SECONDS : TAP_STEP_SECONDS;
+      const delta = side === 'back' ? -choices.seekBack : choices.seekForward;
       const tap = pictureTap(lastTap.current, { now: Date.now(), side, chromeUp: idle.visible, reach: side ? stepReach(delta) : 0,
         interruptedAt: interruptedAt.current, scrubbing: active });
       lastTap.current = tap.memory;
@@ -712,7 +732,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {!tv ? infoCard : null}
       </> : (
         <UpNextCard episode={card.episode} look={look} width={width - frame.left - frame.right} height={height - frame.top - frame.bottom}
-          deadline={card.deadline} remainingMs={card.remainingMs} prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
+          deadline={card.deadline} remainingMs={card.remainingMs} countdownMs={card.countdownMs} prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
       )}
       </View>
       {tv && infoCard ? (
