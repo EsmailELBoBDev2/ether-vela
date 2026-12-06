@@ -345,7 +345,7 @@ final class PlaybackSession {
 
     // MARK: Playback
 
-    private func start(_ plan: VelaPlan, path: VelaPlanPath, url: URL, source: String) {
+    private func start(_ plan: VelaPlan, path: VelaPlanPath, url: URL, source: String, position: Double? = nil) {
         let key = plan.mediaIdentity
         if mediaAuthorization?["planId"] as? String == key, mediaAuthorization?["ok"] as? Bool == false {
             stop()
@@ -373,8 +373,10 @@ final class PlaybackSession {
         recoveryPosition = nil
         state = PlayerState()
         timeline = MediaTimeline(plan: plan, path: path)
+        state.loadProgress = 0
         // Until the engine's clock arrives, the title position the item starts at (not zero).
-        if !plan.isLive { state.position = plan.positionSeconds }
+        let startPosition = position ?? plan.positionSeconds
+        if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
         pendingLiveStart = plan.explicitLiveStart
         report.pathId = path.id
@@ -405,14 +407,14 @@ final class PlaybackSession {
         if systemMediaControls, !ambient, tile == nil {
             host.claim(self)
         }
-        let heartbeat = Timer(timeInterval: PlayerReport.heartbeatInterval / 4, repeats: true) { [weak self] _ in
+        let heartbeat = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let self else {
                 return
             }
             // A start that is still receiving bytes says so, though no property of the player moved.
             if let progress = self.player?.loadProgress, progress != self.state.loadProgress {
                 self.state.loadProgress = progress
-                self.report.publish(self.state, seekTarget: self.pendingSeek)
+                self.report.publish(self.state, seekTarget: self.pendingSeek, force: true)
             }
             self.report.heartbeat(self.state)
         }
@@ -427,7 +429,7 @@ final class PlaybackSession {
         let subtitle = plan.subtitleTrack(report.subtitleTrackId)
         if let index = plan.audioTrack(report.audioTrackId)?.streamIndex { client.set("aid", String(index)) }
         client.set("sid", subtitle?.isExternal == false ? subtitle?.streamIndex.map(String.init) ?? "no" : "no")
-        var options = ["start=\(timeline.mediaTime(plan.positionSeconds))"]
+        var options = ["start=\(timeline.mediaTime(startPosition))"]
         if timeline.origin > 0 {
             print("[vela-player] item starts at title \(timeline.origin)s; resuming title \(plan.positionSeconds)s")
         }
@@ -814,10 +816,9 @@ final class PlaybackSession {
             PlaybackPreferences.current = next
             player?.apply(preferences: next)
         case "retry":
-            activeSource = ""
-            if let plan {
-                self.plan = nil
-                setPlanObject(plan)
+            if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {
+                let position = !plan.isLive && path.isOriginalFile ? pendingSeek ?? state.position : nil
+                start(plan, path: path, url: url, source: plan.sourceKey(path), position: position)
             }
         default:
             return "\(type) is not available in this player yet"

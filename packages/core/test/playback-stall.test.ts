@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, parkedBeforeGap, PATIENCE_SECONDS, QUIET_SECONDS, stallDeadline, stallVerdict, stallWatch, type StallSample } from '../src/store/stall';
+import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, parkedBeforeGap, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallVerdict, stallWatch, type StallSample } from '../src/store/stall';
 import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { PlaybackPlan } from '../src/wire';
+import type { PlaybackPlan, PlayerObservation } from '../src/wire';
 
 const S = 1000;
 /** Feed samples one second apart from `from`, returning the watch and the clock after the last. */
@@ -162,7 +162,7 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
 async function withPlayback(options: { echo?: boolean }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number) => Promise<void>; now: () => number;
-  requests: string[]; stops: string[]; switches: string[];
+  requests: string[]; stops: string[]; switches: string[]; observations: PlayerObservation[];
 }) => Promise<void>) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
@@ -183,10 +183,12 @@ async function withPlayback(options: { echo?: boolean }, run: (h: {
   };
   try {
     const requests: string[] = [], stops: string[] = [], switches: string[] = [];
+    const observations: PlayerObservation[] = [];
     let sessions = 0;
     const revisions = new Map<string, number>();
     const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: 'playing', positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
-      sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration: 0 } as unknown as PlaybackPlan);
+      sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration: 0,
+      selectedPathId: 'direct', paths: [{ id: 'direct', original: true, transport: 'file' }] } as unknown as PlaybackPlan);
     const adapter = {
       startPlayback: async () => { requests.push(`s${++sessions}`); return plan(requests.at(-1)!); },
       // A server echoing the player (as Ether and the mock do): each observation a new revision, and
@@ -195,11 +197,12 @@ async function withPlayback(options: { echo?: boolean }, run: (h: {
       command: async (id: string, c: any) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
       switchPath: async (id: string) => { switches.push(id); revisions.set(id, (revisions.get(id) ?? 1) + 1); return plan(id); },
       detail: async () => ({ title: {} }),
+      reportObservation: async (_id: string, observation: PlayerObservation) => { observations.push(observation); return { accepted: true }; },
     };
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-    await run({ playback, box, advance, now: () => clock, requests, stops, switches });
+    await run({ playback, box, advance, now: () => clock, requests, stops, switches, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
 
@@ -246,6 +249,60 @@ test('a slow seek finishes on the session it started on, and a dead one ends in 
     expect(requests.at(-1)).toBe('s5');
     expect(box.get().playback.phase).toBe('playing');
     await playback.stop();
+  });
+});
+
+test('a backward seek counts new bytes while its reported buffer still belongs to the prior cursor', () => {
+  const initial = { state: 'playing', position: 100, loadProgress: 1000 };
+  let watch = heardEngine(stallWatch(0), initial, 0);
+  const seek = { ...initial, state: 'buffering', position: 90, seekTarget: 90, playable: [{ start: 100, end: 105 }] };
+  watch = heardEngine(watch, seek, S);
+  for (const time of [4, 7, 9]) watch = heardEngine(watch, { ...seek, loadProgress: 1000 * time }, time * S);
+  expect(stallDeadline(watch)).toBe(19 * S);
+  expect(watch.moved).toBe(S);
+
+  // A fresh local seek can be reported before its clock moves or a server changes generations.
+  watch = heardEngine(watch, { ...seek, seekTarget: 75, loadProgress: 9000 }, 12 * S);
+  expect(watch.moved).toBe(12 * S);
+  expect(retryStalledSource(watch, 21 * S)).toBeUndefined();
+  const retry = retryStalledSource(watch, 22 * S)!;
+  expect(stallDeadline(retry)).toBe(32 * S);
+  expect(retryStalledSource(retry, 32 * S)).toBeUndefined();
+});
+
+test('an in-place resume retry is due only after the quiet deadline and stays in the same attempt', () => {
+  const pause = heardEngine(stallWatch(0, 1), { state: 'paused', position: 100 }, S);
+  const resume = heardEngine(pause, { state: 'buffering', position: 100, loadProgress: 800 }, 180 * S);
+  const progress = heardEngine(resume, { state: 'buffering', position: 100, loadProgress: 801 }, 190 * S);
+  expect(retryStalledSource(progress, 200 * S)).toBeUndefined();
+  const retry = retryStalledSource(progress, 210 * S)!;
+  expect(retry.attempt).toBe(1);
+  expect(retry.moved).toBe(180 * S);
+  expect(stallDeadline(retry)).toBe(230 * S);
+  expect(retryStalledSource(retry, 230 * S)).toBeUndefined();
+});
+
+test('a silent original resume reopens in place before Stop, then reports the reason if still stalled', async () => {
+  await withPlayback({}, async ({ playback, advance, requests, stops, observations }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    const sample = { sessionId: 's1', live: null, position: 2468, loadProgress: 1024 };
+    let reopens = 0;
+    const detach = playback.onSourceRetry('s1', () => { reopens++; });
+    playback.snapshot({ ...sample, state: 'paused' });
+    await advance(180 * S);
+    playback.snapshot({ ...sample, state: 'buffering' });
+    await advance(10 * S);
+    expect(reopens).toBe(1);
+    expect(requests).toEqual(['s1']);
+    expect(stops).toEqual([]);
+    await advance(10 * S);
+    expect(observations.at(-1)?.error?.message).toContain('loadProgress=1024');
+    expect(observations.at(-1)?.error?.message).toContain('source retried=true');
+    expect(observations.at(-1)?.error?.message).toContain('seekTarget=none');
+    await advance(S);
+    expect(stops).toEqual(['s1']);
+    expect(requests).toEqual(['s1', 's2']);
+    detach();
   });
 });
 

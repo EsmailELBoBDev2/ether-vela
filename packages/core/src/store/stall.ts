@@ -57,7 +57,7 @@ export interface StallPlan {
 interface Marks {
   state: string;
   position: number | undefined;
-  seeking: boolean;
+  seekTarget: number | null;
   buffered: number;
   ahead: number;
   throughput: number | null;
@@ -93,6 +93,9 @@ export interface StallWatch {
   engineGenerations: string | null;
   /** First engine reconnect since it last presented. Repeated reconnects cannot extend it. */
   reconnectingSince?: number;
+  resumed: boolean;
+  retriedSource: boolean;
+  lastLoadAt?: number;
   marks: Marks | null;
 }
 
@@ -101,7 +104,8 @@ export type StallVerdict = 'restart' | 'give-up';
 /** A new watch: a session that just started (attempt 0) or a restart's replacement. */
 export function stallWatch(now: number, attempt = 0): StallWatch {
   return { attempt, heard: now, moved: now, idle: false, serverPreparing: false, playedFrom: null, played: now,
-    eventsLost: null, eventsDown: false, serverMark: null, engineCommands: 0, engineGenerations: null, marks: null };
+    eventsLost: null, eventsDown: false, serverMark: null, engineCommands: 0, engineGenerations: null,
+    resumed: false, retriedSource: false, marks: null };
 }
 
 const WAITING = new Set(['idle', 'loading', 'buffering', 'recovering']);
@@ -150,7 +154,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const marks: Marks = {
     state,
     position: sample.position ?? last?.position,
-    seeking: sample.seekTarget != null,
+    seekTarget: sample.seekTarget ?? null,
     buffered: buffered.mark,
     ahead: ahead.mark,
     throughput: sample.throughputBps ?? null,
@@ -158,45 +162,54 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     preparation: sample.preparation ?? null,
     generations: `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`,
   };
-  if (state === 'paused' || state === 'ended' || state === 'failed') {
-    return { ...watch, idle: true, reconnectingSince: undefined, heard: now, moved: now, played: now, playedFrom: null, marks };
-  }
   const next: StallWatch = {
     ...watch, idle: false, marks,
+    lastLoadAt: load.grew || (load.mark > 0 && !Number.isFinite(last?.load)) ? now : watch.lastLoadAt,
     reconnectingSince: state === 'recovering' ? watch.reconnectingSince ?? now : watch.reconnectingSince,
   };
+  if (state === 'paused' || state === 'ended' || state === 'failed') {
+    return { ...next, idle: true, resumed: false, retriedSource: false, reconnectingSince: undefined,
+      heard: now, moved: now, played: now, playedFrom: null };
+  }
   // Coming back from a pause, or a first sample: the clocks start now.
-  if (watch.idle || !last) return { ...next, heard: now, moved: now, played: now };
+  if (watch.idle || !last) return { ...next, resumed: last?.state === 'paused', heard: now, moved: now, played: now };
   const positionChanged = marks.position !== undefined && last.position !== undefined && Math.abs(marks.position - last.position) > EPSILON;
   // The engine's own path switch or fallback moves the generations, and its new source may start a
   // moment off the old position: neither is a position the viewer asked for, nor progress.
   if (marks.generations !== last.generations && marks.generations === watch.engineGenerations) return { ...next, playedFrom: null };
-  const newIntent = marks.generations !== last.generations;
+  const newSeek = marks.seekTarget !== null && marks.seekTarget !== last.seekTarget;
+  const newIntent = marks.generations !== last.generations || newSeek;
   // Playing forward: real progress. Any other move (a seek honoured, a new generation) is a new
   // position the viewer asked for, and its own wait starts now.
-  const playing = state === 'playing' && last.state === 'playing' && positionChanged && marks.position! > last.position!;
+  const playing = !newIntent && marks.seekTarget === null && last.seekTarget === null
+    && state === 'playing' && last.state === 'playing' && positionChanged && marks.position! > last.position!;
   if (playing) {
     const elapsed = (now - watch.moved) / 1000;
     // A clock jump can be reported without a new generation. Allow playback-rate and sampling
     // headroom, but require a series of advancing samples before forgiving a restart.
-    const continuous = !newIntent && !marks.seeking && !last.seeking && elapsed < QUIET_SECONDS[0]
+    const continuous = elapsed < QUIET_SECONDS[0]
       && marks.position! - last.position! <= 2 + 4 * elapsed;
-    return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now, reconnectingSince: undefined,
+    return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now, resumed: false, reconnectingSince: undefined,
       eventsLost: watch.eventsDown ? watch.eventsLost : null };
   }
-  if (positionChanged || newIntent) return { ...next, heard: now, moved: now, playedFrom: null };
+  if (positionChanged || newIntent) return { ...next, heard: now, moved: now, playedFrom: null,
+    retriedSource: newSeek ? false : next.retriedSource };
   // An engine that says it is waiting is believed while its buffer grows, bytes keep arriving or
   // it moves through its preparation, unless its playhead is parked in front of a gap that all of
   // that lands beyond. One that says it is playing must move its position.
-  const loading = WAITING.has(state) && !parkedBeforeGap(sample) && (
+  // A pending seek can expose the requested clock with ranges from the old cursor. Bytes
+  // arriving during that seek count even when those ranges appear to be beyond a hole.
+  const waiting = WAITING.has(state) || marks.seekTarget !== null;
+  const loading = waiting && !parkedBeforeGap(sample) && (
     buffered.grew || ahead.grew || load.grew ||
     (marks.throughput !== null && marks.throughput > 0 && marks.throughput !== last.throughput) ||
     marks.preparation !== last.preparation);
+  const seekRead = marks.seekTarget !== null && load.grew;
   // A move between playing and waiting is news; one between waiting states (an engine reconnecting,
   // reloading or re-preparing its source over and over) is not.
   const changedState = state !== last.state && !(WAITING.has(state) && WAITING.has(last.state));
-  if (loading || changedState) return { ...next, heard: now, playedFrom: null };
-  if (marks.seeking) return { ...next, playedFrom: null };
+  if (loading || seekRead || changedState) return { ...next, heard: now, playedFrom: null };
+  if (marks.seekTarget !== null) return { ...next, playedFrom: null };
   return next;
 }
 
@@ -271,4 +284,25 @@ export function stallDeadline(watch: StallWatch, live = false): number | null {
 /** At the deadline (or after a failure the engine could not ride out): restart, or tell the viewer. */
 export function stallVerdict(watch: Pick<StallWatch, 'attempt'>): StallVerdict {
   return watch.attempt + 1 < QUIET_SECONDS.length ? 'restart' : 'give-up';
+}
+
+/** One in-place reopen for a stalled seek or resume, within the current session attempt. */
+export function retryStalledSource(watch: StallWatch, now: number): StallWatch | undefined {
+  const seeking = watch.marks?.seekTarget != null;
+  if (watch.idle || (!watch.resumed && !seeking) || watch.retriedSource || watch.eventsLost !== null ||
+      now >= watch.moved + PATIENCE_SECONDS * 1000 || now < (stallDeadline(watch) ?? Infinity)) return undefined;
+  return { ...watch, heard: now, retriedSource: true };
+}
+
+export function stallReason(watch: StallWatch, now: number): string {
+  const ago = (when: number) => `${Math.round((now - when) / 1000)}s`;
+  const load = watch.marks?.load;
+  return [
+    'stalled', `progress quiet=${ago(watch.heard)}`, `position quiet=${ago(watch.moved)}`,
+    `state=${watch.marks?.state ?? 'unknown'}`, `position=${watch.marks?.position ?? 'unknown'}`,
+    `seekTarget=${watch.marks?.seekTarget ?? 'none'}`, `loadProgress=${load !== undefined && Number.isFinite(load) ? load : 'unknown'}`,
+    `last load growth=${watch.lastLoadAt === undefined ? 'unknown' : ago(watch.lastLoadAt) + ' ago'}`,
+    `source retried=${watch.retriedSource}`, `events lost=${watch.eventsLost === null ? 'no' : ago(watch.eventsLost) + ' ago'}`,
+    `server preparing=${watch.serverPreparing}`,
+  ].join(', ');
 }

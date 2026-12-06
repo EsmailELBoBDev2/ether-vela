@@ -53,7 +53,7 @@ export async function executeCommand(context: HostContext, command: Command) {
         if (context.session.current)
           await loadSession(context, {
             ...context.session.current,
-            position: context.playback.terminalMedia?.position ?? readPosition(context),
+            position: context.session.pendingSeek?.position ?? context.playback.terminalMedia?.position ?? readPosition(context),
           });
         break;
       case 'switchPath':

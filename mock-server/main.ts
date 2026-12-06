@@ -1871,6 +1871,18 @@ async function dispatch(req: Request): Promise<Response> {
     }
     const selected = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
     const originalRead = req.method === 'GET' && selected?.original === true && selected.url?.split('?')[0]?.endsWith(`/${media[3]}`);
+    if (originalRead && s.originalResumeArmed && s.plan.state !== 'paused' && faults.originalResumeHang > 0) {
+      s.originalResumeArmed = false;
+      faults.originalResumeHang--;
+      await new Promise<void>(resolve => {
+        if (req.signal.aborted) resolve();
+        else req.signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return new Response(null, { status: 499 });
+    }
+    if (originalRead && faults.originalRangeDelayMs && /^bytes=[1-9]/.test(req.headers.get('range') ?? '')) {
+      await Bun.sleep(faults.originalRangeDelayMs);
+    }
     if (originalRead && (s.plan.sourceFailure === 'version_unavailable' || faults.originalLost409 > 0)) {
       // Some native browser media loaders reopen an original with a full GET.
       // A follow-up range probe must still see the pinned original as unavailable.

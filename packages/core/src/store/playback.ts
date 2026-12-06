@@ -15,7 +15,7 @@ import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
 import { finalRefusal, serverRefused, startRefusal, startRetry } from './start-retry';
-import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, QUIET_SECONDS, stallDeadline, stallVerdict, stallWatch, type StallSample, type StallWatch } from './stall';
+import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
@@ -206,6 +206,8 @@ export class Playback {
     runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
   /** Progress of the current session (stall.ts): when it is stalled, and how many restarts it has had. */
   private stall: StallWatch | undefined;
+  private retrySource?: { sessionId: string; run: () => void };
+  private observationSequence?: { sessionId: string; sequence: number; final?: boolean };
   /**
    * The viewer's watch its restarts count against: its target and the session its last restart
    * started. A live channel's owner hands each restarted session back (detach, then attach), so the
@@ -995,7 +997,7 @@ export class Playback {
    * engine's own retries, or the server lost it. One intent owns all triggers. A session that has
    * had its last restart without playing again is not restarted: the viewer is told instead.
    */
-  recover(sessionId: string, reason = 'failed', livePosition?: number): void {
+  recover(sessionId: string, reason = 'failed', livePosition?: number, stalled = false): void {
     // A version switch owns recovery of the outgoing release until its request settles.
     if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
     const run = this.run;
@@ -1003,7 +1005,7 @@ export class Playback {
     const goLive = this.goLiveInFlight;
     if (goLive?.sessionId === sessionId) {
       void goLive.result.then(accepted => {
-        if (!accepted && this.run === run) this.recover(sessionId, reason, livePosition);
+        if (!accepted && this.run === run) this.recover(sessionId, reason, livePosition, stalled);
       });
       return;
     }
@@ -1020,7 +1022,10 @@ export class Playback {
       return;
     }
     const attempt = this.stall?.attempt ?? this.watch?.restarts ?? 0;
-    if (stallVerdict({ attempt }) === 'give-up') {
+    const verdict = stallVerdict({ attempt });
+    const stallReport = stalled && current.plan && current.plan.selectedPathId
+      ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
+    if (verdict === 'give-up') {
       console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
       this.giveUp();
       return;
@@ -1056,10 +1061,10 @@ export class Playback {
     this.abandoned = current.plan;
     this.patch({ phase: 'preparing', plan: null, error: '', errorClass: '', retryAfterSeconds: 1, versions: null });
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: current.target.kind === 'title' });
+      resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: current.target.kind === 'title' }, this.abandoned, stallReport);
   }
 
-  private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned): void {
+  private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned, stallReport?: Promise<V.Ack | undefined>): void {
     if (this.run !== intent.run || !this.recovering || this.timer !== undefined) return;
     const wait = [1, 2, 4, 8, 15][Math.min(this.recoveryAttempt++, 4)]!;
     const seconds = old?.live ? Math.min(wait, 2) : wait;
@@ -1067,12 +1072,13 @@ export class Playback {
       this.timer = undefined;
       if (this.run !== intent.run || !this.recovering) return;
       if (this.box.get().auth?.phase === 'offline') {
-        this.scheduleRecovery(intent, old);
+        this.scheduleRecovery(intent, old, stallReport);
         return;
       }
       if (old) {
         this.stopped(old.sessionId);
         try {
+          await stallReport;
           const connection = await this.session.ready();
           if (this.run !== intent.run) return;
           await this.send(connection.adapter, old.sessionId, { kind: 'stop', sourceGeneration: old.sourceGeneration,
@@ -1969,11 +1975,16 @@ export class Playback {
     }
     const ended = observation.state === 'ended';
     const { plan } = this.box.get().playback;
+    if (this.observationSequence?.sessionId === sessionId && this.observationSequence.final) return { accepted: true };
     // Disc playback and an authored menu can exchange the video surface.
     // A zero clock from that exchange is never a new resume position.
     if (this.discOwned && plan?.sessionId === sessionId && observation.positionSeconds === 0) return { accepted: true };
     if (ended && this.discOwned && (plan?.sessionId !== sessionId || !discReachedEnd(plan, observation, observation.positionSeconds))) {
       return { accepted: true };
+    }
+    if (plan?.sessionId === sessionId && (this.observationSequence?.sessionId !== sessionId ||
+        observation.sequence > this.observationSequence.sequence)) {
+      this.observationSequence = { sessionId, sequence: observation.sequence };
     }
     this.lastPosition = { sessionId, seconds: observation.positionSeconds, ended };
     // Known as in flight at once, so a stop issued right after (an advance, Stop) waits for it.
@@ -2006,6 +2017,23 @@ export class Playback {
   /** A disc transition can release the media session as soon as the VM receives its input. */
   async flushObservation(): Promise<void> {
     await this.reporting;
+  }
+
+  private reportStall(plan: V.PlaybackPlan, reason: string): Promise<V.Ack | undefined> {
+    const { sessionId, sourceGeneration, seekGeneration, selectedPathId } = plan;
+    const sequence = (this.observationSequence?.sessionId === sessionId ? this.observationSequence.sequence : 0) + 1;
+    const sent = this.observe(sessionId, {
+      idempotencyKey: `stall-${sessionId}-${sequence}`, sequence, observedAt: new Date().toISOString(),
+      sourceGeneration, seekGeneration, selectedPathId, positionSeconds: plan.live
+        ? this.stall?.marks?.position ?? plan.positionSeconds : this.restartAt(),
+      state: 'buffering', playableRanges: [], error: { class: 'transient', message: reason },
+    });
+    this.observationSequence = { sessionId, sequence, final: true };
+    // Give the observation a chance to reach the server before Stop, even if the request hangs.
+    return this.reporting = new Promise(resolve => {
+      const timer = setTimeout(resolve, 1000);
+      void sent.catch(() => undefined).then(ack => { clearTimeout(timer); resolve(ack); });
+    });
   }
 
   private clearLiveRecoveryNotice(sessionId: string, notice: string): void {
@@ -2147,7 +2175,7 @@ export class Playback {
         this.subtitleChoice = trackChoice(current.plan, current.plan?.subtitleTracks, this.subtitle ?? undefined);
       }
     }
-    if (this.stall && snapshot.sessionId && current.phase === 'playing') {
+    if (this.stall && !stale && snapshot.sessionId && current.phase === 'playing') {
       this.stall = heardEngine(this.stall, snapshot, Date.now());
       if (this.watch?.session === snapshot.sessionId) this.watch.restarts = this.stall.attempt;
       this.armWatchdog(snapshot.sessionId);
@@ -2262,6 +2290,13 @@ export class Playback {
     await this.finish(plan, target, phase, last, this.reporting, false, completed);
   }
 
+  /** The current player can reopen its active source without asking for a new session. */
+  onSourceRetry(sessionId: string, run: () => void): () => void {
+    const retry = { sessionId, run };
+    this.retrySource = retry;
+    return () => { if (this.retrySource === retry) this.retrySource = undefined; };
+  }
+
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
   private armWatchdog(sessionId: string): void {
     const deadline = this.stall ? stallDeadline(this.stall, !!this.box.get().playback.plan?.live) : null;
@@ -2273,8 +2308,22 @@ export class Playback {
     this.watchdog = setTimeout(() => {
       this.watchdog = undefined;
       const now = Date.now(), stall = this.stall;
-      const reason = stall ? `stalled (nothing moved for ${Math.round((now - stall.heard) / 1000)} s, not played for ${Math.round((now - stall.moved) / 1000)} s)` : 'stalled';
-      this.recover(sessionId, reason);
+      const plan = this.box.get().playback.plan;
+      if (!stall || plan?.sessionId !== sessionId) return;
+      if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
+      const due = stallDeadline(stall, !!plan.live);
+      if (due === null || now < due) { this.armWatchdog(sessionId); return; }
+      const retry = this.retrySource;
+      const path = plan.paths?.find(path => path.id === plan.selectedPathId);
+      const reopened = !plan.live && !this.discOwned && path?.original && path.transport === 'file' &&
+        retry?.sessionId === sessionId && retryStalledSource(stall, now);
+      if (reopened) {
+        this.stall = reopened;
+        retry.run();
+        this.armWatchdog(sessionId);
+        return;
+      }
+      this.recover(sessionId, stallReason(stall, now), undefined, true);
     }, Math.max(0, deadline - Date.now()));
   }
 
