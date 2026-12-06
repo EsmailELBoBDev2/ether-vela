@@ -60,7 +60,7 @@ export const ASSETS: Record<string, number | string> = {
   "/vela/v0/appearance/skins/latenight/1.0.28/michroma.ttf": require("../../../packages/protocol/fixtures/skins/latenight/assets/michroma.ttf"),
   "/vela/v0/appearance/skins/jellytwin/1.0.24/preview.jpg": require("../../../packages/protocol/fixtures/skins/jellytwin/assets/preview.jpg"),
   "/vela/v0/appearance/skins/lounge/1.0.27/preview.jpg": require("../../../packages/protocol/fixtures/skins/lounge/assets/preview.jpg"),
-  "/vela/v0/appearance/skins/marquee/1.0.25/preview.jpg": require("../../../packages/protocol/fixtures/skins/marquee/assets/preview.jpg"),
+  "/vela/v0/appearance/skins/marquee/1.0.26/preview.jpg": require("../../../packages/protocol/fixtures/skins/marquee/assets/preview.jpg"),
   "/vela/v0/appearance/skins/index/1.0.23/preview.jpg": require("../../../packages/protocol/fixtures/skins/index/assets/preview.jpg"),
   "/vela/v0/appearance/skins/index/1.0.23/instrument-serif.ttf": require("../../../packages/protocol/fixtures/skins/index/assets/instrument-serif.ttf"),
   "/vela/v0/appearance/skins/kids/1.2.32/nunito.woff2": require("../../../packages/protocol/fixtures/skins/kids/assets/nunito.woff2"),

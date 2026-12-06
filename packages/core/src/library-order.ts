@@ -101,9 +101,9 @@ export function libraryQualifiers(libraries: readonly { id: string; name: string
 
 /** Move a library one place up (-1) or down (1) past the next library the server lists now;
  * libraries it no longer lists keep their places. At either end nothing changes. */
-export function moveLibrary(libraries: readonly { id: string }[], preference: LibraryOrder | undefined, id: string, step: -1 | 1): LibraryOrder {
+export function moveLibrary(libraries: readonly { id: string }[], preference: LibraryOrder | undefined, id: string, step: -1 | 1, visibleOnly = false): LibraryOrder {
   const current = preference ?? { order: [], hidden: [] };
-  const listed = new Set(libraries.map(library => library.id));
+  const listed = new Set(libraries.filter(library => !visibleOnly || !current.hidden.includes(library.id)).map(library => library.id));
   if (!listed.has(id)) return current;
   const placed = new Set(current.order);
   const order = [...current.order, ...libraries.map(library => library.id).filter(item => !placed.has(item))];

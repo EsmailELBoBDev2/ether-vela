@@ -37,6 +37,15 @@ describe('library order', () => {
     expect(moveLibrary(server, down, 'gone', 1)).toBe(down);
   });
 
+  test('a sidebar move crosses the next visible library while keeping hidden slots', () => {
+    const preference = setLibraryHidden(server, undefined, 'shows', true);
+    const moved = moveLibrary(server, preference, 'movies', 1, true);
+    expect(rows(moved)).toEqual(['music', '(shows)', 'movies', 'live']);
+    expect(moveLibrary(server, moved, 'music', -1, true)).toBe(moved);
+    expect(moveLibrary(server, moved, 'shows', 1, true)).toBe(moved);
+    expect(rows(moveLibrary(server, moved, 'movies', -1))).toEqual(['music', 'movies', '(shows)', 'live']);
+  });
+
   test('a hidden library leaves the navigation and keeps its place in the list', () => {
     const hidden = setLibraryHidden(server, undefined, 'shows', true);
     expect(ids(arrangeLibraries(server, hidden))).toEqual(['movies', 'music', 'live']);
