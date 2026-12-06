@@ -7,7 +7,7 @@ import { waitForVideoPlayback } from './player-ready';
 
 type TailProbe = Window & { terminalSeekLead?: number };
 
-test('seeking to the end of an episode with a language version reaches Finished', async ({ app, browser, screen }) => {
+test('seeking to the end of an episode with a language version returns to the show with autoplay off', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const episode = 'episode-1-3';
   const watchPath = '/__admin/download-watch/' + episode;
@@ -80,8 +80,9 @@ test('seeking to the end of an episode with a language version reaches Finished'
     const playlist = await (await tail).text();
     expect(playlist.match(/^#EXTINF:.*$/gm)).toEqual(['#EXTINF:4.000000,', '#EXTINF:3.98,']);
     expect(playlist.trimEnd().endsWith('#EXT-X-ENDLIST')).toBe(true);
-    await expect(screen.getByRole('button', 'Finished')).toBeVisible({ timeout: 45_000 });
-    await expect(scrubber).toHaveAttribute('aria-valuenow', '180');
+    await expect(screen.getByRole('heading', 'Meridian Station')).toBeVisible({ timeout: 45_000 });
+    await expect(screen.getByTestId('watch-stage')).toBeHidden();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/title/show-meridian');
     const lead = await browser.evaluate(() => (window as TailProbe).terminalSeekLead ?? 0);
     expect(lead).toBeGreaterThan(0.05);
     expect(lead).toBeLessThan(0.5);

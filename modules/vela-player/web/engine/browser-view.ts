@@ -85,7 +85,7 @@ export function createBrowserPlayerView(
       if (
         value.type === 'snapshot' &&
         handle.engine.observationAllowed &&
-        (now - handle.lastReport >= 1000 ||
+        (value.snapshot.state === 'ended' || now - handle.lastReport >= 1000 ||
           (failureKey !== '' && failureKey !== handle.reportedFailure) ||
           trackKey !== handle.reportedTracks)
       ) {

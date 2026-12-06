@@ -1,3 +1,4 @@
+import type { PlayerChromeState } from './context';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 
 export const UP_NEXT_COUNTDOWN_MS = 10_000;
@@ -42,6 +43,20 @@ export function watchEnd(watch: EndWatch, step: { sessionId: string; server: boo
 /** The end Up Next advances from: the engine's end of file, or the server ending a session that was not paused. */
 export function upNextEnded(watch: EndWatch, server: boolean): boolean {
   return watch.eof || (server && !watch.paused);
+}
+
+/** The detail page to open after the shared end and Up Next decisions have settled. */
+export function endReturnTitle(options: {
+  title: NonNullable<PlayerChromeState['endReturn']>['title'];
+  ended: boolean;
+  excluded: boolean;
+  nextPending: boolean;
+}): string | null {
+  const { title, ended, excluded, nextPending } = options;
+  if (!ended || excluded || nextPending || title.media) return null;
+  if (title.kind === 'movie') return title.id;
+  if (title.kind === 'episode') return title.showId || null;
+  return null;
 }
 
 interface Clock {

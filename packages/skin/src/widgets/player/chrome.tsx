@@ -34,7 +34,7 @@ import { slowStartMessage, START_WAIT_MS } from './start-failure';
 import { SkipButton, skipHere } from './skip';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
-import { END_WATCH_INITIAL, upNextEnded, upNextStart, watchEnd } from './up-next-model';
+import { END_WATCH_INITIAL, endReturnTitle, upNextEnded, upNextStart, watchEnd } from './up-next-model';
 import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
@@ -286,12 +286,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     position: view.position, duration });
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
   const ended = upNextEnded(watch, server);
+  const autoplayEligible = !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
+    && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
+    && !live.live && !live.archive;
   const upNext = useUpNext({
     titleId: state.target?.id ?? '',
     next: state.nextEpisode ?? null,
-    eligible: !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
-      && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')
-      && !live.live && !live.archive,
+    eligible: autoplayEligible,
     busy: active || settlingSeek || opened !== null || info || snapshot?.seekTarget != null,
     inCredits: start !== null && view.position >= start,
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
@@ -301,6 +302,23 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     pause: () => send({ type: 'pause' }),
     resume: () => send({ type: 'play' }),
   });
+  const endReturn = state.endReturn;
+  const returnTitle = endReturn && endReturnTitle({
+    title: endReturn.title,
+    ended,
+    excluded: !state.plan || state.routeFocused === false || !upNext.foreground || !!failed
+      || view.state === 'failed' || state.target?.kind !== 'title' || !!state.disc || !!live.live || !!live.archive
+      || state.plan.media === 'audio' || state.plan.purpose === 'preview',
+    nextPending: upNext.pending || (autoplayEligible && !endReturn.nextKnown),
+  });
+  const openAfterEnd = useSteady({ open: (titleId: string, sessionId: string) => endReturn?.open(titleId, sessionId) }).open;
+  const endSessionId = state.plan?.sessionId;
+  useEffect(() => {
+    if (!returnTitle || !endSessionId) return;
+    const timer = setTimeout(() => openAfterEnd(returnTitle, endSessionId), 1000);
+    return () => clearTimeout(timer);
+  }, [returnTitle, endSessionId, openAfterEnd]);
+
   const card = upNext.card;
   const showUpNext = !!card;
   const cursorHidden = hidesPlayerCursor({

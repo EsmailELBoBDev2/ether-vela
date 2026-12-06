@@ -405,6 +405,59 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('a film returns to its existing detail page after natural playback ends', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await app.open('/vela/');
+      await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible();
+      await screen.getByTestId('hero-more').press('Enter');
+      await expect.poll(() => new URL(page.url()).pathname).toBe(`/vela/title/${title}`);
+      const play = screen.getByTestId('detail-play');
+      await play.press('Enter');
+      await waitForVideoPlayback(browser, screen);
+      await browser.mouse.move(720, 440);
+      await seekFraction(screen.getByTestId('player-scrub'), 0.96);
+      await expect(screen.getByTestId('watch-stage')).toBeHidden({ timeout: 30_000 });
+      await expect.poll(() => new URL(page.url()).pathname).toBe(`/vela/title/${title}`);
+      await expect(play).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('detail-play');
+      expect(await browser.evaluate(async id =>
+        (await (await fetch('/__admin/download-watch/' + id)).json())?.played, title)).toBe(true);
+      await page.goBack();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
+    } finally {
+      await app.open('/vela/');
+      await admin(browser, 'sidecar', { enabled: false });
+      await restore();
+    }
+  });
+
+  test('the last episode returns to the show after natural playback ends', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
+    const episode = 'episode-2-24';
+    const restore = await preserveWatchState(browser, [episode]);
+    try {
+      expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await app.open(`/vela/watch/${episode}?positionSeconds=172`);
+      await waitForVideoPlayback(browser, screen);
+      await expect(screen.getByRole('heading', 'Meridian Station')).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/title/show-meridian');
+      await expect(screen.getByTestId('watch-stage')).toBeHidden();
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('detail-play');
+      expect(await browser.evaluate(async id =>
+        (await (await fetch('/__admin/download-watch/' + id)).json())?.played, episode)).toBe(true);
+    } finally {
+      await app.open('/vela/');
+      await admin(browser, 'sidecar', { enabled: false });
+      await restore();
+    }
+  });
+
   test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();

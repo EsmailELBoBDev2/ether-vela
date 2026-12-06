@@ -74,6 +74,8 @@ export function useUpNext(options: Options) {
 
   const showing = available && (model.phase === 'confirm' || (inCredits && model.phase === 'counting'));
   return {
+    foreground,
+    pending: !!advancingTo.current || (!!next && eligible && model.phase !== 'dismissed'),
     card: showing && next ? {
       episode: next.episode,
       deadline: model.clock.startedAt === null ? null : model.clock.startedAt + model.clock.remainingMs,

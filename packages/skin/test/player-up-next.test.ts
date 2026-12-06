@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { dismissUpNext, END_WATCH_INITIAL, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
+import { dismissUpNext, END_WATCH_INITIAL, endReturnTitle, playbackActivity, tickUpNext, UP_NEXT_INITIAL, upNextEnded, upNextStart, watchEnd } from '../src/widgets/player/up-next-model';
 
 const frame = { now: 100, available: true, inCredits: true, playing: true, ended: false, streak: 0, promptAfter: 3 };
 
@@ -206,4 +206,29 @@ test('credits with a scene after them leave Up Next to the end of the episode', 
     expect(upNextStart(credits, unknown)).toBeNull();
     expect(upNextStart([{ ...credits[0]!, final: true }], unknown)).toBe(120);
   }
+});
+
+
+describe('returning to detail at playback end', () => {
+  const movie = { id: 'movie', kind: 'movie', showId: '' };
+  const episode = { id: 'episode', kind: 'episode', showId: 'show' };
+  const ended = { title: movie, ended: true, excluded: false, nextPending: false };
+
+  test('returns to the movie or the episode’s show', () => {
+    expect(endReturnTitle(ended)).toBe('movie');
+    expect(endReturnTitle({ ...ended, title: episode })).toBe('show');
+    expect(endReturnTitle({ ...ended, title: { ...episode, showId: '' } })).toBeNull();
+  });
+
+  test('waits for natural end and for Up Next to finish deciding', () => {
+    expect(endReturnTitle({ ...ended, ended: false })).toBeNull();
+    expect(endReturnTitle({ ...ended, title: episode, nextPending: true })).toBeNull();
+    expect(endReturnTitle({ ...ended, title: episode, nextPending: false })).toBe('show');
+  });
+
+  test('leaves excluded playback and non-video titles in place', () => {
+    expect(endReturnTitle({ ...ended, excluded: true })).toBeNull();
+    expect(endReturnTitle({ ...ended, title: { ...movie, kind: 'album' } })).toBeNull();
+    expect(endReturnTitle({ ...ended, title: { ...episode, kind: 'track' } })).toBeNull();
+  });
 });

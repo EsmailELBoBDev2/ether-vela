@@ -2284,8 +2284,12 @@ export class Playback {
       void this.downloads?.replayProgress();
       return;
     }
-    if (plan?.state === 'ended') this.held.delete(plan.sessionId);
-    if (!plan || plan.state === 'ended') return;
+    if (!plan) return;
+    if (plan.state === 'ended') {
+      this.held.delete(plan.sessionId);
+      await this.flushObservation();
+      return;
+    }
     const completed = !!options && target?.kind === 'title' && plan.titleId === options.completeEpisode;
     await this.finish(plan, target, phase, last, this.reporting, false, completed);
   }
