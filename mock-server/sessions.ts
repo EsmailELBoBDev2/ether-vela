@@ -8,6 +8,7 @@ import { trickplayOffer } from './trickplay';
 interface PendingCodecs { neverVerify: boolean; values: Map<string, { videoCodec: string; audioCodec?: string }>; timers: Map<string, ReturnType<typeof setTimeout>> }
 export interface Session { owner: string; mediaToken: string; plan: PlaybackPlan; history: SessionEvent[]; listeners: Map<ReadableStreamDefaultController<Uint8Array>, () => void>; sequence: number; expires: number; pendingCodecs?: PendingCodecs;
   handoffEvidence?: { source: number; seek: number; buffering: number };
+  originalResumeArmed?: boolean;
   /** The live event on air on a live channel session (Sports A6); undefined for other sessions. */ liveEvent?: LiveEventRef | null;
   /** `freeze-media`: its playlists still answer but its media segments never do (an engine's reload stuck loading behind a frozen picture). */ mediaFrozen?: boolean }
 export const sessions = new Map<string, Session>();
@@ -313,6 +314,7 @@ export function applyCommand(s: Session, cmd: SessionCommand) {
 }
 export function observe(s: Session, o: PlayerObservation) {
   if (o.sequence <= s.sequence) return;
+  if (o.state === 'paused' && faults.originalResumeHang > 0) s.originalResumeArmed = true;
   s.sequence = o.sequence; s.plan.positionSeconds = o.positionSeconds;
   if (o.audioTrackId !== undefined && s.plan.audioTracks.some(t => t.id === o.audioTrackId)) s.plan.selectedAudioTrackId = o.audioTrackId;
   if (o.subtitleTrackId === null || s.plan.subtitleTracks.some(t => t.id === o.subtitleTrackId)) s.plan.selectedSubtitleTrackId = o.subtitleTrackId ?? null;

@@ -313,6 +313,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [sleep, sleepNow]);
 
   // An engine failure it can recover from is retried in place; anything else starts over where it stopped.
+  useEffect(() => {
+    if (!sessionId || external) return;
+    return vela.playback.onSourceRetry(sessionId, () => send({ type: 'retry' }));
+  }, [vela, sessionId, external, send]);
+
   const retry = useCallback(() => {
     if (failure?.recoverable && playback.plan) {
       setFailure(null);

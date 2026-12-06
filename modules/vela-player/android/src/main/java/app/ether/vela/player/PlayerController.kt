@@ -752,7 +752,7 @@ internal class PlayerController(
     val url = path.url?.let(MediaAccessStore::resolve) ?: return
     activeSource = ""
     state.failure = null
-    start(plan, path, url, plan.sourceKey(path), state.position)
+    start(plan, path, url, plan.sourceKey(path), pendingSeek ?: state.position)
   }
 
   private companion object {

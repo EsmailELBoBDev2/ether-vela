@@ -432,6 +432,52 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('a slow original range seek keeps the same session', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const observations = /\/vela\/v0\/sessions\/[^/]+\/observations$/;
+    const playing = new Map<string, number>();
+    await browser.route(observations, route => {
+      const observation = JSON.parse(route.request.postData ?? '{}');
+      const id = new URL(route.request.url).pathname.split('/').at(-2)!;
+      if (observation.state === 'playing') playing.set(id, observation.positionSeconds);
+      return route.continue();
+    });
+    try {
+      expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
+      expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000, originalRangeDelayMs: 1400 })).toBe(200);
+      await app.open(`/vela/watch/${title}?positionSeconds=0`);
+      await waitForVideoPlayback(browser, screen);
+      await expect.poll(() => playing.size).toBe(1);
+      const [sessionId] = playing.keys();
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const range = page.waitForResponse(response => response.status() === 206 &&
+        new URL(response.url()).pathname.endsWith('/direct.mp4') &&
+        /^bytes=[1-9]/.test(response.request().headers().range ?? ''));
+      await browser.mouse.move(720, 440);
+      await seekFraction(screen.getByTestId('player-scrub'), 0.65);
+      expect(new URL((await range).url()).pathname.split('/').includes(sessionId!)).toBe(true);
+      await expect.poll(() => playing.get(sessionId!) ?? 0, { timeout: 25_000 }).toBeGreaterThan(110);
+      expect(playing.size).toBe(1);
+    } finally {
+      try {
+        await browser.mouse.move(120, 120);
+        const close = screen.getByRole('button', 'Close player');
+        if (await close.isVisible()) {
+          await close.press('Enter');
+          await expect(screen.getByTestId('watch-stage')).toBeHidden();
+        }
+        await app.open('/vela/');
+        await restore();
+      } finally {
+        await browser.unroute(observations);
+        await admin(browser, 'faults', { bandwidthBps: 0, originalRangeDelayMs: 0 });
+        await admin(browser, 'sidecar', { enabled: false });
+      }
+    }
+  });
+
   test('a lost original reopens the replacement at the held position and names its release', async ({ app, browser, screen }) => {
     await signInForNativeOriginal(app, browser, screen);
     await app.open('/vela/title/title-1-1');
