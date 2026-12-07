@@ -1,6 +1,8 @@
 /** Prepare exact-byte Ed25519 signed assets locally. Never contacts GitHub or publishes. */
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '../../packages/skin/release/immutable-assets';
+import { readManifestFiles } from '../../packages/skin/release/record-immutable-assets';
 import { output, sha256, keychain, verifySignature, command } from './signing';
 
 const [version] = process.argv.slice(2);
@@ -13,7 +15,6 @@ const dir = resolve(process.argv.find(arg => arg.startsWith('--output-dir='))?.s
   ?? join(output, `signed-${version}${testKey ? '-test' : ''}`));
 const file = join(dir, `vela-${version}.release.json`);
 if (await Bun.file(file).exists()) throw new Error('Signed output exists; do not rewrite versioned descriptors');
-await mkdir(dir, { recursive: true });
 const base = new URL(process.argv.find(arg => arg.startsWith('--base-url='))?.slice(11)
   ?? `https://github.com/braedonsaunders/vela/releases/download/v${version}/`);
 if (!base.href.endsWith('/') || base.username || base.password || base.search || base.hash
@@ -23,9 +24,14 @@ if (!base.href.endsWith('/') || base.username || base.password || base.search ||
 const archive = `vela-${version}.tar.gz`;
 const inventory = `vela-${version}.manifest.json`;
 const manifestBytes = await readFile(join(output, inventory));
-const manifest = JSON.parse(manifestBytes.toString('utf8'));
+const manifestText = manifestBytes.toString('utf8');
+const manifest = JSON.parse(manifestText);
 if (manifest.version !== version || manifest.sourceDirty !== false
   || !/^[a-f0-9]{40}$/.test(manifest.sourceRevision)) throw new Error('Expected clean matching release');
+
+const published = await readPublishedAssets(resolve(import.meta.dir, '../..', publishedAssetsPath));
+checkImmutableAssets(readManifestFiles(manifestText), published);
+await mkdir(dir, { recursive: true });
 
 async function asset(name: string) {
   const bytes = await readFile(join(output, name));

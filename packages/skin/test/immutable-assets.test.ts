@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { inventory } from '../../../tools/release/inventory';
-import { checkImmutableAssets, requireRecordedImmutableAssets } from '../release/immutable-assets';
-import { readManifestFiles } from '../release/record-immutable-assets';
+import { checkImmutableAssets } from '../release/immutable-assets';
+import { readManifestFiles, recordImmutableAssets } from '../release/record-immutable-assets';
 import published from '../release/immutable-assets.published.json';
 
 test('a document whose bytes change must use a new immutable path', async () => {
@@ -72,8 +72,22 @@ test('release inventories reject duplicate paths instead of recording one digest
   expect(() => readManifestFiles(JSON.stringify({ schemaVersion: 1, files }))).toThrow(path);
 });
 
-test('publication requires fresh paths to be recorded first', () => {
-  const fresh = { path: 'skins/example/1.0.0/document.json', sha256: 'a'.repeat(64) };
-  expect(() => requireRecordedImmutableAssets([fresh], {})).toThrow('before publishing');
-  expect(() => requireRecordedImmutableAssets([fresh], { [fresh.path]: [fresh.sha256] })).not.toThrow();
+test('recording is idempotent and a collision leaves the record unchanged', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vela-published-assets-'));
+  try {
+    const record = join(dir, 'assets.json');
+    await writeFile(record, '{}');
+    const fresh = { path: 'skins/example/1.0.0/document.json', sha256: 'a'.repeat(64) };
+    expect(await recordImmutableAssets(record, [fresh])).toBe(1);
+    const recorded = await readFile(record, 'utf8');
+    expect(JSON.parse(recorded)).toEqual({ [fresh.path]: [fresh.sha256] });
+    expect(await recordImmutableAssets(record, [fresh])).toBe(0);
+    await expect(recordImmutableAssets(record, [
+      { ...fresh, path: 'skins/example/1.0.1/document.json' },
+      { ...fresh, sha256: 'b'.repeat(64) },
+    ])).rejects.toThrow(fresh.path);
+    expect(await readFile(record, 'utf8')).toBe(recorded);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -16,14 +16,6 @@ bun apps/vela/scripts/assets.ts
 VELA_UPDATE_SKIN_LOCK=1 bun test skin-versions
 ```
 
-Before publishing a web archive, record its immutable paths from the manifest
-emitted by the release build. Commit the record alongside the release workflow
-and land it on main before uploading the archive so later builds see the same
-history. Use the manifest for the exact archive being published.
-
-```sh
-bun packages/skin/release/record-immutable-assets.ts /path/to/vela-VERSION.manifest.json
-```
-
-This command adds new paths and rejects existing URLs with changed bytes. Keep
-reserved entries even if the release is withdrawn or an upload fails.
+The [release tooling checklist](../../../tools/release/README.md) covers
+recording the exact signed manifest after publication and recovering a missed
+update.
