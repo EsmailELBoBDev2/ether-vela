@@ -40,7 +40,7 @@ test('the muted video volume slider previews the press and releases its thumb', 
   }
 });
 
-test('a Now Playing tap seeks within the audio track and releases its preview', async ({ app, browser, screen }) => {
+test('a quick Now Playing tap seeks to the midpoint when native-style measurement would finish late', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   const watch = new URL('/__admin/download-watch/track-gapless-sweep-aac-1-01', page.url()).href;
@@ -55,9 +55,21 @@ test('a Now Playing tap seeks within the audio track and releases its preview', 
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
     const slider = page.getByTestId('now-playing-scrubber');
     await slider.waitFor();
+    // Make the host measurement resolve after the tap, as it can on a native responder.
+    await slider.evaluate(element => {
+      const track = element as typeof element & { measureInWindow?(callback: (...bounds: number[]) => void): void };
+      const measure = track.measureInWindow?.bind(track);
+      if (!measure) throw new Error('React Native track measurement is missing');
+      const delayed = (callback: (...bounds: number[]) => void) => { setTimeout(() => measure(callback), 4_000); };
+      Object.defineProperty(track, 'measureInWindow', {
+        configurable: true,
+        get: () => delayed,
+        set: () => {},
+      });
+    });
     const box = (await slider.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await expect.poll(async () => Math.round(await fillPercent(slider))).toBe(50);
+    await expect.poll(async () => Math.round(await fillPercent(slider)), { timeout: 2_000 }).toBe(50);
     await app.screenshot('now-playing-midpoint');
     await toggle.tap();
     await expect.poll(() => fillPercent(slider)).toBeGreaterThan(51);
