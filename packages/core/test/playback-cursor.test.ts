@@ -1629,7 +1629,7 @@ test('a refused native plan can refresh repeatedly, and an unchanged revision ne
       const rejectedRevision = snapshot.revision;
       const path = snapshot.paths.find(path => path.id === snapshot.selectedPathId)!;
       snapshot = { ...snapshot, revision: rejectedRevision + 1,
-        paths: snapshot.paths.map(entry => entry === path ? { ...path, url: '/media/refreshed-' + count } : entry) };
+        paths: snapshot.paths.map(entry => entry === path ? { ...path, readiness: 'ready', url: '/media/refreshed-' + count } : entry) };
       expect(await playback.refresh(sessionId(), undefined, rejectedRevision)).toBe(true);
       expect(plan()?.revision).toBe(snapshot.revision);
       expect(plan()?.sourceGeneration).toBe(snapshot.sourceGeneration);
