@@ -1096,6 +1096,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       .map(({ title, role }) => ({ id: `${creditedPerson.id}:${title.id}`, kind: 'title', title: present(g, title), role, receiptToken: '' }));
     return cached(req, page(items, url, g, `person:${creditedPerson.id}:${libraryId ?? ''}`), g.id);
   }
+  if (method === 'GET' && personMatch?.[1] === 'person-activity') {
+    if (!personMatch[2]) return cached(req, { id: 'person-activity', name: 'Activity Performer', photo: null, knownFor: 'Acting', roles: ['Acting'] } satisfies V.PersonDetail, g.id);
+    const items: V.RowEntry[] = [titles[1]!, titles[0]!].map(title => ({
+      id: title.id, kind: 'title', title: present(g, title), receiptToken: '',
+    }));
+    return cached(req, page(items, url, g, 'person:activity', 1), g.id);
+  }
   if (method === 'GET' && personMatch && process.env.VELA_MOCK_OLD !== '1') {
     const performer = /^performer-(\d+)$/.exec(personMatch[1]!);
     const performerIndex = performer ? Number(performer[1]) : -1;

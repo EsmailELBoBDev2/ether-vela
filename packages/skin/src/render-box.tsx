@@ -1,3 +1,4 @@
+import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
 import { KeyboardScrollRegion } from './keyboard-viewport';
@@ -479,6 +480,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const homeLayout = homeHeader ? use(RouteLayout) : null;
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
+  const lastHeroEnd = useRef<number>(undefined);
   const homeNativeFocusRoute = !!homeLayout && !!route && host.nativeFocusPaint;
   useEffect(() => {
     if (!homeNativeFocusRoute || !homeActive) return;
@@ -499,6 +501,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   useLayoutEffect(() => {
     if (!hero || !homeLayout) return;
     const key = heroLayoutKey.current;
+    if (lastHeroEnd.current !== undefined) {
+      homeLayout.heroEnds.set(key, lastHeroEnd.current);
+      homeLayout.scrolled();
+    }
     return () => {
       homeLayout.heroEnds.delete(key);
       homeLayout.scrolled();
@@ -506,16 +512,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   }, [hero, homeLayout]);
   // A route scrolled off its top sets flag keep-page-scrolled (kept through flag resets), so a
   // shell can back its bar once the page moves under it (cleared as the route leaves).
-  const scrolled = useRef(false);
+  const routeActive = useContext(ScreenActive);
+  const noteScrolled = useObservedFlag(host.setFlag, 'keep-page-scrolled', !!route && routeActive);
   const opened = useRef(Date.now());
   const openingMoved = useRef(false);
-  const noteScrolled = (y: number) => {
-    const on = y > 24;
-    if (on === scrolled.current) return;
-    scrolled.current = on;
-    host.setFlag('keep-page-scrolled', on);
-  };
-  useEffect(() => () => { if (route && scrolled.current) host.setFlag('keep-page-scrolled', false); }, []);
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
   const revealing = isRevealing();
@@ -857,7 +857,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const rowScroll = audience === 'row' ? rowScrolls : null;
     const trackScroll = route ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       if (routeReveal || homeLayout) offsetY.current = e.nativeEvent.contentOffset.y;
-      noteScrolled(e.nativeEvent.contentOffset.y);
+      noteScrolled(e.nativeEvent.contentOffset.y > 24);
       routeLayout?.scrolled();
     } : rowScroll ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       onPagerScroll?.(e);
@@ -1106,7 +1106,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         // group belongs to its column and keeps the route below it.
         if (mainHeader) header.setLayout(y, height, sharesHero && style.position === 'relative', style.position === 'absolute');
         if (hero && homeLayout) {
-          homeLayout.heroEnds.set(heroLayoutKey.current, y + height);
+          lastHeroEnd.current = y + height;
+          homeLayout.heroEnds.set(heroLayoutKey.current, lastHeroEnd.current);
           homeLayout.scrolled();
         }
         if (revealing && node.role === 'navigation') noteTopBar(height, style.position === 'absolute');

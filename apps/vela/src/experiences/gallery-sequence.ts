@@ -73,9 +73,13 @@ export function useGallerySequence(initialId: string, library: string | undefine
   const current = id || initialId;
   const neighbours = useMemo(() => photoNeighbours(photos, current, hasMore(raw)), [photos, current, raw]);
 
-  useEffect(() => {
+  const [opening, setOpening] = useState({ initialId, pageKey });
+  if (opening.initialId !== initialId || opening.pageKey !== pageKey) {
+    setOpening({ initialId, pageKey });
     setId(initialId);
     setPresentation(FIT_VIEWER);
+  }
+  useEffect(() => {
     setBusy(false);
     return () => { movement.current?.abort(); movement.current = null; };
   }, [initialId, pageKey]);

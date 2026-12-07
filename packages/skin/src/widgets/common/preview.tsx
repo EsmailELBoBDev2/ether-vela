@@ -1,3 +1,4 @@
+import { useObservedFlag } from '../../observed-flag';
 import { createContext, use, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type HostInstance } from 'react-native';
 import { GroupContext, useHost, type WidgetProps } from '../../host';
@@ -114,15 +115,8 @@ export function HeroPreview({ ctx }: WidgetProps) {
   const shown = useRef<HeroVisibility | null>(null);
   shown.current ??= heroVisibility((id, visible) => report.current?.(id, visible));
   // On TV the hero holds its title while it is wholly off the screen (HERO_OFFSCREEN).
-  const setFlag = host.setFlag;
-  const offscreen = useRef<boolean | null>(null);
-  const reportOffscreen = (on: boolean) => {
-    if (!Platform.isTV || offscreen.current === on) return;
-    offscreen.current = on;
-    setFlag(HERO_OFFSCREEN, on);
-  };
+  const reportOffscreen = useObservedFlag(host.setFlag, HERO_OFFSCREEN, Platform.isTV);
   useVisibility(box, ON_SCREEN, visible => { shown.current?.visible(visible); reportOffscreen(!visible); });
-  useEffect(() => () => { if (offscreen.current) setFlag(HERO_OFFSCREEN, false); }, [setFlag]);
   // On TV this widget stays as the carousel rotates: its hero changes while its box stays in view.
   useEffect(() => { shown.current?.hero(heroId); }, [heroId]);
   useEffect(() => () => shown.current?.hero(''), []);

@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { backToOrigin } from '../src/router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { useVela, useVelaState } from '@vela/core/react';
 import { libraryCard, msg, personSectionLabels, type Card, type Load } from '@vela/core';
@@ -26,37 +26,44 @@ function PersonContent() {
   const headings = personSectionLabels(scope);
   const moviesLabel = msg(headings.movies);
   const tvLabel = msg(headings.tv);
-  // Leaving the page stops a read the server asked to retry later.
-  const leave = useRef<AbortController>(undefined);
-  useEffect(() => { const controller = new AbortController(); leave.current = controller; return () => controller.abort(); }, []);
   const person = id ? { id, name, canOpen: true, portrait: '', role: '' } : castPerson;
   const [items, setItems] = useState<Card[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [status, setStatus] = useState<Load>('idle');
-  const loading = status === 'idle' || status === 'loading';
+  const [request, setRequest] = useState<{ cursor?: string } | null>({});
+  const loading = request !== null;
   const failed = status === 'failed';
   const [profile, setProfile] = useState<{ name: string; portrait: string; knownFor: string; biography: string; birthday: string }>();
-  const load = useCallback(async (next?: string) => {
-    if (!person?.canOpen) { setStatus('failed'); return; }
-    setStatus('loading');
-    try {
-      const result = await store.catalogue.personTitles(person.id, library || undefined, next, leave.current?.signal);
+  useEffect(() => { if (title && !detail) void store.catalogue.title(title); }, [store, title, detail]);
+  // A direct link waits for the library list, which supplies filmography support and scope.
+  const listed = libraries === 'ready' || libraries === 'failed';
+  const canRead = Boolean(detail?.value || detail?.load === 'failed' || !title) && (listed || !!title);
+  const personId = person?.id;
+  const canOpen = person?.canOpen;
+  useEffect(() => {
+    if (!request || !canRead) return;
+    const controller = new AbortController();
+    // A suspended request can resume, while completed pages and their cursor stay in state.
+    const next = request.cursor;
+    void store.catalogue.personTitles(canOpen ? personId : undefined, library || undefined, next, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
       setItems(previous => next ? [...previous, ...result.items] : result.items);
       setCursor(result.cursor);
       setStatus('ready');
-    } catch { setStatus('failed'); }
-  }, [store, person?.id, person?.canOpen, name, library]);
-  useEffect(() => { if (title && !detail) void store.catalogue.title(title); }, [store, title, detail]);
-  // A person opened directly (a reload, a shared link) waits for the server's library list: it
-  // tells the adapter the server has filmographies, and gives the library's scope.
-  const listed = libraries === 'ready' || libraries === 'failed';
-  useEffect(() => { if ((detail?.value || detail?.load === 'failed' || !title) && (listed || !!title)) void load(); }, [load, detail?.value, detail?.load, title, listed]);
+      setRequest(null);
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      setStatus('failed');
+      setRequest(null);
+    });
+    return () => controller.abort();
+  }, [request, canRead, canOpen, personId, library, store]);
   useEffect(() => {
-    if (!person?.canOpen || !person.id) return;
+    if (!canOpen || !personId || profile) return;
     let active = true;
-    void store.catalogue.personDetails(person.id).then(value => { if (active) setProfile(value); }).catch(() => {});
+    void store.catalogue.personDetails(personId).then(value => { if (active) setProfile(value); }).catch(() => {});
     return () => { active = false; };
-  }, [store, person?.id, person?.canOpen]);
+  }, [store, personId, canOpen, profile]);
   useFocusEffect(useCallback(() => {
     const back = () => closeModal(backToOrigin);
     if (Platform.OS !== 'web') {
@@ -82,10 +89,10 @@ function PersonContent() {
     env: { ...host.env, load: failed ? 'failed' : loading && !items.length ? 'loading' : 'ready',
       personPage: { name: profile?.name ?? name, portrait: profile?.portrait || person?.portrait || '', role: profile?.knownFor || person?.role || '', biography: profile?.biography ?? '', birthday: profile?.birthday ?? '', items, more: !!cursor, loading, card, moviesLabel, tvLabel } },
     dispatch: (action, arg) => {
-      if (action === 'personMore') { if (cursor && !loading) void load(cursor); }
-      else if (action === 'retry') void load();
+      if (action === 'personMore') { if (cursor && !loading) setRequest({ cursor }); }
+      else if (action === 'retry') { setStatus('idle'); setRequest({}); }
       else host.dispatch(action, arg);
     },
-  }), [name, person?.portrait, person?.role, profile, items, cursor, loading, failed, load, card, moviesLabel, tvLabel]);
+  }), [name, person?.portrait, person?.role, profile, items, cursor, loading, failed, card, moviesLabel, tvLabel]);
   return <DocumentScreen route="person" entry={title} library={library} page={page} />;
 }

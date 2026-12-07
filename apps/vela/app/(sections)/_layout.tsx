@@ -1,7 +1,7 @@
 import { rootBackLeavesApp, sectionBackNeedsHomeFallback } from '../../src/data/platform';
-import { Navigator, useIsFocused, usePathname, useSegments } from 'expo-router';
+import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
-import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { ScreenActive, SkinRoot, SkipToContent, type SkinHost } from '@vela/skin';
@@ -22,7 +22,7 @@ import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 import { SurfaceToastLayer } from '../../src/surfaces';
-import { coveredByPlayback } from '../../src/covered-by-playback';
+import { PlaybackActivity } from '../../src/playback-activity';
 
 export default function SectionsLayout() {
   // A skin change or host update must not replace the navigator that owns section history.
@@ -31,7 +31,6 @@ export default function SectionsLayout() {
 
 function SectionsContent() {
   const { state, navigation } = Navigator.useContext();
-  const covered = coveredByPlayback('(sections)', useSegments());
   const activeRoute = state.routes[state.index];
   const pathname = usePathname();
   const navigationFocused = useIsFocused();
@@ -115,11 +114,11 @@ function SectionsContent() {
     ? <SectionShellHostContext.Provider value={publishShellHost}><ScreenActive.Provider value={focused}><SkipToContent /><SkinRoot host={framedHost} node={shell} /></ScreenActive.Provider></SectionShellHostContext.Provider>
     : content;
   // Keep the navigator registered while the covered scene's effects are disconnected.
-  return <Activity mode={covered ? 'hidden' : 'visible'}>
+  return <PlaybackActivity route="(sections)">
     {framedHost && shell && guidedTvFocus()
       ? <FocusBoundary active={focused} style={{ flex: 1 }}>{drawn}</FocusBoundary>
       : drawn}
-  </Activity>;
+  </PlaybackActivity>;
 }
 
 /** Keep visited sections mounted; only the active and briefly outgoing scenes are visible. */

@@ -53,7 +53,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   const searchKey = `${id}:${collectionTab ?? liveTab ?? viewTab?.id ?? ''}`;
   const tabQuery = searchState.tab === searchKey ? searchState.value : '';
   const setSearch = useCallback((value: string) => setSearchState({ tab: searchKey, value: value.trim().slice(0, liveTab ? 256 : 100) }), [searchKey, liveTab]);
-  useEffect(() => setSearchState({ tab: searchKey, value: '' }), [searchKey]);
+  if (searchState.tab !== searchKey) setSearchState({ tab: searchKey, value: '' });
   const requestedQuery = useMemo(() => queryForLibraryTab(query, viewTab, tabQuery), [query, viewTab, tabQuery]);
   const requestedKey = libraryKey(id, requestedQuery);
   const fallback = useVelaState(state => remembered && rejectedSavedFilters(state.library[requestedKey]));
@@ -120,6 +120,10 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   useEffect(() => {
     if (!id || !liveTab || !focused || !kind) return;
     const key = `${id}:${liveTab}:${tabQuery}:${liveFilter}:${revision}:${liveAttempt}`;
+    if (liveState.key === key && !liveState.loading) {
+      if (liveState.moreLoading) setLiveState(previous => ({ ...previous, moreLoading: false }));
+      return;
+    }
     let active = true;
     const leave = new AbortController();
     liveGeneration.current++;
@@ -128,6 +132,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       if (active) setLiveState({ key, loading: false, failed: false, items: value.items, filters: value.filters, cursor: value.cursor });
     }).catch(() => { if (active) setLiveState({ key, loading: false, failed: true, items: [], filters: [], cursor: '' }); });
     return () => { active = false; leave.abort(); liveGeneration.current++; };
+    // A completed response is retained across reconnects. Only a new request input starts a read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store, id, liveTab, tabQuery, liveFilter, revision, liveAttempt, focused, kind]);
 
   // Recommendations: read while Recommended is on show, and again quietly when progress moves.

@@ -30,6 +30,13 @@ export function addressQuery(address: Address, base = ''): string | undefined {
   return new URLSearchParams(address.search).get('q') ?? '';
 }
 
+/** A newly opened visit takes its query from the current address or the host route. */
+export function openingSearchQuery(routeQuery: string | string[] | undefined, address?: Address, base = ''): string {
+  const fromAddress = address && addressQuery(address, base);
+  if (fromAddress !== undefined) return fromAddress;
+  return Array.isArray(routeQuery) ? routeQuery[0] ?? '' : routeQuery ?? '';
+}
+
 /** A sign-in return target is already app-relative and may arrive before history updates. */
 export function returnSearchQuery(href: string): string {
   const target = href.split('#', 1)[0] ?? '';

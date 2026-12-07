@@ -42,6 +42,11 @@ const liveDetailDoc: SkinDocument = {
       children: [
         JSON.parse(JSON.stringify(shell).replace('"assets/brand/vela-lockup.svg"', JSON.stringify(harbor.images!.wordmark))),
         {
+          type: 'box', testId: 'home-scrolled-flag',
+          when: [{ test: 'env.route', is: 'eq', value: 'home' }, { test: 'flag:keep-page-scrolled' }],
+          style: { position: 'absolute', top: '0px', left: '0px', width: '1px', height: '1px', 'pointer-events': 'none' },
+        },
+        {
           type: 'box', testId: 'guide-series-detail', label: 'Meridian Station details',
           when: [{ test: 'env.route', is: 'eq', value: 'live' }],
           press: { action: 'select', arg: 'show-meridian|show' },

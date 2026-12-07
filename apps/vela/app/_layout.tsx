@@ -1,5 +1,5 @@
-import { Stack, useSegments } from 'expo-router';
-import { Activity, useMemo, type ReactNode } from 'react';
+import { Stack } from 'expo-router';
+import { useMemo } from 'react';
 import { KeyboardFrameProvider, KeyboardViewport } from '@vela/skin/src/keyboard-viewport';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, processColor } from 'react-native';
@@ -12,7 +12,7 @@ import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
 import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
-import { coveredByPlayback } from '../src/covered-by-playback';
+import { PlaybackActivity } from '../src/playback-activity';
 
 // The render tier is a device constant the renderer reads from its first style on (device-tier.ts).
 appRenderTier();
@@ -59,14 +59,6 @@ const playbackPresentation = {
   contentStyle: { ...sides0, backgroundColor: '#000' },
 };
 
-function ScreenContent({ name, children }: { name: string; children: ReactNode }) {
-  const segments = useSegments();
-  // Keep route and focus state for Back while stopping effects and hiding native views.
-  return <Activity mode={coveredByPlayback(name, segments) ? 'hidden' : 'visible'}>
-    <SurfaceToastLayer>{children}</SurfaceToastLayer>
-  </Activity>;
-}
-
 function Screens() {
   useInstalledWebInput();
   // Content screens keep clear of system bars; playback owns a full-display surface.
@@ -80,9 +72,9 @@ function Screens() {
   };
   // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
-    <Stack screenLayout={({ route, children }) => route.name === '(sections)'
+    <Stack screenLayout={({ route, children }) => route.name === '(sections)' || route.name === 'search'
       ? children
-      : <ScreenContent name={route.name}>{children}</ScreenContent>}
+      : <PlaybackActivity route={route.name}><SurfaceToastLayer>{children}</SurfaceToastLayer></PlaybackActivity>}
       screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
       ...(isIPad ? { statusBarStyle: barStyle } : {}) }}>
       {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}
