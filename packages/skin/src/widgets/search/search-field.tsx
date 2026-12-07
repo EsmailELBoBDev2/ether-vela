@@ -7,7 +7,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } f
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { SearchKeyboard } from './search-keyboard';
-import { useOwnTvKeyboard } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
@@ -168,7 +168,8 @@ export function SearchField() {
   // beside that destination, not inside it: the focus engine never focuses a focusable view's
   // subviews, so a clear button inside could not be reached.
   const [tvFocused, setTvFocused] = useState(false);
-  const framed = Platform.isTV;
+  const framed = isTvFocus();
+  const hasText = query.text !== '';
   const active = useContext(ScreenActive);
   const pageTop = usePageTop(host);
   const setFlag = host.setFlag;
@@ -237,8 +238,13 @@ export function SearchField() {
           </PlainPressable>
         </Frame>
         {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
-        {query.text !== '' ? (
+        {/* Keep the native editor's bounds stable when the first character reveals Clear. */}
+        {hasText || guidedTvFocus() ? (
           <Pressable
+            disabled={!hasText}
+            focusable={hasText}
+            accessibilityElementsHidden={!hasText}
+            importantForAccessibility={hasText ? 'auto' : 'no-hide-descendants'}
             // A browser click normally moves focus to the button before activating it.
             {...(Platform.OS === 'web' ? { onMouseDown: (event: { preventDefault(): void }) => {
               if (input.current?.isFocused()) event.preventDefault();
@@ -260,6 +266,7 @@ export function SearchField() {
             onBlur={() => setClearFocus(false)}
             style={[
               styles.clear,
+              !hasText && { opacity: 0 },
               compact ? { width: size.clear, height: size.clear } : null,
               {
                 // Concentric with the field: its corner less the clear button's inset.
