@@ -6,7 +6,7 @@ import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../focus';
 import { TextField } from './common/text-field';
 import { SearchKeyboard } from './search/search-keyboard';
-import { useOwnTvKeyboard } from '../tv-focus';
+import { guidedTvFocus, useOwnTvKeyboard } from '../tv-focus';
 import { withClientStrings } from '../resolve/client-strings';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search/search-choices';
 import { useQueryText } from './search/query-text';
@@ -86,7 +86,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         {...clearOnEscape}
         onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
         onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
-        style={[query.text === '' ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
+        style={[query.text === '' && !guidedTvFocus() ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
     </PlainPressable>
   );
   if (!ownKeyboard) return field;

@@ -137,8 +137,8 @@ export function SearchField() {
     ? msg('ui.searchPlaceholderDescriptive')
     : msg('ui.searchPlaceholder');
   const hintColor = lightGlass ? ui.inkSecondary : ui.inkQuiet;
-  // Let the input position its prompt within the same line as its typed value.
-  const inputText = query.text === '' ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
+  // An active TV IME can restart its editor when the font changes on the first character.
+  const inputText = query.text === '' && !guidedTvFocus() ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
   const clearQuery = () => {
     // A second clear may begin after the input applied the previous correction without emitting
     // a change event. Its backing text can match either the last native edit or the controlled value.
