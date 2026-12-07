@@ -6,6 +6,7 @@ export * from './model';
 
 export interface NativeSearchProps extends ViewProps {
   placeholder?: string;
+  appearance: 'light' | 'dark';
   /** Off while covered (a title page over search): the field and results take no focus. */
   active?: boolean;
   /** Bumped to move focus into the results (Return found something). */

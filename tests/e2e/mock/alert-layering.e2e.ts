@@ -73,6 +73,19 @@ describe('Page alert layering', () => {
       await screen.getByTestId('profile-menu-dismiss').press('Escape');
       await expect(screen.getByTestId('profile-menu-viewer')).toBeHidden();
       await expect(screen.getByTestId('live-alert')).toBeVisible();
+
+      if (layout === 'phone') {
+        await screen.getByTestId('profile-menu').tap();
+        await screen.getByTestId('manage-libraries').tap();
+        const manager = page.getByTestId('library-manager');
+        await manager.getByRole('heading', { name: 'Manage libraries' }).waitFor({ state: 'visible' });
+        const back = manager.getByRole('button', { name: 'Back', exact: true });
+        await back.click({ trial: true });
+        await app.screenshot('manage-libraries-with-active-score-alert');
+        await back.click();
+        await expect(screen.getByTestId('library-manager')).toBeHidden();
+        await expect(screen.getByTestId('live-alert')).toBeVisible();
+      }
     });
   }
 });

@@ -6,3 +6,8 @@ export function systemBarStyle(colour: number | undefined): 'dark' | 'light' {
     (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i]!, 0);
   return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? 'dark' : 'light';
 }
+
+/** A light page calls for light native chrome with dark foreground controls. */
+export function pageAppearance(colour: number | undefined): 'dark' | 'light' {
+  return systemBarStyle(colour) === 'dark' ? 'light' : 'dark';
+}

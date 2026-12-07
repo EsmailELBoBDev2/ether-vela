@@ -1,5 +1,7 @@
 import type { Condition, Node, Style } from '@vela/protocol/skin';
 import { controlHeightRows } from '../../control-height';
+import { hexColour, luminance, parseColour, towards } from '../../screen/colour';
+import type { UiTokens } from '../ui-defaults';
 
 export const gutter: Style = { 'padding-left': 'max(28px, 4vw)', 'padding-right': 'max(28px, 4vw)' } as Style;
 export const gutterSmall = { 'padding-left': '18px', 'padding-right': '18px' } as Style;
@@ -107,6 +109,18 @@ export const wordmark = (size: number, small: number): Node => ({
 
 // The keyboard ring for pill and icon buttons.
 export const focusRing = '0px 0px 0px 2px $ui.page, 0px 0px 0px 4px $ui.accent';
+
+/** Use the shared ring geometry and keep its outer edge legible against the tab strip. */
+export function tabFocusRing(ui: Pick<UiTokens, 'page' | 'accent'>): string {
+  const page = parseColour(ui.page);
+  const accent = parseColour(ui.accent);
+  const background = page ? luminance(hexColour({ ...page, a: 1 })) : 0;
+  const foreground = accent && page ? parseColour(towards(ui.page, ui.accent, accent.a)) : undefined;
+  const ink = foreground ? luminance(hexColour({ ...foreground, a: 1 })) : background;
+  const contrast = (Math.max(background, ink) + 0.05) / (Math.min(background, ink) + 0.05);
+  const outer = contrast >= 3 ? '$ui.accent' : background > 0.179 ? '#000000' : '#ffffff';
+  return focusRing.replace('$ui.accent', outer);
+}
 export const filledPillFocus = (still: boolean): Style => ({
   ...pillInk,
   'backdrop-filter': 'none',

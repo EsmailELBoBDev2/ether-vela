@@ -3,6 +3,33 @@ import { describe, test } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 
 describe('Library tab strip layout release gate', () => {
+  test('the selected tab draws an outer ring when it takes keyboard focus', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1600, height: 900 });
+    await app.open('/vela/library/movies');
+    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+    const style = (focus: boolean | null = null) => browser.evaluate(focus => {
+      // Retained library renders can share a test ID while the navigator changes scenes.
+      const tabs = document.querySelectorAll<HTMLElement>('[role=tab][aria-selected=true][aria-label=Recommendations]');
+      const tab = [...tabs].find(element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+      if (!tab) return null;
+      if (focus === true && tab !== document.activeElement) tab.focus();
+      if (focus === false) tab.blur();
+      const { boxShadow, backgroundColor } = getComputedStyle(tab);
+      return { boxShadow, backgroundColor };
+    }, focus);
+    await expect.poll(style).toMatchObject({ boxShadow: 'none' });
+    const unfocused = await style();
+    await expect.poll(async () => (await style(true))?.boxShadow).toMatch(/0px 0px 0px 4px/);
+    expect((await style())?.backgroundColor).toBe(unfocused?.backgroundColor);
+    await app.screenshot('selected-library-tab-focus-ring');
+    await style(false);
+    await expect.poll(style).toMatchObject({ boxShadow: 'none' });
+  });
+
   test('a collections tab gives the tabs their own row on a phone and keeps one row from 820 px up', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const geometry = () => browser.evaluate(() => {
