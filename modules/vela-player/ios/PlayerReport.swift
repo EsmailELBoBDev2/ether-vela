@@ -108,6 +108,8 @@ final class PlayerReport {
         emitSessionCommand(["sessionId": plan.sessionId, "command": command])
     }
 
+    func clearPlan() { plan = nil }
+
     /// A newer plan: the server's track choices, unless the viewer made their own on the device.
     func adopt(_ plan: VelaPlan, newSession: Bool) {
         let versionChanged = self.plan?.selectedVersionId != plan.selectedVersionId

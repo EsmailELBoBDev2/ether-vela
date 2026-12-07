@@ -50,7 +50,7 @@ interface NativeModule {
 }
 
 interface NativeViewProps {
-  plan?: PlaybackPlan;
+  plan?: PlaybackPlan | null;
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
   preview?: PreviewSource;
@@ -250,7 +250,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     !!props.plan?.subtitleTracks.some(track => track.id === command.trackId);
   if (!waitsForPlan) sent.current = command;
   return createElement(NativeView, {
-    plan: apple ? nativePlan : props.plan,
+    plan: props.plan ? (apple ? nativePlan : props.plan) : null,
     ...(apple ? { mediaAuthorization: result, onMediaAuthorization: () => setRequest(value => value + 1) } : {}),
     preview: props.preview,
     active: props.active,

@@ -242,9 +242,18 @@ final class PlaybackSession {
     func setPlan(_ object: [String: Any]?) { pendingPlan = object; hasPendingPlan = true }
 
     private func applyPlan(_ object: [String: Any]?) {
-        guard previewSource == nil, let object, let next = VelaPlan.decode(object) else {
+        guard previewSource == nil else { return }
+        guard let object else {
+            stop()
+            activeSource = ""
+            plan = nil
+            report.clearPlan()
+            state = PlayerState()
+            pendingSeek = nil
+            pendingLiveStart = nil
             return
         }
+        guard let next = VelaPlan.decode(object) else { return }
         host.setBackground(clear: false)
         let previous = plan
         if let previous, previous.sessionId == next.sessionId {
