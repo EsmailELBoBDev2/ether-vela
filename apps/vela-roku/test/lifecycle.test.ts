@@ -140,3 +140,25 @@ test('closing while the ended observation is in flight does not send it twice', 
     end sub
   `)).toBe('observation\nstop');
 });
+
+test('Back from Up Next drains the pending request and reports the episode ended', () => {
+  expect(run(`
+    sub Main()
+      m.playing = { closing: false, completed: true, menu: "", started: true, sequence: 7, position: 120, plan: { sessionId: "fixture" } }
+      m.video = { state: "finished", control: "play" }
+      m.task = {}
+      print playerKey("back")
+      m.task = invalid
+      playerResult("observation", { code: 200 })
+      playerResult("observation", { code: 200 })
+    end sub
+    sub request(path as string, body as dynamic, callback as string, authenticated = true as boolean)
+      if callback = "observation"
+        print body.state
+        print body.positionSeconds = 120
+      else
+        print body.kind
+      end if
+    end sub
+  `)).toBe('true\nended\ntrue\nstop');
+});
