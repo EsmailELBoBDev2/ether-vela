@@ -279,7 +279,9 @@ final class PlaybackSession {
             previous?.selectedPath?.id == path.id
         let tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId ||
             previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
-        if source == activeSource || (!activeSource.isEmpty && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration) {
+        // A fresh media URL can carry a replacement grant for the same source.
+        let sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+        if sameLoad || (!activeSource.isEmpty && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration) {
             activeSource = source
             if let previous, next.seekGeneration != previous.seekGeneration {
                 seekConfirmed(next.positionSeconds)

@@ -196,7 +196,9 @@ internal class PlayerController(
       previous?.selectedPath?.isOriginalFile == true &&
       (previous?.selectedPath?.url == path.url || (path.sourceId != null && previous?.selectedPath?.sourceId == path.sourceId && previous?.selectedPath?.timelineId == path.timelineId)) && previous?.selectedPath?.id == path.id
     val tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId || previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
-    if (source == activeSource || (activeSource.isNotEmpty() && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration)) {
+    // A fresh media URL can carry a replacement grant for the same source.
+    val sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+    if (sameLoad || (activeSource.isNotEmpty() && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration)) {
       activeSource = source
       if (previous != null && next.seekGeneration != previous.seekGeneration) {
         seekConfirmed(next.positionSeconds)
