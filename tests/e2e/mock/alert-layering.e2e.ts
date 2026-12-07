@@ -23,6 +23,8 @@ describe('Page alert layering', () => {
       await Promise.all([alertStream, page.reload()]);
       const home = screen.getByTestId('section-home:home');
       await expect(home).toBeVisible();
+      // The launch cover fades on the page clock; let it finish before the clock is held.
+      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
 
       // Layering and dismissal are independent of the toast's 12-second lifetime.
       // Keep it on the same clock tick through the screenshot and both assertions.
