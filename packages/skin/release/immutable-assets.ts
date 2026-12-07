@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 // Keep the whole release asset trees stable, including the paths retained by
 // Ether's installer (internal/veladist/install.go). The skin catalog is mutable.
 export function isImmutableAsset(path: string): boolean {
@@ -32,9 +34,13 @@ export function checkImmutableAssets(files: readonly AssetDigest[], published: P
   return newFiles;
 }
 
-export function requireRecordedImmutableAssets(files: readonly AssetDigest[], published: PublishedAssets): void {
-  const additions = checkImmutableAssets(files, published);
-  if (additions.length) {
-    throw new Error(`Record ${additions.length} new immutable asset paths in ${publishedAssetsPath} before publishing`);
+export async function readPublishedAssets(path: string): Promise<PublishedAssets> {
+  const published = JSON.parse(await readFile(path, 'utf8'));
+  if (!published || typeof published !== 'object' || Array.isArray(published)
+    || Object.entries(published).some(([path, digests]) => !isImmutableAsset(path)
+      || !Array.isArray(digests) || !digests.length
+      || digests.some(digest => typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)))) {
+    throw new Error(`Invalid published asset history: ${path}`);
   }
+  return published;
 }

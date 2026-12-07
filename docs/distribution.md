@@ -149,6 +149,11 @@ rollback and retained immutable assets against the server. Offline and native
 behavior require their own qualification. Record what was actually observed;
 packaging success alone does not establish platform readiness.
 
+- Check that main contains the immutable asset record from the preceding web
+  release. After publishing, commit the publisher's update to that record and
+  land it on main before starting the next web release. See the
+  [release tooling checklist](../tools/release/README.md).
+
 Production signing and publication are explicit maintainer actions for an exact
 version. Keep private keys and local qualification records outside the repository.
 

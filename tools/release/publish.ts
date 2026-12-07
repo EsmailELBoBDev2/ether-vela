@@ -1,6 +1,8 @@
 /** Deliberate public release operation. Never called by build.ts or sign.ts. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '../../packages/skin/release/immutable-assets';
+import { readManifestFiles, recordImmutableAssets } from '../../packages/skin/release/record-immutable-assets';
 import { command, keychain, output, sha256, verifySignature } from './signing';
 import { windowsReleaseAssets } from './windows-assets';
 const version = process.argv[2], dryRun = process.argv.includes('--dry-run'), testKey = process.argv.includes('--test-key');
@@ -14,15 +16,20 @@ if (descriptor.schemaVersion !== 1 || descriptor.kind !== 'vela-release' || desc
 const base = `https://github.com/braedonsaunders/vela/releases/download/v${version}/`;
 if (!/^[a-f0-9]{64}$/.test(descriptor.playerAssetsDigest) || 'engines' in descriptor
   || 'universalRuntimeKey' in descriptor) throw new Error('Expected a single-app player-assets descriptor');
-const refs = [descriptor.archive, descriptor.manifest];
 const uploads = [descriptorFile, descriptorFile+'.sig', ...await windowsReleaseAssets(dir, version)];
-for (const ref of refs) {
+async function verifyAsset(ref: { url: string; bytes: number; sha256: string }) {
   const url = new URL(ref.url), name = decodeURIComponent(url.pathname.split('/').at(-1)!);
   if (!name || name.includes('/') || name.includes('\\') || !dryRun && ref.url !== base+name) throw new Error('Unexpected release asset URL');
   const file = join(dir,name), content = await readFile(file);
   if (content.length !== ref.bytes || sha256(content) !== ref.sha256) throw new Error(`Signed asset mismatch: ${name}`);
   uploads.push(file);
+  return content;
 }
+await verifyAsset(descriptor.archive);
+const manifest = await verifyAsset(descriptor.manifest);
+const files = readManifestFiles(manifest.toString('utf8'));
+const record = resolve(import.meta.dir, '../..', publishedAssetsPath);
+checkImmutableAssets(files, await readPublishedAssets(record));
 if (await readFile(join(dir,'channel.json'),'utf8') !== bytes.toString('utf8') || await readFile(join(dir,'channel.json.sig'),'utf8') !== await readFile(descriptorFile+'.sig','utf8')) throw new Error('Stable channel differs from signed release');
 if (dryRun) { console.log(JSON.stringify({dryRun:true,version,filesVerified:uploads.length,publicActions:0,directory:dir})); process.exit(0); }
 const repo = 'braedonsaunders/vela', tag = `v${version}`;
@@ -33,14 +40,22 @@ const INSTALL = 'iPhone, iPad and Apple TV: the public TestFlight beta, https://
 await writeFile(notes,`Vela ${version}\n\nProtocol ${descriptor.protocol.minInclusive}–${descriptor.protocol.maxInclusive}; Ether >= ${descriptor.minimumEtherVersion}.\nSource ${descriptor.sourceRevision}. Signed Ed25519 descriptor and complete file inventory attached.\n\n${INSTALL}`);
 // A release the native uploads already opened gets the web assets added; uploading never clobbers, so an
 // asset already there fails rather than rewriting versioned bytes.
-const existing = Bun.spawn(['gh','release','view',tag,'--repo',repo],{stdout:'ignore',stderr:'ignore'});
-if (await existing.exited) {
+const existing = Bun.spawn(['gh','release','view',tag,'--repo',repo,'--json','isDraft'],{stdout:'pipe',stderr:'ignore'});
+const existingJSON = await new Response(existing.stdout).text();
+const creating = (await existing.exited) !== 0;
+let draft = true;
+if (creating) {
   await command(['gh','release','create',tag,'--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title',`Vela ${version}`,'--notes-file',notes,...uploads]);
-  await command(['gh','release','edit',tag,'--repo',repo,'--draft=false','--latest=false']);
 } else {
+  draft = JSON.parse(existingJSON).isDraft;
+  if (typeof draft !== 'boolean') throw new Error('Could not determine whether the versioned release is public');
   if (await command(['git','rev-parse',`${tag}^{commit}`],true) !== descriptor.sourceRevision) throw new Error('Existing release tag differs from the signed source');
   await command(['gh','release','upload',tag,'--repo',repo,...uploads]);
 }
+if (draft) await command(['gh','release','edit',tag,'--repo',repo,'--draft=false','--latest=false']);
+// The archive is now public even if updating the stable channel fails.
+const recorded = await recordImmutableAssets(record, files);
+console.log(`Recorded ${recorded} new immutable asset paths in ${publishedAssetsPath}`);
 const channel = Bun.spawn(['gh','release','view','vela-stable','--repo',repo],{stdout:'ignore',stderr:'inherit'});
 if (await channel.exited) await command(['gh','release','create','vela-stable','--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title','Vela stable channel','--notes','Signed channel pointer; versioned release assets are immutable.']);
 // Channel changes last. A reader spanning the two uploads rejects a mismatched signature.

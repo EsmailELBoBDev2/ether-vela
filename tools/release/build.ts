@@ -2,6 +2,7 @@
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '../../packages/skin/release/immutable-assets';
 import { inventory, sha256 } from './inventory';
 import { stagePlayerAssets } from './player-assets';
 import { capture, run } from './snapshot';
@@ -109,6 +110,7 @@ try {
     .replace('const shell = __VELA_SHELL__;', `const shell = ${JSON.stringify(shell)};`);
   await writeFile(join(dist, 'sw.js'), worker);
   const files = await inventory(dist);
+  checkImmutableAssets(files, await readPublishedAssets(join(root, publishedAssetsPath)));
   const archivePath = join(work, archiveName);
   await run(['tar', '--format=ustar', '-czf', archivePath, '-C', dist, '.'], source, env);
   const archive = await readFile(archivePath);
