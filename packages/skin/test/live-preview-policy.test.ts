@@ -52,6 +52,17 @@ test('closing a preview surface reports off and releases the held session', asyn
   expect(current.stopped).toEqual(['session-1']);
 });
 
+test('the preview prefers a remembered channel only while it is in the lineup', async () => {
+  const { value } = await tile('on-click');
+  const inputs = { open: true, order: ['one', 'two'], remembered: 'two', quiet: false, canPreview: true };
+  value.update(inputs);
+  expect(value.view().channelId).toBe('two');
+  value.update({ ...inputs, order: ['one'] });
+  expect(value.view().channelId).toBe('one');
+  value.update({ ...inputs, order: [] });
+  expect(value.view().channelId).toBe('');
+});
+
 test('guide selection follows on the tile and respects Tune in and fullscreen', async () => {
   const clicked = await tile('on-click');
   clicked.value.followSelection('two');
