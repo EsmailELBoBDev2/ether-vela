@@ -37,6 +37,9 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /** Compare the engine's JSON-shaped facts without copying or serializing a new object each tick. */
 export function sameSnapshotFacts(a: Snapshot, b: Snapshot): boolean {
+  // A delivery change can show or clear a notice even while the controls are hidden.
+  if (a.live?.delivery !== b.live?.delivery || a.live?.reconnecting !== b.live?.reconnecting ||
+    a.live?.canCatchUp !== b.live?.canCatchUp || (a.live?.edgeSeconds == null) !== (b.live?.edgeSeconds == null)) return false;
   const left = a as unknown as Record<string, unknown>, right = b as unknown as Record<string, unknown>;
   for (const key of Object.keys(left)) {
     if (!TICK_FIELDS.has(key) && !sameValue(left[key], right[key])) return false;
@@ -64,12 +67,13 @@ export const QUIET_CLOCK_REDRAW_MS = 10_000;
  * How often the clock is drawn. While the chrome stands (or a menu or the info card shows), every second.
  * While it rests over a title, only what appears at a position is drawn from the clock: a skip button inside
  * an intro or credits range, the end of the title. So: every second within reach of a skip range (or inside
- * one) or of the end, otherwise every QUIET_CLOCK_REDRAW_MS. A live or archive picture keeps every second
- * (its delivery notices and timeline read the clock). Any other change is drawn at once regardless.
+ * one) or of the end, otherwise every QUIET_CLOCK_REDRAW_MS. A healthy live edge can also rest.
+ * A changing delay or archive picture keeps every second for notices and timed overlays.
  */
-export function clockRedrawMs(watch: { quiet: boolean; live: boolean; position: number; duration: number | null;
+export function clockRedrawMs(watch: { quiet: boolean; live: boolean; liveClock?: boolean; position: number; duration: number | null;
   markers?: readonly { startSeconds: number; endSeconds: number }[] }): number {
-  if (!watch.quiet || watch.live) return CLOCK_REDRAW_MS;
+  if (!watch.quiet || watch.liveClock) return CLOCK_REDRAW_MS;
+  if (watch.live) return QUIET_CLOCK_REDRAW_MS;
   const reach = QUIET_CLOCK_REDRAW_MS / 1000 + 1;
   const near = (seconds: number) => seconds - watch.position <= reach && watch.position - seconds <= 1;
   const inside = (m: { startSeconds: number; endSeconds: number }) => watch.position >= m.startSeconds - 1 && watch.position <= m.endSeconds + 1;

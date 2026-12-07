@@ -222,16 +222,17 @@ export class Tile {
   }
 
   /** The player view's report for the held session. */
-  snapshot(snapshot: Snapshot, surface: TileSurface): void {
-    if (!this.ownsSurface(surface, snapshot.sessionId)) return;
+  snapshot(snapshot: Snapshot, surface: TileSurface): boolean {
+    if (!this.ownsSurface(surface, snapshot.sessionId)) return false;
     if (snapshot.state === 'failed') {
       this.fail(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
-      return;
+      return false;
     }
     const playing = snapshot.state === 'playing' && !snapshot.waiting && snapshot.totalFrames !== 0;
-    if (playing === this.playing) return;
+    if (playing === this.playing) return false;
     this.playing = playing;
     this.changed();
+    return playing;
   }
 
   ownsSurface(surface: TileSurface, sessionId: string | null): boolean {

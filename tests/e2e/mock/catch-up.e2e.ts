@@ -50,6 +50,8 @@ describe('Live TV catch-up release gate', () => {
         observer.observe(document.body, { subtree: true, attributes: true, childList: true });
       }) }));
       await screen.getByTestId('guide-tile').tap();
+      const guideSection = screen.getByTestId('section-live:live');
+      await expect(guideSection).toBeHidden();
       const mute = screen.getByTestId('player-mute');
       await expect(mute).toHaveAttribute('aria-label', 'Unmute');
       expect(starts).toEqual(['channel-1']);
@@ -68,6 +70,7 @@ describe('Live TV catch-up release gate', () => {
       await app.screenshot('guide-preview-muted-fullscreen');
       await screen.getByTestId('player-close').tap();
       await expect(screen.getByTestId('watch-stage')).toBeHidden();
+      await expect(guideSection).toBeVisible();
       await expect(picture).toBeVisible({ timeout: 25_000 });
       await expect(previewMute).toBeVisible();
       expect(starts).toEqual(['channel-1']);

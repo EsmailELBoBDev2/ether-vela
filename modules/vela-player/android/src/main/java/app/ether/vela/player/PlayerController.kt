@@ -112,9 +112,11 @@ internal class PlayerController(
 
   /** The title, subtitle and artwork the system shows (the contract's `metadata` prop). */
   fun setMetadata(value: Map<String, Any?>?) {
-    info = value?.let { map ->
+    val next = value?.let { map ->
       SessionInfo(map.text("title") ?: "", map.text("subtitle") ?: "", "", map.text("artworkUrl")?.let(MediaAccessStore::resolve))
     }
+    if (info == next) return
+    info = next
     MediaSessionHub.update(this)
   }
 
@@ -246,8 +248,15 @@ internal class PlayerController(
   }
 
   fun setSound(sound: Map<String, Any?>) {
-    sound["muted"]?.let { perform(mapOf("type" to "mute", "muted" to it)) }
-    sound["volume"]?.let { perform(mapOf("type" to "volume", "value" to it)) }
+    val muted = sound["muted"] as? Boolean
+    val volume = sound.number("volume")?.coerceIn(0.0, 1.0)
+    if (muted != null) muteCommanded = true
+    val nextMuted = muted ?: report.muted
+    val nextVolume = volume ?: report.volume
+    if (nextMuted == report.muted && nextVolume == report.volume) return
+    report.muted = nextMuted
+    report.volume = nextVolume
+    engine?.volume(if (ambient || nextMuted) 0f else nextVolume.toFloat())
     report.publish(state, pendingSeek, force = true)
   }
 

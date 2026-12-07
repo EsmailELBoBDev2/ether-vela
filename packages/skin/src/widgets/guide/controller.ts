@@ -349,8 +349,7 @@ export class LiveController {
   }
 
   tileSnapshot(snapshot: Snapshot, surface: TileSurface): void {
-    this.tile.snapshot(snapshot, surface);
-    if (this.tile.view().state === 'playing') this.remember(this.tile.target);
+    if (this.tile.snapshot(snapshot, surface)) this.remember(this.tile.target);
   }
 
   /** Live watch's Try again: the channel is asked for afresh, whether the server refused it or the engine failed. */
@@ -413,7 +412,8 @@ export class LiveController {
   }
 
   private remember(channelId: string): void {
-    this.options.memory.set(this.rememberKey, channelId);
+    const key = this.rememberKey;
+    if (this.options.memory.get(key) !== channelId) this.options.memory.set(key, channelId);
   }
 
   private watchNow(channelId: string, replace: boolean): void {

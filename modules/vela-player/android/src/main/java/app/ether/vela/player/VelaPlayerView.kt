@@ -63,6 +63,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private var pendingPreview: Map<String, Any?>? = null
   private var previewDirty = false
   private var pendingPlan: Map<String, Any?>? = null
+  private var planDirty = false
   private var previewHasPts = false
   private var previewHasFrame = false
   private val report = PlayerReport(
@@ -139,7 +140,6 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     report.subtitleLook = SubtitleLook.from { lookStore.getString(it, null) }
     subtitleLook(report.subtitleLook, persist = false)
     addView(content, videoLayout())
-    live.add(this)
   }
 
   private fun videoLayout() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -194,7 +194,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   fun setPlan(plan: Map<String, Any?>?) {
     pendingPlan = plan
-
+    planDirty = true
   }
 
   fun setPreview(value: Map<String, Any?>?) {
@@ -214,11 +214,18 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       if (pendingPreview != null) {
         usePreview(true)
         preview.setPreview(pendingPreview)
-      } else if (previewMode) usePreview(false)
+      } else if (previewMode) {
+        usePreview(false)
+        planDirty = true
+      }
     }
     if (!previewMode) {
       pendingSound?.let(controller::setSound)
-      controller.setPlan(pendingPlan)
+      // Caption and command props can arrive without a plan change.
+      if (planDirty) {
+        planDirty = false
+        controller.setPlan(pendingPlan)
+      }
     }
     pendingSound = null
     pendingCommand?.let { performCommand(it) }
@@ -269,14 +276,17 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    live.add(this)
     applyProps()
     preview.setOnScreen(windowVisibility == View.VISIBLE)
   }
 
   override fun onDetachedFromWindow() {
+    live.remove(this)
     preview.setOnScreen(false)
     preview.release()
     controller.releaseForPreview()
+    planDirty = pendingPlan != null
     previewDirty = pendingPreview != null
     super.onDetachedFromWindow()
   }

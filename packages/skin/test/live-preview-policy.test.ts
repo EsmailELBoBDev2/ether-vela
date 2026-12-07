@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan } from '@vela/protocol/types';
+import type { Snapshot } from '@vela/player-api';
 import { LiveController } from '../src/widgets/guide/controller';
 import { Tile } from '../src/widgets/guide/tile';
 
@@ -50,6 +51,21 @@ test('closing a preview surface reports off and releases the held session', asyn
   expect(current.value.view().state).toBe('off');
   expect(current.value.view().plan).toBeNull();
   expect(current.stopped).toEqual(['session-1']);
+});
+
+test('a tile signals presentation once, even while the engine keeps sending its clock', async () => {
+  const { value } = await tile('auto');
+  const first = { state: 'playing', sessionId: 'session-1', totalFrames: 1, waiting: false } as Snapshot;
+  try {
+    expect(value.snapshot(first, 'watch')).toBe(false);
+    expect(value.snapshot({ ...first, totalFrames: 0 }, 'preview')).toBe(false);
+    expect(value.snapshot(first, 'preview')).toBe(true);
+    expect(value.snapshot({ ...first, position: 3, totalFrames: 60 }, 'preview')).toBe(false);
+    expect(value.snapshot({ ...first, state: 'buffering' }, 'preview')).toBe(false);
+    expect(value.snapshot(first, 'preview')).toBe(true);
+  } finally {
+    value.dispose();
+  }
 });
 
 test('the preview prefers a remembered channel only while it is in the lineup', async () => {

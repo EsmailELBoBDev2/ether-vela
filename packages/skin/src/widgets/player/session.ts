@@ -578,7 +578,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       latest.current = next;
       if (observeVersionSwitch.current?.(next)) return;
-      const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp, position: next.position,
+      const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp,
+        liveClock: !!plan?.catchUp || plan?.live?.mode === 'startOver' ||
+          !!next.live?.canCatchUp || !!plan?.live?.timeshift && next.state !== 'playing', position: next.position,
         duration: next.duration, markers: plan?.markers });
       const drawn = paceSnapshot(paced.current, next, Date.now(), redraw);
       const same = !!drawn && drawn.facts === paced.current?.facts;

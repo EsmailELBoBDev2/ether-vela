@@ -86,10 +86,26 @@ describe('the clock out of sight', () => {
     expect(at(175)).toBe(QUIET_CLOCK_REDRAW_MS);
     expect(at(5992)).toBe(CLOCK_REDRAW_MS);
   });
-  test('a standing chrome, a menu or a live picture draws every second', () => {
+  test('a standing chrome or a changing live delay draws every second', () => {
     expect(at(30, { quiet: false })).toBe(CLOCK_REDRAW_MS);
-    expect(at(30, { live: true })).toBe(CLOCK_REDRAW_MS);
+    expect(at(30, { live: true })).toBe(QUIET_CLOCK_REDRAW_MS);
+    expect(at(30, { live: true, liveClock: true })).toBe(CLOCK_REDRAW_MS);
   });
+});
+
+test('the resting live chrome sees delivery trouble and recovery immediately', () => {
+  const live: NonNullable<Snapshot['live']> = {
+    delivery: 'available', reconnecting: false, canCatchUp: false,
+    driftSeconds: null, edgeSeconds: 20, windowStartSeconds: 0, edgeSource: 'playlist',
+  };
+  const last = { facts: snapshot({ live }), at: 1000 };
+  const due = (change: Partial<typeof live>) => paceSnapshot(last, snapshot({ live: { ...live, ...change } }), 1250, QUIET_CLOCK_REDRAW_MS);
+  expect(due({ edgeSeconds: 22 })).toBeNull();
+  expect(due({ delivery: 'segment-delayed' })).not.toBeNull();
+  expect(due({ reconnecting: true })).not.toBeNull();
+  expect(due({ canCatchUp: true })).not.toBeNull();
+  const recovering = { facts: snapshot({ live: { ...live, reconnecting: true } }), at: 1000 };
+  expect(paceSnapshot(recovering, snapshot({ live }), 1250, QUIET_CLOCK_REDRAW_MS)).not.toBeNull();
 });
 
 test('a paused title\'s reports with the clock where it was draw nothing new', () => {

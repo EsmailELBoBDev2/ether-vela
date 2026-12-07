@@ -14,7 +14,7 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
     });
     const guideCell = /^guide-(programme|gap|empty)-/;
     try {
-      await app.open('/vela/live');
+      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
       const details = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
       const title = await details.innerText();
       const programmes = page.getByRole('button')
