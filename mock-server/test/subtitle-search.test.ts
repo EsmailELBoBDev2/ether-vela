@@ -56,7 +56,7 @@ const mediaGenerated = existsSync(join(mediaRoot, 'master.m3u8'));
     expect(added.selectedSubtitleTrackId).toBe('found-site-de-1');
     expect((await post(`/sessions/${plan.sessionId}/subtitles/ai-de`, { idempotencyKey: 'a1' }, tokens.accessToken)).status).toBe(202);
     await Bun.sleep(400);
-    const ready = await post(`/sessions/${plan.sessionId}/subtitles/ai-de`, { idempotencyKey: 'a2' }, tokens.accessToken);
+    const ready = await post(`/sessions/${plan.sessionId}/subtitles/ai-de`, { idempotencyKey: 'a1' }, tokens.accessToken);
     expect(ready.status).toBe(200);
     expect((await ready.json() as PlaybackPlan).subtitleTracks.map(track => track.id)).toContain('found-ai-de');
     await post(`/sessions/${plan.sessionId}/commands`, { kind: 'stop', sourceGeneration: added.sourceGeneration, seekGeneration: added.seekGeneration, idempotencyKey: 'stop' }, tokens.accessToken);
