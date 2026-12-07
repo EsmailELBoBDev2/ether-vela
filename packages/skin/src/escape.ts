@@ -36,6 +36,7 @@ interface Scope {
 
 const scopes = new Set<Scope>();
 const targets = new Map<string, { view: Focusable; reveal?: (view: Focusable, full: boolean) => void }>();
+const webNavMenus = new Map<string, number>();
 const openers = new Map<string, Focusable>();
 /** Press buttons that are drawn now, by what they do (`action:arg`), and the one pressed last (the
  * opener of the route on top). A row that refreshes while a route is over it (Continue Watching
@@ -56,6 +57,13 @@ export function focusElement(id: string, reveal = false): boolean {
   focusOn(target);
   if (reveal) registered?.reveal?.(target, true);
   return true;
+}
+
+/** Check after the press commits: an opened navigation scope owns its initial focus. */
+export function focusAfterPress(id: string): void {
+  requestAnimationFrame(() => {
+    if (!webNavMenus.has(id)) focusElement(id);
+  });
 }
 
 function domElement(id: string): Focusable | undefined {
@@ -203,11 +211,43 @@ interface ScopeProps {
   guide?: { current: Focusable | null };
   guidedTVModal?: boolean;
   navMenu?: { width: number; headerBottom: number };
+  webNavMenuId?: string;
   children: ReactNode;
 }
 
+/** Follow the menu's committed rows, including those drawn inside a modal portal. */
+function WebNavMenuFocus({ id, returnFocus, modal, children }: {
+  id: string; returnFocus?: string; modal?: boolean; children: ReactNode;
+}) {
+  useLayoutEffect(() => {
+    const menu = document.getElementById(id);
+    if (!menu) return;
+    let entered = false;
+    const keepFocus = () => {
+      const focused = document.activeElement;
+      const opener = returnFocus ? targets.get(returnFocus)?.view ?? domElement(returnFocus) : undefined;
+      // When a focused row is removed, WebKit may leave focus on the body or the modal itself.
+      if (!menu.contains(focused) && (!entered || modal || focused === document.body || focused === opener)) {
+        focusElement(id);
+      }
+      entered ||= menu.contains(document.activeElement);
+    };
+    const rows = new MutationObserver(keepFocus);
+    rows.observe(menu, { childList: true, subtree: true });
+    // A modal mounts its children before it makes them visible and focusable.
+    const size = new ResizeObserver(keepFocus);
+    size.observe(menu);
+    keepFocus();
+    return () => {
+      size.disconnect();
+      rows.disconnect();
+    };
+  }, [id, modal, returnFocus]);
+  return children;
+}
+
 /** Wraps a node that names `escape` flags: registers its scope and counts it for its descendants. */
-export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu, children }: ScopeProps) {
+export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu, webNavMenuId, children }: ScopeProps) {
   const host = useHost();
   const active = useContext(ScreenActive);
   const level = useContext(Level) + 1;
@@ -217,6 +257,16 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu,
   const modal = !!navMenu || guidedTVModal;
   const anchored = !!navMenu;
   const [anchor, setAnchor] = useState<{ right: number; bottom: number }>();
+  useLayoutEffect(() => {
+    if (!open || !webNavMenuId) return;
+    webNavMenus.set(webNavMenuId, (webNavMenus.get(webNavMenuId) ?? 0) + 1);
+    return () => {
+      const remaining = webNavMenus.get(webNavMenuId)! - 1;
+      if (remaining) webNavMenus.set(webNavMenuId, remaining);
+      else webNavMenus.delete(webNavMenuId);
+    };
+  }, [open, webNavMenuId]);
+
   useLayoutEffect(() => {
     if (!open || !anchored || !returnFocus) return;
     const opener = targets.get(returnFocus)?.view ?? domElement(returnFocus);
@@ -272,6 +322,9 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu,
   };
   const dismiss = () => { escapeInnermost(); };
   const menuFrame = navMenu && navMenuFrame(host.viewport, anchor ?? { right: host.viewport.width, bottom: navMenu.headerBottom }, navMenu.width);
+  const menu = open && webNavMenuId
+    ? createElement(WebNavMenuFocus, { id: webNavMenuId, returnFocus, modal, children })
+    : children;
   const content = modal && open
     ? createElement(Modal, {
         visible: true, transparent: true, statusBarTranslucent: true, navigationBarTranslucent: true,
@@ -281,9 +334,9 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu,
           style: StyleSheet.absoluteFill, focusable: false, accessible: !Platform.isTV, onPress: dismiss,
           accessibilityRole: 'button', accessibilityLabel: msg('ui.close'), testID: navMenu ? 'nav-menu-modal-dismiss' : 'profile-menu-modal-dismiss',
         }),
-        menuFrame ? createElement(View, { pointerEvents: 'box-none', style: { position: 'absolute', ...menuFrame } }, children) : children,
+        menuFrame ? createElement(View, { pointerEvents: 'box-none', style: { position: 'absolute', ...menuFrame } }, menu) : menu,
       ))
-    : navMenu ? null : children;
+    : navMenu ? null : menu;
   return createElement(Level.Provider, { value: level }, content);
 }
 
