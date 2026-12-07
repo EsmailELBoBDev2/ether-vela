@@ -1,7 +1,7 @@
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { usePlaybackEndFocus } from '../../src/playback-end-focus';
 import { backToOrigin } from '../../src/router';
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef } from 'react';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
 import { useTitleToastChrome } from '../../src/surfaces';
 import { DetailSystemBars, DocumentScreen } from '../../src/screen';
@@ -37,19 +37,21 @@ export default function Title() {
     ? state.titles[parent]?.value?.seasons.find(card => card.id === id)?.name
     : undefined);
   const seasons = useVelaState(state => state.titles[parent || id || '']?.value?.seasons);
+  const drawSeason = useDeferredValue(true, !parent);
   useEffect(() => {
     if (parentId && parentId !== id) void store.catalogue.title(parentId);
   }, [parentId, id, store]);
   const withSeasonContext = useCallback((host: SkinHost): SkinHost => {
     const detail = host.env.detail;
     const title = detail?.title[0];
-    if (openingSeason && host.env.load === 'loading') {
-      return { ...host, env: { ...host.env, openingTitle: openingSeason } };
+    if (openingSeason && (!drawSeason || host.env.load === 'loading')) {
+      // Give the heading a frame before laying out the cached episode list.
+      return { ...host, env: { ...host.env, load: 'loading', openingTitle: openingSeason } };
     }
     return parentPoster && title && !title.poster
       ? { ...host, env: { ...host.env, detail: { ...detail!, title: [{ ...title, poster: parentPoster }] } } }
       : host;
-  }, [openingSeason, parentPoster]);
+  }, [drawSeason, openingSeason, parentPoster]);
   useEffect(() => (id ? openTitle(id) : undefined), [id, openTitle, revision]);
   const back = useModalRoute(useCallback(() => backToOrigin(() => library
     ? { pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } }
