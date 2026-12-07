@@ -2303,7 +2303,7 @@ export class Playback {
 
   private tailEndAt(watch: StallWatch, plan: V.PlaybackPlan | null): number | null {
     if (!plan?.titleId || plan.live || plan.catchUp || plan.extraId || plan.media === 'audio' || this.discOwned ||
-        plan.state === 'ended' || plan.sourceFailure ||
+        plan.state === 'ended' || plan.sourceFailure || [...this.seeking].some(seek => this.owns(seek)) ||
         watch.marks?.generations !== `${plan.sourceGeneration}:${plan.seekGeneration}`) return null;
     return tailDeadline(watch, knownPlaybackDuration(plan.durationSeconds) ?? this.releaseDuration(plan));
   }

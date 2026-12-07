@@ -157,16 +157,17 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const buffered = measure(last?.buffered ?? Number.NEGATIVE_INFINITY, bufferedEnd(sample));
   const ahead = measure(last?.ahead ?? Number.NEGATIVE_INFINITY, sample.bufferAheadSeconds ?? Number.NEGATIVE_INFINITY);
   const load = measure(last?.load ?? Number.NEGATIVE_INFINITY, sample.loadProgress ?? Number.NEGATIVE_INFINITY);
+  const generations = `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`;
   const marks: Marks = {
     state,
-    position: sample.position ?? last?.position,
+    position: sample.position ?? (generations === last?.generations && last.seekTarget === null ? last.position : undefined),
     seekTarget: sample.seekTarget ?? null,
     buffered: buffered.mark,
     ahead: ahead.mark,
     throughput: sample.throughputBps ?? null,
     load: load.mark,
     preparation: sample.preparation ?? null,
-    generations: `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`,
+    generations,
   };
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
@@ -299,15 +300,18 @@ export function stallDeadline(watch: StallWatch, live = false): number | null {
   return Math.min(deadline, eventDeadline);
 }
 
-/** A stationary playhead at the end of a finite title can finish before stall recovery is due. */
+/** An overrunning clock or a stationary playhead at the end of a finite title can finish before recovery. */
 export function tailDeadline(watch: StallWatch, duration: number | undefined): number | null {
   const { marks } = watch;
   const position = marks?.position;
-  if (watch.idle || !watch.presented || !marks || marks.seekTarget !== null ||
-      (marks.state !== 'playing' && marks.state !== 'buffering') ||
+  if (!marks || marks.seekTarget !== null || marks.state === 'ended' || marks.state === 'failed' ||
       duration === undefined || !Number.isFinite(duration) || duration <= 0 ||
-      position === undefined || !Number.isFinite(position) || position < duration / 2 ||
-      Math.abs(duration - position) > 2) return null;
+      position === undefined || !Number.isFinite(position)) return null;
+  // Some engines keep advancing their clock after their last frame. Once past the title's
+  // duration by more than a second, completion is due immediately.
+  if (position > duration + 1) return 0;
+  if (watch.idle || !watch.presented || (marks.state !== 'playing' && marks.state !== 'buffering') ||
+      position < Math.max(duration / 2, duration - 2)) return null;
   return (watch.tailMoved ?? watch.moved) + 3_000;
 }
 

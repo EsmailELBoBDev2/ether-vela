@@ -45,6 +45,25 @@ test('a tail pause, unfinished seek, startup buffer or unknown duration cannot c
   expect(tailDeadline(watch, Infinity)).toBeNull();
 });
 
+test('a clock more than a second past a known end is immediately due, even while paused', () => {
+  const atBoundary = feed([{ state: 'playing', position: 101 }]);
+  expect(tailDeadline(atBoundary.watch, 100)).toBe(atBoundary.now + 3 * S);
+  for (const state of ['playing', 'buffering', 'paused']) {
+    const { watch } = feed([{ state, position: 101.01 }]);
+    expect(tailDeadline(watch, 100)).toBe(0);
+    expect(tailDeadline(watch, undefined)).toBeNull();
+  }
+});
+
+test('a pending seek cannot complete playback using its projected position', () => {
+  const seeking = feed([{ state: 'buffering', position: 101.2, seekTarget: 101.2, seekGeneration: 1 }]);
+  expect(tailDeadline(seeking.watch, 100)).toBeNull();
+  const settled = heardEngine(seeking.watch, { state: 'playing', position: 99.9, seekGeneration: 2 }, seeking.now + S);
+  expect(tailDeadline(settled, 100)).toBe(seeking.now + 4 * S);
+  const noClock = heardEngine(seeking.watch, { state: 'buffering', seekGeneration: 2 }, seeking.now + S);
+  expect(tailDeadline(noClock, 100)).toBeNull();
+});
+
 test('a session that shows nothing at all is stalled after the attempt\'s quiet budget, longer each restart', () => {
   expect(QUIET_SECONDS).toEqual([10, 20, 40]);
   for (const [attempt, seconds] of QUIET_SECONDS.entries()) {
@@ -269,6 +288,27 @@ test('the watchdog reports a tail stall as ended once and leaves source recovery
     expect(reopens).toBe(0);
     expect(switches).toEqual([]);
     expect(stops).toEqual([]);
+    expect(requests).toEqual(['s1']);
+  });
+});
+
+test('the watchdog ends a clock overrun only at the active source and seek generations', async () => {
+  await withPlayback({ duration: 2470 }, async ({ playback, advance, observations }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 1, seekGeneration: 0, position: 2471.2 });
+    await advance(0);
+    expect(observations).toEqual([]);
+  });
+  await withPlayback({ duration: 2470 }, async ({ playback, box, advance, requests, observations }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0, state: 'playing' };
+    playback.snapshot({ ...sample, position: 2471.2, seekTarget: 2469.9 });
+    await advance(0);
+    expect(observations).toEqual([]);
+    playback.snapshot({ ...sample, position: 2471.2 });
+    await advance(0);
+    expect(observations).toEqual([expect.objectContaining({ state: 'ended', sourceGeneration: 0, seekGeneration: 0 })]);
+    expect(box.get().playback.phase).toBe('ended');
     expect(requests).toEqual(['s1']);
   });
 });
