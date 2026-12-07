@@ -296,6 +296,7 @@ let videoPlaybackTrace: {
   titleId: string;
   starts: { sessionId?: string; sourceGeneration?: number; selectedVersionId?: string }[];
   observations: Record<string, number[]>;
+  slowStartup?: { dropEvents: boolean; releaseAt: number };
   stops: { sessionId: string; sourceGeneration: number }[];
 } | undefined;
 /**
@@ -1618,6 +1619,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (tracedStart) {
       const { sessionId, sourceGeneration, selectedVersionId } = s.plan;
       Object.assign(tracedStart, { sessionId, sourceGeneration, selectedVersionId });
+      if (trace?.slowStartup && trace.starts[0] === tracedStart) {
+        s.plan.fallback = { state: 'preparing' };
+        trace.slowStartup.releaseAt = Date.now() + 13_000;
+      }
     }
     return json(s.plan);
   }
@@ -1653,7 +1658,15 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(stopPreview(preview));
     }
     const s = currentSession(match[1], g);
-    if (method === 'GET') return match[2] === 'events' ? events(s, req, () => !g.revoked && g.expires > Date.now()) : json(snapshot(s));
+    if (method === 'GET') {
+      if (match[2] !== 'events') return json(snapshot(s));
+      const trace = videoPlaybackTrace;
+      if (trace?.slowStartup?.dropEvents && trace.starts[0]?.sessionId === s.plan.sessionId) {
+        trace.slowStartup.dropEvents = false;
+        return new Response(': interrupted\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      return events(s, req, () => !g.revoked && g.expires > Date.now());
+    }
     if (method === 'POST' && ['commands', 'observations'].includes(match[2])) {
       const implicitReplan = match[2] === 'commands' && body.kind === 'replan'
         && body.sourceGeneration == null && body.seekGeneration == null;
@@ -1886,9 +1899,12 @@ async function dispatch(req: Request): Promise<Response> {
     }
     if (url.pathname === '/__admin/video-playback-trace') {
       if (req.method === 'POST') {
-        const { titleId } = await req.json();
+        const { titleId, slowStartup } = await req.json();
         if (typeof titleId !== 'string' || !titleId) return new Response(null, { status: 400 });
-        videoPlaybackTrace = { titleId, starts: [], observations: {}, stops: [] };
+        videoPlaybackTrace = {
+          titleId, starts: [], observations: {}, stops: [],
+          ...(slowStartup === true ? { slowStartup: { dropEvents: true, releaseAt: 0 } } : {}),
+        };
       }
       if (req.method === 'DELETE') videoPlaybackTrace = undefined;
       return json(videoPlaybackTrace ?? null);
@@ -1972,6 +1988,17 @@ async function dispatch(req: Request): Promise<Response> {
     if (s.mediaFrozen && /\.(m4s|ts)$/.test(media[3])) {
       await new Promise<void>(resolve => { if (req.signal.aborted) resolve(); else req.signal.addEventListener('abort', () => resolve(), { once: true }); });
       return new Response(null, { status: 499 });
+    }
+    // Hold the first session's media past the event-loss deadline while its
+    // plan still reports preparation. Replacement sessions play immediately.
+    const trace = videoPlaybackTrace;
+    if (trace?.slowStartup && trace.starts[0]?.sessionId === s.plan.sessionId && media[3] === 'direct.mp4') {
+      const delay = trace.slowStartup.releaseAt - Date.now();
+      if (delay > 0) await Bun.sleep(delay);
+      if (s.plan.fallback.state === 'preparing') {
+        s.plan.fallback = { state: 'unsupported' };
+        publish(s);
+      }
     }
     const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal));
     if (req.method === 'GET' && response.status === 200 && media[3].endsWith('/init.mp4')) requestedInit(s, media[3], () => !g.revoked && g.expires > Date.now());

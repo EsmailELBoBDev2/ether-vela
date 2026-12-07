@@ -228,7 +228,7 @@ describe('Film deterministic release gate', () => {
     }
   });
 
-  test('alternating releases under Auto stop with a version error', async ({ app, browser, screen }) => {
+  test('alternating releases under Auto stop with a version error after a slow start', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
@@ -239,6 +239,7 @@ describe('Film deterministic release gate', () => {
     type Trace = {
       starts: Partial<Start>[];
       observations: Record<string, number[]>;
+      slowStartup: { dropEvents: boolean };
       stops: Pick<Start, 'sessionId' | 'sourceGeneration'>[];
     };
     const trace = async (): Promise<Trace> => {
@@ -246,11 +247,12 @@ describe('Film deterministic release gate', () => {
       expect(response.status).toBe(200);
       return response.json();
     };
-    expect((await page.request.post(traceUrl.href, { data: { titleId: title } })).status()).toBe(200);
+    expect((await page.request.post(traceUrl.href, { data: { titleId: title, slowStartup: true } })).status()).toBe(200);
     try {
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${auto}`);
       await waitForVideoPlayback(browser, screen);
-      const { starts } = await trace();
+      const { starts, slowStartup } = await trace();
+      expect(slowStartup.dropEvents).toBe(false);
       expect(starts).toEqual([{ sessionId: expect.any(String), sourceGeneration: expect.any(Number), selectedVersionId: auto }]);
       const start = starts[0] as Start;
       for (let change = 1; change <= 3; change++) {
