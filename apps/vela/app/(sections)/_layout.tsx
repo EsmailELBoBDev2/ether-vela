@@ -101,7 +101,7 @@ function SectionsContent() {
   const session = useVelaState(state => state.auth.revision);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => (
-    <SurfaceToastLayer>
+    <SurfaceToastLayer active={focused}>
       <View style={{ flex: 1, overflow: 'hidden' }}>
         <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} reducedMotionSetting={reducedMotionSetting} transition={transition.current} />
       </View>
