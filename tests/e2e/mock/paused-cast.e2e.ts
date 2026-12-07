@@ -7,6 +7,7 @@ import { signInMockViewer } from './sign-in';
 
 const film = 'title-1-1';
 const setting = 'Show cast when paused';
+type SidecarFixture = { enabled: boolean; selected: boolean; pathId: string; versionSwitch: boolean; windowed: boolean };
 
 async function restoreWatchState(browser: Browser, ids: string[]) {
   const before = await browser.evaluate(async titles => Promise.all(titles.map(async id => {
@@ -29,12 +30,12 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
   const strip = screen.getByTestId('player-paused-cast');
   const toggle = screen.getByTestId('player-toggle');
   const watch = '/vela/watch/' + film + '?positionSeconds=20';
-  const sidecar = (value: unknown) => browser.evaluate(async settings => {
+  const sidecar = (value: Partial<SidecarFixture> | null) => browser.evaluate(async settings => {
     const response = await fetch('/__admin/sidecar', settings ? {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
     } : undefined);
     if (!response.ok) throw new Error('Setting the mock caption fixture failed');
-    return response.json();
+    return response.json() as Promise<SidecarFixture>;
   }, value);
   const previousSidecar = await sidecar(null);
   try {
