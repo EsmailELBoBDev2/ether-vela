@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Card } from '@vela/core';
-import { adjacentSeasonIds, warmSeasons } from '../src/detail-season';
+import { adjacentSeasonIds, openingSeasonName, warmSeasons } from '../src/detail-season';
 
 const seasons = ['one', 'two', 'three', 'four'].map(id => ({ id, kind: 'season' }) as Card);
 
@@ -19,4 +19,11 @@ test('superseding a focus stops the remaining season reads', async () => {
     controller.abort();
   }, controller.signal);
   expect(reads).toEqual(['two']);
+});
+
+test('the opening heading is available before the season detail has loaded', () => {
+  const season = { ...seasons[1]!, name: 'Season 2' };
+  expect(openingSeasonName([season], 'two', undefined)).toBe('Season 2');
+  expect(openingSeasonName(undefined, 'two', season)).toBe('Season 2');
+  expect(openingSeasonName([season], 'unknown', undefined)).toBeUndefined();
 });

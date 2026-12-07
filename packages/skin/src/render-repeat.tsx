@@ -38,6 +38,7 @@ export const GridCell = createContext<GridCellValue | null>(null);
 export const LAZY_REPEATS: Record<string, { axis: 'x' | 'y'; first: number; batch: number } | undefined> = {
   'home.rows': { axis: 'y', first: 3, batch: 2 },
   'library.rows': { axis: 'y', first: 3, batch: 2 },
+  'detail.episodes': { axis: 'y', first: 3, batch: 3 },
   'row.items': { axis: 'x', first: 8, batch: 6 },
 };
 

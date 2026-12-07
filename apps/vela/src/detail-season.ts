@@ -6,6 +6,10 @@ export function seasonByKey(detail: DetailModel | undefined, key: string): Card 
     : detail?.seasons.find(season => season.id === key);
 }
 
+export function openingSeasonName(seasons: readonly Card[] | undefined, id: string, cachedTitle: Card | undefined): string | undefined {
+  return seasons?.find(season => season.id === id)?.name ?? cachedTitle?.name;
+}
+
 /** Warm the focused season first, then its immediate neighbours in shelf order. */
 export function adjacentSeasonIds(seasons: readonly Card[], key?: string): string[] {
   const index = key ? seasons.findIndex(card => card.id === key) : 0;

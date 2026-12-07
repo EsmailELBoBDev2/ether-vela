@@ -35,11 +35,13 @@ interface Props {
   libraryOpeningFocus?: boolean;
   /** Frame controls a TV route prefers when opened. The first visible control wins. */
   initialTVFocus?: readonly string[];
+  /** A staged detail route already owns a modal frame. */
+  insideModal?: boolean;
   /** A tree drawn in place of the document's own for the route (a media title's page). */
   node?: RNode;
 }
 
-export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus }: Props) {
+export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, insideModal = false }: Props) {
   const vela = useVela();
   const modal = route === 'title' || route === 'person';
   const app = vela.host(route, entry, library);
@@ -140,6 +142,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   const main = <View nativeID={mainId} accessibilityRole={Platform.OS === 'web' ? 'main' as never : undefined} {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})} style={{ flex: 1 }}>{wrap ? wrap(content, contentHost, isCurrent) : content}</View>;
   // The transparent navigator modal fills the viewport, including the section shell's header.
   // Keep the scrim outside the skin's scrolling/frame geometry on web and native hosts alike.
+  if (modal && insideModal) return content;
   if (modal) return (
     <ModalRouteFrame active={isCurrent} still={host.env.still} entry={entry} ready={host.env.load === 'ready'}
       enterWhenReady={!initialTVFocus?.length}>
