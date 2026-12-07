@@ -25,8 +25,10 @@ export function MediaTitlePage({ id, framed = false, marked = '' }: { id: string
   const parent = card?.media?.parent;
   // A track opens its album, a part its audiobook, a podcast episode its show, with the item marked.
   if ((role === 'track' || role === 'part' || card?.kind === 'podcastEpisode') && parent) return <MediaTitlePage key={parent.id} id={parent.id} framed={framed} marked={id} />;
+  const wideArt = role === 'artist' && !!card && card.backdrop !== card.poster;
   return (
-    <Frame framed={framed} accent={card?.accent ?? ''} backdrop={card ? (role === 'artist' && card.backdrop !== card.poster ? card.backdrop : card.poster) : ''} wideArt={role === 'artist' && !!card && card.backdrop !== card.poster}>
+    <Frame framed={framed} accent={card?.accent ?? ''} backdrop={(wideArt ? card?.backdrop : card?.poster) ?? ''}
+      backdropFit={wideArt ? card?.backdropFit : card?.posterFit} wideArt={wideArt}>
       {!card ? <MediaTitlePending load={detail} id={id} />
         : cls === 'podcast' ? <PodcastPage card={card} marked={marked} />
         : role === 'album' ? <AlbumPage card={card} detail={detail.value!} />
@@ -73,7 +75,7 @@ function AlbumPage({ card, detail: _detail }: { card: Card; detail: DetailModel 
   const count = tracks.length || card.media?.childCount || 0;
   return (
     <View>
-      <Hero cover={<Cover uri={card.poster} shape="square" size={heroCover(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={1.6} />}>
+      <Hero cover={<Cover uri={card.poster} fit={card.posterFit} shape="square" size={heroCover(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={1.6} />}>
         <Eyebrow>{joinMeta([msg('media.ui.album'), card.yearLabel])}</Eyebrow>
         <Title>{card.name}</Title>
         {card.media?.byline ? <TextLink label={card.media.byline} onPress={openByline(card, actions)} testID="media-byline"
@@ -194,7 +196,7 @@ function ArtistPage({ card }: { card: Card }) {
   const sectionGrid = videoSection ? <VideoGrid id={card.id} role={videoSection} load={videosLoad} /> : albumGrid;
   return (
     <View>
-      <Hero cover={<Cover uri={card.poster} shape="round" size={portrait} title={card.name} accent={card.accent} lift={1.4} />}>
+      <Hero cover={<Cover uri={card.poster} fit={card.posterFit} shape="round" size={portrait} title={card.name} accent={card.accent} lift={1.4} />}>
         <Eyebrow>{msg('media.ui.artist')}</Eyebrow>
         <Title>{card.name}</Title>
         <Facts items={[joinMeta([card.facts]), card.genres.slice(0, 2).join(', ')]} />
@@ -308,7 +310,7 @@ function AudiobookPage({ card, detail }: { card: Card; detail: DetailModel }) {
   const chapter = [...chapters].reverse().find(c => c.startSeconds <= position);
   return (
     <View>
-      <Hero cover={<Cover uri={card.poster} shape="square" size={heroCover(m)} title={card.name} byline={media?.byline} accent={card.accent} lift={1.6} />}>
+      <Hero cover={<Cover uri={card.poster} fit={card.posterFit} shape="square" size={heroCover(m)} title={card.name} byline={media?.byline} accent={card.accent} lift={1.6} />}>
         <Eyebrow>{joinMeta([msg('media.ui.audiobook'), card.yearLabel])}</Eyebrow>
         <Title>{card.name}</Title>
         {media?.byline ? <TextLink label={msg('media.ui.by', { name: media.byline })} onPress={openByline(card, actions)} testID="media-byline"
@@ -370,7 +372,7 @@ function PodcastPage({ card, marked }: { card: Card; marked: string }) {
   const left = !show && resumable(card) && card.durationSeconds ? Math.max(0, card.durationSeconds - card.progressSeconds) : 0;
   return (
     <View>
-      <Hero cover={<Cover uri={card.poster} shape="square" size={heroCover(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={1.6} />}>
+      <Hero cover={<Cover uri={card.poster} fit={card.posterFit} shape="square" size={heroCover(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={1.6} />}>
         <Eyebrow>{show ? msg('media.ui.podcast') : joinMeta([msg('media.ui.episode'), dayLabel(card)])}</Eyebrow>
         <Title>{card.name}</Title>
         {card.media?.byline ? <TextLink label={card.media.byline} onPress={openByline(card, actions)} testID="media-byline"

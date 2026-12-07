@@ -12,23 +12,32 @@ import { pluginLevelsOf } from '../plugin-levels';
 import { extraPlayback, hiddenExtra } from '../trailer-embed';
 import { cardMedia, mediaCardKind, mediaFacts as mediaCardFacts, videoParents, videoRole } from '../media';
 
-function art(artwork: ArtworkRef[], kind: ArtworkRef['kind'], width: number, height: number, images?: Images): string {
-  const ref = artwork.find(item => item.kind === kind);
-  return ref ? artworkURL(ref, width, height, images) ?? '' : '';
+function picture(ref: ArtworkRef | undefined, width: number, height: number, images?: Images) {
+  const url = ref && artworkURL(ref, width, height, images);
+  if (url) return { url, fit: ref.fit === 'contain' || ref.fit === 'cover' ? ref.fit : undefined };
+}
+
+function art(artwork: ArtworkRef[], kind: ArtworkRef['kind'], width: number, height: number, images?: Images) {
+  return picture(artwork.find(item => item.kind === kind), width, height, images);
 }
 
 /** Poster, backdrop (or still), logo and accent for one set of artwork, sized from the display's art width. */
 function pictures(artwork: ArtworkRef[], images: Images | undefined, artWidth: number, backdropWidth = artWidth, preferStill = false) {
   const posterWidth = Math.min(600, Math.ceil(artWidth / 6));
   const logoWidth = Math.min(800, Math.ceil(artWidth / 3));
+  const landscape = (kind: ArtworkRef['kind']) => art(artwork, kind, backdropWidth, Math.ceil(backdropWidth * 9 / 16), images);
+  const thumbnail = landscape('thumb');
+  const poster = art(artwork, 'poster', posterWidth, Math.ceil(posterWidth * 1.5), images);
+  // An episode often has only a still (a frame from it): that is its landscape art.
+  const backdrop = landscape(preferStill ? 'still' : 'backdrop') ?? landscape(preferStill ? 'backdrop' : 'still') ?? thumbnail;
   return {
-    thumbnail: art(artwork, 'thumb', backdropWidth, Math.ceil(backdropWidth * 9 / 16), images),
-    poster: art(artwork, 'poster', posterWidth, Math.ceil(posterWidth * 1.5), images),
-    // An episode often has only a still (a frame from it): that is its landscape art.
-    backdrop: art(artwork, preferStill ? 'still' : 'backdrop', backdropWidth, Math.ceil(backdropWidth * 9 / 16), images)
-      || art(artwork, preferStill ? 'backdrop' : 'still', backdropWidth, Math.ceil(backdropWidth * 9 / 16), images)
-      || art(artwork, 'thumb', backdropWidth, Math.ceil(backdropWidth * 9 / 16), images),
-    logo: art(artwork, 'logo', logoWidth, Math.ceil(logoWidth / 2), images),
+    thumbnail: thumbnail?.url ?? '',
+    thumbnailFit: thumbnail?.fit,
+    poster: poster?.url ?? '',
+    posterFit: poster?.fit,
+    backdrop: backdrop?.url ?? '',
+    backdropFit: backdrop?.fit,
+    logo: art(artwork, 'logo', logoWidth, Math.ceil(logoWidth / 2), images)?.url ?? '',
     accent: artwork.find(a => a.color)?.color ?? '',
   };
 }
@@ -112,7 +121,10 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     episodeNumberLabel: title.episodeNumber ? number(title.episodeNumber) : '',
     facts: factsLine([title.kind === 'episode' ? airDateLabel(title.airDate) || yearLabel : yearLabel, rating, durationLabel]),
     ...artwork,
-    ...(shape === 'landscape' ? { poster: artwork.poster || artwork.thumbnail || artwork.backdrop } : {}),
+    ...(shape === 'landscape' && !artwork.poster ? {
+      poster: artwork.thumbnail || artwork.backdrop,
+      posterFit: artwork.thumbnail ? artwork.thumbnailFit : artwork.backdropFit,
+    } : {}),
     receipt,
   }, title.dateDisplay), media, title), container);
 }
@@ -136,7 +148,8 @@ function withMedia(value: Card, media: ReturnType<typeof cardMedia>, title: Titl
   return { ...value, media, shape: media.shape, facts, episodeContext: byline, contextParts,
     showId: '', showName: '', seasonId: '', seasonNumber: 0, episodeNumber: 0, seasonNumberLabel: '', episodeNumberLabel: '',
     progressLabel: media.readingFraction > 0 ? percent(media.readingFraction) : value.progressLabel,
-    backdrop: value.backdrop || value.poster, thumbnail: value.thumbnail || value.poster };
+    backdrop: value.backdrop || value.poster, backdropFit: value.backdrop ? value.backdropFit : value.posterFit,
+    thumbnail: value.thumbnail || value.poster, thumbnailFit: value.thumbnail ? value.thumbnailFit : value.posterFit };
 }
 
 /** Ether may qualify a certification with its region (`gb/12A`); cards show the mark itself. */
@@ -200,6 +213,7 @@ export function detailDateDisplay(value: DetailModel, display: 'year' | 'date' |
 export function libraryLiveCard(item: LibraryLiveItem, images?: Images, artWidth = 2560): Card {
   const art = pictures(item.artwork, images, artWidth, Math.min(artWidth, CARD_BACKDROP_WIDTH));
   const model = plainCard(item.id, 'library-live', item.title, '', art, '');
+  model.posterFit = model.thumbnail ? model.thumbnailFit : model.backdrop ? model.backdropFit : model.posterFit;
   model.poster = model.thumbnail || model.backdrop || model.poster;
   model.summary = item.subtitle ?? '';
   model.contextParts = item.subtitle ? [{ label: item.subtitle, select: '' }] : [];
@@ -224,7 +238,9 @@ export function entry(item: RowEntry, images?: Images, artWidth = 2560): Card {
   }
   if (item.kind === 'person') {
     const model = plainCard(item.person.id, 'person', item.person.name, '', pictures([], images, artWidth), item.receiptToken);
-    model.poster = item.person.photo ? artworkURL(item.person.photo, 160, 160, images) ?? '' : '';
+    const photo = picture(item.person.photo ?? undefined, 160, 160, images);
+    model.poster = photo?.url ?? '';
+    model.posterFit = photo?.fit;
     model.itemCount = item.itemCount;
     model.facts = msg(`data.collectionTitles.${plural(item.itemCount)}`, { count: number(item.itemCount) });
     return model;
@@ -597,7 +613,7 @@ export function detailModel(
     .filter(fact => typeof fact?.label === 'string' && fact.label.trim() && typeof fact.value === 'string' && fact.value.trim())
     .map(fact => msg('detail.labelledFact', { label: fact.label, value: fact.value })) : [];
   // Title pages use the background; shelves and episode rows keep their landscape still.
-  const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images) || titleCard.backdrop;
+  const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images);
   const posterColor = data.title.artwork.find(item => item.kind === 'poster' && item.color)?.color;
   const resume = data.title.clientLaunch?.resume;
   const savedAt = typeof resume?.savedAt === 'string' ? Date.parse(resume.savedAt) : NaN;
@@ -616,7 +632,7 @@ export function detailModel(
     };
   }
   return {
-    title: [{ ...titleCard, backdrop }],
+    title: [backdrop ? { ...titleCard, backdrop: backdrop.url, backdropFit: backdrop.fit } : titleCard],
     ...(data.title.disc ? { disc: data.title.disc } : {}),
     ...(posterColor ? { posterColor } : {}),
     ratings: ratings(data.title),
@@ -634,8 +650,8 @@ export function detailModel(
     resumeSeconds: position,
     seasons: seasons.map(t => {
       const season = card(t, '', images, artWidth, rowBackdropWidth);
-      if (season.kind !== 'season') return season;
-      return { ...season, poster: season.poster || titleCard.poster };
+      if (season.kind !== 'season' || season.poster) return season;
+      return { ...season, poster: titleCard.poster, posterFit: titleCard.posterFit };
     }),
     nextUp: data.nextUp === undefined ? undefined : data.nextUp ? [episodeCard(data.nextUp)] : [],
     episodes: (data.episodes ?? []).map(episodeCard),

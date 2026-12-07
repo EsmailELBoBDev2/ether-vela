@@ -65,8 +65,12 @@ const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === J
  */
 export function freshCard(shown: Card | undefined, fresh: Card): Card {
   if (!shown || shown.id !== fresh.id) return fresh;
-  const next: Card = { ...fresh, poster: shown.poster || fresh.poster, backdrop: shown.backdrop || fresh.backdrop, logo: shown.logo || fresh.logo,
-    ...(shown.thumbnail || fresh.thumbnail ? { thumbnail: shown.thumbnail || fresh.thumbnail } : {}) };
+  const next: Card = { ...fresh,
+    poster: shown.poster || fresh.poster, posterFit: shown.poster ? shown.posterFit : fresh.posterFit,
+    backdrop: shown.backdrop || fresh.backdrop, backdropFit: shown.backdrop ? shown.backdropFit : fresh.backdropFit,
+    ...(shown.thumbnail || fresh.thumbnail ? { thumbnail: shown.thumbnail || fresh.thumbnail,
+      thumbnailFit: shown.thumbnail ? shown.thumbnailFit : fresh.thumbnailFit } : {}),
+    logo: shown.logo || fresh.logo };
   return sameValue(shown, next) ? shown : next;
 }
 

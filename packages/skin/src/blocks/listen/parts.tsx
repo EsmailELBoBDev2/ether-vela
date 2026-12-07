@@ -200,7 +200,7 @@ export function MusicTile({ card, size: wanted, subtitle, testID, preferred }: {
       {lit => (
         <>
           <View pointerEvents="box-none" style={{ width: size, height: size }}>
-            <View pointerEvents="none"><Cover uri={card.poster} shape={round ? 'round' : 'square'} size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={lit ? 1.5 : 1} /></View>
+            <View pointerEvents="none"><Cover uri={card.poster} fit={card.posterFit} shape={round ? 'round' : 'square'} size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={lit ? 1.5 : 1} /></View>
             {listened > 0 ? (
               <View pointerEvents="none" style={{ position: 'absolute', left: 8, right: 8, bottom: 8, height: 4, borderRadius: 2, overflow: 'hidden', backgroundColor: alpha('#000000', 0.5) }} testID={`music-tile-progress-${card.id}`}>
                 <View style={{ width: `${Math.round(listened * 100)}%`, height: 4, backgroundColor: m.ui.accent }} />

@@ -415,7 +415,7 @@ function RecapRankedRow({
         {number(idx + 1)}
       </Text>
       <View pointerEvents="none">
-        <Cover uri={card.poster} shape={round ? 'round' : 'square'} size={48} title={card.name} accent={card.accent} lift={0.3} />
+        <Cover uri={card.poster} fit={card.posterFit} shape={round ? 'round' : 'square'} size={48} title={card.name} accent={card.accent} lift={0.3} />
       </View>
       <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text numberOfLines={1} style={m.text({ 'font-size': '15px', 'font-weight': '650', color: '$ui.ink' })}>{card.name}</Text>

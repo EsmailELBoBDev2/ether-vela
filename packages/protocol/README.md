@@ -266,6 +266,11 @@ come from actual cached trailer bytes and broker capability, never Extras.Resolv
 or a normal movie playback session. Optional Extra.cachedPlayback metadata
 does not enable this feature when trailerPreview is absent/off.
 
+Artwork may include `fit: "cover" | "contain"`. The default is `cover`.
+Use `contain` for artwork such as a channel-logo fallback that must remain
+fully visible. Clients centre it at its original aspect ratio inside the art
+frame, with padding and the surface visible around it.
+
 Artwork size width/height are delivered pixel dimensions when both are positive.
 Use0/0 for an unmeasured source URL; clients discover its natural dimensions from
 the image and must not interpret zero as a zero-sized render box. Do not invent

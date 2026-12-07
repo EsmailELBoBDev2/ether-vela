@@ -31,7 +31,8 @@ import { needsAnimatedFrame } from './animated-frame';
 import { CompactHeroCopy } from './render-shared';
 import { fill, holds, type RNode } from './resolve';
 import { textStyle, type Css } from './translate';
-import { type Ctx } from './vocabulary';
+import { VOCABULARY, type Ctx } from './vocabulary';
+import { artworkPresentation } from './artwork-fit';
 import { screenImageSrc } from './screen/scope';
 import { pointerPolicy } from './pointer-policy';
 import { liteRender } from './device-tier';
@@ -187,7 +188,11 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
   const hidden = labelContent || !alt;
   const probe = ctx.searchTitle && ctx.index === 0 && ctx.card && src === ctx.card.poster
     ? profileSearchImage(src) : undefined;
-  const Picture = node.detailBackdrop ? BackdropImage : Image;
+  const fit = node.artworkFitBinding && !ctx.screen ? VOCABULARY[node.artworkFitBinding]?.(ctx, host.env) : '';
+  const contain = fit === 'contain';
+  const defaultFit = fx.contentFit ?? (node.artworkFitBinding && !ctx.screen ? 'cover' : 'fill');
+  const { frame, contentFit } = artworkPresentation(contain || fit === 'cover' ? fit : undefined, defaultFit);
+  const Picture = node.detailBackdrop && !contain ? BackdropImage : Image;
   // The box carries the node's style and motion; the image fills it.
   const image = (
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
@@ -197,9 +202,9 @@ export function ImageNode({ node, ctx, renderNode: SkinNode }: { node: Extract<R
         <Picture
           key={Picture === BackdropImage ? src : undefined}
           source={source}
-          style={StyleSheet.absoluteFill}
-          contentFit={fx.contentFit ?? 'fill'}
-          blurRadius={fx.imageBlur}
+          style={frame}
+          contentFit={contentFit}
+          blurRadius={contain ? undefined : fx.imageBlur}
           transition={node.fade && !liteRender() ? 420 : 0}
           accessible={!hidden}
           accessibilityLabel={hidden ? '' : alt}

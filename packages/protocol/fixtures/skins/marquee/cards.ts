@@ -286,7 +286,7 @@ export const wideCard = cardShell(300, 224, '16 / 9', [
   { ...art('{card.backdrop}'), when: [set('card.backdrop')] },
   {
     type: 'image',
-    when: [unset('card.backdrop'), set('card.poster')],
+    when: [unset('card.backdrop'), set('card.poster'), { test: 'card.posterFit', is: 'eq', value: 'contain', not: true }],
     src: '{card.poster}',
     alt: '',
     style: {

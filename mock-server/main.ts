@@ -31,7 +31,20 @@ import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedF
 import { counterRetryRefusal, counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter, type CounterSource } from './client-launch';
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
-const channels = scaleFixture?.channels ?? defaultChannels;
+const logoFallbackChannel: V.Channel = {
+  id: 'channel-logo-fallback', number: '3000', name: 'Signal Network', kind: 'tv', favorite: false,
+  artwork: [{
+    ...artwork('channel-logo-fallback', 'backdrop'),
+    fit: 'contain',
+    sizes: [{ width: 640, height: 160, url: '/vela/v0/artwork/channel-logo-fallback?kind=backdrop&width=640' }],
+  }],
+};
+const includeLogoFallback = !scaleFixture && !process.env.VELA_MOCK_CHANNELS;
+const channels = scaleFixture?.channels ?? (includeLogoFallback ? [...defaultChannels, logoFallbackChannel] : defaultChannels);
+const onNowRows: V.Row[] = includeLogoFallback ? [{
+  id: 'on-now', name: 'On Now', purpose: 'live', card: 'landscape', receiptToken: '', continuation: 'exhausted',
+  items: [{ id: 'on-now:channel-logo-fallback', kind: 'channel', channel: logoFallbackChannel, receiptToken: '' }],
+}] : [];
 withArchives(channels);
 const channelById = new Map(channels.map(c => [c.id, c]));
 initSports(channels);
@@ -601,7 +614,7 @@ const labHomeRows: V.Row[] = [
 /** Home's page in order: progress rows, media rows, the catalogue's rows, and a plugin's surface
  * row where the page places it (after Top 10), as Ether lists them. */
 function homeRows(g: Grant, url: URL, surfaces: V.SurfaceRow[] = [], snapshot = rowSnapshot): V.Page<V.Row | V.SurfaceRow> {
-  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...discRows, ...rows, squareCollections];
+  const ordered: (V.Row | V.SurfaceRow)[] = [...watchlistRows(), ...progressRows(), ...mediaHomeRows(g), ...discRows, ...rows, squareCollections, ...onNowRows];
   const top = ordered.findIndex(row => row.id === 'row-top10');
   ordered.splice(top + 1, 0, ...surfaces);
   const result = page(labPreset ? [...discRows, ...labHomeRows] : ordered, url, g, `home-rows:${homeScope(g)}:${surfaces.map(row => row.id).join(',')}`, labPreset ? 5 : 2);
@@ -1252,7 +1265,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   const rowMatch = /^\/rows\/([^/]+)$/.exec(path);
   if (method === 'GET' && rowMatch) {
     const id = decodeURIComponent(rowMatch[1]!);
-    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...discRows, ...rows, squareCollections, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
+    const r = mintedRow(id, [...watchlistRows(), ...progressRows(), ...discRows, ...rows, squareCollections, ...onNowRows, ...mediaHomeRows(g), ...(labPreset ? [...labRows, ...labHomeRows] : [])]);
     const response = cached(req, minted(homeRow(g, r, url)), `${g.id}:${rowSnapshot}`);
     if (remintObservation?.staleReads && remintObservation.oldRowId.startsWith(r.id + '~')) {
       remintObservation.recovered = true;

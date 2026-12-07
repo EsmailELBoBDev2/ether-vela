@@ -265,7 +265,7 @@ function AlbumView({ card }: { card: Card }) {
     <View>
       <Wash accent={card.accent} image={card.poster} />
       <View style={{ paddingHorizontal: pad(m) }}>
-        <Header eyebrow={kind} title={card.name} cover={<Cover uri={card.poster} shape="square" size={coverSize(m)} title={card.name} accent={card.accent} lift={2} />}>
+        <Header eyebrow={kind} title={card.name} cover={<Cover uri={card.poster} fit={card.posterFit} shape="square" size={coverSize(m)} title={card.name} accent={card.accent} lift={2} />}>
           <Byline card={card} facts={[card.yearLabel, tracks.length ? totalLabel(tracks) : '']} />
         </Header>
         <ActionBar>
@@ -408,7 +408,7 @@ export function ArtistLiked({ card }: { card: Card }) {
             <View style={m.small ? { alignSelf: 'stretch' } : { flex: 1, minWidth: 260, maxWidth: 380 }}>
               <Text accessibilityRole="header" style={[m.text({ 'font-family': '$ui.fontDisplay', 'font-size': '26px', color: '$ui.ink' }), { marginBottom: 14 }]}>{msg('music.likedSongs')}</Text>
               <Pressable onPress={() => app.go({ kind: 'liked' })} accessibilityRole="link" style={[NO_RING, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
-                <View><Cover uri={card.poster} shape="round" size={72} title={card.name} accent={card.accent} />
+                <View><Cover uri={card.poster} fit={card.posterFit} shape="round" size={72} title={card.name} accent={card.accent} />
                   <View style={{ position: 'absolute', right: -4, bottom: -2, width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: m.ui.accent }}><Glyph symbol="heart-fill" size={15} color={m.ui.onAccent} /></View></View>
                 <View style={{ flex: 1 }}>
                   <Text style={m.text({ 'font-size': '15px', 'font-weight': '700', color: '$ui.ink' })}>{msg('music.youLiked', { count: number(liked.length) })}</Text>

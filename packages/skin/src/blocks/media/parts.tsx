@@ -5,6 +5,7 @@ import { focusTarget } from '../../escape';
 // rows, cover tiles and section headings. Everything takes the active document's `ui` look, so
 // each skin keeps its colours, faces and corners and a third-party skin inherits a good page.
 import { Image } from 'expo-image';
+import { artworkPresentation, type ArtworkFit } from '../../artwork-fit';
 import { useState, type ReactNode } from 'react';
 import { Platform, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import type { Card, CardShape } from '@vela/core';
@@ -53,8 +54,8 @@ export function alpha(color: string, value: number): string {
 }
 
 /** A cover in its media shape. `size` is the cover's width; a book is half again as tall. */
-export function Cover({ uri, shape, size, title, byline, accent, lift = 1 }: {
-  uri: string; shape: CardShape; size: number; title: string; byline?: string; accent?: string; lift?: number;
+export function Cover({ uri, fit, shape, size, title, byline, accent, lift = 1 }: {
+  uri: string; fit?: ArtworkFit; shape: CardShape; size: number; title: string; byline?: string; accent?: string; lift?: number;
 }) {
   const host = useHost();
   const { ui, text, box } = useMediaLook();
@@ -65,8 +66,9 @@ export function Cover({ uri, shape, size, title, byline, accent, lift = 1 }: {
   const radius = round ? size / 2 : book ? Math.max(2, Math.round(size / 90)) : Math.min(Number(ui.radiusCard) || 8, Math.max(4, Math.round(size / 28)));
   const shadow = box({ 'box-shadow': `0px ${Math.round(14 * lift)}px ${Math.round(34 * lift)}px -${Math.round(10 * lift)}px rgba(0, 0, 0, 0.55), 0px 2px 6px rgba(0, 0, 0, 0.25)` });
   const fill = accent || '#2b2f36';
+  const { frame, contentFit } = artworkPresentation(fit);
   const art = uri && !failed
-    ? <Image source={host.image(uri)} contentFit="cover" transition={160} onError={() => setFailed(true)} style={{ width: '100%', height: '100%' }} accessibilityIgnoresInvertColors />
+    ? <Image source={host.image(uri)} contentFit={contentFit} transition={160} onError={() => setFailed(true)} style={frame} accessibilityIgnoresInvertColors />
     // A cover the server has none of: the title set as type on the cover's colour.
     : <View style={{ flex: 1, padding: Math.max(8, size / 12), justifyContent: book ? 'space-between' : 'flex-end', backgroundColor: fill }}>
         <Text numberOfLines={4} style={text({ 'font-family': '$ui.fontDisplay', 'font-size': `${Math.max(12, Math.round(size / 9))}px`, color: '#f7f2e8', 'line-height': '1.1' })}>{title}</Text>
@@ -205,7 +207,7 @@ export function CoverTile({ card, size, subtitle, onPress, testID, progress }: {
       style={[NO_RING, { width: size, gap: 10, transform: [{ translateY: lit ? -4 : 0 }] },
         web ? ({ transitionProperty: 'transform', transitionDuration: '220ms' } as ViewStyle) : {}]}>
       <View style={[{ borderRadius: shape === 'round' ? size / 2 : 6 }, state.focus ? { outlineColor: ui.ink, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 } as ViewStyle : {}]}>
-        <Cover uri={card.poster} shape={shape || 'square'} size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={lit ? 1.4 : 1} />
+        <Cover uri={card.poster} fit={card.posterFit} shape={shape || 'square'} size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={lit ? 1.4 : 1} />
       </View>
       {progress !== undefined && progress > 0 ? <Progress fraction={progress} /> : null}
       <View style={{ gap: 2, alignItems: shape === 'round' ? 'center' : 'flex-start' }}>
@@ -270,7 +272,9 @@ export function VideoTile({ card, size, wide, subtitle, onPress, testID }: {
   const { state, handlers } = useInteraction();
   const [failed, setFailed] = useState(false);
   const lit = state.hover || state.focus;
-  const uri = wide ? card.thumbnail || card.backdrop || card.poster : card.poster || card.thumbnail || card.backdrop;
+  const slot = !wide && card.poster ? 'poster' : card.thumbnail ? 'thumbnail' : card.backdrop ? 'backdrop' : 'poster';
+  const uri = card[slot];
+  const { frame, contentFit } = artworkPresentation(card[`${slot}Fit`]);
   const height = Math.round(wide ? size * 9 / 16 : size * 1.5);
   const radius = Math.min(Number(ui.radiusCard) || 8, 12);
   const progress = card.durationSeconds > 0 && card.progressSeconds > 0 && !card.played ? card.progressSeconds / card.durationSeconds : 0;
@@ -282,7 +286,7 @@ export function VideoTile({ card, size, wide, subtitle, onPress, testID }: {
         box({ 'box-shadow': `0px ${lit ? 18 : 12}px ${lit ? 40 : 30}px -12px rgba(0, 0, 0, 0.55)` }),
         state.focus ? { outlineColor: ui.ink, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 } as ViewStyle : {}]}>
         {uri && !failed
-          ? <Image source={host.image(uri)} contentFit="cover" transition={160} onError={() => setFailed(true)} style={{ width: '100%', height: '100%' }} accessibilityIgnoresInvertColors />
+          ? <Image source={host.image(uri)} contentFit={contentFit} transition={160} onError={() => setFailed(true)} style={frame} accessibilityIgnoresInvertColors />
           : <View style={{ flex: 1, padding: 12, justifyContent: 'flex-end' }}>
               <Text numberOfLines={3} style={text({ 'font-family': '$ui.fontDisplay', 'font-size': '16px', color: '#f7f2e8' })}>{card.name}</Text>
             </View>}

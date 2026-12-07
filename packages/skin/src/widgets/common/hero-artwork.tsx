@@ -32,9 +32,9 @@ export function HeroArtwork({ ctx }: WidgetProps) {
   const accent = hero.accent || String(ui.accent);
   return <View style={StyleSheet.absoluteFill} pointerEvents="none">
     <LinearGradient colors={[accent, ground]} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={StyleSheet.absoluteFill} />
-    {!!hero.poster && !failed.has(hero.poster) && (showSecondary || !hero.backdrop || failed.has(hero.backdrop)) && <HeroLayer key={`${hero.poster}:${revision}`} source={host.image(hero.poster)} blurred
+    {!!hero.poster && !failed.has(hero.poster) && (showSecondary || !hero.backdrop || failed.has(hero.backdrop)) && <HeroLayer key={`${hero.poster}:${revision}`} source={host.image(hero.poster)} fit={hero.posterFit} blurred={hero.posterFit !== 'contain'}
       onError={() => fail(hero.poster, 'poster')} onLoad={() => retried.current.delete(`${hero.id}:poster`)} />}
-    {!!hero.backdrop && !failed.has(hero.backdrop) && <HeroLayer key={`${hero.backdrop}:${revision}`} source={host.image(hero.backdrop)}
+    {!!hero.backdrop && !failed.has(hero.backdrop) && <HeroLayer key={`${hero.backdrop}:${revision}`} source={host.image(hero.backdrop)} fit={hero.backdropFit}
       onError={() => fail(hero.backdrop, 'backdrop')} onLoad={() => retried.current.delete(`${hero.id}:backdrop`)} />}
     {showSecondary && !host.env.still && <HeroPreview ctx={ctx} params={{}} />}
   </View>;

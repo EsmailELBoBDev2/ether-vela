@@ -142,7 +142,7 @@ function QueueRow({ card, section, index, position, drag, current = false, playi
       {lit => templated ? look.template!('queue.row', card, { index, section, active: current, playing, lit }, index) : (
         <>
           <View pointerEvents="none">
-            <Cover uri={card.poster} shape="square" size={46} title={card.name} accent={card.accent} lift={0.2} />
+            <Cover uri={card.poster} fit={card.posterFit} shape="square" size={46} title={card.name} accent={card.accent} lift={0.2} />
             {current && playing ? <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 4 }}><Meter color="#ffffff" /></View> : null}
           </View>
           <View pointerEvents="none" style={{ flex: 1, minWidth: 0 }}>

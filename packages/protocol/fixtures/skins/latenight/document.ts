@@ -434,7 +434,8 @@ const title: Node = { type: 'box', style: { display: 'flex', 'flex-direction': '
       { type: 'widget', widget: 'observe', params: { receipt: '{detail.receipt}' } },
       { type: 'box', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', height: 'max(560px, 78vh)', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'pointer-events': 'none' }, children: [
         { type: 'image', when: [{ test: 'detail.backdrop' }], src: '{detail.backdrop}', alt: '', fade: true, style: { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover' } },
-        { type: 'image', when: [{ test: 'detail.backdrop', not: true }, { test: 'detail.poster' }], src: '{detail.poster}', alt: '', style: { position: 'absolute', top: '-20%', left: '-20%', width: '140%', height: '140%', 'object-fit': 'cover', filter: 'blur(80px) saturate(1.4)', opacity: '0.55' } },
+        { type: 'image', when: [{ test: 'detail.backdrop', not: true }, { test: 'detail.poster' }, { test: 'detail.posterFit', is: 'eq', value: 'contain', not: true }], src: '{detail.poster}', alt: '', style: { position: 'absolute', top: '-20%', left: '-20%', width: '140%', height: '140%', 'object-fit': 'cover', filter: 'blur(80px) saturate(1.4)', opacity: '0.55' } },
+        { type: 'image', when: [{ test: 'detail.backdrop', not: true }, { test: 'detail.poster' }, { test: 'detail.posterFit', is: 'eq', value: 'contain' }], src: '{detail.poster}', alt: '', fade: true, style: { position: 'absolute', top: '0px', left: '0px', width: '100%', height: '100%', 'object-fit': 'cover' } },
         { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'linear-gradient(90deg, $scrim-deep 0%, $scrim-mid 45%, $scrim-clear 80%), linear-gradient(0deg, $page 0%, $scrim-strong 30%, $scrim-clear 70%), linear-gradient(180deg, $scrim-top 0%, $scrim-clear 30%)' } },
         snow('tune'),
       ] },

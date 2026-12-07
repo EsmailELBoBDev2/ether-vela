@@ -282,6 +282,8 @@ function detail(read: (d: DetailModel, e: Env) => string, none = ''): Accessor {
 const CARD_FIELDS = ['id', 'kind', 'name', 'summary', 'yearLabel', 'rating', 'progressLabel', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
 const DETAIL_FIELDS = ['id', 'kind', 'name', 'summary', 'poster', 'backdrop', 'logo', 'accent', 'receipt'] as const;
 
+const ART_SLOTS = ['poster', 'backdrop', 'thumbnail'] as const;
+
 export const VOCABULARY: Record<string, Accessor> = {
   'personPage.name': (_, e) => e.personPage?.name ?? '',
   'personPage.portrait': (_, e) => e.personPage?.portrait ?? '',
@@ -304,6 +306,17 @@ export const VOCABULARY: Record<string, Accessor> = {
   /** The context parts as one line (series · season · episode), for a card too narrow for the links. */
   'card.contextLine': (c, e) => joinMeta(cardContextParts(c, e).map(part => part.label)),
   ...Object.fromEntries(CARD_FIELDS.flatMap(f => [[`card.${f}`, from('card', x => String(x[f]))], [`hero.${f}`, from('hero', x => String(x[f]))]])),
+  ...Object.fromEntries(ART_SLOTS.flatMap(slot => {
+    const fit = `${slot}Fit` as const;
+    return [
+      [`card.${fit}`, from('card', x => x[fit] ?? '')],
+      [`hero.${fit}`, from('hero', x => x[fit] ?? '')],
+      [`detail.${fit}`, title(x => x[fit] ?? '')],
+    ];
+  })),
+  'card.thumbnail': from('card', x => x.thumbnail ?? ''),
+  'hero.thumbnail': from('hero', x => x.thumbnail ?? ''),
+  'detail.thumbnail': title(x => x.thumbnail ?? ''),
   'card.name': (c, e) => c.seasonLabel ?? (c.card ? episodeSpoilerCard(c.card, e.episodeSpoilers).name : ''),
   'card.played': from('card', x => yes(watchedMark(x))),
   'card.episodeNumberLabel': from('card', x => x.episodeNumberLabel),

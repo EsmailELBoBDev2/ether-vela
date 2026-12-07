@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { artworkPresentation } from '../../artwork-fit';
 import { useMemo, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import type { Card } from '@vela/core';
@@ -30,7 +31,9 @@ function SmartRow({ card: item, timeline = false }: { card: Card; timeline?: boo
   const small = !!host.env.small;
   const width = small ? 104 : 148;
   const height = Math.round(width * 9 / 16);
-  const art = card.thumbnail || card.backdrop || card.poster;
+  const slot = card.thumbnail ? 'thumbnail' : card.backdrop ? 'backdrop' : 'poster';
+  const art = card[slot];
+  const { frame, contentFit } = artworkPresentation(card[`${slot}Fit`]);
   const subtitle = card.episodeContext || card.summary;
   const watched = timeline && card.lastViewedAt ? watchedTime(card.lastViewedAt) : '';
   return <FocusPressable testID={`smart-view-${card.id}`} accessibilityRole="button" accessibilityLabel={[card.name, subtitle, card.yearLabel, watched].filter(Boolean).join(', ')}
@@ -43,7 +46,7 @@ function SmartRow({ card: item, timeline = false }: { card: Card; timeline?: boo
       'border-radius': '$ui.radiusPanel', 'background-color': focused ? '$ui.controlHover' : '$ui.raised', border: `1px solid ${focused ? '$ui.accent' : '$ui.glassEdge'}`,
       'box-shadow': focused ? '0px 0px 0px 2px $ui.accent' : '0px 10px 28px -22px $ui.shadow' })}>
     <View style={[look.box({ 'border-radius': '$ui.radiusCard', 'background-color': '$ui.control', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'flex-shrink': '0' }), { width, height }]}>
-      {art ? <Image source={host.image(art)} contentFit="cover" style={{ width, height }} accessibilityElementsHidden />
+      {art ? <Image source={host.image(art)} contentFit={contentFit} style={frame} accessibilityElementsHidden />
         : <View style={[look.box({ 'background-color': '$ui.control' }), { width, height }]} />}
       {watchedMark(card) && <View style={[look.box({ position: 'absolute', top: '6px', right: '6px', width: '22px', height: '22px', 'border-radius': '11px', 'background-color': '$ui.accent', 'box-shadow': '0px 2px 8px rgba(0, 0, 0, 0.45)', 'align-items': 'center', 'justify-content': 'center' }), { position: 'absolute' }]}>
         <Text style={look.text({ color: '$ui.onAccent', 'font-size': '13px', 'font-weight': '800' })}>✓</Text>

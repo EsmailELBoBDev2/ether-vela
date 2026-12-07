@@ -1,3 +1,4 @@
+import { artworkFitBinding } from './artwork-fit';
 import { collectionRows } from './resolve/vela-base/collection';
 import { flagBinding } from './route-host';
 import { selectEnv } from './host-source';
@@ -110,7 +111,7 @@ export type RNode = Common & (
     titleText?: 'hero' | 'card';
     /** Renderer 20: inline runs after the text, each with its own text rows. */
     spans?: { text: Template; style: CssT; when: Test[] }[] }
-  | { kind: 'image'; src: Template; alt?: Template; fade: boolean; detailBackdrop?: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
+  | { kind: 'image'; src: Template; artworkFitBinding?: string; alt?: Template; fade: boolean; detailBackdrop?: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
   | { kind: 'icon'; symbol?: string; paths?: string[]; viewBox?: string; fillRule?: 'nonzero' | 'evenodd' }
   | { kind: 'repeat'; over: string; limit: number; implicitLimit?: boolean; item: RNode; /** Screens: a data collection (screen/items.ts). */ items?: Items }
   | { kind: 'slot'; slot: SlotNode['slot'] | 'mediaTitleActions'; inner?: CssT;
@@ -600,7 +601,7 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
         avatar: value === '{env.viewerInitial}',
         ...(node.spans?.length ? { spans: node.spans.map(span => ({ text: compile(span.text, r)!, style: css(span.style, r), when: tests(span.when, r) })) } : {}) };
     }
-    case 'image': return { ...common, kind: 'image', src: compile(node.src, r, true)!, alt: compile(node.alt, r), fade: node.fade === true,
+    case 'image': return { ...common, kind: 'image', src: compile(node.src, r, true)!, artworkFitBinding: artworkFitBinding(node.src), alt: compile(node.alt, r), fade: node.fade === true,
       detailBackdrop: !r.screen && node.src === '{detail.backdrop}' || undefined,
       ...(node.fallback ? { fallback: convert(node.fallback, depth + 1, r) } : {}) };
     case 'icon': return { ...common, kind: 'icon', symbol: r.screen ? screenSymbol(node.symbol, r) : node.symbol, paths: node.paths, viewBox: node.viewBox, fillRule: node.fillRule };

@@ -2,7 +2,7 @@ import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
 import { pagerArrowHover, pagerArrowIconSize, pagerArrowStyle, pagerArrowSymbol } from '../../pager-appearance';
 import { cardRadius, display, focusRing, gutter, gutterSmall, is, placeholder, pulse, shortLandscape, small, veil } from './look';
 
-// Portrait art filling the card, centred: a poster, or landscape art cropped to the portrait frame.
+// The shared image renderer applies a slot’s fit hint over the card’s default cover.
 const posterArt: Style = {
   position: 'absolute',
   inset: '0px',
@@ -162,7 +162,7 @@ const posterCard = (season: boolean): BoxNode => ({
       },
       children: [
         // The portrait art: the poster (an episode's is its series poster), else the landscape
-        // art (an episode's still) cropped to the portrait frame; the named card only without art.
+        // art (an episode's still). Without either, show the named card.
         {
           type: 'image',
           when: [{ test: 'card.poster' }],
