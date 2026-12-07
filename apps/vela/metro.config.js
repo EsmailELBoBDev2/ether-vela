@@ -19,6 +19,14 @@ config.transformer.babelTransformerPath = require.resolve('./svg-transformer.js'
 const foliate = path.join(root, 'node_modules', 'foliate-js') + path.sep;
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (platform === 'web' && process.env.VELA_INSTALLED_WEB === '1') {
+    if (moduleName === 'expo-router/build/qualified-entry') {
+      return context.resolveRequest(context, path.join(__dirname, 'src/web-app-entry.tsx'), platform);
+    }
+    if (moduleName === '../../global-state/browserHistoryAdapter' && context.originModulePath.endsWith(path.join('expo-router', 'build', 'react-navigation', 'core', 'BaseNavigationContainer.js'))) {
+      return context.resolveRequest(context, '../../global-state/browserHistoryAdapter.native.js', platform);
+    }
+  }
   if (moduleName === './pdf.js' && context.originModulePath.startsWith(foliate))
     return { type: 'sourceFile', filePath: path.join(__dirname, 'src', 'media', 'foliate-pdf-stub.js') };
   return resolveRequest ? resolveRequest(context, moduleName, platform) : context.resolveRequest(context, moduleName, platform);

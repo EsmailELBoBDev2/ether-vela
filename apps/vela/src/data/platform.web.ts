@@ -4,17 +4,18 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
-import { setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { isTvFormFactor, setTvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
+import { webAppHost } from './web-app-host';
 import { webDownloads } from './downloads-web';
 
 export const rootBackLeavesApp = false;
 export const exitConfirmationRequired = false;
 export const sectionBackNeedsHomeFallback = false;
-setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+setTvHostFacts(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false });
 setBackdropBlurSupported(globalThis.CSS?.supports('backdrop-filter', 'blur(1px)') === true);
 
 let handoff: { code?: string; consoleUrl?: string } | undefined;
@@ -73,7 +74,7 @@ export function desktopShell(): DesktopShell | undefined {
 /** The About line's app facts: the version and where it runs (a desktop app by its system). */
 export function aboutApp(): { version: string; build: string; platform: string } {
   const desktop = desktopShell();
-  return { version: config.appVersion, build: '', platform: desktop ? { windows: 'Windows', mac: 'macOS', linux: 'Linux' }[desktop.platform] : 'Web' };
+  return { version: config.appVersion, build: '', platform: desktop ? { windows: 'Windows', mac: 'macOS', linux: 'Linux' }[desktop.platform] : webAppHost()?.name ?? 'Web' };
 }
 
 export function platform(): VelaPlatform {
@@ -84,21 +85,22 @@ export function platform(): VelaPlatform {
   const development = __DEV__ && !sameOrigin ? config.server || DEVELOPMENT_SERVER : '';
   const standalone = sameOrigin && new URLSearchParams(location.search).get('server') !== 'demo';
   const desktop = desktopShell();
-  const link = webHandoff(!!desktop);
+  const host = webAppHost();
+  const link = webHandoff(!!desktop || !!host);
   return {
     // Only an http(s) page was served by an Ether server. A desktop bundle whose shell declaration
     // is missing (vela-app://app) must still reach sign-in rather than fail on its own origin.
-    etherOrigin: development || (desktop || standalone ? undefined : pageServerOrigin(location.origin)),
+    etherOrigin: development || (desktop || standalone || host ? undefined : pageServerOrigin(location.origin)),
     secrets,
     device: desktop
       ? { name: `Vela for ${DESKTOP_NAMES[desktop.platform]}`, platform: desktop.platform === 'mac' ? 'macos' : desktop.platform }
-      : { name: 'Vela browser', platform: 'web' },
+      : { name: host?.name ?? 'Vela browser', platform: 'web' },
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     embeddedMedia: VelaPlayer.embeddedCapabilities,
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
-    page: { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },
+    page: host ? undefined : { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },
     beginExternalAuth: () => {
       // WebView desktop shells hand a requested window to the system browser. Ordinary browsers
       // must create the popup during the press, before the PIN request awaits the network.
@@ -114,7 +116,7 @@ export function platform(): VelaPlatform {
       };
     },
     clientLaunch: canLaunchPluginApp() && !!clientLaunchParentOrigin(),
-    trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: Platform.isTV }) && canEmbed(),
+    trailerEmbed: platformEmbedsTrailers({ os: Platform.OS, isTV: isTvFormFactor() }) && canEmbed(),
     mock: config.mock,
     artWidth: screenArtWidth(),
   };
@@ -122,14 +124,14 @@ export function platform(): VelaPlatform {
 
 export function hasPlayerPointer() {
   // Desktop WebViews can report no fine pointer on virtual displays while receiving mouse input.
-  return !!desktopShell() || (typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches);
+  return webAppHost()?.pointer ?? (!!desktopShell() || (typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches));
 }
 
 /** Input capabilities of the browser disc host. */
 export function discInputCapabilities() {
   const mediaQueries = typeof matchMedia === 'function';
   return {
-    pointer: !!desktopShell() || !mediaQueries || !matchMedia('(any-pointer: none)').matches,
+    pointer: webAppHost()?.pointer ?? (!!desktopShell() || !mediaQueries || !matchMedia('(any-pointer: none)').matches),
     touch: (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
       || (mediaQueries && matchMedia('(any-pointer: coarse)').matches),
   };

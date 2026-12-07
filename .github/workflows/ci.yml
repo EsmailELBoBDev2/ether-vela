@@ -51,6 +51,17 @@ jobs:
           npm exec --yes --package=brs@0.45.0 -- bun test ./test
           ./package.sh "${RUNNER_TEMP}/vela-roku.zip"
 
+      - name: Test and package LG webOS sideload
+        run: |
+          bun test ./apps/vela-webos/test
+          bun apps/vela-webos/package.ts "${RUNNER_TEMP}/vela-webos"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vela-webos
+          path: ${{ runner.temp }}/vela-webos/*.ipk
+          if-no-files-found: error
+
   windows:
     name: Windows host builds (${{ matrix.rid }})
     strategy:

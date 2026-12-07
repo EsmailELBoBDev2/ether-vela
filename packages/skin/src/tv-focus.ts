@@ -13,6 +13,8 @@ export type TvFocusMode = 'guided' | 'system' | 'none';
 export interface TvHostFacts {
   /** How D-pad focus is driven on this host. */
   tvFocus: TvFocusMode;
+  /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
+  tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
   tvKeyboard: boolean;
   /** Whether the host reports each raw direction key-down, repeat, and release. */
@@ -51,7 +53,12 @@ export function systemTvFocus(): boolean {
   return facts.tvFocus === 'system';
 }
 
-/** True on any TV host (`'guided'` or `'system'`). */
+/** Whether to resolve the ten-foot layout for this host. */
+export function isTvFormFactor(): boolean {
+  return isTvFocus() || facts.tvFormFactor === true;
+}
+
+/** True with a native TV focus mode (`'guided'` or `'system'`). */
 export function isTvFocus(): boolean {
   return facts.tvFocus !== 'none';
 }

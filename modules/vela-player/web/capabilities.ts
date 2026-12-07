@@ -1,3 +1,4 @@
+import { nativeNegotiationVideoCodecs } from './native-video-capabilities';
 // What this browser can play through the web player, for the client's negotiation request. The
 // payload declares what it installed (capabilities.json, written by export-assets.ts); this probe
 // keeps only what the browser can run and what playback has qualified. Format support is what the
@@ -160,7 +161,7 @@ async function probe(signal: AbortSignal): Promise<PlayerCapabilities> {
       ...['mp4', 'webm'].filter((container) => supports(`video/${container}`)),
       ...audioContainers.filter(([, mime]) => supports(mime)).map(([name]) => name),
     ],
-    videoCodecs: videoFormats.filter(([name, mime]) => name === 'h264' && supports(mime)).map(([name]) => name),
+    videoCodecs: nativeNegotiationVideoCodecs(videoFormats, supports),
     audioCodecs: audioFormats.filter(([, mime]) => supports(mime)).map(([name]) => name),
     subtitleFormats: [...new Set([...(typeof VTTCue === 'function' ? ['webvtt'] : []), ...overlays])],
     // The web engine does not probe or negotiate Dolby Vision output.

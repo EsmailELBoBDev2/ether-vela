@@ -33,7 +33,7 @@ export interface SubtitleSessionOptions {
   source: SubtitleSource;
   epoch: number;
   clock: () => number;
-  assetBaseURL: string;
+  assetBaseURL?: string;
   describedTracks?: readonly SubtitleDescription[];
   signal: AbortSignal;
   getViewport?: () => SubtitleViewport;
@@ -418,6 +418,8 @@ export class SubtitleSession {
     }
     signal.throwIfAborted();
     if (track.codec === 'ass' || track.codec === 'ssa') {
+      const assetBaseURL = this.options.assetBaseURL;
+      if (!assetBaseURL) throw new Error('ASS subtitles require renderer assets');
       const header =
         content ?? decodeSubtitleText(this.container!.configuration(track.id) ?? new Uint8Array());
       const events = content === undefined ? packets.map(assEvent) : undefined,
@@ -430,7 +432,7 @@ export class SubtitleSession {
           content: header,
           events,
           fonts,
-          assetBaseURL: this.options.assetBaseURL,
+          assetBaseURL,
           signal,
           onFailure: () => {
             if (!signal.aborted) this.fail(track.id, new Error('ASS renderer failed'));

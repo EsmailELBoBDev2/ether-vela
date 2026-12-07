@@ -3,8 +3,7 @@ import type { OriginalPlaybackCapabilities } from '@vela/protocol/types';
 import type { OriginalRuntimeOptions } from '../universal/loader';
 import type { BrowserRuntimeServices } from './services';
 
-/** Metro owns core JavaScript. This base contains static decoder/worklet/subtitle assets only. */
-export function bundledRuntimeServices(assetBaseURL: string): BrowserRuntimeServices & { probe(): Promise<void> } {
+function installedAssets(assetBaseURL: string): OriginalRuntimeOptions['assets'] {
   const base = new URL(assetBaseURL, location.origin);
   const identity = /\/player\/([a-f0-9]{64})\/$/.exec(base.pathname);
   if (
@@ -16,22 +15,28 @@ export function bundledRuntimeServices(assetBaseURL: string): BrowserRuntimeServ
     base.hash
   )
     throw new Error('Player assets require a same-origin immutable base');
-  const assets: OriginalRuntimeOptions['assets'] = {
+  return {
     baseURL: new URL('libraries/', base).href,
     audioDecoderURL: new URL('libraries/audio-decoders/', base).href,
     videoDecoderURL: new URL('libraries/video-decoders/', base).href,
     subtitleBaseURL: new URL('libraries/subtitles/', base).href,
     assetKey: identity[1],
   };
+}
+
+/** Metro owns core JavaScript. The optional payload enables additional decoder and subtitle formats. */
+export function bundledRuntimeServices(assetBaseURL?: string): BrowserRuntimeServices & { probe(): Promise<void> } {
+  const assets = assetBaseURL ? installedAssets(assetBaseURL) : undefined;
   let originalPlayback: OriginalPlaybackCapabilities | undefined;
   return {
     get originalPlayback() { return originalPlayback; },
     async probe() {
-      originalPlayback = (await playerCapabilities().catch(() => undefined))?.originalPlayback;
+      if (assets) originalPlayback = (await playerCapabilities().catch(() => undefined))?.originalPlayback;
     },
-    hls: true,
-    live: true,
+    hls: !!assets,
+    live: !!assets,
     async create(options) {
+      if (!assets) throw new Error('Original playback requires decoder assets');
       const { UniversalRuntime } = await import('../core/adapter');
       options.signal.throwIfAborted();
       return new UniversalRuntime({ ...options, assets });
@@ -39,7 +44,7 @@ export function bundledRuntimeServices(assetBaseURL: string): BrowserRuntimeServ
     async createSubtitles(options) {
       const { SubtitleSession } = await import('../universal/subtitles/session');
       options.signal.throwIfAborted();
-      return new SubtitleSession({ ...options, assetBaseURL: assets.subtitleBaseURL! });
+      return new SubtitleSession({ ...options, assetBaseURL: assets?.subtitleBaseURL });
     },
   };
 }

@@ -1,3 +1,4 @@
+import { nativeNegotiationVideoCodecs } from '../native-video-capabilities';
 import { cloneJson } from '@vela/protocol/clone-json';
 import { abortable } from './core/async';
 import { playbackMark } from './timing';
@@ -58,9 +59,7 @@ async function probe(signal: AbortSignal) {
   return {
     ...(originalPlayback ? { originalPlayback } : {}),
     containers: [supports('video/mp4') ? 'mp4' : '', supports('video/webm') ? 'webm' : ''].filter(Boolean),
-    videoCodecs: videoFormats
-      .filter(([name, mime]) => name === 'h264' && supports(mime))
-      .map(([name]) => name),
+    videoCodecs: nativeNegotiationVideoCodecs(videoFormats, supports),
     audioCodecs: audioFormats.filter(([, mime]) => supports(mime)).map(([name]) => name),
     subtitleFormats: [...new Set([...(typeof VTTCue === 'function' ? ['webvtt'] : []), ...subtitles])],
     hls: supports('application/vnd.apple.mpegurl'),

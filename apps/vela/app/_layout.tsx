@@ -10,6 +10,7 @@ import { AudioDock } from '../src/media/audio';
 import { SurfaceProvider } from '../src/surfaces';
 import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
+import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
 
 // The render tier is a device constant the renderer reads from its first style on (device-tier.ts).
@@ -58,6 +59,7 @@ const playbackPresentation = {
 };
 
 function Screens() {
+  useInstalledWebInput();
   // Content screens keep clear of system bars; playback owns a full-display surface.
   const sides = useSideInsets();
   const barStyle = usePageStatusBarStyle();

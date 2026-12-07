@@ -88,6 +88,24 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         s.seekBy(seconds);
       };
       switch (event.key) {
+        case 'MediaPlay':
+          act(s.play);
+          return;
+        case 'MediaPause':
+          act(s.pause);
+          return;
+        case 'MediaStop':
+          act(s.stop ?? s.pause);
+          return;
+        case 'MediaFastForward':
+          act(() => seek(s.seekForward));
+          return;
+        case 'MediaRewind':
+          act(() => seek(-s.seekBack));
+          return;
+        case 'MediaPlayPause':
+          act(() => { if (!s.alertKey?.()) s.togglePlay(); });
+          return;
         case ' ':
           if (!onControl) act(s.togglePlay);
           return;

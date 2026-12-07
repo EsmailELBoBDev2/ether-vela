@@ -1,0 +1,14 @@
+{
+  "id": "app.vela.tv",
+  "version": "0.2.94",
+  "vendor": "Vela",
+  "title": "Vela",
+  "type": "web",
+  "main": "index.html",
+  "icon": "assets/icon.png",
+  "largeIcon": "assets/large-icon.png",
+  "splashBackground": "assets/splash.png",
+  "bgColor": "#090b0e",
+  "disableBackHistoryAPI": true,
+  "resolution": "1920x1080"
+}
