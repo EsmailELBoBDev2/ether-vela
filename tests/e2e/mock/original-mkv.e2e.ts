@@ -4,7 +4,10 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 import { waitForVideoPlayback } from './player-ready';
 
-test('an incompatible original MKV starts once through its brokered HLS remux', async ({ app, browser, screen }) => {
+const successful = 'an incompatible original MKV starts once through its brokered HLS remux';
+const ignored = 'an ignored HLS switch stops after one request and explains why';
+
+for (const name of [successful, ignored]) test(name, async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
@@ -13,8 +16,8 @@ test('an incompatible original MKV starts once through its brokered HLS remux', 
   const before = await fetch(watchUrl);
   expect(before.ok).toBe(true);
   const watch = await before.text();
-  const fault = (originalMkv: boolean) => fetch(`${origin}/__admin/faults`, {
-    method: 'POST', body: JSON.stringify({ originalMkv }),
+  const fault = (originalMkv: boolean, ignoreRemuxSwitch = false) => fetch(`${origin}/__admin/faults`, {
+    method: 'POST', body: JSON.stringify({ originalMkv, ignoreRemuxSwitch }),
   });
   await page.addInitScript(() => {
     // An exposed API is insufficient when the device cannot allocate an adapter.
@@ -39,13 +42,26 @@ test('an incompatible original MKV starts once through its brokered HLS remux', 
     }
   });
   try {
-    expect((await fault(true)).status).toBe(200);
+    expect((await fault(true, name === ignored)).status).toBe(200);
     await app.open(`/vela/watch/${title}?positionSeconds=0`);
-    await waitForVideoPlayback(browser, screen);
+    if (name === successful) {
+      await waitForVideoPlayback(browser, screen);
+    } else {
+      const reason = screen.getByText('The player could not switch to a compatible playback source.');
+      await expect(reason).toBeVisible();
+      await app.screenshot('repeated-source-switch-stopped');
+    }
     expect(starts).toHaveLength(1);
     expect(starts[0]).not.toHaveProperty('originalPlayback');
     expect(switches).toEqual(['remux']);
     expect(originalReads).toEqual([]);
+    if (name === ignored) {
+      expect((await fault(true)).status).toBe(200);
+      await screen.getByRole('button', 'Try again').tap();
+      await waitForVideoPlayback(browser, screen);
+      expect(starts).toHaveLength(2);
+      expect(switches).toEqual(['remux', 'remux']);
+    }
   } finally {
     await app.open('/vela/');
     expect((await fault(false)).status).toBe(200);

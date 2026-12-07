@@ -228,6 +228,53 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('alternating releases under Auto stop with a version error', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const auto = `${title}-0000-4000-8000-000000000000`;
+    const starts: { sessionId: string; sourceGeneration: number; selectedVersionId: string }[] = [];
+    const stops: number[] = [];
+    const observed = new Set<number>();
+    page.on('response', async response => {
+      if (response.ok() && response.request().method() === 'POST' &&
+          new URL(response.url()).pathname.endsWith('/playback')) starts.push(await response.json());
+    });
+    page.on('request', request => {
+      if (request.method() !== 'POST') return;
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/observations')) observed.add(request.postDataJSON().sourceGeneration);
+      if (path.endsWith('/commands')) {
+        const command = request.postDataJSON();
+        if (command.kind === 'stop') stops.push(command.sourceGeneration);
+      }
+    });
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${auto}`);
+      await waitForVideoPlayback(browser, screen);
+      await expect.poll(() => starts.length).toBe(1);
+      const start = starts[0];
+      expect(start.selectedVersionId).toBe(auto);
+      for (let change = 1; change <= 3; change++) {
+        const response = await fetch(new URL(`/__admin/sessions/${start.sessionId}/alternate-version`, page.url()), { method: 'POST' });
+        expect(response.status).toBe(200);
+        const generation = start.sourceGeneration + change;
+        expect(await response.json()).toEqual({ sourceGeneration: generation });
+        if (change < 3) await expect.poll(() => observed.has(generation)).toBe(true);
+      }
+      await expect(screen.getByText('The server repeatedly switched playback versions.')).toBeVisible();
+      await expect(screen.getByRole('button', 'Use Auto')).toHaveCount(0);
+      await expect.poll(() => stops.length).toBe(1);
+      expect(starts).toHaveLength(1);
+      expect(stops).toEqual([start.sourceGeneration + 3]);
+      await app.screenshot('alternating-versions-stopped');
+    } finally {
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('an acknowledged version switch that keeps the old release explains why', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';

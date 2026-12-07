@@ -13,7 +13,7 @@ import { allTitles, artwork, channels as defaultChannels, detail, extras, featur
 import { faults, mediaRoot, fixtureDurationSeconds, serveMedia, originalFixture, originalFixtureName, probeOriginalFixture, formatsRoot } from './media';
 import { serveLive, liveFaults } from './live';
 import { trickplaySheet } from './trickplay';
-import { applyCommand, createSession, events, failover, observe, originalLost, publish, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
+import { alternatePlayingVersion, applyCommand, createSession, events, failover, observe, originalLost, publish, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
 import { appearance, packAsset, serverEvents, setAppearance } from './appearance';
 import { audioSourceFor, enableGalleryFixtures, isMediaLibrary, isVideoChild, mediaArtwork, mediaChildren, mediaDetail, mediaGroups, mediaLibraries, mediaLibraryEntries, mediaLibraryPeople, mediaPerson, mediaPersonArtwork, mediaPersonTitles, mediaTitle } from '@vela/protocol/fixtures/media';
 import { bookGenerator, createAudioSession, issueReadGrant, musicGenerator, readingState, readingWriteTime, serveAudioSession, serveReadTicket, setReadingState, withReading } from './media-kinds';
@@ -1773,9 +1773,13 @@ async function dispatch(req: Request): Promise<Response> {
     }
     // A dropped connection leaves the watch intact. Expiry also makes its next snapshot read return 404.
     // freeze-media leaves the session and its playlists alone; its media segments stop answering.
-    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media)$/.exec(url.pathname);
+    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version)$/.exec(url.pathname);
     if (req.method === 'POST' && sessionFault) {
       const session = sessions.get(sessionFault[1]!);
+      if (sessionFault[2] === 'alternate-version') {
+        if (!session || !alternatePlayingVersion(session)) return Response.json({ alternated: false }, { status: 409 });
+        return json({ sourceGeneration: session.plan.sourceGeneration });
+      }
       if (sessionFault[2] === 'freeze-media') {
         if (session) session.mediaFrozen = true;
         return json({ frozen: !!session });

@@ -178,3 +178,10 @@ test('a tune the server cancelled (overlapping zaps) is asked once more before a
   expect(tile.view().failure?.code).toBe('cancelled');
   tile.dispose();
 });
+
+test('a playback switch loop keeps its reason on the terminal screen', () => {
+  const target = { kind: 'title', id: 't' } as const;
+  const error = 'The server repeatedly switched playback versions.';
+  expect(startFailure({ ...initialPlayback, phase: 'failed', error, errorCode: 'playback_switch_loop' }, target))
+    .toEqual({ capacity: false, message: error, switchLoop: true });
+});

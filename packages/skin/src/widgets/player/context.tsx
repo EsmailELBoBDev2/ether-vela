@@ -15,6 +15,7 @@ export interface StartFailure {
   streamingCap?: boolean;
   unreleased?: boolean;
   versionUnavailable?: boolean;
+  switchLoop?: boolean;
   capacity: boolean;
   message: string;
 }
