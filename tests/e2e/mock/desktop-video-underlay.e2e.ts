@@ -1,6 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
 async function installNativePlayerStub(page: ReturnType<typeof runningBrowserPage>) {
@@ -64,6 +65,8 @@ test('desktop disc menus keep their video in the disc surface', async ({ app, br
   await installNativePlayerStub(page);
   for (const [title, picture] of [['disc-dvd', 'disc-scene-video'], ['disc-bdj', 'disc-stream']] as const) {
     await app.open('/vela/title/' + title);
+    await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+    await waitForLaunchDismissal(screen);
     await screen.getByTestId('detail-disc-menu').press('Enter');
     await expect(screen.getByTestId(picture)).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => page.getByTestId(picture).evaluate(element => {

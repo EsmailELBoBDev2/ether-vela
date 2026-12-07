@@ -8,7 +8,7 @@ import { useLiveContext } from './live';
 import { useGuideLightweight, useGuideNavigation, useHeldGuideDirection } from './focus';
 import { bandOffset, deepInGuide, guideDayAtMinute, guideEscapeKey, ProgrammeSlots, programmeMinute, resolveTimeTarget, rowWindow, prefetchRows, type TimeTarget } from './navigation';
 import { BackToTop } from './back-to-top';
-import { memo, startTransition, useCallback, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
+import { memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
@@ -25,6 +25,7 @@ import { useGuideMinute } from './clock';
 import type { LiveController } from './controller';
 import { guideRender, navigationTiming, startGuideFrames } from './diagnostics';
 import { latestFocusAfterPause, latestFocusFrame } from '../../focus-frame';
+import { LaunchInteractive } from '../../launch-signal';
 import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
@@ -97,6 +98,7 @@ function GuideGridContent(props: GridProps) {
 
 function SharedGuideGrid(props: GridProps) {
   guideRender('grid');
+  const interactive = useContext(LaunchInteractive);
   const navigation = useGuideNavigation();
   const controller = useLiveContext()?.controller;
   const held = useHeldGuideDirection();
@@ -658,7 +660,8 @@ function SharedGuideGrid(props: GridProps) {
   };
 
   useEffect(() => {
-    if (!props.active || !landed.current || Platform.isTV && !canvasWidth ||
+    // The grid can paint behind the launch cover, but must claim opening focus after it leaves.
+    if (!interactive || !props.active || !landed.current || Platform.isTV && !canvasWidth ||
         scrollable && (!positioned || !scrollLayoutReady)) return;
     if (deferredEnter.current && !waitingTime.current) { deferredEnter.current = false; enterGrid(); return; }
     if (pending.current) {
@@ -705,7 +708,7 @@ function SharedGuideGrid(props: GridProps) {
       focusMinute.current = landing.minute;
       reveal(index, programmeOverlapping(channel, landing.minute) ?? null, channel);
     }
-  }, [model.loadedRanges, rows, landing.minute, landing.channelId, layout, body.width, canvasWidth, positioned, scrollLayoutReady, props.active]);
+  }, [model.loadedRanges, rows, landing.minute, landing.channelId, layout, body.width, canvasWidth, positioned, scrollLayoutReady, props.active, interactive]);
 
   const events = useRef({
     onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model,

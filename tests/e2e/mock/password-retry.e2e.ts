@@ -1,6 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 
 test('Ether password refusal clears only the password and focuses it for retry', async ({ app, browser, screen }) => {
   await app.clearState();
@@ -9,6 +10,7 @@ test('Ether password refusal clears only the password and focuses it for retry',
   const signIn = screen.getByRole('button', 'Sign in');
   const passwordOption = screen.getByTestId('connect-use-password');
   await expect.poll(async () => await username.isVisible() || await passwordOption.isVisible(), { timeout: 30_000 }).toBe(true);
+  await waitForLaunchDismissal(screen);
   if (!await username.isVisible()) await passwordOption.press('Enter');
   await expect(username).toBeVisible();
   await username.fill('demo');

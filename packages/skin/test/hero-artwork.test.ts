@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { withHeroArtwork } from '../src/resolve/hero-artwork';
+import { stage } from '../src/resolve/vela-base/home';
 import type { Node } from '@vela/protocol/skin';
 
 test('custom skin backdrop slots retain layout and search guards but mount even without artwork', () => {
@@ -29,4 +30,12 @@ test('text-only featured skins receive a background without adding a second stag
   if (result.type !== 'repeat' || result.item.type !== 'box') throw new Error('expected hero');
   expect(result.item.children?.[0]).toMatchObject({ type: 'widget', widget: 'heroArtwork' });
   expect(withHeroArtwork(result)).toEqual(result);
+});
+
+test('the default Home artwork overlays the hero without occupying space above its copy', () => {
+  const result = withHeroArtwork(stage);
+  if (result.type !== 'repeat' || result.item.type !== 'box') throw new Error('expected hero stage');
+  expect(result.item.style?.position).toBe('absolute');
+  expect(result.item.children?.filter(node => node.type === 'widget' && node.widget === 'heroArtwork'))
+    .toEqual([{ type: 'widget', widget: 'heroArtwork', style: { position: 'absolute', inset: '0px' } }]);
 });

@@ -49,6 +49,7 @@ export const stage: Node = {
     },
     small: { height: '640px' },
     children: [
+      { type: 'widget', widget: 'heroArtwork', style: { position: 'absolute', inset: '0px' } },
       {
         type: 'box',
         style: {
