@@ -345,9 +345,11 @@ ${navigationTrace}
     return true
   }
 
-  // A React Native Modal owns its own window and forwards its key up separately.
+  // A React Native Modal owns its own window and forwards its key up separately. A dialog
+  // outlives a route change, so Search is not opened under it: the press is consumed there.
   override fun onDialogKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
-    return dispatchVelaSearchKey(event) || super.onDialogKeyUp(keyCode, event)
+    if (isVelaSearchKey(keyCode) && isVelaTelevision()) return true
+    return super.onDialogKeyUp(keyCode, event)
   }
 
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
