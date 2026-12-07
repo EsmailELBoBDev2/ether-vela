@@ -3,7 +3,7 @@ import { LiveWindow } from './live-window';
 import { BandwidthEstimator } from '../../abr';
 import { CustomPathedSource, CustomSource } from 'mediabunny';
 import { abortable, delay } from '../async';
-import { MediaHttpError, transientMediaHttpStatus } from '../../read-retry';
+import { MediaReadError, MediaHttpError, transientMediaHttpStatus } from '../../read-retry';
 
 const MAX_OBJECT = 16 * 1024 * 1024,
   MAX_PLAYLIST = 1024 * 1024,
@@ -216,7 +216,7 @@ export class SegmentReader {
       signal = AbortSignal.any([parent, stalled.signal]);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const arm = () => {
-      timer = setTimeout(() => stalled.abort(new TypeError('Segment byte delivery stalled')), 10000);
+      timer = setTimeout(() => stalled.abort(new MediaReadError('Segment byte delivery stalled')), 10000);
     };
     const disarm = () => {
       if (timer) clearTimeout(timer);
@@ -320,6 +320,7 @@ export class SegmentReader {
       return { bytes, playlist, at: performance.now() };
     } catch (error) {
       if (!response.body?.locked) await response.body?.cancel().catch(() => {});
+      if (stalled.signal.reason instanceof MediaReadError) throw stalled.signal.reason;
       throw error;
     } finally {
       disarm();

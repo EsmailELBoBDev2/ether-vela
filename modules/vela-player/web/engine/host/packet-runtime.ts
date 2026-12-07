@@ -50,7 +50,10 @@ export async function activatePacketRuntime(
           publishHostState(context);
           return;
         }
-        void recoverPlayback(context, transport?.httpStatus ? new MediaHttpError(transport.httpStatus, transport.retryAfterMs, reason) : new PlaybackFault(reason, 'decoder'), generation);
+        const fault = transport?.httpStatus
+          ? new MediaHttpError(transport.httpStatus, transport.retryAfterMs, reason)
+          : new PlaybackFault(reason, transport?.kind ?? 'decoder');
+        void recoverPlayback(context, fault, generation);
       }
     },
     onEvent: (event) => {

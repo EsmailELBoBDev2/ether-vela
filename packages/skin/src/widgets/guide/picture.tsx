@@ -45,6 +45,7 @@ function PreviewPictures() {
               if (snapshot.state === 'playing' && !snapshot.waiting && snapshot.totalFrames !== 0) setReadyKey(picture.key);
               live.controller.tileSnapshot(snapshot, 'preview');
             } : undefined}
+            onSessionRefresh={active ? event => live.controller.tileFailed(event.sessionId, event.refusedRevision) : undefined}
             onError={active ? () => live.controller.tileFailed(picture.plan.sessionId) : undefined}
             style={StyleSheet.absoluteFill} />
         </PictureLayer>;
