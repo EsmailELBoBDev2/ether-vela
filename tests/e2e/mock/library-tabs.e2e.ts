@@ -8,7 +8,7 @@ describe('Library tab strip layout release gate', () => {
     await browser.setViewport({ width: 1600, height: 900 });
     await app.open('/vela/library/movies');
     await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
-    const style = (focus?: boolean) => browser.evaluate(focus => {
+    const style = (focus: boolean | null = null) => browser.evaluate(focus => {
       // Retained library renders can share a test ID while the navigator changes scenes.
       const tabs = document.querySelectorAll<HTMLElement>('[role=tab][aria-selected=true][aria-label=Recommendations]');
       const tab = [...tabs].find(element => {
