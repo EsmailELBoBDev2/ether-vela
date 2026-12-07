@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Modal, View } from 'react-native';
 import { KeyboardViewport } from '../../keyboard-viewport';
+import { useModalEscape } from './modal-escape';
 import { useLook } from './look';
 
 export function Dialog({ label, width, onClose, children, opaque = false, fullscreen = false }: {
@@ -12,6 +13,7 @@ export function Dialog({ label, width, onClose, children, opaque = false, fullsc
   fullscreen?: boolean;
 }) {
   const look = useLook();
+  useModalEscape(true, onClose);
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <KeyboardViewport>

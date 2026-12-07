@@ -7,6 +7,7 @@ const host: WebAppHost = {
   name: 'LG webOS TV',
   pointer: true,
   tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false },
+  externalAuthPopup: false,
   nativeVideoCodecs: ['hevc'],
   exit() {
     if (typeof PalmSystem !== 'undefined' && typeof PalmSystem.platformBack === 'function') {

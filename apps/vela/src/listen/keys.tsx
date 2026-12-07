@@ -74,8 +74,8 @@ export function useListenKeys(store: Store, app: ListenKeysApp, help: () => void
         }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, [store, help]);
 }
 
