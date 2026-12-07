@@ -1,3 +1,4 @@
+import { artworkPresentation } from '../../artwork-fit';
 // The guide's half-height header: the selected programme over its artwork, compact beside the
 // live preview tile, with Watch, its times and how far it has run.
 import { Image } from 'expo-image';
@@ -92,6 +93,7 @@ const HeroArt = memo(function HeroArt({
   small: boolean;
   still: boolean;
 }) {
+  const { frame, contentFit } = artworkPresentation(programme.artFit);
   const glow = {
     position: 'absolute',
     left: '-8%',
@@ -111,9 +113,9 @@ const HeroArt = memo(function HeroArt({
         <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: small ? '100%' : '70%' }}>
           <Image
             source={{ uri: programme.art }}
-            contentFit="cover"
+            contentFit={contentFit}
             transition={still ? 0 : 200}
-            style={{ width: '100%', height: '100%', opacity: small ? 0.32 : 0.55 }}
+            style={[frame, { opacity: small ? 0.32 : 0.55 }]}
           />
           <LinearGradient
             colors={[look.page, look.scrimClear]}
@@ -128,7 +130,7 @@ const HeroArt = memo(function HeroArt({
     </View>
   );
 }, (a, b) => a.look === b.look && a.small === b.small && a.still === b.still
-  && a.programme.art === b.programme.art && a.programme.tone === b.programme.tone);
+  && a.programme.art === b.programme.art && a.programme.artFit === b.programme.artFit && a.programme.tone === b.programme.tone);
 
 function Eyebrow({ look, children, size = 12 }: { look: GuideLook; children: string; size?: number }) {
   return (

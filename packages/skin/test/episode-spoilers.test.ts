@@ -41,3 +41,10 @@ test('a card caption hides an unwatched episode name, and a season label still w
   expect(accessor('card.name')!({ index: 0, card: { ...episode, played: true } } as never, env)).toBe('Pressure Drop');
   expect(accessor('card.name')!({ index: 0, card: episode, seasonLabel: 'Season 1' } as never, env)).toBe('Season 1');
 });
+
+test('the hero pager announces the same episode name as the hero', () => {
+  const env = { home: { hero: [episode] }, episodeSpoilers: choices } as Env;
+  const ctx = { index: 0, hero: episode, heroAct: { reasonLabel: 'Next episode' } } as never;
+  expect(accessor('hero.name')!(ctx, env)).toBe('Episode 3');
+  expect(accessor('hero.slideLabel')!(ctx, env)).toBe('Slide 1 of 1: Episode 3 (Next episode)');
+});

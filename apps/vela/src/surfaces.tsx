@@ -1,15 +1,16 @@
 // Plugin surfaces in the app frame (docs/plugin-screens.md: Surfaces): what their presses do here
 // (the screen actions, and `watch`: tune a channel, or the primary target of an event the surface
-// shows), the remote's play/pause for a standing toast, and the section content's toast stack. The
-// player draws its own overlays and toasts (packages/skin/src/surfaces).
-import { usePathname } from 'expo-router';
+// shows), the remote's play/pause for a visible toast, and the focused page's alert layer.
+import { useIsFocused, usePathname } from 'expo-router';
 import { router } from './router';
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { useVela as useCore } from '@vela/core/react';
-import { HostContext } from '@vela/skin/src/host';
+import { View } from 'react-native';
+import { useBackHeld } from '@vela/skin/src/menu-key';
+import { HostContext, useHost } from '@vela/skin/src/host';
 import { usePlayerLook } from '@vela/skin/src/widgets/player/look';
 import { SurfaceAppContext, type SurfaceApp } from '@vela/skin/src/surfaces/view';
-import { AppToasts } from '@vela/skin/src/surfaces/toasts';
+import { AppToasts, SurfaceAlertFeed } from '@vela/skin/src/surfaces/toasts';
 import { HomeRowSurface, PluginSlotSurfaces, TitlePanels } from '@vela/skin/src/surfaces/slots';
 import { SurfaceSlots, type SurfaceSlotViews } from '@vela/skin/src/render';
 import { claimPlayPause } from '@vela/player';
@@ -70,6 +71,7 @@ export function SurfaceProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SurfaceApp>(() => ({ actions: { ...screen, watch }, claimPlayPause }), [screen, watch]);
   return (
     <SurfaceAppContext.Provider value={value}>
+      <SurfaceAlertFeed />
       <SetToastChrome.Provider value={setChrome}>
         <ToastChromeState.Provider value={chrome}>
           <SurfaceSlots.Provider value={SLOTS}>{children}</SurfaceSlots.Provider>
@@ -84,8 +86,17 @@ const SLOTS: SurfaceSlotViews = { row: HomeRowSurface, titlePanels: TitlePanels,
 
 const SIGNED_OUT = ['/sign-in', '/connect'];
 
-/** The alert toasts in section content (an open player draws its own). */
-export function SurfaceToasts() {
+/** Place one alert layer inside the focused native screen. In sections, the shell
+ * wraps this layer so its menus still paint over the alerts. */
+export function SurfaceToastLayer({ children }: { children: ReactNode }) {
+  const focused = useIsFocused();
+  return <View style={{ flex: 1 }}>
+    {children}
+    {focused ? <SurfaceToasts /> : null}
+  </View>;
+}
+
+function SurfaceToasts() {
   const vela = useVela();
   const pathname = usePathname();
   const signedIn = !SIGNED_OUT.some(path => pathname.startsWith(path));
@@ -100,18 +111,20 @@ export function SurfaceToasts() {
 
 function Placed({ pathname }: { pathname: string }) {
   const look = usePlayerLook();
-  const vela = useVela();
   const chrome = useContext(ToastChromeState);
-  const viewport = vela.host('home', '')?.viewport;
-  const safeTop = viewport?.insets.top ?? 0;
+  const menuHoldingBack = useBackHeld();
+  const host = useHost();
+  const { viewport } = host;
+  const safeTop = viewport.insets.top;
   const placement = surfaceToastPlacement({
     pathname,
     sectionTop: safeTop + (look.small ? 64 : look.size(100)),
-    titleFallbackBottom: safeTop + (look.small ? 124 : Math.max((viewport?.height ?? 0) * 0.04, look.size(100)) + look.size(74)),
+    titleFallbackBottom: safeTop + (look.small ? 124 : Math.max(viewport.height * 0.04, look.size(100)) + look.size(74)),
     titleControlsBottoms: chrome.title?.path === pathname ? Object.values(chrome.title.controls) : undefined,
     clearance: Math.max(12, look.size(14)),
     photoFullscreen: chrome.photosFullscreen > 0,
   });
-  const right = (viewport?.sides?.right ?? viewport?.insets.right ?? 0) + look.gutter;
-  return <AppToasts look={look} {...placement} right={right} />;
+  const right = (viewport.sides?.right ?? viewport.insets.right) + look.gutter;
+  const keysBlocked = menuHoldingBack || host.env.flags.some(flag => flag === 'menu' || flag === 'more');
+  return <AppToasts look={look} {...placement} right={right} keysBlocked={keysBlocked} />;
 }

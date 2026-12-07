@@ -9,8 +9,8 @@ export function isSkipMarkerKind(kind: unknown): kind is SkipMarker['kind'] {
 
 /**
  * Ranges as a plan carries them: supported kinds, well formed, sorted by start, `final` on
- * the last credits alone (when flagged, or when they end at the end of the title: a range that runs
- * past it is cut there, and one that ends short of it may have a scene after it). Undefined when
+ * the last credits alone (when flagged, or when they reach the end of the title, directly or
+ * through trailing previews). Ranges running past the end are cut there. Undefined when
  * none are left: the field is omitted rather than empty.
  */
 export function skipMarkers(ranges: readonly SkipMarker[], durationSeconds?: number): SkipMarker[] | undefined {
@@ -23,8 +23,15 @@ export function skipMarkers(ranges: readonly SkipMarker[], durationSeconds?: num
   if (!kept.length) return undefined;
   let last = -1;
   kept.forEach((r, i) => { if (r.kind === 'credits') last = i; });
+  // Walk the uninterrupted preview coverage back from the known end. A gap can contain a scene.
+  let tailStart = end;
+  for (let i = kept.length - 1; i > last; i--) {
+    const r = kept[i]!;
+    if (r.kind !== 'preview' || r.endSeconds < tailStart) break;
+    tailStart = r.startSeconds;
+  }
   return kept.map(({ final, ...r }, i) => {
-    const tail = i === last && (final || (Number.isFinite(end) && r.endSeconds >= end));
+    const tail = i === last && (final || (Number.isFinite(end) && r.endSeconds >= tailStart));
     return tail ? { ...r, final: true } : r;
   });
 }

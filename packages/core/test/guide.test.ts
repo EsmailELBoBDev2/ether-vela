@@ -487,3 +487,16 @@ test('local midnight relabels retained blocks without rebuilding their listings'
   expect(later.channels[0]?.now).toBe('across midnight');
   expect(guideClockRows(later)).toBe(guideClockRows(model));
 });
+
+test('programme art keeps the fit of the image selected for the guide', async () => {
+  const { api } = fakeApi([channel(1)], [programme('c1', 'news', NOW - MINUTE, NOW + HOUR, {
+    artwork: [
+      { id: 'poster', tag: 'v1', kind: 'poster', fit: 'cover', sizes: [{ url: '/poster', width: 400, height: 600 }] },
+      { id: 'still', tag: 'v1', kind: 'still', fit: 'contain', sizes: [{ url: '/still', width: 640, height: 360 }] },
+    ],
+  })]);
+  const model = await loadGuide(api, 0, NOW, scope());
+  const projected = model.channels[0]?.programmes[0];
+  expect(projected?.art).toBe('/still');
+  expect(projected?.artFit).toBe('contain');
+});

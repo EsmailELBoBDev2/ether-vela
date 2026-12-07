@@ -54,7 +54,7 @@ export function NowPlayingBar({ queueOpen, onQueue, soundOpen = false, onSound, 
         {item ? (
           <>
             <Pressable {...menu} onPress={() => openNowPlaying()} accessibilityRole="button" accessibilityLabel={msg('media.player.open')} style={[NO_RING, cover.box]} testID="bar-cover">
-              <Cover uri={item.poster} shape="square" size={58} title={item.name} accent={item.accent} lift={0.5} />
+              <Cover uri={item.poster} fit={item.posterFit} shape="square" size={58} title={item.name} accent={item.accent} lift={0.5} />
             </Pressable>
             <View style={{ minWidth: 0, flexShrink: 1 }}>
               {audio.unreleased || (audio.phase === 'failed' && audio.reason) ? <>

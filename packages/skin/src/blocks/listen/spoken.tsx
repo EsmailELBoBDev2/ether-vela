@@ -568,7 +568,7 @@ function EpisodeRow({ episode, current, playing, state, onPlay }: { episode: Car
       contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: m.small ? 12 : 18, paddingHorizontal: m.small ? 8 : 16, paddingVertical: tv ? 16 : 14 }}>
       {lit => (
         <>
-          {m.small ? null : <View pointerEvents="none"><Cover uri={episode.poster} shape="square" size={tv ? 96 : 80} title={episode.name} accent={episode.accent} lift={0.3} /></View>}
+          {m.small ? null : <View pointerEvents="none"><Cover uri={episode.poster} fit={episode.posterFit} shape="square" size={tv ? 96 : 80} title={episode.name} accent={episode.accent} lift={0.3} /></View>}
           <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: 4, opacity: episode.played && !current ? 0.66 : 1 }}>
             <Text numberOfLines={1} style={m.text({ 'font-size': '12px', 'font-weight': '650', 'letter-spacing': '0.04em', color: '$ui.inkQuiet' })}>
               {joinMeta([dayLabel(episode), !episode.played && !underway(episode) ? msg('listening.new') : ''])}

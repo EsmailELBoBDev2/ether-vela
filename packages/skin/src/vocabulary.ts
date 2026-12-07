@@ -394,7 +394,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'heroAct.hasProgress': c => (c.heroAct ? yes(c.heroAct.progress > 0) : ''),
   'heroAct.playable': c => (c.heroAct ? yes(c.heroAct.action !== 'details' && c.heroAct.targetId !== '') : ''),
   /** A featured title's pager label: its place among them, name and why it is featured. */
-  'hero.slideLabel': (c, e) => (c.hero ? t('hero.slide', { index: String(c.index + 1), count: String(e.home?.hero.length ?? 0), name: c.hero.name, reason: c.heroAct?.reasonLabel ?? '' }) : ''),
+  'hero.slideLabel': (c, e) => (c.hero ? t('hero.slide', { index: String(c.index + 1), count: String(e.home?.hero.length ?? 0), name: VOCABULARY['hero.name']!(c, e), reason: c.heroAct?.reasonLabel ?? '' }) : ''),
 
   'dest.id': c => c.dest?.id ?? '',
   'dest.name': c => c.dest?.name ?? '',

@@ -44,6 +44,7 @@ export function guideClockProgramme(programme: GuideProgramme, now: number | und
     get durationLabel() { return programme.durationLabel; },
     get episode() { return programme.episode; },
     get art() { return programme.art; },
+    get artFit() { return programme.artFit; },
     airing: current.airing, ended: current.ended, progress: current.progress,
     get remainingLabel() { return current.remainingLabel; },
     get startsInLabel() { return current.startsInLabel; },

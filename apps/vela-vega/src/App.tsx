@@ -4,7 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { VelaProvider } from '../../vela/src/vela';
-import { SurfaceProvider } from '../../vela/src/surfaces';
+import { SurfaceProvider, SurfaceToastLayer } from '../../vela/src/surfaces';
 import { appRenderTier } from '../../vela/src/render-tier';
 import SignIn from '../../vela/app/(auth)/sign-in';
 import Connect from '../../vela/app/(auth)/connect';
@@ -27,6 +27,7 @@ import { reportMediaProbe } from './media-probe';
 import { loadPreferences, loadSecrets } from './storage';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { navigation, router } from './router';
+import { isSectionScreen } from './route-path';
 
 const Stack = createVegaStack();
 appRenderTier();
@@ -52,7 +53,9 @@ export function App() {
       <BaseNavigationContainer ref={navigation} theme={DarkTheme}>
         <VelaProvider>
           <SurfaceProvider>
-            <Stack.Navigator initialRouteName="/sign-in">
+            <Stack.Navigator initialRouteName="/sign-in" screenLayout={({ route, children }) => isSectionScreen(route.name)
+              ? children
+              : <SurfaceToastLayer>{children}</SurfaceToastLayer>}>
               <Stack.Screen name="/sign-in" component={SignIn} initialParams={{ returnTo: config.returnTo }} />
               <Stack.Screen name="/connect" component={Connect} />
               <Stack.Screen name="/" component={Sections} />

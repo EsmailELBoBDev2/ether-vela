@@ -88,12 +88,12 @@ function settled<T>(stores: LocalStores, read: () => Loadable<T> | undefined): P
 }
 
 /** A playlist as an `item:` card (kind playlist). */
-export function playlistCard(model: Pick<PlaylistModel, 'id' | 'name' | 'poster' | 'backdrop' | 'itemCount' | 'smart'>): Card {
+export function playlistCard(model: Pick<PlaylistModel, 'id' | 'name' | 'poster' | 'posterFit' | 'backdrop' | 'itemCount' | 'smart'>): Card {
   return {
     id: model.id, kind: 'playlist', name: model.name, summary: '', facts: '', yearLabel: '', durationLabel: '', progressLabel: '',
     seasonNumberLabel: '', episodeNumberLabel: '', airDate: '', year: 0, rating: '', durationSeconds: 0, progressSeconds: 0,
     played: false, showId: '', showName: '', episodeContext: '', contextParts: [], seasonId: '', seasonNumber: 0, episodeNumber: 0,
-    genres: [], poster: model.poster, backdrop: model.backdrop, logo: '', accent: '', receipt: '',
+    genres: [], poster: model.poster, posterFit: model.posterFit, backdrop: model.backdrop, logo: '', accent: '', receipt: '',
   };
 }
 
@@ -495,7 +495,7 @@ export class LocalSources {
         const entries = audioOnly ? model.items.filter(item => item.media?.audio) : model.items;
         const list = cardList(entries, model.more, audioOnly ? entries.length : model.entryCount);
         const known = stores.getState().playlists.list.value?.find(item => item.id === id);
-        const playlist = playlistCard({ id, name: model.name, poster: known?.poster ?? model.items[0]?.poster ?? '', backdrop: known?.backdrop ?? '', itemCount: model.entryCount ?? model.items.length, smart: !!model.smart });
+        const playlist = playlistCard({ id, name: model.name, poster: known?.poster ?? model.items[0]?.poster ?? '', posterFit: known ? known.posterFit : model.items[0]?.posterFit, backdrop: known?.backdrop ?? '', itemCount: model.entryCount ?? model.items.length, smart: !!model.smart });
         const value: PlaylistValue = { ...list.value, playlist: ref(itemKey(id)), entryIds: entries.map(item => item.entryId ?? ''), smart: !!model.smart, summary: model.summary ?? '' };
         return { value, records: { ...list.records, [itemKey(id)]: { ...playlist, summary: model.summary ?? '' } } };
       }

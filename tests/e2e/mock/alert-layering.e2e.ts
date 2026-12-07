@@ -80,6 +80,7 @@ describe('Page alert layering', () => {
         const manager = page.getByTestId('library-manager');
         await manager.getByRole('heading', { name: 'Manage libraries' }).waitFor({ state: 'visible' });
         const back = manager.getByRole('button', { name: 'Back', exact: true });
+        await expect(screen.getByTestId('live-alert')).toBeHidden();
         await back.click({ trial: true });
         await app.screenshot('manage-libraries-with-active-score-alert');
         await back.click();
@@ -88,4 +89,34 @@ describe('Page alert layering', () => {
       }
     });
   }
+});
+
+test('a close-game alert is actionable above an open title', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await browser.setViewport({ width: 1024, height: 768 });
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const stream = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/live/stream') && url.searchParams.get('alerts') === '1' && response.ok();
+  });
+  await Promise.all([stream, page.reload()]);
+  await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+
+  const titleLink = page.locator('a[href*="/title/title-1-1"]').first();
+  await titleLink.click();
+  await expect(screen.getByTestId('detail-close')).toBeVisible();
+  const alert = page.getByTestId('live-alert');
+  await expect.poll(async () => {
+    if (await alert.getByText('Close game', { exact: true }).first().isVisible()) return true;
+    const response = await page.request.post(new URL('/__admin/sports', page.url()).href, { data: { alert: { kind: 'close', eventId } } });
+    expect(response.status()).toBe(200);
+    return false;
+  }, { interval: 1_000 }).toBe(true);
+  expect(await page.getByTestId('live-alerts').count()).toBe(1);
+  // DOM visibility alone accepts a toast painted under the title's scrim.
+  await alert.getByTestId('live-alert-watch').click({ trial: true });
+  await app.screenshot('score-alert-over-title');
+  await alert.getByTestId('live-alert-dismiss').click();
+  await expect(screen.getByTestId('live-alert')).toBeHidden();
+  await expect(screen.getByTestId('detail-close')).toBeVisible();
 });

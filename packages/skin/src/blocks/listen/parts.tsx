@@ -350,8 +350,8 @@ export function Byline({ card, facts }: { card: Card; facts: string[] }) {
   );
 }
 
-export function playlistCard(p: { id: string; name: string; poster: string; itemCount: number }): Card {
-  return { id: p.id, kind: 'playlist', name: p.name, poster: p.poster, backdrop: '', accent: '', receipt: '', yearLabel: '', summary: '', genres: [], durationSeconds: 0, progressSeconds: 0, played: false } as unknown as Card;
+export function playlistCard(p: { id: string; name: string; poster: string; posterFit?: Card['posterFit']; itemCount: number }): Card {
+  return { id: p.id, kind: 'playlist', name: p.name, poster: p.poster, posterFit: p.posterFit, backdrop: '', accent: '', receipt: '', yearLabel: '', summary: '', genres: [], durationSeconds: 0, progressSeconds: 0, played: false } as unknown as Card;
 }
 
 export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {

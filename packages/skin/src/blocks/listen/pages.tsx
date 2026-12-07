@@ -1,3 +1,4 @@
+import { artworkPresentation } from '../../artwork-fit';
 // The audio app's music pages: Home, an album, an artist, a playlist, Liked Songs (spoken word's
 // Home, book and show pages are in spoken.tsx, which chooses between the two). Built from the store's ordinary reads; every page
 // takes the document's `ui` look and the artwork's colour.
@@ -144,7 +145,7 @@ export function QuickTiles() {
             ? <QuickTile key="liked" title={msg('music.liked')} subtitle={msg(`media.count.tracks.${likedTotal === 1 ? 'one' : 'other'}`, { count: number(likedTotal) })} cover={<LikedCover size={musicTV() ? 72 : m.small ? 52 : 64} />} onPress={() => app.go({ kind: 'liked' })} />
             : item === 'rewind'
               ? <QuickTile key="rewind" focusKey="rewind" title={msg('music.rewind')} subtitle={msg('music.rewind.eyebrow')} cover={<RewindCover size={musicTV() ? 72 : m.small ? 52 : 64} />} onPress={() => app.go({ kind: 'rewind' })} />
-              : <QuickTile key={item.id} card={item} title={item.name} cover={<Cover uri={item.poster} shape="square" size={musicTV() ? 72 : m.small ? 52 : 64} title={item.name} accent={item.accent} lift={0.2} />} onPress={() => app.go(placeOf(item))} />)}
+              : <QuickTile key={item.id} card={item} title={item.name} cover={<Cover uri={item.poster} fit={item.posterFit} shape="square" size={musicTV() ? 72 : m.small ? 52 : 64} title={item.name} accent={item.accent} lift={0.2} />} onPress={() => app.go(placeOf(item))} />)}
         </View></QuickColumns.Provider></FocusScope.Provider>
   );
 }
@@ -383,10 +384,12 @@ export function ArtistHero({ card }: { card: Card }) {
   const m = useMediaLook();
   const host = useHost();
   const { releases } = useDiscography(card);
-  const art = card.backdrop || card.poster;
+  const slot = card.backdrop ? 'backdrop' : 'poster';
+  const art = card[slot];
+  const { frame, contentFit } = artworkPresentation(card[`${slot}Fit`]);
   return (
       <View style={{ height: m.small ? 300 : 360, overflow: 'hidden', justifyContent: 'flex-end' }}>
-        {art ? <Image source={host.image(art)} contentFit="cover" contentPosition="top" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } as never} /> : null}
+        {art ? <Image source={host.image(art)} contentFit={contentFit} contentPosition="top" style={frame} /> : null}
         <View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, m.box({ 'background-image': `linear-gradient(180deg, ${alpha(m.ui.page, 0)} 30%, ${alpha(card.accent || m.ui.page, 0.35)} 70%, ${m.ui.page} 100%)` })]} />
         <View style={{ paddingHorizontal: pad(m), paddingBottom: 22 }}>
           <Text style={m.text({ 'font-size': '13px', 'font-weight': '700', 'letter-spacing': '0.16em', 'text-transform': 'uppercase', color: '$ui.inkSecondary' })}>{msg('media.ui.artist')}</Text>
@@ -480,19 +483,37 @@ export function FollowButton({ on, onPress }: { on: boolean; onPress(): void }) 
 // ——— Playlists and Liked Songs ————————————————————————————————————————————————————
 
 /** A playlist's cover: its own art, else the first four distinct album covers as a 2×2 mosaic. */
-export function Mosaic({ tracks, size, poster }: { tracks: Card[]; size: number; poster?: string }) {
+export function Mosaic({ tracks, size, poster, posterFit }: { tracks: Card[]; size: number; poster?: string; posterFit?: Card['posterFit'] }) {
   const host = useHost();
   const m = useMediaLook();
   const covers = useMemo(() => {
-    const seen = new Set<string>(); const out: string[] = [];
-    for (const t of tracks) { const k = t.media?.parent?.id ?? t.poster; if (t.poster && !seen.has(k)) { seen.add(k); out.push(t.poster); } if (out.length === 4) break; }
+    const seen = new Set<string>();
+    const out: Card[] = [];
+    for (const track of tracks) {
+      const key = track.media?.parent?.id ?? track.poster;
+      if (!track.poster || seen.has(key)) continue;
+      seen.add(key);
+      out.push(track);
+      if (out.length === 4) break;
+    }
     return out;
   }, [tracks]);
   const frame = { width: size, height: size, borderRadius: 6, overflow: 'hidden' as const, backgroundColor: m.ui.control };
-  if (covers.length < 4) return <View style={[frame, m.box({ 'box-shadow': '0px 22px 48px -16px rgba(0,0,0,0.7)' })]}>{covers[0] || poster ? <Image source={host.image(covers[0] || poster!)} style={{ width: size, height: size }} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Glyph symbol="list" size={size / 3} color={m.ui.inkQuiet} /></View>}</View>;
+  const shadow = m.box({ 'box-shadow': '0px 22px 48px -16px rgba(0,0,0,0.7)' });
+  const mosaic = covers.length === 4;
+  const cover = covers[0] ?? { poster, posterFit };
+  const tiles = mosaic ? covers : [cover];
+  const side = mosaic ? size / 2 : size;
   return (
-    <View style={[frame, { flexDirection: 'row', flexWrap: 'wrap' }, m.box({ 'box-shadow': '0px 22px 48px -16px rgba(0,0,0,0.7)' })]}>
-      {covers.map(c => <Image key={c} source={host.image(c)} style={{ width: size / 2, height: size / 2 }} />)}
+    <View style={[frame, { flexDirection: 'row', flexWrap: 'wrap' }, shadow]}>
+      {cover.poster ? tiles.map((tile, index) => {
+        const art = artworkPresentation(tile.posterFit);
+        return <View key={index} style={{ width: side, height: side }}>
+          <Image source={host.image(tile.poster!)} contentFit={art.contentFit} style={art.frame} />
+        </View>;
+      }) : <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <Glyph symbol="list" size={size / 3} color={m.ui.inkQuiet} />
+      </View>}
     </View>
   );
 }
@@ -514,7 +535,7 @@ export function MusicPlaylist({ id }: { id: string }) {
     <View>
       <Wash accent={accent} image={tracks[0]?.poster} />
       <View style={{ paddingHorizontal: pad(m) }}>
-        <Header eyebrow={msg('music.playlist')} title={name} cover={<Mosaic tracks={tracks} size={coverSize(m)} poster={meta?.poster} />}>
+        <Header eyebrow={msg('music.playlist')} title={name} cover={<Mosaic tracks={tracks} size={coverSize(m)} poster={meta?.poster} posterFit={meta?.posterFit} />}>
           {list?.value?.summary ? <Text numberOfLines={2} style={m.text({ 'font-size': '15px', color: '$ui.inkSecondary' })}>{list.value.summary}</Text> : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: m.ui.accent, alignItems: 'center', justifyContent: 'center' }}><Text style={m.text({ 'font-size': '12px', 'font-weight': '800', color: m.ui.onAccent })}>{viewer.slice(0, 1).toUpperCase()}</Text></View>

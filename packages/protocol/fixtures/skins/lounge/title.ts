@@ -648,6 +648,10 @@ export const title: Node = {
           when: [{ test: 'detail.backdrop', not: true }, { test: 'detail.poster' }],
           src: '{detail.poster}',
           alt: '',
+          states: [{
+            when: [{ test: 'detail.posterFit', is: 'eq', value: 'contain' }],
+            style: { top: '0%', left: '0%', width: '100%', height: '100%' },
+          }],
           style: {
             position: 'absolute',
             top: '-20%',
