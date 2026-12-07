@@ -63,7 +63,7 @@ export function SeasonOpeningPreview({ source, openings, children }: { source: s
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1, opacity: title ? 0 : 1 }}>{children}</View>
-      {title ? <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+      {title ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <SeasonOpening title={title} preview />
       </View> : null}
     </View>
