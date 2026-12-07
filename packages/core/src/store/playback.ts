@@ -15,7 +15,7 @@ import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
 import { finalRefusal, serverRefused, startRefusal, startRetry } from './start-retry';
-import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, type StallSample, type StallWatch } from './stall';
+import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
@@ -2301,9 +2301,29 @@ export class Playback {
     return () => { if (this.retrySource === retry) this.retrySource = undefined; };
   }
 
+  private tailEndAt(watch: StallWatch, plan: V.PlaybackPlan | null): number | null {
+    if (!plan?.titleId || plan.live || plan.catchUp || plan.extraId || plan.media === 'audio' || this.discOwned ||
+        plan.state === 'ended' || plan.sourceFailure ||
+        watch.marks?.generations !== `${plan.sourceGeneration}:${plan.seekGeneration}`) return null;
+    return tailDeadline(watch, knownPlaybackDuration(plan.durationSeconds) ?? this.releaseDuration(plan));
+  }
+
+  private reportTailEnd(plan: V.PlaybackPlan, positionSeconds: number): void {
+    const { sessionId, sourceGeneration, seekGeneration, selectedPathId } = plan;
+    const sequence = (this.observationSequence?.sessionId === sessionId ? this.observationSequence.sequence : 0) + 1;
+    this.stall = undefined;
+    const sent = this.observe(sessionId, {
+      idempotencyKey: `tail-${sessionId}-${sequence}`, sequence, observedAt: new Date().toISOString(),
+      sourceGeneration, seekGeneration, selectedPathId, positionSeconds, state: 'ended', playableRanges: [],
+    });
+    this.observationSequence = { sessionId, sequence, final: true };
+    void sent.catch(error => console.warn(`Playback end observation not delivered: ${String(error)}`));
+  }
+
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
   private armWatchdog(sessionId: string): void {
-    const deadline = this.stall ? stallDeadline(this.stall, !!this.box.get().playback.plan?.live) : null;
+    const plan = this.box.get().playback.plan;
+    const deadline = this.stall ? this.tailEndAt(this.stall, plan) ?? stallDeadline(this.stall, !!plan?.live) : null;
     if (this.watchdog && deadline === this.watchdogAt) return;
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;
@@ -2315,6 +2335,12 @@ export class Playback {
       const plan = this.box.get().playback.plan;
       if (!stall || plan?.sessionId !== sessionId) return;
       if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
+      const endAt = this.tailEndAt(stall, plan);
+      if (endAt !== null) {
+        if (now < endAt) { this.armWatchdog(sessionId); return; }
+        this.reportTailEnd(plan, stall.marks!.position!);
+        return;
+      }
       const due = stallDeadline(stall, !!plan.live);
       if (due === null || now < due) { this.armWatchdog(sessionId); return; }
       const retry = this.retrySource;

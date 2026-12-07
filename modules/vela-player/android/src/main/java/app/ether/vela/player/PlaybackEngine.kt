@@ -76,7 +76,7 @@ internal class Media3Engine(
   private val received = java.util.concurrent.atomic.AtomicLong()
   private val buffering = playbackBuffering(preview || shared, live, lowLatency)
   private val subtitleDelay = SubtitleDelay()
-  /** A full-screen player on a TV tunnels its video at 1× (a tunneled AudioTrack cannot change speed). */
+  /** A full-screen player on a TV can tunnel its video at 1×. */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
   /** libass for full-screen ASS/SSA; null keeps Media3's own SSA cues. */
   private val ass: AssSubtitles? = if (preview || shared) null else AssSubtitles.create()
@@ -190,7 +190,6 @@ internal class Media3Engine(
     selector.parameters = selector.buildUponParameters()
       .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, preview)
       .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, preview)
-      .setTunnelingEnabled(tunnels)
       .build()
     // Subtitles drawn by libass follow the picture on screen, not the audio clock.
     if (ass != null) player.setVideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, _, _ ->
@@ -248,6 +247,11 @@ internal class Media3Engine(
     })
     player.addListener(object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) { update() }
+      override fun onPlaybackStateChanged(playbackState: Int) {
+        if (!preview && playbackState == Player.STATE_ENDED) {
+          Log.i("vela-media3", "ended positionMs=${player.currentPosition} durationMs=${player.duration} tunneling=${player.isTunnelingEnabled}")
+        }
+      }
       override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (playWhenReady) {
           audioRecovery.requestPlay(true)
@@ -305,6 +309,7 @@ internal class Media3Engine(
     windowedSubtitle(null)
     this.plan = plan
     originalUri = url.takeIf { plan?.selectedPath?.isOriginalFile == true }
+    updateTunneling(player.playbackParameters.speed)
     timeline = MediaTimeline.of(plan)
     if (!preview) Log.i("vela-media3", "media timeline origin ${timeline.origin}s")
     val clock = plan?.timeshiftClock
@@ -508,8 +513,17 @@ internal class Media3Engine(
     subtitleDelay.set(seconds)
     windowed.seek()
   }
+  private fun updateTunneling(speed: Float) {
+    // A tunneled decoder must signal EOS via its frame-rendered callback. Some TV decoders
+    // leave a progressive original waiting at its last frame. Let Media3 drain those codecs directly.
+    val enabled = tunnels && originalUri == null && speed == 1f
+    if (selector.parameters.tunnelingEnabled != enabled) {
+      selector.parameters = selector.buildUponParameters().setTunnelingEnabled(enabled).build()
+    }
+  }
+
   override fun speed(value: Double) {
-    if (tunnels) selector.parameters = selector.buildUponParameters().setTunnelingEnabled(value == 1.0).build()
+    updateTunneling(value.toFloat())
     player.playbackParameters = PlaybackParameters(value.toFloat())
   }
   override fun seek(seconds: Double) {

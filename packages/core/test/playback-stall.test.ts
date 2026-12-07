@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, parkedBeforeGap, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallVerdict, stallWatch, type StallSample } from '../src/store/stall';
+import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, parkedBeforeGap, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallVerdict, stallWatch, tailDeadline, type StallSample } from '../src/store/stall';
 import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
@@ -15,6 +15,35 @@ function feed(samples: StallSample[], watch = stallWatch(0), from = 0) {
 }
 const loading = (ahead: number, extra: Partial<StallSample> = {}): StallSample =>
   ({ state: 'buffering', position: 2468, bufferAheadSeconds: ahead, playable: [{ start: 2468, end: 2468 + ahead }], ...extra });
+
+test('a frozen title tail is due for completion before recovery, even if it is still buffering', () => {
+  const { watch, now } = feed([
+    { state: 'playing', position: 97 },
+    { state: 'playing', position: 98 },
+    { state: 'playing', position: 99.56 },
+  ]);
+  const due = now + 3 * S;
+  expect(tailDeadline(watch, 100)).toBe(due);
+  expect(tailDeadline(heardEngine(watch, { state: 'buffering', position: 99.56, loadProgress: 10 }, now + S), 100)).toBe(due);
+  expect(due).toBeLessThan(stallDeadline(watch)!);
+  expect(tailDeadline(heardEngine(watch, { state: 'playing', position: 99.9 }, now + S), 100)).toBe(due + S);
+  expect(tailDeadline(heardEngine(watch, { state: 'playing', position: 99.57 }, now + S), 100)).toBe(due + S);
+});
+
+test('a tail pause, unfinished seek, startup buffer or unknown duration cannot complete playback', () => {
+  const { watch, now } = feed([{ state: 'playing', position: 99 }]);
+  for (const sample of [
+    { state: 'paused', position: 99 },
+    { state: 'buffering', position: 99, seekTarget: 99 },
+    { state: 'buffering', position: 99, sourceGeneration: 2 },
+    { state: 'playing', position: 97 },
+  ]) {
+    expect(tailDeadline(heardEngine(watch, sample, now + S), 100)).toBeNull();
+  }
+  expect(tailDeadline(feed([{ state: 'buffering', position: 99 }]).watch, 100)).toBeNull();
+  expect(tailDeadline(watch, undefined)).toBeNull();
+  expect(tailDeadline(watch, Infinity)).toBeNull();
+});
 
 test('a session that shows nothing at all is stalled after the attempt\'s quiet budget, longer each restart', () => {
   expect(QUIET_SECONDS).toEqual([10, 20, 40]);
@@ -160,7 +189,7 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean; remuxSource?: string }, run: (h: {
+async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number) => Promise<void>; now: () => number;
   requests: string[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
@@ -186,9 +215,11 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string }, r
     const observations: PlayerObservation[] = [];
     const switchTargets: number[] = [];
     const remuxed = new Set<string>();
+    const ended = new Set<string>();
     let sessions = 0;
     const revisions = new Map<string, number>();
-    const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: 'playing', positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
+    const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: ended.has(id) ? 'ended' : 'playing',
+      titleId: 'allen', durationSeconds: options.duration, positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
       sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration: 0,
       selectedPathId: remuxed.has(id) ? 'remux' : 'direct',
       paths: [{ id: 'direct', original: true, transport: 'file', sourceId: 'source' },
@@ -207,7 +238,11 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string }, r
         return plan(id);
       },
       detail: async () => ({ title: {} }),
-      reportObservation: async (_id: string, observation: PlayerObservation) => { observations.push(observation); return { accepted: true }; },
+      reportObservation: async (id: string, observation: PlayerObservation) => {
+        observations.push(observation);
+        if (observation.state === 'ended') ended.add(id);
+        return { accepted: true };
+      },
     };
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
@@ -215,6 +250,28 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string }, r
     await run({ playback, box, advance, now: () => clock, requests, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
+
+test('the watchdog reports a tail stall as ended once and leaves source recovery untouched', async () => {
+  await withPlayback({ duration: 2470, remuxSource: 'source' }, async ({ playback, box, advance, requests, stops, switches, observations }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0 };
+    let reopens = 0;
+    playback.onSourceRetry('s1', () => { reopens++; });
+    playback.snapshot({ ...sample, state: 'playing', position: 2468 });
+    await advance(S);
+    playback.snapshot({ ...sample, state: 'buffering', position: 2469.56 });
+    await advance(3 * S - 1);
+    expect(observations).toEqual([]);
+    await advance(1);
+    expect(observations).toEqual([expect.objectContaining({ state: 'ended', positionSeconds: 2469.56, selectedPathId: 'direct' })]);
+    expect(box.get().playback.phase).toBe('ended');
+    await advance(20 * S);
+    expect(reopens).toBe(0);
+    expect(switches).toEqual([]);
+    expect(stops).toEqual([]);
+    expect(requests).toEqual(['s1']);
+  });
+});
 
 test('a slow seek finishes on the session it started on, and a dead one ends in the failed state in bounded time', async () => {
   await withPlayback({}, async ({ playback, box, advance, now, requests, stops }) => {

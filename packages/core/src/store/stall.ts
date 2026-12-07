@@ -75,6 +75,10 @@ export interface StallWatch {
   moved: number;
   /** Paused or ended: the viewer is not waiting, so nothing is due. */
   idle: boolean;
+  /** Playback has presented at the current source and seek generations. */
+  presented?: boolean;
+  /** Last change to the media clock, including advances below the stall progress threshold. */
+  tailMoved?: number;
   /** The server says the session's media is still being prepared. */
   serverPreparing: boolean;
   /** Where playback was first seen moving in this attempt, for PLAYED_SECONDS. */
@@ -167,6 +171,10 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
     ...watch, idle: false, marks,
+    presented: marks.seekTarget === null && (state === 'playing' ||
+      (!watch.idle && marks.generations === last?.generations && watch.presented === true)),
+    tailMoved: watch.idle || marks.position !== last?.position || marks.generations !== last?.generations ||
+      marks.seekTarget !== last?.seekTarget ? now : watch.tailMoved,
     sourceRetryFrom: newSeek || last?.state === 'paused' ? null : watch.sourceRetryFrom,
     retriedSource: newSeek ? false : watch.retriedSource,
     triedRemux: newSeek ? false : watch.triedRemux,
@@ -289,6 +297,18 @@ export function stallDeadline(watch: StallWatch, live = false): number | null {
   // Give the session watchdog its usual deadline to replace that session.
   const eventDeadline = live && !watch.eventsDown ? watch.played + quiet : Math.max(watch.played + quiet, reconnectDeadline);
   return Math.min(deadline, eventDeadline);
+}
+
+/** A stationary playhead at the end of a finite title can finish before stall recovery is due. */
+export function tailDeadline(watch: StallWatch, duration: number | undefined): number | null {
+  const { marks } = watch;
+  const position = marks?.position;
+  if (watch.idle || !watch.presented || !marks || marks.seekTarget !== null ||
+      (marks.state !== 'playing' && marks.state !== 'buffering') ||
+      duration === undefined || !Number.isFinite(duration) || duration <= 0 ||
+      position === undefined || !Number.isFinite(position) || position < duration / 2 ||
+      Math.abs(duration - position) > 2) return null;
+  return (watch.tailMoved ?? watch.moved) + 3_000;
 }
 
 /** At the deadline (or after a failure the engine could not ride out): restart, or tell the viewer. */
