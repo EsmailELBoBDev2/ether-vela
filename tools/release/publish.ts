@@ -31,9 +31,16 @@ const notes = join(dir,'release-notes.txt');
 const INSTALL = 'iPhone, iPad and Apple TV: the public TestFlight beta, https://testflight.apple.com/join/3stC2TNe.\n'
   + `Windows, macOS, Linux and Android: the Vela-${version}-* and Vela-Setup-${version}-*.exe files attached here.\n`;
 await writeFile(notes,`Vela ${version}\n\nProtocol ${descriptor.protocol.minInclusive}–${descriptor.protocol.maxInclusive}; Ether >= ${descriptor.minimumEtherVersion}.\nSource ${descriptor.sourceRevision}. Signed Ed25519 descriptor and complete file inventory attached.\n\n${INSTALL}`);
-// Creating an existing tag's release fails rather than rewriting versioned bytes.
-await command(['gh','release','create',tag,'--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title',`Vela ${version}`,'--notes-file',notes,...uploads]);
-await command(['gh','release','edit',tag,'--repo',repo,'--draft=false','--latest=false']);
+// A release the native uploads already opened gets the web assets added; uploading never clobbers, so an
+// asset already there fails rather than rewriting versioned bytes.
+const existing = Bun.spawn(['gh','release','view',tag,'--repo',repo],{stdout:'ignore',stderr:'ignore'});
+if (await existing.exited) {
+  await command(['gh','release','create',tag,'--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title',`Vela ${version}`,'--notes-file',notes,...uploads]);
+  await command(['gh','release','edit',tag,'--repo',repo,'--draft=false','--latest=false']);
+} else {
+  if (await command(['git','rev-parse',`${tag}^{commit}`],true) !== descriptor.sourceRevision) throw new Error('Existing release tag differs from the signed source');
+  await command(['gh','release','upload',tag,'--repo',repo,...uploads]);
+}
 const channel = Bun.spawn(['gh','release','view','vela-stable','--repo',repo],{stdout:'ignore',stderr:'inherit'});
 if (await channel.exited) await command(['gh','release','create','vela-stable','--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title','Vela stable channel','--notes','Signed channel pointer; versioned release assets are immutable.']);
 // Channel changes last. A reader spanning the two uploads rejects a mismatched signature.
