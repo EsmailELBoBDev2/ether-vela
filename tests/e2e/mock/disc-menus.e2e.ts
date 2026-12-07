@@ -392,43 +392,59 @@ describe('Disc menus deterministic release gate', () => {
       const scene = screen.getByRole('menu', 'Disc menu');
       const scenes = screen.getByRole('button', 'Scene Selection');
       await expect(scenes).toBeVisible();
-      const background = page.getByTestId('disc-scene-video');
-      const menuVideo = () => background.evaluate(node => {
-        for (const element of node.querySelectorAll('*')) {
-          const video = element.shadowRoot?.querySelector('video');
-          if (video) return { position: video.currentTime, height: video.videoHeight, duration: video.duration };
-        }
-        return { position: 0, height: 0, duration: 0 };
-      });
-      await expect.poll(async () => (await menuVideo()).position).toBeGreaterThan(1.5);
-      expect((await menuVideo()).height).toBeGreaterThan(0);
-      await app.screenshot('disc-dvd-top-menu');
-      // The fixture is three seconds long. A lower running position means it started a new loop.
-      await expect.poll(async () => {
-        const { position, height } = await menuVideo();
-        return height > 0 && position > 0 && position < 1.25;
-      }).toBe(true);
+      const background = page.getByTestId('disc-scene-video').locator('video');
+      await expect.poll(() => background.evaluate(video => (video as HTMLVideoElement).videoHeight)).toBeGreaterThan(0);
+      const firstCycle = await background.elementHandle();
+      try {
+        // DiscBackdrop remounts its player at EOF. The replacement can be sampled
+        // anywhere in its cycle once it has decoded a frame and started advancing.
+        await expect.poll(() => background.evaluate((element, first) => {
+          const video = element as HTMLVideoElement;
+          return video !== first && video.videoHeight > 0 && video.currentTime > 0;
+        }, firstCycle)).toBe(true);
+        await app.screenshot('disc-dvd-top-menu');
+      } finally {
+        await firstCycle.dispose();
+      }
       await scene.press('ArrowDown');
       await expect(scenes).toHaveAttribute('data-disc-state', 'selected');
       await scene.press('Enter');
       await expect(screen.getByRole('button', 'Chapter 1')).toBeVisible();
-      const playback = discResponse(page, 'POST', '/input');
-      await scene.press('Enter');
-      expect((await playback).request().postDataJSON()).toMatchObject({ action: 'activate', button: 'chapter-1' });
-      await expect(screen.getByTestId('disc-play')).toBeVisible();
-      const returned = page.waitForResponse(response => {
-        if (response.request().method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/input')) return false;
-        const sent = response.request().postDataJSON();
-        return sent.action === 'playback' && sent.event === 'ended';
-      });
-      await waitForVideoPlayback(browser, screen);
-      await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
-      expect((await returned).status()).toBe(200);
+
+      const [returned] = await Promise.all([
+        page.waitForResponse(response => {
+          if (response.request().method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/input')) return false;
+          const sent = response.request().postDataJSON();
+          return sent.action === 'playback' && sent.event === 'ended';
+        }),
+        (async () => {
+          const [playback] = await Promise.all([
+            discResponse(page, 'POST', '/input'),
+            scene.press('Enter'),
+          ]);
+          expect(playback.request().postDataJSON()).toMatchObject({ action: 'activate', button: 'chapter-1' });
+          expect(await playback.json()).toMatchObject({ state: {
+            mode: 'play', plan: { positionSeconds: 0, durationSeconds: 8 },
+          } });
+          // Observe the short clip as soon as its picture advances. Waiting for
+          // the player chrome to settle can take us past the playback window.
+          await expect.poll(async () => {
+            const video = await videoState(browser);
+            return video.hasFrame && !video.paused && !video.seeking && video.position > 0;
+          }).toBe(true);
+          await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
+          await app.screenshot('disc-dvd-chapter-playing');
+        })(),
+      ]);
+      expect(returned.status()).toBe(200);
+      expect(returned.request().postDataJSON().positionSeconds).toBeGreaterThanOrEqual(7.9);
       await expect(scenes).toBeVisible();
       await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
-      const deletion = discResponse(page, 'DELETE');
-      await scene.press('Escape');
-      expect((await deletion).status()).toBe(204);
+      const [deletion] = await Promise.all([
+        discResponse(page, 'DELETE'),
+        scene.press('Escape'),
+      ]);
+      expect(deletion.status()).toBe(204);
       await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
     });
   });
