@@ -30,6 +30,26 @@ export function isLiveDestination(libraries: Destination[] | undefined, id: stri
   return id === LIVE_TV_DESTINATION_ID || libraries?.some(item => item.id === id && item.kind === 'live') === true;
 }
 
+/** Suppress episodes already represented in Continue Watching on this Home. */
+function withoutContinuingEpisodes(rows: Row[]): Row[] {
+  const episodes = new Set<string>();
+  const shows = new Set<string>();
+  for (const row of rows) {
+    if (row.purpose !== 'continue') continue;
+    for (const card of row.items) {
+      if (card.kind !== 'episode') continue;
+      episodes.add(card.id);
+      if (card.showId) shows.add(card.showId);
+    }
+  }
+  return rows.flatMap(row => {
+    if (row.purpose !== 'nextUp') return [row];
+    const items = row.items.filter(card => card.kind !== 'episode' || (!episodes.has(card.id) && !shows.has(card.showId)));
+    if (!items.length) return [];
+    return [items.length === row.items.length ? row : { ...row, items }];
+  });
+}
+
 /** Home as the viewer sees it: without Live rows when Live TV is not shown, and without the titles
  * of the libraries they hid (`hidden`), in rows and heroes alike. A row left with none of its titles
  * goes, unless it has more: it stays, empty, with its See all, which reads on from where Home
@@ -37,11 +57,11 @@ export function isLiveDestination(libraries: Destination[] | undefined, id: stri
  * showing a library again brings its titles straight back. */
 export function homeForNavigation(home: VelaState['home']['value'], showLive: boolean, hidden?: readonly string[], held?: string): VelaState['home']['value'] {
   if (!home) return home;
-  const rows = home.rows.flatMap(row => {
+  const rows = withoutContinuingEpisodes(home.rows.flatMap(row => {
     if (!showLive && (row.purpose === 'live' || row.items.some(item => item.kind === 'channel'))) return [];
     const items = withoutHiddenLibraries(row.items, hidden);
     return items === row.items ? [row] : items.length || row.continuation === 'more' ? [{ ...row, items }] : [];
-  });
+  }));
   const hero = shownHeroCards(home.hero, hidden, held);
   const heroActions = shownHeroActions(home, hero, hidden);
   if (hero === home.hero && heroActions === home.heroActions && rows.length === home.rows.length && rows.every((row, index) => row === home.rows[index])) return home;
