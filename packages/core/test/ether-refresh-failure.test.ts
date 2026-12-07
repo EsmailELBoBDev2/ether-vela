@@ -98,3 +98,17 @@ test('transient answers are not refusals, and the server-stated wait is read fro
   expect(serverWait(new VelaError({ class: 'transient', code: 'x', message: 'x', retry: { allowed: true, afterSeconds: 2 } }, 503))).toBe(2000);
   expect(serverWait(new Error('offline'))).toBe(0);
 });
+
+
+test('an SSE reconnect rotates an expired viewer token and delivers events', async () => {
+  const calls = routeFetch({
+    'POST /vela/v0/auth/refresh': () => tokens('rotated'),
+    'GET /vela/v0/events': ({ headers }: { headers: Headers }) => headers.get('authorization') === 'Bearer rotated'
+      ? new Response('event: appearance\ndata: {}\n\n') : new Response('', { status: 401 }),
+  });
+  const adapter = new EtherAdapter(ORIGIN, new FakeCredentials(tokens('saved')), 'web-1');
+  const events: string[] = [];
+  await adapter.streamViewerEvents(event => { events.push(event.event); });
+  expect(events).toEqual(['appearance']);
+  expect(calls.map(call => call.url.pathname)).toEqual(['/vela/v0/events', '/vela/v0/auth/refresh', '/vela/v0/events']);
+});
