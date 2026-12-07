@@ -131,12 +131,14 @@ export function publish(s: Session) {
     s.pendingCodecs?.timers.clear();
   }
 }
-/** Ether's example ranges for a 3000-second episode, scaled onto the fixture's 180 seconds. */
-export function episodeMarkers(): NonNullable<PlaybackPlan['markers']> {
+/** Skip ranges on the fixture's 180-second timeline. */
+export function episodeMarkers(recapPreviewMarkers = false): NonNullable<PlaybackPlan['markers']> {
   return [
     { kind: 'intro', startSeconds: 5, endSeconds: 25 },
+    ...(recapPreviewMarkers ? [{ kind: 'recap', startSeconds: 30, endSeconds: 50 } as const] : []),
     { kind: 'credits', startSeconds: 140, endSeconds: 155 },
-    { kind: 'credits', startSeconds: 165, endSeconds: fixtureDurationSeconds, final: true },
+    { kind: 'credits', startSeconds: 165, endSeconds: recapPreviewMarkers ? 172 : fixtureDurationSeconds, final: true },
+    ...(recapPreviewMarkers ? [{ kind: 'preview', startSeconds: 173, endSeconds: 178 } as const] : []),
   ];
 }
 export async function createSession(owner: string, request: PlaybackRequest, pending?: { neverVerify: boolean; pathId: string }, versionData?: Pick<PlaybackPlan, 'selectedVersionId' | 'versions' | 'rememberedChoice'>): Promise<Session> {
@@ -213,9 +215,10 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       plan.selectedSubtitleTrackId = request.subtitleTrackId ?? (originalFixture.selectSubtitle ? originalFixture.subtitles[0].id : null);
     }
   }
-  // An episode's intro and credits, shaped as Ether sends them (an intro, credits broken by a scene, the
-  // final tail credits), placed inside the 180-second fixture.
-  if (request.titleId?.startsWith('episode-') && !originalFixture.name) plan.markers = episodeMarkers();
+  // The playback choices fixture adds recap and preview for clients that opt in.
+  if (request.titleId?.startsWith('episode-') && !originalFixture.name) {
+    plan.markers = episodeMarkers(request.titleId === 'episode-1-3' && request.client.features?.recapPreviewMarkers === true);
+  }
   // The fixture's scrub thumbnails, for on-demand plans of the fixture itself (not a format original).
   const trickplay = !request.channelId && !originalFixture.name && available ? await trickplayOffer() : null;
   if (trickplay) plan.trickplay = trickplay;

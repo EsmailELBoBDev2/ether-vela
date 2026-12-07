@@ -1,4 +1,4 @@
-// Skip markers (intro and credits) on plans from every kind of server, the skip button's action, and
+// Skip markers on plans from every kind of server, the skip button's action, and
 // the next episode a player offers.
 import { afterEach, describe, expect, test } from 'bun:test';
 import { markerAt, skipAction, skipMarkers } from '../src/protocol/markers';
@@ -20,16 +20,32 @@ const etherMarkers: V.SkipMarker[] = [
   { kind: 'credits', startSeconds: 2940, endSeconds: 3000, final: true },
 ];
 
+const withRecapAndPreview: V.SkipMarker[] = [
+  { kind: 'recap', startSeconds: 0, endSeconds: 30 },
+  ...etherMarkers.slice(0, 2),
+  { kind: 'preview', startSeconds: 2910, endSeconds: 2940 },
+  etherMarkers[2]!,
+];
+
 describe('skip markers', () => {
-  test('keep intro and credits, well formed and sorted, final on the last credits only', () => {
+  test('keep supported kinds, well formed and sorted, final on the last credits only', () => {
     expect(skipMarkers([
-      { kind: 'credits', startSeconds: 2940, endSeconds: 3000, final: true },
+      { kind: 'preview', startSeconds: 2970, endSeconds: 3100, final: true },
+      { kind: 'credits', startSeconds: 2940, endSeconds: 2960, final: true },
       { kind: 'intro', startSeconds: 30.5, endSeconds: 92.25 },
       { kind: 'credits', startSeconds: 2880, endSeconds: 2910, final: true },
-      { kind: 'recap' as never, startSeconds: 0, endSeconds: 20 },
+      { kind: 'recap', startSeconds: 0, endSeconds: 20, final: true },
+      { kind: 'preview', startSeconds: -1, endSeconds: 20 },
+      { kind: 'commercial' as never, startSeconds: 0, endSeconds: 20 },
       { kind: 'intro', startSeconds: 50, endSeconds: 40 },
       { kind: 'intro', startSeconds: Number.NaN, endSeconds: 40 },
-    ], 3000)).toEqual(etherMarkers);
+    ], 3000)).toEqual([
+      { kind: 'recap', startSeconds: 0, endSeconds: 20 },
+      ...etherMarkers.slice(0, 2),
+      { kind: 'credits', startSeconds: 2940, endSeconds: 2960, final: true },
+      { kind: 'preview', startSeconds: 2970, endSeconds: 3000 },
+    ]);
+    expect(markerAt([{ kind: 'commercial' as never, startSeconds: 0, endSeconds: 20 }], 10)).toBeNull();
   });
 
   test('tail credits are final when they end at the end of the title; a range past the end is cut there', () => {
@@ -69,15 +85,17 @@ describe('server markers', () => {
   test('Plex markers are milliseconds; final comes as a flag', () => {
     const node = { duration: 3_000_000, Marker: [
       { type: 'intro', startTimeOffset: 30_500, endTimeOffset: 92_250 },
+      { type: 'recap', startTimeOffset: 0, endTimeOffset: 30_000 },
+      { type: 'preview', startTimeOffset: 2_910_000, endTimeOffset: 2_940_000 },
       { type: 'commercial', startTimeOffset: 1_000_000, endTimeOffset: 1_100_000 },
       { type: 'credits', startTimeOffset: 2_880_000, endTimeOffset: 2_910_000, final: false },
       { type: 'credits', startTimeOffset: 2_940_000, endTimeOffset: 3_000_000, final: '1' },
     ] };
-    expect(plexMarkers(node)).toEqual(etherMarkers);
+    expect(plexMarkers(node)).toEqual(withRecapAndPreview);
     expect(plexMarkers({ duration: 1000 })).toBeUndefined();
   });
 
-  test('Jellyfin intro and outro segments are the intro and the credits', () => {
+  test('Jellyfin maps its skip segment types and ignores commercials', () => {
     const t = (s: number) => s * 10_000_000;
     expect(jellyfinMarkers([
       { Type: 'Recap', StartTicks: 0, EndTicks: t(30) },
@@ -85,7 +103,8 @@ describe('server markers', () => {
       { Type: 'Outro', StartTicks: t(2880), EndTicks: t(2910) },
       { Type: 'Preview', StartTicks: t(2910), EndTicks: t(2940) },
       { Type: 'Outro', StartTicks: t(2940), EndTicks: t(3000) },
-    ], 3000)).toEqual(etherMarkers);
+      { Type: 'Commercial', StartTicks: t(100), EndTicks: t(120) },
+    ], 3000)).toEqual(withRecapAndPreview);
     expect(jellyfinMarkers(undefined, 3000)).toBeUndefined();
   });
 
@@ -110,9 +129,10 @@ describe('plans carry markers', () => {
   test('Ether\'s markers pass through as the server sent them', async () => {
     const plan = { sessionId: 's1', revision: 1, sourceGeneration: 0, seekGeneration: 0, state: 'ready', positionSeconds: 0, paths: [], selectedPathId: '', audioTracks: [], subtitleTracks: [],
       selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'unsupported' }, markers: etherMarkers };
-    routeFetch({ 'POST /vela/v0/playback': plan });
+    const seen = routeFetch({ 'POST /vela/v0/playback': { ...plan, markers: withRecapAndPreview } });
     const answer = await new EtherAdapter('https://ether.example', new FakeCredentials(), 'web-1').startPlayback({ titleId: 't', client, idempotencyKey: 'k' });
-    expect('markers' in answer && answer.markers).toEqual(etherMarkers);
+    expect('markers' in answer && answer.markers).toEqual(withRecapAndPreview);
+    expect(seen[0]?.body).toMatchObject({ client: { features: { recapPreviewMarkers: true } } });
   });
 
   describe('Plex', () => {
@@ -169,11 +189,17 @@ describe('plans carry markers', () => {
       'GET /MediaSegments/10': segments,
     });
 
-    test('reads intro and outro segments beside the playback answer', async () => {
-      const seen = routeFetch(routes({ Items: [{ Type: 'Intro', StartTicks: 305_000_000, EndTicks: 922_500_000 }, { Type: 'Outro', StartTicks: 29_400_000_000, EndTicks: 30_000_000_000 }] }));
+    test('requests all supported segment types and puts recap and preview on the playback plan', async () => {
+      const seen = routeFetch(routes({ Items: [
+        { Type: 'Preview', StartTicks: 29_800_000_000, EndTicks: 30_000_000_000 },
+        { Type: 'Recap', StartTicks: 0, EndTicks: 300_000_000 },
+      ] }));
       const plan = await new JellyfinAdapter('https://test.example', new FakeCredentials()).startPlayback({ titleId: '10', client, idempotencyKey: 'k' });
-      expect(seen.find(r => r.url.pathname === '/MediaSegments/10')!.url.searchParams.getAll('includeSegmentTypes')).toEqual(['Intro', 'Outro']);
-      expect(plan.markers).toEqual([{ kind: 'intro', startSeconds: 30.5, endSeconds: 92.25 }, { kind: 'credits', startSeconds: 2940, endSeconds: 3000, final: true }]);
+      expect(seen.find(r => r.url.pathname === '/MediaSegments/10')!.url.searchParams.getAll('includeSegmentTypes')).toEqual(['Intro', 'Outro', 'Recap', 'Preview']);
+      expect(plan.markers).toEqual([
+        { kind: 'recap', startSeconds: 0, endSeconds: 30 },
+        { kind: 'preview', startSeconds: 2980, endSeconds: 3000 },
+      ]);
     });
 
     test('a server without media segments plays without markers', async () => {

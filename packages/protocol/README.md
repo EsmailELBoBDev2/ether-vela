@@ -438,23 +438,26 @@ it is ready answers the plan with the existing track selected.
 An offer the session was not shown is 404 `offer_not_found` (search again); an ended
 session is 409 `session_ended`.
 
-### Skip markers (intro and credits)
+### Skip markers
 
-`PlaybackPlan.markers?: {kind: 'intro' | 'credits', startSeconds, endSeconds,
-final?}[]` names the stretches of the title a viewer may skip: the opening titles
-and the credits. Times are plan-timeline seconds (a multi-part title's own
-timeline), sorted by start; `endSeconds` is after `startSeconds`. A title may have
+`PlaybackPlan.markers?: {kind: 'intro' | 'credits' | 'recap' | 'preview',
+startSeconds, endSeconds, final?}[]` names the stretches of the title a viewer may
+skip. Times are plan-timeline seconds (a multi-part title's own timeline), sorted
+by start. `endSeconds` is after `startSeconds`. A title may have
 several credits ranges (a scene between them); `final` marks only the last one,
-the tail credits that run to the end of the title. The field is never an empty
+the tail credits, which may be followed by a preview. The field is never an empty
 array: omission makes no claim (unknown, live, extras and audio-only plans omit
 it). It is carried by the playback answer, by a version switch's plan, and by
 snapshots and full plan events like the rest of the plan.
 
-While the position is inside a range the client offers Skip intro or Skip credits,
-which seeks to the range's end. On the `final` credits of an episode that has a next
-episode it offers Next episode instead, which starts that episode. The next episode
-is the client's own reading of the series (the episode's season, then the next
-season), not a server field; nothing starts it automatically.
+Servers send `recap` and `preview` only when the playback or download request
+sets `client.features.recapPreviewMarkers` to true. Use the playback request's
+capability for all subsequent plans in the session. Clients ignore unknown kinds.
+
+Inside a range the client can seek to its end. On the `final` credits of an episode
+that has a next episode, the button can start that episode. The client finds it
+from the series order (the episode's season, then the next season). Up Next uses
+the final credits independently of recap and preview ranges.
 
 ### Scrub thumbnails (trickplay)
 

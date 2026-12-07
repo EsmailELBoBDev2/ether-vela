@@ -1,4 +1,4 @@
-// The skip button (protocol README, "Skip markers"): while the position is inside an intro or credits
+// The skip button (protocol README, "Skip markers"): while the position is inside a skip
 // range the plan names, a button at the picture's lower right skips to the range's end; on an
 // episode's final credits it starts the next episode instead. It keeps clear of plugin overlays (the
 // top corners, and above the bottom band) and stands over the bottom bar while the chrome is up. On
@@ -9,6 +9,14 @@ import { Platform, View } from 'react-native';
 import { ChromeButton } from './button';
 import type { NextEpisode } from './context';
 import type { PlayerLook } from './look';
+
+const skipLabels = {
+  next: 'player.nextEpisode',
+  intro: 'player.skipIntro',
+  credits: 'player.skipCredits',
+  recap: 'player.skipRecap',
+  preview: 'player.skipPreview',
+} as const;
 
 interface Props {
   look: PlayerLook;
@@ -22,7 +30,7 @@ interface Props {
 }
 
 export function SkipButton({ look, action, next, bottom, chromeUp, seek }: Props) {
-  const text = action.kind === 'next' ? msg('player.nextEpisode') : action.kind === 'intro' ? msg('player.skipIntro') : msg('player.skipCredits');
+  const text = msg(skipLabels[action.kind]);
   const label = action.kind === 'next' && next ? msg('player.nextEpisodeNamed', { name: next.label }) : text;
   return (
     <View pointerEvents="box-none" testID="player-skip"

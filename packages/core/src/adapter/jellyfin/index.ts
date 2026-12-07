@@ -1358,7 +1358,7 @@ export class JellyfinAdapter
         const audio = isAudioItem(item) && !r.channelId;
         // Intro and outro segments (Jellyfin 10.10+), read beside the playback answer; none from an older server.
         const segments = audio || r.channelId || r.extraId ? Promise.resolve(undefined)
-            : this.request<{ Items?: MediaSegment[] }>('GET', `MediaSegments/${e(id)}?includeSegmentTypes=Intro&includeSegmentTypes=Outro`).then(answer => answer.Items, () => undefined);
+            : this.request<{ Items?: MediaSegment[] }>('GET', `MediaSegments/${e(id)}?includeSegmentTypes=Intro&includeSegmentTypes=Outro&includeSegmentTypes=Recap&includeSegmentTypes=Preview`).then(answer => answer.Items, () => undefined);
         const position = r.positionSeconds ?? seconds(item.UserData?.PlaybackPositionTicks) ?? 0;
         const info = await this.request<{
             PlaySessionId?: string;

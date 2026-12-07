@@ -261,3 +261,11 @@ describe('returning to detail at playback end', () => {
     expect(endReturnTitle({ ...ended, title: { ...episode, kind: 'track' } })).toBeNull();
   });
 });
+
+test('recap and preview do not move Up Next away from final credits', () => {
+  const recap = { kind: 'recap', startSeconds: 0, endSeconds: 15 } as const;
+  const preview = { kind: 'preview', startSeconds: 170, endSeconds: 180 } as const;
+  expect(upNextStart([recap, { kind: 'credits', startSeconds: 160, endSeconds: 168, final: true }, preview], 180))
+    .toEqual({ seconds: 160, source: 'credits' });
+  expect(upNextStart([recap, preview], 180)).toEqual({ seconds: 155, source: 'fallback' });
+});

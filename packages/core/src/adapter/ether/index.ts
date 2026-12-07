@@ -369,7 +369,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const request: V.DownloadRequest = {
       idempotencyKey: options?.idempotencyKey ?? randomId(),
       ...(options?.versionId ? { versionId: options.versionId } : {}),
-      ...(options?.client ? { client: options.client } : {}),
+      ...(options?.client ? { client: withRecapPreviewMarkers(options.client) } : {}),
     };
     const answer = await this.http.request<Partial<V.DownloadGrant> & { filename?: string }>('POST', `/titles/${segment(id)}/download`, request)
       .catch(error => { throw downloadRefusal(error); });
@@ -851,8 +851,9 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   startPlayback(request: V.PlaybackRequest) {
     const archive = request.channelId && (request.programmeId !== undefined || request.startAt !== undefined);
+    const client = withRecapPreviewMarkers(request.client);
     return this.http.request<V.PlaybackPlan | V.PlaybackPreparing>('POST', '/playback',
-      archive ? { ...request, kind: 'channel' } : request);
+      { ...request, client, ...(archive ? { kind: 'channel' } : {}) });
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {
@@ -1065,6 +1066,10 @@ function query(values: object): string {
     .filter(([, value]) => value !== undefined)
     .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(String(value))}`);
   return pairs.length ? `?${pairs.join('&')}` : '';
+}
+
+function withRecapPreviewMarkers(client: V.ClientCapabilities): V.ClientCapabilities {
+  return { ...client, features: { ...client.features, recapPreviewMarkers: true } };
 }
 
 /** Ether's download refusals in words a viewer can act on; the server's message when it is already a sentence. */
