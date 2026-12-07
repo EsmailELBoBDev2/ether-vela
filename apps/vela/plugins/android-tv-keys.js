@@ -384,7 +384,7 @@ ${navigationTrace}
         }
         val focused = currentFocus
         // Keep Vela's directional navigation out of the input method's key path.
-        if (velaKeyboardFrame != null && type in listOf("up", "down", "left", "right", "select"))
+        if (type in listOf("up", "down", "left", "right", "select") && velaIsKeyboardVisible())
           return super.dispatchKeyEvent(event)
         // D-pad focus is distinct from editing. Enter from a physical keyboard still submits.
         if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
