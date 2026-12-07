@@ -50,7 +50,7 @@ interface NativeModule {
 }
 
 interface NativeViewProps {
-  plan?: PlaybackPlan | null;
+  plan?: PlaybackPlan;
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
   preview?: PreviewSource;
@@ -205,14 +205,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const [result, setResult] = useState<NativeViewProps['mediaAuthorization']>();
   useEffect(() => {
     if (!apple) return;
-    const plan = props.plan;
-    if (!plan) {
-      setNativePlan(undefined);
-      setResult(undefined);
-      return;
-    }
     let cancelled = false;
-    const key = planIdentity(plan);
+    const plan = props.plan;
+    const key = plan ? planIdentity(plan) : '';
     let generation = accessGeneration;
     void (async () => {
       // Let the trusted host's effect install this session's grant first.
@@ -231,19 +226,19 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         }
         if (!cancelled) {
           setNativePlan(plan);
-          setResult({ planId: key, generation, nonce: ++preparationSequence, ok: true });
+          setResult(plan ? { planId: key, generation, nonce: ++preparationSequence, ok: true } : undefined);
         }
       } catch {
         // Adapter errors may contain credentialed URLs: emit only a static result.
         if (!cancelled && generation === accessGeneration) {
           setNativePlan(plan);
-          setResult({ planId: key, generation, nonce: ++preparationSequence, ok: false });
+          setResult(plan ? { planId: key, generation, nonce: ++preparationSequence, ok: false } : undefined);
         }
       }
     })();
     return () => {
       cancelled = true;
-      nativeModule.detachPlaybackURL(key, generation);
+      if (key) nativeModule.detachPlaybackURL(key, generation);
     };
   }, [props.plan, version, request]);
   // The plan reaches the Apple view a tick after its prop (authorization first); a subtitle the
@@ -255,7 +250,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     !!props.plan?.subtitleTracks.some(track => track.id === command.trackId);
   if (!waitsForPlan) sent.current = command;
   return createElement(NativeView, {
-    plan: props.plan ? (apple ? nativePlan : props.plan) : null,
+    plan: apple ? nativePlan : props.plan,
     ...(apple ? { mediaAuthorization: result, onMediaAuthorization: () => setRequest(value => value + 1) } : {}),
     preview: props.preview,
     active: props.active,
