@@ -7,7 +7,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } f
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { SearchKeyboard } from './search-keyboard';
-import { offersVelaSearchKeyboard } from './keyboard-capability';
+import { useOwnTvKeyboard } from '../../tv-focus';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
 import { useQueryText } from './query-text';
@@ -91,7 +91,8 @@ export function SearchField() {
   const onTvFocus = () => {
     if (reveal && frame.current) reveal(frame.current);
   };
-  const focus = (on: boolean, editing = !offersVelaSearchKeyboard()) => {
+  const ownSearchKeyboard = useOwnTvKeyboard();
+  const focus = (on: boolean, editing = !ownSearchKeyboard) => {
     setFocused(on);
     // Directional focus may pass through the text field on its way to a shelf.
     if (!on || editing) host.setFlag('search-focused', on);
@@ -110,7 +111,6 @@ export function SearchField() {
     if (text !== query.text) query.change(text);
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
-  const ownSearchKeyboard = offersVelaSearchKeyboard();
   const keyboardButton = useRef<Focusable | null>(null);
   const doneFocus = useSearchDoneFocus(ownSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
   const history = useSearchHistory();
@@ -168,16 +168,16 @@ export function SearchField() {
   // beside that destination, not inside it: the focus engine never focuses a focusable view's
   // subviews, so a clear button inside could not be reached.
   const [tvFocused, setTvFocused] = useState(false);
-  const framed = Platform.isTV && !ownSearchKeyboard;
+  const framed = Platform.isTV;
   const active = useContext(ScreenActive);
   const pageTop = usePageTop(host);
   const setFlag = host.setFlag;
   useEffect(() => () => setFlag('search-focused', false), [setFlag]);
   const opened = useRef(false);
   useEffect(() => {
-    if (!framed) return;
+    if (!framed || !active) return;
     return focusTarget('vela-search', reveal ?? undefined)(frame.current);
-  }, [framed, reveal]);
+  }, [active, framed, reveal]);
   useEffect(() => {
     if (!active || opened.current) return;
     const task = requestAnimationFrame(() => {
@@ -188,7 +188,7 @@ export function SearchField() {
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {
-        onPress: () => input.current?.focus(),
+        onPress: ownSearchKeyboard ? openKeyboard : () => input.current?.focus(),
         onFocus: () => {
           setTvFocused(true);
           onTvFocus();
@@ -211,7 +211,7 @@ export function SearchField() {
         <Frame ref={frame as never} style={styles.entry} {...tvProps}>
           <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
           <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
-            <TextField
+            <TextField keyboardManaged
               ref={input}
               focusBounds={fieldBounds}
               value={query.text}
@@ -247,8 +247,7 @@ export function SearchField() {
               clearQuery();
               // On TV the button leaves with the text: focus goes back to the field, not nowhere.
               if (Platform.isTV) requestAnimationFrame(() => {
-                if (ownSearchKeyboard) input.current?.focus();
-                else frame.current?.requestTVFocus?.();
+                frame.current?.requestTVFocus?.();
               });
             }}
             accessibilityRole="button"

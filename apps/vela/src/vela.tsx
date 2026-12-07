@@ -91,6 +91,7 @@ import { createHostStateSelector } from './host-state';
 import { canPollOwnerFeatures, OWNER_FEATURE_POLL_MS } from './owner-feature-poll';
 import { useViewState } from './view-state';
 import { actionHref, webHref } from './action-href';
+import { useTvRemoteSearch } from './tv-remote-search';
 import { useSearchAddress } from './use-search-address';
 import { pageTitle } from './page-title';
 import { prefetchLibrary, prefetchLibrariesWhenIdle } from './browse/prefetch';
@@ -614,6 +615,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // Update the Search address in place so typing keeps the field and its caret.
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
+  useTvRemoteSearch(pathname, state.auth.phase === 'signed-in');
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const [confirmExit, toggleExitConfirmation] = useExitPreference();
   const [viewerPickerOpen, setViewerPickerOpen] = useState(false);

@@ -44,3 +44,5 @@ export const exitConfirmationRequired = true;
 export const sectionBackNeedsHomeFallback = true;
 export const hasPlayerPointer = () => false;
 export const discInputCapabilities = () => ({ pointer: false, touch: false });
+
+export function setTvKeyboardPreference(_enabled: boolean): void {}

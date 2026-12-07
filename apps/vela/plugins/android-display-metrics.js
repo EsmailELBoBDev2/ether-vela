@@ -23,6 +23,7 @@ ${marker}
   private val velaVisibleFrame = android.graphics.Rect()
   private val velaWindowOrigin = IntArray(2)
   private var velaKeyboardFrame: android.graphics.Rect? = null
+  private var velaImeEditor: java.lang.ref.WeakReference<com.facebook.react.views.textinput.ReactEditText>? = null
   private var velaKeyboardContext: com.facebook.react.bridge.ReactContext? = null
   private val velaKeyboardLayout = android.view.ViewTreeObserver.OnGlobalLayoutListener {
     velaPublishKeyboardFrame()
@@ -54,8 +55,25 @@ ${marker}
       else null
     }
     if (context === velaKeyboardContext && frame == velaKeyboardFrame) return
+    val closed = velaKeyboardFrame != null && frame == null
     velaKeyboardContext = context
     velaKeyboardFrame = frame
+    if (frame != null && isVelaTelevision()) {
+      (currentFocus as? com.facebook.react.views.textinput.ReactEditText)?.let {
+        velaImeEditor = java.lang.ref.WeakReference(it)
+      }
+    } else if (closed) {
+      val editor = velaImeEditor?.get()
+      velaImeEditor = null
+      // An editor action may already have sent focus to another field or result.
+      // Recover only when the window was left without a usable control.
+      if (editor != null) decor.post {
+        if (velaKeyboardFrame == null && editor.isAttachedToWindow && editor.isShown &&
+            (velaNoControl(currentFocus) || currentFocus is android.widget.HorizontalScrollView)) {
+          editor.requestFocus()
+        }
+      }
+    }
     val density = decor.resources.displayMetrics.density.toDouble()
     val payload = frame?.let {
       com.facebook.react.bridge.Arguments.createMap().apply {

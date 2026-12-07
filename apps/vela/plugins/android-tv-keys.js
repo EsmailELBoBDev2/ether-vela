@@ -335,6 +335,8 @@ ${navigationTrace}
         android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
         android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
         android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> "select"
+        android.view.KeyEvent.KEYCODE_SEARCH, android.view.KeyEvent.KEYCODE_VOICE_ASSIST,
+        android.view.KeyEvent.KEYCODE_ASSIST -> "search"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK -> "playPause"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
         android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
@@ -362,6 +364,17 @@ ${navigationTrace}
         }
         return super.dispatchKeyEvent(event)
       }
+      if (type == "search") {
+        val context = reactHost?.currentReactContext ?: return super.dispatchKeyEvent(event)
+        if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) {
+          val payload = com.facebook.react.bridge.Arguments.createMap().apply {
+            putString("eventType", "search")
+            putInt("eventKeyAction", event.action)
+          }
+          context.emitDeviceEvent("velaAndroidTVKey", payload)
+        }
+        return true
+      }
       if (type != null) {${traceNavigation ? `
         if (type == "up" || type == "down" || type == "left" || type == "right") velaRecordNavigation(event, type)` : ''}
         // Next/Previous stay with the session's track controls.
@@ -370,11 +383,13 @@ ${navigationTrace}
             return dispatchVelaMediaKey(event, type) || super.dispatchKeyEvent(event)
         }
         val focused = currentFocus
-        // The D-pad can focus the editor without opening the IME. Select starts
-        // editing explicitly; a hardware Enter still reaches the editor to submit.
+        // Keep Vela's directional navigation out of the input method's key path.
+        if (velaKeyboardFrame != null && type in listOf("up", "down", "left", "right", "select"))
+          return super.dispatchKeyEvent(event)
+        // D-pad focus is distinct from editing. Enter from a physical keyboard still submits.
         if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
           && focused is com.facebook.react.views.textinput.ReactEditText
-          && focused.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-search") {
+          && focused.isEnabled && focused.showSoftInputOnFocus) {
           if (event.action == android.view.KeyEvent.ACTION_UP) focused.showKeyboard()
           return true
         }

@@ -5,6 +5,8 @@ import {
   capturesTvRemote,
   guidedTvFocus,
   isTvFocus,
+  offersTvKeyboardPreference,
+  receivesRemoteSearch,
   remoteEventSource,
   setTvHostFacts,
   supportsImperativeNativeProps,
@@ -90,6 +92,22 @@ describe('host-supplied TV focus and keyboard facts', () => {
     expect(usesStaticDocumentMotion()).toBe(true);
   });
 
+  test('keyboard choice and remote Search are independent host capabilities', () => {
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: false, tvKeyboardPreference: true, remoteSearch: true });
+    expect(usesOwnTvKeyboard()).toBe(false);
+    expect(offersTvKeyboardPreference()).toBe(true);
+    expect(receivesRemoteSearch()).toBe(true);
+
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, tvKeyboardPreference: true, remoteSearch: true });
+    expect(usesOwnTvKeyboard()).toBe(true);
+    expect(receivesRemoteSearch()).toBe(true);
+
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true });
+    expect(usesOwnTvKeyboard()).toBe(true);
+    expect(offersTvKeyboardPreference()).toBe(false);
+    expect(receivesRemoteSearch()).toBe(false);
+  });
+
   test('reports system TV mode (tvOS)', () => {
     setTvHostFacts({ tvFocus: 'system', tvKeyboard: false });
     expect(tvFocus()).toBe('system');
@@ -124,7 +142,7 @@ describe('packages/skin static guard against per-platform TV focus/keyboard bran
     'widgets/player/remote.ts',
     'widgets/library/filters.tsx',
     'widgets/media/now-playing-focus.ts',
-    'widgets/search/keyboard-capability.ts',
+    'widgets/search/use-search-focus.ts',
     'widgets/search/system-search.ts',
   ];
 

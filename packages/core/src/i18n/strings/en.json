@@ -1327,6 +1327,8 @@
   "listening.narrator": "Narrator",
   "listening.shows": "Shows",
   "listening.titles": "Titles",
+  "ui.useVelaKeyboard": "Use Vela's on-screen keyboard",
+  "ui.keyboardDone": "Done",
   "ui.velaSearchKeyboard": "Vela keyboard",
   "ui.titleSuggestions": "Matching titles",
   "listening.recentSearches": "Recent searches",

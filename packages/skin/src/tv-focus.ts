@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 // Host-supplied TV focus and keyboard facts.
 // Each host sets these once at startup (apps/vela for Android/iOS/web, apps/vela-vega for Vega).
 // Shared skin and app code reads these facts instead of branching on Platform.OS.
@@ -17,6 +19,10 @@ export interface TvHostFacts {
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
   tvKeyboard: boolean;
+  /** The host can let the viewer opt into Vela’s keyboard. */
+  tvKeyboardPreference?: boolean;
+  /** The host can deliver remote Search and voice-assist presses. */
+  remoteSearch?: boolean;
   /** Whether the host reports each raw direction key-down, repeat, and release. */
   capturedRemote?: boolean;
   /** Whether physical navigation keys arrive through the Android device event emitter. */
@@ -31,11 +37,15 @@ export interface TvHostFacts {
   scrollFollowsChildFocus?: boolean;
 }
 
+const keyboardListeners = new Set<() => void>();
+
 let facts: TvHostFacts = { tvFocus: 'none', tvKeyboard: false };
 
 /** Called once at host startup to declare this host's TV focus and keyboard capabilities. */
 export function setTvHostFacts(next: TvHostFacts): void {
+  const changed = facts.tvKeyboard !== next.tvKeyboard;
   facts = { ...next };
+  if (changed) keyboardListeners.forEach(notify => notify());
 }
 
 /** The active host's TV focus mode. */
@@ -72,6 +82,23 @@ export function tvFocusOutline(focused: boolean, color: string) {
 /** True when the host uses Vela's built-in D-pad TV keyboard. */
 export function usesOwnTvKeyboard(): boolean {
   return facts.tvKeyboard;
+}
+
+function subscribeKeyboard(notify: () => void): () => void {
+  keyboardListeners.add(notify);
+  return () => keyboardListeners.delete(notify);
+}
+
+export function useOwnTvKeyboard(): boolean {
+  return useSyncExternalStore(subscribeKeyboard, usesOwnTvKeyboard, usesOwnTvKeyboard);
+}
+
+export function offersTvKeyboardPreference(): boolean {
+  return facts.tvKeyboardPreference === true;
+}
+
+export function receivesRemoteSearch(): boolean {
+  return facts.remoteSearch === true;
 }
 
 /** Whether the host supplies captured remote events and direction quiet signals. */
