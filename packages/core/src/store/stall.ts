@@ -32,6 +32,7 @@ export const PLAYED_SECONDS = 60;
 export interface StallSample {
   state?: string;
   position?: number;
+  videoPresented?: boolean;
   seekTarget?: number | null;
   bufferAheadSeconds?: number | null;
   playable?: readonly { start: number; end: number }[] | null;
@@ -174,8 +175,8 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
     ...watch, idle: false, marks, starting: watch.starting ?? WAITING.has(state),
-    presented: marks.seekTarget === null && (state === 'playing' ||
-      (!watch.idle && marks.generations === last?.generations && watch.presented === true)),
+    presented: marks.seekTarget === null && (sample.videoPresented ?? (state === 'playing' ||
+      (!watch.idle && marks.generations === last?.generations && watch.presented === true))),
     tailMoved: watch.idle || marks.position !== last?.position || marks.generations !== last?.generations ||
       marks.seekTarget !== last?.seekTarget ? now : watch.tailMoved,
     sourceRetryFrom: newSeek || last?.state === 'paused' ? null : watch.sourceRetryFrom,
@@ -316,14 +317,14 @@ export function stallDeadline(watch: StallWatch, live = false): number | null {
 export function tailDeadline(watch: StallWatch, duration: number | undefined): number | null {
   const { marks } = watch;
   const position = marks?.position;
-  if (!marks || marks.seekTarget !== null || marks.state === 'ended' || marks.state === 'failed' ||
+  if (watch.idle || !watch.presented || !marks || marks.seekTarget !== null ||
+      (marks.state !== 'playing' && marks.state !== 'buffering') ||
       duration === undefined || !Number.isFinite(duration) || duration <= 0 ||
       position === undefined || !Number.isFinite(position)) return null;
   // Some engines keep advancing their clock after their last frame. Once past the title's
   // duration by more than a second, completion is due immediately.
   if (position > duration + 1) return 0;
-  if (watch.idle || !watch.presented || (marks.state !== 'playing' && marks.state !== 'buffering') ||
-      position < Math.max(duration / 2, duration - 2)) return null;
+  if (position < Math.max(duration / 2, duration - 2)) return null;
   return (watch.tailMoved ?? watch.moved) + 3_000;
 }
 
