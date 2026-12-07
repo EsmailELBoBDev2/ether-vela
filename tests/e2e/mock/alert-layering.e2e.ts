@@ -41,6 +41,10 @@ describe('Page alert layering', () => {
       // Require real overlap and sample the topmost hit inside it. Visibility alone also passes
       // with the alert painted on top of the viewer row.
       await expect.poll(() => viewer.evaluate(row => {
+        // Wait for the menu's enter animation to finish before sampling or capturing it.
+        for (let node: Element | null = row; node; node = node.parentElement) {
+          if (Number(getComputedStyle(node).opacity) < 1) return 'menu entering';
+        }
         const alert = document.querySelector('[data-testid="live-alert"]');
         if (!alert) return 'missing alert';
         const a = alert.getBoundingClientRect();
