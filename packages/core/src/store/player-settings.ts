@@ -22,10 +22,11 @@ export interface PlaybackChoices {
   seekBack: SeekStepSeconds;
   seekForward: SeekStepSeconds;
   upNextSeconds: UpNextSeconds;
+  showCastWhenPaused: boolean;
 }
 
 export const defaultPlaybackChoices: PlaybackChoices = {
-  skipIntro: 'button', skipCredits: 'button', seekBack: 10, seekForward: 10, upNextSeconds: 10,
+  skipIntro: 'button', skipCredits: 'button', seekBack: 10, seekForward: 10, upNextSeconds: 10, showCastWhenPaused: true,
 };
 
 function choice<T>(options: readonly T[], value: unknown, fallback: T): T {
@@ -74,6 +75,7 @@ export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
     seekBack: choice(SEEK_STEP_SECONDS, stored.seekBack, defaultPlaybackChoices.seekBack),
     seekForward: choice(SEEK_STEP_SECONDS, stored.seekForward, defaultPlaybackChoices.seekForward),
     upNextSeconds: choice(UP_NEXT_SECONDS, stored.upNextSeconds, defaultPlaybackChoices.upNextSeconds),
+    showCastWhenPaused: stored.showCastWhenPaused !== false,
     streaming: streamingSettings(stored.streaming),
     picture: stored.picture === 'fill' ? 'fill' : 'fit',
     autoplayNext: stored.autoplayNext !== false,

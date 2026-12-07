@@ -842,6 +842,8 @@
   "player.skipMode.off": "Off",
   "player.backStep": "Back step",
   "player.forwardStep": "Forward step",
+  "player.showCastWhenPaused": "Show cast when paused",
+  "player.pausedCast": "Cast",
   "player.upNextCountdown": "Up Next countdown",
   "player.secondsOption": "{seconds} s",
   "player.autoplayNext": "Autoplay next episode",

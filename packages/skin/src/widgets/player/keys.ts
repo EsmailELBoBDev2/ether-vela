@@ -56,7 +56,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (event: KeyboardEvent) => {
       const s = latest.current;
-      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+      if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       s.activity?.();
       if (event.key === 'Escape' && s.menuOpen) {
         event.preventDefault();
