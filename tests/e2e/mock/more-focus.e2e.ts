@@ -56,8 +56,9 @@ describe('More destinations', () => {
     await page.getByTestId('jt-search-button').waitFor({ state: 'visible' });
     await browser.setViewport({ width: 900, height: 800 });
     await app.open('/vela/library/audiobooks');
-    await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
     const trigger = page.getByTestId('nav-more');
+    await trigger.waitFor({ state: 'visible' });
+    await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
     await trigger.press('Enter');
     const first = page.locator('#jt-more-menu [data-testid^="nav-more-"]').first();
     await first.waitFor({ state: 'visible' });
