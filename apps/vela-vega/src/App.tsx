@@ -1,7 +1,7 @@
 import { BaseNavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createVegaStack } from './stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { VelaProvider } from '../../vela/src/vela';
 import { SurfaceProvider, SurfaceToastLayer } from '../../vela/src/surfaces';
@@ -53,7 +53,7 @@ export function App() {
       <BaseNavigationContainer ref={navigation} theme={DarkTheme}>
         <VelaProvider>
           <SurfaceProvider>
-            <Stack.Navigator initialRouteName="/sign-in" screenLayout={({ route, children }) => isSectionScreen(route.name)
+            <Stack.Navigator initialRouteName="/sign-in" screenLayout={({ route, children }: { route: { name: string }; children: ReactNode }) => isSectionScreen(route.name)
               ? children
               : <SurfaceToastLayer>{children}</SurfaceToastLayer>}>
               <Stack.Screen name="/sign-in" component={SignIn} initialParams={{ returnTo: config.returnTo }} />
