@@ -10,8 +10,8 @@
 // outlasts the attempt's budget is a stall; each restart gets a longer one, and after the last the
 // viewer is told (with Try again) instead of being kept in a loop. Pure: the caller owns the clock.
 //
-// A dropped session events stream is ridden out while the media plays on (the stream is followed
-// again). Once the events have dropped, only playing forward proves the media alive: a network drop
+// A dropped session events stream is followed again. Before the first advance, startup evidence
+// still counts. After playback has advanced, only playing forward proves the media alive: a network drop
 // takes the media reads down too, and an engine reloading or refreshing its playlist behind a frozen
 // picture still receives bytes. Until both the events and the picture are back, an attempt that has
 // not played for its quiet budget is stalled, whatever else trickles in.
@@ -199,7 +199,11 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   // position the viewer asked for, and its own wait starts now.
   const advanced = !newIntent && marks.seekTarget === null && last.seekTarget === null
     && state === 'playing' && positionChanged && marks.position! > last.position!;
-  if (advanced) next.starting = false;
+  if (advanced && next.starting) {
+    next.starting = false;
+    next.played = now;
+    if (!watch.eventsDown) next.eventsLost = null;
+  }
   const playing = advanced && last.state === 'playing';
   if (playing) {
     const elapsed = (now - watch.moved) / 1000;
@@ -299,8 +303,9 @@ export function stallDeadline(watch: StallWatch, live = false): number | null {
   // Leave one quiet period for the last open while retaining the patience bound.
   const reconnectDeadline = watch.reconnectingSince === undefined ? -Infinity : watch.reconnectingSince + 60_000 + quiet;
   const deadline = watch.serverPreparing ? patience : Math.min(Math.max(watch.heard + quiet, reconnectDeadline), patience);
-  // Since the events dropped, only playing counts: the media that went down with them is not waited for.
-  if (watch.eventsLost === null) return deadline;
+  // A first frame has no playing clock yet. The startup deadline already
+  // bounds quiet and preparation, even when the separate event stream is down.
+  if (watch.starting || watch.eventsLost === null) return deadline;
   // A live session whose events are reachable again may still serve frozen media.
   // Give the session watchdog its usual deadline to replace that session.
   const eventDeadline = live && !watch.eventsDown ? watch.played + quiet : Math.max(watch.played + quiet, reconnectDeadline);

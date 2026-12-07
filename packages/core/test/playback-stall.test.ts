@@ -537,6 +537,31 @@ test('bytes arriving beyond a gap the playhead is parked in front of are not pro
   expect(stallDeadline(loadingIn.watch)).toBe(loadingIn.now + QUIET_SECONDS[0] * S);
 });
 
+test('an event stream drop cannot expire a startup that is still receiving media', () => {
+  let watch = heardEngine(stallWatch(0), { state: 'loading', position: 0, loadProgress: 0 }, 0);
+  watch = eventsLost(watch, S);
+  watch = heardEngine(watch, { state: 'playing', position: 0, loadProgress: 1 }, 2 * S);
+  watch = heardEngine(watch, { state: 'playing', position: 0, loadProgress: 2 }, 9 * S);
+  expect(stallDeadline(watch)).toBe(19 * S);
+  watch = eventsBack(watch);
+  expect(stallDeadline(watch)).toBe(19 * S);
+  watch = heardEngine(watch, { state: 'buffering', position: 0, loadProgress: 3 }, 12 * S);
+  watch = heardEngine(watch, { state: 'playing', position: 1, loadProgress: 3 }, 13 * S);
+  expect(watch.eventsLost).toBeNull();
+  expect(stallDeadline(watch)).toBe(23 * S);
+  watch = eventsLost(watch, 14 * S);
+  watch = heardEngine(watch, { state: 'buffering', position: 1, loadProgress: 4 }, 15 * S);
+  expect(stallDeadline(watch)).toBe(23 * S);
+});
+
+test('losing events during startup still leaves a quiet deadline', () => {
+  let watch = heardEngine(stallWatch(0), { state: 'loading', position: 0 }, 0);
+  watch = eventsLost(watch, S);
+  expect(stallDeadline(watch)).toBe(10 * S);
+  watch = heardServer(watch, { fallback: { state: 'preparing' } }, 2 * S);
+  expect(stallDeadline(watch)).toBe(PATIENCE_SECONDS * S);
+});
+
 test('once the events drop, only playing forward keeps the media alive: bytes behind a frozen picture do not', () => {
   const trickle = (i: number): StallSample => ({ state: 'loading', position: 600, loadProgress: i * 4000 });
   // Playing, then the events drop at 5 s; the picture plays on 3 s from its buffer and freezes.
