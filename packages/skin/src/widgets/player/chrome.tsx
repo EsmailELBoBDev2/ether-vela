@@ -213,7 +213,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       setLiveSeek({ sessionId: plan.sessionId, generation: plan.seekGeneration });
     state.send(command);
   };
-  const live = useLiveWatchChrome(state.plan, state.snapshot, state.target, sendLive, seeking ? liveSeek.seconds : undefined, seeking);
+  const live = useLiveWatchChrome(state.plan, snapshot, state.target, sendLive, seeking ? liveSeek.seconds : undefined, seeking);
   // A channel back in the foreground goes to the live edge and plays (session.ts, returnedLive).
   const returnedLive = state.returnedLive ?? 0;
   useEffect(() => {
