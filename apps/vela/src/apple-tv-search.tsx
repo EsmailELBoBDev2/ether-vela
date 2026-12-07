@@ -9,7 +9,7 @@
 import { useIsFocused, useNavigation } from 'expo-router';
 import { router } from './router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { processColor, ScrollView, View } from 'react-native';
 import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
 import { PX } from '@vela/skin/src/css';
@@ -21,6 +21,7 @@ import { NativeSearchView, resultsFocus } from '@vela/search-native';
 import { useSearchReturn } from './search-return';
 import { useNativeDismissal } from './native-dismissal';
 import { useVela } from './vela';
+import { pageAppearance } from './system-bar-style';
 
 export const appleTvSearch = NativeSearchView !== undefined;
 
@@ -69,6 +70,8 @@ export function AppleTvSearch() {
   // Drawn outside the shell, the results take the text the shell's root gives its routes.
   const text = useMemo(() => ({ rows: { color: ui.ink, 'font-family': ui.font }, fontSize: 16 * PX }), [ui]);
   if (!NativeSearchView) return null;
+  const colour = processColor(ui.page);
+  const appearance = pageAppearance(typeof colour === 'number' ? colour : undefined);
   const tree = vela.doc?.routes.search;
   const placeholder = host?.env.home?.descriptiveAvailable ? msg('ui.searchPlaceholderDescriptive') : msg('ui.searchPlaceholder');
   const query = host?.env.query ?? '';
@@ -80,6 +83,7 @@ export function AppleTvSearch() {
         <NativeSearchView
           style={{ flex: 1, opacity: isCurrent ? 1 : 0 }}
           placeholder={placeholder}
+          appearance={appearance}
           active={isCurrent}
           focusResults={focusRequest}
           onChangeText={event => {

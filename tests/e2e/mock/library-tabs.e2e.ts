@@ -1,8 +1,31 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Library tab strip layout release gate', () => {
+  test('the selected tab draws an outer ring when it takes keyboard focus', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1600, height: 900 });
+    await app.open('/vela/library/movies');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const tab = page.getByRole('tab', { name: 'Recommendations', exact: true }).first();
+    await tab.waitFor({ state: 'visible' });
+    const style = () => tab.evaluate(element => {
+      const { boxShadow, backgroundColor } = getComputedStyle(element);
+      return { boxShadow: boxShadow || 'none', backgroundColor };
+    });
+    await expect.poll(async () => (await style()).backgroundColor).not.toBe('');
+    const unfocused = await style();
+    expect(unfocused.boxShadow).toBe('none');
+    await tab.focus();
+    await expect.poll(async () => (await style()).boxShadow).toMatch(/0px 0px 0px 4px/);
+    expect((await style()).backgroundColor).toBe(unfocused.backgroundColor);
+    await app.screenshot('selected-library-tab-focus-ring');
+    await tab.blur();
+    await expect.poll(async () => (await style()).boxShadow).toBe('none');
+  });
+
   test('a collections tab gives the tabs their own row on a phone and keeps one row from 820 px up', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const geometry = () => browser.evaluate(() => {

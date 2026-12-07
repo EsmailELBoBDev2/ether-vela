@@ -6,12 +6,13 @@
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
 import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
 import { useHost, type WidgetProps } from '../../host';
+import { isTvFocus } from '../../tv-focus';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
@@ -100,15 +101,22 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
     if (Platform.OS !== 'web') return;
     document.getElementById(`vela-library-view-${activeId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeId]);
-  return <View style={[{ position: 'relative', minWidth: 0, flexShrink: 1 }, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>
+  const [destination, setDestination] = useState<ComponentRef<typeof Button> | null>(null);
+  if (!tabs.length) return null;
+  const stripStyle = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
+  const content = <>
     <ScrollView horizontal showsHorizontalScrollIndicator={largeText} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
-      {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 8, padding: 3 }}>
+      {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 10, padding: 5 }}>
       {tabs.map(tab => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
+        ref={isTvFocus() && activeId === tab.id ? setDestination : undefined}
         onLayout={event => { positions.current[tab.id] = event.nativeEvent.layout; if (activeId === tab.id) reveal(tab.id, false); }}
         onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
     </ScrollView>
     {!largeText && edges}
-  </View>;
+  </>;
+  return isTvFocus()
+    ? <TVFocusGuideView autoFocus destinations={destination ? [destination] : []} style={[stripStyle, { flexGrow: 1 }]}>{content}</TVFocusGuideView>
+    : <View style={[stripStyle, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>{content}</View>;
 }
 
 /** An opened collection: back to the tab it was opened from, and its title, on one row. */
@@ -264,7 +272,7 @@ export function LibraryToolbar(props: WidgetProps) {
     const stack = !!lead && (layout === 'phone' || largeText);
     return <View testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
       <View style={stack ? { flexDirection: 'column', gap: 6, minWidth: 0 } : { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0 }}>
-        {lead && <View style={{ flexShrink: 1, minWidth: 0 }}>{lead}</View>}
+        {lead && <View style={{ flexShrink: 1, flexGrow: isTvFocus() ? 1 : 0, minWidth: 0 }}>{lead}</View>}
         {hasFilters && <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8 }, stack ? { flexWrap: 'wrap', minWidth: 0 } : { flexShrink: 0 }]}><TabSearch key={`${page?.model?.id}:${page?.tabId}`} grow={stack} />{page?.view === 'live' && <LiveFilters wrap={stack} />}</View>}
       </View>
     </View>;

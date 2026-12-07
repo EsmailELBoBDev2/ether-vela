@@ -1175,7 +1175,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
         navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
-        guidedTVModal={guidedTV && node.profileMenu && style.position === 'absolute'}>
+        guidedTVModal={isTvFocus() && style.position === 'absolute'}>
         {element}
       </EscapeScope>
     );

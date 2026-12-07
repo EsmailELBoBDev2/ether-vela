@@ -15,6 +15,7 @@ public final class VelaSearchModule: Module {
         View(VelaSearchView.self) {
             Events("onChangeText", "onSubmit", "onResultsLayout", "onLeave")
             Prop("placeholder") { (view: VelaSearchView, placeholder: String) in view.placeholder = placeholder }
+            Prop("appearance") { (view: VelaSearchView, appearance: String) in view.setAppearance(appearance) }
             Prop("active") { (view: VelaSearchView, active: Bool) in view.setActive(active) }
             // A new number asks for focus to move into the results (after Return found something).
             Prop("focusResults") { (view: VelaSearchView, serial: Int) in view.focusResults(serial) }
@@ -85,15 +86,22 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
         bar.delegate = self
         bar.autocapitalizationType = .none
         bar.autocorrectionType = .no
-        bar.keyboardAppearance = .dark
         bar.returnKeyType = .search
-        container.overrideUserInterfaceStyle = .dark
+        setAppearance("dark")
         container.view.backgroundColor = .clear
         results.onLayout = { [weak self] in self?.resultsLaidOut() }
         menu.addTarget(self, action: #selector(menuPressed))
         menu.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
         menu.delegate = self
         addGestureRecognizer(menu)
+    }
+
+    func setAppearance(_ appearance: String) {
+        let light = appearance == "light"
+        let style: UIUserInterfaceStyle = light ? .light : .dark
+        search.searchBar.keyboardAppearance = light ? .light : .dark
+        search.overrideUserInterfaceStyle = style
+        container.overrideUserInterfaceStyle = style
     }
 
     // MARK: React children live in the results view

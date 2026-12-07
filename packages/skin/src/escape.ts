@@ -266,9 +266,9 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu,
   }, [level]);
 
   const show = () => {
-    requestAnimationFrame(() => {
-      if (guide?.current) focusOn(guide.current);
-    });
+    // The modal owns native focus from presentation. Its fresh guide enters at the
+    // first focusable descendant, before directional input can reach the page.
+    if (guide?.current) focusOn(guide.current);
   };
   const dismiss = () => { escapeInnermost(); };
   const menuFrame = navMenu && navMenuFrame(host.viewport, anchor ?? { right: host.viewport.width, bottom: navMenu.headerBottom }, navMenu.width);
@@ -278,7 +278,7 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu,
         onShow: show, onRequestClose: dismiss,
       }, createElement(View, { style: StyleSheet.absoluteFill, accessibilityViewIsModal: true },
         createElement(Pressable, {
-          style: StyleSheet.absoluteFill, focusable: false, onPress: dismiss,
+          style: StyleSheet.absoluteFill, focusable: false, accessible: !Platform.isTV, onPress: dismiss,
           accessibilityRole: 'button', accessibilityLabel: msg('ui.close'), testID: navMenu ? 'nav-menu-modal-dismiss' : 'profile-menu-modal-dismiss',
         }),
         menuFrame ? createElement(View, { pointerEvents: 'box-none', style: { position: 'absolute', ...menuFrame } }, children) : children,
