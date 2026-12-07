@@ -1,6 +1,6 @@
 // The document's bare searchInput widget reads and changes the shared query. Its text takes the
 // node's inherited text rows; while it is empty, its placeholder draws them as secondary text.
-import { useContext, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable as PlainPressable, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../focus';
@@ -54,6 +54,10 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   }, [inherited, host.viewport]);
   const lineBox = searchLineBox(drawn.style.fontSize ?? inherited.fontSize, useWindowDimensions().fontScale, inherited.maxFontSizeMultiplier);
   const interaction = useWidgetInteraction();
+  const [entryFocused, setEntryFocused] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
+  const focused = entryFocused || editorFocused;
+  useEffect(() => interaction.report('focus', focused), [interaction, focused]);
   const placeholder = params.placeholder ? withClientStrings(params.placeholder) : undefined;
   const label = params.label ? withClientStrings(params.label) : placeholder;
   const clearOnEscape = Platform.OS === 'web' ? { onKeyPress: (event: { nativeEvent: { key: string }; preventDefault?(): void }) => {
@@ -70,8 +74,8 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         accessibilityLabel={label ?? msg('ui.searchYourLibrary')}
         testID={`search-${ctx.index}`}
         onPress={() => openSystemSearch(host)}
-        onFocus={() => interaction.report('focus', true)}
-        onBlur={() => interaction.report('focus', false)}
+        onFocus={() => setEntryFocused(true)}
+        onBlur={() => setEntryFocused(false)}
         style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}
       >
         <Text maxFontSizeMultiplier={inherited.maxFontSizeMultiplier} numberOfLines={1} style={[quiet, lineBox]}>{placeholder || ''}</Text>
@@ -83,6 +87,8 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const field = (
     <Entry ref={guided ? entry as never : undefined} focusable={guided} accessible={guided}
       accessibilityLabel={label ?? msg('ui.searchYourLibrary')}
+      onFocus={guided ? () => setEntryFocused(true) : undefined}
+      onBlur={guided ? () => setEntryFocused(false) : undefined}
       onPress={ownKeyboard ? openKeyboard : () => input.current?.focus()}
       style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}>
       <TextField keyboardManaged ref={input} focusable={!ownKeyboard} showSoftInputOnFocus={!ownKeyboard} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
@@ -90,8 +96,8 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
         onSubmitEditing={() => submit(query.text)} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
         {...clearOnEscape}
-        onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
-        onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
+        onFocus={() => { host.setFlag('search-focused', true); setEditorFocused(true); }}
+        onBlur={() => { host.setFlag('search-focused', false); setEditorFocused(false); }}
         style={[query.text === '' && !guidedTvFocus() ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
     </Entry>
   );

@@ -1,5 +1,5 @@
-/** Search must leave fullscreen playback and its Back handling in charge. */
+/** Fullscreen players and interactive apps keep control of the remote and Back. */
 export function allowsTvRemoteSearch(pathname: string): boolean {
   const section = pathname.split('/')[1];
-  return section !== 'watch' && section !== 'disc' && section !== 'multiview';
+  return section !== 'watch' && section !== 'disc' && section !== 'multiview' && section !== 'play';
 }
