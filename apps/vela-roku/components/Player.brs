@@ -311,7 +311,7 @@ function playerActions() as object
     entries = []
     marker = markerAt(player.plan.markers, player.position)
     if marker <> invalid
-        if marker.kind = "credits" and marker.final and player.nextTitle <> invalid
+        if marker.kind = "credits" and marker.final = true and player.nextTitle <> invalid
             entries.Push(action("Skip credits", "finish-next"))
         else
             entries.Push(action("Skip " + marker.kind, "seek", marker.endSeconds))

@@ -17,6 +17,7 @@ import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
+import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 
 export interface PlaybackSession {
@@ -59,7 +60,7 @@ const PICTURE_CHOICE = (Platform.OS === 'ios' || Platform.OS === 'android') && !
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true): PlaybackSession {
   const pictureChoice = PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
@@ -123,7 +124,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const ownedPlan = owner?.plan;
   const ownedId = ownedPlan?.sessionId ?? '';
 
-  const plan = playback.target?.id === id && playback.target.kind === kind ? playback.plan : null;
+  const plan = matchesWatch(target, playback.target) ? playback.plan : null;
   const sessionId = plan?.sessionId ?? '';
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
@@ -174,11 +175,27 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     reported.current = null;
   }, [kind, id]);
 
+  // A retained route can unmount after another watch has taken over.
+  const stop = useCallback(() => {
+    if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
+  }, [vela, external, kind, id]);
+
   useEffect(() => {
     if (!id || external) return;
     begin();
-    return () => void vela.playback.stop();
-  }, [vela, id, begin, external, playbackRequest]);
+    return stop;
+  }, [id, begin, external, playbackRequest, stop]);
+
+  // Person and title pages can cover a watch without replacing its playback.
+  const wasFocused = useRef(focused);
+  const resumePaused = useRef(false);
+  useEffect(() => {
+    const returning = watchNeedsRestart(wasFocused.current, focused, target, vela.getState().playback.target);
+    wasFocused.current = focused;
+    if (!id || external || !returning) return;
+    resumePaused.current = presented.current && paused.current;
+    begin(restartAt(position.current, presented.current));
+  }, [vela, id, begin, external, focused]);
 
   // A backgrounded app may be suspended and ended there without running JavaScript (the Apple TV's TV
   // button): the session is stopped as the app leaves the foreground, and started again where it was when
@@ -191,16 +208,17 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   useEffect(() => {
     if (!id || external || Platform.OS === 'web') return;
     const subscription = AppState.addEventListener('change', state => {
-      if (state === 'background' && !away.current && !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current)) {
+      if (state === 'background' && !away.current && matchesWatch(target, vela.getState().playback.target) &&
+          !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current)) {
         away.current = true;
-        void vela.playback.stop();
+        stop();
       } else if (state === 'active' && away.current) {
         away.current = false;
-        begin(restartAt(position.current, presented.current));
+        if (wasFocused.current) begin(restartAt(position.current, presented.current));
       }
     });
     return () => subscription.remove();
-  }, [vela, id, begin, external]);
+  }, [vela, id, begin, external, stop]);
 
   // A channel's session is the live controller's and goes on while the app is away; the engine pauses
   // as the app leaves (Android) and stayed paused on return, behind live with Play focused. Back in the
@@ -227,7 +245,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // The server ended the session under the player (it heard nothing from it for two minutes, or it restarted):
   // a new session starts where this one was, once per session, and stays paused if it was paused.
   const restarted = useRef('');
-  const resumePaused = useRef(false);
   const startOver = useCallback(
     (gone: string, livePosition?: number) => {
       if (versionRequest.current || restarted.current === gone) return;
@@ -237,8 +254,6 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     },
     [vela],
   );
-
-  const stop = useCallback(() => { if (!external) void vela.playback.stop(); }, [vela, external]);
 
   const send = useCallback((input: CommandInput) => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).

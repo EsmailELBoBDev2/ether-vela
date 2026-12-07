@@ -722,12 +722,21 @@ function SharedGuideGrid(props: GridProps) {
       const channel = rows.find(c => c.id === selected.channel);
       if (!channel) { directionInput.clear(); return; }
       const programme = guideFocusSelection(channel, selected.minute, selected.programme).programme;
+      if (key === 'Select') {
+        directionInput.take();
+        if (programme) events.current.press(channel, programme);
+        else events.current.watch(channel.id);
+        return;
+      }
       if ((key === 'ArrowLeft' || key === 'ArrowRight') && !channel.listingsUnavailable) {
         // Do not jump to a later loaded programme across an unknown part of the
-        // timeline. Keep this key queued and retry it when that coverage arrives.
+        // timeline. Retry this move when coverage arrives if it is still the latest intent.
         const right = key === 'ArrowRight';
         const step = guideTimeStep(channel, programme, selected.minute, right ? 1 : -1, model.minutes);
-        if (!channel.listingsLoaded) return;
+        if (!channel.listingsLoaded) {
+          if (directionInput.waitForListings()) return;
+          continue;
+        }
         if (step) {
           const boundary = programme ? (right ? programme.at + programme.span : programme.at - 0.01) : selected.minute;
           const from = Math.max(0, Math.min(boundary, step.minute));
@@ -749,7 +758,8 @@ function SharedGuideGrid(props: GridProps) {
               } else if (right) onRange(Math.min(boundary, missing - 150), missing + 540);
               else onRange(Math.min(from, missing) - 240, to + 150);
             }
-            return;
+            if (directionInput.waitForListings()) return;
+            continue;
           }
         }
       }
@@ -842,12 +852,9 @@ function SharedGuideGrid(props: GridProps) {
     measure?.();
   }, [drainDirectionKeys, directionInput, schedulePreview]);
   const anchorPress = useCallback(() => {
-    const chosen = cursor.current ?? rowFocus.current();
-    const channel = events.current.rows.find(c => c.id === chosen.channel);
-    const programme = channel && guideFocusSelection(channel, chosen.minute, chosen.programme).programme;
-    if (channel && programme) events.current.press(channel, programme);
-    else if (channel) events.current.watch(channel.id);
-  }, [rowFocus]);
+    directionInput.input('Select', false);
+    drainDirectionKeys();
+  }, [directionInput, drainDirectionKeys]);
   const keyHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null, key: string, prevent: () => void) => {
     if (key.startsWith('Arrow') || key === 'PageUp' || key === 'PageDown') controller?.guideInput();
     events.current.onKey(channel, programme, key, prevent);
