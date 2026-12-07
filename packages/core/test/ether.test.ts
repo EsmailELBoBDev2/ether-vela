@@ -16,6 +16,10 @@ const ORIGIN = 'https://ether.example';
 const ether = (credentials = new FakeCredentials(), onRejected?: () => void) => new EtherAdapter(ORIGIN, credentials, 'web-1', onRejected);
 const searchAnswer = { query: 'heat', generation: 1, items: [], continuation: 'exhausted' };
 
+const client = { device: { id: 'web-1', name: 'Web', platform: 'web', appVersion: '1' },
+  protocolVersions: [0], containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'],
+  subtitleFormats: [], hls: false, mse: false };
+
 describe('EtherAdapter', () => {
   test('parses stereo metadata in catalogue and playback version menus without restricting layouts', async () => {
     const base: VersionItem = { id: 'flat', label: '1080p', recommended: true, availability: 'instant' };
@@ -31,9 +35,6 @@ describe('EtherAdapter', () => {
       'POST /vela/v0/sessions/watch/commands': reply,
     });
     const adapter = ether();
-    const client = { device: { id: 'web-1', name: 'Web', platform: 'web', appVersion: '1' },
-      protocolVersions: [0], containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'],
-      subtitleFormats: [], hls: false, mse: false };
     const start = await adapter.startPlayback({ titleId: 'film', client, idempotencyKey: 'play' });
     expect(start).toHaveProperty('versions', versions);
     expect((await adapter.titleVersions('film')).versions).toEqual(versions);
@@ -371,7 +372,7 @@ describe('EtherAdapter', () => {
       { error: { class: 'capacity', code: 'capacity_exhausted', message: 'Busy', retry: { allowed: true, afterSeconds: 3 } } },
       { status: 503, headers: { 'Retry-After': '3' } },
     ) });
-    const error = await ether().startPlayback({ titleId: 't', idempotencyKey: 'k' } as never).catch(e => e);
+    const error = await ether().startPlayback({ titleId: 't', client, idempotencyKey: 'k' }).catch(e => e);
     expect(error).toMatchObject({ status: 503, retryAfter: '3', message: 'Busy', detail: { class: 'capacity', code: 'capacity_exhausted' } });
   });
 
