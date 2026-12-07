@@ -24,7 +24,7 @@ import { currentlyAiring, sameGridContent } from './content';
 import { useGuideMinute } from './clock';
 import type { LiveController } from './controller';
 import { guideRender, startGuideFrames } from './diagnostics';
-import { latestFocusFrame } from '../../focus-frame';
+import { latestFocusAfterPause, latestFocusFrame } from '../../focus-frame';
 import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
@@ -75,7 +75,8 @@ export interface GridProps {
 
 /** Programmes this far either side of the visible time are drawn ahead of a scroll. */
 const MARGIN = 30;
-// Keep paced taps coalesced. Held input presents lightweight intermediate rows.
+// Keep the artwork and video preview on the last programme until navigation settles.
+const PREVIEW_SETTLE_MS = 1250;
 // Start the next listing reads while known programmes are still moving.
 const HELD_TIME_LOOKAHEAD = 48 * 60;
 const HELD_TIME_NEAR = 9 * 60;
@@ -167,12 +168,14 @@ function SharedGuideGrid(props: GridProps) {
   const lastScale = useRef(scale);
   const focusMinute = useRef(-1);
   const preview = useRef<{ channel: GuideChannel; programme: GuideProgramme | null } | null>(null);
-  const previewFrame = useRef(0);
   const committedSelection = useRef<GuideSelection | null>(null);
   const previewPaused = useRef(false);
+  const publishPreviewRef = useRef<(deferred?: boolean) => void>(() => {});
+  const previewQuiet = useMemo(() => latestFocusAfterPause<null>(
+    PREVIEW_SETTLE_MS, () => publishPreviewRef.current(true),
+  ), []);
   const publishPreview = (deferred = false) => {
-    cancelAnimationFrame(previewFrame.current);
-    previewFrame.current = 0;
+    previewQuiet.clear();
     const selection = preview.current;
     preview.current = null;
     if (!selection) return;
@@ -180,7 +183,6 @@ function SharedGuideGrid(props: GridProps) {
     if (deferred) startTransition(select);
     else select();
   };
-  const publishPreviewRef = useRef(publishPreview);
   publishPreviewRef.current = publishPreview;
   const toolbarMinute = useRef<number | null>(null);
   const waitingTime = useRef<TimeTarget | null>(null);
@@ -209,8 +211,8 @@ function SharedGuideGrid(props: GridProps) {
   useEffect(() => () => {
     directionFrame.clear();
     held?.clear();
-    cancelAnimationFrame(previewFrame.current);
-  }, [held, directionFrame]);
+    previewQuiet.clear();
+  }, [held, directionFrame, previewQuiet]);
   const initialFocus = useRef(false);
   const previousStarts = useRef(model.dayStarts ?? {});
   const previousOrigin = useRef(model.startsAt);
@@ -528,7 +530,7 @@ function SharedGuideGrid(props: GridProps) {
         const destination = { channel: target.id, programme: programme?.id, minute: focusMinute.current, after };
         cursor.current = destination;
         previewPaused.current = true;
-        cancelAnimationFrame(previewFrame.current);
+        previewQuiet.clear();
         held?.waitForPresentation();
         directionFrame.request(destination);
       } else {
@@ -804,11 +806,8 @@ function SharedGuideGrid(props: GridProps) {
       if (!pending.current && directionInput.idle()) held.presented(() => publishPreviewRef.current());
       return;
     }
-    cancelAnimationFrame(previewFrame.current);
-    previewFrame.current = requestAnimationFrame(() => {
-      previewFrame.current = requestAnimationFrame(() => publishPreviewRef.current(true));
-    });
-  }, [held, directionInput, rowFocus]);
+    previewQuiet.request(null);
+  }, [held, directionInput, previewQuiet, rowFocus]);
   useEffect(() => held?.subscribeQuiet(() => {
     directionInput.quiet();
     if (pending.current && directionInput.waitingRepeat()) {
