@@ -23,8 +23,12 @@ module.exports = function withAndroidProfileable(config) {
     androidx.core.content.ContextCompat.registerReceiver(this, object : android.content.BroadcastReceiver() {
       override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
         when (intent.getStringExtra("op")) {
-          "start" -> com.facebook.hermes.instrumentation.HermesSamplingProfiler.enable()
+          "start" -> {
+            com.facebook.hermes.instrumentation.HermesSamplingProfiler.enable()
+            android.util.Log.i("VelaPerf", "profile start monoNs=" + System.nanoTime())
+          }
           "stop" -> {
+            android.util.Log.i("VelaPerf", "profile stop monoNs=" + System.nanoTime())
             val file = java.io.File(getExternalFilesDir(null), "js.cpuprofile")
             com.facebook.hermes.instrumentation.HermesSamplingProfiler.dumpSampledTraceToFile(file.path)
             com.facebook.hermes.instrumentation.HermesSamplingProfiler.disable()

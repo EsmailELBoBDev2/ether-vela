@@ -20,10 +20,11 @@ module.exports = function withAndroidTVKeys(config) {
   }
 
   private fun velaRecordNavigation(event: android.view.KeyEvent, type: String) {
+    val dispatched = android.os.SystemClock.uptimeMillis()
     val root = window.decorView
     root.removeCallbacks(velaNavFlush)
     velaNavSamples.add("key=" + type + " action=" + event.action + " repeat=" + event.repeatCount +
-      " event=" + event.eventTime + " down=" + event.downTime)
+      " event=" + event.eventTime + " down=" + event.downTime + " dispatch=" + dispatched)
     root.postDelayed(velaNavFlush, 1000)
   }
 ` : '';
