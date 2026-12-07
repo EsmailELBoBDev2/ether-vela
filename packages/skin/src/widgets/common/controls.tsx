@@ -10,6 +10,8 @@ import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from
 import { useAuthLayout } from '../auth/layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
 import { TextField } from './text-field';
+import { FieldEntry } from './field-entry';
+import { fillFieldEditor } from './field-entry-layout';
 import { FieldFrame } from './field-frame';
 import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
 import { guidedTvFocus, isTvFocus, systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
@@ -466,7 +468,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
       testID={testID}
       onFocus={handlers.onFocus}
       onBlur={handlers.onBlur}
-      style={[ink, { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 }, NO_RING as TextStyle]}
+      style={[ink, fillFieldEditor, NO_RING as TextStyle]}
     />
   );
   return (
@@ -474,11 +476,10 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
       <FieldFrame focused={state.focus} style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         {selectToEdit ? (
-          <Pressable ref={entryRef} hasTVPreferredFocus={claim} accessibilityLabel={label}
-            onPress={edit} onFocus={handlers.onFocus} onBlur={handlers.onBlur}
-            style={{ flex: 1, alignSelf: 'stretch', justifyContent: 'center' }}>
+          <FieldEntry fill ref={entryRef} hasTVPreferredFocus={claim} accessibilityLabel={label}
+            onPress={edit} onFocus={handlers.onFocus} onBlur={handlers.onBlur}>
             {field}
-          </Pressable>
+          </FieldEntry>
         ) : field}
         {openKeyboard ? (
           <Pressable accessibilityRole="button" accessibilityLabel={msg('ui.velaSearchKeyboard')} accessibilityHint={label}

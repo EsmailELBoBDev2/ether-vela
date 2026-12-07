@@ -615,7 +615,6 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // Update the Search address in place so typing keeps the field and its caret.
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
-  useTvRemoteSearch(pathname, state.auth.phase === 'signed-in');
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const [confirmExit, toggleExitConfirmation] = useExitPreference();
   const [viewerPickerOpen, setViewerPickerOpen] = useState(false);
@@ -631,6 +630,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     setViewerPrompted(false);
     requestAnimationFrame(() => focusElement('profile-menu-trigger'));
   };
+  useTvRemoteSearch(pathname, state.auth.phase === 'signed-in', () => {
+    resetFlags();
+    closePicker();
+    closeAddToPlaylist();
+    setViewerPickerOpen(false);
+    setViewerPrompted(false);
+  });
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.

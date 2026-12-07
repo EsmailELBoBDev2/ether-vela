@@ -23,3 +23,9 @@ export function searchDoneFocus(query: string, search: SearchView | undefined): 
   const does = searchResultPresses(search);
   return does.length ? { to: 'result', does } : search.typeAhead && search.refreshing ? { to: 'wait' } : { to: 'field' };
 }
+
+/** A remote request can have already opened the keyboard, or briefly blurred a native editor
+ * while reopening its IME. In either case the opening frame must leave the editor alone. */
+export function focusSearchOnOpen(editorOwnsFocus: boolean, focusEntry: () => boolean): boolean {
+  return editorOwnsFocus || focusEntry();
+}

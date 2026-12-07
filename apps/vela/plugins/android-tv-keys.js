@@ -326,8 +326,33 @@ ${navigationTrace}
     return consumed
   }
 
+  private fun isVelaSearchKey(keyCode: Int): Boolean = when (keyCode) {
+    android.view.KeyEvent.KEYCODE_SEARCH, android.view.KeyEvent.KEYCODE_VOICE_ASSIST,
+    android.view.KeyEvent.KEYCODE_ASSIST -> true
+    else -> false
+  }
+
+  private fun dispatchVelaSearchKey(event: android.view.KeyEvent): Boolean {
+    if (!isVelaSearchKey(event.keyCode) || !isVelaTelevision()) return false
+    val context = reactHost?.currentReactContext ?: return false
+    if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) {
+      val payload = com.facebook.react.bridge.Arguments.createMap().apply {
+        putString("eventType", "search")
+        putInt("eventKeyAction", event.action)
+      }
+      context.emitDeviceEvent("velaAndroidTVKey", payload)
+    }
+    return true
+  }
+
+  // A React Native Modal owns its own window and forwards its key up separately.
+  override fun onDialogKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+    return dispatchVelaSearchKey(event) || super.onDialogKeyUp(keyCode, event)
+  }
+
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
+      if (dispatchVelaSearchKey(event)) return true
       val type = when (event.keyCode) {
         android.view.KeyEvent.KEYCODE_DPAD_UP -> "up"
         android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "down"
@@ -335,8 +360,6 @@ ${navigationTrace}
         android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
         android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
         android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> "select"
-        android.view.KeyEvent.KEYCODE_SEARCH, android.view.KeyEvent.KEYCODE_VOICE_ASSIST,
-        android.view.KeyEvent.KEYCODE_ASSIST -> "search"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_HEADSETHOOK -> "playPause"
         android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> "play"
         android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause"
@@ -363,17 +386,6 @@ ${navigationTrace}
             return dispatchVelaNavigationKey(event, type) || super.dispatchKeyEvent(event)
         }
         return super.dispatchKeyEvent(event)
-      }
-      if (type == "search") {
-        val context = reactHost?.currentReactContext ?: return super.dispatchKeyEvent(event)
-        if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) {
-          val payload = com.facebook.react.bridge.Arguments.createMap().apply {
-            putString("eventType", "search")
-            putInt("eventKeyAction", event.action)
-          }
-          context.emitDeviceEvent("velaAndroidTVKey", payload)
-        }
-        return true
       }
       if (type != null) {${traceNavigation ? `
         if (type == "up" || type == "down" || type == "left" || type == "right") velaRecordNavigation(event, type)` : ''}

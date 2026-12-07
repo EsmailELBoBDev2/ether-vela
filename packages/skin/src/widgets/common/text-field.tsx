@@ -3,16 +3,18 @@
 // once the keyboard closes (and would reopen the keyboard empty). A newly made field draws its
 // value, so on tvOS the field is made again whenever editing ends, and takes the focus back unless
 // editing moved it on (Next on a username focuses the password).
-import { forwardRef, useCallback, useEffect, useRef, useState, type ComponentRef, type Ref, type RefObject } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type Ref, type RefObject } from 'react';
 import { msg } from '@vela/core';
-import { Platform, Pressable, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type TextInputSubmitEditingEvent, type ViewStyle } from 'react-native';
 
 import { useRevealKeyboardField, type KeyboardFieldBounds } from '../../keyboard-viewport';
 import { useFocusStyles } from '../../focus';
 import { guidedTvFocus, systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import { FieldFrame } from './field-frame';
 import { fieldKeyboardKind } from './field-keyboard';
-import { TvKeyboard } from './tv-keyboard';
+import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { FieldEntry } from './field-entry';
+import { fillFieldEditor, splitFieldStyle } from './field-entry-layout';
 
 type Input = ComponentRef<typeof TextInput>;
 
@@ -32,7 +34,8 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const reveal = useRevealKeyboardField();
   const input = useRef<Input | null>(null);
   const frame = useRef<ComponentRef<typeof View>>(null);
-  const [focused, setFocused] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
+  const [entryFocused, setEntryFocused] = useState(false);
   const ownKeyboard = useOwnTvKeyboard();
   const fallback = ownKeyboard && !keyboardManaged && props.editable !== false && !!props.onChangeText;
   // A native editor by itself may be skipped by the D-pad focus engine.
@@ -41,48 +44,80 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const [typing, setTyping] = useState(false);
   const opener = useRef<ComponentRef<typeof Pressable>>(null);
   const framed = Platform.isTV && !!frameStyle;
+  const focused = editorFocused || entryFocused;
+  const submitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(submitTimer.current), []);
   const attach = useCallback((node: Input | null) => {
     input.current = node;
+    if (fallback) return;
     if (typeof ref === 'function') ref(node);
     else if (ref) ref.current = node;
-  }, [ref]);
+  }, [fallback, ref]);
+  useImperativeHandle(fallback ? ref : null, () => {
+    const editor = input.current!;
+    return new Proxy(editor, {
+      get(target, property, receiver) {
+        if (property === 'focus') return () => setTyping(true);
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }, [fallback, ref]);
+  const latestText = useRef(props.value ?? props.defaultValue ?? '');
+  latestText.current = props.value ?? latestText.current;
+  const closeKeyboard = () => setTyping(false);
+  const submitKeyboard = () => {
+    closeKeyboard();
+    const submit = props.onSubmitEditing;
+    if (!submit) return;
+    const text = latestText.current;
+    clearTimeout(submitTimer.current);
+    submitTimer.current = setTimeout(() => {
+      submit({ nativeEvent: { text, eventCount: 0, target: 0 } } as TextInputSubmitEditingEvent);
+    }, RETURN_FOCUS_MS + 50);
+  };
+  const paint = wrapped ? splitFieldStyle(StyleSheet.flatten(props.style)) : undefined;
   const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
   const bounds = focusBounds ?? frame;
   const field = <NativeField {...props}
+    hasTVPreferredFocus={!wrapped && props.hasTVPreferredFocus}
     focusable={fallback ? false : props.focusable}
     showSoftInputOnFocus={fallback ? false : props.showSoftInputOnFocus}
     accessible={fallback ? false : props.accessible}
     testID={fallback ? undefined : props.testID}
     onFocus={event => {
-      if (framed) setFocused(true);
+      if (framed || wrapped) setEditorFocused(true);
       props.onFocus?.(event);
       if (input.current) reveal?.(input.current, bounds.current);
     }}
-    onBlur={framed ? event => { setFocused(false); props.onBlur?.(event); } : props.onBlur}
+    onBlur={framed || wrapped ? event => { setEditorFocused(false); props.onBlur?.(event); } : props.onBlur}
     onLayout={reveal ? event => { props.onLayout?.(event); if (input.current?.isFocused()) reveal(input.current, bounds.current); } : props.onLayout}
     disableFullscreenUI={props.disableFullscreenUI ?? true}
     submitBehavior={props.submitBehavior ?? (props.returnKeyType === 'next' ? 'submit' : undefined)}
     underlineColorAndroid={props.underlineColorAndroid ?? 'transparent'}
-    style={[frameStyle && !framed && frameStyle, props.style,
+    style={[frameStyle && !framed && frameStyle, paint ? paint.text : props.style,
       Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 },
-      (framed || wrapped) && { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 },
-      wrapped && { width: '100%', height: '100%' }]} ref={attach} />;
+      (framed || wrapped) && fillFieldEditor]} ref={attach} />;
   if (wrapped) {
     const label = props.accessibilityLabel ?? props.placeholder ?? msg('ui.velaSearchKeyboard');
-    const { color, fontFamily, fontSize, fontWeight, ...box } = StyleSheet.flatten(props.style) ?? {};
-    const painted = <Pressable ref={opener} focusable accessibilityRole="button" accessibilityLabel={label}
+    const painted = <FieldEntry ref={opener} fill={framed} accessibilityRole="button" accessibilityLabel={label}
       testID={fallback ? props.testID : undefined} hasTVPreferredFocus={props.hasTVPreferredFocus}
       onPress={fallback ? () => setTyping(true) : () => input.current?.focus()}
-      onFocus={event => { setFocused(true); props.onFocus?.(event as never); }}
-      onBlur={event => { setFocused(false); props.onBlur?.(event as never); }}
-      style={[box, !framed && focused && { outlineWidth: 2, outlineColor: '#fff', outlineStyle: 'solid' }]}>
-      <View pointerEvents={fallback ? "none" : "auto"} style={{ flex: 1 }}>{field}</View>
-    </Pressable>;
+      onFocus={event => { setEntryFocused(true); props.onFocus?.(event as never); }}
+      onBlur={event => { setEntryFocused(false); props.onBlur?.(event as never); }}
+      style={[paint?.box, !framed && focused && { outlineWidth: 2, outlineColor: '#fff', outlineStyle: 'solid' }]}>
+      {fallback ? <View pointerEvents="none" style={fillFieldEditor}>{field}</View> : field}
+    </FieldEntry>;
     return <>
       {framed ? <FieldFrame ref={frame} focused={focused} style={frameStyle}>{painted}</FieldFrame> : painted}
-      {fallback && typing && <TvKeyboard kind={fieldKeyboardKind(props)} label={label} value={props.value ?? props.defaultValue ?? ''}
-        onChangeText={value => props.onChangeText?.(props.maxLength == null ? value : value.slice(0, props.maxLength))}
-        placeholder={props.placeholder} doneLabel={msg('ui.keyboardDone')} onDone={() => setTyping(false)} onClose={() => setTyping(false)}
+      {fallback && typing && <TvKeyboard kind={fieldKeyboardKind(props)} label={label} value={latestText.current}
+        onChangeText={value => {
+          const text = props.maxLength == null ? value : value.slice(0, props.maxLength);
+          latestText.current = text;
+          props.onChangeText?.(text);
+        }}
+        placeholder={props.placeholder} doneLabel={props.returnKeyType === 'next' ? 'Next' : msg('ui.keyboardDone')}
+        onDone={submitKeyboard} onClose={closeKeyboard}
         returnFocus={opener} testID={props.testID ? `${props.testID}-keyboard` : undefined} />}
     </>;
   }
