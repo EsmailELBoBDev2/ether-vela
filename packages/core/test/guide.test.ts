@@ -422,3 +422,25 @@ test('a narrower time request reuses retained complete coverage without clipping
   expect(guideQueries).toHaveLength(count);
   expect(narrow.channels[0]?.programmes[0]?.span).toBe(120);
 });
+
+test('clock ticks reuse programme artwork while updating progress and labels', async () => {
+  const { api } = fakeApi([channel(1)], [
+    programme('c1', 'First', NOW - 30 * MINUTE, NOW + 30 * MINUTE, {
+      artwork: [{ id: 'first-still', kind: 'still', tag: 'still-v1', sizes: [{ url: '/first.jpg', width: 640, height: 360 }] }],
+    }),
+  ]);
+  let imageReads = 0;
+  const sized = (url: URL) => { imageReads++; return url.href; };
+  const initial = await loadGuide(api, 0, NOW, scope(), { origin: 'https://mock.example', sized });
+  const later = advanceGuideClock(initial, NOW + MINUTE);
+  const first = initial.channels[0]?.programmes[0];
+  const updated = later.channels[0]?.programmes[0];
+  expect(imageReads).toBe(1);
+  expect(updated).toMatchObject({
+    art: 'https://mock.example/first.jpg',
+    startLabel: first?.startLabel,
+    durationLabel: first?.durationLabel,
+    remainingLabel: '29 min left',
+  });
+  expect(updated?.progress).toBeGreaterThan(first!.progress);
+});
