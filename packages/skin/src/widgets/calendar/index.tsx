@@ -21,6 +21,8 @@ import { guideLook, type GuideLook } from '../guide/look';
 
 interface Props {
   host: SkinHost;
+  pixelRatio: number;
+  artWidth: number;
   remote: boolean;
   active: boolean;
   mode: CalendarView;
@@ -109,7 +111,7 @@ export function CalendarWidget(props: Props) {
   const monthItemHeight = Math.ceil(27 * scale);
   // Each row gets an equal share of the measured grid below its date header.
   const monthSlots = Math.max(0, Math.floor(((gridHeight - gap * (weeks.length - 1)) / weeks.length - cellHeader - 2 * gap - 2) / monthItemHeight));
-  const controls = { look, remote, active: active && sheetDay === null && !filtersOpen, scale };
+  const controls = { look, remote, active: active && sheetDay === null && !filtersOpen, scale, pixelRatio: props.pixelRatio, artWidth: props.artWidth };
   const toolbarControls = { ...controls, height: controlHeight, compact: compactToolbar,
     fontSize: compactToolbar ? 11 : length('14px') };
   const periodRoom = pageWidth - toolbarControlsWidth - toolbarGap;
@@ -214,7 +216,7 @@ export function CalendarWidget(props: Props) {
   </View>;
 }
 
-type Controls = { look: Look; remote: boolean; active: boolean; scale: number };
+type Controls = { look: Look; remote: boolean; active: boolean; scale: number; pixelRatio: number; artWidth: number };
 
 function dayText(locale: string, date: string, options: Intl.DateTimeFormatOptions) {
   return dateText(locale, { ...options, timeZone: 'UTC' }, parseDay(date));
@@ -357,7 +359,8 @@ const MonthEvent = memo(function MonthEvent({ event, height, width, open, ...con
     height, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap, paddingHorizontal: padding,
     borderWidth: 1, borderColor: look.edge, borderRadius: 5 * scale, backgroundColor: look.control,
   }}>
-    <EventArtwork event={event} placeholder={look.logoTile} style={{ width: art, aspectRatio: 1.1, borderRadius: 3 }} />
+    <EventArtwork event={event} artWidth={controls.artWidth} pixelRatio={controls.pixelRatio}
+      drawnWidth={art} placeholder={look.logoTile} style={{ width: art, aspectRatio: 1.1, borderRadius: 3 }} />
     <View style={{ flex: 1, minWidth: 0 }}>
       <TitleLines title={title} width={width - (art ? art + gap : 0) - 2 * padding - 2}
         size={Math.max(8, 12 * scale)} limit={2} minimum={narrow ? 6 : undefined} look={look} />
@@ -390,7 +393,8 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
     style={{ borderWidth: 1, borderColor: look.edge, borderRadius: look.radiusTile, flexShrink: 0,
       overflow: 'hidden', backgroundColor: look.control, flexDirection: sheet ? 'row' : 'column',
       ...(sheet && { alignItems: 'center', padding: 6 * scale, gap: 10 * scale }) }}>
-    <EventArtwork event={event} placeholder={look.logoTile} style={{
+    <EventArtwork event={event} artWidth={controls.artWidth} pixelRatio={controls.pixelRatio}
+      drawnWidth={sheet ? 96 * scale : width - 2} placeholder={look.logoTile} style={{
       width: sheet ? 96 * scale : '100%', aspectRatio: !sheet && narrow ? 2 : 1.7, backgroundColor: look.logoTile,
       ...(sheet && { borderRadius: look.radiusCell }),
     }} />
@@ -410,14 +414,18 @@ const EventCard = memo(function EventCard({ event, locale, timezone, open, sheet
   </Control>;
 });
 
-function EventArtwork({ event, style, placeholder }: {
+function EventArtwork({ event, style, placeholder, drawnWidth, artWidth, pixelRatio }: {
   event: DisplayEvent;
   style: Pick<ViewStyle, 'width' | 'aspectRatio' | 'borderRadius' | 'backgroundColor'>;
   placeholder: string;
+  drawnWidth: number;
+  artWidth: number;
+  pixelRatio: number;
 }) {
   if (!event.artwork) return null;
   if (event.hideArtwork) return <View testID="calendar-hidden-art" style={[style, { backgroundColor: placeholder }]} />;
-  return <Image source={event.artwork} recyclingKey={event.id} contentFit="cover" style={style} />;
+  const source = event.artwork({ width: drawnWidth, height: drawnWidth / Number(style.aspectRatio), pixelRatio, artWidth });
+  return source ? <Image source={source} recyclingKey={event.id} contentFit="cover" style={style} /> : null;
 }
 
 function TitleLines({ title, width, size, limit, minimum, look }: {
