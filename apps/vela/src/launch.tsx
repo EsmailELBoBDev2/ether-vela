@@ -26,6 +26,7 @@ export function LaunchGate({ ready, brandingReady, branding, children }: { ready
   const duration = still ? 160 : 420;
   return <View style={styles.root}>
     <Animated.View pointerEvents={visible ? 'none' : 'auto'} accessibilityElementsHidden={visible}
+      {...(Platform.OS === 'web' ? { inert: visible } : {})}
       importantForAccessibility={visible ? 'no-hide-descendants' : 'auto'}
       style={[styles.root, { opacity: visible ? 0 : 1 }, stage === 'exit' && fade(false, duration)]}>
       {children}

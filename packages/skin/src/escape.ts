@@ -203,11 +203,12 @@ interface ScopeProps {
   guide?: { current: Focusable | null };
   guidedTVModal?: boolean;
   navMenu?: { width: number; headerBottom: number };
+  webNavMenuId?: string;
   children: ReactNode;
 }
 
 /** Wraps a node that names `escape` flags: registers its scope and counts it for its descendants. */
-export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu, children }: ScopeProps) {
+export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu, webNavMenuId, children }: ScopeProps) {
   const host = useHost();
   const active = useContext(ScreenActive);
   const level = useContext(Level) + 1;
@@ -216,7 +217,24 @@ export function EscapeScope({ flags, returnFocus, guide, guidedTVModal, navMenu,
   const open = active && selectEnv(host.env, 'flags', `scope:${flags.join(',')}`, open => scopeOpen(flags, open));
   const modal = !!navMenu || guidedTVModal;
   const anchored = !!navMenu;
+  const overflow = webNavMenuId ? host.env.navOut : undefined;
+  const webMenuFocusEntered = useRef(false);
   const [anchor, setAnchor] = useState<{ right: number; bottom: number }>();
+  useLayoutEffect(() => {
+    if (!open || !webNavMenuId) {
+      webMenuFocusEntered.current = false;
+      return;
+    }
+    const opener = returnFocus ? targets.get(returnFocus)?.view ?? domElement(returnFocus) : undefined;
+    const focused = document.activeElement;
+    // A fitted row that leaves More drops focus to the body. Claim the first committed row
+    // on open or after that loss, keeping focus where the viewer moved it otherwise.
+    if (!webMenuFocusEntered.current || focused === document.body || focused === opener) {
+      focusElement(webNavMenuId);
+      webMenuFocusEntered.current = document.getElementById(webNavMenuId)?.contains(document.activeElement) ?? false;
+    }
+  }, [open, overflow, returnFocus, webNavMenuId]);
+
   useLayoutEffect(() => {
     if (!open || !anchored || !returnFocus) return;
     const opener = targets.get(returnFocus)?.view ?? domElement(returnFocus);

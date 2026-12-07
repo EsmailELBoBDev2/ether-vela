@@ -1002,7 +1002,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       if (ctx.screen && host.screenPress) host.screenPress(screenPress(press, arg, node, ctx, env));
       else host.dispatch(press.action, arg);
       // press.focus: the element the action draws (a drawer's first row) takes focus once drawn.
-      if (focus) requestAnimationFrame(() => focusElement(focus));
+      if (focus && !(web && focus === 'vela-more-menu')) requestAnimationFrame(() => focusElement(focus));
     });
     // A toggle opens what its flag names (a menu, a drawer): it says whether that is open.
     const toggledFlag = press?.action === 'toggle' && press.arg ? fill(press.arg, ctx, env) : '';
@@ -1179,6 +1179,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
         navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
+        webNavMenuId={web && node.id === 'vela-more-menu' ? node.id : undefined}
         guidedTVModal={tvModal}>
         {element}
       </EscapeScope>

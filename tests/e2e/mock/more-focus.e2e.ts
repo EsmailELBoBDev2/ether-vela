@@ -4,19 +4,46 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('More destinations', () => {
-  test('opening More over a Listen library focuses the first row and Escape returns to More', async ({ app, browser, screen }) => {
+  test('opening More over a Listen library keeps focus through relayout and returns it on Escape', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
-    await browser.setViewport({ width: 1280, height: 800 });
-    await app.open('/vela/library/audiobooks');
     const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await browser.setViewport({ width: 1000, height: 800 });
+    const bootstrap = '**/vela/v0/bootstrap*';
+    const releaseBootstrap = Promise.withResolvers<void>();
+    const cover = page.getByTestId('vela-launch');
+    await page.route(bootstrap, async route => {
+      await releaseBootstrap.promise;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await page.goto(new URL('/vela/library/audiobooks', page.url()).href, { waitUntil: 'domcontentloaded' });
+      await cover.waitFor({ state: 'visible' });
+      await cover.locator('..').locator(':scope > [inert]').waitFor({ state: 'attached' });
+    } finally {
+      releaseBootstrap.resolve();
+    }
+    await cover.waitFor({ state: 'detached' });
     const trigger = page.getByTestId('nav-more');
     await trigger.press('Enter');
     const first = page.locator('#vela-more-menu [data-testid^="nav-more-"]').first();
     await first.waitFor({ state: 'visible' });
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
+    const firstDestination = await first.getAttribute('data-testid');
+
+    // A destination that now fits on the bar leaves the open menu, along with its focus target.
+    await browser.setViewport({ width: 1280, height: 800 });
+    await expect.poll(async () => {
+      const active = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+      const destination = await first.getAttribute('data-testid');
+      return !!destination && destination !== firstDestination && destination === active;
+    }).toBe(true);
     await app.screenshot('more-focus-over-audiobooks');
-    await first.press('Escape');
+    await page.keyboard.press('Escape');
     await first.waitFor({ state: 'hidden' });
     await expect.poll(() => trigger.evaluate(row => row === document.activeElement)).toBe(true);
+
+    await page.getByRole('button', { name: 'Search', exact: true }).focus();
+    await trigger.click();
+    await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
   });
 });
