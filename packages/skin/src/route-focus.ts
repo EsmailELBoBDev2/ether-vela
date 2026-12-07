@@ -13,6 +13,7 @@ import type { Focusable } from './escape';
 import { interruptsReturnFocus, isOpeningDirection } from './route-focus-policy';
 import { firstFocus, type RouteFocus } from './first-focus';
 import { viewerScrolledSince } from './opening-scroll';
+import { LaunchInteractive } from './launch-signal';
 
 export type { RouteFocus } from './first-focus';
 
@@ -36,6 +37,8 @@ function listen(): void {
 
 /** The route's first focus for directional clients; native touch leaves focus to the viewer. */
 export function useRouteFocus(enabled = Platform.isTV): RouteFocus | null {
+  const interactive = useContext(LaunchInteractive);
+  enabled = enabled && interactive;
   if (Platform.isTV && enabled) listen();
   return useMemo(() => enabled ? firstFocus({
     move, viewerMovedSince, pressedSince,

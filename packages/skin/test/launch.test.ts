@@ -1,5 +1,20 @@
 import { expect, test } from 'bun:test';
-import { launchReady, launchDelay, fontLoadRevision, searchlightGeometry } from '../../../apps/vela/src/launch-state';
+import { advanceLaunch, launchReady, launchDelay, fontLoadRevision, searchlightGeometry } from '../../../apps/vela/src/launch-state';
+
+test('readiness and late timers cannot bring back a fading or finished launch cover', () => {
+  expect(advanceLaunch('waiting', 'fade')).toBe('waiting');
+  const armed = advanceLaunch('waiting', 'ready');
+  expect(armed).toBe('armed');
+  expect(advanceLaunch(armed, 'finish')).toBe('armed');
+  const fading = advanceLaunch(armed, 'fade');
+  expect(fading).toBe('exit');
+  expect(advanceLaunch(fading, 'ready')).toBe(fading);
+  const finished = advanceLaunch(fading, 'finish');
+  expect(finished).toBe('done');
+  expect(advanceLaunch(finished, 'ready')).toBe(finished);
+  expect(advanceLaunch(finished, 'fade')).toBe(finished);
+  expect(advanceLaunch(finished, 'finish')).toBe(finished);
+});
 
 test('launch waits for the first rendered answer, including failures and signed-out routing', () => {
   expect(launchReady('offline', 'idle', true, true, false)).toBe(true);

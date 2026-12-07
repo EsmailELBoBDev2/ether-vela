@@ -1,5 +1,12 @@
 /** Launch is a one-way latch, independent of routes, refreshes and later sign-ins. */
-export type LaunchStage = 'intro' | 'exit' | 'done';
+export type LaunchStage = 'waiting' | 'armed' | 'exit' | 'done';
+
+export function advanceLaunch(stage: LaunchStage, event: 'ready' | 'fade' | 'finish'): LaunchStage {
+  if (stage === 'waiting' && event === 'ready') return 'armed';
+  if (stage === 'armed' && event === 'fade') return 'exit';
+  if (stage === 'exit' && event === 'finish') return 'done';
+  return stage;
+}
 export const LAUNCH_BUILD_MS = 2260 + 260; // The final letter has finished lighting.
 export function launchDelay(elapsed: number, still: boolean): number {
   return Math.max(0, (still ? 0 : LAUNCH_BUILD_MS) - elapsed);
