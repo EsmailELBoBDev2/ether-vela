@@ -7,7 +7,8 @@ import { advanceGuideClock, loadGuide, time, guideRetry, VelaError, type Images,
 import type { LiveSource } from './source';
 import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
-import { guideFailure } from './diagnostics';
+import { guideFailure, navigationTiming } from './diagnostics';
+import { guideClockWork } from './clock-work';
 import { coversRange, timeWindow } from './navigation';
 import { guideDayOffset, prependOffset, requestedDays, timeline } from './timeline';
 
@@ -34,8 +35,21 @@ interface GuideTiming {
   now(): number;
   set(callback: () => void, delay: number): ReturnType<typeof setTimeout>;
   clear(timer: ReturnType<typeof setTimeout> | undefined): void;
+  idle?(callback: () => void): () => void;
 }
-const REAL_TIME: GuideTiming = { now: () => Date.now(), set: (callback, delay) => setTimeout(callback, delay), clear: timer => clearTimeout(timer) };
+const REAL_TIME: GuideTiming = {
+  now: () => Date.now(),
+  set: (callback, delay) => setTimeout(callback, delay),
+  clear: timer => clearTimeout(timer),
+  idle(callback) {
+    if (typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function') {
+      const id = requestIdleCallback(callback);
+      return () => cancelIdleCallback(id);
+    }
+    const timer = setTimeout(callback, 0);
+    return () => clearTimeout(timer);
+  },
+};
 
 export interface LiveOptions {
   /** Deterministic guide scheduling; hosts normally use the system clock. */
@@ -67,6 +81,7 @@ export class LiveController {
   private disposed = false;
   private readonly backoff: ReturnType<typeof guideRetry>;
   private readonly timing: GuideTiming;
+  private readonly clockWork: ReturnType<typeof guideClockWork>;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly listeners = new Set<() => void>();
   private readonly surfaces = new Map<Surface, { count: number; previews: number }>();
@@ -101,6 +116,7 @@ export class LiveController {
 
   constructor(private readonly options: LiveOptions) {
     this.timing = options.timing ?? REAL_TIME;
+    this.clockWork = guideClockWork(this.timing, () => this.projectClock());
     this.backoff = guideRetry(options.scope);
     this.tile = new Tile(
       options.source,
@@ -365,7 +381,11 @@ export class LiveController {
     this.watchZap.cancel();
   }
 
+  /** Remote movement takes precedence over the next full clock projection. */
+  guideInput(): void { this.clockWork.input(); }
+
   dispose(): void {
+    this.clockWork.clear();
     this.disposed = true;
     ++this.loadGeneration;
     this.surfaces.clear();
@@ -405,12 +425,17 @@ export class LiveController {
   /** Start or stop the clock with the surfaces, and re-decide the tile. */
   private sync(): void {
     if (this.disposed) return;
-    if (this.active && this.timer === undefined) { this.pendingRead = {}; this.tick(); this.fetch(); }
+    if (this.active && this.timer === undefined) {
+      this.pendingRead = {};
+      this.tick(true);
+      this.fetch();
+    }
     if (!this.active && this.timer !== undefined) {
       this.timing.clear(this.timer);
       this.timer = undefined;
     }
     if (!this.active) {
+      this.clockWork.clear();
       this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
       this.timing.clear(this.retryTimer); this.retryTimer = undefined;
       this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
@@ -419,9 +444,17 @@ export class LiveController {
     this.emit();
   }
 
-  private tick = (): void => {
+  private tick = (opening = false): void => {
+    const now = this.timing.now();
+    this.timer = this.timing.set(this.tick, MINUTE - (now % MINUTE) + 50);
+    if (opening) this.projectClock();
+    else this.clockWork.request();
+  };
+
+  private projectClock(): void {
+    if (!this.active || this.disposed) return;
+    const measure = navigationTiming('guide clock projection');
     this.now = this.timing.now();
-    this.timer = this.timing.set(this.tick, MINUTE - (this.now % MINUTE) + 50);
     if (this.load === 'idle') this.load = 'loading';
     const advanced = new Map<number, GuideModel>();
     let shift = 0;
@@ -446,7 +479,8 @@ export class LiveController {
     }
     this.prefetchClock();
     this.emit();
-  };
+    measure?.();
+  }
 
   /** Load missing coverage or explicitly revalidate an open/resume; never a clock tick. */
   private fetch(): void {

@@ -1048,6 +1048,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
           const visible = isFocusVisible(event.currentTarget);
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
+          if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {
             const shelfFocused = visible && !inHeader && !inHero && !!ctx.row;
             header.paint.setRowFocused(shelfFocused);

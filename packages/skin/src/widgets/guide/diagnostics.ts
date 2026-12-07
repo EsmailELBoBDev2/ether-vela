@@ -14,6 +14,18 @@ export function guideRender(part: 'grid' | 'row' | 'marker' | 'cell' | 'drawing'
   return part === 'marker' ? JSON.stringify(counts) : '';
 }
 
+/** JS timestamps pair event handling and layout-effect commits with the separate HDMI run. */
+export function navigationTiming(phase: string, counts = false) {
+  if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
+  const start = performance.now();
+  const at = Date.now();
+  return () => {
+    const renders = (globalThis as typeof globalThis & { __velaGuideRenders?: Record<string, number> }).__velaGuideRenders;
+    console.info('Vela nav profile', phase, at, Math.round((performance.now() - start) * 10) / 10,
+      counts ? JSON.stringify(renders) : '');
+  };
+}
+
 /** JS animation-frame intervals; these are not compositor/GPU frame timings. */
 export function startGuideFrames() {
   if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
