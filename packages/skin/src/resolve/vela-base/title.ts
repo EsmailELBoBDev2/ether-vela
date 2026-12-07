@@ -1097,7 +1097,14 @@ export const titleLoading: Node = {
   small: { ...sideSmall } as Style,
   children: [
     bone('90px', '10px', 4),
-    bone('min(620px, 60%)', '72px', 10, { width: '85%', height: '44px' }),
+    {
+      type: 'text', testId: 'title-opening-heading', text: '{env.openingTitle}',
+      when: [{ test: 'env.openingTitle' }], role: 'heading', level: 1,
+      style: { ...display, 'font-size': '56px', 'line-height': '1.08' },
+      small: { 'font-size': '36px' },
+    },
+    { ...bone('min(620px, 60%)', '72px', 10, { width: '85%', height: '44px' }),
+      when: [{ test: 'env.openingTitle', not: true }] },
     bone('260px', '14px', 4),
     bone('min(560px, 55%)', '52px', 8, { width: '100%' }),
     bone('170px', '56px', 28),

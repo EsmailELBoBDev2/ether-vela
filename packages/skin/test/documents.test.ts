@@ -60,6 +60,20 @@ test('title routes get one loading branch and keep an authored replacement', () 
   expect(find(fallback, true)).toEqual([]);
 });
 
+test('a season heading from its poster is visible while detail loads', () => {
+  const tree = resolveDocument(cinematicDoc, 1280).routes.title!;
+  const ctx = { index: 0 };
+  const headings = (node: RNode, env: Env): string[] => {
+    if (!holds(node.when, ctx, env)) return [];
+    if (node.kind === 'text' && node.testId === 'title-opening-heading') return [fill(node.text, ctx, env)];
+    return node.kind === 'box' ? node.children.flatMap(child => headings(child, env)) : [];
+  };
+  const env = { route: 'title', load: 'loading' } as Env;
+  expect(headings(tree, env)).toEqual([]);
+  expect(headings(tree, { ...env, openingTitle: 'Season 2' })).toEqual(['Season 2']);
+  expect(headings(tree, { ...env, openingTitle: 'Season 2', load: 'ready' })).toEqual([]);
+});
+
 test('every built-in person route reuses its title close and library card', () => {
   const walk = (node: RNode, predicate: (node: RNode) => boolean): boolean => predicate(node)
     || node.kind === 'box' && node.children.some(child => walk(child, predicate))

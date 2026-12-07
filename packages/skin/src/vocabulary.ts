@@ -87,6 +87,8 @@ export interface Env {
   homeLoading: boolean;
   homeSlow: boolean;
   detail?: DetailModel;
+  /** Heading already known from the list that opened a loading title. */
+  openingTitle?: string;
   hasVersions?: boolean;
   versionLabel?: string;
   season: string;
@@ -507,6 +509,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'env.homeHasMore': (_, e) => (e.home ? yes(e.home.nextCursor !== '') : ''),
   'env.route': (_, e) => e.route,
   'env.load': (_, e) => e.load,
+  'env.openingTitle': (_, e) => e.openingTitle ?? '',
   'env.loadMessage': (_, e) => t(e.loadFailure === 'not-found'
     ? 'ui.titleNotFound'
     : e.loadFailure === 'temporary' ? 'ui.titleTemporarilyUnavailable' : 'ui.titleLoadFailed'),
