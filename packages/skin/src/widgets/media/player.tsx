@@ -13,7 +13,8 @@ import { focusElement, focusTarget } from '../../escape';
 import { useHost } from '../../host';
 import { NO_RING, useInteraction } from '../common/controls';
 import { useMediaActions } from './context';
-import { measureScrubTrack, scrubPosition, scrubResult, type ScrubGesture } from '../player/scrub-gesture';
+import { scrubPosition } from '../player/scrub-gesture';
+import { useTrackScrub } from '../player/use-track-scrub';
 import { MediaGlyph } from './icons';
 import { alpha, Cover, ListRow, RoundButton, TextLink, useMediaLook } from './parts';
 import { Arrive, MOTION, Presence, useLast } from '../../presence';
@@ -102,29 +103,15 @@ export function MiniPlayer({ onOpen, bottom }: { onOpen(): void; bottom: number 
  * the time under the pointer; press or drag anywhere along it to seek. */
 function MiniScrubber({ position, duration, onSeek, onPreview }: { position: number; duration: number; onSeek(seconds: number): void; onPreview(seconds: number | null): void }) {
   const m = useMediaLook();
-  const ref = useRef<ComponentRef<typeof View>>(null);
-  const gesture = useRef<ScrubGesture | null>(null);
-  const [drag, setDrag] = useState<number | null>(null);
+  const { track: ref, preview: drag, handlers } = useTrackScrub(duration, onSeek);
   const [hover, setHover] = useState<number | null>(null);
   const live = duration > 0;
   const shown = drag ?? position;
   const fraction = live ? Math.min(1, Math.max(0, shown / duration)) : 0;
   const active = drag !== null || hover !== null;
-  const preview = drag ?? hover;
+  const preview = live ? drag ?? hover : null;
   useEffect(() => { onPreview(preview); }, [preview, onPreview]);
-  useEffect(() => {
-    if (live) return;
-    gesture.current = null;
-    setDrag(null);
-    setHover(null);
-  }, [live]);
-  const update = (press: ScrubGesture) => {
-    const result = scrubResult(press, duration);
-    setDrag(result.preview);
-    if (result.seek === null) return;
-    gesture.current = null;
-    onSeek(result.seek);
-  };
+  useEffect(() => { if (!live) setHover(null); }, [live]);
   const previewPointer = (event: { currentTarget: HTMLElement; clientX: number }) => {
     const { x, width } = event.currentTarget.getBoundingClientRect();
     setHover(scrubPosition(event.clientX, { x, width }, duration));
@@ -143,31 +130,9 @@ function MiniScrubber({ position, duration, onSeek, onPreview }: { position: num
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={event => onSeek(position + (event.nativeEvent.actionName === 'increment' ? 10 : -10))}
       onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
-      onResponderGrant={event => {
-        const press: ScrubGesture = { pageX: event.nativeEvent.pageX, released: false };
-        gesture.current = press;
-        const track = ref.current;
-        if (track) measureScrubTrack(track, bounds => {
-          if (gesture.current !== press) return;
-          press.bounds = bounds;
-          update(press);
-        });
-      }}
-      onResponderMove={event => {
-        const press = gesture.current;
-        if (!press || press.released) return;
-        press.pageX = event.nativeEvent.pageX;
-        update(press);
-      }}
-      onResponderRelease={event => {
-        setHover(null);
-        const press = gesture.current;
-        if (!press) return;
-        press.pageX = event.nativeEvent.pageX;
-        press.released = true;
-        update(press);
-      }}
-      onResponderTerminate={() => { gesture.current = null; setDrag(null); setHover(null); }}
+      {...handlers}
+      onResponderRelease={event => { setHover(null); handlers.onResponderRelease(event); }}
+      onResponderTerminate={() => { setHover(null); handlers.onResponderTerminate(); }}
       {...(pointer as object)}
       style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 10, justifyContent: 'flex-end' }, web ? ({ cursor: 'pointer' } as ViewStyle) : {}]}>
       <View style={{ height: active ? 6 : 3, backgroundColor: m.ui.track }}>
@@ -201,14 +166,10 @@ function PlayButton({ playing, size, onPress, testID, nativeID, preferred, focus
 /** A seek bar: drag or press anywhere; arrow keys step ten seconds. */
 function Scrubber({ position, duration, onSeek, chapters }: { position: number; duration: number; onSeek(seconds: number): void; chapters: AudioState['chapters'] }) {
   const m = useMediaLook();
-  const ref = useRef<ComponentRef<typeof View>>(null);
-  const bounds = useRef({ x: 0, width: 1 });
-  const [drag, setDrag] = useState<number | null>(null);
+  const { track: ref, preview: drag, handlers } = useTrackScrub(duration, onSeek);
   const [focus, setFocus] = useState(false);
   const shown = drag ?? position;
   const fraction = duration > 0 ? Math.min(1, Math.max(0, shown / duration)) : 0;
-  const at = (pageX: number) => Math.min(1, Math.max(0, (pageX - bounds.current.x) / Math.max(1, bounds.current.width))) * duration;
-  const measure = (then: () => void) => ref.current?.measureInWindow((x: number, _y: number, width: number) => { bounds.current = { x, width }; then(); });
   const keys = web ? { onKeyDown: (event: KeyboardEvent) => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); onSeek(position + (event.key === 'ArrowLeft' ? -10 : 10)); }
   } } : {};
@@ -220,10 +181,7 @@ function Scrubber({ position, duration, onSeek, chapters }: { position: number; 
         onAccessibilityAction={event => onSeek(position + (event.nativeEvent.actionName === 'increment' ? 10 : -10))}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
-        onResponderGrant={event => { const x = event.nativeEvent.pageX; measure(() => setDrag(at(x))); }}
-        onResponderMove={event => setDrag(at(event.nativeEvent.pageX))}
-        onResponderRelease={event => { const to = at(event.nativeEvent.pageX); setDrag(null); onSeek(to); }}
-        onResponderTerminate={() => setDrag(null)}
+        {...handlers}
         {...(keys as object)}
         style={[NO_RING, { height: 22, justifyContent: 'center', borderRadius: 6 }, web ? ({ cursor: 'pointer' } as ViewStyle) : {},
           focus ? m.box({ 'box-shadow': `0px 0px 0px 2px ${m.ui.focusHalo}` }) : {},

@@ -253,7 +253,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useRouteSession(state);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
   const hidden = homeHiddenLibraries(state);
-  useTopShelf(auth, state.home, hidden);
+  useTopShelf(auth, state.home, state.playerSettings.episodeSpoilers, hidden);
   useEffect(() => store.home.readOnHidden(), [hidden, store]);
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { SheetModal } from '@vela/skin/src/widgets/common/sheet-modal';
 import { useVela } from '../vela';
 import { useReducedMotion } from 'react-native-reanimated';
+import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { Arrive } from '@vela/skin/src/presence';
 
 const DraggableRow = View as unknown as (props: Record<string, unknown>) => React.JSX.Element;
@@ -14,6 +15,7 @@ const DraggableRow = View as unknown as (props: Record<string, unknown>) => Reac
 export function PlaylistManager({ playlistId }: { playlistId: string }) {
   const { store } = useVela();
   const model = useVelaState(state => state.collections[playlistId]?.value);
+  const spoilers = useVelaState(state => state.playerSettings.episodeSpoilers);
   const notice = useVelaState(state => state.playlists.notice);
   const still = useReducedMotion();
   const [open, setOpen] = useState(false);
@@ -57,7 +59,8 @@ export function PlaylistManager({ playlistId }: { playlistId: string }) {
           {!model.smart ? <View style={styles.rename}><TextField accessibilityLabel="Playlist name" value={name} onChangeText={setName} style={styles.input} />
             <Pressable accessibilityRole="button" disabled={!name.trim() || name.trim() === model.name} onPress={() => void store.playlists.rename(playlistId, name)} style={styles.save}><Text style={styles.buttonText}>Rename</Text></Pressable></View> : null}
           <ScrollView style={styles.list} contentContainerStyle={{ gap: 7 }}>
-            {model.items.map((item, index) => {
+            {model.items.map((entry, index) => {
+              const item = episodeSpoilerCard(entry, spoilers);
               return <DraggableRow key={item.entryId ?? item.id} ref={(value: ComponentRef<typeof View> | null) => { if (item.entryId && value) rows.current.set(item.entryId, value); }} style={[styles.row, dragging === item.entryId && styles.dragging]}>
               {!model.smart ? Platform.OS === 'web'
                 ? createElement('div', {
