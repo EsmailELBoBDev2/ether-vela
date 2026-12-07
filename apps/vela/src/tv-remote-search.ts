@@ -3,11 +3,14 @@ import { focusElement } from '@vela/skin/src/escape';
 import { receivesRemoteSearch } from '@vela/skin/src/tv-focus';
 import { pressed, useRemote } from '@vela/skin/src/widgets/player/remote';
 import { router } from './router';
+import { allowsTvRemoteSearch } from './tv-remote-search-policy';
 
-export function useTvRemoteSearch(pathname: string, signedIn: boolean): void {
+export function useTvRemoteSearch(pathname: string, signedIn: boolean, closeOverlays: () => void): void {
   const [request, setRequest] = useState(0);
   useRemote(event => {
     if (!signedIn || !receivesRemoteSearch() || event.eventType !== 'search' || !pressed(event)) return;
+    if (!allowsTvRemoteSearch(pathname)) return;
+    closeOverlays();
     setRequest(value => value + 1);
     if (pathname !== '/search') router.navigate('/search');
   });

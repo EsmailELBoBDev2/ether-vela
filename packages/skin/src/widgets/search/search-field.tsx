@@ -1,3 +1,4 @@
+import { focusSearchOnOpen } from './focus-policy';
 // The shared Search page field, drawn in the active document's control style.
 import { FocusPressable as Pressable } from '../../focus';
 import { Pressable as PlainPressable } from 'react-native';
@@ -124,7 +125,7 @@ export function SearchField() {
     closeKeyboard(text);
     submit(text);
   };
-  const input = useSearchFocus();
+  const { input, editorOwnsFocus } = useSearchFocus(ownSearchKeyboard ? openKeyboard : undefined);
   const clearing = useRef<{ native: string; controlled?: string; query: string; key?: TextInputKeyPressEvent['nativeEvent'] }>(undefined);
 
   useEffect(() => {
@@ -184,10 +185,10 @@ export function SearchField() {
   useEffect(() => {
     if (!interactive || !active || opened.current) return;
     const task = requestAnimationFrame(() => {
-      opened.current = focusElement('vela-search');
+      opened.current = focusSearchOnOpen(editorOwnsFocus(), () => focusElement('vela-search'));
     });
     return () => cancelAnimationFrame(task);
-  }, [active, interactive]);
+  }, [active, interactive, editorOwnsFocus]);
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {
@@ -213,7 +214,7 @@ export function SearchField() {
         {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
         <Frame ref={frame as never} style={styles.entry} {...tvProps}>
           <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-          <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
+          <PlainPressable focusable={false} accessible={false} onPress={ownSearchKeyboard ? openKeyboard : () => input.current?.focus()} style={styles.edit}>
             <TextField keyboardManaged
               ref={input}
               focusBounds={fieldBounds}
@@ -227,7 +228,8 @@ export function SearchField() {
               returnKeyType="search"
               testID="search-0"
               nativeID="vela-search"
-              focusable
+              focusable={!ownSearchKeyboard}
+              showSoftInputOnFocus={!ownSearchKeyboard}
               onSubmitEditing={() => submit()}
               onKeyPress={keyPressed}
               onFocus={() => focus(true)}

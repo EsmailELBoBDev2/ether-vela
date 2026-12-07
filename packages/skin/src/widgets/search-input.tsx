@@ -4,6 +4,7 @@ import { useContext, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable as PlainPressable, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../focus';
+import { FieldEntry } from './common/field-entry';
 import { TextField } from './common/text-field';
 import { SearchKeyboard } from './search/search-keyboard';
 import { guidedTvFocus, useOwnTvKeyboard } from '../tv-focus';
@@ -29,7 +30,8 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     setTyping(on);
     host.setFlag('search-focused', on);
   };
-  const input = useSearchFocus();
+  const openKeyboard = () => keyboard(true);
+  const { input } = useSearchFocus(ownKeyboard ? openKeyboard : undefined);
   // Android TV: the field the keyboard opened from, and Done's move to the first result.
   const entry = useRef<Focusable | null>(null);
   const doneFocus = useSearchDoneFocus(entry, query.text, host.env.search);
@@ -76,10 +78,14 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       </Pressable>
     );
   }
+  const guided = guidedTvFocus() && !ownKeyboard;
+  const Entry = guided ? FieldEntry : PlainPressable;
   const field = (
-    <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()}
+    <Entry ref={guided ? entry as never : undefined} focusable={guided} accessible={guided}
+      accessibilityLabel={label ?? msg('ui.searchYourLibrary')}
+      onPress={ownKeyboard ? openKeyboard : () => input.current?.focus()}
       style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}>
-      <TextField keyboardManaged ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
+      <TextField keyboardManaged ref={input} focusable={!ownKeyboard} showSoftInputOnFocus={!ownKeyboard} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
         maxFontSizeMultiplier={inherited.maxFontSizeMultiplier}
         placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
         onSubmitEditing={() => submit(query.text)} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
@@ -87,14 +93,14 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
         onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
         style={[query.text === '' && !guidedTvFocus() ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
-    </PlainPressable>
+    </Entry>
   );
   if (!ownKeyboard) return field;
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {field}
-        <VelaKeyboardButton labelStyle={quiet} control={entry} onPress={() => keyboard(true)} />
+        <VelaKeyboardButton labelStyle={quiet} control={entry} onPress={openKeyboard} />
       </View>
       <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />
       {typing && (

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { searchDoneFocus, shouldRefocusSearch } from '../src/widgets/search/focus-policy';
+import { focusSearchOnOpen, searchDoneFocus, shouldRefocusSearch } from '../src/widgets/search/focus-policy';
 import { searchResultPresses } from '../src/widgets/search/vocabulary';
 import type { SearchView } from '../src/widgets/search/model';
 
@@ -61,4 +61,10 @@ test('grouped Done waits for results, then focuses an answering server while ano
     { ref: 'origin-result', card: card('t1'), viewer: 'v', policy: 'p' },
   ] };
   expect(searchDoneFocus('observ', search)).toEqual({ to: 'result', does: ['openSearchResult:origin-result', 'searchScope:current'] });
+});
+
+test('opening frame leaves an active or remotely requested editor alone', () => {
+  expect(focusSearchOnOpen(true, () => { throw new Error('editor focus was stolen'); })).toBe(true);
+  expect(focusSearchOnOpen(false, () => true)).toBe(true);
+  expect(focusSearchOnOpen(false, () => false)).toBe(false);
 });
