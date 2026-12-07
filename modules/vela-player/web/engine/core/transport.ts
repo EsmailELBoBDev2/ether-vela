@@ -27,6 +27,8 @@ export function pauseCore(context: CoreContext) {
 }
 
 export async function playCore(context: CoreContext) {
+  const resuming = !context.intent.playing;
+  if (resuming) context.decode.lastPresentationAt = performance.now();
   context.intent.playing = true;
   const source = context.session.source,
     window = source?.kind === 'hls' && source.live ? source.segments.liveWindow : undefined;
@@ -56,6 +58,7 @@ export async function playCore(context: CoreContext) {
   }
   if (context.session.audio) await context.session.source?.audio.play();
   if (context.decode.epoch !== run || context.lifecycle.closed || !context.intent.playing) return;
+  if (resuming) context.decode.lastPresentationAt = performance.now();
   context.clock.setPlaying(true);
   context.scheduler.start();
   if (context.lifecycle.state === 'paused') context.lifecycle.state = 'playing';
