@@ -427,9 +427,7 @@ export class LiveController {
     if (this.disposed) return;
     if (this.active && this.timer === undefined) {
       this.pendingRead = {};
-      this.now = this.timing.now();
-      this.tick();
-      if (this.load === 'idle') this.load = 'loading';
+      this.tick(true);
       this.fetch();
     }
     if (!this.active && this.timer !== undefined) {
@@ -446,16 +444,18 @@ export class LiveController {
     this.emit();
   }
 
-  private tick = (): void => {
+  private tick = (opening = false): void => {
     const now = this.timing.now();
     this.timer = this.timing.set(this.tick, MINUTE - (now % MINUTE) + 50);
-    this.clockWork.request();
+    if (opening) this.projectClock();
+    else this.clockWork.request();
   };
 
   private projectClock(): void {
     if (!this.active || this.disposed) return;
     const measure = navigationTiming('guide clock projection');
     this.now = this.timing.now();
+    if (this.load === 'idle') this.load = 'loading';
     const advanced = new Map<number, GuideModel>();
     let shift = 0;
     for (const [day, block] of this.blocks) {
