@@ -4,25 +4,21 @@ import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useMemo, type ComponentType, type ReactNode } from 'react';
-import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useHost } from './host';
+import { supportsBackdropBlur } from './backdrop-blur';
 import { uiOf } from './render-shared';
 import type { Effects } from './translate';
 
-/** A backdrop blur. Android draws no blur without a blur target, so there a box without a colour
- * of its own (a bar's scrim) is veiled in the document's page colour instead, enough to keep what
- * scrolls beneath it from showing through; a glass box (a pill, a badge) keeps just its colour. */
+/** When blur is unavailable, a colourless scrim uses a veil from the skin's page colour. */
 export function Backdrop({ blur, glass }: { blur: number; glass: boolean }) {
   const { doc } = useHost();
-  const android = Platform.OS === 'android';
-  if (android && glass) return null;
-  const page = android ? uiOf(doc).page : undefined;
-  if (page) return <View style={[StyleSheet.absoluteFill, { backgroundColor: page, opacity: ANDROID_VEIL }]} />;
+  if (!supportsBackdropBlur()) {
+    return glass ? null : <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: uiOf(doc).page, opacity: 0.7 }]} />;
+  }
   return <BlurView intensity={Math.min(100, Math.round(blur * 2.5))} tint="dark" style={StyleSheet.absoluteFill} />;
 }
-
-const ANDROID_VEIL = 0.7;
 
 /** The masked-view package's class types predate React 19's JSX types. */
 const Masked = MaskedView as unknown as ComponentType<{ style?: ViewStyle; maskElement: ReactNode; children: ReactNode; pointerEvents?: 'box-none' }>;

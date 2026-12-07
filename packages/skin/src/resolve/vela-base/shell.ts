@@ -478,6 +478,7 @@ export const shell: Node = {
     // Escape closes the menu and returns to its trigger, as compiled's menuKey does.
     {
       type: 'profileMenu',
+      testId: 'profile-menu-panel',
       when: [{ test: 'env.viewer' }, { test: 'flag:menu' }],
       escape: 'menu',
       returnFocus: 'profile-menu-trigger',

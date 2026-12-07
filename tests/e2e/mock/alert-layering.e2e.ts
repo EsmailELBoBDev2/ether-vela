@@ -24,16 +24,21 @@ describe('Page alert layering', () => {
       const home = screen.getByTestId('section-home:home');
       await expect(home).toBeVisible();
 
-      const status = await browser.evaluate(async eventId => {
-        const response = await fetch('/__admin/sports', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ alert: { kind: 'close', eventId } }),
-        });
-        return response.status;
-      }, eventId);
-      expect(status).toBe(200);
       const banner = page.getByTestId('live-alert');
-      await banner.getByText('Close game', { exact: true }).waitFor({ state: 'visible' });
+      const closeGame = banner.getByText('Close game', { exact: true }).first();
+      await expect.poll(async () => {
+        if (await closeGame.isVisible()) return true;
+        // Home can reconnect its alert stream as the plugin's topics arrive.
+        const status = await browser.evaluate(async eventId => {
+          const response = await fetch('/__admin/sports', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ alert: { kind: 'close', eventId } }),
+          });
+          return response.status;
+        }, eventId);
+        expect(status).toBe(200);
+        return false;
+      }, { interval: 1_000 }).toBe(true);
 
       await screen.getByTestId('profile-menu').tap();
       const viewer = page.getByTestId('profile-menu-viewer');
