@@ -1,10 +1,8 @@
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { resolveUi } from '@vela/skin/src/resolve/ui';
-import { fontFace } from '@vela/skin/src/fonts';
 import { usePlaybackEndFocus } from '../../src/playback-end-focus';
 import { backToOrigin } from '../../src/router';
-import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
 import { useTitleToastChrome } from '../../src/surfaces';
@@ -20,7 +18,8 @@ import { ModalRouteFrame, useModalRoute } from '../../src/modal-route';
 import { libraryOpenParams } from '../../src/browse/library-query';
 import { clientLaunchParentOrigin } from '../../src/data/platform';
 import type { SkinHost } from '@vela/skin';
-import { adjacentSeasonIds, openingSeasonName, warmSeasons } from '../../src/detail-season';
+import { afterOpeningFrame, SeasonOpening, SeasonOpeningPreview } from '../../src/season-opening';
+import { adjacentSeasonIds, openingSeasonName, seasonOpenings, warmSeasons } from '../../src/detail-season';
 
 type TitleParams = { id: string; library?: string; media?: string; galleryFrom?: string; parent?: string };
 
@@ -31,7 +30,6 @@ export default function Title() {
 
 function SeasonTitle({ parent, ...params }: TitleParams & { parent: string }) {
   const { id } = params;
-  const { doc } = useVela();
   const focused = useIsFocused();
   const title = useVelaState(state => openingSeasonName(state.titles[parent]?.value?.seasons, id, state.titles[id]?.value?.title[0]));
   const ready = useVelaState(state => state.titles[id]?.load === 'ready');
@@ -47,33 +45,11 @@ function SeasonTitle({ parent, ...params }: TitleParams & { parent: string }) {
       console.info('Vela nav profile', 'season route layout effect', Date.now(), available ? 'heading' : 'loading');
     }
   }, [focused, available]);
-  useEffect(() => {
-    let second = 0;
-    // Let the heading reach the compositor before the detail tree can mount.
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => startTransition(() => setPainted(true)));
-    });
-    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
-  }, []);
-  const block = doc?.document.ui;
-  const ui = useMemo(() => resolveUi(block), [block]);
-  const { width, height } = useWindowDimensions();
-  const small = width < 640;
+  useEffect(() => afterOpeningFrame(() => startTransition(() => setPainted(true))), []);
   return (
     <DetailSystemBars>
       <ModalRouteFrame active={focused} still={still} entry={id} ready={painted && ready}>
-        {painted ? <TitleDetail {...params} parent={parent} insideModal /> : (
-          <View testID="title-loading-skeleton" pointerEvents="none" style={{
-            flex: 1, marginHorizontal: small ? 0 : width * .035, marginVertical: small ? 0 : height * .05,
-            backgroundColor: ui.page, borderRadius: ui.radiusPanel, paddingHorizontal: width * .07,
-            paddingTop: Math.min(240, height * .26), gap: 18,
-          }}>
-            {title ? <Text accessibilityRole="header" testID="title-opening-heading" style={{
-              ...fontFace(ui.fontDisplay, '400', false), fontSize: small ? 36 : 56, color: ui.ink,
-            }}>{title}</Text> : <View style={{ width: '55%', height: 44, backgroundColor: ui.skeleton, borderRadius: 8 }} />}
-            <View style={{ width: '28%', height: 12, backgroundColor: ui.skeleton, borderRadius: 4 }} />
-          </View>
-        )}
+        {painted ? <TitleDetail {...params} parent={parent} insideModal /> : <SeasonOpening title={title} />}
       </ModalRouteFrame>
     </DetailSystemBars>
   );
@@ -150,6 +126,13 @@ function TitleDetail({ id, library, media, galleryFrom, parent, insideModal = fa
       : mediaPage
         ? <MediaTitleScreen id={id ?? ''} library={library} active={focused} back={back} />
         : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withSeasonContext} insideModal={insideModal} />;
-  const chrome = <TitleChromeLayout.Provider value={reportChrome}>{content}</TitleChromeLayout.Provider>;
+  const chrome = <TitleChromeLayout.Provider value={reportChrome}>
+    {kind === 'show' && id ? (
+      <View style={{ flex: 1 }}>
+        {content}
+        <SeasonOpeningPreview source={id} openings={seasonOpenings(store)} />
+      </View>
+    ) : content}
+  </TitleChromeLayout.Provider>;
   return insideModal ? chrome : <DetailSystemBars>{chrome}</DetailSystemBars>;
 }
