@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { measureScrubTrack, scrubResult, type ScrubGesture } from '../src/widgets/player/scrub-gesture';
+import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from '../src/widgets/player/scrub-gesture';
+
+test('the scrubber paints a clamped position and waits for a known duration', () => {
+  expect(scrubFraction(40, 80)).toBe(0.5);
+  expect(scrubFraction(-10, 80)).toBe(0);
+  expect(scrubFraction(100, 80)).toBe(1);
+  expect(scrubFraction(40, 0)).toBe(0);
+});
 
 const bounds = { x: 20, width: 200 };
 

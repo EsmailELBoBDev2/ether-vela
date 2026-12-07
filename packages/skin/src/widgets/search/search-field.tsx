@@ -9,7 +9,7 @@ import { BlurView } from 'expo-blur';
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInputChangeEvent, type TextInputKeyPressEvent, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
-import { TvKeyboard } from '../common/tv-keyboard';
+import { SearchKeyboard } from './search-keyboard';
 import { offersVelaSearchKeyboard } from './keyboard-capability';
 import Svg, { Path } from 'react-native-svg';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-choices';
@@ -110,23 +110,24 @@ export function SearchField({ ctx }: WidgetProps) {
     setTyping(true);
     focus(true, true);
   };
-  const closeKeyboard = () => {
+  const closeKeyboard = (text: string) => {
     setTyping(false);
     focus(false);
+    if (text !== query.text) query.change(text);
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
   const ownSearchKeyboard = offersVelaSearchKeyboard();
   const keyboardButton = useRef<Focusable | null>(null);
   const doneFocus = useSearchDoneFocus(ownSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
   const history = useSearchHistory();
-  const submit = () => {
-    host.submitSearch?.(query.text);
-    if (ownSearchKeyboard) history?.remember(query.text);
+  const submit = (text = query.text) => {
+    host.submitSearch?.(text);
+    if (ownSearchKeyboard) history?.remember(text);
     doneFocus();
   };
-  const doneKeyboard = () => {
-    closeKeyboard();
-    submit();
+  const doneKeyboard = (text: string) => {
+    closeKeyboard(text);
+    submit(text);
   };
   const input = useSearchFocus();
   const clearing = useRef<{ native: string; controlled?: string; query: string; key?: TextInputKeyPressEvent['nativeEvent'] }>(undefined);
@@ -225,7 +226,7 @@ export function SearchField({ ctx }: WidgetProps) {
             testID={`search-${ctx.index}`}
             nativeID="vela-search"
             focusable
-            onSubmitEditing={submit}
+            onSubmitEditing={() => submit()}
             onKeyPress={keyPressed}
             onFocus={() => focus(true)}
             onBlur={() => {
@@ -273,11 +274,9 @@ export function SearchField({ ctx }: WidgetProps) {
         </Pressable>
       ) : null}
       {typing ? (
-        <TvKeyboard
-          kind="search"
+        <SearchKeyboard
           label={msg('ui.searchYourLibrary')}
           value={query.text}
-          onChangeText={query.change}
           placeholder={placeholder}
           doneLabel="Done"
           onDone={doneKeyboard}

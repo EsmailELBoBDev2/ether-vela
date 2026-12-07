@@ -32,16 +32,22 @@ export default function Title() {
     return title?.kind === 'season' && !title.poster ? parent || title.showId : undefined;
   });
   const parentPoster = useVelaState(state => parentId ? state.titles[parentId]?.value?.title[0]?.poster : undefined);
+  const openingSeason = useVelaState(state => parent
+    ? state.titles[parent]?.value?.seasons.find(card => card.id === id)?.name
+    : undefined);
   useEffect(() => {
     if (parentId && parentId !== id) void store.catalogue.title(parentId);
   }, [parentId, id, store]);
-  const withParentPoster = useCallback((host: SkinHost): SkinHost => {
+  const withSeasonContext = useCallback((host: SkinHost): SkinHost => {
     const detail = host.env.detail;
     const title = detail?.title[0];
+    if (openingSeason && host.env.load === 'loading') {
+      return { ...host, env: { ...host.env, openingTitle: openingSeason } };
+    }
     return parentPoster && title && !title.poster
       ? { ...host, env: { ...host.env, detail: { ...detail!, title: [{ ...title, poster: parentPoster }] } } }
       : host;
-  }, [parentPoster]);
+  }, [openingSeason, parentPoster]);
   useEffect(() => (id ? openTitle(id) : undefined), [id, openTitle, revision]);
   const back = useModalRoute(useCallback(() => backToOrigin(() => library
     ? { pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } }
@@ -73,6 +79,6 @@ export default function Title() {
       ? <GalleryTitleScreen id={id ?? ''} library={library} galleryFrom={galleryFrom} active={focused} back={back} />
       : mediaPage
         ? <MediaTitleScreen id={id ?? ''} library={library} active={focused} back={back} />
-        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withParentPoster} />;
+        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withSeasonContext} />;
   return <DetailSystemBars><TitleChromeLayout.Provider value={reportChrome}>{content}</TitleChromeLayout.Provider></DetailSystemBars>;
 }

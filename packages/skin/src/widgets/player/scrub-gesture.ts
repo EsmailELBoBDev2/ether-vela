@@ -30,6 +30,11 @@ export function scrubPosition(pageX: number, { x, width }: ScrubBounds, duration
   return Math.min(1, Math.max(0, (pageX - x) / width)) * duration;
 }
 
+/** Keep the track's painted position inside its ends, even before duration is known. */
+export function scrubFraction(seconds: number, duration: number): number {
+  return duration > 0 ? Math.max(0, Math.min(1, seconds / duration)) : 0;
+}
+
 /** A quick release can precede native measurement. Keep its position, without issuing a seek yet. */
 export function scrubResult(gesture: ScrubGesture, duration: number, liveSeekAt?: number) {
   const position = gesture.bounds ? scrubPosition(gesture.pageX, gesture.bounds, duration) : null;

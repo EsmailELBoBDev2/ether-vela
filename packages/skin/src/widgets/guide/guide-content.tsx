@@ -155,6 +155,8 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = !small || mode === 'guide';
   const picked = pickHero(model, selected, handOff);
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
   const previewChannel = visible && !landscape && !expanded && (showGrid || cinematic)
     ? picked?.channel.id : undefined;
   useEffect(() => {
@@ -175,12 +177,14 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     if (channel) select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
   }, [view.zapping, view.tunedId, selected.channel, model.channels, model.nowMinute, select]);
   const watch = useCallback((channelId: string, programmeId?: string) => {
+    // Preview changes should not recreate the watch and press handlers on every grid cell.
+    const current = pickedRef.current;
     returnFromPlayback.current = { channel: channelId, programme: programmeId ??
-      (picked?.channel.id === channelId ? picked.programme?.id : undefined) ?? '' };
+      (current?.channel.id === channelId ? current.programme?.id : undefined) ?? '' };
     // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
     if (grid.current) notePress(null, '');
     controller.watch(channelId);
-  }, [controller, picked?.channel.id, picked?.programme?.id]);
+  }, [controller]);
   const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
     returnFromPlayback.current = { channel: channelId, programme: programmeId };
     if (grid.current) notePress(null, '');

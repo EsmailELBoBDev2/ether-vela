@@ -3,7 +3,6 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
 import { memo, useDeferredValue } from 'react';
 import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { controlHeight } from '../../control-height';
@@ -36,7 +35,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   return (
     <View style={StyleSheet.absoluteFill}>
       {programme && !deferArtwork ? (
-        <HeroArt key={still ? 'art-still' : `art-${programme.id}`} look={look} programme={programme} small={small} still={still} />
+        <HeroArt look={look} programme={programme} small={small} still={still} />
       ) : null}
       <LinearGradient
         colors={[look.page, look.scrimMid, look.scrimClear]}
@@ -103,9 +102,8 @@ const HeroArt = memo(function HeroArt({
     backgroundImage: `radial-gradient(closest-side, ${look.tone(programme.tone)} 0%, transparent 100%)`,
   } as unknown as ViewStyle;
   return (
-    <Animated.View
+    <View
       testID="guide-programme-art"
-      entering={still ? undefined : FadeIn.duration(520)}
       style={StyleSheet.absoluteFill}
       pointerEvents="none"
     >
@@ -114,6 +112,7 @@ const HeroArt = memo(function HeroArt({
           <Image
             source={{ uri: programme.art }}
             contentFit="cover"
+            transition={still ? 0 : 200}
             style={{ width: '100%', height: '100%', opacity: small ? 0.32 : 0.55 }}
           />
           <LinearGradient
@@ -126,7 +125,7 @@ const HeroArt = memo(function HeroArt({
         </View>
       ) : null}
       {programme.tone >= 0 ? <View style={glow} /> : null}
-    </Animated.View>
+    </View>
   );
 }, (a, b) => a.look === b.look && a.small === b.small && a.still === b.still
   && a.programme.art === b.programme.art && a.programme.tone === b.programme.tone);

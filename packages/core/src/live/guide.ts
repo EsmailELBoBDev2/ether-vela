@@ -368,12 +368,37 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
   const grouped = group(window.programmes.filter(p => Date.parse(p.start) < end && Date.parse(p.end) > start));
   const currentByChannel = group([...new Map([...window.programmes, ...current.programmes].map(p => [guideProgrammeKey(p), p])).values()].sort(byStart));
+  const describe = (programme: Programme) => {
+    const from = Date.parse(programme.start), until = Date.parse(programme.end);
+    const genre = programme.genres?.[0] ?? '';
+    const episode = [
+      programme.seasonNumber && programme.episodeNumber ? msg('live.seasonEpisode', { season: number(programme.seasonNumber), episode: number(programme.episodeNumber) }) : '',
+      programme.episodeTitle ?? '',
+    ].filter(Boolean).join(' · ');
+    return {
+      from, until,
+      labels: {
+        id: guideProgrammeKey(programme), name: programme.name, summary: programme.summary,
+        startLabel: time(from), endLabel: time(until),
+        durationLabel: minute(Math.round((until - from) / MINUTE)),
+        episode, rating: programme.rating ?? '', genre, tone: tone(genre),
+        art: picture(programme.artwork, ['still', 'backdrop', 'poster'], 640, 360, images),
+      },
+    };
+  };
+  let factsLocale: string | undefined;
+  let programmeFacts = new WeakMap<Programme, ReturnType<typeof describe>>();
+  const facts = (programme: Programme) => {
+    const saved = programmeFacts.get(programme);
+    if (saved) return saved;
+    const description = describe(programme);
+    programmeFacts.set(programme, description);
+    return description;
+  };
   const project = (now: number): GuideModel => withLocale(localeJSON, () => {
-    const day = Math.round((start - midnight(now, 0)) / DAY);
+    const today = midnight(now, 0);
+    const day = Math.round((start - today) / DAY);
     const minutes = Math.round((end - start) / MINUTE);
-    const span = (a: number, b: number) => msg('ui.startEnd', { start: time(a), end: time(b) });
-    const episodeLine = (p: { seasonNumber?: number; episodeNumber?: number; episodeTitle?: string }) =>
-      [p.seasonNumber && p.episodeNumber ? msg('live.seasonEpisode', { season: number(p.seasonNumber), episode: number(p.episodeNumber) }) : '', p.episodeTitle ?? ''].filter(Boolean).join(' · ');
     const left = (ms: number) => msg('live.minutesLeft', { minutes: number(Math.max(1, Math.ceil(ms / MINUTE))) });
     const weekday = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'short' });
     const date = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, month: 'short', day: 'numeric' });
@@ -396,6 +421,12 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       for (const key of projections.keys()) if (projections.size > 8 && key !== projectionKey) projections.delete(key);
     }
     const projectionLocale = JSON.stringify(localeContext());
+    // Clock ticks only change progress and airing state. Keep artwork and localized labels
+    // attached to the retained listings, and rebuild them if the viewer changes locale.
+    if (factsLocale !== projectionLocale) {
+      factsLocale = projectionLocale;
+      programmeFacts = new WeakMap();
+    }
     const offer = { archive: !!options?.archive, timeshift: false };
     const channels: GuideChannel[] = [...window.channels].sort((a, b) => Number(b.favorite) - Number(a.favorite)).map(channel => {
       if (channel.group && !groupSet.has(channel.group)) { groupSet.add(channel.group); groups.push(channel.group); }
@@ -408,7 +439,8 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
         && sameListings(previous.entries, entries) && sameListings(previous.live, live)) return previous.value;
       const airing = live.find(p => Date.parse(p.start) <= now && now < Date.parse(p.end));
       const next = live.find(p => Date.parse(p.start) > now);
-      const airingEnd = airing ? Date.parse(airing.end) : 0, airingStart = airing ? Date.parse(airing.start) : 0;
+      const airingFacts = airing ? facts(airing) : undefined;
+      const airingEnd = airingFacts?.until ?? 0, airingStart = airingFacts?.from ?? 0;
       const value: GuideChannel = {
         id: channel.id, number: channel.number, name: channel.name, favorite: channel.favorite, group: channel.group ?? '',
         guideIds: [...new Set((channel.guides ?? []).map(g => g.id))],
@@ -417,28 +449,24 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
         nowProgress: airing ? Math.round((now - airingStart) / (airingEnd - airingStart) * 1000) / 10 : 0,
         nowRemaining: airing ? left(airingEnd - now) : '',
         nextLabel: next ? msg('live.nextAt', { time: time(Date.parse(next.start)), programme: next.name }) : '',
-        nowArt: airing ? picture(airing.artwork, ['still', 'backdrop', 'poster'], 640, 360, images) : '',
-        nowEpisode: airing ? episodeLine(airing) : '', nowGenre: airing?.genres?.[0] ?? '',
+        nowArt: airingFacts?.labels.art ?? '',
+        nowEpisode: airingFacts?.labels.episode ?? '', nowGenre: airingFacts?.labels.genre ?? '',
         archiveDays: channel.archiveDays ?? 0,
         nowStartOver: !!airing?.id && programmeCatchUp(airing, channel.archiveDays, now, offer) === 'startOver',
         programmes: entries.map(p => {
-          const a = Date.parse(p.start), b = Date.parse(p.end);
+          const { from: a, until: b, labels } = facts(p);
           const onAir = a <= now && now < b;
           const replay = programmeCatchUp(p, channel.archiveDays, now, offer);
           const archiveRange = !p.id && replay === 'catchUp' ? { startAt: p.start, durationSeconds: (b - a) / 1000 } : undefined;
-          const genre = p.genres?.[0] ?? '';
-          const episode = episodeLine(p);
           return {
-            id: guideProgrammeKey(p), name: p.name, summary: p.summary, airing: onAir, ended: b <= now,
-            startsInLabel: number(Math.max(0, Math.ceil((a - now) / MINUTE))), startLabel: time(a), endLabel: time(b),
+            ...labels, airing: onAir, ended: b <= now,
+            startsInLabel: number(Math.max(0, Math.ceil((a - now) / MINUTE))),
             leftId: '', rightId: '', upId: '', downId: '',
             at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
             progress: onAir ? Math.round((now - a) / (b - a) * 1000) / 10 : 0,
-            remainingLabel: onAir ? left(b - now) : '', durationLabel: minute(Math.round((b - a) / MINUTE)),
+            remainingLabel: onAir ? left(b - now) : '',
             startsLabel: a <= now ? '' : a - now < HOUR ? msg('live.startsIn', { minutes: number(Math.ceil((a - now) / MINUTE)) })
-              : a < tomorrow ? msg('live.startsAt', { time: time(a) }) : a < dayAfterTomorrow ? msg('live.startsTomorrow', { time: time(a) }) : msg('live.startsOn', { day: weekday.format(a), time: time(a) }),
-            episode, rating: p.rating ?? '', genre, tone: tone(genre),
-            art: picture(p.artwork, ['still', 'backdrop', 'poster'], 640, 360, images),
+              : a < tomorrow ? msg('live.startsAt', { time: labels.startLabel }) : a < dayAfterTomorrow ? msg('live.startsTomorrow', { time: labels.startLabel }) : msg('live.startsOn', { day: weekday.format(a), time: labels.startLabel }),
             replay: replay && (p.id || archiveRange) ? replay : '',
             ...(archiveRange ? { archiveRange } : {}),
           };
@@ -453,7 +481,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       loadedRanges: range ? guideWindows(from, until, start, end).map(w => ({ from: (w.from - start) / MINUTE, to: (w.until - start) / MINUTE })) : [{ from: 0, to: minutes }],
       day, dayLabel: day === 0 ? msg('live.today') : long.format(start), fromLabel: time(start), untilLabel: time(end), minutes, nowMinute, nowLabel: time(now),
       // The time of day to land on: now today, the same clock time on a later day. The skin places it.
-      landing: Math.max(0, Math.min(minutes, (now - midnight(now, 0)) / MINUTE)),
+      landing: Math.max(0, Math.min(minutes, (now - today) / MINUTE)),
       ticks: Array.from({ length: Math.floor(minutes / 30) }, (_, n) => ({ id: String(start + n * 1800000), label: time(start + n * 1800000), minute: n * 30, hour: n % 2 === 0 })),
       days: Array.from({ length: DAYS - firstDay }, (_, index) => { const offset = firstDay + index; const at = midnight(now, offset) + 12 * HOUR; return { offset, label: dayName(offset, at), date: date.format(at) }; }),
       groups,

@@ -11,7 +11,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { useFocusClaim } from './focus-claim';
 import { TextField } from './text-field';
 import { useLook } from './look';
-import { keyboardRows, keyId, pressKey, type Key, type KeyboardKind, type KeyboardMode } from './tv-keyboard-model';
+import { keyboardRows, keyId, pressKeyAt, type Key, type KeyboardKind, type KeyboardMode } from './tv-keyboard-model';
 
 export interface TvKeyboardProps {
   kind: KeyboardKind;
@@ -76,10 +76,12 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
   latest.current = { rows, value, mode, onChangeText, onDone };
   const onKey = useCallback((row: number, column: number) => {
     const { rows, value, mode, onChangeText, onDone } = latest.current;
-    const key = rows[row]?.[column];
-    if (!key) return;
-    const next = pressKey({ ...mode, value }, key);
-    if (next.state.value !== value) onChangeText(next.state.value);
+    const next = pressKeyAt(rows, { ...mode, value }, row, column);
+    if (!next) return;
+    if (next.state.value !== value) {
+      latest.current.value = next.state.value;
+      onChangeText(next.state.value);
+    }
     if (next.state.shift !== mode.shift || next.state.symbols !== mode.symbols) {
       setMode({ shift: next.state.shift, symbols: next.state.symbols });
     }

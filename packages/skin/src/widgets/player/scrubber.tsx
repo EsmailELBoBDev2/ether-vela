@@ -10,14 +10,15 @@
 import type { TrickplayFrame } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import type { PlayerChromeState } from './context';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
 import { bubbleLeft, scrubberReach, timecode, type PlayerView } from './present';
 import { pressed, useRemote } from './remote';
-import { measureScrubTrack, scrubResult, type ScrubGesture } from './scrub-gesture';
+import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
 
 const PAGE_SECONDS = 60;
@@ -56,6 +57,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   const [focused, setFocused] = useState(false);
   /** The timeline's width, so the bubble can stay over it at either end. */
   const [trackWidth, setTrackWidth] = useState(0);
+  const thumbX = useSharedValue(0);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const repeat = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const stepTarget = useRef<number | null>(null);
@@ -165,6 +167,8 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
     const from = stepTarget.current ?? held?.seconds ?? stepFrom?.() ?? view.position;
     const next = Math.max(0, Math.min(duration, from + (direction > 0 ? seekForward : -seekBack)));
     stepTarget.current = next;
+    // Paint the step before React reconciles the preview bubble, thumbnail, and seek state.
+    thumbX.value = scrubFraction(next, duration) * trackWidth;
     onActive(true);
     setTarget(next);
     clearTimeout(settle.current);
@@ -192,8 +196,13 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   });
 
   const shown = target ?? held?.seconds ?? view.position;
-  const fraction = duration > 0 ? Math.max(0, Math.min(1, shown / duration)) : 0;
+  const fraction = scrubFraction(shown, duration);
   const active = target !== null;
+  useLayoutEffect(() => { thumbX.value = fraction * trackWidth; }, [fraction, thumbX, trackWidth]);
+  const thumbScale = active || focused || look.still ? 1 : 0.85;
+  const thumbMotion = useAnimatedStyle(() => ({
+    transform: [{ translateX: thumbX.value }, { scale: thumbScale }],
+  }));
   // The bubble: the drag or step target, and on TV where a step landed until the engine is there.
   const preview = target ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : null);
   const previewFraction = preview !== null && duration > 0 ? Math.max(0, Math.min(1, preview / duration)) : fraction;
@@ -308,20 +317,19 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
             }}
           />
         ) : null}
-        <View
+        <Animated.View
           pointerEvents="none"
-          style={{
+          style={[{
             position: 'absolute',
-            left: `${fraction * 100}%`,
+            left: trackWidth > 0 ? 0 : `${fraction * 100}%`,
             marginLeft: -thumb / 2,
             width: thumb,
             height: thumb,
             borderRadius: thumb / 2,
             backgroundColor: look.ink,
-            transform: [{ scale: active || focused || look.still ? 1 : 0.85 }],
             boxShadow:
               active || focused ? `0px 0px 0px ${look.size(6)}px ${look.focusHalo}` : `0px 2px 10px ${look.shadow}`,
-          }}
+          }, thumbMotion]}
         />
       </Pressable>
       {preview !== null || kept ? (

@@ -2,10 +2,12 @@ import { controlHeight } from '../../control-height';
 // The Sound block's own controls (switch, chip, slider, round icon button, focus group), so the block
 // is self-contained: the music widgets today and the Listen documents later draw it unchanged. They
 // take the active document's `ui` look.
-import { createContext, useContext, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, Text, TVFocusGuideView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { createContext, useContext, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Platform, StyleSheet, Text, TVFocusGuideView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { makeMutable } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { FocusPressable as Pressable } from '../../focus';
+import { FocusPaintFrame, FocusPressable as PaintPressable } from '../../focus-pressable';
 import { useHost } from '../../host';
 import { NO_RING, useInteraction } from '../../widgets/common/controls';
 import { useFocusClaim } from '../../widgets/common/focus-claim';
@@ -74,15 +76,35 @@ export function Chip({ label, on, onPress, disabled = false, height = 32, prefer
   const m = useSoundLook();
   const { state, handlers } = useInteraction();
   const claim = useFocusClaim(preferFocus && !disabled);
+  const nativeFocusPaint = useHost().nativeFocusPaint && !disabled;
+  const paint = useMemo(() => nativeFocusPaint ? makeMutable<boolean | null>(null) : null, [nativeFocusPaint]);
+  const base = { ...controlHeight(height), paddingHorizontal: 14, borderRadius: height / 2, justifyContent: 'center' as const,
+    borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 };
+  const text = <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>;
+  if (paint) {
+    return (
+      <PaintPressable paint={paint} onPress={onPress} focusable hasTVPreferredFocus={claim}
+        accessibilityRole="radio" accessibilityState={{ checked: on }}
+        style={[NO_RING, base, { backgroundColor: on ? m.ui.ink : m.ui.control }]}>
+        <FocusPaintFrame pointerEvents="none" accessible={false}
+          style={[StyleSheet.absoluteFill, {
+            margin: -base.borderWidth, borderRadius: base.borderRadius,
+            borderWidth: base.borderWidth, borderColor: base.borderColor,
+            backgroundColor: on ? m.ui.ink : m.ui.controlHover,
+          }, tvFocusOutline(true, m.ui.ink)]}
+          paint={{ focus: paint, idle: { opacity: 0 }, selected: { opacity: 1 }, reactFocused: false }} />
+        {text}
+      </PaintPressable>
+    );
+  }
   const lit = !disabled && (state.hover || state.focus);
   return (
     <Pressable {...handlers} onPress={onPress} disabled={disabled} focusable={!disabled} hasTVPreferredFocus={claim}
       accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} {...(web ? { 'aria-checked': on } : {})}
-      style={[NO_RING, { ...controlHeight(height), paddingHorizontal: 14, borderRadius: height / 2, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
-        // A hairline keeps an unchosen chip visible where the control tone is the surface's own.
-        borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 }, state.focus && !disabled ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {},
+      style={[NO_RING, base, { backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control },
+        state.focus && !disabled ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {},
         tvFocusOutline(state.focus && !disabled, m.ui.ink), transition('background-color', 120)]}>
-      <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>
+      {text}
     </Pressable>
   );
 }
