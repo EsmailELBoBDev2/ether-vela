@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useVelaState } from '@vela/core/react';
 import type { Vela } from '@vela/core';
 import { focusElement } from '@vela/skin';
@@ -8,6 +8,11 @@ export function useSearchReturn(store: Vela, active: boolean, query: string | un
   const auth = useVelaState(state => state.auth);
   const covered = useRef(false);
   const [pending, setPending] = useState<{ id: string; query: string; at: number }>();
+  useLayoutEffect(() => {
+    if (!active) return;
+    // Direct playback can disconnect Search before its blurred effects run.
+    return () => { covered.current = true; };
+  }, [active]);
   useEffect(() => {
     if (!active) {
       covered.current = true;
