@@ -75,8 +75,12 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
           }
         }
         val length = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: C.LENGTH_UNSET.toLong()
-        remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length
-          else if (length >= 0) (length - if (status == 200) dataSpec.position else 0).coerceAtLeast(0) else length
+        val available = if (length >= 0) (length - if (status == 200) dataSpec.position else 0).coerceAtLeast(0) else length
+        remaining = when {
+          dataSpec.length == C.LENGTH_UNSET.toLong() -> available
+          available < 0 -> dataSpec.length
+          else -> minOf(dataSpec.length, available)
+        }
         opened = true
         transferStarted(dataSpec)
         return remaining

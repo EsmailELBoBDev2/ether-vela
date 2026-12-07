@@ -1911,8 +1911,9 @@ export class Playback {
 
   /** Read the session's authoritative plan again (the player found its grant expired or a reply stale).
    * False when the session is gone (the server ended it, or it cannot be read): the caller starts over. `ended` is
-   * called when the read says the session ended or is no longer known. */
-  async refresh(sessionId: string, ended?: () => void): Promise<boolean> {
+   * called when the read says the session ended or is no longer known. A player that supplies a
+   * refused revision also needs a restart when the authoritative plan cannot replace that revision. */
+  async refresh(sessionId: string, ended?: () => void, refusedRevision?: number): Promise<boolean> {
     if (sessionId.startsWith('local-')) return this.box.get().playback.sessionId === sessionId;
     try {
       const connection = await this.session.ready();
@@ -1930,9 +1931,12 @@ export class Playback {
       if (!this.recovering && this.box.get().playback.sessionId === sessionId) {
         const plan = connection.plan(snapshot.plan);
         // As on the event stream, a read from before a command the server has since accepted is not put back.
-        if (!olderThanShown(plan, this.newestShown())) {
+        if ((refusedRevision === undefined || plan.revision > refusedRevision) && !olderThanShown(plan, this.newestShown())) {
           this.published(plan);
           this.patch({ plan: this.withLocalTracks(plan) });
+        }
+        if (refusedRevision !== undefined) {
+          return (this.box.get().playback.plan?.revision ?? -1) > refusedRevision;
         }
       }
       return true;

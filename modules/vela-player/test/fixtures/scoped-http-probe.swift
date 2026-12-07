@@ -108,6 +108,15 @@ import Foundation
                     print("truncated_check_ok")
                     return
                 }
+                if args[3] == "refused" {
+                    let received = ReceivedBytes()
+                    let reader = ScopedMediaByteReader(url: URL(string: args[2])!, access: access, received: received)
+                    var bytes = [UInt8](repeating: 0, count: 16)
+                    guard reader.read(&bytes, size: 16) == -1, let status = received.refusedStatus,
+                          !received.originalLost else { exit(2) }
+                    print(status)
+                    return
+                }
                 let reader = ScopedMediaByteReader(url: URL(string: args[2])!, access: access)
                 if args[3] == "attachment" {
                     let source = URL(string: args[2])!

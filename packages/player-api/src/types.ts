@@ -115,7 +115,7 @@ export interface VelaPlayerProps {
   /** The engine needs a fresh authoritative plan (a stale generation, an expired grant, or a
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
    * the host can read the plan before treating the media as ended or starting a new session. */
-  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number }) => void;
+  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
   onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
