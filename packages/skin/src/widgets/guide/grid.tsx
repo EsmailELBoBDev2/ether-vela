@@ -23,7 +23,7 @@ import { TimelineRow } from './timeline-row';
 import { currentlyAiring, sameGridContent } from './content';
 import { useGuideMinute } from './clock';
 import type { LiveController } from './controller';
-import { guideRender, startGuideFrames } from './diagnostics';
+import { guideRender, navigationTiming, startGuideFrames } from './diagnostics';
 import { latestFocusAfterPause, latestFocusFrame } from '../../focus-frame';
 import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
@@ -98,6 +98,7 @@ function GuideGridContent(props: GridProps) {
 function SharedGuideGrid(props: GridProps) {
   guideRender('grid');
   const navigation = useGuideNavigation();
+  const controller = useLiveContext()?.controller;
   const held = useHeldGuideDirection();
   const lightweight = useGuideLightweight();
   const deferredLightweight = useDeferredValue(lightweight);
@@ -760,6 +761,8 @@ function SharedGuideGrid(props: GridProps) {
   }, [directionInput, rowFocus]);
   useEffect(() => { if (props.active) drainDirectionKeys(); }, [props.active, model, rows, drainDirectionKeys]);
   const anchorKey = useCallback((key: string, prevent: () => void, sequence?: number, repeat = false) => {
+    const measure = navigationTiming('guide direction received');
+    controller?.guideInput();
     held?.input(repeat, sequence);
     prevent();
     if (held?.snapshot()) {
@@ -789,7 +792,8 @@ function SharedGuideGrid(props: GridProps) {
     if (!repeat) held?.waitForPresentation();
     directionInput.input(key, repeat);
     drainDirectionKeys();
-  }, [body.height, drainDirectionKeys, held, directionInput, row, rowFocus]);
+    measure?.();
+  }, [body.height, controller, drainDirectionKeys, held, directionInput, row, rowFocus]);
   const schedulePreview = useCallback(() => {
     const selection = preview.current;
     const committed = committedSelection.current;
@@ -826,6 +830,7 @@ function SharedGuideGrid(props: GridProps) {
     held?.quiet(sequence);
   }, [held]);
   const anchorCommitted = useCallback((selection: GuideSelection) => {
+    const measure = navigationTiming('guide anchor layout effect', true);
     committedSelection.current = selection;
     const destination = cursor.current;
     if (!destination || destination.channel === selection.channel && destination.minute === selection.minute) {
@@ -833,6 +838,7 @@ function SharedGuideGrid(props: GridProps) {
       drainDirectionKeys();
     }
     schedulePreview();
+    measure?.();
   }, [drainDirectionKeys, directionInput, schedulePreview]);
   const anchorPress = useCallback(() => {
     const chosen = cursor.current ?? rowFocus.current();
@@ -841,7 +847,10 @@ function SharedGuideGrid(props: GridProps) {
     if (channel && programme) events.current.press(channel, programme);
     else if (channel) events.current.watch(channel.id);
   }, [rowFocus]);
-  const keyHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null, key: string, prevent: () => void) => events.current.onKey(channel, programme, key, prevent), []);
+  const keyHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null, key: string, prevent: () => void) => {
+    if (key.startsWith('Arrow') || key === 'PageUp' || key === 'PageDown') controller?.guideInput();
+    events.current.onKey(channel, programme, key, prevent);
+  }, [controller]);
   const focusHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     if (pending.current && !nativeReady) {
       // Keep the details on the actual focused cell while another destination loads.
