@@ -3,14 +3,35 @@ import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
+test('cold Search waits for the launch cover before focusing its field', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.addInitScript(() => {
+    const focus = HTMLInputElement.prototype.focus;
+    HTMLInputElement.prototype.focus = function (...args) {
+      if (this.id === 'vela-search' && this.closest('[inert]')) this.dataset.focusedWhileInert = 'true';
+      focus.apply(this, args);
+    };
+  });
+  await app.open('/vela/search');
+  const field = page.locator('input#vela-search');
+  await field.waitFor({ state: 'attached' });
+  await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
+  expect(await field.getAttribute('data-focused-while-inert')).toBeNull();
+  await expect(screen.getByRole('textbox', 'Search your library', { exact: true })).toBeFocused();
+  await app.screenshot('cold-search-focused');
+});
+
 test('the header opens a separate Search page with its field focused', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   await signInMockViewer(app, screen);
   const input = screen.getByRole('textbox', 'Search your library', { exact: true });
-  const search = screen.getByRole('button', 'Search', { exact: true });
+  const search = screen.getByRole('link', 'Search', { exact: true });
 
   await expect(screen.getByTestId('hero-primary')).toBeVisible();
   await expect(input).not.toBeVisible();
+  await expect(search).toHaveAttribute('href', '/vela/search');
   await search.press('Enter');
 
   await expect(input).toBeFocused();
@@ -45,7 +66,7 @@ test('the TV layout reaches header Search from Home with the D-pad', async ({ ap
   await screen.getByRole('button', 'Sign in').press('Enter');
 
   const hero = page.getByTestId('hero-primary');
-  const search = page.getByRole('button', { name: 'Search', exact: true });
+  const search = page.getByRole('link', { name: 'Search', exact: true });
   const input = screen.getByRole('textbox', 'Search your library', { exact: true });
   await expect(screen.getByTestId('hero-primary')).toBeVisible({ timeout: 30_000 });
   await expect(input).not.toBeVisible();
@@ -54,7 +75,7 @@ test('the TV layout reaches header Search from Home with the D-pad', async ({ ap
   for (let i = 0; i < 14 && !(await search.evaluate(el => el === document.activeElement)); i++) {
     await page.keyboard.press('ArrowRight');
   }
-  await expect(screen.getByRole('button', 'Search', { exact: true })).toBeFocused();
+  await expect(screen.getByRole('link', 'Search', { exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(input).toBeFocused();
 });

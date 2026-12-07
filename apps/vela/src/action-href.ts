@@ -19,6 +19,7 @@ function path(pathname: string, params: Record<string, string | undefined> = {})
 export function actionHref(place: Place, action: Action, arg: string, library: Record<string, string | undefined> = {}): string | undefined {
   switch (action) {
     case 'home': return '/';
+    case 'search': return '/search';
     case 'live': return '/live';
     case 'library': return arg === CALENDAR_DESTINATION ? '/calendar' : arg ? path(`/library/${encodeURIComponent(arg)}`, library) : undefined;
     case 'playlists': return '/playlists';

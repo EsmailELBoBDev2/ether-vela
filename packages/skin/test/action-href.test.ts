@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { actionHref } from '../../../apps/vela/src/action-href';
+
+test('Search has a canonical URL for web navigation', () => {
+  expect(actionHref({ route: 'home', entry: 'home' }, 'search', '')).toBe('/search');
+});
 import { collectionHref } from '../../../apps/vela/src/browse/library-query';
 
 describe('document action links', () => {

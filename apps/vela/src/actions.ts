@@ -164,6 +164,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
         return setQuery('');
       case 'search':
       case 'focusSearch':
+        actions.resetFlags();
         if (place.route === 'search') return focusElement('vela-search', true);
         return router.navigate('/search');
       case 'searchScope': return store.search.setAll(arg === 'all');

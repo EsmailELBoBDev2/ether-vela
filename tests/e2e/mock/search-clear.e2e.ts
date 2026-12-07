@@ -11,10 +11,10 @@ test('clears Search with a pointer or keyboard', async ({ app, browser, screen }
   const field = screen.getByRole('textbox', 'Search your library', { exact: true });
   const clear = screen.getByRole('button', 'Clear search', { exact: true });
 
-  await screen.getByRole('button', 'Search', { exact: true }).tap();
+  await screen.getByRole('link', 'Search', { exact: true }).tap();
   await expect(field).toBeFocused();
   await field.fill('Fast X');
-  await screen.getByRole('button', 'Search', { exact: true }).tap();
+  await screen.getByRole('link', 'Search', { exact: true }).tap();
   await expect(field).toHaveValue('Fast X');
   await expect(field).toBeFocused();
   for (const query of ['Presto', 'Shrek 2']) {
