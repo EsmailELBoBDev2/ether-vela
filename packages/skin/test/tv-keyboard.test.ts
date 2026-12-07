@@ -4,6 +4,7 @@ import {
   keyboardRows,
   keyId,
   pressKey,
+  pressKeyAt,
   type Key,
   type KeyboardKind,
   type KeyboardState,
@@ -82,6 +83,16 @@ describe('TV keyboard', () => {
     expect(pressKey(start, { type: 'backspace' }).state.value).toBe('');
     expect(pressKey(typed, { type: 'clear' }).state.value).toBe('');
     expect(pressKey(typed, { type: 'done' })).toEqual({ state: typed, done: true });
+  });
+
+  test('successive remote presses edit the accumulated draft with the same drawn keys', () => {
+    const rows = keyboardRows('search', start);
+    let draft = start;
+    for (let press = 0; press < 20; press++) draft = pressKeyAt(rows, draft, 1, 0)!.state;
+    const deleted = pressKeyAt(rows, draft, 2, rows[2]!.length - 1)!.state;
+    expect(deleted.value).toBe('q'.repeat(19));
+    expect(pressKeyAt(rows, deleted, 4, rows[4]!.length - 1)).toEqual({ state: deleted, done: true });
+    expect(pressKeyAt(rows, deleted, 10, 0)).toBeNull();
   });
 
   test('switching pages keeps every row the same length at the positions the focus can be on', () => {

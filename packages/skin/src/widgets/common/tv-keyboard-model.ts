@@ -78,6 +78,12 @@ export function pressKey(state: KeyboardState, key: Key): { state: KeyboardState
   }
 }
 
+/** Resolve a key against the positions currently drawn, then apply it to the latest text. */
+export function pressKeyAt(rows: readonly (readonly Key[])[], state: KeyboardState, row: number, column: number) {
+  const key = rows[row]?.[column];
+  return key ? pressKey(state, key) : null;
+}
+
 /** A stable identity for a key in its row (React keys, test IDs). */
 export function keyId(key: Key): string {
   return key.type === 'char' ? `char-${key.char.codePointAt(0)}` : key.type;

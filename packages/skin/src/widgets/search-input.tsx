@@ -6,7 +6,7 @@ import { Keyboard, Platform, Pressable as PlainPressable, Text, View, useWindowD
 import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../focus';
 import { TextField } from './common/text-field';
-import { TvKeyboard } from './common/tv-keyboard';
+import { SearchKeyboard } from './search/search-keyboard';
 import { offersVelaSearchKeyboard } from './search/keyboard-capability';
 import { withClientStrings } from '../resolve/client-strings';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search/search-choices';
@@ -34,10 +34,14 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const entry = useRef<Focusable | null>(null);
   const doneFocus = useSearchDoneFocus(entry, query.text, host.env.search);
   const history = useSearchHistory();
-  const submit = () => {
-    host.submitSearch?.(query.text);
-    history?.remember(query.text);
+  const submit = (text: string) => {
+    host.submitSearch?.(text);
+    history?.remember(text);
     doneFocus();
+  };
+  const closeKeyboard = (text: string) => {
+    keyboard(false);
+    if (text !== query.text) query.change(text);
   };
   const drawn = useInheritedText();
   const inherited = useContext(InheritedContext);
@@ -78,7 +82,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       <TextField ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
         maxFontSizeMultiplier={inherited.maxFontSizeMultiplier}
         placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
-        onSubmitEditing={submit} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
+        onSubmitEditing={() => submit(query.text)} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
         {...clearOnEscape}
         onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
         onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
@@ -94,9 +98,9 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       </View>
       <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />
       {typing && (
-        <TvKeyboard kind="search" label={label ?? msg('ui.searchYourLibrary')} value={query.text}
-          onChangeText={query.change} placeholder={placeholder} doneLabel="Done"
-          onDone={() => { keyboard(false); submit(); }} onClose={() => keyboard(false)}
+        <SearchKeyboard label={label ?? msg('ui.searchYourLibrary')} value={query.text}
+          placeholder={placeholder} doneLabel="Done"
+          onDone={text => { closeKeyboard(text); submit(text); }} onClose={closeKeyboard}
           returnFocus={entry} testID={`search-${ctx.index}-keyboard`} />
       )}
     </View>
