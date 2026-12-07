@@ -24,7 +24,7 @@ import { currentlyAiring, sameGridContent } from './content';
 import { useGuideMinute } from './clock';
 import type { LiveController } from './controller';
 import { guideRender, startGuideFrames } from './diagnostics';
-import { latestFocusAfterPause, latestFocusFrame } from '../../focus-frame';
+import { latestFocusFrame } from '../../focus-frame';
 import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
@@ -76,7 +76,6 @@ export interface GridProps {
 /** Programmes this far either side of the visible time are drawn ahead of a scroll. */
 const MARGIN = 30;
 // Keep paced taps coalesced. Held input presents lightweight intermediate rows.
-const DIRECTION_PAUSE_MS = 180;
 // Start the next listing reads while known programmes are still moving.
 const HELD_TIME_LOOKAHEAD = 48 * 60;
 const HELD_TIME_NEAR = 9 * 60;
@@ -189,32 +188,29 @@ function SharedGuideGrid(props: GridProps) {
   const deferredChannel = useRef<string | undefined>(undefined);
   const pending = useRef<PendingFocus | null>(null);
   const cursor = useRef<GuideDestination | null>(null);
-  const heldInput = useMemo(guideDirectionQueue, []);
+  const directionInput = useMemo(guideDirectionQueue, []);
   const heldRangeRequest = useRef<number | undefined>(undefined);
   const heldTimeRange = useRef<{ key: string; from: number; to: number; near: { from: number; to: number } } | undefined>(undefined);
   const timeCovered = (minute: number) => !model.loadedRanges
     || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
   const presentDirection = useRef<(target: GuideDestination) => void>(() => {});
-  const directionBurst = useMemo(() => latestFocusAfterPause<GuideDestination>(DIRECTION_PAUSE_MS, target => presentDirection.current(target)), []);
-  const heldFrame = useMemo(() => latestFocusFrame<GuideDestination>(requestAnimationFrame, target => presentDirection.current(target)), []);
+  const directionFrame = useMemo(() => latestFocusFrame<GuideDestination>(requestAnimationFrame, target => presentDirection.current(target)), []);
   const clearDirection = () => {
     cursor.current = null;
-    heldInput.clear();
+    directionInput.clear();
     previewPaused.current = false;
     heldRangeRequest.current = undefined;
     heldTimeRange.current = undefined;
-    directionBurst.clear();
-    heldFrame.clear();
+    directionFrame.clear();
     held?.clear();
     publishPreview();
   };
   useEffect(() => { if (!props.active) clearDirection(); }, [props.active]);
   useEffect(() => () => {
-    directionBurst.clear();
-    heldFrame.clear();
+    directionFrame.clear();
     held?.clear();
     cancelAnimationFrame(previewFrame.current);
-  }, [directionBurst, held, heldFrame]);
+  }, [held, directionFrame]);
   const initialFocus = useRef(false);
   const previousStarts = useRef(model.dayStarts ?? {});
   const previousOrigin = useRef(model.startsAt);
@@ -507,7 +503,7 @@ function SharedGuideGrid(props: GridProps) {
       : { from: previousLeft - MARGIN, to: previousLeft + visibleMinutes + MARGIN },
   }), [leftMinute, visibleMinutes, previousLeft]);
   /** Web keyboard: move focus through the grid, bringing the target into view first. */
-  const onKey = (channel: GuideChannel, p: GuideProgramme | null, key: string, prevent: () => void, sequence?: number, presentWhileMoving = false) => {
+  const onKey = (channel: GuideChannel, p: GuideProgramme | null, key: string, prevent: () => void, presentWhileMoving = false) => {
     if (p && key === 'Enter' && currentlyAiring(props.liveView().guide ?? model, channel.id, p.id)) {
       prevent();
       props.onPress(channel, p);
@@ -533,10 +529,8 @@ function SharedGuideGrid(props: GridProps) {
         cursor.current = destination;
         previewPaused.current = true;
         cancelAnimationFrame(previewFrame.current);
-        if (presentWhileMoving || held?.snapshot()) {
-          held?.waitForPresentation();
-          heldFrame.request(destination);
-        } else directionBurst.request(destination, sequence);
+        held?.waitForPresentation();
+        directionFrame.request(destination);
       } else {
         reveal(index, programme, target);
         if (pending.current) pending.current.after = after;
@@ -717,12 +711,12 @@ function SharedGuideGrid(props: GridProps) {
     onKey, select: props.onSelect, press: props.onPress, watch: props.onWatch, rows, model,
     onRange: props.onRange, onVisible: props.onVisible,
   };
-  const drainHeldKeys = useCallback(() => {
+  const drainDirectionKeys = useCallback(() => {
     const { rows, onKey, model, onRange } = events.current;
-    for (let key = heldInput.peek(); key !== undefined; key = heldInput.peek()) {
+    for (let key = directionInput.peek(); key !== undefined; key = directionInput.peek()) {
       const selected = cursor.current ?? rowFocus.current();
       const channel = rows.find(c => c.id === selected.channel);
-      if (!channel) { heldInput.clear(); return; }
+      if (!channel) { directionInput.clear(); return; }
       const programme = guideFocusSelection(channel, selected.minute, selected.programme).programme;
       if ((key === 'ArrowLeft' || key === 'ArrowRight') && !channel.listingsUnavailable) {
         // Do not jump to a later loaded programme across an unknown part of the
@@ -756,31 +750,17 @@ function SharedGuideGrid(props: GridProps) {
         }
       }
       heldRangeRequest.current = undefined;
-      const repeat = heldInput.take();
+      const repeat = directionInput.take();
       const previous = cursor.current;
-      onKey(channel, programme, key, () => {}, undefined, true);
-      if (cursor.current && cursor.current !== previous) heldInput.waitForCommit(repeat);
+      onKey(channel, programme, key, () => {}, true);
+      if (cursor.current && cursor.current !== previous) directionInput.waitForCommit(repeat);
     }
-  }, [heldInput, rowFocus]);
-  useEffect(() => { if (props.active) drainHeldKeys(); }, [props.active, model, rows, drainHeldKeys]);
+  }, [directionInput, rowFocus]);
+  useEffect(() => { if (props.active) drainDirectionKeys(); }, [props.active, model, rows, drainDirectionKeys]);
   const anchorKey = useCallback((key: string, prevent: () => void, sequence?: number, repeat = false) => {
-    const startsHold = repeat && held && !held.snapshot();
     held?.input(repeat, sequence);
-    if (startsHold) {
-      directionBurst.clear();
-      heldRangeRequest.current = undefined;
-      heldTimeRange.current = undefined;
-      // The initial press is discrete input. Present it before accepting a repeat.
-      const first = cursor.current;
-      const presented = rowFocus.current();
-      if (first && (first.channel !== presented.channel || first.minute !== presented.minute)) {
-        held.waitForPresentation();
-        heldInput.waitForCommit();
-        heldFrame.request(first);
-      }
-    }
-    if (held?.snapshot() || !heldInput.idle()) {
-      prevent();
+    prevent();
+    if (held?.snapshot()) {
       const focus = cursor.current ?? rowFocus.current();
       if (!pending.current && focus.minute >= 0 && heldTimeRange.current?.key !== key &&
           (key === 'ArrowRight' || key === 'ArrowLeft')) {
@@ -801,66 +781,60 @@ function SharedGuideGrid(props: GridProps) {
         onVisible(rows.slice(visible.start, visible.end).map(channel => channel.id));
         onRange(from, to, near);
       }
-      if (!repeat) held?.waitForPresentation();
-      heldInput.input(key, repeat);
-      drainHeldKeys();
-      return;
     }
-    const { rows, onKey } = events.current;
-    const selected = rowFocus.current();
-    if (sequence !== undefined) directionBurst.retag(sequence);
-    const channel = rows.find(c => c.id === selected.channel);
-    const programme = channel?.programmes.find(p => p.id === selected.programme) ?? null;
-    if (channel) onKey(channel, programme, key, prevent, sequence);
-  }, [body.height, directionBurst, drainHeldKeys, held, heldFrame, heldInput, row, rowFocus]);
+    // Draw each explicit press as soon as the preceding destination commits.
+    // Host quiet still restores the full guide after a hold.
+    if (!repeat) held?.waitForPresentation();
+    directionInput.input(key, repeat);
+    drainDirectionKeys();
+  }, [body.height, drainDirectionKeys, held, directionInput, row, rowFocus]);
   const schedulePreview = useCallback(() => {
     const selection = preview.current;
     const committed = committedSelection.current;
     const target = rowFocus.current();
     if (previewPaused.current) return;
     if (!selection) {
-      if (!pending.current && heldInput.idle() && held?.snapshot()) held.presented(() => {});
+      if (!pending.current && directionInput.idle() && held?.snapshot()) held.presented(() => {});
       return;
     }
     if (!committed || target.minute !== committed.minute ||
         selection.channel.id !== committed.channel
         || (selection.programme?.id ?? '') !== committed.programme) return;
     if (held?.snapshot()) {
-      if (!pending.current && heldInput.idle()) held.presented(() => publishPreviewRef.current());
+      if (!pending.current && directionInput.idle()) held.presented(() => publishPreviewRef.current());
       return;
     }
     cancelAnimationFrame(previewFrame.current);
     previewFrame.current = requestAnimationFrame(() => {
       previewFrame.current = requestAnimationFrame(() => publishPreviewRef.current(true));
     });
-  }, [held, heldInput, rowFocus]);
+  }, [held, directionInput, rowFocus]);
   useEffect(() => held?.subscribeQuiet(() => {
-    heldInput.quiet();
-    if (pending.current && heldInput.waitingRepeat()) {
+    directionInput.quiet();
+    if (pending.current && directionInput.waitingRepeat()) {
       // A repeat awaiting row listings has yet to change the visible focus.
       pending.current = null;
       cursor.current = null;
       focusMinute.current = rowFocus.current().minute;
       previewPaused.current = false;
-      heldInput.committed();
+      directionInput.committed();
     }
-    heldFrame.flush();
-    drainHeldKeys();
+    directionFrame.flush();
+    drainDirectionKeys();
     schedulePreview();
-  }), [drainHeldKeys, held, heldFrame, heldInput, rowFocus, schedulePreview]);
+  }), [drainDirectionKeys, held, directionFrame, directionInput, rowFocus, schedulePreview]);
   const anchorQuiet = useCallback((sequence: number) => {
-    directionBurst.quiet(sequence);
     held?.quiet(sequence);
-  }, [directionBurst, held]);
+  }, [held]);
   const anchorCommitted = useCallback((selection: GuideSelection) => {
     committedSelection.current = selection;
     const destination = cursor.current;
     if (!destination || destination.channel === selection.channel && destination.minute === selection.minute) {
-      heldInput.committed();
-      drainHeldKeys();
+      directionInput.committed();
+      drainDirectionKeys();
     }
     schedulePreview();
-  }, [drainHeldKeys, heldInput, schedulePreview]);
+  }, [drainDirectionKeys, directionInput, schedulePreview]);
   const anchorPress = useCallback(() => {
     const chosen = cursor.current ?? rowFocus.current();
     const channel = events.current.rows.find(c => c.id === chosen.channel);

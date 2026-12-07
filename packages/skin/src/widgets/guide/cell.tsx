@@ -1,9 +1,9 @@
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
 import { guideRender } from './diagnostics';
-import { memo, useEffect, useRef, type ComponentProps } from 'react';
-import { Platform, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, useReducedMotion, withSpring, ReduceMotion, type SharedValue } from 'react-native-reanimated';
+import { memo, type ComponentProps } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { cellId, labelFollows, programmeFocusFrame } from './geometry';
 import type { GuideLook } from './look';
@@ -37,30 +37,21 @@ export interface CellProps {
 const passive = { hovered: false, focused: false, pressed: false };
 /** TV focus is owned by the grid anchor. Passive cells avoid a focus registry and state per slot. */
 function PassiveProgramme(props: ComponentProps<typeof Press>) {
-  if (props.programmeFrame) return <LiftedProgramme {...props} />;
+  if (props.programmeFrame) return <ClippedProgramme {...props} />;
   return <View nativeID={props.nativeID} testID={props.testID} pointerEvents="none" accessible={false} focusable={false} style={props.style(passive)}>
     {typeof props.children === 'function' ? props.children(passive) : props.children}
   </View>;
 }
-/** Only selected and viewport-edge slots need animated geometry on TV. */
-function LiftedProgramme(props: ComponentProps<typeof Press>) {
-  const still = useReducedMotion();
-  const scale = useSharedValue(1);
-  const goal = still || !props.selected ? 1 : 1.045;
-  const previousGoal = useRef(1);
-  useEffect(() => {
-    if (goal === previousGoal.current) return;
-    previousGoal.current = goal;
-    scale.value = withSpring(goal, { damping: 22, stiffness: 280, mass: 0.8, reduceMotion: ReduceMotion.System });
-  }, [scale, goal]);
+/** Viewport clipping depends on geometry alone. Focus leaves the programme's native view mounted. */
+function ClippedProgramme(props: ComponentProps<typeof Press>) {
   const frame = props.programmeFrame!;
-  const lift = useAnimatedStyle(() => {
-    const box = programmeFocusFrame(frame.left, frame.width, frame.scrollX.value, frame.viewportWidth, scale.value);
-    const vertical = programmeFocusFrame(frame.top, frame.height, frame.scrollY.value - frame.rowTop, frame.viewportHeight, scale.value, 3);
+  const clip = useAnimatedStyle(() => {
+    const box = programmeFocusFrame(frame.left, frame.width, frame.scrollX.value, frame.viewportWidth, 1);
+    const vertical = programmeFocusFrame(frame.top, frame.height, frame.scrollY.value - frame.rowTop, frame.viewportHeight, 1, 3);
     return { left: box.left, width: box.width, top: vertical.left, height: vertical.width,
-      transform: [{ translateX: box.translateX }, { translateY: vertical.translateX }, { scaleX: box.scaleX }, { scaleY: vertical.scaleX }] };
+      transform: [{ translateX: box.translateX }, { translateY: vertical.translateX }] };
   });
-  return <Animated.View nativeID={props.nativeID} testID={props.testID} pointerEvents="none" accessible={false} focusable={false} style={[props.style(passive), lift]}>
+  return <Animated.View nativeID={props.nativeID} testID={props.testID} pointerEvents="none" accessible={false} focusable={false} style={[props.style(passive), clip]}>
     {typeof props.children === 'function' ? props.children(passive) : props.children}
   </Animated.View>;
 }
@@ -100,7 +91,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   return (
     <CellSurface
       lift
-      programmeFrame={!Platform.isTV || selected || nearViewportEdge(props) ? { left: left + 2, width: Math.max(2, width - 4), viewportWidth: props.visibleWidth, scrollX, top, height, rowTop: props.rowTop, viewportHeight: props.visibleHeight, scrollY: props.scrollY } : undefined}
+      programmeFrame={!Platform.isTV || nearViewportEdge(props) ? { left: left + 2, width: Math.max(2, width - 4), viewportWidth: props.visibleWidth, scrollX, top, height, rowTop: props.rowTop, viewportHeight: props.visibleHeight, scrollY: props.scrollY } : undefined}
       focusable={!Platform.isTV}
       nativeID={id}
       testID={id}
@@ -120,11 +111,11 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
         alignItems: 'stretch',
         overflow: 'hidden',
         borderRadius: look.radiusCell,
-        borderWidth: focused || Platform.isTV && selected ? 2 : 0,
+        borderWidth: focused ? 2 : 0,
         borderColor: focused || Platform.isTV && selected ? look.accent : hovered ? look.edgeStrong : p.airing ? look.liveEdge : look.hairline,
         backgroundColor: focused || Platform.isTV && selected ? look.cellHover : p.airing ? look.live : hovered ? look.cellHover : look.cell,
         zIndex: focused || Platform.isTV && selected ? 3 : 0,
-        boxShadow: Platform.isTV ? selected ? `0px 0px 2px ${look.shadow}` : undefined : focused
+        boxShadow: Platform.isTV ? undefined : focused
           ? `inset 0px 0px 0px 1px ${look.accent}, 0px 0px 2px ${look.shadow}`
           : selected
             ? `inset 0px 0px 0px 2px ${look.accent}`
@@ -149,6 +140,9 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
       {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} airing={p.airing}
         replayId={replay ? p.id : undefined}
         lightweight={lightweight} hasDetails={width > 110} details={!lightweight && width > 110 ? metaLine(p) : undefined} /> : null}
+      {Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
+        borderWidth: 2, borderRadius: look.radiusCell, borderColor: look.accent,
+      }]} /> : null}
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
