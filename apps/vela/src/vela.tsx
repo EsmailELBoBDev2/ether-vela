@@ -630,12 +630,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     setViewerPrompted(false);
     requestAnimationFrame(() => focusElement('profile-menu-trigger'));
   };
-  useTvRemoteSearch(pathname, state.auth.phase === 'signed-in', () => {
+  // A prompted "Who's watching?" (and any profile PIN) is a gate: remote Search waits for a viewer.
+  useTvRemoteSearch(pathname, state.auth.phase === 'signed-in' && !viewerPrompted, () => {
     resetFlags();
     closePicker();
     closeAddToPlaylist();
     setViewerPickerOpen(false);
-    setViewerPrompted(false);
   });
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
