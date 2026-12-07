@@ -13,7 +13,11 @@ import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack }: { active?: boolean; onBack(): void }) {
+export function SettingsScreen({ active = true, onBack, keyboard }: {
+  active?: boolean;
+  onBack(): void;
+  keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
+}) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
   const { box } = useLook();
@@ -62,6 +66,14 @@ export function SettingsScreen({ active = true, onBack }: { active?: boolean; on
           <RoundButton icon="back" label={msg('ui.back')} onPress={onBack} testID="settings-back" />
           <View style={{ flex: 1 }}><Heading title={msg('ui.settings')} /></View>
         </View>
+        {keyboard && <Choices preferFocus={false} row={{
+          id: 'tv-keyboard',
+          name: msg('ui.useVelaKeyboard'),
+          enabled: true,
+          current: keyboard.enabled ? 'on' : 'off',
+          choices: [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }],
+          pick: value => keyboard.setEnabled(value === 'on'),
+        }} />}
         {groups.map((group, index) => (
           <View key={group.id} testID={`settings-${group.id}`} style={{ gap: 10 }}>
             <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{group.title}</Words>

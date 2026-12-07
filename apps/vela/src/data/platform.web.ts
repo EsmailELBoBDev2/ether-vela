@@ -139,3 +139,5 @@ export function discInputCapabilities() {
 
 /** The embedding origin for the authenticated launch request. Native interactive views have no parent page. */
 export function clientLaunchParentOrigin(): string | undefined { return typeof window === 'undefined' ? undefined : clientLaunchOrigin(window.location.origin); }
+
+export function setTvKeyboardPreference(_enabled: boolean): void {}

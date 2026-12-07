@@ -3,11 +3,11 @@
 // translated by the same style matrix as document nodes. Every document's look reaches these
 // surfaces through its `ui` values, as it reaches the Vela base's routes.
 import { useMemo } from 'react';
-import type { TextStyle, ViewStyle } from 'react-native';
+import { useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { resolveUi, uiValue } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
 import { animation } from '../../motion';
-import { measure, useHost } from '../../host';
+import { measure, useHost, useOptionalHost } from '../../host';
 import { boxStyle, fontSizeOf, textStyle, type Css } from '../../translate';
 
 export interface Look {
@@ -27,9 +27,20 @@ const ROOT_FONT = 16;
 
 export function useLook(): Look {
   const host = useHost();
-  const { doc, viewport, env } = host;
+  return useLookFor(host.doc, host.viewport, host.env.still);
+}
+
+/** Text fields on app-owned pages can open the keyboard outside a skin route. */
+export function useKeyboardLook(): Look {
+  const host = useOptionalHost();
+  const { width, height } = useWindowDimensions();
+  const viewport = useMemo(() => ({ width, height, insets: { top: 0, right: 0, bottom: 0, left: 0 } }), [width, height]);
+  return useLookFor(host?.doc, host?.viewport ?? viewport, host?.env.still ?? false);
+}
+
+function useLookFor(doc: ReturnType<typeof useHost>['doc'] | undefined, viewport: ReturnType<typeof useHost>['viewport'], still: boolean): Look {
   return useMemo(() => {
-    const ui = resolveUi(doc.document.ui);
+    const ui = resolveUi(doc?.document.ui);
     const tokens = (rows: Css): Css =>
       Object.fromEntries(
         Object.entries(rows).map(([row, value]) => [
@@ -40,7 +51,7 @@ export function useLook(): Look {
     const m = measure(viewport, ROOT_FONT);
     return {
       ui,
-      still: env.still,
+      still,
       box: rows => boxStyle(tokens(rows), m).style as ViewStyle,
       layer: rows => {
         const { style, fx } = boxStyle(tokens(rows), m);
@@ -52,7 +63,7 @@ export function useLook(): Look {
         return textStyle(filled, measure(viewport, fontSize)).style;
       },
       motion: (name, index = 0, stagger) =>
-        (animation(doc.motion[name], doc.keyframes, env.still, index, stagger) ?? {}) as ViewStyle,
+        ((doc && animation(doc.motion[name], doc.keyframes, still, index, stagger)) ?? {}) as ViewStyle,
     };
-  }, [doc, viewport, env.still]);
+  }, [doc, viewport, still]);
 }

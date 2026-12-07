@@ -2,15 +2,16 @@
 // this route gives it the safe area, the page's colour and Back to wherever it was opened from.
 import { HostContext } from '@vela/skin/src/host';
 import { holdBack } from '@vela/skin/src/menu-key';
-import { isTvFocus } from '@vela/skin/src/tv-focus';
+import { isTvFocus, offersTvKeyboardPreference, usesOwnTvKeyboard } from '@vela/skin/src/tv-focus';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { SettingsScreen } from '@vela/skin/src/widgets/settings';
 import { useFocusEffect, useIsFocused } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FocusBoundary } from '../src/focus-boundary';
 import { useNativeDismissal } from '../src/native-dismissal';
 import { backToOrigin } from '../src/router';
+import { setTvKeyboardPreference } from '../src/data/platform';
 import { useVela } from '../src/vela';
 
 const leaveSettings = () => backToOrigin();
@@ -34,9 +35,16 @@ export default function Settings() {
 
 function SettingsPage({ active }: { active: boolean }) {
   const { ui } = useLook();
+  const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: ui.page }}>
-      <SettingsScreen active={active} onBack={leaveSettings} />
+      <SettingsScreen active={active} onBack={leaveSettings} keyboard={offersTvKeyboardPreference() ? {
+        enabled: velaKeyboard,
+        setEnabled: enabled => {
+          setTvKeyboardPreference(enabled);
+          setVelaKeyboard(enabled);
+        },
+      } : undefined} />
     </SafeAreaView>
   );
 }

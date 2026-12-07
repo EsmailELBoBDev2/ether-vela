@@ -6,23 +6,40 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer, velaDownloads } from '@vela/player';
-import { setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
+import { preferences } from './preferences';
+
+const TV_KEYBOARD = 'tv-keyboard';
+const androidTv = Platform.isTV && Platform.OS === 'android';
+
+function storedTvKeyboard(): boolean {
+  try { return preferences.get(TV_KEYBOARD) === '1'; }
+  catch { return false; }
+}
+
+export function setTvKeyboardPreference(enabled: boolean): void {
+  preferences.set(TV_KEYBOARD, enabled ? '1' : '0');
+  setTvHostFacts({ ...tvFacts, tvKeyboard: enabled });
+}
 
 // Declare this host's TV focus and keyboard capabilities once for shared skin and app code.
 // Expo's Android blur needs a BlurTargetView. This host does not mount one.
 setBackdropBlurSupported(Platform.OS === 'ios');
-setTvHostFacts({
+const tvFacts: TvHostFacts = {
   tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
-  tvKeyboard: Platform.isTV && Platform.OS === 'android',
+  tvKeyboard: androidTv && storedTvKeyboard(),
+  tvKeyboardPreference: androidTv,
+  remoteSearch: androidTv,
   capturedRemote: Platform.isTV && Platform.OS === 'android',
   androidHardwareNavigation: Platform.OS === 'android',
   nativeScrollLayout: true,
   scrollFollowsChildFocus: Platform.OS === 'android',
-});
+};
+setTvHostFacts(tvFacts);
 
 // Hermes has no Web Crypto; core's IDs and idempotency keys need getRandomValues.
 if (!globalThis.crypto?.getRandomValues) {

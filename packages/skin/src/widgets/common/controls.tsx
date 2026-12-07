@@ -12,7 +12,7 @@ import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
 import { TextField } from './text-field';
 import { FieldFrame } from './field-frame';
 import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
-import { isTvFocus, systemTvFocus, usesOwnTvKeyboard } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { display, eyebrow, filledPillFocus, focusRing, pill } from '../../resolve/vela-base/look';
@@ -376,25 +376,20 @@ const KINDS = {
 
 /** The base's sign-in field: a label over a glass input that rings in the accent on focus. */
 export function Field(props: FieldProps) {
-  return usesOwnTvKeyboard() ? <KeyboardField {...props} /> : <SystemField {...props} />;
+  return useOwnTvKeyboard() ? <KeyboardField {...props} /> : <SystemField {...props} />;
 }
 
 /** Keep a real editor in the form while offering a D-pad keyboard beside it. */
 function KeyboardField({ onSubmit, ...props }: FieldProps) {
   const [typing, setTyping] = useState(false);
-  const field = useRef<ComponentRef<typeof TextField>>(null);
+  const entry = useRef<ComponentRef<typeof Pressable>>(null);
   const move = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const { preferred, label, kind = 'username', value, onChangeText, placeholder: hint, testID, doneLabel, bare } = props;
+  const { label, kind = 'username', value, onChangeText, placeholder: hint, testID, doneLabel, bare } = props;
   const placeholder = hint ?? (bare ? label : undefined);
-  useEffect(() => {
-    if (!preferred) return;
-    const timer = setTimeout(() => field.current?.focus(), RETURN_FOCUS_MS + 50);
-    return () => clearTimeout(timer);
-  }, [preferred]);
   useEffect(() => () => clearTimeout(move.current), []);
 
   return <>
-    <SystemField {...props} editorRef={field} onSubmit={onSubmit} openKeyboard={() => setTyping(true)} />
+    <SystemField {...props} entryRef={entry} onSubmit={onSubmit} openKeyboard={() => setTyping(true)} />
     {typing ? (
       <TvKeyboard
         kind={kind}
@@ -409,7 +404,7 @@ function KeyboardField({ onSubmit, ...props }: FieldProps) {
           if (onSubmit) move.current = setTimeout(onSubmit, RETURN_FOCUS_MS + 50);
         }}
         onClose={() => setTyping(false)}
-        returnFocus={field}
+        returnFocus={entry}
         testID={testID ? `${testID}-keyboard` : undefined}
       />
     ) : null}
@@ -417,9 +412,9 @@ function KeyboardField({ onSubmit, ...props }: FieldProps) {
 }
 
 function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', placeholder: hint, testID, inputRef,
-  preferred, bare, openKeyboard, editorRef }: FieldProps & {
+  preferred, bare, openKeyboard, entryRef }: FieldProps & {
   openKeyboard?: () => void;
-  editorRef?: { current: ComponentRef<typeof TextField> | null };
+  entryRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const placeholder = hint ?? (bare ? label : undefined);
   const look = useLook();
@@ -431,50 +426,60 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   const box = look.box(rows);
   const ink = look.text({ 'font-size': rows['font-size'] ?? '16px', color: rows.color ?? '$ui.ink' });
   const traits = KINDS[kind];
-  const ownEditor = useRef<ComponentRef<typeof TextField>>(null);
-  const editor = editorRef ?? ownEditor;
+  const editor = useRef<ComponentRef<typeof TextField>>(null);
   const [restore, setRestore] = useState(false);
   const claim = useFocusClaim(preferred || restore);
+  const selectToEdit = guidedTvFocus();
+  const edit = openKeyboard ?? (() => editor.current?.focus());
   useEffect(() => {
     if (restore) setRestore(false);
   }, [restore]);
   useImperativeHandle(inputRef, () => ({
-    focus: () => editor.current?.focus(),
+    focus: edit,
     restoreFocus: () => {
       // Native TV editors enter text mode on imperative focus. Request D-pad focus instead.
-      if (systemTvFocus()) setRestore(true);
+      if (systemTvFocus() || selectToEdit) setRestore(true);
       else editor.current?.focus();
     },
-  }), [editor]);
+  }), [edit, selectToEdit]);
+  const field = (
+    <TextField keyboardManaged
+      ref={editor}
+      hasTVPreferredFocus={!selectToEdit && claim}
+      focusable={openKeyboard ? false : undefined}
+      showSoftInputOnFocus={openKeyboard ? false : undefined}
+      value={value}
+      onChangeText={onChangeText}
+      onSubmitEditing={onSubmit}
+      selectionColor={look.ui.accent}
+      secureTextEntry={kind === 'password'}
+      autoComplete={traits.autoComplete}
+      textContentType={traits.content}
+      keyboardType={traits.keyboard}
+      returnKeyType={traits.submit}
+      autoCapitalize="none"
+      autoCorrect={false}
+      spellCheck={false}
+      placeholder={placeholder}
+      placeholderTextColor={look.ui.inkQuiet}
+      accessibilityLabel={label}
+      testID={testID}
+      onFocus={handlers.onFocus}
+      onBlur={handlers.onBlur}
+      style={[ink, { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 }, NO_RING as TextStyle]}
+    />
+  );
   return (
     <View style={{ gap: layout?.tight ? 4 : 8 }}>
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
       <FieldFrame focused={state.focus} style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
-        <TextField
-          ref={editor}
-          hasTVPreferredFocus={claim}
-          focusable={openKeyboard ? true : undefined}
-          showSoftInputOnFocus={openKeyboard ? false : undefined}
-          value={value}
-          onChangeText={onChangeText}
-          onSubmitEditing={onSubmit}
-          selectionColor={look.ui.accent}
-          secureTextEntry={kind === 'password'}
-          autoComplete={traits.autoComplete}
-          textContentType={traits.content}
-          keyboardType={traits.keyboard}
-          returnKeyType={traits.submit}
-          autoCapitalize="none"
-          autoCorrect={false}
-          spellCheck={false}
-          placeholder={placeholder}
-          placeholderTextColor={look.ui.inkQuiet}
-          accessibilityLabel={label}
-          testID={testID}
-          onFocus={handlers.onFocus}
-          onBlur={handlers.onBlur}
-          style={[ink, { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 }, NO_RING as TextStyle]}
-        />
+        {selectToEdit ? (
+          <Pressable ref={entryRef} hasTVPreferredFocus={claim} accessibilityLabel={label}
+            onPress={edit} onFocus={handlers.onFocus} onBlur={handlers.onBlur}
+            style={{ flex: 1, alignSelf: 'stretch', justifyContent: 'center' }}>
+            {field}
+          </Pressable>
+        ) : field}
         {openKeyboard ? (
           <Pressable accessibilityRole="button" accessibilityLabel={msg('ui.velaSearchKeyboard')} accessibilityHint={label}
             onPress={openKeyboard} testID={testID ? `${testID}-open-keyboard` : undefined}

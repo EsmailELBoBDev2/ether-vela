@@ -10,7 +10,7 @@ import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { useFocusClaim } from './focus-claim';
 import { TextField } from './text-field';
-import { useLook } from './look';
+import { useKeyboardLook } from './look';
 import { keyboardRows, keyId, pressKeyAt, type Key, type KeyboardKind, type KeyboardMode } from './tv-keyboard-model';
 
 export interface TvKeyboardProps {
@@ -66,7 +66,7 @@ function caption(key: Key, mode: KeyboardMode, doneLabel: string): string {
 }
 
 export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone, onClose, placeholder, testID, returnFocus }: TvKeyboardProps) {
-  const look = useLook();
+  const look = useKeyboardLook();
   useReturnFocusOnClose(returnFocus);
   const [mode, setMode] = useState<KeyboardMode>({ shift: false, symbols: false });
   const rows = keyboardRows(kind, mode);
@@ -110,7 +110,7 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
               {label.toUpperCase()}
             </Text>
             <View style={look.box({ height: '46px', padding: '0px 16px', 'border-radius': '12px', 'background-color': '$ui.raised', 'justify-content': 'center' })}>
-              <TextField
+              <TextField keyboardManaged
                 ref={line}
                 value={value}
                 onChangeText={onChangeText}
@@ -183,7 +183,7 @@ const KeyButton = memo(function KeyButton({ row, column, caption, units, primary
   testID?: string;
   onKey(row: number, column: number): void;
 }) {
-  const look = useLook();
+  const look = useKeyboardLook();
   const [focus, setFocus] = useState(false);
   const claim = useFocusClaim(preferred);
   const width = KEY * units + GAP * (units - 1);

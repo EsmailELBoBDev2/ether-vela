@@ -15,7 +15,7 @@ import { useSearchPaint } from '../../widgets/search/paint';
 import { searchView } from '../../widgets/search/view';
 import { TextField } from '../../widgets/common/text-field';
 import { TvKeyboard } from '../../widgets/common/tv-keyboard';
-import { usesOwnTvKeyboard } from '../../tv-focus';
+import { guidedTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import { alpha, Cover, useMediaLook } from '../../widgets/media/parts';
 import { MusicContext, placeOf, useMusic, type MusicApp } from './app';
 import { useChildren, usePlaylists } from './data';
@@ -110,15 +110,15 @@ function SearchBox({ value, onChange, placeholder, onSubmit }: { value: string; 
     event.preventDefault?.();
     onChange('');
   } } : {};
-  const ownKeyboard = usesOwnTvKeyboard();
+  const ownKeyboard = useOwnTvKeyboard();
   const typed = m.text({ 'font-size': tv ? '22px' : '16px', 'font-weight': '550', color: '$ui.ink' });
   const quiet = m.text({ 'font-size': tv ? '22px' : '16px', color: '$ui.inkQuiet' });
   const field = (
-    <TextField ref={input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={m.ui.inkQuiet}
+    <TextField keyboardManaged ref={input} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={m.ui.inkQuiet}
       accessibilityLabel={placeholder} autoCorrect={false} autoCapitalize="none" returnKeyType="search" testID="music-search-input"
       focusable={!ownKeyboard} onSubmitEditing={onSubmit} {...escape}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      style={[value === '' ? quiet : typed, { flex: 1, minWidth: 0, height: '100%', padding: 0, backgroundColor: 'transparent' },
+      style={[value === '' && !guidedTvFocus() ? quiet : typed, { flex: 1, minWidth: 0, height: '100%', padding: 0, backgroundColor: 'transparent' },
         web ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}] as TextStyle[]} />
   );
   const box = [{ flexDirection: 'row' as const, alignItems: 'center' as const, gap: 12, height, paddingLeft: tv ? 24 : 16, paddingRight: 6, borderRadius: height / 2, maxWidth: 720,

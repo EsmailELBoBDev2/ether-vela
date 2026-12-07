@@ -6,7 +6,7 @@ import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../focus';
 import { TextField } from './common/text-field';
 import { SearchKeyboard } from './search/search-keyboard';
-import { offersVelaSearchKeyboard } from './search/keyboard-capability';
+import { guidedTvFocus, useOwnTvKeyboard } from '../tv-focus';
 import { withClientStrings } from '../resolve/client-strings';
 import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search/search-choices';
 import { useQueryText } from './search/query-text';
@@ -21,6 +21,7 @@ import { InheritedContext, measure, useHost, useInheritedText, useWidgetInteract
 
 export function SearchInput({ params, ctx }: WidgetProps) {
   const host = useHost();
+  const ownKeyboard = useOwnTvKeyboard();
   const query = useQueryText();
   const [typing, setTyping] = useState(false);
   const keyboard = (on: boolean) => {
@@ -78,17 +79,17 @@ export function SearchInput({ params, ctx }: WidgetProps) {
   const field = (
     <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()}
       style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}>
-      <TextField ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
+      <TextField keyboardManaged ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
         maxFontSizeMultiplier={inherited.maxFontSizeMultiplier}
         placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
         onSubmitEditing={() => submit(query.text)} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
         {...clearOnEscape}
         onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
         onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
-        style={[query.text === '' ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
+        style={[query.text === '' && !guidedTvFocus() ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
     </PlainPressable>
   );
-  if (!offersVelaSearchKeyboard()) return field;
+  if (!ownKeyboard) return field;
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>

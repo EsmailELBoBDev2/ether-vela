@@ -22,10 +22,19 @@ ${marker}
 
   private val velaVisibleFrame = android.graphics.Rect()
   private val velaWindowOrigin = IntArray(2)
+  private var velaKeyboardVisible = false
   private var velaKeyboardFrame: android.graphics.Rect? = null
+  private var velaImeEditor: java.lang.ref.WeakReference<com.facebook.react.views.textinput.ReactEditText>? = null
   private var velaKeyboardContext: com.facebook.react.bridge.ReactContext? = null
   private val velaKeyboardLayout = android.view.ViewTreeObserver.OnGlobalLayoutListener {
     velaPublishKeyboardFrame()
+  }
+
+  private fun velaIsKeyboardVisible(): Boolean {
+    val insets = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+    return if (android.os.Build.VERSION.SDK_INT >= 30 && insets != null)
+      insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+    else velaKeyboardVisible
   }
 
   private fun velaPublishKeyboardFrame() {
@@ -53,9 +62,30 @@ ${marker}
         android.graphics.Rect(velaVisibleFrame.left, velaVisibleFrame.bottom, velaVisibleFrame.right, usableBottom)
       else null
     }
-    if (context === velaKeyboardContext && frame == velaKeyboardFrame) return
+    // Fire OS can display a floating IME with visible=true and zero bottom inset.
+    // Its visibility controls key routing and focus recovery, independently of layout.
+    val visible = if (android.os.Build.VERSION.SDK_INT >= 30) insets.isVisible(ime) else frame != null
+    if (context === velaKeyboardContext && frame == velaKeyboardFrame && visible == velaKeyboardVisible) return
+    val closed = velaKeyboardVisible && !visible
     velaKeyboardContext = context
+    velaKeyboardVisible = visible
     velaKeyboardFrame = frame
+    if (visible && isVelaTelevision()) {
+      (currentFocus as? com.facebook.react.views.textinput.ReactEditText)?.let {
+        velaImeEditor = java.lang.ref.WeakReference(it)
+      }
+    } else if (closed) {
+      val editor = velaImeEditor?.get()
+      velaImeEditor = null
+      // An editor action may already have sent focus to another field or result.
+      // Recover only when the window was left without a usable control.
+      if (editor != null) decor.post {
+        if (!velaIsKeyboardVisible() && editor.isAttachedToWindow && editor.isShown &&
+            (velaNoControl(currentFocus) || currentFocus is android.widget.HorizontalScrollView)) {
+          editor.requestFocus()
+        }
+      }
+    }
     val density = decor.resources.displayMetrics.density.toDouble()
     val payload = frame?.let {
       com.facebook.react.bridge.Arguments.createMap().apply {
