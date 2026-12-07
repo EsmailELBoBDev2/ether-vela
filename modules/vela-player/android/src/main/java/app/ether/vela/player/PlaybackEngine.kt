@@ -63,6 +63,7 @@ internal class Media3Engine(
   output: OutputPreferences = OutputPreferences(),
   lowLatency: Boolean = false,
   private val displaySwitchActive: () -> Boolean = { false },
+  private val tunneledAudio: TunneledAudioRecovery = TunneledAudioRecovery(),
 ) : PlaybackEngine {
   override val state = PlayerState()
   override var onChange: () -> Unit = {}
@@ -190,7 +191,7 @@ internal class Media3Engine(
     selector.parameters = selector.buildUponParameters()
       .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, preview)
       .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, preview)
-      .setTunnelingEnabled(tunnels)
+      .setTunnelingEnabled(tunneledAudio.enabled(tunnels, 1f))
       .build()
     // Subtitles drawn by libass follow the picture on screen, not the audio clock.
     if (ass != null) player.setVideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, _, _ ->
@@ -291,14 +292,27 @@ internal class Media3Engine(
         if (!refused && missingSupportedVideo(tracks.groups.isNotEmpty(), video.isNotEmpty(), video.any { it.isSupported(localFile) },
             plan?.paths?.any { it.expectsVideo } == true)) {
           refused = true
+          Log.w("vela-media3", "missing supported video path=${plan?.selectedPathId} tunneling=${player.isTunnelingEnabled}")
           onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false, null)
         } else update()
       }
       override fun onPlayerError(error: PlaybackException) {
-        if (audioFallbackPending && error.errorCode in listOf(
-            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)) return
+        if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) {
+          if (audioFallbackPending) return
+          if (tunneledAudio.reject(player.isTunnelingEnabled)) {
+            val position = player.currentPosition
+            Log.w("vela-media3", "tunneled AudioTrack failed path=${plan?.selectedPathId} code=${error.errorCodeName}; retrying at ${position} ms")
+            main.post {
+              if (!released) reprepareAudio(position)
+            }
+            return
+          }
+        }
         val refused = generateSequence(error as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
         val truncated = generateSequence(error as Throwable?) { it.cause }.any { it is OriginalLostFailure }
+        Log.w("vela-media3", "playback failed path=${plan?.selectedPathId} code=${error.errorCodeName} " +
+          "http=${refused?.status} tunneling=${player.isTunnelingEnabled}")
         onFailure(refused?.status ?: error.errorCode, refused?.status in listOf(401, 403), refused?.originalLost == true || truncated,
           refused?.retryAtMs?.let { (it - System.nanoTime() / 1_000_000).coerceAtLeast(0) })
       }
@@ -496,12 +510,17 @@ internal class Media3Engine(
         audioFallbackPending = false
         val position = player.currentPosition
         Log.w("vela-media3", "encoded audio sink failed; preparing PCM from ${position} ms (playWhenReady=${audioRecovery.wantsPlay})")
-        player.stop()
-        player.seekTo(position)
-        player.prepare()
-        player.playWhenReady = audioRecovery.wantsPlay
+        reprepareAudio(position)
       }
     }
+  }
+
+  private fun reprepareAudio(positionMs: Long) {
+    player.stop()
+    updateTunneling(player.playbackParameters.speed)
+    player.seekTo(positionMs)
+    player.prepare()
+    player.playWhenReady = audioRecovery.wantsPlay
   }
 
   override fun play(playing: Boolean) {
@@ -513,8 +532,15 @@ internal class Media3Engine(
     subtitleDelay.set(seconds)
     windowed.seek()
   }
+  private fun updateTunneling(speed: Float) {
+    val enabled = tunneledAudio.enabled(tunnels, speed)
+    if (enabled != selector.parameters.tunnelingEnabled) {
+      selector.parameters = selector.buildUponParameters().setTunnelingEnabled(enabled).build()
+    }
+  }
+
   override fun speed(value: Double) {
-    if (tunnels) selector.parameters = selector.buildUponParameters().setTunnelingEnabled(value == 1.0).build()
+    updateTunneling(value.toFloat())
     player.playbackParameters = PlaybackParameters(value.toFloat())
   }
   override fun seek(seconds: Double) {

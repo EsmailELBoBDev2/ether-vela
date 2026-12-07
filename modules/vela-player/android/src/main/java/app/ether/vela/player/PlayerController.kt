@@ -52,6 +52,7 @@ internal class PlayerController(
   }
   private var engine: PlaybackEngine? = null
   private val recovery = PathRecovery()
+  private var tunneledAudio = TunneledAudioRecovery()
   private var recovering = false
   private var readRetryStarted = 0L
   private var readRetryAttempt = 0
@@ -175,6 +176,7 @@ internal class PlayerController(
     }
     plan = next
     if (previous?.sessionId != next.sessionId) {
+      tunneledAudio = TunneledAudioRecovery()
       recovering = false
       if (previous != null) wantsPlay = true
     }
@@ -318,7 +320,7 @@ internal class PlayerController(
     report.pathId = path.id
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
     val client = Media3Engine(context, ambient, plan.live, tile != null, output,
-      lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active)
+      lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active, tunneledAudio = tunneledAudio)
     client.onNoisyPause = { if (engine === client) wantsPlay = false }
     engine = client
     state = client.state
