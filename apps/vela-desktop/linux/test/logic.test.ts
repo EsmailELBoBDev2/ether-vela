@@ -170,3 +170,26 @@ test('timeshift startup maps the requested broadcast position to a media segment
   }
   expect(Object.fromEntries(demuxerOptions({ live }, true))['demuxer-lavf-o']).toBe('prefer_x_start=1');
 });
+
+test('switches between embedded, off, and external subtitles through one applied selection', async () => {
+  const { applySubtitle } = require('../logic');
+  const tracks = [
+    { id: 7, type: 'sub', 'ff-index': 2 },
+    { id: 8, type: 'sub', external: true, 'ff-index': 2 },
+    { id: 9, type: 'sub', external: true },
+  ];
+  const embedded = { id: 'embedded', streamIndex: 2 };
+  const external = { id: 'external', delivery: { kind: 'external', url: '/captions.vtt' } };
+  const commands: unknown[][] = [];
+  const command = async (...args: unknown[]) => { commands.push(args); };
+  let applied;
+  for (const track of [embedded, null, null, embedded, external, embedded, external, null, external]) {
+    applied = await applySubtitle(applied, track, tracks, command, (url: string) => 'local:' + url);
+  }
+  expect(commands).toEqual([
+    ['set_property', 'sid', 7], ['set_property', 'sid', 'no'],
+    ['set_property', 'sid', 7], ['sub-add', 'local:/captions.vtt', 'select'],
+    ['set_property', 'sid', 7], ['sub-add', 'local:/captions.vtt', 'select'],
+    ['set_property', 'sid', 'no'], ['sub-add', 'local:/captions.vtt', 'select'],
+  ]);
+});
