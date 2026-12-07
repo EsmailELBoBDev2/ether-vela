@@ -1,5 +1,6 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { waitForLaunchDismissal } from './launch-controls';
 
 describe('Gallery deterministic release gate', { session: 'mock-gallery', serial: true }, () => {
   test('the viewer follows the timeline, album and person and restores focus', async ({ app, browser, screen }) => {
@@ -19,6 +20,7 @@ describe('Gallery deterministic release gate', { session: 'mock-gallery', serial
     await expect(allPhotos).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByTestId('gallery-timeline').getByText('November 2026', { exact: true })).toBeVisible();
     await expect(harbour).toBeVisible();
+    await waitForLaunchDismissal(screen);
     await harbour.press('Enter');
     await expect(caption.getByRole('heading', 'Harbour at dawn')).toBeVisible();
     await expect(previous).toBeHidden();
