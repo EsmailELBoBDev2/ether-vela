@@ -371,7 +371,7 @@ test.each(['source', 'different-source'])('a stalled far seek retries once and o
   });
 });
 
-test('a dead stream on Apple ends in the failed state in the same bound, through reloads, its own path switches and the server echoing it', async () => {
+test('a dead stream with a repeated automatic path switch stops before the remaining stall restarts', async () => {
   await withPlayback({ echo: true }, async ({ playback, box, advance, now, requests, stops, switches }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
     const started = now();
@@ -391,12 +391,11 @@ test('a dead stream on Apple ends in the failed state in the same bound, through
       }
       if (box.get().playback.phase === 'failed') failedAt = now() - started;
     }
-    expect(switches.length).toBeGreaterThan(0);
-    expect(requests).toEqual(['s1', 's2', 's3']);
-    expect(failedAt).toBeGreaterThan(70 * S);
-    expect(failedAt).toBeLessThanOrEqual(80 * S);
-    expect(box.get().playback.errorCode).toBe('playback_stalled');
-    expect(stops).toEqual(['s1', 's2', 's3']);
+    expect(switches).toEqual(['s1']);
+    expect(requests).toEqual(['s1', 's2']);
+    expect(failedAt).toBe(14 * S);
+    expect(box.get().playback.errorCode).toBe('playback_switch_loop');
+    expect(stops).toEqual(['s1', 's2']);
   });
 });
 

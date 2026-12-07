@@ -728,7 +728,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
             state.retry();
           }}
           chooseVersion={chooseStartVersion}
-          useAutomatic={failed && !failed.slowStart && !failed.capacity && !failed.unreleased ? state.useAutomatic : undefined}
+          useAutomatic={failed && !failed.slowStart && !failed.capacity && !failed.unreleased && !failed.switchLoop ? state.useAutomatic : undefined}
           useOriginal={state.startFailure?.streamingCap && state.streaming ? () => {
             const streaming = state.streaming!;
             streaming.set({ [streaming.metered ? 'mobile' : 'wifi']: 'original' });

@@ -83,6 +83,14 @@ export function failover(s: Session): boolean {
   publish(s);
   return true;
 }
+export function alternatePlayingVersion(s: Session): boolean {
+  const [auto, first, second] = s.plan.versions ?? [];
+  if (!auto || !first || !second || auto.id !== s.plan.selectedVersionId || s.plan.state === 'ended') return false;
+  setPlaying(s.plan, s.plan.playingVersionId === first.id ? second.id : first.id);
+  s.plan.sourceGeneration++;
+  publish(s);
+  return true;
+}
 /** Ether 0.3.22's conclusive original-loss result: either publish the pinned-version failure, or
  * fence the old byte coordinates with a fresh grant and publish the replacement release/source. */
 export function originalLost(s: Session, versionUnavailable = false): boolean {
@@ -283,7 +291,10 @@ export function requestedInit(s: Session, resource: string, authorized: () => bo
 function switchPath(s: Session, cmd: Extract<SessionCommand, { kind: 'switch' }>) {
   if (!('pathId' in cmd)) return;
   delete s.plan.serverHandoff;
-  s.plan.selectedPathId = cmd.pathId; s.plan.sourceGeneration++; s.plan.positionSeconds = cmd.atSeconds;
+  // A broker may publish a fresh generation while still offering the failed original.
+  if (!(faults.ignoreRemuxSwitch && cmd.pathId === 'remux')) s.plan.selectedPathId = cmd.pathId;
+  s.plan.sourceGeneration++;
+  s.plan.positionSeconds = cmd.atSeconds;
 }
 export function applyCommand(s: Session, cmd: SessionCommand) {
   switch (cmd.kind) {

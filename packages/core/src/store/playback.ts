@@ -27,6 +27,7 @@ import { VelaError } from '../adapter/errors';
 import { hasColdVersion, sessionVersionsOf, type SessionVersions } from './session-versions';
 import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
+import { PlaybackSwitches } from './playback-switches';
 import { serverEnd } from './server-end';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
 import { episodeAfter, type EpisodeRef } from '../adapter/series';
@@ -261,6 +262,7 @@ export class Playback {
   /** The session, version, source generation and file (track-match.ts `fileOf`) the last version was taken on (`takeVersion`), and
    * the plan it was taken on; a new session, a recovery and the end of the session clear it. */
   private versionTaken: { sessionId: string; versionId?: string; sourceGeneration: number; file?: string; plan: V.PlaybackPlan } | undefined;
+  private readonly playbackSwitches = new PlaybackSwitches();
   private versionRecovery: { sessionId: string; signal: AbortSignal } | undefined;
   /** The track commands not yet answered, with the plan and what they were sent on (`takePick`). */
   private picks: Pick[] = [];
@@ -347,6 +349,7 @@ export class Playback {
           current.target.channelId === target.channelId && current.target.from === target.from &&
           current.target.range?.startAt === target.range?.startAt && current.target.range?.durationSeconds === target.range?.durationSeconds))) return;
     const stopping = this.stop();
+    this.playbackSwitches.reset();
     const run = {};
     this.run = run;
     this.watch = { target: watchOf(target), session: '', restarts: 0 };
@@ -1250,6 +1253,16 @@ export class Playback {
     }
     const active = current.plan;
     const engineFallback = command.kind === 'prepare-fallback' || (command.kind === 'switch' && origin === 'engine');
+    if (active?.sessionId === sessionId && current.target?.kind === 'title' && !active.live &&
+        command.sourceGeneration === active.sourceGeneration && command.seekGeneration === active.seekGeneration) {
+      if (origin === 'viewer' && (command.kind === 'switch' || command.kind === 'tracks' || command.kind === 'seek')) {
+        this.playbackSwitches.reset();
+      } else if (engineFallback && command.kind === 'switch' && 'pathId' in command &&
+          !this.playbackSwitches.allow('request', active, { ...active, selectedPathId: command.pathId })) {
+        this.giveUp(false, 'The player could not switch to a compatible playback source.');
+        return false;
+      }
+    }
     if (active?.sessionId === sessionId && current.target?.kind === 'title' && engineFallback && playerAdapts(active)) {
       // An engine fallback would leave Automatic. Reopen the master from the current position instead.
       if (command.sourceGeneration === active.sourceGeneration && command.seekGeneration === active.seekGeneration) {
@@ -1581,6 +1594,7 @@ export class Playback {
     // Until its version is taken, a published plan on this session that moves to this version is the one the viewer chose.
     // One whose request timed out or was lost may still have been taken: so it can until a later one takes effect.
     const switching: VersionSwitch = { sessionId, sourceGeneration: plan.sourceGeneration, versionId, number: ++this.switchesSent, inFlight: true };
+    this.playbackSwitches.reset();
     this.switches = [...this.switches, switching];
     let next: V.PlaybackPlan;
     try {
@@ -2358,7 +2372,7 @@ export class Playback {
    * releases the session, instead of the player being re-created forever. `serverEnded`: the
    * server itself stopped a live session (serverEnd), so there is nothing left to release.
    */
-  private giveUp(serverEnded = false): void {
+  private giveUp(serverEnded = false, switchFailure = '', rejected?: V.PlaybackPlan): void {
     const current = this.box.get().playback;
     const plan = current.plan ?? this.abandoned;
     const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
@@ -2374,10 +2388,11 @@ export class Playback {
     this.recovering = false;
     this.established = false;
     this.abandoned = null;
-    this.patch({ phase: 'failed', plan: null, sessionId: this.discOwned ? current.sessionId : '', error: '', errorCode: 'playback_stalled', errorClass: 'transient',
+    this.patch({ phase: 'failed', plan: null, sessionId: this.discOwned ? current.sessionId : '', error: switchFailure,
+      errorCode: switchFailure ? 'playback_switch_loop' : 'playback_stalled', errorClass: 'transient',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
     if (plan && (plan.state === 'ended' || serverEnded)) this.held.delete(plan.sessionId);
-    else if (plan) void this.finish(plan, current.target, current.phase, last, this.reporting);
+    else if (plan) void this.finish(rejected ?? plan, current.target, current.phase, last, this.reporting);
   }
 
   /** Release a session that played, then publish the resume state the server kept for it. */
@@ -2616,6 +2631,21 @@ export class Playback {
       // A new source of the session (a version, a part): its own subtitle selection is what its reports are measured against.
       const before = this.box.get().playback.plan;
       if (before?.sessionId === change.plan.sessionId && before.sourceGeneration !== change.plan.sourceGeneration) this.subtitleReported = undefined;
+      if (before?.sessionId === change.plan.sessionId && this.box.get().playback.target?.kind === 'title' &&
+          !change.plan.live && !this.discOwned && change.plan.state !== 'ended') {
+        const after = change.plan;
+        const versionChanged = before.selectedVersionId !== after.selectedVersionId ||
+          (before.playingVersionId ?? before.selectedVersionId) !== (after.playingVersionId ?? after.selectedVersionId);
+        const reopened = !versionChanged && before.selectedPathId === after.selectedPathId &&
+          after.sourceGeneration > before.sourceGeneration && after.seekGeneration === before.seekGeneration;
+        if (!this.playbackSwitches.allow(reopened ? 'reload' : 'plan', before, after, after.sessionId)) {
+          const reason = versionChanged ? 'The server repeatedly switched playback versions.'
+            : reopened ? 'The server repeatedly reopened the same playback source.'
+            : 'The server repeatedly switched playback sources.';
+          this.giveUp(false, reason, after);
+          return;
+        }
+      }
       this.takePick(change.plan);
     }
     this.box.update('playback', playback => ({ ...playback, ...change }));
