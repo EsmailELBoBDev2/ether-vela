@@ -87,6 +87,7 @@ function ScenePicker({ id, choose, expanded, setExpanded, artwork }: {
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       const direction = event.key === 'ArrowLeft' ? -1 : 1;
       if (expanded) {
@@ -98,8 +99,8 @@ function ScenePicker({ id, choose, expanded, setExpanded, artwork }: {
       event.preventDefault();
       event.stopPropagation();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, [expanded, id, choose]);
   const { state, handlers } = useInteraction();
   return (

@@ -143,8 +143,8 @@ export function useShortcuts(shortcuts: Shortcuts): void {
           return;
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   // The native menu dialog handles its own Back once presented. Hold it at the

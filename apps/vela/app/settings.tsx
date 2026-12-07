@@ -27,16 +27,16 @@ export default function Settings() {
   useNativeDismissal();
   return skin ? (
     <FocusBoundary active={active} enterWhenReady trap style={{ flex: 1 }}>
-      <HostContext.Provider value={skin}><SettingsPage /></HostContext.Provider>
+      <HostContext.Provider value={skin}><SettingsPage active={active} /></HostContext.Provider>
     </FocusBoundary>
   ) : null;
 }
 
-function SettingsPage() {
+function SettingsPage({ active }: { active: boolean }) {
   const { ui } = useLook();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: ui.page }}>
-      <SettingsScreen onBack={leaveSettings} />
+      <SettingsScreen active={active} onBack={leaveSettings} />
     </SafeAreaView>
   );
 }

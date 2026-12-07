@@ -13,7 +13,7 @@ import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ onBack }: { onBack(): void }) {
+export function SettingsScreen({ active = true, onBack }: { active?: boolean; onBack(): void }) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
   const { box } = useLook();
@@ -22,9 +22,10 @@ export function SettingsScreen({ onBack }: { onBack(): void }) {
   useEffect(() => {
     const panel = controls.current;
     // React Native also exposes HTMLElement, but its native views have no CSS selector API.
-    if (typeof HTMLElement === 'undefined' || !(panel instanceof HTMLElement) || typeof panel.querySelector !== 'function') return;
+    if (!active || typeof HTMLElement === 'undefined' || !(panel instanceof HTMLElement) || typeof panel.querySelector !== 'function') return;
     const back = panel.querySelector<HTMLElement>('[data-testid="settings-back"]');
-    if (panel.ownerDocument.activeElement === panel.ownerDocument.body) back?.focus();
+    const document = panel.ownerDocument;
+    if (!panel.contains(document.activeElement)) back?.focus();
     const keyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === 'Escape') {
@@ -33,6 +34,11 @@ export function SettingsScreen({ onBack }: { onBack(): void }) {
         return;
       }
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      if (!panel.contains(document.activeElement) && back) {
+        event.preventDefault();
+        back.focus();
+        return;
+      }
       const rows = [
         back ? [back] : [],
         ...Array.from(panel.querySelectorAll('[role="radiogroup"]'), group =>
@@ -46,9 +52,9 @@ export function SettingsScreen({ onBack }: { onBack(): void }) {
       event.preventDefault();
       rows[next.row]?.[next.item]?.focus();
     };
-    panel.addEventListener('keydown', keyDown);
-    return () => panel.removeEventListener('keydown', keyDown);
-  }, [onBack]);
+    document.addEventListener('keydown', keyDown);
+    return () => document.removeEventListener('keydown', keyDown);
+  }, [active, onBack]);
   return (
     <ScrollView testID="settings-screen" style={{ flex: 1 }}>
       <View ref={controls} style={{ width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 24 }}>

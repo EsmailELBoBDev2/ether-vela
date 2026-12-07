@@ -24,11 +24,7 @@ export function PlexProfileDialog({ profiles, currentProfileId, error, onChoose,
     try { await work(); } finally { setBusy(false); }
   };
   useEffect(() => {
-    if (Platform.OS === 'web') {
-      const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-      window.addEventListener('keydown', close);
-      return () => window.removeEventListener('keydown', close);
-    }
+    if (Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
     return () => sub.remove();
   }, [onClose]);

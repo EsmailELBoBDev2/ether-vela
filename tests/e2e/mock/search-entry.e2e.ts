@@ -32,7 +32,7 @@ test('the TV layout reaches header Search from Home with the D-pad', async ({ ap
     Object.assign(window, { __VELA_WEB_APP_HOST__: {
       name: 'LG webOS TV', pointer: true,
       tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false },
-      nativeVideoCodecs: ['hevc'], exit() {},
+      externalAuthPopup: false, nativeVideoCodecs: ['hevc'], exit() {},
     } });
   });
   await page.reload();
