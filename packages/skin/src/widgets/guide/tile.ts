@@ -245,11 +245,13 @@ export class Tile {
 
   /** An explicit tune from Select, favourites or channel controls. */
   retune(channelId: string, manual = true): void {
+    const enabling = manual && !this.manual;
     if (manual) this.manual = true;
     if (channelId === this.target && !this.givenUp) {
       // Focusing the automatic candidate is still an explicit choice. A later playback
       // failure must not silently switch the preview to another channel.
       this.chosen = channelId;
+      if (enabling) this.tuneIn();
       return;
     }
     this.drop();
