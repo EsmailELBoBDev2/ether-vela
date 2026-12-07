@@ -26,7 +26,7 @@ export interface GuideProgramme {
   progress: number; remainingLabel: string; durationLabel: string;
   /** A future programme's start for people: minutes within the hour, else its clock time and day. */
   startsLabel: string;
-  episode: string; rating: string; genre: string; tone: number; art: string;
+  episode: string; rating: string; genre: string; tone: number; art: string; artFit?: ArtworkRef['fit'];
   /** Plays from the channel's archive if the server offers catch-up: ended (catchUp), or on air from its
    * start (startOver); '' otherwise. Projected with the clock, so a cached page moves along. */
   replay: CatchUpKind | '';
@@ -264,9 +264,9 @@ function tone(genre: string): number {
 const picture = (artwork: ArtworkRef[], kinds: ArtworkRef['kind'][], width: number, height: number, images?: Images) => {
   for (const kind of kinds) {
     const art = artwork.find(a => a.kind === kind);
-    if (art) return artworkURL(art, width, height, images) ?? '';
+    if (art) return { url: artworkURL(art, width, height, images) ?? '', fit: art.fit };
   }
-  return '';
+  return { url: '', fit: undefined };
 };
 
 // Channel objects are shared by the metadata cache. Keep image-provider variants separate.
@@ -274,7 +274,7 @@ const channelLogos = new WeakMap<Channel, Map<Images | undefined, string>>();
 function channelLogo(channel: Channel, images?: Images): string {
   let variants = channelLogos.get(channel);
   if (!variants) { variants = new Map(); channelLogos.set(channel, variants); }
-  if (!variants.has(images)) variants.set(images, picture(channel.artwork, ['logo', 'channel'], 160, 90, images));
+  if (!variants.has(images)) variants.set(images, picture(channel.artwork, ['logo', 'channel'], 160, 90, images).url);
   return variants.get(images)!;
 }
 
@@ -388,7 +388,9 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
     const { from, until } = times(programme);
     const genre = programme.genres?.[0] ?? '';
     let startLabel: string | undefined, endLabel: string | undefined, durationLabel: string | undefined;
-    let episode: string | undefined, art: string | undefined;
+    let episode: string | undefined;
+    let art: ReturnType<typeof picture> | undefined;
+    const artwork = () => art ??= picture(programme.artwork, ['still', 'backdrop', 'poster'], 640, 360, images);
     return {
       from, until,
       labels: {
@@ -403,7 +405,8 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
           ].filter(Boolean).join(' · '));
         },
         rating: programme.rating ?? '', genre, tone: tone(genre),
-        get art() { return art ??= picture(programme.artwork, ['still', 'backdrop', 'poster'], 640, 360, images); },
+        get art() { return artwork().url; },
+        get artFit() { return artwork().fit; },
       },
     };
   };
@@ -524,6 +527,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
             get durationLabel() { return labels.durationLabel; },
             get episode() { return labels.episode; },
             get art() { return labels.art; },
+            get artFit() { return labels.artFit; },
             airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
             leftId: '', rightId: '', upId: '', downId: '',
             at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,

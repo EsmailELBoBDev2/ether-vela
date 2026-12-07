@@ -39,7 +39,7 @@ test('Ether maps every viewer playlist route and preserves entry identities', as
 function storeHarness(adapter: Record<string, unknown>) {
   let keys = 0;
   let onReset!: () => void;
-  const session = { features: { playlists: { available: true, maxEntries: 5000 } }, selected: () => ({ adapter }), ready: async () => ({ adapter }), key: () => `key-${++keys}`, onReset: (fn: () => void) => { onReset = fn; }, epoch: 1 };
+  const session = { features: { playlists: { available: true, maxEntries: 5000 } }, selected: () => ({ adapter }), ready: async () => ({ adapter, images: async () => undefined }), key: () => `key-${++keys}`, onReset: (fn: () => void) => { onReset = fn; }, epoch: 1 };
   const box = new StateBox({ playlists: initialPlaylists, collections: {}, ownerFeatures: { playlistsAvailable: true, favoritesAllowed: true } } as VelaState);
   return { box, playlists: new Playlists(box, session as never, () => 320), reset() { session.epoch++; onReset(); } };
 }
@@ -108,4 +108,18 @@ test('playlist reads and mutation failures from a previous epoch cannot repopula
   await reading;
   expect(await saving).toBeNull();
   expect(box.get().playlists).toBe(initialPlaylists);
+});
+
+test('playlist covers retain their artwork fit in the list model', async () => {
+  const adapter = {
+    playlists: async () => ({ items: [{
+      id: 'playlist', name: 'List', itemCount: 1, smart: false, updatedAt: '',
+      artwork: [{ kind: 'poster', fit: 'contain', sizes: [{ url: '/playlist.jpg', width: 320, height: 480 }] }],
+    }], continuation: 'exhausted' }),
+    playlist() {}, createPlaylist() {}, renamePlaylist() {}, deletePlaylist() {}, addPlaylistEntries() {},
+    removePlaylistEntry() {}, movePlaylistEntry() {}, titlePlaylists() {},
+  };
+  const { box, playlists } = storeHarness(adapter);
+  await playlists.load();
+  expect(box.get().playlists.list.value?.[0]).toMatchObject({ poster: '/playlist.jpg', posterFit: 'contain' });
 });

@@ -59,7 +59,7 @@ export const ASSETS: Record<string, number | string> = {
   "/vela/v0/appearance/skins/latenight/1.0.29/vt323.ttf": require("../../../packages/protocol/fixtures/skins/latenight/assets/vt323.ttf"),
   "/vela/v0/appearance/skins/latenight/1.0.29/michroma.ttf": require("../../../packages/protocol/fixtures/skins/latenight/assets/michroma.ttf"),
   "/vela/v0/appearance/skins/jellytwin/1.0.25/preview.jpg": require("../../../packages/protocol/fixtures/skins/jellytwin/assets/preview.jpg"),
-  "/vela/v0/appearance/skins/lounge/1.0.27/preview.jpg": require("../../../packages/protocol/fixtures/skins/lounge/assets/preview.jpg"),
+  "/vela/v0/appearance/skins/lounge/1.0.28/preview.jpg": require("../../../packages/protocol/fixtures/skins/lounge/assets/preview.jpg"),
   "/vela/v0/appearance/skins/marquee/1.0.28/preview.jpg": require("../../../packages/protocol/fixtures/skins/marquee/assets/preview.jpg"),
   "/vela/v0/appearance/skins/index/1.0.23/preview.jpg": require("../../../packages/protocol/fixtures/skins/index/assets/preview.jpg"),
   "/vela/v0/appearance/skins/index/1.0.23/instrument-serif.ttf": require("../../../packages/protocol/fixtures/skins/index/assets/instrument-serif.ttf"),

@@ -1,3 +1,4 @@
+import { skipMarkers } from '@vela/core';
 import type { PlayerChromeState } from './context';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 
@@ -8,13 +9,11 @@ export interface UpNextStart {
   source: 'credits' | 'fallback';
 }
 
-/** Up Next starts at the tail credits: a `final` range, or an unflagged one that reaches the known end (a range
- * that runs to or past it ends exactly there). Credits with a scene after them and no tail credits leave it to the end. */
+/** Up Next uses the same tail rule as Skip credits, including previews after the credits. */
 export function upNextStart(markers: PlaybackPlan['markers'], duration: number): UpNextStart | null {
-  const credits = (markers ?? []).filter(marker => marker.kind === 'credits' &&
-    Number.isFinite(marker.startSeconds) && marker.startSeconds >= 0 && marker.endSeconds > marker.startSeconds);
+  const credits = skipMarkers(markers ?? [], duration)?.filter(marker => marker.kind === 'credits') ?? [];
   const known = Number.isFinite(duration) && duration > 0;
-  const marker = credits.find(item => item.final) ?? (known ? credits.findLast(item => item.endSeconds >= duration) : undefined);
+  const marker = credits.find(item => item.final);
   if (marker) return { seconds: marker.startSeconds, source: 'credits' };
   if (credits.length) return null;
   return known ? { seconds: Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS), source: 'fallback' } : null;

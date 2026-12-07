@@ -33,7 +33,7 @@ export function SearchChoices({ text, onPick, labelStyle }: {
   const ui = resolveUi(host.doc.document.ui);
   const history = useSearchHistory();
   const recent = !text.trim();
-  const choices = recent ? history?.recent.slice(0, 4) : titleSuggestions(text, host.env.search);
+  const choices = recent ? history?.recent.slice(0, 4) : titleSuggestions(text, host.env.search, host.env.episodeSpoilers);
   if (!choices?.length) return null;
   return (
     <View style={{ gap: 6, marginTop: 12 }} testID={recent ? 'recent-searches' : 'title-suggestions'}>

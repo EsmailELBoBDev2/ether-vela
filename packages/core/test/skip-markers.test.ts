@@ -259,3 +259,15 @@ describe('the next episode', () => {
     expect(await episodeAfter({ id: 'x', showId: 'nowhere' }, async () => { throw new Error('offline'); })).toBeNull();
   });
 });
+
+test('Jellyfin Outro is final when a trailing Preview covers the rest of the title', () => {
+  const ticks = (seconds: number) => seconds * 10_000_000;
+  const outro = { Type: 'Outro', StartTicks: ticks(150), EndTicks: ticks(170) };
+  const preview = { Type: 'Preview', StartTicks: ticks(170), EndTicks: ticks(180) };
+  const markers = jellyfinMarkers([outro, preview], 180);
+  expect(markers?.[0]).toMatchObject({ kind: 'credits', final: true });
+  expect(skipAction(markers, 160, true)).toEqual({ kind: 'next' });
+  expect(skipAction(markers, 160, false)).toEqual({ kind: 'credits', toSeconds: 170 });
+  expect(jellyfinMarkers([outro, { ...preview, StartTicks: ticks(172) }], 180)?.[0]?.final).toBeUndefined();
+  expect(jellyfinMarkers([outro, preview], 181)?.[0]?.final).toBeUndefined();
+});

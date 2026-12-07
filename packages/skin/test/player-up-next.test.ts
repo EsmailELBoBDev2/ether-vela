@@ -269,3 +269,10 @@ test('recap and preview do not move Up Next away from final credits', () => {
     .toEqual({ seconds: 160, source: 'credits' });
   expect(upNextStart([recap, preview], 180)).toEqual({ seconds: 155, source: 'fallback' });
 });
+
+test('Up Next recognizes inferred tail credits before an uninterrupted preview', () => {
+  const credits = { kind: 'credits', startSeconds: 150, endSeconds: 170 } as const;
+  const preview = { kind: 'preview', startSeconds: 170, endSeconds: 180 } as const;
+  expect(upNextStart([credits, preview], 180)).toEqual({ seconds: 150, source: 'credits' });
+  expect(upNextStart([credits, { ...preview, startSeconds: 172 }], 180)).toBeNull();
+});

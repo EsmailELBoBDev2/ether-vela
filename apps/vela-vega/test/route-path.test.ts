@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { sectionBack } from '../../vela/src/section-route';
-import { formatVegaPathname, resolveVegaHref, routeVisibility, sectionNavigationState, vegaRoutes } from '../src/route-path';
+import { formatVegaPathname, isSectionScreen, resolveVegaHref, routeVisibility, sectionNavigationState, vegaRoutes } from '../src/route-path';
 
 describe('resolveVegaHref & formatVegaPathname', () => {
   test('decodes colon-bearing title IDs and formats pathname like Expo Router', () => {
@@ -60,4 +60,8 @@ test('Vega exposes section history for Music Home and its pushed album', () => {
 
   const linkedMusic = sectionNavigationState({ key: 'root', routes: [music] }, music);
   expect(sectionBack(linkedMusic.routes, linkedMusic.index)).toBe('home');
+});
+
+test('only section screens supply their own content layer', () => {
+  expect(vegaRoutes.filter(isSectionScreen)).toEqual(['/', '/library/[id]', '/calendar', '/live', '/screen/[id]']);
 });

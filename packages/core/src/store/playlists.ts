@@ -78,7 +78,7 @@ export class Playlists {
       if (epoch !== this.session.epoch) return;
       const models = items.map(item => {
         const card = entry({ id: item.id, kind: 'playlist', name: item.name, artwork: item.artwork, targetId: item.id, itemCount: item.itemCount, receiptToken: '' }, images, this.artWidth());
-        return { id: item.id, name: item.name, poster: card.poster, backdrop: card.backdrop, itemCount: item.itemCount,
+        return { id: item.id, name: item.name, poster: card.poster, posterFit: card.posterFit, backdrop: card.backdrop, itemCount: item.itemCount,
           smart: item.smart, updatedAt: item.updatedAt } satisfies PlaylistModel;
       });
       this.box.update('playlists', state => ({ ...state, list: ready(models) }));

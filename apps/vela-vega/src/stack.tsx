@@ -1,12 +1,16 @@
 import { createNavigatorFactory, StackRouter, useNavigationBuilder } from '@react-navigation/native';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { routeVisibility } from './route-path';
 
 export { routeVisibility };
 
-function VegaStack({ children, initialRouteName }: { children: ReactNode; initialRouteName: string }) {
-  const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, { children, initialRouteName });
+function VegaStack({ children, initialRouteName, screenLayout }: {
+  children: ReactNode;
+  initialRouteName: string;
+  screenLayout?: (props: { route: { name: string }; children: ReactElement }) => ReactElement;
+}) {
+  const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, { children, initialRouteName, screenLayout });
 
   return (
     <NavigationContent>

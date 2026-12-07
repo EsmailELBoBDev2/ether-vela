@@ -349,6 +349,7 @@ export interface PlaylistModel {
   id: string;
   name: string;
   poster: string;
+  posterFit?: Card['posterFit'];
   backdrop: string;
   itemCount: number;
   smart: boolean;

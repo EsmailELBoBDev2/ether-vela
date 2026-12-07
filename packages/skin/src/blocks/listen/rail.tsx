@@ -264,7 +264,7 @@ function countLabel(p: PlaylistModel): string {
 
 function PlaylistThumb({ playlist }: { playlist?: PlaylistModel }) {
   const m = useMediaLook();
-  if (playlist?.poster) return <Cover uri={playlist.poster} shape="square" size={48} title={playlist.name} lift={0.2} />;
+  if (playlist?.poster) return <Cover uri={playlist.poster} fit={playlist.posterFit} shape="square" size={48} title={playlist.name} lift={0.2} />;
   return <View style={{ width: 48, height: 48, borderRadius: 4, backgroundColor: m.ui.control, alignItems: 'center', justifyContent: 'center' }}><Glyph symbol="list" size={20} color={m.ui.inkQuiet} /></View>;
 }
 

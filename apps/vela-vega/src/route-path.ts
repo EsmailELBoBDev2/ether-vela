@@ -47,6 +47,11 @@ const sectionNames: Record<string, string> = {
   '/screen/[id]': 'screen/[id]',
 };
 
+/** Whether this route draws the section shell and its own content layer. */
+export function isSectionScreen(name: string): boolean {
+  return Object.hasOwn(sectionNames, name);
+}
+
 /** Section screens share the host stack, including history for pages inside a library. */
 export function sectionNavigationState<Route extends { key: string; name: string }>(
   state: { key: string; routes: readonly Route[] },

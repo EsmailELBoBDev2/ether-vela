@@ -197,7 +197,7 @@ function TrackRow({ track, index, tracks, options, wide, disc, drag }: { track: 
             )}
           </View>
           <View pointerEvents="none" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            {options.covers ? <Cover uri={track.poster} shape="square" size={42} title={track.name} accent={track.accent} lift={0.3} /> : null}
+            {options.covers ? <Cover uri={track.poster} fit={track.posterFit} shape="square" size={42} title={track.name} accent={track.accent} lift={0.3} /> : null}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={[m.text({ 'font-size': tv ? '20px' : '15px', 'font-weight': '550', color: current ? m.ui.accent : '$ui.ink' }), titlePart, rowText, unreleased && m.text({ color: '$ui.inkQuiet' })]}>{track.name}</Text>
               {release ? <Text style={m.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{release}</Text> : null}

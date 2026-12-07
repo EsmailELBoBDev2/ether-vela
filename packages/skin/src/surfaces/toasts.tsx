@@ -1,21 +1,17 @@
 import { guidedTvFocus } from '../tv-focus';
 // The toast stack (docs/plugin-screens.md: Surfaces, toast): alerts pushed on the live stream
-// (`event: alert`) while the app is in the foreground, each drawn by the toast surface its plugin
-// contributes (the frame names it), at the top right over any page and over the player. At most
-// three stand, oldest first; a newer alert about the same event replaces the older one. A toast
-// leaves after its ttl (8 to 30 s), held while the pointer is on it or focus is inside it, sooner
-// when dismissed. Toasts take no focus by themselves. On TV they take none at all for now (a
-// floating toast in the focus order traps Android TV's D-pad; deliberate entry is to come): the
-// play/pause key takes the newest toast's Watch (over a channel with a multiview, its Add).
-//
-// One host draws at a time: an open player draws its own (above the picture and its chrome, which
-// a native full-screen presentation would otherwise cover) and the app's steps aside.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+// (`event: alert`), drawn in the focused page's alert layer below its menus, or in the
+// focused player's chrome. At most three stand, oldest first. A newer alert for the same
+// event replaces the older one. Each toast expires after its TTL, held while hovered or
+// focused. TV toasts stay outside the focus order. Play/Pause can take the newest visible
+// Watch (or Add to multiview in the player) while the alert layer owns the key.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInRight, FadeOutRight, LinearTransition } from 'react-native-reanimated';
 import type { AlertFrame, SurfaceContribution } from '@vela/protocol/screen';
-import { useScreenAlerts, useVela, useVelaState } from '@vela/core/react';
+import { useVela, useVelaState } from '@vela/core/react';
 import { useHost } from '../host';
+import { useLaunchSettled } from '../launch-signal';
 import { pressed, useRemote } from '../widgets/player/remote';
 import type { PlayerLook } from '../widgets/player/look';
 import { toastBox, toastContext, toastRemaining, toastSeconds, toastStack, toastSurface } from './model';
@@ -29,12 +25,13 @@ const emit = () => { for (const listener of listeners) listener(); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
 /** A player's toaster stands while it is mounted; the app's steps aside. */
-function usePlayerToaster(): void {
-  useEffect(() => {
+function usePlayerToaster(active: boolean): void {
+  useLayoutEffect(() => {
+    if (!active) return;
     players++;
     emit();
     return () => { players--; emit(); };
-  }, []);
+  }, [active]);
 }
 
 function useAppToasterStands(): boolean {
@@ -64,6 +61,17 @@ function useForeground(): boolean {
   return foreground;
 }
 
+/** Follow alerts at the app frame so navigating between layers keeps the same stream. */
+export function SurfaceAlertFeed() {
+  const vela = useVela();
+  const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
+  const foreground = useForeground();
+  useEffect(() => {
+    if (foreground && signedIn) return vela.screens.followAlerts();
+  }, [vela, foreground, signedIn]);
+  return null;
+}
+
 interface Placement {
   look: PlayerLook;
   /** Distance from the top of the area the toasts are drawn in. */
@@ -75,21 +83,20 @@ interface Placement {
 }
 
 /** The toasts over the player: they stand in for the app's while it is open. */
-export function PlayerToasts(props: Placement) {
-  usePlayerToaster();
+export function PlayerToasts({ active, ...props }: Placement & { active: boolean; keysBlocked: boolean }) {
+  usePlayerToaster(active);
   const foreground = useForeground();
-  return foreground ? <Stack {...props} inPlayer /> : null;
+  return active && foreground ? <Stack {...props} inPlayer /> : null;
 }
 
-/** The app's toasts, in the section content layer. The remote's play/pause key reaches
- * their Watch; nothing else listens to it outside the player. */
-export function AppToasts({ deferred = false, ...props }: Placement & { deferred?: boolean }) {
+/** Alerts in the active page's layer. */
+export function AppToasts({ deferred = false, keysBlocked = false, ...props }: Placement & { deferred?: boolean; keysBlocked?: boolean }) {
   const stands = useAppToasterStands();
   const foreground = useForeground();
   useRemote(event => {
-    if (stands && !deferred && event.eventType === 'playPause' && pressed(event)) takeToastKey();
+    if (stands && foreground && !deferred && !keysBlocked && event.eventType === 'playPause' && pressed(event)) takeToastKey();
   });
-  return stands && foreground ? <Stack {...props} deferred={deferred} /> : null;
+  return stands && foreground ? <Stack {...props} deferred={deferred} keysBlocked={keysBlocked} /> : null;
 }
 
 const NO_SURFACES: SurfaceContribution[] = [];
@@ -100,28 +107,29 @@ const primaryChannel = (value: unknown): string => {
   return typeof watch?.primary?.channelId === 'string' ? watch.primary.channelId : '';
 };
 
-function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred = false }: Placement & { inPlayer?: boolean; deferred?: boolean }) {
+function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred = false, keysBlocked = false }: Placement & { inPlayer?: boolean; deferred?: boolean; keysBlocked?: boolean }) {
   const vela = useVela();
   const host = useHost();
   const app = useSurfaceApp();
-  const alerts = useScreenAlerts();
+  const alerts = useVelaState(state => state.screens.alerts);
+  const launchSettled = useLaunchSettled();
   const surfaces = useVelaState(state => state.home.value?.surfaces ?? NO_SURFACES);
   const { shown, superseded } = useMemo(() => toastStack(alerts), [alerts]);
   useEffect(() => { for (const alert of superseded) vela.screens.dismissAlert(alert.id); }, [vela, superseded]);
 
   // The remote's play/pause key: the newest toast whose game a channel carries (not the one playing).
-  const keyed = deferred ? undefined : [...shown].reverse().find(alert => {
+  const keyed = deferred || keysBlocked || !launchSettled || top >= host.viewport.height ? undefined : [...shown].reverse().find(alert => {
     const channel = alert.ref ? primaryChannel(vela.screens.records.get(alert.ref)?.value) : '';
     return !!channel && channel !== playingChannelId;
   });
   const latest = useRef({ keyed, app, playingChannelId, inPlayer });
   latest.current = { keyed, app, playingChannelId, inPlayer };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!keyed) return;
     const release = claimToastKey(() => {
       const { keyed: alert, app: actions, playingChannelId: playing, inPlayer: over } = latest.current;
       const channel = alert?.ref ? primaryChannel(vela.screens.records.get(alert.ref)?.value) : '';
-      if (!alert || !channel || !actions) return false;
+      if (!alert || !channel || !actions || AppState.currentState === 'background') return false;
       vela.screens.dismissAlert(alert.id);
       if (over && playing && actions.actions.multiview) actions.actions.multiview(channel);
       else actions.actions.watch?.({ event: alert.ref ?? '', channel });
@@ -157,6 +165,9 @@ const styles = StyleSheet.create({
   alertLayer: { position: 'absolute', zIndex: 0 },
 });
 
+// A screen handoff preserves the time already spent displaying an alert.
+const toastTimes = new WeakMap<AlertFrame, { remaining: number }>();
+
 function Toast({ alert, surface, look, maxHeight, playingChannelId, onDismiss }: {
   alert: AlertFrame; surface: SurfaceContribution | undefined; look: PlayerLook; maxHeight: number; playingChannelId?: string; onDismiss(): void;
 }) {
@@ -166,13 +177,20 @@ function Toast({ alert, surface, look, maxHeight, playingChannelId, onDismiss }:
   const held = pointer || focus;
   // Its time runs while nobody is on it, and resumes where it stopped.
   const total = toastSeconds(surface?.ttl) * 1000;
-  const left = useRef(total);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (held) return;
+    let time = toastTimes.get(alert);
+    if (!time) {
+      time = { remaining: total };
+      toastTimes.set(alert, time);
+    }
     const started = Date.now();
-    const timer = setTimeout(onDismiss, left.current);
-    return () => { clearTimeout(timer); left.current = toastRemaining(left.current, Date.now() - started); };
-  }, [held]);
+    const timer = setTimeout(onDismiss, time.remaining);
+    return () => {
+      clearTimeout(timer);
+      time.remaining = toastRemaining(time.remaining, Date.now() - started);
+    };
+  }, [alert, held, total]);
   const context = useMemo(() => toastContext(alert, playingChannelId), [alert, playingChannelId]);
   return (
     <View
