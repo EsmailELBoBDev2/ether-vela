@@ -71,13 +71,13 @@ function useEdgeMovedAt(edge: number | null | undefined, now: number): number | 
 
 /** A second's clock while a window or delay is shown: the edge grows even while the picture is paused. */
 function useSecondClock(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [, setNow] = useState(0);
   useEffect(() => {
     if (!on) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [on]);
-  return on ? Math.max(now, Date.now()) : now;
+  return Date.now();
 }
 
 export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot | null, target?: ChromeTarget, send?: (command: CommandInput) => void, seekingTo?: number, seeking = false): LiveWatch {
@@ -91,14 +91,16 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   const controller = context?.controller;
   const live = snapshot?.live ?? null;
   const receivedAt = usePlanArrival(plan);
-  const now = useSecondClock(!!plan?.live || !!plan?.catchUp);
+  const paused = snapshot?.state === 'paused' || plan?.state === 'paused';
+  // An advancing picture already arrives with engine snapshots. Only a stopped picture needs a
+  // separate clock to keep measuring its growing distance from live.
+  const now = useSecondClock(paused && (!!plan?.live?.timeshift || !!archived));
   const position = seekingTo ?? snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
   const edgeMovedAt = useEdgeMovedAt(live?.edgeSeconds, now);
   const measured = plan?.live ? timeshiftWindow({ live: plan.live, receivedAt, now, position, engine: live ? { ...live, edgeMovedAt } : null }) : null;
   // Back to live is taken at its word while the engine moves there and settles its latency.
   const wentLive = useRef(0);
   const jumpingToLive = now - wentLive.current < GO_LIVE_GRACE_MS;
-  const paused = snapshot?.state === 'paused' || plan?.state === 'paused';
   const delayed = !!measured && (measured.startOver || seekingTo !== undefined ||
     ((measured.delayed || (measured.seekable && paused && measured.behind >= 1)) && !jumpingToLive));
   const window = measured ? { ...measured, delayed } : null;

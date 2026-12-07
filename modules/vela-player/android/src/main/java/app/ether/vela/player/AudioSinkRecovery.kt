@@ -31,14 +31,14 @@ internal class AudioSinkRecovery {
   }
 }
 
-/** A rejected tunneled sink is bypassed for the rest of the playback session. */
-internal class TunneledAudioRecovery {
+/** A rejected tunneled renderer is bypassed for the rest of the playback session. */
+internal class TunneledPlaybackRecovery {
   private var rejected = false
 
   fun enabled(eligible: Boolean, speed: Float) = eligible && !rejected && speed == 1f
 
-  fun reject(tunneling: Boolean): Boolean {
-    if (!tunneling || rejected) return false
+  fun reject(tunneling: Boolean, rendererFailed: Boolean): Boolean {
+    if (!tunneling || !rendererFailed || rejected) return false
     rejected = true
     return true
   }

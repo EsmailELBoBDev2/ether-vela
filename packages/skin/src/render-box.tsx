@@ -657,8 +657,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
   const routeScroll = !!route && !clipsModal;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
+  const openedEntry = useRef<string>(undefined);
   useLayoutEffect(() => {
-    if (!openingAtTop || env.load !== 'ready') return;
+    if (!openingAtTop || env.load !== 'ready' || openedEntry.current === env.entry) return;
+    // Activity reconnects layout effects when playback closes. The retained scroller
+    // already opened at the top and now belongs at the viewer's scroll position.
+    openedEntry.current = env.entry;
     opened.current = Date.now();
     openingMoved.current = false;
     const top = () => {
