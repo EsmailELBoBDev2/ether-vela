@@ -81,6 +81,7 @@ beforeAll(async () => {
       return new Response(null, { status: Number(transient[1]), headers: { 'Retry-After': '2' } });
     }
     if (url.pathname === '/grant/forbidden') return new Response(null, { status: 403 });
+    if (url.pathname === '/grant/unauthorized') return new Response(null, { status: 401 });
     if (url.pathname === '/grant/original-lost') return new Response(null, { status: 409, headers: { 'X-Ether-Playback-Error': 'original_lost' } });
     if (url.pathname === '/grant/window') return new Response(
       'WEBVTT\r\n\r\ncue-1\r\n00:01:00.250 --> 00:01:03.125 align:center\r\n<i>Dialogue &amp; signs</i>\r\n',
@@ -172,6 +173,13 @@ for (const status of [429, 503]) {
     expect(transientReads).toBeGreaterThan(1);
   });
 }
+for (const [path, status] of [['/grant/unauthorized', 401], ['/grant/forbidden', 403]] as const) {
+  appleTest(`the scoped reader reports HTTP ${status} to the player without retrying`, async () => {
+    expect(await request(path, 'refused')).toEqual({ output: `${status}\n`, status: 0 });
+    expect(seen).toHaveLength(1);
+  });
+}
+
 appleTest('reader does not retry forbidden ranges', async () => {
   expect((await request('/grant/forbidden', 'reader')).status).not.toBe(0);
   expect(seen.length).toBe(1);

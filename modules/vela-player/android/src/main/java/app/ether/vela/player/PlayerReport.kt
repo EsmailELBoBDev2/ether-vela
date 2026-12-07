@@ -71,7 +71,7 @@ internal class PlayerReport(
     val plan = plan ?: return
     emitSessionRefresh(mapOf("sessionId" to plan.sessionId) +
       if (originalLost) mapOf("reason" to "original_lost", "positionSeconds" to (positionSeconds ?: plan.positionSeconds),
-        "sourceGeneration" to plan.sourceGeneration) else emptyMap())
+        "sourceGeneration" to plan.sourceGeneration) else mapOf("refusedRevision" to plan.revision))
   }
 
   /** A preview plays: snapshots and errors without a session, and no observations. */

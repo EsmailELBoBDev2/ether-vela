@@ -672,7 +672,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         });
         return;
       }
-      void vela.playback.refresh(event.sessionId).then(live => {
+      void vela.playback.refresh(event.sessionId, undefined, event.refusedRevision).then(live => {
         if (!live) startOver(event.sessionId);
       });
     },

@@ -54,10 +54,13 @@ final class ReceivedBytes: @unchecked Sendable {
     private let lock = NSLock()
     private var count: Int64 = 0
     private var lost = false
+    private var refusal: Int?
     func add(_ bytes: Int) { lock.lock(); count += Int64(bytes); lock.unlock() }
     func markOriginalLost() { lock.lock(); lost = true; lock.unlock() }
     var total: Int64 { lock.lock(); defer { lock.unlock() }; return count }
     var originalLost: Bool { lock.lock(); defer { lock.unlock() }; return lost }
+    func markRefused(_ status: Int) { lock.lock(); refusal = status; lock.unlock() }
+    var refusedStatus: Int? { lock.lock(); defer { lock.unlock() }; return refusal }
 }
 
 /// Owns the connection pool for a media reader. Delegate state belongs to each task.
@@ -231,6 +234,7 @@ final class ScopedMediaRequest: @unchecked Sendable {
             return
         }
         guard (http.statusCode == 206 && offset != nil) || (http.statusCode == 200 && (offset ?? 0) == 0) else {
+            if http.statusCode == 401 || http.statusCode == 403 { received?.markRefused(http.statusCode) }
             let retryAfter = mediaRetryAfter(http.value(forHTTPHeaderField: "Retry-After"))
             reject(NSError(domain: "VelaMediaHTTP", code: http.statusCode,
                            userInfo: retryAfter.map { ["retryAfter": $0] }), completionHandler)
