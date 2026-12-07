@@ -9,7 +9,8 @@ describe('Library tab strip layout release gate', () => {
     await browser.setViewport({ width: 1600, height: 900 });
     await app.open('/vela/library/movies');
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const tab = page.getByRole('tab', { name: 'Recommendations', exact: true }).first();
+    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+    const tab = page.getByTestId('section-library:movies').getByRole('tab', { name: 'Recommendations', exact: true });
     await tab.waitFor({ state: 'visible' });
     const style = () => tab.evaluate(element => {
       const { boxShadow, backgroundColor } = getComputedStyle(element);
@@ -18,8 +19,11 @@ describe('Library tab strip layout release gate', () => {
     await expect.poll(async () => (await style()).backgroundColor).not.toBe('');
     const unfocused = await style();
     expect(unfocused.boxShadow).toBe('none');
-    await tab.focus();
-    await expect.poll(async () => (await style()).boxShadow).toMatch(/0px 0px 0px 4px/);
+    await expect.poll(async () => {
+      // The retained library can finish drawing a new tab during the transition.
+      if (!await tab.evaluate(element => element === document.activeElement)) await tab.focus();
+      return (await style()).boxShadow;
+    }).toMatch(/0px 0px 0px 4px/);
     expect((await style()).backgroundColor).toBe(unfocused.backgroundColor);
     await app.screenshot('selected-library-tab-focus-ring');
     await tab.blur();
