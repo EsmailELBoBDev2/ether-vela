@@ -2,12 +2,12 @@ import type { CalendarEvent, CalendarQuery } from '../wire';
 import { hasViewerCalendar } from '../adapter/capabilities';
 import { VelaError } from '../adapter/errors';
 import { calendarEventTarget, offersCalendar } from '../calendar';
-import { card } from '../discovery/models';
+import { calendarArtwork, type CalendarArtworkBox } from '../discovery/calendar-artwork';
 import type { VelaState } from './index';
 import type { Session } from './session';
 import { failed, idle, loading, ready, type Loadable, type StateBox } from './state';
 
-export type CalendarItem = CalendarEvent & { artwork: string; target: string };
+export type CalendarItem = CalendarEvent & { artwork?: (box: CalendarArtworkBox) => string | undefined; target: string };
 interface CalendarPage { key: string; answer: Loadable<CalendarItem[]> }
 export interface CalendarState { revision: number; page?: CalendarPage }
 const emptyPage = idle<CalendarItem[]>();
@@ -51,14 +51,13 @@ export class Calendar {
       if (!current()) return;
       const images = await connection.images();
       if (!current()) return;
-      publish(ready(events.map(event => {
-        const { thumbnail, backdrop, poster } = card(event.title, '', images, 480);
-        return {
-          ...event,
-          artwork: thumbnail || backdrop || poster,
-          target: calendarEventTarget(event),
-        };
-      })));
+      publish(ready(events.map(event => ({
+        ...event,
+        artwork: event.title.artwork.some(ref => ref.sizes.some(size => size.url))
+          ? (box: CalendarArtworkBox) => calendarArtwork(event.title.artwork, images, box)
+          : undefined,
+        target: calendarEventTarget(event),
+      }))));
     }).catch(error => {
       if (!current()) return;
       publish(failed(error, previous));

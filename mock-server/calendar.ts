@@ -42,7 +42,8 @@ interface Fixture {
 const fixture: Fixture[] = [
   { offset: -12, title: episodes[0]!, reason: 'watching', hour: 23, watched: true },
   { offset: -4, title: harbor.entries[0]!, reason: 'following', hour: 22, badge: 'premiere', watched: true },
-  { offset: 0, title: episodes[2]!, reason: 'watching', badge: 'new' },
+  // An upcoming episode can have only the series poster, as in Ether's Calendar.
+  { offset: 0, title: { ...episodes[2]!, artwork: [artwork(meridian.id)] }, reason: 'watching', badge: 'new' },
   { offset: 0, title: titles[3]!, reason: 'pick' },
   { offset: 1, title: titles[0]!, reason: 'watchlist' },
   { offset: 2, title: signal.season, reason: 'pick', hour: 23, badge: 'premiere' },

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import { calendarFirstDay, calendarOffered, calendarPage, calendarQueryKey, calendarToday, calendarWindow, localeContext, type CalendarView } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import type { CalendarFilter } from '@vela/protocol/types';
 import { useReturnFocus, type SkinHost } from '@vela/skin';
 import { CalendarWidget } from '@vela/skin/src/widgets/calendar';
+import { screenArtWidth } from '../../src/data/platform';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
 import { preferences } from '../../src/data/preferences';
@@ -34,6 +35,7 @@ function CalendarScreen({ host, viewer, remote, active, store }: {
   store: ReturnType<typeof useVela>['store'];
 }) {
   useReturnFocus(active);
+  const { scale: pixelRatio } = useWindowDimensions();
   const { timeZone: timezone, formatLocale } = localeContext();
   const firstDay = calendarFirstDay(formatLocale);
   const [now, setNow] = useState(Date.now);
@@ -68,7 +70,7 @@ function CalendarScreen({ host, viewer, remote, active, store }: {
   const open = useCallback((target: string) => host.dispatch('select', target), [host.dispatch]);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
 
-  return <CalendarWidget host={host} remote={remote} active={active} mode={view} window={window}
+  return <CalendarWidget host={host} pixelRatio={pixelRatio} artWidth={screenArtWidth()} remote={remote} active={active} mode={view} window={window}
     anchor={anchor} today={today} filter={filter} answer={answer}
     locale={formatLocale} timezone={timezone} changeView={changeView} changePeriod={setAnchor}
     changeFilter={setFilter} open={open} retry={retry} />;
