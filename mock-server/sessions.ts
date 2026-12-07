@@ -368,6 +368,9 @@ export function events(s: Session, req: Request, authorized: () => boolean): Res
   function abort() { cleanup(); try { controller?.close(); } catch {} }
   const stream = new ReadableStream<Uint8Array>({ start(c) {
     controller = c;
+    // Current-cursor subscribers have nothing to replay. Flush the open
+    // immediately so slow media startup cannot look like a lost event stream.
+    c.enqueue(new TextEncoder().encode(': open\n\n'));
     const cursor = req.headers.get('last-event-id') ?? new URL(req.url).searchParams.get('cursor');
     const number = Number(cursor), oldest = Number(s.history[0]?.cursor ?? s.plan.revision);
     if (cursor && Number.isInteger(number) && number >= oldest - 1 && number <= s.plan.revision) {

@@ -112,6 +112,21 @@ test('an engine that says it is playing must move its position: a growing buffer
   expect(stallDeadline(watch)).toBe(1 * S + 10 * S);
 });
 
+test('fresh media arriving during startup counts until playback advances, even if Play already resolved', () => {
+  const loading = { state: 'loading', position: 0, loadProgress: 0 };
+  const playing = { ...loading, state: 'playing' };
+  const { watch, now } = feed([
+    loading,
+    ...Array.from({ length: 20 }, (_, index) => ({ ...playing, loadProgress: index + 1 })),
+  ]);
+  expect(stallDeadline(watch)).toBe(now + 10 * S);
+  expect(stallDeadline(heardEngine(watch, { ...playing, loadProgress: 20 }, now + S))).toBe(now + 10 * S);
+
+  const advanced = heardEngine(watch, { ...playing, position: 1, loadProgress: 21 }, now + S);
+  const frozen = heardEngine(advanced, { ...playing, position: 1, loadProgress: 22 }, now + 2 * S);
+  expect(stallDeadline(frozen)).toBe(now + 11 * S);
+});
+
 test('however much trickles in, an attempt that never plays is stalled after the patience bound', () => {
   const samples = Array.from({ length: PATIENCE_SECONDS + 30 }, (_, i) => loading(i * 0.01 + 0.06 * i));
   const { watch } = feed(samples);

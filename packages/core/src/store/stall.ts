@@ -73,6 +73,8 @@ export interface StallWatch {
   heard: number;
   /** The last time playback moved, or the viewer asked for a new position (ms). */
   moved: number;
+  /** The engine began by loading and has yet to play forward in this attempt. */
+  starting?: boolean;
   /** Paused or ended: the viewer is not waiting, so nothing is due. */
   idle: boolean;
   /** Playback has presented at the current source and seek generations. */
@@ -171,7 +173,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   };
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
-    ...watch, idle: false, marks,
+    ...watch, idle: false, marks, starting: watch.starting ?? WAITING.has(state),
     presented: marks.seekTarget === null && (state === 'playing' ||
       (!watch.idle && marks.generations === last?.generations && watch.presented === true)),
     tailMoved: watch.idle || marks.position !== last?.position || marks.generations !== last?.generations ||
@@ -195,8 +197,10 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const newIntent = marks.generations !== last.generations || newSeek;
   // Playing forward: real progress. Any other move (a seek honoured, a new generation) is a new
   // position the viewer asked for, and its own wait starts now.
-  const playing = !newIntent && marks.seekTarget === null && last.seekTarget === null
-    && state === 'playing' && last.state === 'playing' && positionChanged && marks.position! > last.position!;
+  const advanced = !newIntent && marks.seekTarget === null && last.seekTarget === null
+    && state === 'playing' && positionChanged && marks.position! > last.position!;
+  if (advanced) next.starting = false;
+  const playing = advanced && last.state === 'playing';
   if (playing) {
     const elapsed = (now - watch.moved) / 1000;
     // A clock jump can be reported without a new generation. Allow playback-rate and sampling
@@ -216,13 +220,16 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   // An engine that says it is waiting is believed while its buffer grows, bytes keep arriving or
   // it moves through its preparation, unless its playhead is parked in front of a gap that all of
   // that lands beyond. One that says it is playing must move its position.
+  // Some engines report playing before the first advance. Real load growth
+  // is still startup progress until the clock actually moves.
+  const startupRead = next.starting && state === 'playing' && load.grew;
   // A pending seek can expose the requested clock with ranges from the old cursor. Bytes
   // arriving during that seek count even when those ranges appear to be beyond a hole.
   const waiting = WAITING.has(state) || marks.seekTarget !== null;
-  const loading = waiting && !parkedBeforeGap(sample) && (
+  const loading = !parkedBeforeGap(sample) && (startupRead || (waiting && (
     buffered.grew || ahead.grew || load.grew ||
     (marks.throughput !== null && marks.throughput > 0 && marks.throughput !== last.throughput) ||
-    marks.preparation !== last.preparation);
+    marks.preparation !== last.preparation)));
   const seekRead = marks.seekTarget !== null && load.grew;
   // A move between playing and waiting is news; one between waiting states (an engine reconnecting,
   // reloading or re-preparing its source over and over) is not.

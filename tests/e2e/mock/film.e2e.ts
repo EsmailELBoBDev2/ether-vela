@@ -234,42 +234,42 @@ describe('Film deterministic release gate', () => {
     const restore = await preserveWatchState(browser, [title]);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const auto = `${title}-0000-4000-8000-000000000000`;
-    const starts: { sessionId: string; sourceGeneration: number; selectedVersionId: string }[] = [];
-    const stops: number[] = [];
-    const observed = new Set<number>();
-    page.on('response', async response => {
-      if (response.ok() && response.request().method() === 'POST' &&
-          new URL(response.url()).pathname.endsWith('/playback')) starts.push(await response.json());
-    });
-    page.on('request', request => {
-      if (request.method() !== 'POST') return;
-      const path = new URL(request.url()).pathname;
-      if (path.endsWith('/observations')) observed.add(request.postDataJSON().sourceGeneration);
-      if (path.endsWith('/commands')) {
-        const command = request.postDataJSON();
-        if (command.kind === 'stop') stops.push(command.sourceGeneration);
-      }
-    });
+    const traceUrl = new URL('/__admin/video-playback-trace', page.url());
+    type Start = { sessionId: string; sourceGeneration: number; selectedVersionId: string };
+    type Trace = {
+      starts: Partial<Start>[];
+      observations: Record<string, number[]>;
+      stops: Pick<Start, 'sessionId' | 'sourceGeneration'>[];
+    };
+    const trace = async (): Promise<Trace> => {
+      const response = await fetch(traceUrl);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect((await page.request.post(traceUrl.href, { data: { titleId: title } })).status()).toBe(200);
     try {
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${auto}`);
       await waitForVideoPlayback(browser, screen);
-      await expect.poll(() => starts.length).toBe(1);
-      const start = starts[0];
-      expect(start.selectedVersionId).toBe(auto);
+      const { starts } = await trace();
+      expect(starts).toEqual([{ sessionId: expect.any(String), sourceGeneration: expect.any(Number), selectedVersionId: auto }]);
+      const start = starts[0] as Start;
       for (let change = 1; change <= 3; change++) {
         const response = await fetch(new URL(`/__admin/sessions/${start.sessionId}/alternate-version`, page.url()), { method: 'POST' });
         expect(response.status).toBe(200);
         const generation = start.sourceGeneration + change;
         expect(await response.json()).toEqual({ sourceGeneration: generation });
-        if (change < 3) await expect.poll(() => observed.has(generation)).toBe(true);
+        if (change < 3) {
+          await expect.poll(async () => (await trace()).observations[start.sessionId] ?? []).toContain(generation);
+        }
       }
       await expect(screen.getByText('The server repeatedly switched playback versions.')).toBeVisible();
       await expect(screen.getByRole('button', 'Use Auto')).toHaveCount(0);
-      await expect.poll(() => stops.length).toBe(1);
-      expect(starts).toHaveLength(1);
-      expect(stops).toEqual([start.sourceGeneration + 3]);
+      const stop = { sessionId: start.sessionId, sourceGeneration: start.sourceGeneration + 3 };
+      await expect.poll(async () => (await trace()).stops).toEqual([stop]);
+      expect((await trace()).starts).toEqual([start]);
       await app.screenshot('alternating-versions-stopped');
     } finally {
+      expect((await fetch(traceUrl, { method: 'DELETE' })).status).toBe(200);
       await app.open('/vela/');
       await restore();
     }
