@@ -1,6 +1,7 @@
 import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
 const switchTimeoutMs = 15_000;
@@ -106,6 +107,7 @@ test('Calendar Week returns to cached Home while bootstrap revalidates', async (
   const allowRefresh = Promise.withResolvers<void>();
   try {
     await expect(screen.getByRole('heading', 'Continue Watching')).toBeVisible();
+    await waitForLaunchDismissal(screen);
     await page.getByRole('link', { name: 'Calendar', exact: true }).press('Enter');
     await expect(screen.getByTestId('calendar-week')).toBeVisible();
     // Age Home past the ambient refresh spacing without leaving the browser idle.
@@ -122,7 +124,7 @@ test('Calendar Week returns to cached Home while bootstrap revalidates', async (
     expect((await bootstrap).status()).toBe(200);
   } finally {
     allowRefresh.resolve();
-    await page.unroute(bootstrapPath);
+    await page.unrouteAll({ behavior: 'wait' });
     await app.clearState();
   }
 });
@@ -133,6 +135,7 @@ test('opening Home for the first time from Calendar Week keeps the section visib
   try {
     await app.open('/vela/calendar');
     await expect(screen.getByTestId('calendar-week')).toBeVisible();
+    await waitForLaunchDismissal(screen);
     const page = runningBrowserPage(await browser.evaluate(() => location.origin));
     expect(await page.getByTestId('section-home:home').count()).toBe(0);
     await expectHomeSwitch(page);
