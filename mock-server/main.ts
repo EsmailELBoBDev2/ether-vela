@@ -1370,7 +1370,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         + 'of old weather logs and discovers why the station was built in the first place. Each clue forces them to '
         + 'reconsider who was there before them and what happened to the people who tried to leave.',
     } : mockTitle;
-    const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: raw.cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    const cast: V.TitleDetail['cast'] = raw.title.id === 'title-1-1'
+      ? [...raw.cast, { name: 'Iris Chen', role: 'Radio operator' }]
+      : raw.title.id === 'show-meridian'
+        ? [{ name: 'Jules Fox', role: 'Station chief' }]
+        : raw.title.id === 'episode-1-3' ? [{ name: 'Nora Pike', role: 'Visitor' }] : raw.cast;
+    const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));
     }

@@ -36,6 +36,7 @@ describe('Settings groups', () => {
       'Back step: 5 s [10 s] 15 s 30 s',
       'Forward step: 5 s [10 s] 15 s 30 s',
       'Up Next countdown: 5 s [10 s] 20 s',
+      'Show cast when paused: Off [On]',
     ]);
     expect(groups[3]!.rows.map(row => row.current)).toEqual(['off', 'off', 'off']);
   });

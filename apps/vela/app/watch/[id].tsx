@@ -8,13 +8,14 @@ import { backToOrigin, router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { msg, type PlaybackTarget } from '@vela/core';
+import { msg, type Person, type PlaybackTarget } from '@vela/core';
 import { liveScrubSeek, onVideoBeneathPage, pictureInPicture, VelaPlayerView } from '@vela/player';
 import type { DetailModel } from '@vela/skin';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
+import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
@@ -157,6 +158,23 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     if (episodeHandoff === id && (sessionId || terminalPlaybackFailure)) setEpisodeHandoff(null);
   }, [episodeHandoff, id, terminalPlaybackFailure, sessionId]);
   const episodeSpoilers = useVelaState(state => state.playerSettings.episodeSpoilers);
+  const detail = skin?.env.detail;
+  const playingDetail = target.kind === 'title' && detailTitle?.id === id ? detail : undefined;
+  const castShowId = playingDetail && detailTitle?.kind === 'episode' ? detailTitle.showId || showId : undefined;
+  const showDetail = useVelaState(state => castShowId ? state.titles[castShowId]?.value : undefined);
+  const showCast = useVelaState(state => state.playerSettings.showCastWhenPaused);
+  const castSource = pausedCastSource(playingDetail, episodeSpoilers);
+  const castFallback = showCast && castSource === 'show' && castShowId && castShowId !== id ? castShowId : undefined;
+  useEffect(() => {
+    if (castFallback && !offline) return openTitle(castFallback);
+  }, [castFallback, offline, openTitle]);
+  const castDetail = castSource === 'show' ? (castFallback ? showDetail : undefined) : playingDetail;
+  const castTitle = castDetail && castDetail.title[0];
+  const cast = castTitle && castDetail && {
+    people: castDetail.castPeople,
+    openPerson: offline ? undefined : (person: Person) =>
+      router.push({ pathname: '/person', params: { title: castTitle.id, name: person.name, library: libraryId ?? '' } }),
+  };
   const nextDisplay = useMemo(() => next && episodeSpoilerCard(next, episodeSpoilers), [next, episodeSpoilers]);
   const nextEpisode = useMemo<NextEpisode | null>(() => next && nextDisplay ? {
     episode: nextDisplay,
@@ -252,7 +270,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), title, close, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan || episodeHandoff !== null ? (
         <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

@@ -89,7 +89,7 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
     pick: value => { if (value !== settings.streaming[network]) actions.setStreaming({ [network]: value as StreamingQuality }); },
   });
   const setChoice: SetPlaybackChoice = (key, value) => actions.setPlaybackChoice(key, value);
-  const spoilerChoices = [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }];
+  const toggleChoices = [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }];
   return [
     { id: 'streaming', title: msg('player.streaming'), note: msg(settings.metered ? 'player.streaming.onMobile' : 'player.streaming.nextTitle'),
       rows: [streaming('wifi'), streaming('mobile')] },
@@ -102,9 +102,11 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
     { id: 'playback', title: msg('ui.playback'), rows: [
       ...playbackChoiceRows(settings, setChoice),
       upNextCountdownRow(settings, setChoice, settings.autoplayNext),
+      { id: 'showCastWhenPaused', name: msg('player.showCastWhenPaused'), choices: toggleChoices,
+        current: settings.showCastWhenPaused ? 'on' : 'off', enabled: true, pick: value => setChoice('showCastWhenPaused', value === 'on') },
     ] },
     { id: 'spoilers', title: msg('ui.spoilers'), rows: spoilerKeys.map(id => ({
-      id, name: msg(`ui.${id}`), choices: spoilerChoices, current: settings.episodeSpoilers[id] ? 'on' : 'off', enabled: true,
+      id, name: msg(`ui.${id}`), choices: toggleChoices, current: settings.episodeSpoilers[id] ? 'on' : 'off', enabled: true,
       pick: value => actions.setEpisodeSpoiler(id, value === 'on'),
     })) },
   ];

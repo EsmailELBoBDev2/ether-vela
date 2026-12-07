@@ -21,6 +21,9 @@ import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
+import { PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { PausedCast } from './paused-cast';
+import { pausedCastBounds } from './paused-cast-model';
 import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
@@ -548,6 +551,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const video = { left: shown.left, top: shown.top, right: width - shown.right, bottom: height - shown.bottom };
   const barBottom = height - frame.bottom - surfaces.lift;
   const controlsTop = chromeUp && !failed && barHeight > fade ? barBottom - barHeight + fade : Infinity;
+  const castHeight = look.size(look.short ? 44 : 56);
+  const castBounds = choices.showCastWhenPaused && view.state === 'paused' && !waiting && !active
+    && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
+    ? pausedCastBounds(controlsTop, frame.top, top, castHeight, look.size(look.small ? 8 : 12),
+      skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0)
+    : undefined;
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
   const panelRight = width - frame.right - look.gutter;
   const rowPadding = look.small ? (look.short ? 6 : 18) : look.size(30);
@@ -569,8 +578,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
   });
-  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, controlsTop, panels);
-  useEffect(() => {
+  const castVisible = !!castBounds;
+  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, castBounds?.top ?? controlsTop, panels);
+  useLayoutEffect(() => {
     if (!onCaptionInsets) return;
     const target = { left, right, top: captionTop, bottom };
     const from = captionCurrent.current;
@@ -578,7 +588,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       captionCurrent.current = value;
       onCaptionInsets(value);
     };
-    if (!from || look.still) { put(target); return; }
+    // Reserve the cast band before painting the strip. Animate the cue back after it leaves.
+    if (!from || look.still || castVisible) { put(target); return; }
     let tick = 0;
     let start: number | undefined;
     const animate = (now: number) => {
@@ -589,7 +600,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, look.still, onCaptionInsets]);
+  }, [left, right, captionTop, bottom, look.still, castVisible, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
@@ -698,6 +709,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           overlaySwitches={surfaces.switches}
         />
       </View>
+      {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
+        bottom={height - frame.bottom - castBounds.bottom} height={castHeight} /> : null}
       {/* Over the bottom bar's fade (which would dim it and take its presses); gone while a menu is open. */}
       {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom} chromeUp={idle.visible} seek={seek} /> : null}
       <View

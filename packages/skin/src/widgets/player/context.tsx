@@ -2,7 +2,7 @@
 // view's latest snapshot, why a start failed, and the few things the chrome can ask for. The
 // chrome never sees media credentials, URLs or the server: it sends view commands and asks the
 // route to close or retry.
-import type { PlaybackChoices, Sleep, SleepMode, StreamingSettings, TrickplayFrame } from '@vela/core';
+import type { Person, PlaybackChoices, Sleep, SleepMode, StreamingSettings, TrickplayFrame } from '@vela/core';
 import { createContext, useContext } from 'react';
 import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 
@@ -52,6 +52,7 @@ export interface PlayerChromeState {
   title: string;
   /** Whether a pushed watch can take Back; another watch may cover it. */
   routeFocused?: boolean;
+  cast?: { people: readonly Person[]; openPerson?(person: Person): void };
   /** The playback host supports low-cost seeks during a VOD drag. */
   liveScrubSeek?: boolean;
   /** What the route asked to play (absent for a host that only has a plan). */
