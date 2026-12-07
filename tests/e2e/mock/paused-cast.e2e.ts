@@ -151,9 +151,15 @@ test('an episode uses its billing, falls back to the show, and an empty film has
     for (const [index, id] of ids.entries()) {
       await app.open(`/vela/watch/${id}?positionSeconds=20`);
       await waitForVideoPlayback(browser, screen);
+      expect(await browser.evaluate(() => document.querySelector('[data-testid="player-toggle"]')?.closest('[inert]') === null)).toBe(true);
+      await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
       await toggle.press('Enter');
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
-      if (index === 0) await expect(strip.getByText('Nora Pike', { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
+      if (index === 0) {
+        await expect(strip.getByText('Nora Pike', { exact: true })).toBeVisible();
+        await app.screenshot('paused-episode-cast');
+      }
       else if (index === 1) await expect(strip.getByText('Jules Fox', { exact: true })).toBeVisible();
       else await expect(strip).toBeHidden();
       await screen.getByTestId('player-close').tap();

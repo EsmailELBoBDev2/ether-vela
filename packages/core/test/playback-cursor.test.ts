@@ -1618,6 +1618,25 @@ for (const position of [94, 300]) {
   });
 }
 
+test('a refused native plan can refresh repeatedly, and an unchanged revision needs a restart', async () => {
+  await watch(async ({ playback, sessionId, plan, adapter, publish }) => {
+    await publish(2, 0, { revision: 1 });
+    const server = adapter as unknown as { sessionSnapshot: (id: string) => Promise<{ plan: PlaybackPlan }> };
+    let snapshot = plan()!;
+    server.sessionSnapshot = async () => ({ plan: snapshot });
+    expect(await playback.refresh(sessionId(), undefined, snapshot.revision)).toBe(false);
+    for (let count = 0; count < 2; count++) {
+      const rejectedRevision = snapshot.revision;
+      const path = snapshot.paths.find(path => path.id === snapshot.selectedPathId)!;
+      snapshot = { ...snapshot, revision: rejectedRevision + 1,
+        paths: snapshot.paths.map(entry => entry === path ? { ...path, readiness: 'ready', url: '/media/refreshed-' + count } : entry) };
+      expect(await playback.refresh(sessionId(), undefined, rejectedRevision)).toBe(true);
+      expect(plan()?.revision).toBe(snapshot.revision);
+      expect(plan()?.sourceGeneration).toBe(snapshot.sourceGeneration);
+    }
+  });
+});
+
 // A refresh whose snapshot read is held until `release` hands it the plan the server had when it was read.
 async function holdRefresh(playback: Playback, adapter: object, sessionId: string) {
   const server = adapter as { sessionSnapshot: (id: string) => Promise<{ plan: PlaybackPlan }> };

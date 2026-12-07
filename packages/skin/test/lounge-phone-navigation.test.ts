@@ -38,7 +38,7 @@ test('Lounge phones open every destination from one menu instead of a clipped ta
 test('Lounge phone controls are at least 44px', () => {
   const phone = resolveDocument(lounge, 390).shell!;
   const trigger = byTestId(phone, 'mobile-navigation')!;
-  const search = byTestId(phone, 'nav-search-phone')!;
+  const search = byTestId(phone, 'nav-search')!;
   const profile = byTestId(phone, 'profile-menu')!;
   const badge = profile.kind === 'box' ? profile.children[0]! : profile;
   expect(px(trigger.base.style.height)).toBeGreaterThanOrEqual(44);

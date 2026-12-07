@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { router } from './router';
 import { webAppHost } from './data/web-app-host';
-import { isDirection, nextDirectionalTarget } from './installed-web-focus';
+import { isDirection, nextDirectionalTarget, textKeepsDirection } from './installed-web-focus';
 
 const focusable = 'a[href], button, input, select, textarea, [tabindex]';
+const editing = 'input:not([type="button"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="submit"]), select, textarea, [contenteditable]:not([contenteditable="false"])';
 const blocked = '[inert], [aria-hidden="true"], [aria-disabled="true"], :disabled';
 
 function center(el: Element) {
@@ -12,12 +13,15 @@ function center(el: Element) {
 }
 
 function move(event: KeyboardEvent) {
-  if (!isDirection(event.key) || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (!isDirection(event.key) || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const current = document.activeElement;
-  if (current?.matches('input, select, textarea, [contenteditable="true"]')) return;
-  const scope: Document | Element = current?.closest('[aria-modal="true"]')
-    ?? Array.from(document.querySelectorAll('[aria-modal="true"]')).reverse().find(el => !el.closest(blocked) && el.getClientRects().length)
+  const scope: Document | Element = Array.from(document.querySelectorAll('[aria-modal="true"]')).reverse()
+    .find(el => !el.closest(blocked) && el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
     ?? document;
+  if (current?.closest(editing) && scope.contains(current)) {
+    if (!(current instanceof HTMLInputElement)
+      || textKeepsDirection(event.key, current.selectionStart, current.selectionEnd, current.value.length)) return;
+  }
   const targets = Array.from(scope.querySelectorAll<HTMLElement>(focusable)).filter(el =>
     el !== current && el.tabIndex >= 0 && !el.closest(blocked)
     && el.getClientRects().length && getComputedStyle(el).visibility === 'visible',
@@ -39,17 +43,26 @@ export function useInstalledWebInput() {
       if (router.canGoBack()) router.back();
       else host.exit();
     };
-    // Existing controls get first refusal, including shelves and playback shortcuts.
-    const direction = (event: KeyboardEvent) => {
-      if (!isDirection(event.key)) return;
-      // Later window listeners can still handle the key before the default action.
-      queueMicrotask(() => { if (!event.defaultPrevented) move(event); });
+    // RN Web text fields stop keydown propagation. Offer editor navigation before
+    // it reaches the field, after the modal's window-capture Escape handler.
+    const editorKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const editor = (event.target as HTMLElement | null)?.closest?.<HTMLElement>(editing);
+      if (!editor) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        editor.blur();
+      } else move(event);
     };
+    document.addEventListener('keydown', editorKey, true);
+    // DOM controls and shortcut handlers on document get first refusal.
     window.addEventListener('vela:host-back', back);
-    window.addEventListener('keydown', direction);
+    window.addEventListener('keydown', move);
     return () => {
       window.removeEventListener('vela:host-back', back);
-      window.removeEventListener('keydown', direction);
+      window.removeEventListener('keydown', move);
+      document.removeEventListener('keydown', editorKey, true);
     };
   }, []);
 }

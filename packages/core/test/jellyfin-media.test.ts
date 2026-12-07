@@ -141,6 +141,29 @@ describe('Jellyfin media libraries', () => {
 
 describe('Jellyfin audio and reading', () => {
   const client = { device: { id: 'd', name: 'd', platform: 'web', appVersion: '1' }, containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: [], hls: true, mse: true };
+  test('a failed seek leaves the old generation usable and the same command retryable', async () => {
+    let offline = true;
+    routeFetch({ ...JELLYFIN,
+      'GET /jf/Users/viewer-1/Items/m1': { Id: 'm1', Name: 'Feature', Type: 'Movie' },
+      'POST /jf/Items/m1/PlaybackInfo': { PlaySessionId: 'ps', MediaSources: [
+        { Id: 'm1', Container: 'mkv', TranscodingUrl: '/jf/Videos/m1/master.m3u8' },
+      ] },
+      'POST /jf/Sessions/Playing': {},
+      'POST /jf/Sessions/Playing/Progress': () => offline ? new Response(null, { status: 503 }) : {},
+    });
+    const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+    const plan = await adapter.startPlayback({ titleId: 'm1', client, idempotencyKey: 'start' } as never);
+    const seek = { kind: 'seek', idempotencyKey: 'seek', positionSeconds: 120,
+      sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration } as const;
+    await expect(adapter.command(plan.sessionId, seek)).rejects.toHaveProperty('status', 503);
+    expect((await adapter.sessionSnapshot(plan.sessionId)).plan).toEqual(plan);
+    offline = false;
+    const retried = await adapter.command(plan.sessionId, seek);
+    expect(retried).toMatchObject({ positionSeconds: 120, seekGeneration: plan.seekGeneration + 1,
+      paths: [{ timelineOriginSeconds: 120 }] });
+    expect(await adapter.command(plan.sessionId, seek)).toEqual(retried);
+  });
+
   test('an audio-only replacement carries the pending seek and pause through the shared track command', async () => {
     const movie: Item = { Id: 'm1', Name: 'Feature', Type: 'Movie', RunTimeTicks: 7_200_000_000 };
     const source = { Id: 'm1', Container: 'mkv', TranscodingUrl: '/jf/Videos/m1/master.m3u8',

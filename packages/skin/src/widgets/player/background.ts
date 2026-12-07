@@ -1,4 +1,9 @@
 // What a full-screen watch does when the app leaves the foreground.
+import { restartAt } from './present';
+
+export function backgroundCheckpoint(position: number, presented: boolean, paused: boolean) {
+  return { position: restartAt(position, presented), paused: presented && paused };
+}
 
 /**
  * Whether the session stops as the app goes to the background (and starts again where it was on return).

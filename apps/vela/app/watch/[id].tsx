@@ -5,12 +5,13 @@ import { useVelaState } from '@vela/core/react';
 // the server's media authorization to the player.
 import { useIsFocused, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { backToOrigin, router } from '../../src/router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type Person, type PlaybackTarget } from '@vela/core';
 import { liveScrubSeek, onVideoBeneathPage, pictureInPicture, VelaPlayerView } from '@vela/player';
 import type { DetailModel } from '@vela/skin';
+import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
 import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
@@ -76,6 +77,7 @@ function useWatchLaunchReady(ready: boolean) {
 /** An extra: in YouTube's privacy-enhanced embed when its title offers one on this device (never on a TV),
  * else, or once the embed fails, the server-played extra as before. */
 function ExtraWatch({ id }: { id: string }) {
+  const interactive = useContext(LaunchInteractive);
   const titles = useVelaState(state => state.titles);
   const info = useMemo(() => watchExtra(titles, id), [titles, id]);
   const extra = info?.extra;
@@ -85,12 +87,14 @@ function ExtraWatch({ id }: { id: string }) {
   const close = useCallback(() => backToOrigin(), []);
   const fallback = useCallback(() => setServed(id), [id]);
   if (!extra?.embed || served === id) return <WatchPlayer extraTitle={title} />;
+  if (!interactive) return <View style={styles.stage} />;
   const surface = <TrailerEmbedWatch extra={{ ...extra, embed: extra.embed }} close={close} onFallback={fallback} />;
   // A full-screen modal owns its own UIKit/Android view and system bars.
   return Platform.OS === 'web' ? surface : <SafeAreaProvider>{surface}</SafeAreaProvider>;
 }
 
 function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
+  const interactive = useContext(LaunchInteractive);
   const { id = '', kind, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds, playbackRequest } = useLocalSearchParams<{ id: string; kind?: string; libraryId?: string; tab?: string; mediaSourceId?: string; audioTrackId?: string; positionSeconds?: string; versionId?: string; channelId?: string; from?: string; showId?: string; startAt?: string; durationSeconds?: string; playbackRequest?: string }>();
   const { host, openTitle, store } = useVela();
   const navigation = useNavigation();
@@ -271,7 +275,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   if (!skin) return <View style={styles.stage} />;
   return (
     <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic: session.chrome.useAutomatic ?? useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
-      {captionInsets => session.view.plan || episodeHandoff !== null ? (
+      {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
         <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />
         </View>

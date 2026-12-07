@@ -1,6 +1,6 @@
 // Apple TV's search screen: the system's search field and keyboard (UISearchController in a
 // UISearchContainerViewController, @vela/search-native), with the skin's search results drawn
-// below them from the search store, as home draws them elsewhere. Typing (on the TV, by
+// below them from the shared search store. Typing (on the TV, by
 // dictation or on the iPhone remote keyboard) feeds the shared store; Return submits the
 // search and moves focus into the results when there are any.
 //

@@ -9,7 +9,6 @@ export default function Search() {
   return appleTvSearch ? <AppleTvSearch /> : <SharedSearch />;
 }
 
-/** Search still draws with home's document and shell. */
 function SharedSearch() {
   const vela = useVela();
   const params = useLocalSearchParams<{ q?: string | string[] }>();
@@ -18,5 +17,5 @@ function SharedSearch() {
     if (vela.store.getState().search.query !== query) vela.store.search.setQuery(query);
   }, [query, vela.store]);
   useEffect(() => () => vela.store.search.clear(), [vela.store]);
-  return <DocumentScreen route="home" entry="home" />;
+  return <DocumentScreen route="search" entry="search" />;
 }

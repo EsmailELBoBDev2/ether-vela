@@ -145,8 +145,8 @@ export function ReaderPage({ card, open, engine, settings, onSettings, onLocatio
       else if (['ArrowLeft', 'PageUp'].includes(event.key) || (event.key === ' ' && event.shiftKey)) { event.preventDefault(); turn(book?.rtl && event.key === 'ArrowLeft' ? 'next' : 'previous'); }
       else if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !onControl && settings.flow !== 'scrolled') { event.preventDefault(); showChrome(true); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, [turn, toggle, panel, onClose, book?.rtl, chrome, showChrome, settings.flow]);
 
   // With a mouse, the controls come back when the pointer nears the top or bottom edge, where

@@ -772,7 +772,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     // VELA_MOCK_PLEX_ANY=1 (a hosted design preview): any Plex account that completed a real plex.tv
     // link signs in as the demo viewer, so the whole Plex flow can be walked with a real account.
     const approved = body.plexToken === 'mock-plex-approved' || (process.env.VELA_MOCK_PLEX_ANY === '1' && typeof body.plexToken === 'string' && body.plexToken.length > 0);
-    if (!approved) return Response.json({ error: 'not_shared' }, {status: 403});
+    if (!approved) fail('policy', 'not_shared', 'This Plex account does not have a server share');
     if (capabilities.plexHomeProfiles && body.selectProfile === true) return json(plexSelection(body.device?.id));
     return json(issue(body.device));
   }
@@ -987,9 +987,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (method === 'DELETE' && !entryMatch[3]) { value.entries.splice(index, 1); value.updatedAt = new Date().toISOString(); return json({ accepted: true }); }
       if (method === 'POST' && entryMatch[3]) {
         if (!('afterEntryId' in body)) fail('request', 'invalid_request', 'afterEntryId is required');
-        const [moving] = value.entries.splice(index, 1); const after = body.afterEntryId === null ? -1 : value.entries.findIndex(entry => entry.entryId === body.afterEntryId);
-        if (!moving || body.afterEntryId !== null && after < 0) fail('request', 'invalid_request', 'Invalid playlist move');
-        value.entries.splice(after + 1, 0, moving); value.updatedAt = new Date().toISOString(); return json({ accepted: true });
+        const after = body.afterEntryId === null ? -1 : value.entries.findIndex(entry => entry.entryId === body.afterEntryId);
+        if (body.afterEntryId !== null && (after < 0 || after === index))
+          fail('request', 'invalid_request', 'Invalid playlist move');
+        const [moving] = value.entries.splice(index, 1);
+        value.entries.splice(after < index ? after + 1 : after, 0, moving!);
+        value.updatedAt = new Date().toISOString();
+        return json({ accepted: true });
       }
     }
   }
@@ -2067,15 +2071,15 @@ async function dispatch(req: Request): Promise<Response> {
   if (!body || typeof body.idempotencyKey !== 'string' || !body.idempotencyKey || body.idempotencyKey.length > 200) fail('request', 'idempotency_required', 'Nonempty idempotencyKey required');
   if (url.pathname !== '/vela/v0/negotiate' && !/^\/vela\/v0\/auth\/(plex(?:\/profile)?|sign-in|refresh|device(?:\/poll)?|quick-connect(?:\/poll)?|web-code\/redeem)$/.test(url.pathname)) authenticate(req);
   const identity = access.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '')?.id ?? body.device?.id ?? body.client?.device?.id ?? 'anonymous';
-  const key = `${identity}:${url.pathname}:${body.idempotencyKey}`, old = idempotency.get(key);
+  const key = `${identity}:${req.method}:${url.pathname}:${body.idempotencyKey}`, old = idempotency.get(key);
   if (url.pathname === '/vela/v0/auth/refresh') await abandonedRefresh(key);
   if (old && old.expires > Date.now()) { if (old.body !== raw) fail('conflict', 'idempotency_conflict', 'Key reused with different body'); return (await old.response).clone(); }
   const response = api(req, url, body).catch(e => { if (e instanceof Response) return e; throw e; });
   const entry = { body: raw, response, expires: Date.now() + 86400000 };
   idempotency.set(key, entry);
-  // Like Ether, a server-side failure (5xx) is not kept: the same key asks again once the server recovers.
+  // Pending work and server failures can be retried with the same key.
   const answer = await response.catch(e => { if (idempotency.get(key) === entry) idempotency.delete(key); throw e; });
-  if (answer.status >= 500 && idempotency.get(key) === entry) idempotency.delete(key);
+  if ((answer.status === 202 || answer.status >= 500) && idempotency.get(key) === entry) idempotency.delete(key);
   return answer.clone();
 }
 const server = Bun.serve({ hostname: process.env.VELA_MOCK_HOST ?? '127.0.0.1', port, idleTimeout: 0, async fetch(req) {
@@ -2085,7 +2089,7 @@ const server = Bun.serve({ hostname: process.env.VELA_MOCK_HOST ?? '127.0.0.1', 
   let response: Response;
   try { response = await dispatch(req); } catch (e) { if (e instanceof Response) response = e; else { console.error(e); response = Response.json({ error: { class: 'transient', code: 'internal', message: 'Internal mock error', retry: { allowed: false } } }, { status: 500 }); } }
   if (/^\/vela\/v0\/(launch|companion)\//.test(new URL(req.url).pathname)) return response;
-  response.headers.set('Access-Control-Allow-Origin', origin); response.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Vela-Device-Id, X-Vela-Screen-Renderer, X-Vela-Language, X-Vela-Screen-Preview, Idempotency-Key, If-None-Match, Last-Event-ID, Range, Cache-Control, Pragma'); response.headers.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS'); response.headers.set('Access-Control-Expose-Headers', 'ETag, Retry-After, Content-Range, Content-Length, X-Ether-Live-Media-Sequence, X-Ether-Live-Window-Start'); return response;
+  response.headers.set('Access-Control-Allow-Origin', origin); response.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Vela-Device-Id, X-Vela-Screen-Renderer, X-Vela-Language, X-Vela-Screen-Preview, Idempotency-Key, If-None-Match, Last-Event-ID, Range, Cache-Control, Pragma'); response.headers.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS'); response.headers.set('Access-Control-Expose-Headers', 'ETag, Retry-After, Content-Range, Content-Length, X-Ether-Playback-Error, X-Ether-Live-Media-Sequence, X-Ether-Live-Window-Start'); return response;
 } });
 console.log(`Vela mock: ${server.url} — demo / vela`);
 

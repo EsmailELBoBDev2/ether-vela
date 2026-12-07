@@ -73,7 +73,6 @@ internal class PlayerController(
   private var awaitingDisplayFacts = false
   private val displaySwitch = DisplaySwitchAudioMonitor(context, main)
   private var loggedOutput = false
-  private var refreshAsked = ""
   /** A muted preview: no display matching, no screen-on, no observations. */
   var ambient = false
     set(value) {
@@ -199,7 +198,9 @@ internal class PlayerController(
       previous?.selectedPath?.isOriginalFile == true &&
       (previous?.selectedPath?.url == path.url || (path.sourceId != null && previous?.selectedPath?.sourceId == path.sourceId && previous?.selectedPath?.timelineId == path.timelineId)) && previous?.selectedPath?.id == path.id
     val tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId || previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
-    if (source == activeSource || (sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration)) {
+    // A fresh media URL can carry a replacement grant for the same source.
+    val sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+    if (sameLoad || (activeSource.isNotEmpty() && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration)) {
       activeSource = source
       if (previous != null && next.seekGeneration != previous.seekGeneration) {
         seekConfirmed(next.positionSeconds)
@@ -474,12 +475,9 @@ internal class PlayerController(
     }
   }
 
-  /** Asks once per source for a fresh plan: the grant behind the media URL has expired or was revoked. */
+  /** Retire the failed load while waiting for a newer plan. */
   private fun askForFreshPlan(reason: String, originalLost: Boolean = false) {
-    if (plan == null || refreshAsked == activeSource) {
-      return
-    }
-    refreshAsked = activeSource
+    if (plan == null || activeSource.isEmpty()) return
     activeSource = ""
     engine?.play(false)
     host.keepScreenOn(false)

@@ -5,6 +5,7 @@ export interface WebAppHost {
   name: string;
   pointer: boolean;
   tv: TvHostFacts;
+  externalAuthPopup: boolean;
   nativeVideoCodecs: readonly string[];
   exit(): void;
 }

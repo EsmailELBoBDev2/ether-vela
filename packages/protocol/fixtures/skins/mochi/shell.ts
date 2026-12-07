@@ -421,7 +421,7 @@ export const nav: Node = {
           children: [
             {
               type: 'box',
-              press: { action: 'search', focus: 'vela-search' },
+              press: { action: 'search' },
               label: '{s:search}',
               style: { ...Bubble, ...sz(44), 'background-color': '$butter-soft' },
               ...bubble,

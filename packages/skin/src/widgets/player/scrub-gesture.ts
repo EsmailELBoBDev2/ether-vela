@@ -46,3 +46,38 @@ export function scrubResult(gesture: ScrubGesture, duration: number, liveSeekAt?
     seek: (gesture.released || liveSeek) && position !== last?.seconds ? position : null,
   };
 }
+
+/** One responder owns its measurement, including a release before the native result arrives. */
+export function scrubResponder(update: (gesture: ScrubGesture | null) => void) {
+  let active: ScrubGesture | null = null;
+  return {
+    begin(track: ScrubTrack | null, pageX: number) {
+      if (!track) return;
+      const press: ScrubGesture = { pageX, released: false };
+      active = press;
+      measureScrubTrack(track, bounds => {
+        if (active !== press) return;
+        press.bounds = bounds;
+        if (press.released) active = null;
+        update(press);
+      });
+    },
+    move(pageX: number) {
+      if (!active || active.released) return;
+      active.pageX = pageX;
+      update(active);
+    },
+    release(pageX: number) {
+      if (!active || active.released) return;
+      const press = active;
+      press.pageX = pageX;
+      press.released = true;
+      if (press.bounds) active = null;
+      update(press);
+    },
+    cancel(resetPreview = true) {
+      active = null;
+      if (resetPreview) update(null);
+    },
+  };
+}

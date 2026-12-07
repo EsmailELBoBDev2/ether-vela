@@ -1,6 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
 const cases = [
@@ -67,6 +68,7 @@ for (const origin of cases) {
       if (origin.name === 'the TV library grid') await screen.getByRole('tab', 'Library').first().tap();
       const opener = page.getByTestId(origin.opener).filter({ visible: true }).first();
       await opener.scrollIntoViewIfNeeded();
+      await waitForLaunchDismissal(screen);
       await opener.focus();
       const guide = page.getByLabel('Programme guide. Use arrow keys to move and Enter to watch.', { exact: true });
       let guideScroll: Awaited<ReturnType<typeof guideScrollPosition>> = null;

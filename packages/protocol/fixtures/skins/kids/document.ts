@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // from kids/assets/; licences in kids/licences/ (Nunito is OFL, the art is drawn for Vela).
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const version = '1.2.33';
+const version = '1.2.34';
 const art = (file: string) => `/vela/v0/appearance/skins/kids/${version}/${file}`;
 
 const rounded = '"Kids Nunito", ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -224,7 +224,7 @@ const infoButton = (alone: boolean): Node => ({ type: 'box', press: { action: 's
     { type: 'icon', symbol: 'info', style: { width: '30px', height: '30px', color: '$ink' }, small: { width: '26px', height: '26px' } }] });
 
 // Today's pick: a big rounded window onto the featured title, with a star sticker on its corner.
-const hero: Node = { type: 'repeat', over: 'home.hero', when: [{ test: 'env.searching', not: true }], item: { type: 'box', motion: 'rise', style: { position: 'relative', ...gutter, 'padding-top': 'calc(112px + env(safe-area-inset-top))' }, small: { ...gutterSmall, 'padding-top': '78px' }, children: [
+const hero: Node = { type: 'repeat', over: 'home.hero', item: { type: 'box', motion: 'rise', style: { position: 'relative', ...gutter, 'padding-top': 'calc(112px + env(safe-area-inset-top))' }, small: { ...gutterSmall, 'padding-top': '78px' }, children: [
   { type: 'widget', widget: 'observe', params: { receipt: '{hero.receipt}' } },
   { type: 'box', style: { position: 'relative', height: 'clamp(340px, 54vh, 600px)', 'box-sizing': 'border-box', border: '8px solid #FFFFFF', 'border-radius': '48px', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'background-color': '$sky',
     'box-shadow': '0px 12px 0px rgba(27, 37, 80, 0.07), 0px 40px 70px -28px rgba(27, 37, 80, 0.45)' }, small: { height: '440px', 'border-radius': '36px', border: '6px solid #FFFFFF' }, children: [
@@ -259,7 +259,7 @@ const dotShape = (current: boolean): Node => ({
 const dot: Node = { type: 'box', group: true, press: { action: 'pickHero', arg: '{index}' }, label: '{hero.name}', a11y: { current: [{ test: 'index.current' }] },
   style: { position: 'relative', width: '44px', height: '44px', display: 'flex', 'align-items': 'center', 'justify-content': 'center' },
   children: [dotShape(true), dotShape(false)] };
-const dots: Node = { type: 'box', role: 'group', label: '{s:featured}', when: [{ test: 'env.searching', not: true }, { test: 'env.heroCount', is: 'gt', value: '1' }],
+const dots: Node = { type: 'box', role: 'group', label: '{s:featured}', when: [{ test: 'env.heroCount', is: 'gt', value: '1' }],
   style: { display: 'flex', 'flex-direction': 'row', gap: '10px', 'justify-content': 'center', 'padding-top': '26px' }, children: [
     { type: 'repeat', over: 'home.heroes', item: dot }] };
 
@@ -322,14 +322,8 @@ const home: Node = { type: 'box', style: { position: 'relative', display: 'flex'
   sky,
   hero,
   dots,
-  { type: 'slot', slot: 'searchField', states: [
-    { when: [{ test: 'env.heroCount', is: 'eq', value: '0' }, { test: 'env.small' }], style: { 'padding-top': '112px' } },
-    { when: [{ test: 'env.searching' }, { test: 'env.small' }], style: { 'padding-top': '112px' } },
-    { when: [{ test: 'env.heroCount', is: 'eq', value: '0' }], style: { 'padding-top': 'calc(112px + env(safe-area-inset-top))' } },
-    { when: [{ test: 'env.searching' }], style: { 'padding-top': 'calc(112px + env(safe-area-inset-top))' } },
-  ], style: { display: 'flex', 'flex-direction': 'column', 'align-items': 'center', 'padding-top': '30px', 'padding-bottom': '10px', 'padding-left': 'max(24px, 4vw)', 'padding-right': 'max(24px, 4vw)' } as Style,
-    small: { 'padding-top': '22px', 'padding-left': '16px', 'padding-right': '16px' } as Style, inner: { width: '100%', 'max-width': '640px' } },
-  { type: 'box', when: [{ test: 'env.searching', not: true }], style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'padding-top': '22px' }, children: [
+  { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'padding-top': '22px' }, states: [{ when: [{ test: 'env.heroCount', is: 'eq', value: '0' }, { test: 'env.rowCount', is: 'gt', value: '0' }],
+    style: { 'padding-top': 'calc(env(vela-page-header-bottom) + 24px)' } }], children: [
     { type: 'repeat', over: 'home.rows', item: { type: 'use', template: 'row', motion: 'rowIn', stagger: { step: 90, cap: 4 } } },
   ] },
 ] };

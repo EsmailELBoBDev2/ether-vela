@@ -1,6 +1,5 @@
-// The web address reflects the open search query, as `/?q=` on home or the shareable
-// `/search?q=`, so a reload or a shared link reopens it. Typing only rewrites the current history
-// entry: a route change per keystroke remounted home's screen and took the caret out of the field.
+// The web address reflects the open search query as `/search?q=` for reloads and shared links.
+// Typing rewrites the current history entry without remounting the field.
 
 /** How long the address waits for typing to pause before it is rewritten. */
 export const SEARCH_ADDRESS_DELAY_MS = 300;
@@ -19,10 +18,10 @@ function appPath(pathname: string, base: string): string | undefined {
   return pathname.startsWith(`${root}/`) ? pathname.slice(root.length) : undefined;
 }
 
-/** Whether search draws at this address: home, or the shareable search route. */
+/** Whether this address belongs to the shareable search route. */
 export function isSearchPlace(pathname: string, base = ''): boolean {
   const path = appPath(pathname, base);
-  return path === '/' || path === '/search' || path === '/search/';
+  return path === '/search' || path === '/search/';
 }
 
 /** The query the address carries: '' at a search place without one, undefined elsewhere. */

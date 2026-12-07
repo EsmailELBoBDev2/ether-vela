@@ -6,6 +6,7 @@ import { test } from '@e2e-dev/web';
 import { webkit, type Locator, type Page } from 'playwright-core';
 import type { DownloadRead } from '../../../mock-server/downloads';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 
 const titleId = 'title-1-1';
 const titleName = 'The Last Observatory';
@@ -248,6 +249,7 @@ test('denied persistence offers Save file and saves an Ether grant through the b
   await browser.evaluate(stubStorage, false);
   const action = screen.getByTestId('detail-download');
   await expect(action).toHaveAttribute('aria-label', 'Download', { timeout: 30_000 });
+  await waitForLaunchDismissal(screen);
   await action.press('Enter');
   await expect(screen.getByText('This browser may clear stored videos, so Vela saves the file to your downloads instead.')).toBeVisible();
   await expect(action).toHaveAttribute('aria-label', 'Save file');

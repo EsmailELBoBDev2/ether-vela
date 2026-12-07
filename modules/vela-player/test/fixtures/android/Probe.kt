@@ -1,6 +1,7 @@
 package app.ether.vela.player
 
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
@@ -281,6 +282,16 @@ fun main() {
     check(seen.takeLast(3).map { it.second } == listOf("fixture", null, null))
     check(read("/media/file", 3, 4) == "3456")
     check(read("/media/range", 3, 4) == "3456")
+    for (path in listOf("/media/attachment", "/media/file")) {
+      val source = ScopedMediaDataSource(grant, isOriginal = { true })
+      try {
+        check(source.open(DataSpec(Uri.parse(origin + path), 6, 8)) == 4L) { "Wrong available length for $path" }
+        val bytes = ByteArray(8)
+        check(source.read(bytes, 0, bytes.size) == 4)
+        check(String(bytes, 0, 4) == "6789")
+        check(source.read(bytes, 0, bytes.size) == C.RESULT_END_OF_INPUT)
+      } finally { source.close() }
+    }
     check(runCatching { read("/media/bad-range", 3, 4) }.exceptionOrNull()?.message == "Media request failed")
     check((runCatching { read("/media/refused") }.exceptionOrNull() as MediaHttpFailure).status == 403)
     check((runCatching { read("/media/original-lost") }.exceptionOrNull() as MediaHttpFailure).originalLost)

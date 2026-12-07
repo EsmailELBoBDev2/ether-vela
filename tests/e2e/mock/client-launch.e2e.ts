@@ -1,6 +1,7 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
@@ -71,6 +72,8 @@ describe('Interactive plugin apps', () => {
       const play = screen.getByRole('button', 'Play counter directly');
       const page = runningBrowserPage(origin);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect(play).toBeVisible();
+      await waitForLaunchDismissal(screen);
       await page.getByRole('button', { name: 'Play counter directly', exact: true }).press('Enter');
       const surface = screen.getByTestId('interactive-display-frame');
       const iframe = page.getByTestId('interactive-display-frame');

@@ -428,7 +428,7 @@ export function PreviewCardBox({ node, ctx, renderNode }: { node: Extract<RNode,
   return <Box renderNode={renderNode} node={node} ctx={ctx} />;
 }
 
-export function Box({ node, ctx, route, after, hero, measure, cardExpansion, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; renderNode: RenderNode }) {
+export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; renderNode: RenderNode }) {
   const host = useHost();
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
@@ -650,14 +650,6 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
-  // The pinned Search can reopen an existing query from deep in the results.
-  // Reset before the screen transfers focus, including when the query has not changed.
-  const openingSearch = !!route && env.route === 'home' && env.flags.includes('focus-search-on-home');
-  const searching = !!route && (env.query !== '' || (!!homeHeader && env.flags.includes('search-focused')));
-  useLayoutEffect(() => {
-    if (openingSearch || searching) scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [openingSearch, searching]);
-
   // Detail routes start at their artwork, even though native focus engines try to pull Play or
   // Resume toward the centre. Both the route and a skin's nested title scroller receive the reset.
   // A route can clip its own frame and delegate scrolling to an inner region.
@@ -712,7 +704,6 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>;
     return <SkinNode key={i} node={child} ctx={ctx} />;
   });
-  if (after) children.push(<SkinNode key="after" node={after} ctx={ctx} />);
   if (route && lead) children.unshift(<Fragment key="lead">{lead}</Fragment>);
   let content: ReactNode = children;
   if (fx.grid) {
@@ -899,7 +890,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         // Let the search clear button receive taps while the keyboard is open.
-        keyboardShouldPersistTaps={route && env.route === 'home' ? 'handled' : undefined}
+        keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
@@ -929,8 +920,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     const openingHero = heroButton && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
     // A static Home hero is already in its final position at the first native layout.
     const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
-      && press?.action === 'play' && node.testId === 'hero-primary' && !env.query
-      && !env.flags.includes('focus-search-on-home') && !env.flags.includes('search-focused') && use(ScreenActive);
+      && press?.action === 'play' && node.testId === 'hero-primary' && use(ScreenActive);
     const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
@@ -1217,10 +1207,9 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
 const stackedActions: ViewStyle = { flexDirection: 'column', alignItems: 'stretch', alignSelf: 'stretch', width: '100%', gap: 10 };
 
 /** On TV, the boxes the focus engine must treat as one region. A navigation bar or rail is one
- * destination: focus moving onto it from anywhere in line with the bar (a centred search field
- * under a bar whose items sit at its edges) lands on the item last focused there, else the first.
- * So is each band of a route or of a vertical scroll box (a direct child with something focusable
- * in it: home's hero copy, its search field, its rows; a title page's sections), so up and down
+ * destination: focus moving onto it from anywhere in line with the bar lands on the item last
+ * focused there, else the first. The direct children of a route or vertical scroller with focusable
+ * targets form bands too (Home's hero and rows, or a title page's sections), so up and down
  * move band by band whatever the horizontal offsets. Bands are tvOS's alone: its focus engine only moves to what lies in line,
  * while Android's focus search takes the nearest item in the direction anyway, and there a band
  * around the sign-in card kept the first D-pad press from reaching its fields. An escape scope
@@ -1257,7 +1246,6 @@ export function focusableWithin(node: RNode): boolean {
   switch (node.kind) {
     case 'box': found = (!!node.press && node.directionalFocus !== false && selectable(node)) || (Platform.isTV && (node.readingStop === true || !!node.readingStopWhen?.length)) || node.children.some(focusableWithin); break;
     case 'repeat': found = focusableWithin(node.item); break;
-    case 'slot': found = node.slot === 'searchField'; break;
     case 'widget': found = FOCUSABLE_WIDGETS.has(node.widget)
       && (node.widget !== 'rowLink' || rowLinkTakesDirectionalFocus(node.params.end === 'true')); break;
     default: found = false;

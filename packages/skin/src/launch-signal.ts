@@ -2,7 +2,10 @@
 // while it plays and settles it as the ident dissolves; the sign-in stage waits for that, so its
 // own entrance (the sail drawing, the wordmark written) is seen rather than played underneath.
 // A host without an ident never holds it: everything waiting on it starts at once.
-import { useSyncExternalStore } from 'react';
+import { createContext, useSyncExternalStore } from 'react';
+
+/** The host releases input and opening focus when its launch cover leaves. */
+export const LaunchInteractive = createContext(true);
 
 let held = false;
 const listeners = new Set<() => void>();

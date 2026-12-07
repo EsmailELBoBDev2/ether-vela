@@ -163,7 +163,6 @@ function menu() {
     {
       label: 'View',
       submenu: [
-        { label: 'Find', accelerator: 'CommandOrControl+F', click: (_item, window) => window?.webContents.send('vela:find') },
         ...(app.isPackaged ? [] : [{ role: 'reload' }]),
         { label: 'Toggle Full Screen', accelerator: mac ? 'Control+Command+F' : 'F11',
           click: (_item, window) => window?.velaFullscreen?.toggle() },

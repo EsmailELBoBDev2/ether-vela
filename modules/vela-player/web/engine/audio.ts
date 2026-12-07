@@ -109,9 +109,20 @@ export class AudioBuffer {
     if (start == null) throw new PlaybackFault('Chapter audio has no readable timestamp', 'source');
     this.buffer!.timestampOffset = position - start;
   }
+  async reposition(signal: AbortSignal) {
+    // A cold seek rebuilds the old range with the currently selected track.
+    const boundary = this.audible?.boundary;
+    const buffer = this.buffer;
+    if (boundary !== undefined && boundary > 0 && buffer?.buffered.length && buffer.buffered.start(0) < boundary)
+      await mutation(buffer, signal, () => buffer.remove(0, boundary));
+    this.nextSequence = -1;
+    this.audible = undefined;
+  }
   async fill(from: number, until: number, anchor: Playlist, signal: AbortSignal) {
     if (!this.current || !this.list) return;
-    if (!this.list.ended && !this.list.segments.some((s) => s.start + s.duration >= until - 0.1))
+    const first = this.list.segments[0];
+    if (!this.list.ended && (!first || from < first.start - 0.1 ||
+      !this.list.segments.some((s) => s.start + s.duration >= until - 0.1)))
       this.list = await this.playlist(this.current, anchor, signal);
     const shared = this.list.segments.find((s) => anchor.segments.some((a) => a.sequence === s.sequence));
     if (shared) {
@@ -170,6 +181,7 @@ export class AudioBuffer {
       await appendBuffer(this.buffer, init, this.video, signal);
       this.align(boundary.start, init, bytes[0]!);
       for (const data of bytes) await appendBuffer(this.buffer, data, this.video, signal);
+      this.buffer.appendWindowStart = 0;
       this.current = track;
       this.list = list;
       this.init = boundary.init;

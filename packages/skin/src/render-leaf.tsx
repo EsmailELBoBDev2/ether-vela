@@ -12,7 +12,7 @@ import { declaredPageTop, PageHeaderBottom, pageViewport, usePageTopForRows } fr
 import { Image } from 'expo-image';
 import { BackdropImage } from './widgets/common/backdrop-image';
 import { use, useContext, useMemo, useState } from 'react';
-import { Platform, StyleSheet, Text, TVFocusGuideView, View, type TextStyle, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { profileSearchImage } from './widgets/search/paint';
@@ -25,7 +25,6 @@ import { WIDGETS } from './widgets';
 import { ExpandableSummary } from './summary';
 import { viewerAvatarFor } from './viewer-avatar';
 import { ViewerAvatar } from './widgets/common/viewer-avatar';
-import { SearchField } from './widgets/search/search-field';
 import { animation } from './motion';
 import { needsAnimatedFrame } from './animated-frame';
 import { CompactHeroCopy } from './render-shared';
@@ -272,7 +271,9 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
   const surfaceSlots = useContext(SurfaceSlots);
   if (fx.hidden) return null;
   if (node.slot === 'mediaTitleActions') return <>{host.mediaTitleActions}</>;
-  if (node.slot !== 'children' && node.slot !== 'searchField') {
+  // Older immutable skin documents may still declare the former Home search slot.
+  if (node.slot === 'searchField') return null;
+  if (node.slot !== 'children') {
     // A plugin slot draws the surfaces filling it (the app's view), or nothing.
     const Surfaces = surfaceSlots?.slot;
     if (!Surfaces) return null;
@@ -283,8 +284,7 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
       </Inherited.Provider>
     );
   }
-  const content = node.slot === 'children' ? host.children : <SearchField params={{}} ctx={ctx} />;
-  const box = <View style={inner as ViewStyle}>{content}</View>;
+  const box = <View style={inner as ViewStyle}>{host.children}</View>;
   const overlap = header?.hero ? header.flowHeight : 0;
   const coveredTop = header && !active ? Math.max(overlap, header.overlayBottom) : 0;
   const slotTop = [style.top, style.paddingTop ?? style.paddingVertical ?? style.padding,
@@ -293,19 +293,13 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
   const pageTop = header?.height
     ? Math.max(0, Math.max(header.overlayBottom, overlap) - slotTop)
     : declaredPageTop(host);
-  // The search field is centred and narrower than the page; the TV focus engine only moves to
-  // what lies in line with the focused item, so a guide across the slot's full width hands
-  // focus to the field from anywhere above or below it.
-  const reachable = Platform.isTV && node.slot === 'searchField'
-    ? <TVFocusGuideView autoFocus style={styles.searchGuide}>{box}</TVFocusGuideView>
-    : box;
   return (
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
       <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined]}>
         {header ? <PageHeaderBottom.Provider value={pageTop}>
-          <PaintBoundary top={coveredTop}>{reachable}</PaintBoundary>
-        </PageHeaderBottom.Provider> : reachable}
+          <PaintBoundary top={coveredTop}>{box}</PaintBoundary>
+        </PageHeaderBottom.Provider> : box}
       </Frame>
     </Inherited.Provider>
   );
@@ -352,5 +346,4 @@ export function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>
 }
 
 const styles = StyleSheet.create({
-  searchGuide: { alignSelf: 'stretch', alignItems: 'center' },
 });

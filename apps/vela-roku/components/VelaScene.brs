@@ -60,7 +60,12 @@ sub received(event as object)
         saveSession(m.tokens)
     end if
     if (result.code = 401 or result.code = 403) and result.data <> invalid and result.data.error <> invalid
-        if result.data.error.code = "invalid_refresh" then clearSession()
+        if result.data.error.code = "invalid_refresh"
+            if m.playing <> invalid then hidePlayer()
+            clearSession()
+            signIn("Your session has expired. Sign in again.")
+            return
+        end if
     end if
     callback = m.callback
     if callback = "home"
@@ -177,14 +182,22 @@ sub keyboard(title as string, text as string, purpose as string)
 end sub
 
 sub keyboardClosed()
-    m.top.setFocus(true)
+    dialog = m.top.dialog
+    if dialog = invalid or dialog.wasClosed = true then m.top.setFocus(true)
 end sub
 
 sub keyboardSelected(event as object)
-    value = m.top.dialog.text
-    m.top.dialog.close = true
-    if event.GetData() <> 0 then return
+    dialog = m.top.dialog
+    if dialog = invalid then return
+    value = dialog.text
     purpose = m.keyboardPurpose
+    accepted = event.GetData() = 0
+    if accepted and purpose = "user" and value.Trim() <> ""
+        dialog.unobserveField("wasClosed")
+        dialog.unobserveField("buttonSelected")
+    end if
+    dialog.close = true
+    if not accepted then return
     if purpose = "origin"
         origin = serverOrigin(value)
         if origin = ""

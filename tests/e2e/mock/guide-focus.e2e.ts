@@ -1,6 +1,7 @@
 import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
 for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
@@ -20,6 +21,7 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
       const programmes = page.getByRole('button')
         .and(page.locator('[data-testid^="guide-programme-"]')).filter({ visible: true });
       await programmes.first().waitFor();
+      await waitForLaunchDismissal(screen);
       // The clock can land in a schedule gap, where the heading is a channel name.
       const selected = programmes.and(page.getByRole('button', { name: title }));
       const first = await selected.count() ? selected.first() : programmes.first();

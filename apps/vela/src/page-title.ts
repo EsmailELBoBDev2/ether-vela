@@ -8,10 +8,10 @@ type Titles = Pick<VelaState, 'libraries' | 'titles' | 'collections' | 'rows'> &
 /** The route's own part of the title, or '' for Home. */
 function pagePart(pathname: string, query: URLSearchParams, state: Titles): string {
   const [, first = '', id = '', playedId = ''] = pathname.split('/').map(part => { try { return decodeURIComponent(part); } catch { return part; } });
-  // Home's search keeps its query in the store (and the address once typing pauses).
+  // Search keeps its query in the store and in its address once typing pauses.
   const searching = state.search?.query.trim() || query.get('q') || '';
   switch (first) {
-    case '': return searching ? msg('page.searchFor', { query: searching }) : '';
+    case '': return '';
     case 'library': return state.libraries.value?.find(library => library.id === id)?.name ?? '';
     case 'title':
     case 'disc': {

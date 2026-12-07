@@ -37,6 +37,10 @@ describe('Viewer Calendar', () => {
       await expect(week).toBeVisible();
       await expect(month).not.toBeVisible();
       await expect(event).toBeVisible();
+      await browser.setViewport({ width: 2560, height: 1080 });
+      const poster = page.getByTestId(eventId).locator('img');
+      await expect.poll(() => poster.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(480);
+      await browser.setViewport({ width: 1920, height: 1080 });
       await expect(screen.getByTestId('calendar-day-sheet')).not.toBeVisible();
       await expectClearOfTopBar();
       const periodText = await page.getByTestId('calendar-period').textContent();

@@ -2,7 +2,7 @@
 // on a desktop web page, a sheet from the bottom of a phone, a centred panel on TV (a modal focus
 // scope the D-pad walks from its first control). Every facet, kind, watched, favourite, genre
 // and year control lives in Filters; a facet's values open in the same panel, with a way back.
-import { useEffect, useLayoutEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
+import { useEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { msg, number, type LibraryJumpBucket } from '@vela/core';
 import { useVela } from '@vela/core/react';
@@ -54,8 +54,7 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
   const host = useHost();
   const look = useLook();
   const placement = usePlacement(anchor);
-  // One press can reach several of these (the modal's onRequestClose and Back on tvOS, the
-  // keydown and React Native Web's Escape on the web): it steps back once.
+  // The modal's onRequestClose and Back on tvOS can both see the same press.
   const back = useRef(onBack); back.current = onBack;
   const close = useRef(onClose); close.current = onClose;
   const pressed = useRef(0);
@@ -66,13 +65,6 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
     back.current();
   }).current;
   useEffect(() => holdBack(() => { goBack(); return true; }), []);
-  // Attach before the panel paints: a dialog on screen must already answer Escape.
-  useLayoutEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); goBack(); } };
-    document.addEventListener('keydown', escape, true);
-    return () => document.removeEventListener('keydown', escape, true);
-  }, []);
   const { width: vw, height: vh } = host.viewport;
   const panelWidth = Math.min(width, vw - 32);
   const frame = placement === 'popover' && anchor

@@ -463,6 +463,7 @@ describe('Film deterministic release gate', () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       await app.open('/vela/');
       await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible();
+      await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
       await screen.getByTestId('hero-more').press('Enter');
       await expect.poll(() => new URL(page.url()).pathname).toBe(`/vela/title/${title}`);
       const play = screen.getByTestId('detail-play');

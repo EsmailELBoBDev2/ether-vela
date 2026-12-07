@@ -1,6 +1,6 @@
 import { chipGroup, libChip, glassSelect } from './library';
-// Search (routes.search), on the document's ui look: drawn in home's view under the search field
-// while a query is open. One list of titles (or the honest empty or failed state): matched by name,
+// Search results (routes.search), below the shared field on the Search page. One list of titles
+// (or the empty or failed state): matched by name,
 // or by description as a fallback, with one quiet note saying so; then live hits on now and coming
 // up. The list stays a skeleton until the lane it shows has answered, so a fallback never moves a
 // list already shown. Titles lie in the library's multi-row grid, not a sideways shelf.

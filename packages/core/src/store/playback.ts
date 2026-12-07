@@ -219,6 +219,7 @@ export class Playback {
   private stall: StallWatch | undefined;
   private retrySource?: { sessionId: string; run: () => void };
   private observationSequence?: { sessionId: string; sequence: number; final?: boolean };
+  private tailReport?: { plan: V.PlaybackPlan; observation: V.PlayerObservation; attempts: number; retryAt?: number; accepted?: boolean };
   /**
    * The viewer's watch its restarts count against: its target and the session its last restart
    * started. A live channel's owner hands each restarted session back (detach, then attach), so the
@@ -348,17 +349,20 @@ export class Playback {
   /** Ask the server for a plan and follow its session. Replaces whatever played before. */
   async start(target: PlaybackTarget): Promise<void> {
     const current = this.box.get().playback;
-    if ((current.phase === 'starting' || current.phase === 'preparing') &&
+    if (!this.recovering && (current.phase === 'starting' || current.phase === 'preparing') &&
         current.target?.kind === target.kind && current.target.id === target.id &&
         (target.kind !== 'title' || (current.target.kind === 'title' &&
           current.target.positionSeconds === target.positionSeconds &&
           current.target.mediaSourceId === target.mediaSourceId &&
-          current.target.audioTrackId === target.audioTrackId)) &&
+          current.target.audioTrackId === target.audioTrackId &&
+          current.target.versionId === target.versionId && current.target.audio === target.audio &&
+          current.target.context?.kind === target.context?.kind && current.target.context?.id === target.context?.id)) &&
         (target.kind !== 'library-live' || (current.target.kind === 'library-live' &&
           current.target.libraryId === target.libraryId &&
           current.target.tab === target.tab)) &&
         (target.kind !== 'programme' || (current.target.kind === 'programme' &&
           current.target.channelId === target.channelId && current.target.from === target.from &&
+          current.target.positionSeconds === target.positionSeconds &&
           current.target.range?.startAt === target.range?.startAt && current.target.range?.durationSeconds === target.range?.durationSeconds))) return;
     const stopping = this.stop();
     this.playbackSwitches.reset();
@@ -814,7 +818,12 @@ export class Playback {
         return;
       }
       this.clockAhead = null;
-      this.patch({ plan, phase: plan.state === 'ended' ? 'ended' : 'playing' });
+      const viewerTrackReopen = this.picks.some(pick => pick.origin === 'viewer' && !pick.waiting &&
+        shown?.sourceGeneration === pick.command.sourceGeneration && this.stillOn(pick.sent, raw) &&
+        raw.sourceGeneration === pick.command.sourceGeneration + 1 &&
+        raw.seekGeneration === pick.command.seekGeneration &&
+        (['audio', 'subtitle'] as const).some(kind => showsKind(raw, pick.command, kind) && !showsKind(pick.at, pick.command, kind)));
+      this.patch({ plan, phase: plan.state === 'ended' ? 'ended' : 'playing' }, viewerTrackReopen);
       if (ended) this.afterWatching(plan, this.box.get().playback.target, plan.positionSeconds, undefined, undefined, this.releaseDuration(plan));
     };
     const adapter = connection.adapter;
@@ -1474,7 +1483,10 @@ export class Playback {
         if (!behind && (took || this.tookVersion(nextPlan) || tracksReopened)) this.taken(nextPlan);
         this.expire(plan.sourceGeneration);
         nextPlan = this.withLocalTracks(nextPlan);
-        this.patch({ plan: newer ? this.withLocalTracks(newer) : nextPlan });
+        const appliedCommand = tracks ?? command;
+        const viewerChange = !behind && origin === 'viewer' && (appliedCommand.kind === 'tracks' || appliedCommand.kind === 'switch') &&
+          shown?.sourceGeneration === appliedCommand.sourceGeneration && shown.seekGeneration === appliedCommand.seekGeneration;
+        this.patch({ plan: newer ? this.withLocalTracks(newer) : nextPlan }, viewerChange);
         return true;
       }
       return false;
@@ -1899,8 +1911,9 @@ export class Playback {
 
   /** Read the session's authoritative plan again (the player found its grant expired or a reply stale).
    * False when the session is gone (the server ended it, or it cannot be read): the caller starts over. `ended` is
-   * called when the read says the session ended or is no longer known. */
-  async refresh(sessionId: string, ended?: () => void): Promise<boolean> {
+   * called when the read says the session ended or is no longer known. A player that supplies a
+   * refused revision also needs a restart when the authoritative plan cannot replace that revision. */
+  async refresh(sessionId: string, ended?: () => void, refusedRevision?: number): Promise<boolean> {
     if (sessionId.startsWith('local-')) return this.box.get().playback.sessionId === sessionId;
     try {
       const connection = await this.session.ready();
@@ -1918,9 +1931,12 @@ export class Playback {
       if (!this.recovering && this.box.get().playback.sessionId === sessionId) {
         const plan = connection.plan(snapshot.plan);
         // As on the event stream, a read from before a command the server has since accepted is not put back.
-        if (!olderThanShown(plan, this.newestShown())) {
+        if ((refusedRevision === undefined || plan.revision > refusedRevision) && !olderThanShown(plan, this.newestShown())) {
           this.published(plan);
           this.patch({ plan: this.withLocalTracks(plan) });
+        }
+        if (refusedRevision !== undefined) {
+          return (this.box.get().playback.plan?.revision ?? -1) > refusedRevision;
         }
       }
       return true;
@@ -2030,7 +2046,8 @@ export class Playback {
     }
     const ended = observation.state === 'ended';
     const { plan } = this.box.get().playback;
-    if (this.observationSequence?.sessionId === sessionId && this.observationSequence.final) return { accepted: true };
+    if ((this.observationSequence?.sessionId === sessionId && this.observationSequence.final) ||
+        (plan?.sessionId === sessionId && this.currentTailReport(plan)?.accepted)) return { accepted: true };
     // Disc playback and an authored menu can exchange the video surface.
     // A zero clock from that exchange is never a new resume position.
     if (this.discOwned && plan?.sessionId === sessionId && observation.positionSeconds === 0) return { accepted: true };
@@ -2363,26 +2380,54 @@ export class Playback {
     return tailDeadline(watch, knownPlaybackDuration(plan.durationSeconds) ?? this.releaseDuration(plan));
   }
 
+  private currentTailReport(plan: V.PlaybackPlan | null) {
+    const report = this.tailReport;
+    return report && plan?.sessionId === report.plan.sessionId && plan.sourceGeneration === report.plan.sourceGeneration &&
+      plan.seekGeneration === report.plan.seekGeneration ? report : undefined;
+  }
+
   private reportTailEnd(plan: V.PlaybackPlan, positionSeconds: number): void {
     const { sessionId, sourceGeneration, seekGeneration, selectedPathId } = plan;
+    const previous = this.currentTailReport(plan);
     const sequence = (this.observationSequence?.sessionId === sessionId ? this.observationSequence.sequence : 0) + 1;
-    this.stall = undefined;
-    const sent = this.observe(sessionId, {
+    const observation: V.PlayerObservation = previous?.observation.sequence === sequence - 1 ? previous.observation : {
       idempotencyKey: `tail-${sessionId}-${sequence}`, sequence, observedAt: new Date().toISOString(),
       sourceGeneration, seekGeneration, selectedPathId, positionSeconds, state: 'ended', playableRanges: [],
+    };
+    const report: NonNullable<Playback['tailReport']> = { plan, observation, attempts: (previous?.attempts ?? 0) + 1 };
+    this.tailReport = report;
+    const last = this.lastPosition;
+    const sent = this.observe(sessionId, observation);
+    const attempted = this.lastPosition;
+    void sent.then(() => {
+      report.accepted = true;
+    }, error => {
+      if (this.lastPosition === attempted) this.lastPosition = last;
+      report.retryAt = Date.now() + 1_000;
+      console.warn(`Playback end observation not delivered: ${String(error)}`);
+      if (this.currentTailReport(this.box.get().playback.plan) === report) this.armWatchdog(sessionId);
     });
-    this.observationSequence = { sessionId, sequence, final: true };
-    void sent.catch(error => console.warn(`Playback end observation not delivered: ${String(error)}`));
+  }
+
+  private tailReportAt(watch: StallWatch, plan: V.PlaybackPlan | null): number | null {
+    const tail = this.tailEndAt(watch, plan);
+    if (tail === null) return null;
+    const report = this.currentTailReport(plan);
+    if (!report) return tail;
+    if (report.retryAt === undefined) return Infinity;
+    // One retry, then give the ordinary stall watchdog the session back.
+    return report.attempts < 2 ? Math.max(tail, report.retryAt) : null;
   }
 
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
   private armWatchdog(sessionId: string): void {
     const plan = this.box.get().playback.plan;
-    const deadline = this.stall ? this.tailEndAt(this.stall, plan) ?? stallDeadline(this.stall, !!plan?.live) : null;
+    const tail = this.stall ? this.tailReportAt(this.stall, plan) : null;
+    const deadline = tail ?? (this.stall ? stallDeadline(this.stall, !!plan?.live) : null);
     if (this.watchdog && deadline === this.watchdogAt) return;
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;
-    if (deadline === null) return;
+    if (deadline === null || deadline === Infinity) return;
     this.watchdogAt = deadline;
     this.watchdog = setTimeout(() => {
       this.watchdog = undefined;
@@ -2390,7 +2435,7 @@ export class Playback {
       const plan = this.box.get().playback.plan;
       if (!stall || plan?.sessionId !== sessionId) return;
       if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
-      const endAt = this.tailEndAt(stall, plan);
+      const endAt = this.tailReportAt(stall, plan);
       if (endAt !== null) {
         if (now < endAt) { this.armWatchdog(sessionId); return; }
         this.reportTailEnd(plan, stall.marks!.position!);
@@ -2544,6 +2589,7 @@ export class Playback {
     this.established = false;
     this.recoveryAttempt = 0;
     this.stall = undefined;
+    this.tailReport = undefined;
     this.begin(undefined);
     this.seeking.clear();
     this.switches = [];
@@ -2693,7 +2739,7 @@ export class Playback {
     };
   }
 
-  private patch(change: Partial<PlaybackState>): void {
+  private patch(change: Partial<PlaybackState>, viewerChange = false): void {
     if (change.plan) {
       this.refreshHeld(change.plan);
       // A new source of the session (a version, a part): its own subtitle selection is what its reports are measured against.
@@ -2706,7 +2752,7 @@ export class Playback {
           (before.playingVersionId ?? before.selectedVersionId) !== (after.playingVersionId ?? after.selectedVersionId);
         const reopened = !versionChanged && before.selectedPathId === after.selectedPathId &&
           after.sourceGeneration > before.sourceGeneration && after.seekGeneration === before.seekGeneration;
-        if (!this.playbackSwitches.allow(reopened ? 'reload' : 'plan', before, after, after.sessionId)) {
+        if (!viewerChange && !this.playbackSwitches.allow(reopened ? 'reload' : 'plan', before, after, after.sessionId)) {
           const reason = versionChanged ? 'The server repeatedly switched playback versions.'
             : reopened ? 'The server repeatedly reopened the same playback source.'
             : 'The server repeatedly switched playback sources.';

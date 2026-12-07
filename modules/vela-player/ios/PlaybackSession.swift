@@ -57,7 +57,6 @@ final class PlaybackSession {
     private var captionInsets = CaptionInsets()
     private var hasMuteCommand = false
     private var loggedOutput = false
-    private var refreshAsked = ""
     private var heartbeat: Timer?
     /// A seek the server applies (its HLS): asked for, not yet answered by the plan with the next seek
     /// generation. Distinct from `pendingSeek`, which player is carrying out.
@@ -271,7 +270,9 @@ final class PlaybackSession {
             previous?.selectedPath?.id == path.id
         let tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId ||
             previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
-        if source == activeSource || (sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration) {
+        // A fresh media URL can carry a replacement grant for the same source.
+        let sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+        if sameLoad || (!activeSource.isEmpty && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration) {
             activeSource = source
             if let previous, next.seekGeneration != previous.seekGeneration {
                 seekConfirmed(next.positionSeconds)
@@ -596,18 +597,20 @@ final class PlaybackSession {
         return true
     }
 
-    /// Asks once per source for a fresh plan: the grant behind the media URL has expired or was revoked.
+    /// Retire the failed load while waiting for a newer plan.
     private func askForFreshPlan(_ reason: String, originalLost: Bool = false, position: Double? = nil) {
-        guard let plan, refreshAsked != activeSource else {
-            return
-        }
-        refreshAsked = activeSource
+        guard let plan, !activeSource.isEmpty else { return }
+        activeSource = ""
+        player?.set("pause", flag: true)
+        keepAwake(false)
         print("[vela-player] session refresh: \(reason)")
         var event: [String: Any] = ["sessionId": plan.sessionId]
         if originalLost {
             event["reason"] = "original_lost"
             event["positionSeconds"] = position ?? state.position
             event["sourceGeneration"] = plan.sourceGeneration
+        } else {
+            event["refusedRevision"] = plan.revision
         }
         onSessionRefresh(event)
     }

@@ -13,7 +13,7 @@ import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } fro
 import { belongs, cappedAutomaticSelected, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
-import { liveReturnsToEdge, stopsInBackground } from './background';
+import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
@@ -202,7 +202,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // it returns (stopsInBackground: not a playing iPhone or iPad watch, nor the web). The transient
   // 'inactive' state (Control Center, a system alert) keeps it. A picture-in-picture window keeps the
   // watch while the app is away, until the viewer closes it.
-  const away = useRef(false);
+  const away = useRef<ReturnType<typeof backgroundCheckpoint> | null>(null);
+  const suspend = useCallback(() => {
+    away.current = backgroundCheckpoint(position.current, presented.current, paused.current);
+    stop();
+  }, [stop]);
   const shownAwayRef = useRef(shownAway);
   shownAwayRef.current = shownAway;
   useEffect(() => {
@@ -210,15 +214,18 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'background' && !away.current && matchesWatch(target, vela.getState().playback.target) &&
           !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current)) {
-        away.current = true;
-        stop();
+        suspend();
       } else if (state === 'active' && away.current) {
-        away.current = false;
-        if (wasFocused.current) begin(restartAt(position.current, presented.current));
+        const resume = away.current;
+        away.current = null;
+        if (wasFocused.current) {
+          resumePaused.current = resume.paused;
+          begin(resume.position);
+        }
       }
     });
     return () => subscription.remove();
-  }, [vela, id, begin, external, stop]);
+  }, [vela, id, begin, external, suspend]);
 
   // A channel's session is the live controller's and goes on while the app is away; the engine pauses
   // as the app leaves (Android) and stayed paused on return, behind live with Play focused. Back in the
@@ -659,9 +666,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.
     onPictureInPicture: event => {
-      if (!event.closed || external || away.current || AppState.currentState === 'active') return;
-      away.current = true;
-      void vela.playback.stop();
+      if (!event.closed || external || away.current || AppState.currentState === 'active' ||
+          !matchesWatch(target, vela.getState().playback.target)) return;
+      suspend();
     },
     // An expired grant or a stale reply: core re-reads the session's authoritative plan; a gone session starts over.
     onSessionRefresh: event => {
@@ -674,7 +681,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         });
         return;
       }
-      void vela.playback.refresh(event.sessionId).then(live => {
+      void vela.playback.refresh(event.sessionId, undefined, event.refusedRevision).then(live => {
         if (!live) startOver(event.sessionId);
       });
     },

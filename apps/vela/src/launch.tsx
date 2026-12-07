@@ -1,12 +1,12 @@
 // The first launch stands above every skin, then dissolves and unmounts for good.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useReducer, useRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { useReducedMotion, type CSSAnimationProperties } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { LaunchArt } from './launch-art';
-import { launchDelay, type LaunchStage } from './launch-state';
-import { holdLaunch, settleLaunch } from '@vela/skin/src/launch-signal';
+import { advanceLaunch, launchDelay, type LaunchStage } from './launch-state';
+import { holdLaunch, LaunchInteractive, settleLaunch } from '@vela/skin/src/launch-signal';
 
 const fadeIn = { from: { opacity: 0 }, to: { opacity: 1 } };
 const fadeOut = { from: { opacity: 1 }, to: { opacity: 0 } };
@@ -17,36 +17,39 @@ interface LaunchBranding { name?: string; wordmark?: { url: string; dark?: strin
 
 export function LaunchGate({ ready, brandingReady, branding, children }: { ready: boolean; brandingReady: boolean; branding?: LaunchBranding; children: ReactNode }) {
   const still = useReducedMotion();
-  const [stage, setStage] = useState<LaunchStage>(() => { holdLaunch(); return 'intro'; });
-  const [armed, setArmed] = useState(false);
-  useEffect(() => { if (ready) setArmed(true); }, [ready]);
+  const [stage, advance] = useReducer(advanceLaunch, 'waiting', (): LaunchStage => {
+    holdLaunch();
+    return 'waiting';
+  });
+  const started = useRef(Date.now());
   const visible = stage !== 'done';
-  useEffect(() => { if (stage !== 'intro') settleLaunch(); }, [stage]);
-  useEffect(() => () => settleLaunch(), []);
+  const shortIntro = still || !!branding;
   const duration = still ? 160 : 420;
+  useEffect(() => { if (ready) advance('ready'); }, [ready]);
+  useEffect(() => {
+    if (stage !== 'armed') return;
+    const timer = setTimeout(() => advance('fade'), launchDelay(Date.now() - started.current, shortIntro));
+    return () => clearTimeout(timer);
+  }, [stage, shortIntro]);
+  useEffect(() => {
+    if (stage !== 'exit') return;
+    settleLaunch();
+    const timer = setTimeout(() => advance('finish'), duration);
+    return () => clearTimeout(timer);
+  }, [stage, duration]);
+  useEffect(() => () => settleLaunch(), []);
   return <View style={styles.root}>
     <Animated.View pointerEvents={visible ? 'none' : 'auto'} accessibilityElementsHidden={visible}
       {...(Platform.OS === 'web' ? { inert: visible } : {})}
       importantForAccessibility={visible ? 'no-hide-descendants' : 'auto'}
       style={[styles.root, { opacity: visible ? 0 : 1 }, stage === 'exit' && fade(false, duration)]}>
-      {children}
+      <LaunchInteractive.Provider value={!visible}>{children}</LaunchInteractive.Provider>
     </Animated.View>
-    {visible && <LaunchCover ready={armed} still={still} brandingReady={brandingReady} branding={branding} exiting={stage === 'exit'} duration={duration}
-      onExit={() => setStage('exit')} onDone={() => setStage('done')} />}
+    {visible && <LaunchCover still={still} brandingReady={brandingReady} branding={branding} exiting={stage === 'exit'} duration={duration} />}
   </View>;
 }
-function LaunchCover({ ready, still, brandingReady, branding, exiting, duration, onExit, onDone }: { ready: boolean; still: boolean; brandingReady: boolean; branding?: LaunchBranding; exiting: boolean; duration: number; onExit(): void; onDone(): void }) {
+function LaunchCover({ still, brandingReady, branding, exiting, duration }: { still: boolean; brandingReady: boolean; branding?: LaunchBranding; exiting: boolean; duration: number }) {
   const { width, height } = useWindowDimensions();
-  const started = useRef(Date.now());
-  const callbacks = useRef({ onExit, onDone });
-  callbacks.current = { onExit, onDone };
-  useEffect(() => {
-    if (!ready) return;
-    const delay = launchDelay(Date.now() - started.current, still || !!branding);
-    const exit = setTimeout(() => callbacks.current.onExit(), delay);
-    const done = setTimeout(() => callbacks.current.onDone(), delay + duration);
-    return () => { clearTimeout(exit); clearTimeout(done); };
-  }, [ready, still, branding, duration]);
   const wordmark = branding?.wordmark?.dark || branding?.wordmark?.url;
   const label = branding?.name || 'Vela';
   return <Animated.View testID="vela-launch" accessibilityRole="progressbar" accessibilityLabel={`${label} is loading`}

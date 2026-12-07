@@ -26,6 +26,8 @@ internal sealed class MainWindow : Form
     private sealed class PlaybackWorker
     {
         internal Playback? Player;
+        // Guarded by the display lock, including publication of a newly constructed player.
+        internal bool Retired;
         internal readonly PlaybackLane Lane;
         internal PlaybackWorker() => Lane = new(Close);
         internal void Close() => Interlocked.Exchange(ref Player, null)?.Dispose();
@@ -72,7 +74,7 @@ internal sealed class MainWindow : Form
         {
             timer.Stop();
             timer.Dispose();
-            playbackWorker.Lane.Dispose();
+            RetirePlaybackWorker(playbackWorker);
             downloads?.Dispose();
             companionControllers?.Dispose();
             browser.Dispose();
@@ -88,8 +90,7 @@ internal sealed class MainWindow : Form
         {
             // libmpv can be blocked inside a hardware driver call. Retire its worker and use
             // a fresh surface: the old renderer may still own its child window indefinitely.
-            active.Abandon();
-            worker.Lane.Dispose();
+            RetirePlaybackWorker(worker);
             decoderFallback = FirstFrameWatchdog.Reason;
             AvReport.RecordDecoderFallback(dataPath);
             var previous = video;
@@ -104,8 +105,7 @@ internal sealed class MainWindow : Form
         else if (!playbackUnavailable && worker.Lane.Unresponsive(TimeSpan.FromSeconds(10)))
         {
             playbackUnavailable = true;
-            worker.Current?.Abandon();
-            worker.Lane.Dispose();
+            RetirePlaybackWorker(worker);
             if (playerId.Length != 0) ReportPlaybackUnavailable();
         }
         if (!playbackUnavailable && playerId.Length != 0)
@@ -114,6 +114,17 @@ internal sealed class MainWindow : Form
             current.Lane.Tick(() => current.Player?.Tick());
         }
         if (status.Dock == DockStyle.Top && DateTimeOffset.Now >= noticeUntil) status.Visible = false;
+    }
+
+    private void RetirePlaybackWorker(PlaybackWorker worker)
+    {
+        lock (displayMatch)
+        {
+            worker.Retired = true;
+            worker.Current?.Abandon();
+            displayMatch.Restore();
+        }
+        worker.Lane.Dispose();
     }
 
     private static bool SameOpening(JsonElement props, Playback.Opening opening)
@@ -531,7 +542,12 @@ internal sealed class MainWindow : Form
             {
                 var player = new Playback(handle, (kind, value) => PostPlaybackEvent(worker, id, kind, value), settings,
                     localDownloads, displayMatch, fallback, resume) { Fullscreen = isFullscreen };
-                Volatile.Write(ref worker.Player, player);
+                lock (displayMatch)
+                {
+                    Volatile.Write(ref worker.Player, player);
+                    // The lane will dispose the player even when construction outlasts retirement.
+                    if (worker.Retired) { player.Abandon(); return; }
+                }
                 player.SetAccess(origin, prefix, headers);
                 if (insets.ValueKind == JsonValueKind.Object) player.SetCaptionInsets(insets);
                 player.Update(props);
@@ -850,6 +866,7 @@ internal sealed class MainWindow : Form
             WindowState = previousState;
         }
         fullscreen = on;
+        lock (displayMatch) displayMatch.SetFullscreen(on);
         playbackWorker.Post(player => player.Fullscreen = on);
         Post(new { kind = "window-fullscreen", value = on });
     }

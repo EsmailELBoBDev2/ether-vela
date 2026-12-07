@@ -19,7 +19,6 @@ import {
   veil,
 } from './look';
 
-const openingSearch: Condition = { test: 'flag:focus-search-on-home' };
 const heroCopyShadow = '0px 1px 5px rgba(0,0,0,0.95)';
 
 const previewVeil = (opacity: string): Style => ({
@@ -50,31 +49,7 @@ export const stage: Node = {
     },
     small: { height: '640px' },
     children: [
-      {
-        type: 'box',
-        when: [{ test: 'env.searching', not: true }],
-        style: { position: 'absolute', inset: '0px' },
-        children: [
-          { type: 'widget', widget: 'heroArtwork', style: { position: 'absolute', inset: '0px' } },
-
-        ],
-      },
-      {
-        type: 'image',
-        when: [{ test: 'env.searching' }, { test: 'hero.backdrop' }],
-        src: '{hero.backdrop}',
-        alt: '',
-        style: {
-          position: 'absolute',
-          top: '-12%',
-          left: '-12%',
-          width: '124%',
-          height: '124%',
-          'object-fit': 'cover',
-          filter: 'blur(70px) saturate(1.5)',
-          opacity: '0.5',
-        },
-      },
+      { type: 'widget', widget: 'heroArtwork', style: { position: 'absolute', inset: '0px' } },
       {
         type: 'box',
         style: {
@@ -264,7 +239,6 @@ export const heroMore = (primary: boolean): Node => ({
 export const heroCopy: Node = {
   type: 'repeat',
   over: 'home.hero',
-  when: [{ test: 'env.searching', not: true }, { test: 'env.searchFocused', not: true }, { ...openingSearch, not: true }],
   item: {
     type: 'box',
     style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '16px', 'max-width': '46rem' },
@@ -548,8 +522,6 @@ export const heroPager: Node = {
   type: 'box',
   motion: enter(560),
   when: [
-    { test: 'env.searching', not: true },
-    { test: 'env.searchFocused', not: true },
     { test: 'env.heroCount', is: 'gt', value: '1' },
   ],
   style: {
@@ -578,34 +550,6 @@ export const heroPager: Node = {
     step('next'),
   ],
 };
-// The search field below the hero's copy and pager (folded to the field while searching or with
-// no featured title); a slot stands at the top of its tree, so here the field follows the copy
-// column and its pager: 34 + 60 + 14 px wide, 14 + 44 + 6 on phones. It scrolls away with the
-// hero; the top bar keeps its own Search.
-export const searchSlot: Node = {
-  type: 'slot',
-  slot: 'searchField',
-  style: {
-    display: 'flex',
-    'flex-direction': 'column',
-    'padding-top': '34px',
-    'padding-bottom': '14px',
-    'padding-left': 'max(28px, 4vw)',
-    'padding-right': 'max(28px, 4vw)',
-    'align-items': 'center',
-  } as Style,
-  small: {
-    'padding-top': '14px',
-    'padding-bottom': '6px',
-    'padding-left': '18px',
-    'padding-right': '18px',
-  } as Style,
-  inner: {
-    width: '100%',
-    'max-width': '720px',
-    animation: 'vr-rise 640ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both',
-  },
-};
 // The copy column keeps the hero's height steady from title to title: it reserves room for a
 // two-line title (the title never takes more), three summary lines and the actions, and grows
 // rather than letting them overlap where even that is not enough.
@@ -630,12 +574,6 @@ export const copyColumn: Node = {
   type: 'box',
   style: copyBase,
   states: [
-    { when: [openingSearch, small], style: folded('72px') },
-    { when: [openingSearch], style: folded('82px') },
-    { when: [{ test: 'env.searchFocused' }, small], style: folded('72px') },
-    { when: [{ test: 'env.searchFocused' }], style: folded('82px') },
-    { when: [{ test: 'env.searching' }, small], style: folded('72px') },
-    { when: [{ test: 'env.searching' }], style: folded('82px') },
     { when: [noHero, small], style: folded('72px') },
     { when: [noHero], style: folded('82px') },
     {
@@ -681,16 +619,6 @@ export const homeLoading: Node = {
         bone('min(560px, 50%)', '76px', 10, { width: '80%', height: '48px' }),
         bone('300px', '14px', 4, { width: '60%' }),
         bone('150px', '52px', 26),
-        {
-          type: 'box',
-          style: {
-            display: 'flex',
-            'flex-direction': 'column',
-            'align-items': 'center',
-            'padding-top': '34px',
-          },
-          children: [bone('min(720px, 100%)', '60px', 30)],
-        },
       ],
     },
     {
@@ -700,7 +628,7 @@ export const homeLoading: Node = {
     },
   ],
 };
-// Home: the hero stage and copy, the search field and the rows; its own states while it loads or fails.
+// Home: the hero stage and copy, and the rows; its own states while it loads or fails.
 export const home: Node = {
   type: 'box',
   style: { position: 'relative', display: 'flex', 'flex-direction': 'column' },
@@ -710,10 +638,9 @@ export const home: Node = {
     failure('{t:ui.yourLibraryCouldnTBeReachedCheckYourServerConnection}'),
     { ...copyColumn, when: [ready] } as Node,
     { ...heroPager, when: [ready, ...(heroPager.when ?? [])] } as Node,
-    { ...searchSlot, when: [ready] } as Node,
     {
       type: 'box',
-      when: [ready, { test: 'env.searching', not: true }],
+      when: [ready],
       style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'padding-top': '22px' },
       small: { 'padding-top': '14px' },
       children: [

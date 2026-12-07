@@ -50,6 +50,14 @@ describe('mock server: public and auth', () => {
     expect(await errorCode(bad)).toBe('invalid_json');
   });
 
+  test('Plex accounts without a share receive a protocol error', async () => {
+    const denied = await post('/auth/plex', { plexToken: '', device, idempotencyKey: key() });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({
+      error: { class: 'policy', code: 'not_shared', retry: { allowed: false } },
+    });
+  });
+
   test('sign-in refuses wrong credentials', async () => {
     const response = await post('/auth/sign-in', { username: 'demo', password: 'wrong', device, idempotencyKey: key() });
     expect(response.status).toBe(401);
@@ -137,6 +145,37 @@ describe('mock server: public and auth', () => {
 });
 
 describe('mock server: viewer playlists', () => {
+  test('rejected moves leave entries intact', async () => {
+    const headers = authed(await signIn());
+    const created = await (await post('/playlists', {
+      idempotencyKey: key(), name: 'Move validation', titleIds: ['show-meridian'],
+    }, headers)).json() as V.PlaylistCard;
+    const path = `/playlists/${created.id}`;
+    const detail = async () => (await (await call(path, { headers })).json() as V.CollectionContents);
+    const original = (await detail()).items;
+    const entryId = original[0]!.entryId!;
+    for (const afterEntryId of ['unknown-entry', entryId]) {
+      const response = await post(`${path}/entries/${entryId}/move`, { idempotencyKey: key(), afterEntryId }, headers);
+      expect(response.status).toBe(400);
+      expect((await detail()).items.map(entry => entry.entryId)).toEqual(original.map(entry => entry.entryId));
+    }
+    const afterEntryId = original[1]!.entryId!;
+    expect((await post(`${path}/entries/${entryId}/move`, { idempotencyKey: key(), afterEntryId }, headers)).status).toBe(200);
+    expect((await detail()).items.slice(0, 3).map(entry => entry.entryId)).toEqual([afterEntryId, entryId, original[2]!.entryId]);
+  });
+
+  test('a playlist rename and deletion can use the same key', async () => {
+    const headers = authed(await signIn());
+    const created = await (await post('/playlists', {
+      idempotencyKey: key(), name: 'Method scope', titleIds: ['show-meridian'],
+    }, headers)).json() as V.PlaylistCard;
+    const path = `/playlists/${created.id}`;
+    const body = { idempotencyKey: key(), name: 'Renamed' };
+    expect((await mutate('PATCH', path, body, headers)).status).toBe(200);
+    expect(await (await mutate('DELETE', path, body, headers)).json()).toEqual({ accepted: true });
+    expect((await call(path, { headers })).status).toBe(404);
+  });
+
   test('supports lifecycle, stable entry ids, reorder, expansion and smart read-only errors', async () => {
     const tokens = await signIn(), headers = authed(tokens);
     const capability = await (await call('/capabilities')).json() as V.ServerCapabilities;
@@ -467,6 +506,7 @@ describe('mock server: catalogue and live', () => {
       const refused = await fetch(new URL(refusedPath.url!, mock.url), { headers: { Range: 'bytes=0-31' } });
       expect(refused.status).toBe(409);
       expect(refused.headers.get('X-Ether-Playback-Error')).toBe('original_lost');
+      expect(refused.headers.get('Access-Control-Expose-Headers')?.toLowerCase().split(/, */)).toContain('x-ether-playback-error');
       const moved = (await get<V.SessionSnapshot>(`/sessions/${refusedPlan.sessionId}`)).plan;
       expect(moved.sourceGeneration).toBe(refusedPlan.sourceGeneration + 1);
       expect(moved.revision).toBeGreaterThan(refusedPlan.revision);

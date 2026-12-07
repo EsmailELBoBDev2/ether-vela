@@ -1,13 +1,11 @@
 import type { Node, Style } from '../../../skin';
-import { capsule, capsuleFocus, gutter, gutterSmall, lift, ring, sans } from './look';
+import { capsule, capsuleFocus, gutter, gutterSmall, lift, sans } from './look';
 import { bone, boneRow } from './skeletons';
 
-// The backdrop: full-screen, pinned behind everything while the rows scroll over it. It
-// leaves while a query is open (it would cover the results that follow the home).
+// The backdrop stays pinned behind the rows as they scroll over it.
 // Each featured title mounts its own layer, which dissolves in over the last.
 export const backdrop: Node = {
   type: 'box',
-  when: [{ test: 'env.searching', not: true }],
   style: {
     position: 'sticky',
     top: '0px',
@@ -164,7 +162,7 @@ export const heroMore = (primary: boolean): Node => ({
 // The top shelf: the featured title's name, facts and two large actions, low on the screen.
 export const shelf: Node = {
   type: 'box',
-  when: [{ test: 'env.searching', not: true }, { test: 'env.heroCount', is: 'gt', value: '0' }],
+  when: [{ test: 'env.heroCount', is: 'gt', value: '0' }],
   style: {
     position: 'relative',
     'z-index': '1',
@@ -484,154 +482,8 @@ export const home: Node = {
     failed,
     backdrop,
     shelf,
-    // Search: a wide field between the shelf and the rows; it rises to the top while a query is open.
-    // Search: Lounge's own ten-foot bar between the shelf and the rows; with a query open the
-    // shelf and rows give way and it rises under the top bar.
     {
       type: 'box',
-      when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
-      style: {
-        position: 'relative',
-        'z-index': '1',
-        display: 'flex',
-        'flex-direction': 'column',
-        'align-items': 'center',
-        'padding-bottom': 'clamp(4px, 0.6vw, 12px)',
-        ...gutter,
-      } as Style,
-      small: { ...gutterSmall, 'padding-top': '8px' } as Style,
-      states: [
-        {
-          when: [{ test: 'env.heroCount', is: 'eq', value: '0' }],
-          style: {
-            position: 'relative',
-            'z-index': '1',
-            display: 'flex',
-            'flex-direction': 'column',
-            'align-items': 'center',
-            'padding-top': 'clamp(120px, 10.5vw, 200px)',
-            'padding-bottom': 'clamp(10px, 1vw, 20px)',
-            ...gutter,
-          } as Style,
-        },
-        {
-          when: [{ test: 'env.searching' }],
-          style: {
-            position: 'relative',
-            'z-index': '1',
-            display: 'flex',
-            'flex-direction': 'column',
-            'align-items': 'center',
-            'padding-top': 'clamp(120px, 10.5vw, 200px)',
-            'padding-bottom': 'clamp(10px, 1vw, 20px)',
-            ...gutter,
-          } as Style,
-        },
-      ],
-      children: [
-        {
-          type: 'box',
-          role: 'search',
-          style: {
-            position: 'relative',
-            display: 'flex',
-            'flex-direction': 'row',
-            'align-items': 'center',
-            gap: 'clamp(14px, 1.1vw, 22px)',
-            width: '100%',
-            'max-width': '1100px',
-            'box-sizing': 'border-box',
-            height: 'clamp(60px, 4.6vw, 88px)',
-            padding: '0px clamp(10px, 0.8vw, 14px) 0px clamp(22px, 1.7vw, 32px)',
-            'border-radius': '999px',
-            'background-color': 'rgba(18, 20, 26, 0.62)',
-            'backdrop-filter': 'blur(30px) saturate(1.4)',
-            'box-shadow': '0px 0px 0px 1px rgba(255, 255, 255, 0.12), 0px 20px 50px -20px rgba(0, 0, 0, 0.8)',
-            transition: lift,
-          },
-          small: { height: '54px' },
-          states: [
-            {
-              when: [{ test: 'env.searchFocused' }],
-              style: {
-                position: 'relative',
-                display: 'flex',
-                'flex-direction': 'row',
-                'align-items': 'center',
-                gap: 'clamp(14px, 1.1vw, 22px)',
-                width: '100%',
-                'max-width': '1100px',
-                'box-sizing': 'border-box',
-                height: 'clamp(60px, 4.6vw, 88px)',
-                padding: '0px clamp(10px, 0.8vw, 14px) 0px clamp(22px, 1.7vw, 32px)',
-                'border-radius': '999px',
-                'background-color': 'rgba(30, 33, 41, 0.86)',
-                'backdrop-filter': 'blur(30px) saturate(1.4)',
-                'box-shadow': ring,
-                transition: lift,
-              },
-            },
-          ],
-          children: [
-            {
-              type: 'icon',
-              symbol: 'search',
-              style: {
-                width: 'clamp(20px, 1.5vw, 30px)',
-                height: 'clamp(20px, 1.5vw, 30px)',
-                'flex-shrink': '0',
-                color: '$ink-dim',
-              },
-            },
-            {
-              type: 'widget',
-              widget: 'searchInput',
-              params: {
-                placeholder: '{s:searchPlaceholder}',
-                label: '{s:search}',
-                placeholderColor: 'rgba(245, 241, 233, 0.5)',
-              },
-              style: {
-                flex: '1',
-                'min-width': '0px',
-                outline: 'none',
-                color: '$ink',
-                'font-size': 'clamp(19px, 1.45vw, 30px)',
-                'font-weight': '550',
-              },
-              small: { 'font-size': '17px' },
-            },
-            {
-              type: 'box',
-              when: [{ test: 'env.searching' }],
-              press: { action: 'clearSearch', focus: 'vela-search' },
-              controlStates: false,
-              label: '{s:clear}',
-              testId: 'search-clear',
-              style: {
-                ...capsule('clamp(42px, 3.2vw, 62px)'),
-                'background-color': 'rgba(255, 255, 255, 0.12)',
-                'font-size': 'clamp(15px, 1.1vw, 21px)',
-              },
-              focus: capsuleFocus,
-              active: { scale: '0.97' },
-              hover: { 'background-color': 'rgba(255, 255, 255, 0.22)' },
-              children: [
-                {
-                  type: 'icon',
-                  symbol: 'close',
-                  style: { width: 'clamp(14px, 1vw, 20px)', height: 'clamp(14px, 1vw, 20px)' },
-                },
-                { type: 'text', text: '{s:clear}', small: { display: 'none' } },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-    {
-      type: 'box',
-      when: [{ test: 'env.searching', not: true }],
       style: {
         position: 'relative',
         'z-index': '1',
@@ -639,6 +491,8 @@ export const home: Node = {
         'flex-direction': 'column',
         'padding-bottom': 'max(48px, 6vh)',
       },
+      states: [{ when: [{ test: 'env.heroCount', is: 'eq', value: '0' }],
+        style: { 'padding-top': 'calc(env(vela-page-header-bottom) + 20px)' } }],
       children: [
         {
           type: 'repeat',

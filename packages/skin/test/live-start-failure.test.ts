@@ -185,3 +185,28 @@ test('a playback switch loop keeps its reason on the terminal screen', () => {
   expect(startFailure({ ...initialPlayback, phase: 'failed', error, errorCode: 'playback_switch_loop' }, target))
     .toEqual({ capacity: false, message: error, switchLoop: true });
 });
+
+test('explicitly selecting the preview candidate starts a manual preview once', async () => {
+  const tuned: string[] = [];
+  let changes = 0;
+  const source = {
+    tune: async (id: string) => { tuned.push(id); return { sessionId: id } as PlaybackPlan; },
+    stop: async () => {},
+  } as unknown as LiveSource;
+  const tile = new Tile(source, () => { changes++; }, () => {});
+  try {
+    tile.setMode('on-click');
+    tile.update(watching);
+    expect(tile.view().state).toBe('tune-in');
+    const previous = changes;
+    tile.retune('shift');
+    expect(changes).toBeGreaterThan(previous);
+    expect(tile.view().state).toBe('connecting');
+    tile.retune('shift');
+    await settle();
+    expect(tuned).toEqual(['shift']);
+    expect(tile.view().plan?.sessionId).toBe('shift');
+  } finally {
+    tile.dispose();
+  }
+});

@@ -101,7 +101,7 @@ export function platform(): VelaPlatform {
     audio: VelaPlayer.audioCapabilities(),
     downloads: webDownloads(),
     page: host ? undefined : { origin: location.origin, webCode: link.code, consoleUrl: link.consoleUrl },
-    beginExternalAuth: () => {
+    beginExternalAuth: host?.externalAuthPopup === false ? undefined : () => {
       // WebView desktop shells hand a requested window to the system browser. Ordinary browsers
       // must create the popup during the press, before the PIN request awaits the network.
       if (desktop) return { navigate: url => { window.open(url, '_blank', 'noopener'); }, close: () => {} };

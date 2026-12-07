@@ -71,7 +71,8 @@ export class EtherTransport {
 
   /** One connection to an event stream under `/vela/v0`, read to its end. */
   async stream(path: string, headers: Record<string, string>, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
-    const tokens = await this.credentials.get();
+    signal?.throwIfAborted();
+    const tokens = await abortable(this.credentials.get(), signal);
     if (!tokens) throw new Error('Sign in required');
     // The request has its own signal, so a stream left early (an event that could not be handled)
     // ends the request too, not only its reader.
@@ -81,7 +82,13 @@ export class EtherTransport {
     else signal?.addEventListener('abort', abort, { once: true });
     try {
       const init = { headers: { Accept: 'text/event-stream', ...headers }, signal: request.signal };
-      const response = await this.fetchBound(`/vela/v0${path}`, init, tokens);
+      const send = (token: Token) => this.fetchBound(`/vela/v0${path}`, init, token);
+      let response = await send(tokens);
+      if (response.status === 401 && !(headers['X-Vela-Screen-Preview'] && await previewRefused(response))) {
+        const refreshed = await abortable(this.refresh(tokens), request.signal);
+        request.signal.throwIfAborted();
+        response = await send(refreshed);
+      }
       if (!response.ok) throw await this.failure(response, signal);
       await readEvents(response, onEvent, signal, onActivity);
     } finally {

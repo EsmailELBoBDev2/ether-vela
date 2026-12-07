@@ -191,7 +191,7 @@ const header: Node = {
         { type: 'box', style: { display: 'none' }, below: { [COMPACT]: { display: 'flex', flex: '1' } } },
         {
           type: 'box',
-          press: { action: 'search', focus: 'vela-search' },
+          press: { action: 'search' },
           label: '{s:search}',
           testId: 'jt-search-button',
           style: iconBtn(44),

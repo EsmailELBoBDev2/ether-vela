@@ -186,14 +186,15 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       id: `audio:${index}`, kind: 'audio', language: track.language || 'und', name: track.language || track.title || `Audio ${index + 1}`,
       codec: track.codec ?? '', channels: track.channels, default: track.default,
     }));
-    const subtitleTracks: V.Track[] = (native.subtitle?.inventory ?? []).filter(track => !track.unplayable).map((track, index) => {
+    const subtitleTracks: V.Track[] = (native.subtitle?.inventory ?? []).flatMap((track, index) => {
+      if (track.unplayable) return [];
       const artifact = track.track_id === native.selected_tracks.subtitle?.id ? native.subtitle?.artifact : undefined;
       const url = artifact?.url ?? track.url;
-      return { id: `subtitle:${track.combined_index ?? index}`, kind: 'subtitle', language: track.language ?? 'und',
+      return [{ id: `subtitle:${track.combined_index ?? index}`, kind: 'subtitle', language: track.language ?? 'und',
         name: track.label || track.language || `Subtitle ${index + 1}`, codec: artifact?.format || track.codec || '',
-        url: url ? this.client.media(url) : undefined };
+        url: url ? this.client.media(url) : undefined }];
     });
-    const selectedSubtitle = native.subtitle?.inventory.findIndex(track => track.track_id === native.selected_tracks.subtitle?.id) ?? -1;
+    const selectedSubtitle = native.subtitle?.inventory.findIndex(track => !track.unplayable && track.track_id === native.selected_tracks.subtitle?.id) ?? -1;
     const audioIndex = native.selected_tracks.audio?.index ?? Number(native.selected_tracks.audio?.id.split(':').at(-1));
     return { sessionId: id, titleId, state: previous?.state ?? 'ready', revision: (previous?.revision ?? 0) + 1,
       sourceGeneration: previous ? previous.sourceGeneration + 1 : 0, seekGeneration: previous?.seekGeneration ?? 0,
@@ -298,7 +299,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
       }
       if (command.subtitleTrackId !== undefined) {
         const index = command.subtitleTrackId === null ? -1 : trackIndex(command.subtitleTrackId);
-        const track = session.native.subtitle?.inventory.find((item, i) => (item.combined_index ?? i) === index);
+        const track = session.native.subtitle?.inventory.find((item, i) => !item.unplayable && (item.combined_index ?? i) === index);
         if (command.subtitleTrackId !== null && !track) throw siloError(400, 'invalid_track', 'Unknown subtitle track');
         selected.subtitle = track ? { id: track.track_id, index } : undefined;
       }

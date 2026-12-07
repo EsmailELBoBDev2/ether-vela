@@ -172,3 +172,31 @@ test.each([false, true])('stale stop retries on the opening server only while it
   ]);
   expect(playback.stopOnUnload(() => {})).toBe(0);
 });
+
+test('switching from a pinned version to Automatic replaces the pending start', async () => {
+  const pending = Promise.withResolvers<PlaybackPlan>();
+  const versions: (string | undefined)[] = [];
+  const plan = { sessionId: 'automatic', sourceGeneration: 0, seekGeneration: 0, state: 'playing', titleId: 't' } as PlaybackPlan;
+  const adapter = {
+    startPlayback: ({ versionId }: { versionId?: string }) => {
+      versions.push(versionId);
+      return versionId ? pending.promise : Promise.resolve(plan);
+    },
+    sessionSnapshot: async () => ({ plan }),
+    command: async () => plan,
+  };
+  const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, client: {} };
+  const box = new StateBox({ playback: initialPlayback } as VelaState);
+  const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
+  const first = playback.start({ kind: 'title', id: 't', versionId: 'pinned' });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  try {
+    await playback.start({ kind: 'title', id: 't' });
+    expect(versions).toEqual(['pinned', undefined]);
+    expect(box.get().playback.target).toEqual({ kind: 'title', id: 't' });
+  } finally {
+    pending.resolve({ ...plan, sessionId: 'old' });
+    await first;
+    await playback.stop();
+  }
+});
