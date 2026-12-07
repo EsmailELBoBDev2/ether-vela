@@ -21,6 +21,7 @@ import { sectionBack, sectionReturnsHome, sectionRoute, sectionIsActive, switchS
 import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
+import { SurfaceToasts } from '../../src/surfaces';
 
 export default function SectionsLayout() {
   // A skin change or host update must not replace the navigator that owns section history.
@@ -98,9 +99,13 @@ function SectionsContent() {
   }, [popPage, goHome, navigation, state.key]);
 
   const session = useVelaState(state => state.auth.revision);
+  // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => (
-    <View style={{ flex: 1, overflow: 'hidden' }}>
-      <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} reducedMotionSetting={reducedMotionSetting} transition={transition.current} />
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, overflow: 'hidden' }}>
+        <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} reducedMotionSetting={reducedMotionSetting} transition={transition.current} />
+      </View>
+      <SurfaceToasts />
     </View>
   ), [session, focused, key, reducedMotion, reducedMotionSetting, transition.current]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);

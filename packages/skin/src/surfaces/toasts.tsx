@@ -11,7 +11,7 @@ import { guidedTvFocus } from '../tv-focus';
 // One host draws at a time: an open player draws its own (above the picture and its chrome, which
 // a native full-screen presentation would otherwise cover) and the app's steps aside.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, Platform, Text, View } from 'react-native';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInRight, FadeOutRight, LinearTransition } from 'react-native-reanimated';
 import type { AlertFrame, SurfaceContribution } from '@vela/protocol/screen';
 import { useScreenAlerts, useVela, useVelaState } from '@vela/core/react';
@@ -81,7 +81,7 @@ export function PlayerToasts(props: Placement) {
   return foreground ? <Stack {...props} inPlayer /> : null;
 }
 
-/** The app's toasts, over every screen except an open player. The remote's play/pause key reaches
+/** The app's toasts, in the section content layer. The remote's play/pause key reaches
  * their Watch; nothing else listens to it outside the player. */
 export function AppToasts({ deferred = false, ...props }: Placement & { deferred?: boolean }) {
   const stands = useAppToasterStands();
@@ -137,7 +137,7 @@ function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred 
   return (
     <View pointerEvents="box-none" testID="live-alerts"
       nativeID={guidedTvFocus() && !inPlayer && keyed && app ? 'vela-alert-transport' : undefined}
-      style={{ position: 'absolute', top, right: right ?? look.gutter, width: box.width, gap: look.size(10) }}>
+      style={[styles.alertLayer, { top, right: right ?? look.gutter, width: box.width, gap: look.size(10) }]}>
       {shown.map(alert => (
         <Animated.View key={alert.id}
           entering={look.still ? undefined : FadeInRight.duration(420)}
@@ -150,6 +150,12 @@ function Stack({ look, top, right, playingChannelId, inPlayer = false, deferred 
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  // Place alerts in the page (or player) that owns them. The stack's children share its
+  // paint order regardless of their document styles. Menus, popovers and dialogs paint above it.
+  alertLayer: { position: 'absolute', zIndex: 0 },
+});
 
 function Toast({ alert, surface, look, maxHeight, playingChannelId, onDismiss }: {
   alert: AlertFrame; surface: SurfaceContribution | undefined; look: PlayerLook; maxHeight: number; playingChannelId?: string; onDismiss(): void;

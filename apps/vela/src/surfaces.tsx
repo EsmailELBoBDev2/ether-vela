@@ -1,6 +1,6 @@
 // Plugin surfaces in the app frame (docs/plugin-screens.md: Surfaces): what their presses do here
 // (the screen actions, and `watch`: tune a channel, or the primary target of an event the surface
-// shows), the remote's play/pause for a standing toast, and the toast stack over every screen. The
+// shows), the remote's play/pause for a standing toast, and the section content's toast stack. The
 // player draws its own overlays and toasts (packages/skin/src/surfaces).
 import { usePathname } from 'expo-router';
 import { router } from './router';
@@ -84,7 +84,7 @@ const SLOTS: SurfaceSlotViews = { row: HomeRowSurface, titlePanels: TitlePanels,
 
 const SIGNED_OUT = ['/sign-in', '/connect'];
 
-/** The alert toasts over every screen (an open player draws its own). */
+/** The alert toasts in section content (an open player draws its own). */
 export function SurfaceToasts() {
   const vela = useVela();
   const pathname = usePathname();
