@@ -8,6 +8,15 @@ import { signInMockViewer } from './sign-in';
 
 type Page = ReturnType<typeof runningBrowserPage>;
 
+async function waitForPaint(target: ReturnType<Page['locator']>) {
+  await expect.poll(() => target.evaluate(element => {
+    for (let ancestor: Element | null = element; ancestor; ancestor = ancestor.parentElement) {
+      if (Number(getComputedStyle(ancestor).opacity) < 0.99) return false;
+    }
+    return true;
+  })).toBe(true);
+}
+
 async function installRemote(page: Page) {
   const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
   const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
@@ -100,6 +109,7 @@ test('webOS Back closes the Plex profile dialog without navigation', async ({ ap
   await page.getByTestId('viewer-more-profiles').click();
   const dialog = screen.getByRole('dialog', 'Switch Plex Home profile');
   await expect(dialog).toBeVisible();
+  await waitForPaint(page.getByRole('button', { name: 'Kids', exact: true }));
   await app.screenshot('webos-plex-profile-dialog');
   expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
   await expect(dialog).toBeHidden();
@@ -176,6 +186,7 @@ test('TV Plex sign-in displays the short device code without opening a window', 
   await expect.poll(() => pins).toEqual(['false']);
   await expect(screen.getByTestId('plex-code')).toHaveAttribute('aria-label', 'V4LA');
   expect(await page.evaluate(() => (window as typeof window & { popupCalls: number }).popupCalls)).toBe(0);
+  await waitForPaint(page.getByTestId('plex-code').getByText('A', { exact: true }));
   await app.screenshot('webos-plex-device-code');
 });
 
