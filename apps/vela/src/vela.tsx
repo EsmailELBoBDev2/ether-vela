@@ -34,7 +34,7 @@ import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
-import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
+import { useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
 import { adjacentSeasonIds, warmSeasons } from './detail-season';
 import { ViewerPicker } from './viewer-picker';
@@ -611,8 +611,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // Only at start: a stored choice never overrides one made in this session.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Typing stays on the screen it began on: the address follows the query in place (#21), as a
-  // route change per keystroke remounted home and dropped the field's focus.
+  // Update the Search address in place so typing keeps the field and its caret.
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
@@ -631,14 +630,6 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     requestAnimationFrame(() => focusElement('profile-menu-trigger'));
   };
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
-  useEffect(() => {
-    if (Platform.OS !== 'web' || state.auth.phase !== 'signed-in') return;
-    const find = () => {
-      dispatch({ route: pathname === '/' ? 'home' : 'other', entry: '' }, 'search', '');
-    };
-    window.addEventListener('vela:find', find);
-    return () => window.removeEventListener('vela:find', find);
-  }, [dispatch, pathname, state.auth.phase]);
   // A foldable partly open (an iPhone Duo held like a book or stood on a table): where the window
   // divides. Flat, the viewport is as on any phone or tablet.
   const viewport: Viewport = useMemo(
@@ -672,19 +663,6 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     // A URL; or a bundled asset, which is a module id natively and an asset object on the web.
     return typeof source === 'string' ? { uri: source } : source;
   }, [origin, assetData]);
-  // On hosts that can exit with Back (and on tvOS), Back with a search open clears it rather than
-  // leaving the app. Only while home (where the results are) is the screen showing: held over a
-  // title page or the player, it kept Menu from closing them (the player blocked its own removal
-  // while tvOS hid it, and Play then went nowhere).
-  const searching = state.search.query !== '' && pathname === '/';
-  useEffect(() => {
-    if (!(Platform.isTV || rootBackLeavesApp) || !searching) return;
-    return holdBack(() => {
-      store.search.setQuery('');
-      return true;
-    });
-  }, [searching, store]);
-
   const readEnvironment = useMemo(createEnvironmentReader, [state.auth.revision]);
   // env.canVisualize: the shipped visualizer's own check for this device (it turns false if the
   // renderer fails here), which the visualizer block reads.
@@ -798,7 +776,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     <VelaContext.Provider value={value}>
       {Platform.OS === 'web' && <DocumentTitle pathname={pathname} />}
       <LaunchGate ready={launchReady(state.auth.phase, state.home.load, fontsReady, offlineAccess(state, pathname), !!resolved.error, state.home.slow,
-        Platform.OS === 'web' && (pathname === '/' || pathname === '/search') && !!state.search.query.trim(),
+        pathname === '/search',
         pathname.startsWith('/watch/') && watchReady)}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
         <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} heldHero={view.heldHero} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
@@ -806,7 +784,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         </Previews>
         {(pathname === '/' && state.auth.phase === 'signed-in' || exitConfirmationRequired && pathname === '/sign-in') && <ExitConfirmation
           host={host('home', '')} enabled={confirmExit}
-          overlayOpen={pickerOpen || viewerPickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
+          overlayOpen={pickerOpen || viewerPickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching}
         />}
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
         {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} insets={safeArea} /> : null}

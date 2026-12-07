@@ -5,7 +5,7 @@ import { backToOrigin, router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
 import { msg, opensMediaPage, type Vela as Store } from '@vela/core';
-import { page, type SkinHost } from '@vela/skin';
+import { focusElement, page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '@vela/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra } from './browse/open';
@@ -17,7 +17,6 @@ import { playParams } from './play-action';
 import { openMediaTitle } from './media/actions';
 import { closeModal } from './modal-motion';
 import { openingSeasonName, openSeasonFrom, seasonByKey, seasonOpenings } from './detail-season';
-import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
 import { clientLaunchParentOrigin } from './data/platform';
@@ -102,7 +101,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
 
   const retry = useCallback((place: Place) => {
     if (place.route === 'title') void store.catalogue.title(place.entry, true);
-    else if (store.getState().search.query.trim()) store.search.setQuery(store.getState().search.query);
+    else if (place.route === 'search' && store.getState().search.query.trim()) store.search.setQuery(store.getState().search.query);
     else if (place.route === 'home' && store.getState().home.load === 'loading') void store.home.retry();
     else void store.home.load();
   }, [store]);
@@ -165,15 +164,8 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
         return setQuery('');
       case 'search':
       case 'focusSearch':
-        // Apple TV searches on the system's search screen, from wherever Search was pressed.
-        if (systemSearch()) {
-          if (place.route !== 'search') router.push('/search');
-          return;
-        }
-        // Home reveals its search field before handing focus to the keyboard.
-        actions.setFlag('focus-search-on-home', true);
-        if (place.route !== 'home') return router.dismissTo('/');
-        return;
+        if (place.route === 'search') return focusElement('vela-search', true);
+        return router.navigate('/search');
       case 'searchScope': return store.search.setAll(arg === 'all');
       case 'searchServerPage': return store.search.serverPage(arg);
       case 'openSearchResult':

@@ -1,7 +1,6 @@
-// Home: the search strip, the featured banner, the hubs, and home's loading and failure states.
+// Home: the featured banner, the hubs, and home's loading and failure states.
 import type { Node, Style } from '../../../skin';
 import { fill, is, set, unset, glyph, ring, primary, secondary } from './look';
-import { searchBox } from './search';
 import { block, art } from './cards';
 
 const heroCopy: Node = {
@@ -168,7 +167,6 @@ const dot: Node = {
 const spotlight: Node = {
   type: 'repeat',
   over: 'home.hero',
-  when: [unset('env.searching')],
   item: {
     type: 'box',
     motion: 'arrive',
@@ -266,21 +264,6 @@ export const empty = (icon: string, title: string, message: string, extra: Parti
     ],
   }) as Node;
 
-// On phones the search field takes its own strip under the bar (the bar shows a search button).
-const searchStrip: Node = {
-  type: 'box',
-  when: [set('env.small')],
-  style: {
-    position: 'relative',
-    display: 'flex',
-    'flex-direction': 'row',
-    'flex-shrink': '0',
-    padding: '10px 14px 16px',
-    'align-items': 'center',
-    'justify-content': 'center',
-  },
-  children: [searchBox],
-};
 // Home's next rows load as its end scrolls into view, shaped like what is coming.
 const shelfBlocks: Node = {
   type: 'box',
@@ -316,7 +299,7 @@ const shelfBlocks: Node = {
 };
 const homeEnd: Node = {
   type: 'box',
-  when: [unset('env.searching'), set('env.homeHasMore')],
+  when: [set('env.homeHasMore')],
   style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'min-height': '120px' },
   children: [
     { type: 'widget', widget: 'sentinel', params: { on: 'home' }, style: { ...fill } },
@@ -324,12 +307,12 @@ const homeEnd: Node = {
   ],
 };
 
-const contentStyle = (searching: boolean): Style => ({
+const contentStyle: Style = {
   display: 'flex',
   'flex-direction': 'column',
-  'padding-top': searching ? '0px' : '24px',
-  'padding-bottom': searching ? '0px' : '48px',
-});
+  'padding-top': '24px',
+  'padding-bottom': '48px',
+};
 export const ready = is('env.load', 'ready'),
   loading = is('env.load', 'loading'),
   failed = is('env.load', 'failed');
@@ -388,20 +371,17 @@ export const home: Node = {
   type: 'box',
   style: { position: 'relative', display: 'flex', 'flex-direction': 'column' },
   children: [
-    { ...searchStrip, when: [ready, set('env.small')] },
     ...homeLoading,
     {
       type: 'box',
       when: [ready],
-      style: contentStyle(false),
-      small: { 'padding-top': '0px' },
-      states: [{ when: [set('env.searching')], style: contentStyle(true) }],
+      style: contentStyle,
+      small: { 'padding-top': '12px' },
       children: [
         spotlight,
         {
           type: 'repeat',
           over: 'home.rows',
-          when: [unset('env.searching')],
           item: {
             type: 'box',
             motion: 'arrive',
@@ -411,7 +391,7 @@ export const home: Node = {
         },
         homeEnd,
         empty('stack', '{s:nothingHereYet}', '{s:noRowsYet}', {
-          when: [unset('env.searching'), is('env.rowCount', '0'), is('env.heroCount', '0')],
+          when: [is('env.rowCount', '0'), is('env.heroCount', '0')],
         }),
       ],
     },

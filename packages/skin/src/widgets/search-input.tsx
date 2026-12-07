@@ -1,5 +1,4 @@
-// The search field (widget `searchInput`, and the shell's `searchField` slot): the query the
-// home and search routes read as env.query (held by the field, useQueryText). Its text takes the
+// The document's bare searchInput widget reads and changes the shared query. Its text takes the
 // node's inherited text rows; while it is empty, its placeholder draws them as secondary text.
 import { useContext, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable as PlainPressable, Text, View, useWindowDimensions, type TextStyle } from 'react-native';

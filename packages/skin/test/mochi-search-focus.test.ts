@@ -9,7 +9,7 @@ function find(node: RNode, matches: (node: RNode) => boolean): RNode | undefined
   if (node.kind === 'box') for (const child of node.children) { const result = find(child, matches); if (result) return result; }
 }
 
-test('Mochi folds featured content when empty search takes focus, before keyboard input', () => {
+test('Mochi keeps featured content visible when Search receives focus', () => {
   for (const width of [390, 800, 1280]) {
     const home = resolveDocument(mochiDoc, width).routes.home!;
     const hero = find(home, node => node.kind === 'repeat' && node.over === 'home.hero')!;
@@ -18,7 +18,7 @@ test('Mochi folds featured content when empty search takes focus, before keyboar
     expect(holds(hero.when, { index: 0 }, env)).toBe(true);
     expect(holds(dots.when, { index: 0 }, env)).toBe(true);
     const focused = { ...env, flags: ['search-focused'] };
-    expect(holds(hero.when, { index: 0 }, focused)).toBe(false);
-    expect(holds(dots.when, { index: 0 }, focused)).toBe(false);
+    expect(holds(hero.when, { index: 0 }, focused)).toBe(true);
+    expect(holds(dots.when, { index: 0 }, focused)).toBe(true);
   }
 });

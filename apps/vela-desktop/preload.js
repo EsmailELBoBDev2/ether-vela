@@ -93,7 +93,6 @@ function start(shell) {
       schedule();
     });
   }
-  ipcRenderer.on('vela:find', () => window.dispatchEvent(new Event('vela:find')));
 
   // Offline downloads (docs/downloads.md, "Desktop bridge (version 1)"): a fixed call and subscribe
   // over IPC to main's downloads.js, never ipcRenderer itself. Main answers only the trusted main frame.

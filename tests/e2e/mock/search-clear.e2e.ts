@@ -3,7 +3,7 @@ import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
-test('clears Home search with a pointer or keyboard', async ({ app, browser, screen }) => {
+test('clears Search with a pointer or keyboard', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -11,6 +11,8 @@ test('clears Home search with a pointer or keyboard', async ({ app, browser, scr
   const field = screen.getByRole('textbox', 'Search your library', { exact: true });
   const clear = screen.getByRole('button', 'Clear search', { exact: true });
 
+  await screen.getByRole('button', 'Search', { exact: true }).tap();
+  await expect(field).toBeFocused();
   await field.fill('Fast X');
   await screen.getByRole('button', 'Search', { exact: true }).tap();
   await expect(field).toHaveValue('Fast X');

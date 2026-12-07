@@ -9,7 +9,7 @@ import { Animated, Platform, Text, View } from 'react-native';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
-import { guidedTvFocus, usesOwnTvKeyboard } from '@vela/skin/src/tv-focus';
+import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
@@ -70,7 +70,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     void vela.store.catalogue.countSeasonEpisodes(entry, controller.signal);
     return () => controller.abort();
   }, [entry, hasSeasonShelf, isCurrent, vela.store]);
-  useSearchReturn(vela.store, route === 'home' && isCurrent, host?.env.query);
+  useSearchReturn(vela.store, route === 'search' && isCurrent, host?.env.query);
   // A section coming back shows what it held at once, and catches up with the live host in a
   // deferred (interruptible) render: redrawing its whole tree before the switch could paint held
   // the click for most of a second. A section's first draw is deferred the same way, so the shell
@@ -89,25 +89,6 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     publishShellHost(shellHost, true);
     return () => publishShellHost(shellHost, false);
   }, [sharedShell, isCurrent, shellHost, publishShellHost]);
-  const focusSearch = !!host?.env.flags.includes('focus-search-on-home');
-  const setFlag = host?.setFlag;
-  useEffect(() => {
-    if (route !== 'home' || !isCurrent || !focusSearch || !setFlag) return;
-    let frame = 0, attempts = 0;
-    const focus = () => {
-      if (focusElement('vela-search')) {
-        // Keep Home folded between requesting native focus and receiving the input's focus event.
-        if (!usesOwnTvKeyboard()) setFlag('search-focused', true);
-        setFlag('focus-search-on-home', false);
-      } else if (++attempts < 120) frame = requestAnimationFrame(focus);
-    };
-    // Android can focus an input during a native slide without opening its keyboard.
-    const timer = Platform.OS === 'android' && !Platform.isTV
-      ? setTimeout(() => { frame = requestAnimationFrame(focus); }, SECTION_SLIDE_MS + 50)
-      : undefined;
-    if (timer === undefined) frame = requestAnimationFrame(focus);
-    return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
-  }, [route, isCurrent, focusSearch, setFlag]);
   const focusedEntry = useRef('');
   useEffect(() => {
     if (!Platform.isTV || !initialTVFocus?.length || !isCurrent || host?.env.load !== 'ready' || focusedEntry.current === entry) return;
@@ -135,10 +116,8 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     return <SectionSkeleton host={host} />;
   }
   if (!host || !contentHost || !tree) return <View style={{ flex: 1 }} />;
-  // Search draws in home's view, after home's nodes, while a query is open (docs/skin-schema.md).
-  const search = route === 'home' && contentHost.env.query !== '' ? doc?.routes.search : undefined;
   const content = route === 'library' ? <LibraryScenes host={contentHost} node={tree} openingFocus={libraryOpeningFocus}
-    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} after={search} />;
+    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} />;
   const shell = route === 'title' || route === 'person' || sharedShell ? undefined : doc?.shell;
   const mainId = `vela-main-${route}-${library ?? 'all'}`.replace(/[^a-z0-9_-]/gi, '-');
   const main = <View nativeID={mainId} accessibilityRole={Platform.OS === 'web' ? 'main' as never : undefined} {...(Platform.OS === 'web' ? { tabIndex: -1 } : {})} style={{ flex: 1 }}>{wrap ? wrap(content, contentHost, isCurrent) : content}</View>;

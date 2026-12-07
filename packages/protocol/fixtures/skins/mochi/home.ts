@@ -1,14 +1,11 @@
-// Home: the featured title as a big sticker, the featured-title dots, Mochi's search field, and the shelves.
-import type { Action, Node, Style } from '../../../skin';
+// Home: the featured title as a big sticker, the featured-title dots, and the shelves.
+import type { Node, Style } from '../../../skin';
 import {
-  Bubble,
-  bubble,
   candy,
   Candy,
   col,
   emptyState,
   fadeIn,
-  fredoka,
   gutter,
   gutterSmall,
   icon,
@@ -16,7 +13,6 @@ import {
   is,
   Label,
   loader,
-  mascot,
   not,
   ready,
   row,
@@ -347,109 +343,6 @@ export const heroDot: Node = {
   ],
 };
 
-// The search box (slots.contract SearchField): a chunky white pill with a butter badge
-// that turns pink while you type, and a round clear button.
-export const field: Style = {
-  ...row,
-  position: 'relative',
-  width: '100%',
-  'max-width': '720px',
-  'align-items': 'center',
-  gap: '12px',
-  height: '62px',
-  'box-sizing': 'border-box',
-  padding: '0px 8px 0px 10px',
-  border: '3px solid $ink',
-  'border-radius': '999px',
-  'background-color': '$card',
-  'box-shadow': '0px 5px 0px $ink',
-  transition: 'box-shadow 200ms ease',
-};
-export const badge: Style = {
-  ...row,
-  ...sz(40),
-  'border-radius': '20px',
-  'align-items': 'center',
-  'justify-content': 'center',
-  'background-color': '$butter',
-  border: '2.5px solid $ink',
-  'box-sizing': 'border-box',
-  color: '$ink',
-  transition: 'background-color 160ms linear',
-};
-// Mochi perches on its top edge, floating; the field and Mochi slide together while searching.
-export const searchField: Node = {
-  type: 'box',
-  style: field,
-  states: [
-    {
-      when: [set('env.searchFocused')],
-      style: { ...field, 'box-shadow': '0px 6px 0px $ink, 0px 0px 0px 6px $lavender-soft' },
-    },
-  ],
-  children: [
-    {
-      type: 'box',
-      motion: 'float36',
-      style: {
-        ...col,
-        position: 'absolute',
-        left: '30px',
-        top: '-36px',
-        'z-index': '2',
-        'pointer-events': 'none',
-      },
-      small: { left: '18px', top: '-30px' },
-      children: [
-        mascot('happy', 48, { when: [not('env.searching')], small: sz(40, 36) }),
-        mascot('wow', 48, { when: [set('env.searching')], small: sz(40, 36) }),
-      ],
-    },
-    {
-      type: 'box',
-      style: badge,
-      states: [{ when: [set('env.searchFocused')], style: { ...badge, 'background-color': '$pink' } }],
-      children: [icon('search', 16)],
-    },
-    {
-      type: 'widget',
-      widget: 'searchInput',
-      params: {
-        placeholder: '{s:searchPlaceholder}',
-        label: '{s:searchYourLibrary}',
-        placeholderColor: '$ink-quiet',
-      },
-      style: {
-        flex: '1',
-        'min-width': '0px',
-        height: '100%',
-        color: '$ink',
-        'font-family': fredoka,
-        'font-size': '17px',
-        'font-weight': '500',
-        outline: 'none',
-      },
-    },
-    {
-      type: 'box',
-      when: [set('env.searching')],
-      press: { action: 'clearSearch' as Action },
-      label: '{s:clearSearch}',
-      style: { ...Bubble, ...sz(40) },
-      ...bubble,
-      children: [icon('close', 12)],
-    },
-  ],
-};
-
-export const searchBlock: Style = {
-  ...col,
-  position: 'relative',
-  'padding-top': '34px',
-  'padding-bottom': '10px',
-  ...gutter,
-  'align-items': 'center',
-};
 export const home: Node = {
   type: 'box',
   style: { ...col, position: 'relative' },
@@ -460,7 +353,7 @@ export const home: Node = {
     {
       type: 'repeat',
       over: 'home.hero',
-      when: [ready, not('env.searching'), not('env.searchFocused')],
+      when: [ready],
       item: {
         type: 'box',
         exit: 'heroOut',
@@ -473,7 +366,7 @@ export const home: Node = {
       type: 'box',
       role: 'group',
       label: '{s:featuredTitles}',
-      when: [ready, not('env.searching'), not('env.searchFocused'), { test: 'env.heroCount', is: 'gt', value: '1' }],
+      when: [ready, { test: 'env.heroCount', is: 'gt', value: '1' }],
       style: {
         ...row,
         gap: '8px',
@@ -484,25 +377,9 @@ export const home: Node = {
       small: { 'padding-top': '16px' },
       children: [{ type: 'repeat', over: 'home.heroes', item: heroDot }],
     },
-    // Focus brings the empty field above the keyboard before the viewer starts typing.
     {
       type: 'box',
       when: [ready],
-      style: searchBlock,
-      layoutTransition: '420ms ease-out',
-      states: [
-        { when: [set('env.searchFocused'), set('env.small')], style: { ...searchBlock, 'padding-top': '40px' } },
-        { when: [set('env.searchFocused')], style: { ...searchBlock, 'padding-top': '48px' } },
-        { when: [set('env.searching'), set('env.small')], style: { ...searchBlock, 'padding-top': '40px' } },
-        { when: [set('env.searching')], style: { ...searchBlock, 'padding-top': '48px' } },
-        { when: [set('env.small')], style: { ...searchBlock, 'padding-top': '26px' } },
-      ],
-      small: { 'padding-bottom': '4px', ...gutterSmall },
-      children: [searchField],
-    },
-    {
-      type: 'box',
-      when: [ready, not('env.searching')],
       style: { ...col, position: 'relative', 'padding-top': '18px' },
       small: { 'padding-top': '12px' },
       children: [

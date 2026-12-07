@@ -9,7 +9,7 @@ type Press = NonNullable<BoxNode['press']>;
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/,
 // and only that version's files are published and bundled.
-const id = 'broadcast', version = '1.0.13';
+const id = 'broadcast', version = '1.0.14';
 const ASSETS = `/vela/v0/appearance/skins/${id}/${version}`;
 const display = '"Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const sans = 'system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif';
@@ -283,7 +283,7 @@ const favourites: Node = { type: 'box', when: [{ test: 'env.liveReady' }], role:
   ] };
 
 // The monitor and its controls, with favourites to their right.
-const stage: Node = { type: 'box', when: [{ test: 'env.searching', not: true }, { test: 'env.canLive' }],
+const stage: Node = { type: 'box', when: [{ test: 'env.canLive' }],
   style: { position: 'relative', ...col('12px'), 'padding-top': '4px', 'padding-left': gutterWidth, 'padding-right': `calc(${gutterWidth} + ${panelWidth} + 20px)` },
   small: { 'padding-left': '0px', 'padding-right': '0px', 'padding-top': '0px' }, children: [monitor, controls, favourites] };
 
@@ -331,7 +331,7 @@ const guideCard: Node = { type: 'box', group: true, press: { action: 'guide' }, 
     { type: 'text', text: '{s:allChannels}', style: { 'font-size': '13px', color: '$ink3' } },
   ] };
 
-const onNow: Node = { type: 'box', when: [{ test: 'env.searching', not: true }, { test: 'env.liveReady' }], role: 'region', label: '{s:onNow}', style: { ...col('0px'), 'padding-top': '40px' }, small: { 'padding-top': '26px' }, children: [
+const onNow: Node = { type: 'box', when: [{ test: 'env.liveReady' }], role: 'region', label: '{s:onNow}', style: { ...col('0px'), 'padding-top': '40px' }, small: { 'padding-top': '26px' }, children: [
   sectionHead('{s:onNow}', [
     { type: 'text', text: '{s:acrossChannels}', style: { 'font-size': '14px', color: '$ink3', 'font-variant-numeric': 'tabular-nums' }, small: { display: 'none' } },
     { type: 'box', style: { flex: '1' } },
@@ -385,7 +385,7 @@ const shelf: Node = { type: 'box', style: { ...col('0px'), 'padding-bottom': '26
   ] },
 ] };
 
-const onDemand: Node = { type: 'box', when: [{ test: 'env.searching', not: true }, { test: 'env.rowCount', is: 'gt', value: '0' }], role: 'region', label: '{s:onDemand}', style: { ...col('0px'), 'padding-top': '44px' }, small: { 'padding-top': '30px' }, children: [
+const onDemand: Node = { type: 'box', when: [{ test: 'env.rowCount', is: 'gt', value: '0' }], role: 'region', label: '{s:onDemand}', style: { ...col('0px'), 'padding-top': '44px' }, small: { 'padding-top': '30px' }, children: [
   { type: 'box', style: { ...row('14px'), ...gutter, 'padding-bottom': '20px' }, small: { ...gutterSmall, 'padding-bottom': '14px' }, children: [
     { type: 'text', text: '{s:onDemand}', role: 'heading', level: 2, style: { ...caps('24px', { 'letter-spacing': '0.05em' }), color: '$ink' }, small: { 'font-size': '20px' } },
     { type: 'box', style: { flex: '1', height: '1px', 'background-color': '$line2' } },
@@ -394,10 +394,8 @@ const onDemand: Node = { type: 'box', when: [{ test: 'env.searching', not: true 
 ] };
 
 const home: Node = { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'padding-bottom': '56px', 'background-color': '$ground', color: '$ink', 'font-family': sans }, small: { 'padding-bottom': '36px' }, children: [
-  { type: 'slot', slot: 'searchField', style: { display: 'flex', 'flex-direction': 'column', 'align-items': 'flex-end', 'padding-top': '16px', 'padding-bottom': '16px', 'padding-left': 'clamp(20px, 2.4vw, 48px)', 'padding-right': 'clamp(20px, 2.4vw, 48px)' } as Style,
-    small: { 'align-items': 'stretch', 'padding-top': '12px', 'padding-bottom': '12px', 'padding-left': '16px', 'padding-right': '16px' } as Style, inner: { width: '100%', 'max-width': '460px' } },
-  // The station ident beside the search field: what this screen is.
-  { type: 'box', when: [{ test: 'env.searching', not: true }, { test: 'env.canLive' }], style: { position: 'absolute', top: '16px', left: 'clamp(20px, 2.4vw, 48px)', height: '48px', ...row('12px') }, small: { display: 'none' }, children: [
+  // The station ident sits above the monitor.
+  { type: 'box', when: [{ test: 'env.canLive' }], style: { height: '48px', 'margin-top': '16px', 'margin-bottom': '12px', ...gutter, ...row('12px') }, small: { display: 'none' }, children: [
     { type: 'box', style: { ...row('7px'), height: '24px', padding: '0px 9px', 'border-radius': '2px', 'background-color': '$signal' }, children: [lamp(6), { type: 'text', text: '{s:onAir}', style: caps('13px', { 'letter-spacing': '0.16em', 'font-weight': '700' }) }] },
     { type: 'text', when: [{ test: 'env.liveReady' }], text: '{s:lineup}', style: { 'font-size': '14px', color: '$ink3', 'font-variant-numeric': 'tabular-nums' } },
   ] },

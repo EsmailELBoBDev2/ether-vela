@@ -34,7 +34,7 @@ export function useSearchAddress(store: Store, query: string, pathname: string, 
   }, [web, signedIn, store]);
 
   useEffect(() => {
-    if (!web || !signedIn || !adopted.current || (pathname !== '/' && pathname !== '/search')) return;
+    if (!web || !signedIn || !adopted.current || pathname !== '/search') return;
     const timer = setTimeout(() => {
       // The router's own entry state (its id) stays; only the address changes.
       const next = searchAddress(window.location, store.getState().search.query, base());

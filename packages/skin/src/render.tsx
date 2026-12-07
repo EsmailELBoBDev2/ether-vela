@@ -1,4 +1,5 @@
 // Select the renderer for each node and compose document routes and their host providers.
+import { SearchField } from './widgets/search/search-field';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
 import { HomeSecondaryContent } from './home-secondary-content';
@@ -90,11 +91,8 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   );
 }
 
-/** A route tree: its root's children scroll in the route's own vertical ScrollView. `after` is a
- * tree drawn in the same view after the route's own nodes (search, in home's view, while a query is
- * open); `lead` is the host's own element drawn first in that scroll (Apple TV search's Back). */
-function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT }: {
-  host: SkinHost; node: RNode; after?: RNode; lead?: ReactNode; hideLibraryViews?: boolean;
+function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT }: {
+  host: SkinHost; node: RNode; searchEntry?: boolean; lead?: ReactNode; hideLibraryViews?: boolean;
   /** The root binding context (a screen document's: screen/items screenRoot). */
   ctx?: Ctx;
   /** Off where focus belongs elsewhere as the route opens (Apple TV's search keyboard above results). */
@@ -106,16 +104,14 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const reflowTitleActions = host.env.route === 'title' && shouldReflowTitleActions(width, fontScale);
   const compactHero = host.env.route === 'home' && host.env.small && fontScale > 2;
   const opening = useRouteFocus(opensWithFocus(host.env.route, Platform.isTV, Platform.OS));
-  const focus = openingFocus ? opening : null;
+  const focus = openingFocus && !searchEntry ? opening : null;
   const episodeNav = useMemo(episodeNavigation, []);
   const loading = useRef<SkinHost | null>(null);
   const gridWaiting = useRef(false);
   const [, reveal] = useState(0);
   const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
-  const { holdCover, showRoute, showSlowHome } = routeLoading(host.env, !!after);
-  // Keep Home's scroll surface and append search there, even before its feed is available.
-  const routeNode = useMemo(() => !showRoute && node.kind === 'box' ? { ...node, children: [] } : node, [showRoute, node]);
+  const { holdCover, showSlowHome } = routeLoading(host.env);
   const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
   const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
     && host.env.route === 'home' && host.env.load === 'ready'
@@ -189,12 +185,12 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
       {failedLibrary ? libraryNav : null}
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
-          <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
+          <RouteLayout.Provider value={layout}><RouteLead.Provider value={searchEntry ? <SearchField /> : lead}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
                 {floatingLibraryNav && host.env.load === 'loading' ? (
-                  <View style={{ flex: 1, paddingTop: navTop === 0 ? 48 : 16 }}><SkinNode node={routeNode} ctx={rootCtx} route after={after} /></View>
-                ) : <SkinNode node={routeNode} ctx={rootCtx} route after={after} />}
+                  <View style={{ flex: 1, paddingTop: navTop === 0 ? 48 : 16 }}><SkinNode node={node} ctx={rootCtx} route /></View>
+                ) : <SkinNode node={node} ctx={rootCtx} route />}
               </HiddenLibraryNav.Provider>
             </InstantContent.Provider>
           </ReflowTitleActions.Provider></CompactHeroCopy.Provider></RouteLead.Provider></RouteLayout.Provider>
@@ -226,9 +222,9 @@ function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
     : <SkinRouteView {...props} />;
 }
 
-export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.after === b.after && a.lead === b.lead && a.ctx === b.ctx
+export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.searchEntry === b.searchEntry && a.lead === b.lead && a.ctx === b.ctx
   && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
-  && sameRouteHost(a.host, b.host, [b.node, b.after, b.host.doc.libraryViews]));
+  && sameRouteHost(a.host, b.host, [b.node, b.host.doc.libraryViews]));
 
 /** The shared switch outside an animated library scene. */
 export function SkinLibraryViews({ host }: { host: SkinHost }) {
@@ -314,7 +310,7 @@ function ownerAllowsPress(press: RPress | undefined, ctx: Ctx, env: Env): boolea
 
 /** Redraws its node afresh each time its onChange value changes, so the node's change motion plays
  * from the start; the first draw plays nothing. */
-function Changed({ node, ctx, route, after, hero }: { node: RNode; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean }) {
+function Changed({ node, ctx, route, hero }: { node: RNode; ctx: Ctx; route?: boolean; hero?: boolean }) {
   const { env } = useHost();
   const value = fill(node.onChange!.value, ctx, env);
   const last = useRef(value);
@@ -324,7 +320,7 @@ function Changed({ node, ctx, route, after, hero }: { node: RNode; ctx: Ctx; rou
     count.current++;
   }
   return <ChangeCount.Provider value={count.current}>
-    <SkinNodeView key={count.current} node={node} ctx={ctx} route={route} after={after} hero={hero} changed />
+    <SkinNodeView key={count.current} node={node} ctx={ctx} route={route} hero={hero} changed />
   </ChangeCount.Provider>;
 }
 
@@ -342,7 +338,7 @@ function OpenLinkControl({ press, node, ctx: given, children }: { press: RPress;
   return reason === null ? children : null;
 }
 
-function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node: RNode; ctx: Ctx; route?: boolean; after?: RNode; hero?: boolean; changed?: boolean }) {
+function SkinNodeView({ node, ctx: given, route, hero, changed }: { node: RNode; ctx: Ctx; route?: boolean; hero?: boolean; changed?: boolean }) {
   // Screens: this node reads records through its own reader, so a push redraws only its readers.
   const ctx = useScopedReads(given);
   useSearchRenderCommit(node.kind, !!(ctx.searchTitle || ctx.searchResult || ctx.searchSource));
@@ -358,12 +354,13 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   // With shelves out of the opening frame, its pagination sentinel must also stay unmounted.
   if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
     && !use(HomeSecondaryContent)) return null;
+  if (env.route === 'home' && node.kind === 'widget' && node.widget === 'searchInput') return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
     && node.children.some(child => child.id === 'vela-library-views')) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} after={after} hero={hero} />
+      <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} />
     </View>;
   }
   if (hiddenLibraryNav && node.id === 'vela-library-views' && (node.kind === 'box' || node.kind === 'widget')) {
@@ -411,18 +408,18 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   // A menu or drawer that opens with a motion also leaves with one (not on TV, whose focus motion
   // is the only one).
   if (node.kind === 'box' && node.press?.action !== 'openLink' && node.escape?.length && node.motion && !Platform.isTV) {
-    return <MenuPresence shown={holds(node.when, ctx, env)} still={env.still}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} after={after} hero={hero} /></MenuPresence>;
+    return <MenuPresence shown={holds(node.when, ctx, env)} still={env.still}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} /></MenuPresence>;
   }
   if (!holds(node.when, ctx, env)) return null;
   // Screens: a node whose bound value changes plays its onChange motion (a score pops).
-  if (node.onChange && !changed) return <Changed node={node} ctx={ctx} route={route} after={after} hero={hero} />;
+  if (node.onChange && !changed) return <Changed node={node} ctx={ctx} route={route} hero={hero} />;
   switch (node.kind) {
     case 'box': return node.press?.action === 'openLink'
-      ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} after={after} hero={hero} /></OpenLinkControl>
+      ? <OpenLinkControl press={node.press} node={node} ctx={ctx}><Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} /></OpenLinkControl>
       : node.group && node.press && env.route === 'home' && ctx.row?.previewOnFocus && !liteRender()
         ? <PreviewCardBox renderNode={SkinNode} node={node} ctx={ctx} />
-      : (plainBoxes || liteRender()) && !route && !after && !hero && plainBox(node)
-      ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} /> : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} after={after} hero={hero} />;
+      : (plainBoxes || liteRender()) && !route && !hero && plainBox(node)
+      ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} /> : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} />;
     case 'text': return <TextNode node={node} ctx={ctx} />;
     case 'image': return <ImageNode renderNode={SkinNode} node={node} ctx={ctx} />;
     case 'icon': return <Icon node={node} ctx={ctx} />;
@@ -451,7 +448,7 @@ function usePager(rowId: string | undefined): void {
 
 // Local focus changes redraw that control/group, not every sibling in its row.
 const SkinNode = memo(SkinNodeView, (a, b) => a.node === b.node && a.route === b.route
-  && a.after === b.after && a.hero === b.hero
+  && a.hero === b.hero
   && (a.ctx === b.ctx || Object.keys(a.ctx).length === Object.keys(b.ctx).length
     && (Object.keys(a.ctx) as (keyof Ctx)[]).every(key => a.ctx[key] === b.ctx[key] || key === 'screen' && sameScreenScope(a.ctx.screen, b.ctx.screen))));
 

@@ -2,12 +2,12 @@ import type { Condition, Node, Style } from '../../../skin';
 
 // Marquee, as a skin document (packages/protocol/skin.ts): a charcoal media-server look with
 // amber accents. A left sidebar of Home and the libraries (an icon rail on narrower
-// screens, a drawer on phones), a top bar with the wordmark, a centred search and the
+// screens, a drawer on phones), a top bar with the wordmark, a search icon and the
 // account menu; a featured banner over hubs of posters; flat title pages with the
 // poster beside the facts. Every value here follows the compiled original it replaces.
 
 export const id = 'marquee',
-  version = '1.0.28';
+  version = '1.0.29';
 export const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 export const sans =

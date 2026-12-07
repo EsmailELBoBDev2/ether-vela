@@ -15,7 +15,7 @@ test('Late Night Home distinguishes loading, empty and failed feeds', () => {
   expect(visible({ load: 'loading', homeSlow: true })).toEqual([]);
   expect(visible({ load: 'failed' })).toEqual(['latenight-home-failed']);
   expect(visible({ load: 'ready' })).toEqual(['latenight-home-empty']);
-  expect(visible({ load: 'ready', query: 'movie' })).toEqual([]);
+  expect(visible({ load: 'ready', query: 'movie' })).toEqual(['latenight-home-empty']);
 });
 
 test('Late Night resolves text and alternative artwork for failed images', () => {
