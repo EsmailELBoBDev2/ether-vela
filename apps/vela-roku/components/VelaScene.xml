@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="VelaScene" extends="Scene">
+    <script type="text/brightscript" uri="pkg:/source/wire.brs" />
+    <script type="text/brightscript" uri="pkg:/components/VelaScene.brs" />
+    <script type="text/brightscript" uri="pkg:/components/Browse.brs" />
+    <script type="text/brightscript" uri="pkg:/components/Player.brs" />
+    <script type="text/brightscript" uri="pkg:/source/captions.brs" />
+    <script type="text/brightscript" uri="pkg:/components/CaptionView.brs" />
+    <children>
+        <Group id="browse" />
+        <Video id="video" width="1920" height="1080" visible="false" enableUI="false" positionInfoOnlyWhenPlaying="false" />
+        <Label id="caption" width="1460" height="135" translation="[230, 905]" horizAlign="center" vertAlign="center" wrap="true" maxLines="3" color="0xf5f1e9ff" visible="false" />
+        <Group id="overlay" visible="false" />
+        <Timer id="clock" duration="1" repeat="true" />
+    </children>
+</component>
