@@ -37,11 +37,13 @@ interface Props {
   initialTVFocus?: readonly string[];
   /** A staged detail route already owns a modal frame. */
   insideModal?: boolean;
+  /** Keep a season handoff inside the current detail frame. */
+  modalContent?: (content: ReactNode) => ReactNode;
   /** A tree drawn in place of the document's own for the route (a media title's page). */
   node?: RNode;
 }
 
-export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, insideModal = false }: Props) {
+export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, insideModal = false, modalContent }: Props) {
   const vela = useVela();
   const modal = route === 'title' || route === 'person';
   const app = vela.host(route, entry, library);
@@ -146,7 +148,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   if (modal) return (
     <ModalRouteFrame active={isCurrent} still={host.env.still} entry={entry} ready={host.env.load === 'ready'}
       enterWhenReady={!initialTVFocus?.length}>
-      {content}
+      {modalContent ? modalContent(content) : content}
     </ModalRouteFrame>
   );
   // Activity reaches the page's moving parts (motion, in-view checks, Escape scopes) in the same

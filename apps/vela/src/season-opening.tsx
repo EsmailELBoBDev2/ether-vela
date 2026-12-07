@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { fontFace } from '@vela/skin/src/fonts';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
@@ -34,7 +34,7 @@ export function SeasonOpening({ title, preview = false }: { title?: string; prev
 }
 
 /** Show the next heading in the already mounted frame while its new route is being mounted. */
-export function SeasonOpeningPreview({ source, openings }: { source: string; openings: SeasonOpenings }) {
+export function SeasonOpeningPreview({ source, openings, children }: { source: string; openings: SeasonOpenings; children: ReactNode }) {
   const focused = useIsFocused();
   const [title, setTitle] = useState('');
   const pending = useRef<(() => void) | null>(null);
@@ -60,9 +60,12 @@ export function SeasonOpeningPreview({ source, openings }: { source: string; ope
     if (!title || !focused) return;
     return afterOpeningFrame(() => pending.current?.());
   }, [title, focused]);
-  return title ? (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { zIndex: 20 }]}>
-      <SeasonOpening title={title} preview />
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, opacity: title ? 0 : 1 }}>{children}</View>
+      {title ? <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
+        <SeasonOpening title={title} preview />
+      </View> : null}
     </View>
-  ) : null;
+  );
 }

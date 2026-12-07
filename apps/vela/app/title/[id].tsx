@@ -1,8 +1,7 @@
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { usePlaybackEndFocus } from '../../src/playback-end-focus';
 import { backToOrigin } from '../../src/router';
-import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useReducedMotion } from 'react-native-reanimated';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
 import { useTitleToastChrome } from '../../src/surfaces';
@@ -119,20 +118,17 @@ function TitleDetail({ id, library, media, galleryFrom, parent, insideModal = fa
   }, [focused, id, launchable, revision, store]);
   useRefreshOwnerFeaturesOnOpen(focused ? id : undefined);
   const reportChrome = useTitleToastChrome(focused);
+  const insideSeasonFrame = useCallback((children: ReactNode) => (
+    <SeasonOpeningPreview source={id} openings={seasonOpenings(store)}>{children}</SeasonOpeningPreview>
+  ), [id, store]);
   const content = role === 'book' || role === 'series'
     ? <ReadTitleScreen page={role} id={id ?? ''} library={library} active={focused} back={back} />
     : role === 'photo'
       ? <GalleryTitleScreen id={id ?? ''} library={library} galleryFrom={galleryFrom} active={focused} back={back} />
       : mediaPage
         ? <MediaTitleScreen id={id ?? ''} library={library} active={focused} back={back} />
-        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withSeasonContext} insideModal={insideModal} />;
-  const chrome = <TitleChromeLayout.Provider value={reportChrome}>
-    {kind === 'show' && id ? (
-      <View style={{ flex: 1 }}>
-        {content}
-        <SeasonOpeningPreview source={id} openings={seasonOpenings(store)} />
-      </View>
-    ) : content}
-  </TitleChromeLayout.Provider>;
+        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withSeasonContext}
+          insideModal={insideModal} modalContent={kind === 'show' && id ? insideSeasonFrame : undefined} />;
+  const chrome = <TitleChromeLayout.Provider value={reportChrome}>{content}</TitleChromeLayout.Provider>;
   return insideModal ? chrome : <DetailSystemBars>{chrome}</DetailSystemBars>;
 }
