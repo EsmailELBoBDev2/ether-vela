@@ -4,7 +4,7 @@
 import type * as V from '../../wire';
 import { mediaBasename } from '../file-name';
 import type { Item, MediaSource } from './types';
-import { skipMarkers } from '../../protocol/markers';
+import { isSkipMarkerKind, skipMarkers } from '../../protocol/markers';
 
 /** What a library (a user view) holds, by its CollectionType. */
 export type Shelf = 'movies' | 'shows' | 'live' | 'music' | 'books' | 'audiobooks' | 'photos' | 'musicvideos' | 'playlists' | 'boxsets' | 'mixed';
@@ -152,14 +152,14 @@ export function foldAudiobooks(items: Item[], emby: boolean): ({ item: Item } | 
 export interface MediaSegment { Type?: string; StartTicks?: number; EndTicks?: number }
 
 /**
- * An item's intro and outro segments as the plan's skip markers: Intro is the intro, Outro the
- * credits (the last one, ending at the end of the title, is the tail credits). Recaps, previews
- * and commercials are not offered. Undefined when there are none.
+ * An item's skip segments as the plan's skip markers. Outro maps to credits.
+ * Unsupported segment types are ignored.
  */
 export function jellyfinMarkers(segments: readonly MediaSegment[] | undefined, durationSeconds: number | undefined): V.SkipMarker[] | undefined {
   const ranges = (segments ?? []).flatMap((s): V.SkipMarker[] => {
-    const kind = s.Type === 'Intro' ? 'intro' : s.Type === 'Outro' ? 'credits' : undefined;
-    return kind && typeof s.StartTicks === 'number' && typeof s.EndTicks === 'number' ? [{ kind, startSeconds: s.StartTicks / 10_000_000, endSeconds: s.EndTicks / 10_000_000 }] : [];
+    if (typeof s.Type !== 'string') return [];
+    const kind = s.Type === 'Outro' ? 'credits' : s.Type.toLowerCase();
+    return isSkipMarkerKind(kind) && typeof s.StartTicks === 'number' && typeof s.EndTicks === 'number' ? [{ kind, startSeconds: s.StartTicks / 10_000_000, endSeconds: s.EndTicks / 10_000_000 }] : [];
   });
   return skipMarkers(ranges, durationSeconds);
 }

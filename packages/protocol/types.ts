@@ -34,8 +34,8 @@ export interface ClientCapabilities {
   audioCodecs: string[]; subtitleFormats: string[]; /** Native HLS acceptance, independent of MSE. */ hls: boolean; mse: boolean;
   maxWidth?: number; maxHeight?: number; maxBitrate?: number;
   /** What the player does beyond playing a path: `adaptiveHLS`, it adapts across a multi-variant HLS master itself
-   * (sent only to a server that offers features.adaptiveHLS). */
-  features?: { adaptiveHLS?: boolean };
+   * (sent only to a server that offers features.adaptiveHLS). `recapPreviewMarkers` opts into recap and preview ranges. */
+  features?: { adaptiveHLS?: boolean; recapPreviewMarkers?: boolean };
   /** Ranges the device shows as such: 'hdr10', 'hdr10+', 'hlg', 'dv'. */
   hdr?: string[];
   /** Dolby Vision profiles shown as Dolby Vision, natively or after the client's own conversion ('5', '7',
@@ -536,9 +536,9 @@ export interface TrickplayMetadata {
   /** Monotonic within the plan's sourceGeneration; changes when published sheets change. */
   revision: number;
 }
-/** A stretch of a title the viewer may skip, on the plan's timeline: the opening titles, or credits.
- * `final` (credits only): the last credits, running to the end of the title. */
-export interface SkipMarker { kind: 'intro' | 'credits'; startSeconds: number; endSeconds: number; final?: boolean }
+/** A stretch of a title the viewer may skip, on the plan's timeline.
+ * `final` applies only to the last credits range, which may be followed by a preview. */
+export interface SkipMarker { kind: 'intro' | 'credits' | 'recap' | 'preview'; startSeconds: number; endSeconds: number; final?: boolean }
 export interface PlaybackPlan extends Generations { sessionId: ID; revision: number; titleId?: ID; channelId?: ID; extraId?: ID; libraryId?: ID; liveItemId?: ID; title?: string; purpose?: 'playback' | 'preview';
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';

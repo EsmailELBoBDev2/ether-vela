@@ -69,6 +69,8 @@ export function playbackChoiceRows(choices: PlaybackChoices, setChoice: SetPlayb
   return [
     playbackRow('skipIntro', 'player.skipIntro', choices.skipIntro, SKIP_MODES, modeLabel, setChoice),
     playbackRow('skipCredits', 'player.skipCredits', choices.skipCredits, SKIP_MODES, modeLabel, setChoice),
+    playbackRow('skipRecap', 'player.skipRecap', choices.skipRecap, SKIP_MODES, modeLabel, setChoice),
+    playbackRow('skipPreview', 'player.skipPreview', choices.skipPreview, SKIP_MODES, modeLabel, setChoice),
     playbackRow('seekBack', 'player.backStep', choices.seekBack, SEEK_STEP_SECONDS, secondsLabel, setChoice),
     playbackRow('seekForward', 'player.forwardStep', choices.seekForward, SEEK_STEP_SECONDS, secondsLabel, setChoice),
   ];

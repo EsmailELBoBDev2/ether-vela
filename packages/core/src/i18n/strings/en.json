@@ -849,6 +849,8 @@
   "player.nextEpisodeNumber": "S{season} · E{episode}",
   "player.skipIntro": "Skip intro",
   "player.skipCredits": "Skip credits",
+  "player.skipRecap": "Skip recap",
+  "player.skipPreview": "Skip preview",
   "player.nextEpisode": "Next episode",
   "player.nextEpisodeNamed": "Next episode: {name}",
   "player.onScreen": "On screen",

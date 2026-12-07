@@ -19,13 +19,15 @@ export type UpNextSeconds = typeof UP_NEXT_SECONDS[number];
 export interface PlaybackChoices {
   skipIntro: SkipMode;
   skipCredits: SkipMode;
+  skipRecap: SkipMode;
+  skipPreview: SkipMode;
   seekBack: SeekStepSeconds;
   seekForward: SeekStepSeconds;
   upNextSeconds: UpNextSeconds;
 }
 
 export const defaultPlaybackChoices: PlaybackChoices = {
-  skipIntro: 'button', skipCredits: 'button', seekBack: 10, seekForward: 10, upNextSeconds: 10,
+  skipIntro: 'button', skipCredits: 'button', skipRecap: 'button', skipPreview: 'button', seekBack: 10, seekForward: 10, upNextSeconds: 10,
 };
 
 function choice<T>(options: readonly T[], value: unknown, fallback: T): T {
@@ -71,6 +73,8 @@ export function storedPlayerSettings(value: unknown): StoredPlayerSettings {
     },
     skipIntro: choice(SKIP_MODES, stored.skipIntro, defaultPlaybackChoices.skipIntro),
     skipCredits: choice(SKIP_MODES, stored.skipCredits, defaultPlaybackChoices.skipCredits),
+    skipRecap: choice(SKIP_MODES, stored.skipRecap, defaultPlaybackChoices.skipRecap),
+    skipPreview: choice(SKIP_MODES, stored.skipPreview, defaultPlaybackChoices.skipPreview),
     seekBack: choice(SEEK_STEP_SECONDS, stored.seekBack, defaultPlaybackChoices.seekBack),
     seekForward: choice(SEEK_STEP_SECONDS, stored.seekForward, defaultPlaybackChoices.seekForward),
     upNextSeconds: choice(UP_NEXT_SECONDS, stored.upNextSeconds, defaultPlaybackChoices.upNextSeconds),

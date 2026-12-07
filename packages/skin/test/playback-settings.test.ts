@@ -31,6 +31,8 @@ describe('Settings groups', () => {
     expect(shown(groups[2]!.rows)).toEqual([
       'Skip intro: [Button] Automatic Off',
       'Skip credits: [Button] Automatic Off',
+      'Skip recap: [Button] Automatic Off',
+      'Skip preview: [Button] Automatic Off',
       'Back step: 5 s [10 s] 15 s 30 s',
       'Forward step: 5 s [10 s] 15 s 30 s',
       'Up Next countdown: 5 s [10 s] 20 s',
@@ -64,6 +66,10 @@ describe('Settings groups', () => {
     const { box, settings, groups } = store();
     settings.setStreaming({ wifi: '1080p' });
     settings.setPlaybackChoice('seekForward', 30);
+    settings.setPlaybackChoice('skipRecap', 'automatic');
+    expect(groups()[2]!.rows.find(row => row.id === 'skipRecap')!.current).toBe('automatic');
+    groups()[2]!.rows.find(row => row.id === 'skipPreview')!.pick('off');
+    expect(box.get().playerSettings.skipPreview).toBe('off');
     expect(groups()[0]!.rows[0]!.current).toBe('1080p');
     expect(groups()[2]!.rows.find(row => row.id === 'seekForward')!.current).toBe('30');
     groups()[2]!.rows.find(row => row.id === 'seekBack')!.pick('15');
