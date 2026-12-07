@@ -24,6 +24,7 @@ import { placeholderRows } from './placeholder-text';
 import { searchLineBox } from './line-box';
 import { usePageTop } from '../../page-header';
 import { ScreenActive } from '../../screen-active';
+import { LaunchInteractive } from '../../launch-signal';
 import { liteRender, liteShadow } from '../../device-tier';
 import { luminance } from '../../screen/colour';
 
@@ -171,6 +172,7 @@ export function SearchField() {
   const framed = isTvFocus();
   const hasText = query.text !== '';
   const active = useContext(ScreenActive);
+  const interactive = useContext(LaunchInteractive);
   const pageTop = usePageTop(host);
   const setFlag = host.setFlag;
   useEffect(() => () => setFlag('search-focused', false), [setFlag]);
@@ -180,12 +182,12 @@ export function SearchField() {
     return focusTarget('vela-search', reveal ?? undefined)(frame.current);
   }, [active, framed, reveal]);
   useEffect(() => {
-    if (!active || opened.current) return;
+    if (!interactive || !active || opened.current) return;
     const task = requestAnimationFrame(() => {
       opened.current = focusElement('vela-search');
     });
     return () => cancelAnimationFrame(task);
-  }, [active]);
+  }, [active, interactive]);
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {

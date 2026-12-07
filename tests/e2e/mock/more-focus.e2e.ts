@@ -4,6 +4,25 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('More destinations', () => {
+  test('Search clears More both when entering Search and when refocusing it', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await browser.setViewport({ width: 1000, height: 800 });
+    const trigger = page.getByTestId('nav-more').filter({ visible: true });
+    const menu = page.locator('#vela-more-menu [data-testid^="nav-more-"]').first();
+    const search = page.getByRole('button', { name: 'Search', exact: true })
+      .or(page.getByRole('link', { name: 'Search', exact: true }));
+    for (let press = 0; press < 2; press++) {
+      await trigger.press('Enter');
+      await menu.waitFor({ state: 'visible' });
+      await search.click();
+      await page.waitForURL('**/vela/search');
+      await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('false');
+      await menu.waitFor({ state: 'hidden' });
+    }
+    await app.screenshot('search-after-more');
+  });
+
   test('opening More over a Listen library keeps focus through relayout and returns it on Escape', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -42,7 +61,8 @@ describe('More destinations', () => {
     await first.waitFor({ state: 'hidden' });
     await expect.poll(() => trigger.evaluate(row => row === document.activeElement)).toBe(true);
 
-    await page.getByRole('button', { name: 'Search', exact: true }).focus();
+    await page.getByRole('link', { name: 'Search', exact: true })
+      .and(page.locator('a[href="/vela/search"]')).focus();
     await trigger.click();
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
   });

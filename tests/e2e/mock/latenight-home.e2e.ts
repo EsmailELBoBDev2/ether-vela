@@ -25,7 +25,7 @@ test('Late Night shows an empty feed below the header and keeps Search reachable
     await screen.getByRole('button', 'Late Night').press('Enter');
     await expect(screen.getByTestId('latenight-home-empty')).toBeVisible();
     await expect(screen.getByTestId('search-0')).not.toBeVisible();
-    await screen.getByRole('button', 'Search', { exact: true }).tap();
+    await screen.getByRole('link', 'Search', { exact: true }).tap();
     await expect(screen.getByTestId('search-0')).toBeFocused();
     await expect.poll(() => browser.evaluate(() => {
       const navigation = document.querySelector('[role="navigation"]');
