@@ -1172,10 +1172,14 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   if (masked) element = <Mask linear={fx.mask} radial={fx.radialMask} style={geometry}>{element}</Mask>;
   if (node.escape?.length) {
     const returnFocus = node.returnFocus ? fill(node.returnFocus, ctx, env) : undefined;
+    // Floating navigation owns TV focus. The system-TV profile menu opens app-level
+    // dialogs in the current presentation, so it keeps its in-tree focus guide.
+    const tvModal = style.position === 'absolute'
+      && (node.role === 'navigation' && isTvFocus() || node.profileMenu && guidedTV);
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
         navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
-        guidedTVModal={isTvFocus() && style.position === 'absolute'}>
+        guidedTVModal={tvModal}>
         {element}
       </EscapeScope>
     );
