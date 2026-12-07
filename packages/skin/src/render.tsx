@@ -394,7 +394,8 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
       const context = c.row && c.row !== ctx.row ? { ...c, rowVisibleCount: visibleRowItems(node.item, c, env) } : c;
       return <SkinNode key={key} node={node.item} ctx={context} hero={node.over === 'home.hero'} />;
     };
-    const lazy = !node.items && lazyRepeats() ? LAZY_REPEATS[node.over] : undefined;
+    const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
+    const lazy = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     if (lazy && !rail && node.over !== 'detail.related') return <LazyRepeat {...lazy} items={contexts} draw={draw}
       laterShelf={node.over === 'row.items' && !!ctx.row && ctx.index > 0} />;
     const drawn = contexts.map(draw);

@@ -16,7 +16,7 @@ import type { ViewState } from './view-state';
 import { playParams } from './play-action';
 import { openMediaTitle } from './media/actions';
 import { closeModal } from './modal-motion';
-import { seasonByKey } from './detail-season';
+import { openingSeasonName, openSeasonFrom, seasonByKey, seasonOpenings } from './detail-season';
 import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { confirmAction } from '@vela/skin/src/widgets/common/confirm';
@@ -77,7 +77,14 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
         console.info('Vela nav profile', 'season select', Date.now(), store.getState().titles[id]?.load ?? 'cold');
       }
-      if (!id.startsWith('@number:')) return openTitle(id, showId);
+      if (!id.startsWith('@number:')) {
+        if (place.route === 'title' && showId === place.entry) {
+          const state = store.getState();
+          const name = openingSeasonName(state.titles[showId]?.value?.seasons, id, state.titles[id]?.value?.title[0]);
+          return openSeasonFrom(seasonOpenings(store), showId, name, () => openTitle(id, showId));
+        }
+        return openTitle(id, showId);
+      }
       if (showId) {
         const openSeason = () => openTitle(seasonByKey(store.getState().titles[showId]?.value, id)?.id ?? showId, showId);
         if (store.getState().titles[showId]?.value) return openSeason();

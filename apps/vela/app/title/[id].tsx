@@ -1,7 +1,8 @@
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { usePlaybackEndFocus } from '../../src/playback-end-focus';
 import { backToOrigin } from '../../src/router';
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
 import { useTitleToastChrome } from '../../src/surfaces';
 import { DetailSystemBars, DocumentScreen } from '../../src/screen';
@@ -12,14 +13,48 @@ import { opensMediaPage } from '@vela/core';
 import { MediaTitleScreen } from '../../src/media/screen';
 import { ReadTitleScreen } from '../../src/experiences/read-title';
 import { GalleryTitleScreen } from '../../src/experiences/gallery-title';
-import { useModalRoute } from '../../src/modal-route';
+import { ModalRouteFrame, useModalRoute } from '../../src/modal-route';
 import { libraryOpenParams } from '../../src/browse/library-query';
 import { clientLaunchParentOrigin } from '../../src/data/platform';
 import type { SkinHost } from '@vela/skin';
-import { adjacentSeasonIds, warmSeasons } from '../../src/detail-season';
+import { afterOpeningFrame, SeasonOpening, SeasonOpeningPreview } from '../../src/season-opening';
+import { adjacentSeasonIds, openingSeasonName, seasonOpenings, warmSeasons } from '../../src/detail-season';
+
+type TitleParams = { id: string; library?: string; media?: string; galleryFrom?: string; parent?: string };
 
 export default function Title() {
-  const { id, library, media, galleryFrom, parent } = useLocalSearchParams<{ id: string; library?: string; media?: string; galleryFrom?: string; parent?: string }>();
+  const params = useLocalSearchParams<TitleParams>();
+  return params.parent ? <SeasonTitle key={params.id} {...params} parent={params.parent} /> : <TitleDetail {...params} />;
+}
+
+function SeasonTitle({ parent, ...params }: TitleParams & { parent: string }) {
+  const { id } = params;
+  const focused = useIsFocused();
+  const title = useVelaState(state => openingSeasonName(state.titles[parent]?.value?.seasons, id, state.titles[id]?.value?.title[0]));
+  const ready = useVelaState(state => state.titles[id]?.load === 'ready');
+  const still = useReducedMotion();
+  const [painted, setPainted] = useState(false);
+  const available = Boolean(title);
+  const library = params.library;
+  useModalRoute(useCallback(() => backToOrigin(() => ({
+    pathname: '/title/[id]', params: { id: parent, library },
+  })), [parent, library]));
+  useLayoutEffect(() => {
+    if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' && focused) {
+      console.info('Vela nav profile', 'season route layout effect', Date.now(), available ? 'heading' : 'loading');
+    }
+  }, [focused, available]);
+  useEffect(() => afterOpeningFrame(() => startTransition(() => setPainted(true))), []);
+  return (
+    <DetailSystemBars>
+      <ModalRouteFrame active={focused} still={still} entry={id} ready={painted && ready}>
+        {painted ? <TitleDetail {...params} parent={parent} insideModal /> : <SeasonOpening title={title} />}
+      </ModalRouteFrame>
+    </DetailSystemBars>
+  );
+}
+
+function TitleDetail({ id, library, media, galleryFrom, parent, insideModal = false }: TitleParams & { insideModal?: boolean }) {
   // A music, book, audiobook, podcast or photo title draws its own page (docs/media-kinds.md):
   // known from the card that opened it, or from the title once read (its card kind: a podcast's
   // show is 'podcast', never video's 'show').
@@ -37,25 +72,23 @@ export default function Title() {
     ? state.titles[parent]?.value?.seasons.find(card => card.id === id)?.name
     : undefined);
   const seasons = useVelaState(state => state.titles[parent || id || '']?.value?.seasons);
-  const drawSeason = useDeferredValue(true, !parent);
   useEffect(() => {
     if (parentId && parentId !== id) void store.catalogue.title(parentId);
   }, [parentId, id, store]);
   const withSeasonContext = useCallback((host: SkinHost): SkinHost => {
     const detail = host.env.detail;
     const title = detail?.title[0];
-    if (openingSeason && (!drawSeason || host.env.load === 'loading')) {
-      // Give the heading a frame before laying out the cached episode list.
-      return { ...host, env: { ...host.env, load: 'loading', openingTitle: openingSeason } };
+    if (openingSeason && host.env.load === 'loading') {
+      return { ...host, env: { ...host.env, openingTitle: openingSeason } };
     }
     return parentPoster && title && !title.poster
       ? { ...host, env: { ...host.env, detail: { ...detail!, title: [{ ...title, poster: parentPoster }] } } }
       : host;
-  }, [drawSeason, openingSeason, parentPoster]);
+  }, [openingSeason, parentPoster]);
   useEffect(() => (id ? openTitle(id) : undefined), [id, openTitle, revision]);
   const back = useModalRoute(useCallback(() => backToOrigin(() => library
     ? { pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } }
-    : '/'), [store, library]));
+    : '/'), [store, library]), !insideModal);
   const focused = useIsFocused();
   useEffect(() => {
     if (!focused || !seasons?.length) return;
@@ -65,11 +98,6 @@ export default function Title() {
     }, 250);
     return () => { clearTimeout(timer); warm.abort(); };
   }, [focused, id, parent, seasons, store]);
-  useLayoutEffect(() => {
-    if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' && focused && parent) {
-      console.info('Vela nav profile', 'season route layout effect', Date.now(), kind ?? 'loading');
-    }
-  }, [focused, kind, parent]);
   usePlaybackEndFocus(id, focused);
   const launchable = useVelaState(state => {
     const detail = state.titles[id ?? '']?.value;
@@ -90,12 +118,17 @@ export default function Title() {
   }, [focused, id, launchable, revision, store]);
   useRefreshOwnerFeaturesOnOpen(focused ? id : undefined);
   const reportChrome = useTitleToastChrome(focused);
+  const insideSeasonFrame = useCallback((children: ReactNode) => (
+    <SeasonOpeningPreview source={id} openings={seasonOpenings(store)}>{children}</SeasonOpeningPreview>
+  ), [id, store]);
   const content = role === 'book' || role === 'series'
     ? <ReadTitleScreen page={role} id={id ?? ''} library={library} active={focused} back={back} />
     : role === 'photo'
       ? <GalleryTitleScreen id={id ?? ''} library={library} galleryFrom={galleryFrom} active={focused} back={back} />
       : mediaPage
         ? <MediaTitleScreen id={id ?? ''} library={library} active={focused} back={back} />
-        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withSeasonContext} />;
-  return <DetailSystemBars><TitleChromeLayout.Provider value={reportChrome}>{content}</TitleChromeLayout.Provider></DetailSystemBars>;
+        : <DocumentScreen route="title" entry={id ?? ''} library={library} page={withSeasonContext}
+          insideModal={insideModal} modalContent={kind === 'show' && id ? insideSeasonFrame : undefined} />;
+  const chrome = <TitleChromeLayout.Provider value={reportChrome}>{content}</TitleChromeLayout.Provider>;
+  return insideModal ? chrome : <DetailSystemBars>{chrome}</DetailSystemBars>;
 }

@@ -1,12 +1,13 @@
 // A channel's cell in the guide's rail: number, logo on its neutral tile, name, favourite star and
 // how far the programme on now has run. Pressing it watches the channel.
 import { Platform, View } from 'react-native';
-import { memo, useMemo, useSyncExternalStore } from 'react';
+import { memo } from 'react';
+import { guideClockChannel } from '@vela/core';
+import { useGuideClockEpoch } from './clock';
 import { msg, type GuideChannel } from '@vela/core';
 import { railId } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, LogoTile, Press, Progress } from './parts';
-import { useLiveContext } from './live';
 import { useGuideChannelFocus, type GuideRowFocus } from './row-focus';
 
 interface RailProps {
@@ -83,20 +84,8 @@ export const RailCell = memo(function RailCell({ look, lightweight, channel, sma
   );
 });
 
-const noClock = () => () => {};
-
 function RailText({ look, channel: original, lightweight }: { look: GuideLook; channel: GuideChannel; lightweight: boolean }) {
-  const live = useLiveContext();
-  const read = useMemo(() => {
-    let index = -1;
-    return () => {
-      const rows = live?.controller.view().guide?.channels;
-      if (rows?.[index]?.id !== original.id) index = rows?.findIndex(row => row.id === original.id) ?? -1;
-      return rows?.[index] ?? original;
-    };
-  }, [live?.controller, original]);
-  // Only clock text/progress subscribes; the recycled row and logo never redraw for a minute.
-  const channel = useSyncExternalStore(lightweight ? noClock : live?.controller.subscribe ?? noClock, read, read);
+  const channel = guideClockChannel(original, useGuideClockEpoch(!lightweight));
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>

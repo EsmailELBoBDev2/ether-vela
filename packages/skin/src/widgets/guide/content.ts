@@ -1,3 +1,4 @@
+import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import type { GuideChannel, GuideModel } from '@vela/core';
 
 const rowKeys = new WeakMap<GuideChannel, string>();
@@ -30,7 +31,8 @@ export function guideMinute(minute: number): number {
 
 /** Frozen row copy must never make a formerly airing programme tune on a later press. */
 export function currentlyAiring(model: GuideModel | null, channelId: string, programmeId: string): boolean {
-  return model?.channels.find(c => c.id === channelId)?.programmes.find(p => p.id === programmeId)?.airing ?? false;
+  const programme = model && guideClockRows(model).find(c => c.id === channelId)?.programmes.find(p => p.id === programmeId);
+  return programme ? guideClockProgramme(programme, guideClockEpoch(model)).airing : false;
 }
 
 const headers = new WeakMap<GuideModel, string>();

@@ -17,7 +17,7 @@ import type { LiveController, LiveView } from './controller';
 import { DayChips, FilterMenu, GuideTabs, IconButton, NowChip, Segments } from './controls-bar';
 import { guideBand, gutter, keeps, programmeAt, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle } from './grid';
-import { currentlyAiring } from './content';
+import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { GuideTile } from './header-tile';
 import { GuideHero } from './hero';
 import { useLiveContext, useLiveView } from './live';
@@ -108,8 +108,11 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const landscape = env.landscapePhone === true;
   const still = env.still;
   const side = Math.max(gutter(small, viewport.width), viewport.insets.left, viewport.insets.right);
+  const listingRows = guideClockRows(model);
+  const epoch = guideClockEpoch(model);
   const [selected, setSelected] = useState<DetailsSelection>(() => {
-    const channel = model.channels.find(c => c.id === (focus?.channelId || view.tunedId)) ?? model.channels[0];
+    const original = listingRows.find(c => c.id === (focus?.channelId || view.tunedId)) ?? listingRows[0];
+    const channel = original && guideClockChannel(original, epoch);
     return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
   });
   const [filter, setFilter] = useState<ChannelFilter>('all');
@@ -149,12 +152,12 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const gridKey = useRef('');
   if (handOff) gridKey.current = `${handOff.channelId}|${handOff.minute}`;
   const rows = useMemo(
-    () => model.channels.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
-    [model.channels, filter, tabOn, handOff?.channelId],
+    () => listingRows.filter(c => keeps(c, filter, tabOn) || c.id === handOff?.channelId),
+    [listingRows, filter, tabOn, handOff?.channelId],
   );
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = !small || mode === 'guide';
-  const picked = pickHero(model, selected, handOff);
+  const picked = pickHero(listingRows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
   const previewChannel = visible && !landscape && !expanded && (showGrid || cinematic)
@@ -162,7 +165,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   useEffect(() => {
     if (previewChannel) return controller.followGuideSelection(previewChannel);
   }, [controller, previewChannel]);
-  const tunedName = model.channels.find(c => c.id === view.tile.channelId)?.name ?? '';
+  const tunedName = listingRows.find(c => c.id === view.tile.channelId)?.name ?? '';
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
@@ -173,9 +176,9 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   useEffect(() => {
     if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
     if (grid.current?.selectChannel(view.tunedId)) return;
-    const channel = model.channels.find(channel => channel.id === view.tunedId);
+    const channel = listingRows.find(channel => channel.id === view.tunedId);
     if (channel) select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
-  }, [view.zapping, view.tunedId, selected.channel, model.channels, model.nowMinute, select]);
+  }, [view.zapping, view.tunedId, selected.channel, listingRows, model.nowMinute, select]);
   const watch = useCallback((channelId: string, programmeId?: string) => {
     // Preview changes should not recreate the watch and press handlers on every grid cell.
     const current = pickedRef.current;
@@ -193,8 +196,10 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   // Select opens airing programmes in full screen; focus changes only update details.
   const press = useCallback((channel: GuideChannel, programme: GuideProgramme) => {
     select(channel, programme);
-    const current = controller.view().guide?.channels.find(c => c.id === channel.id)?.programmes.find(p => p.id === programme.id);
-    const action = programmeSelection(currentlyAiring(controller.view().guide, channel.id, programme.id), current?.replay ?? programme.replay);
+    const guide = controller.view().guide;
+    const listed = guide && guideClockRows(guide).find(c => c.id === channel.id)?.programmes.find(p => p.id === programme.id);
+    const current = listed && guideClockProgramme(listed, guideClockEpoch(guide));
+    const action = programmeSelection(current?.airing ?? false, current?.replay ?? programme.replay);
     if (action === 'watch') watch(channel.id, programme.id);
     else if (action === 'replay') replay(channel.id, programme.id, 'catchUp');
   }, [controller, select, watch, replay]);
@@ -455,7 +460,7 @@ interface BodyProps {
 
 function GuideBody(props: BodyProps) {
   const { look, model, rows, small } = props;
-  if (model.channels.length === 0) return <GuideStatus look={look} text={msg('live.noChannels')} />;
+  if (!guideClockRows(model).length) return <GuideStatus look={look} text={msg('live.noChannels')} />;
   if (rows.length === 0)
     return (
       <GuideStatus look={look} text={msg('live.noMatches')} action={msg('live.allChannels')} onRetry={props.onAll} />
@@ -508,15 +513,16 @@ function GuidePreviewPicture({ children }: { children: ReactNode }) {
 }
 
 /** The details follow selection; with none it shows the hand-off's channel, else the first airing. */
-function pickHero(model: GuideModel, selected: DetailsSelection, handOff?: GuideFocus) {
-  const id = selected.channel || handOff?.channelId || model.channels.find(c => c.nowId)?.id || model.channels[0]?.id;
-  const channel = model.channels.find(c => c.id === id);
+function pickHero(rows: GuideChannel[], epoch: number | undefined, selected: DetailsSelection, handOff?: GuideFocus) {
+  const id = selected.channel || handOff?.channelId || rows.find(c => guideClockChannel(c, epoch).nowId)?.id || rows[0]?.id;
+  const channel = rows.find(c => c.id === id);
   if (!channel) return undefined;
   if (selected.channel && !selected.programme) return { channel, programme: undefined };
-  const wanted = selected.channel ? selected.programme : handOff?.programmeId || channel.nowId;
+  const now = guideClockChannel(channel, epoch).nowId;
+  const wanted = selected.channel ? selected.programme : handOff?.programmeId || now;
   const programme = guideDetailsProgramme(channel, wanted, selected.snapshot)
-    ?? (selected.snapshot === undefined ? channel.programmes.find(p => p.id === channel.nowId) : undefined);
-  return { channel, programme };
+    ?? (selected.snapshot === undefined ? channel.programmes.find(p => p.id === now) : undefined);
+  return { channel, programme: programme && guideClockProgramme(programme, epoch) };
 }
 
 function clamp(value: number, min: number, max: number): number {

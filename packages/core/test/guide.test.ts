@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { setLocale } from '../src/i18n';
 import { VelaError } from '../src/adapter/errors';
-import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, type GuideApi } from '../src/live/guide';
+import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, sameGuideClockDay, type GuideApi } from '../src/live/guide';
+import { guideClockProgramme, guideClockRows } from '../src/live/guide-clock';
 import type * as V from '../src/wire';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -443,4 +444,41 @@ test('clock ticks reuse programme artwork while updating progress and labels', a
     remainingLabel: '29 min left',
   });
   expect(updated?.progress).toBeGreaterThan(first!.progress);
+});
+
+test('the clock retains listing geometry while visible programmes cross their boundaries', async () => {
+  const { api, guideQueries } = fakeApi([channel(1, { archiveDays: 1 }), channel(2)], [
+    programme('c1', 'first', NOW - MINUTE, NOW + MINUTE, { startOver: true, catchUp: true }),
+    programme('c1', 'second', NOW + MINUTE, NOW + 11 * MINUTE),
+    programme('c2', 'unrelated', NOW + HOUR, NOW + 2 * HOUR),
+  ]);
+  const initial = await loadGuide(api, 0, NOW, scope(), undefined, undefined, undefined, undefined, { archive: true });
+  const [first, second] = guideClockRows(initial)[0]!.programmes;
+  const initialReads = guideQueries.length;
+  const later = advanceGuideClock(initial, NOW + MINUTE);
+  const laterAgain = advanceGuideClock(later, NOW + 2 * MINUTE);
+
+  expect(guideClockRows(laterAgain)).toBe(guideClockRows(initial));
+  expect(later.ticks).toBe(initial.ticks);
+  expect(later.loadedRanges).toBe(initial.loadedRanges);
+  expect(later.nowMinute).toBe(initial.nowMinute + 1);
+  expect(later.channels[0]?.now).toBe('second');
+  expect(later.channels[0]?.programmes[0]).toMatchObject({ ...first, ended: true, airing: false, replay: 'catchUp', progress: 0, remainingLabel: '' });
+  expect(guideClockProgramme(second!, NOW + 2 * MINUTE)).toMatchObject({ airing: true, progress: 10, remainingLabel: '9 min left' });
+  expect(laterAgain.channels[1]?.programmes[0]?.startsLabel).toBe('Starts in 58 min');
+  expect(initial.channels[0]?.programmes[0]?.replay).toBe('startOver');
+  expect(guideQueries).toHaveLength(initialReads);
+});
+
+test('local midnight relabels retained blocks without rebuilding their listings', async () => {
+  const midnight = MIDNIGHT + DAY;
+  const { api } = fakeApi([channel(1)], [programme('c1', 'across midnight', midnight - MINUTE, midnight + MINUTE)]);
+  const model = await loadGuide(api, 0, midnight - MINUTE, scope());
+  expect(sameGuideClockDay(model, midnight)).toBe(false);
+  const later = advanceGuideClock(model, midnight);
+  expect(later.day).toBe(-1);
+  expect(later.nowMinute).toBe(-1);
+  expect(later.days[0]?.label).toBe('Today');
+  expect(later.channels[0]?.now).toBe('across midnight');
+  expect(guideClockRows(later)).toBe(guideClockRows(model));
 });

@@ -1,5 +1,7 @@
 // One channel's row on the timeline: the programmes near the visible time, or, for a channel
 // without listings, one wide "No listings · Watch live" button that stays in view.
+import { guideClockProgramme } from '@vela/core';
+import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { rowContentKey } from './content';
 import { programmeGap, gapId, guideRowGaps, guideRowProgrammes, type GuideGap, type GuidePaintWindow } from './geometry';
 import { ProgrammeSlots } from './navigation';
@@ -46,6 +48,9 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   guideRender('row');
   const { look, channel, scale, row, width, window } = props;
   const Drawing = useLiveContext()?.GuideRow;
+  const observesClock = Boolean(Drawing) && !props.lightweight;
+  const epoch = useGuideClockEpoch(observesClock);
+  const nowMinute = useGuideMinute(props.nowMinute, observesClock);
   // The programme components subscribe to their own outline. The row only
   // needs selection when it paints a gap or supplies a single drawing surface.
   const focused = useGuideRowFocus(props.focus, channel.id, !Drawing);
@@ -63,8 +68,11 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const onProgrammeBlur = useCallback(() => setFocusedProgramme(undefined), []);
   const near = useMemo(() => guideRowProgrammes(channel.programmes, window, props.selectedProgramme, props.focusTarget, focusedProgramme),
     [channel, props.selectedProgramme, props.focusTarget, focusedProgramme, window]);
-  const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
-    [Drawing, channel, scale, row, window, look, props.small]);
+  const drawing = useMemo(() => {
+    if (!Drawing) return;
+    guideRender('drawing');
+    return rowDrawing(channel, near.map(programme => guideClockProgramme(programme, epoch)), scale, row, window, nowMinute, look, props.small);
+  }, [Drawing, channel, scale, row, window, look, props.small, near, epoch, nowMinute]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
     ? programmeGap(channel, selectedMinute, width / scale) : undefined;
   const [focusedGap, setFocusedGap] = useState<GuideGap>();

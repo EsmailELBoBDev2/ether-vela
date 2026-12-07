@@ -1,3 +1,4 @@
+import { guideClockChannelById } from '@vela/core';
 // The live home vocabulary (docs/skin-schema.md): the channel a node is repeated
 // over (`ch.*`), the monitor (`tile.*`), the minute clock and lineup sizes, and the collections
 // `live.channels` and `live.favorites`. vocabulary.ts spreads these into the document vocabulary.
@@ -27,7 +28,7 @@ function channel(read: (c: GuideChannel, e: LiveEnv) => string): LiveAccessor {
 function tuned(e: LiveEnv): GuideChannel | undefined {
   const live = e.live;
   if (!live?.guide || !live.tunedId) return undefined;
-  return live.guide.channels.find(c => c.id === live.tunedId);
+  return guideClockChannelById(live.guide, live.tunedId);
 }
 
 function onMonitor(read: (c: GuideChannel) => string): LiveAccessor {

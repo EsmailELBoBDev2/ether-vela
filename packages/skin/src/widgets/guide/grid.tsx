@@ -85,7 +85,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still
   && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
-  && a.landing.explicit === b.landing.explicit && a.landing.channelId === b.landing.channelId && (!a.landing.channelId || a.landing.minute === b.landing.minute)
+  && a.landing.explicit === b.landing.explicit && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.onSelect === b.onSelect && a.onPress === b.onPress && a.onWatch === b.onWatch
   && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
@@ -391,9 +391,10 @@ function SharedGuideGrid(props: GridProps) {
     const picked = channel.programmes.find(p => p.id === selected.programme);
     const forced = toolbarMinute.current !== null;
     const retained = !forced && picked && picked.at + picked.span > left && picked.at < left + visibleMinutes ? picked : null;
-    const live = followOpening.current && model.nowMinute >= 0 && Math.abs(currentX() - position.current.x) <= 1;
+    const now = props.liveView().guide?.nowMinute ?? model.nowMinute;
+    const live = followOpening.current && now >= 0 && Math.abs(currentX() - position.current.x) <= 1;
     const middle = left + visibleMinutes / 3;
-    const minute = toolbarMinute.current ?? (live ? model.nowMinute : retained
+    const minute = toolbarMinute.current ?? (live ? now : retained
       ? programmeMinute(retained, focusMinute.current >= 0 ? focusMinute.current : middle) : middle);
     toolbarMinute.current = null;
     focusMinute.current = minute;
@@ -403,7 +404,7 @@ function SharedGuideGrid(props: GridProps) {
   const applyTimeTarget = (rewindChannel?: string) => {
     if (!waitingTime.current) return true;
     const request = waitingTime.current;
-    const target = resolveTimeTarget(request, model.dayStarts ?? {}, model.nowMinute, visibleMinutes, model.minutes);
+    const target = resolveTimeTarget(request, model.dayStarts ?? {}, props.liveView().guide?.nowMinute ?? model.nowMinute, visibleMinutes, model.minutes);
     if (!target) return false;
     const live = request.kind === 'now' && request.offset === 0;
     if (live && (model.day !== props.liveView().day || !timeCovered(target.minute))) {
