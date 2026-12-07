@@ -8,7 +8,7 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
-import { useMemo, useCallback, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useMemo, useCallback, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, View, type ViewStyle } from 'react-native';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
@@ -73,7 +73,12 @@ export function Guide({ focus, layout, active = true }: { focus?: GuideFocus; la
 function GuideContent({ focus, layout, active }: { focus?: GuideFocus; layout?: 'cinematic'; active: boolean }) {
   const look = useGuideLook();
   const live = useLiveContext();
-  const view = useLiveView(active);
+  const current = useLiveView(active);
+  const retained = useDeferredValue(current);
+  // The mounted grid can continue to navigate its existing listings while
+  // the next response renders. Opening and the full-screen handoff are urgent.
+  const view = !current.guide || !retained.guide || current.tile.fullscreen !== retained.tile.fullscreen
+    ? current : retained;
   if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} busy />;
   if (!view.guide) {
     if (view.load === 'failed') {
@@ -100,7 +105,7 @@ interface PageProps {
   active: boolean;
 }
 
-function GuidePage({ look, model, view, controller, focus, layout, active }: PageProps) {
+const GuidePage = memo(function GuidePage({ look, model, view, controller, focus, layout, active }: PageProps) {
   const host = useHost();
   const { viewport, env, doc } = host;
   const barBottom = usePageTop(host);
@@ -431,7 +436,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
     </View>
     </GuideFocusScope>
   );
-}
+});
 
 interface BodyProps {
   liveView: LiveController['view'];

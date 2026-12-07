@@ -11,7 +11,7 @@ import { useNavigationContainerRef, usePathname, useRootNavigationState } from '
 import { routeOwner } from './return-to';
 import { homeReset, focusedRouteKey, shouldResetRoute } from './route-session';
 import { router } from './router';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, Platform } from 'react-native';
 import { createVela, homeHiddenLibraries, sendKeepalive, stopSessionsOnPageHide, type UnloadRequest, type Vela as Store, type VelaState } from '@vela/core';
 import { VelaProvider as StoreProvider, useVelaState } from '@vela/core/react';
@@ -387,7 +387,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // Dynamic Island on the right edge of an unfolded iPhone, never covers a control.
   const width = windowWidth - safeArea.left - safeArea.right;
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
-  const liveView = useLiveBindings();
+  // The guide reads its own controller. Let its input update before a listings
+  // response propagates the live vocabulary through the whole app host.
+  const liveView = useDeferredValue(useLiveBindings());
   const multiviewContext = useMultiview();
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const pathname = usePathname();

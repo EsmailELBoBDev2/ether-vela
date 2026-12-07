@@ -95,9 +95,7 @@ export class Tile {
   get target(): string {
     if (this.chosen) return this.chosen;
     const { order, remembered } = this.inputs;
-    const candidates =
-      remembered && order.includes(remembered) ? [remembered, ...order.filter(id => id !== remembered)] : order;
-    return candidates[0] ?? '';
+    return remembered && order.includes(remembered) ? remembered : order[0] ?? '';
   }
 
   private get allowed(): boolean {

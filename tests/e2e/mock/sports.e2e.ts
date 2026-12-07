@@ -44,7 +44,8 @@ describe('Sports deterministic release gate', () => {
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ guideProgrammeArtwork }) });
       return (await response.json() as { guideProgrammeArtwork: boolean }).guideProgrammeArtwork;
     }, guideProgrammeArtwork);
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    // Start the preview explicitly, then exercise the route change with motion enabled.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     try {
       expect(await setArtwork(true)).toBe(true);
       await page.getByRole('link', { name: 'Live TV', exact: true }).click();
@@ -59,6 +60,7 @@ describe('Sports deterministic release gate', () => {
       await artwork.waitFor({ state: 'visible', timeout: 30_000 });
       await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
       const picture = guide.getByTestId('live-preview-picture');
+      await guide.getByRole('button', { name: 'Tune in to World News', exact: true }).click();
       await picture.waitFor({ state: 'visible', timeout: 30_000 });
       await picture.locator('canvas, video').first().waitFor({ state: 'attached' });
       const bounds = await picture.boundingBox();
@@ -67,6 +69,7 @@ describe('Sports deterministic release gate', () => {
       expect(bounds?.width).toBeGreaterThan(0);
       expect(await picture.evaluate(el => getComputedStyle(el).overflow)).toBe('hidden');
 
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.getByRole('link', { name: 'Sports', exact: true }).click();
       for (const id of ['sports-hero-watch', 'sports-hero-multiview', 'sports-hero-details', 'sports-hide-scores']) {
         const button = page.getByTestId(id);

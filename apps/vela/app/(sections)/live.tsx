@@ -30,7 +30,7 @@ export default function Live() {
 /** A hand-off's channel and minute, once its day is the one the guide shows. */
 function useHandOff(channelId: string, programmeId: string, at: string): GuideFocus | undefined {
   const live = useLiveContext();
-  const { day } = useLiveView();
+  const { day } = useLiveView(Boolean(at));
   const archiveDays = live?.controller.catchUpOffer.maxDays ?? 0;
   const place = useMemo(() => (at ? guideFocus(at, Date.now(), undefined, archiveDays) : null), [at, archiveDays]);
   useEffect(() => {

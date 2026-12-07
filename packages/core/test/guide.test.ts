@@ -392,6 +392,7 @@ test('overlapping channel windows preserve projected rows and invalidate on cloc
   expect(a.channels[1]?.listingsLoaded).toBe(false);
   expect(b.channels[1]?.listingsLoaded).toBe(true);
   const c = await loadGuide(api, 0, NOW + MINUTE, id, undefined, undefined, ['c1', 'c2'], { from: 700, to: 1000 });
+  expect(guideClockRows(c)[0]).toBe(guideClockRows(b)[0]);
   expect(c.channels[0]).not.toBe(b.channels[0]);
   expect(c.channels[0]!.nowProgress).toBeGreaterThan(b.channels[0]!.nowProgress);
 });
@@ -436,7 +437,7 @@ test('clock ticks reuse programme artwork while updating progress and labels', a
   const later = advanceGuideClock(initial, NOW + MINUTE);
   const first = initial.channels[0]?.programmes[0];
   const updated = later.channels[0]?.programmes[0];
-  expect(imageReads).toBe(1);
+  expect(imageReads).toBe(0);
   expect(updated).toMatchObject({
     art: 'https://mock.example/first.jpg',
     startLabel: first?.startLabel,
@@ -444,6 +445,8 @@ test('clock ticks reuse programme artwork while updating progress and labels', a
     remainingLabel: '29 min left',
   });
   expect(updated?.progress).toBeGreaterThan(first!.progress);
+  expect(first?.art).toBe('https://mock.example/first.jpg');
+  expect(imageReads).toBe(1);
 });
 
 test('the clock retains listing geometry while visible programmes cross their boundaries', async () => {
@@ -463,7 +466,9 @@ test('the clock retains listing geometry while visible programmes cross their bo
   expect(later.loadedRanges).toBe(initial.loadedRanges);
   expect(later.nowMinute).toBe(initial.nowMinute + 1);
   expect(later.channels[0]?.now).toBe('second');
-  expect(later.channels[0]?.programmes[0]).toMatchObject({ ...first, ended: true, airing: false, replay: 'catchUp', progress: 0, remainingLabel: '' });
+  expect(later.channels[0]?.programmes[0]).toMatchObject({
+    id: first?.id, at: first?.at, span: first?.span, ended: true, airing: false, replay: 'catchUp', progress: 0, remainingLabel: '',
+  });
   expect(guideClockProgramme(second!, NOW + 2 * MINUTE)).toMatchObject({ airing: true, progress: 10, remainingLabel: '9 min left' });
   expect(laterAgain.channels[1]?.programmes[0]?.startsLabel).toBe('Starts in 58 min');
   expect(initial.channels[0]?.programmes[0]?.replay).toBe('startOver');

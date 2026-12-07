@@ -6,7 +6,7 @@ import { guideWindows } from './window';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
 import { readGuidePages } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
-import { localeContext, minute, msg, number, time, withLocale } from '../i18n';
+import { localeContext, minute, msg, number, time, withLocale, type LocaleContext } from '../i18n';
 import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme } from '../wire';
 
 /** A single bounded guide window. Times remain the server's original timestamps. */
@@ -279,22 +279,28 @@ function channelLogo(channel: Channel, images?: Images): string {
 }
 
 interface Projection {
-  channel: Channel; images: Images | undefined; locale: string; now: number; loaded: boolean;
+  channel: Channel; images: Images | undefined; locale: string; archive: boolean; loaded: boolean;
   entries: Programme[]; live: Programme[]; value: GuideChannel;
 }
 const projections = new Map<string, Map<string, Projection>>();
 const sameListings = (a: Programme[], b: Programme[]) => a.length === b.length && a.every((p, i) => p === b[i]);
 
-const valid = (p: Programme) => {
-  const a = Date.parse(p.start), b = Date.parse(p.end);
-  return Number.isFinite(a) && Number.isFinite(b) && b > a;
-};
-const byStart = (a: Programme, b: Programme) => Date.parse(a.start) - Date.parse(b.start);
+const programmeTimes = new WeakMap<Programme, { from: number; until: number }>();
+function times(programme: Programme) {
+  let pair = programmeTimes.get(programme);
+  if (!pair) {
+    pair = { from: Date.parse(programme.start), until: Date.parse(programme.end) };
+    programmeTimes.set(programme, pair);
+  }
+  return pair;
+}
+const byStart = (a: Programme, b: Programme) => times(a).from - times(b).from;
 
 function group(programmes: Programme[]) {
   const grouped = new Map<string, Programme[]>();
   for (const programme of programmes) {
-    if (!valid(programme)) continue;
+    const { from, until } = times(programme);
+    if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) continue;
     if (!grouped.has(programme.channelId)) grouped.set(programme.channelId, []);
     grouped.get(programme.channelId)!.push(programme);
   }
@@ -376,35 +382,33 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
   const currentParts = !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => listings(api, scope, w.from, w.until, now, channelIds, options?.revalidate, options?.initialLineup)));
   const current = { programmes: currentParts.flatMap(programmesForProjection), retryAt: Math.min(...currentParts.map(part => part.retryAt ?? Infinity)) };
   const coverageEnd = !range && day === 0 ? end : currentWindows.at(-1)?.until ?? now;
-  const grouped = group(window.programmes.filter(p => Date.parse(p.start) < end && Date.parse(p.end) > start));
-  const currentByChannel = group([...new Map([...window.programmes, ...current.programmes].map(p => [guideProgrammeKey(p), p])).values()].sort(byStart));
-  const describe = (programme: Programme) => {
-    const from = Date.parse(programme.start), until = Date.parse(programme.end);
+  const grouped = group(window.programmes.filter(p => times(p).from < end && times(p).until > start));
+  const currentByChannel = group([...new Map([...window.programmes, ...current.programmes].map(p => [guideProgrammeKey(p), p])).values()]);
+  const describe = (programme: Programme, locale: LocaleContext) => {
+    const { from, until } = times(programme);
     const genre = programme.genres?.[0] ?? '';
-    const episode = [
-      programme.seasonNumber && programme.episodeNumber ? msg('live.seasonEpisode', { season: number(programme.seasonNumber), episode: number(programme.episodeNumber) }) : '',
-      programme.episodeTitle ?? '',
-    ].filter(Boolean).join(' · ');
+    let startLabel: string | undefined, endLabel: string | undefined, durationLabel: string | undefined;
+    let episode: string | undefined, art: string | undefined;
     return {
       from, until,
       labels: {
         id: guideProgrammeKey(programme), name: programme.name, summary: programme.summary,
-        startLabel: time(from), endLabel: time(until),
-        durationLabel: minute(Math.round((until - from) / MINUTE)),
-        episode, rating: programme.rating ?? '', genre, tone: tone(genre),
-        art: picture(programme.artwork, ['still', 'backdrop', 'poster'], 640, 360, images),
+        get startLabel() { return startLabel ??= withLocale(locale, () => time(from)); },
+        get endLabel() { return endLabel ??= withLocale(locale, () => time(until)); },
+        get durationLabel() { return durationLabel ??= withLocale(locale, () => minute(Math.round((until - from) / MINUTE))); },
+        get episode() {
+          return episode ??= withLocale(locale, () => [
+            programme.seasonNumber && programme.episodeNumber ? msg('live.seasonEpisode', { season: number(programme.seasonNumber), episode: number(programme.episodeNumber) }) : '',
+            programme.episodeTitle ?? '',
+          ].filter(Boolean).join(' · '));
+        },
+        rating: programme.rating ?? '', genre, tone: tone(genre),
+        get art() { return art ??= picture(programme.artwork, ['still', 'backdrop', 'poster'], 640, 360, images); },
       },
     };
   };
   let factsLocale: string | undefined;
   let programmeFacts = new WeakMap<Programme, ReturnType<typeof describe>>();
-  const facts = (programme: Programme) => {
-    const saved = programmeFacts.get(programme);
-    if (saved) return saved;
-    const description = describe(programme);
-    programmeFacts.set(programme, description);
-    return description;
-  };
   const project = (now: number): GuideModel => withLocale(localeJSON, () => {
     const today = midnight(now, 0);
     const day = Math.round((start - today) / DAY);
@@ -451,6 +455,13 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       factsLocale = projectionLocale;
       programmeFacts = new WeakMap();
     }
+    const facts = (programme: Programme) => {
+      const saved = programmeFacts.get(programme);
+      if (saved) return saved;
+      const description = describe(programme, locale);
+      programmeFacts.set(programme, description);
+      return description;
+    };
     const offer = { archive: !!options?.archive, timeshift: false };
     const channels: GuideChannel[] = [...window.channels].sort((a, b) => Number(b.favorite) - Number(a.favorite)).map(channel => {
       if (channel.group && !groupSet.has(channel.group)) { groupSet.add(channel.group); groups.push(channel.group); }
@@ -459,7 +470,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
       const loaded = !loadedIds || loadedIds.has(channel.id);
       const previous = projected.get(channel.id);
       if (previous && previous.channel === channel && previous.images === images && previous.locale === projectionLocale
-        && previous.loaded === loaded && previous.value.listingsUnavailable === window.unavailable.has(channel.id) && (!loaded || previous.now === now)
+        && previous.archive === offer.archive && previous.loaded === loaded && previous.value.listingsUnavailable === window.unavailable.has(channel.id)
         && sameListings(previous.entries, entries) && sameListings(previous.live, live)) return previous.value;
       const liveEntries = live.map(programme => ({ programme, ...facts(programme) }));
       const clockChannel = (at: number) => {
@@ -471,10 +482,10 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
         return {
           now: airing?.programme.name ?? '', next: next?.programme.name ?? '', nowId: airing?.labels.id ?? '',
           nowProgress: airing ? Math.round((at - airing.from) / (airing.until - airing.from) * 1000) / 10 : 0,
-          get nowRemaining() { return airing ? withLocale(localeJSON, () => left(airing.until - at)) : ''; },
-          get nextLabel() { return next ? withLocale(localeJSON, () => msg('live.nextAt', { time: next.labels.startLabel, programme: next.programme.name })) : ''; },
-          nowArt: airing?.labels.art ?? '',
-          nowEpisode: airing?.labels.episode ?? '', nowGenre: airing?.labels.genre ?? '',
+          get nowRemaining() { return airing ? withLocale(locale, () => left(airing.until - at)) : ''; },
+          get nextLabel() { return next ? withLocale(locale, () => msg('live.nextAt', { time: next.labels.startLabel, programme: next.programme.name })) : ''; },
+          get nowArt() { return airing?.labels.art ?? ''; },
+          get nowEpisode() { return airing?.labels.episode ?? ''; }, nowGenre: airing?.labels.genre ?? '',
           nowStartOver: !!airing?.programme.id && programmeCatchUp(airing.programme, channel.archiveDays, at, offer) === 'startOver',
         };
       };
@@ -482,7 +493,8 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
         id: channel.id, number: channel.number, name: channel.name, favorite: channel.favorite, group: channel.group ?? '',
         guideIds: [...new Set((channel.guides ?? []).map(g => g.id))],
         logo: channelLogo(channel, images), listingsUnavailable: window.unavailable.has(channel.id), listed: entries.length > 0, listingsLoaded: !loadedIds || loadedIds.has(channel.id),
-        ...clockChannel(now), archiveDays: channel.archiveDays ?? 0,
+        now: '', next: '', nowId: '', nowProgress: 0, nowRemaining: '', nextLabel: '',
+        nowArt: '', nowEpisode: '', nowGenre: '', nowStartOver: false, archiveDays: channel.archiveDays ?? 0,
         programmes: entries.map(p => {
           const { from: a, until: b, labels } = facts(p);
           const clockProgramme = (at: number) => {
@@ -491,13 +503,13 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
             const archiveRange = !p.id && replay === 'catchUp' ? { startAt: p.start, durationSeconds: (b - a) / 1000 } : undefined;
             return {
               airing, ended: b <= at,
-              get startsInLabel() { return withLocale(localeJSON, () => number(Math.max(0, Math.ceil((a - at) / MINUTE)))); },
+              get startsInLabel() { return withLocale(locale, () => number(Math.max(0, Math.ceil((a - at) / MINUTE)))); },
               progress: airing ? Math.round((at - a) / (b - a) * 1000) / 10 : 0,
-              get remainingLabel() { return airing ? withLocale(localeJSON, () => left(b - at)) : ''; },
+              get remainingLabel() { return airing ? withLocale(locale, () => left(b - at)) : ''; },
               get startsLabel() {
                 if (a <= at) return '';
                 const { tomorrow, dayAfterTomorrow } = calendarAt(at);
-                return withLocale(localeJSON, () => a - at < HOUR ? msg('live.startsIn', { minutes: number(Math.ceil((a - at) / MINUTE)) })
+                return withLocale(locale, () => a - at < HOUR ? msg('live.startsIn', { minutes: number(Math.ceil((a - at) / MINUTE)) })
                   : a < tomorrow ? msg('live.startsAt', { time: labels.startLabel }) : a < dayAfterTomorrow
                     ? msg('live.startsTomorrow', { time: labels.startLabel }) : msg('live.startsOn', { day: weekday.format(a), time: labels.startLabel }));
               },
@@ -506,13 +518,20 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
             };
           };
           return trackGuideProgramme({
-            ...labels, ...clockProgramme(now), leftId: '', rightId: '', upId: '', downId: '',
+            id: labels.id, name: labels.name, summary: labels.summary, rating: labels.rating, genre: labels.genre, tone: labels.tone,
+            get startLabel() { return labels.startLabel; },
+            get endLabel() { return labels.endLabel; },
+            get durationLabel() { return labels.durationLabel; },
+            get episode() { return labels.episode; },
+            get art() { return labels.art; },
+            airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
+            leftId: '', rightId: '', upId: '', downId: '',
             at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
           }, clockProgramme);
         }),
       };
       if (entries.length || live.length) trackGuideChannel(value, clockChannel);
-      projected.set(channel.id, { channel, images, locale: projectionLocale, now, loaded, entries, live, value });
+      projected.set(channel.id, { channel, images, locale: projectionLocale, archive: offer.archive, loaded, entries, live, value });
       return value;
     });
     const retryAt = Math.min(window.retryAt ?? Infinity, current.retryAt ?? Infinity);
@@ -558,8 +577,9 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: stri
         landing: Math.max(0, Math.min(minutes, (now - today) / MINUTE)),
       });
     };
-    clockModels.set(model, { at: now, sameDay: at => calendarAt(at).today === shown.today, update });
-    return model;
+    const initial = guideClockSnapshot(model, now, model);
+    clockModels.set(initial, { at: now, sameDay: at => calendarAt(at).today === shown.today, update });
+    return initial;
   });
   return project(now);
 }
