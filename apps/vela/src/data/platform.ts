@@ -7,11 +7,14 @@ import { Platform } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer, velaDownloads } from '@vela/player';
 import { setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
 
 // Declare this host's TV focus and keyboard capabilities once for shared skin and app code.
+// Expo's Android blur needs a BlurTargetView. This host does not mount one.
+setBackdropBlurSupported(Platform.OS === 'ios');
 setTvHostFacts({
   tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
   tvKeyboard: Platform.isTV && Platform.OS === 'android',
