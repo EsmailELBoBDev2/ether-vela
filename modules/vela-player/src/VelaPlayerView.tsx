@@ -205,9 +205,14 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const [result, setResult] = useState<NativeViewProps['mediaAuthorization']>();
   useEffect(() => {
     if (!apple) return;
-    let cancelled = false;
     const plan = props.plan;
-    const key = plan ? planIdentity(plan) : '';
+    if (!plan) {
+      setNativePlan(undefined);
+      setResult(undefined);
+      return;
+    }
+    let cancelled = false;
+    const key = planIdentity(plan);
     let generation = accessGeneration;
     void (async () => {
       // Let the trusted host's effect install this session's grant first.
@@ -226,19 +231,19 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         }
         if (!cancelled) {
           setNativePlan(plan);
-          setResult(plan ? { planId: key, generation, nonce: ++preparationSequence, ok: true } : undefined);
+          setResult({ planId: key, generation, nonce: ++preparationSequence, ok: true });
         }
       } catch {
         // Adapter errors may contain credentialed URLs: emit only a static result.
         if (!cancelled && generation === accessGeneration) {
           setNativePlan(plan);
-          setResult(plan ? { planId: key, generation, nonce: ++preparationSequence, ok: false } : undefined);
+          setResult({ planId: key, generation, nonce: ++preparationSequence, ok: false });
         }
       }
     })();
     return () => {
       cancelled = true;
-      if (key) nativeModule.detachPlaybackURL(key, generation);
+      nativeModule.detachPlaybackURL(key, generation);
     };
   }, [props.plan, version, request]);
   // The plan reaches the Apple view a tick after its prop (authorization first); a subtitle the
