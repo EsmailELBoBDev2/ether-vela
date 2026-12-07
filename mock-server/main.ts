@@ -363,15 +363,19 @@ function page<T>(items: T[], url: URL, g: Grant, scope: string, defaultLimit = 5
   return { items: items.slice(offset, offset + n), continuation: more ? 'more' : 'exhausted', ...(more ? { nextCursor: `${p}.${mac(p)}` } : {}) };
 }
 const removedContinue = new Set<string>();
+// This fixture puts a later Meridian episode in Next Up while The Night Watch is in Continue.
+const overlapNextEpisode = allTitles.find(title => title.id === 'episode-2-3')!;
 function progressRows(): V.Row[] {
   const continuing = allTitles.filter(title => (title.kind === 'movie' || title.kind === 'episode') && !title.watch?.played && (title.watch?.positionSeconds ?? 0) > 0 && !removedContinue.has(title.id));
-  const next = episodesByShow().map(items => items.find(title => !title.watch?.played)).filter((title): title is V.Title => !!title);
+  const next = faults.overlappingHomeProgress ? [overlapNextEpisode]
+    : episodesByShow().map(items => items.find(title => !title.watch?.played)).filter((title): title is V.Title => !!title);
+  const resume = faults.overlappingHomeProgress ? continuing.filter(title => title.kind !== 'episode' || title.id === 'episode-1-2') : continuing;
   const row = (id: string, name: string, purpose: V.Row['purpose'], items: V.Title[]): V.Row => ({
     id, name, purpose, receiptToken: '', continuation: 'exhausted',
     items: items.map(title => ({ id: `${id}:${title.id}`, kind: 'title', title, receiptToken: '' })),
   });
   return [
-    ...(continuing.length ? [row('progress-continue', 'Continue Watching', 'continue', continuing)] : []),
+    ...(resume.length ? [row('progress-continue', 'Continue Watching', 'continue', resume)] : []),
     ...(next.length ? [row('progress-next-up', 'Next Up', 'nextUp', next)] : []),
   ];
 }
@@ -1397,6 +1401,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         ? [{ name: 'Jules Fox', role: 'Station chief' }]
         : raw.title.id === 'episode-1-3' ? [{ name: 'Nora Pike', role: 'Visitor' }] : raw.cast;
     const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    if (faults.overlappingHomeProgress && title.id === overlapNextEpisode.showId) d.nextUp = present(g, overlapNextEpisode);
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));
     }
