@@ -792,11 +792,8 @@ function SharedGuideGrid(props: GridProps) {
     if (!repeat) held?.waitForPresentation();
     directionInput.input(key, repeat);
     drainDirectionKeys();
-    // The queue already waits for the anchor commit. A discrete press can start
-    // its presentation now; repeats still share the frame scheduler.
-    if (!repeat) directionFrame.flush();
     measure?.();
-  }, [body.height, controller, directionFrame, drainDirectionKeys, held, directionInput, row, rowFocus]);
+  }, [body.height, controller, drainDirectionKeys, held, directionInput, row, rowFocus]);
   const schedulePreview = useCallback(() => {
     const selection = preview.current;
     const committed = committedSelection.current;
