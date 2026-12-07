@@ -21,7 +21,7 @@ fun main() {
   check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
 
   audioSinkRecovery()
-  tunneledAudioRecovery()
+  tunneledPlaybackRecovery()
 
   val subtitle = SubtitleWindowClock(60_500_000)
   check(subtitle.fromMillis(2_500_700, null) == 63_000L)
@@ -436,21 +436,22 @@ private fun audioSinkRecovery() {
   check(!recovery.rejectEncodedOutput())
 }
 
-private fun tunneledAudioRecovery() {
-  val recovery = TunneledAudioRecovery()
+private fun tunneledPlaybackRecovery() {
+  val recovery = TunneledPlaybackRecovery()
 
   // Mock the HDMI sink refusing tunneled PCM on both the original and its HLS copy.
   fun opensAudioTrack(tunneled: Boolean) = !tunneled
 
   check(!recovery.enabled(eligible = false, speed = 1f))
   check(!recovery.enabled(eligible = true, speed = 1.25f))
-  check(!recovery.reject(tunneling = false))
+  check(!recovery.reject(tunneling = false, rendererFailed = true))
+  check(!recovery.reject(tunneling = true, rendererFailed = false))
   val tunneled = recovery.enabled(eligible = true, speed = 1f)
   check(!opensAudioTrack(tunneled))
-  check(recovery.reject(tunneled))
+  check(recovery.reject(tunneled, rendererFailed = true))
   check(opensAudioTrack(recovery.enabled(eligible = true, speed = 1f)))
-  check(!recovery.reject(tunneling = true))
+  check(!recovery.reject(tunneling = true, rendererFailed = true))
   // The same session stays untunneled when a seek or a source change creates a new engine.
   check(!recovery.enabled(eligible = true, speed = 1f))
-  check(TunneledAudioRecovery().enabled(eligible = true, speed = 1f))
+  check(TunneledPlaybackRecovery().enabled(eligible = true, speed = 1f))
 }

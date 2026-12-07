@@ -12,6 +12,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
@@ -63,7 +64,7 @@ internal class Media3Engine(
   output: OutputPreferences = OutputPreferences(),
   lowLatency: Boolean = false,
   private val displaySwitchActive: () -> Boolean = { false },
-  private val tunneledAudio: TunneledAudioRecovery = TunneledAudioRecovery(),
+  private val tunneledPlayback: TunneledPlaybackRecovery = TunneledPlaybackRecovery(),
 ) : PlaybackEngine {
   override val state = PlayerState()
   override var onChange: () -> Unit = {}
@@ -191,7 +192,7 @@ internal class Media3Engine(
     selector.parameters = selector.buildUponParameters()
       .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, preview)
       .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, preview)
-      .setTunnelingEnabled(tunneledAudio.enabled(tunnels, 1f))
+      .setTunnelingEnabled(tunneledPlayback.enabled(tunnels, 1f))
       .build()
     // Subtitles drawn by libass follow the picture on screen, not the audio clock.
     if (ass != null) player.setVideoFrameMetadataListener { presentationTimeUs, releaseTimeNs, _, _ ->
@@ -297,17 +298,22 @@ internal class Media3Engine(
         } else update()
       }
       override fun onPlayerError(error: PlaybackException) {
-        if (error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
-            error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) {
-          if (audioFallbackPending) return
-          if (tunneledAudio.reject(player.isTunnelingEnabled)) {
-            val position = player.currentPosition
-            Log.w("vela-media3", "tunneled AudioTrack failed path=${plan?.selectedPathId} code=${error.errorCodeName}; retrying at ${position} ms")
-            main.post {
-              if (!released) reprepareAudio(position)
-            }
-            return
+        val audioOutputFailed = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+          error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+        if (audioOutputFailed && audioFallbackPending) return
+        val videoDecoderFailed = player.isTunnelingEnabled && error is ExoPlaybackException &&
+          error.type == ExoPlaybackException.TYPE_RENDERER &&
+          (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED) &&
+          error.rendererIndex in 0 until player.rendererCount && player.getRendererType(error.rendererIndex) == C.TRACK_TYPE_VIDEO
+        // Some TV decoders fail to reconfigure a tunneled stream when a live segment changes format.
+        if (tunneledPlayback.reject(player.isTunnelingEnabled, audioOutputFailed || videoDecoderFailed)) {
+          val position = player.currentPosition
+          Log.w("vela-media3", "tunneled renderer failed path=${plan?.selectedPathId} code=${error.errorCodeName}; retrying without tunneling at ${position} ms")
+          main.post {
+            if (!released) reprepareAt(position)
           }
+          return
         }
         val refused = generateSequence(error as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
         val truncated = generateSequence(error as Throwable?) { it.cause }.any { it is OriginalLostFailure }
@@ -510,12 +516,12 @@ internal class Media3Engine(
         audioFallbackPending = false
         val position = player.currentPosition
         Log.w("vela-media3", "encoded audio sink failed; preparing PCM from ${position} ms (playWhenReady=${audioRecovery.wantsPlay})")
-        reprepareAudio(position)
+        reprepareAt(position)
       }
     }
   }
 
-  private fun reprepareAudio(positionMs: Long) {
+  private fun reprepareAt(positionMs: Long) {
     player.stop()
     updateTunneling(player.playbackParameters.speed)
     player.seekTo(positionMs)
@@ -533,7 +539,7 @@ internal class Media3Engine(
     windowed.seek()
   }
   private fun updateTunneling(speed: Float) {
-    val enabled = tunneledAudio.enabled(tunnels, speed)
+    val enabled = tunneledPlayback.enabled(tunnels, speed)
     if (enabled != selector.parameters.tunnelingEnabled) {
       selector.parameters = selector.buildUponParameters().setTunnelingEnabled(enabled).build()
     }
