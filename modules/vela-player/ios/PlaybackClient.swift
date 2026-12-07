@@ -686,10 +686,17 @@ final class PlaybackClient {
     }
 
     private func noteRemoteHLSReadError(_ item: AVPlayerItem) {
-        guard !dead, !failed, remoteHLSRetryPosition == nil,
-              let event = item.errorLog()?.events.last,
-              let status = mediaHTTPStatus(code: event.errorStatusCode, comment: event.errorComment),
-              transientMediaHTTPStatus(status) else { return }
+        guard !dead, !failed, let event = item.errorLog()?.events.last,
+              let status = mediaHTTPStatus(code: event.errorStatusCode, comment: event.errorComment) else { return }
+        if status == 401 || status == 403 {
+            // AVPlayer can keep reloading a refused live playlist without failing the item.
+            Task { @MainActor [weak self, weak item] in
+                guard let self, let item, item === self.lastRemoteHLSItem else { return }
+                self.failPath(refusedStatus: status)
+            }
+            return
+        }
+        guard remoteHLSRetryPosition == nil, transientMediaHTTPStatus(status) else { return }
         // AVPlayer may keep fetching internally without failing the item. Count that
         // time in the same window as a host-initiated reopen.
         let now = ProcessInfo.processInfo.systemUptime
@@ -710,8 +717,8 @@ final class PlaybackClient {
         remoteHLSRetryPosition = nil
     }
 
-    private func failPath(readBudgetExpired: Bool = false) {
-        guard !dead, !failed, !reconnecting || readBudgetExpired else { return }
+    private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
+        guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
         if received.originalLost {
             start = (properties["time-pos"] as? Double) ?? start
             failed = true
@@ -741,7 +748,7 @@ final class PlaybackClient {
         let typedHTTPCode = failure.flatMap {
             $0.kind == .sourceRateLimited || $0.kind == .sourceRefused ? $0.underlyingCode : nil
         }
-        let httpStatus = received.refusedStatus ??
+        let httpStatus = refusedStatus ?? received.refusedStatus ??
             mediaHTTPStatus(code: event?.errorStatusCode, comment: event?.errorComment) ??
             mediaHTTPStatus(code: underlyingError?.code, comment: underlyingError?.localizedDescription) ??
             mediaHTTPStatus(code: typedHTTPCode, comment: remoteHLS ? failure?.message : nil)
