@@ -152,12 +152,13 @@ const TV_RETURN_RETRY_MS = [...RETURN_RETRY_MS, 900, 1600];
  * button that left it, which is still drawn underneath; without this nothing on it shows focus. */
 export function useReturnFocus(focused: boolean): void {
   const opener = useRef<Pressed | null>(null);
+  useLayoutEffect(() => {
+    if (!focused || !restoreRouteFocus(Platform.OS, Platform.isTV)) return;
+    // Activity can disconnect this screen before an unfocused render commits.
+    return () => { opener.current = lastPressed; };
+  }, [focused]);
   useEffect(() => {
-    if (!restoreRouteFocus(Platform.OS, Platform.isTV)) return;
-    if (!focused) {
-      opener.current = lastPressed;
-      return;
-    }
+    if (!focused) return;
     const pressed = opener.current;
     opener.current = null;
     if (!pressed) return;

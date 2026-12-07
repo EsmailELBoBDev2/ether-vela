@@ -185,7 +185,10 @@ export function SearchField() {
   useEffect(() => {
     if (!interactive || !active || opened.current) return;
     const task = requestAnimationFrame(() => {
-      opened.current = focusSearchOnOpen(editorOwnsFocus(), () => focusElement('vela-search'));
+      const document = globalThis.document;
+      const focused = document?.activeElement;
+      const controlFocused = !!focused && focused !== document.body && focused !== document.documentElement;
+      opened.current = focusSearchOnOpen(editorOwnsFocus(), controlFocused, () => focusElement('vela-search'));
     });
     return () => cancelAnimationFrame(task);
   }, [active, interactive, editorOwnsFocus]);

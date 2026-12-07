@@ -64,7 +64,11 @@ test('grouped Done waits for results, then focuses an answering server while ano
 });
 
 test('opening frame leaves an active or remotely requested editor alone', () => {
-  expect(focusSearchOnOpen(true, () => { throw new Error('editor focus was stolen'); })).toBe(true);
-  expect(focusSearchOnOpen(false, () => true)).toBe(true);
-  expect(focusSearchOnOpen(false, () => false)).toBe(false);
+  expect(focusSearchOnOpen(true, false, () => { throw new Error('editor focus was stolen'); })).toBe(true);
+  expect(focusSearchOnOpen(false, false, () => true)).toBe(true);
+  expect(focusSearchOnOpen(false, false, () => false)).toBe(false);
+});
+
+test('a delayed search opening frame leaves the focused result alone', () => {
+  expect(focusSearchOnOpen(false, true, () => { throw new Error('result focus was stolen'); })).toBe(true);
 });
