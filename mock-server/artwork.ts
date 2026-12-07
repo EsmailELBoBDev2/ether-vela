@@ -1,5 +1,12 @@
 /** Original procedural landscapes; no external art or font dependencies. */
 export function renderArtwork(id: string, kind: string, width: number): string {
+  if (id === 'channel-logo-fallback') {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width / 4}" viewBox="0 0 640 160">
+      <rect width="640" height="160" rx="24" fill="#12345a"/>
+      <circle cx="72" cy="80" r="36" fill="#70ebff"/><circle cx="568" cy="80" r="36" fill="#70ebff"/>
+      <text x="320" y="104" fill="#fff" font-family="sans-serif" font-size="68" font-weight="bold" text-anchor="middle">SIGNAL</text>
+    </svg>`;
+  }
   const seed = Number(Bun.hash(id) % 100000n), wide = kind !== 'poster';
   const w = 960, h = id.startsWith('square-collection-') ? w : wide ? 540 : 1440, height = Math.round(width * h / w);
   const theme = seed % 4, hue = [208, 26, 174, 253][theme], light = seed % 2 ? '#efc992' : '#b2d4dc';

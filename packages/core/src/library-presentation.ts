@@ -57,7 +57,8 @@ export function libraryBrowseFacets(facets: LibraryFacet[] | undefined) {
 /** A level's own art choice takes precedence over the library-wide default. */
 export function libraryCardArtwork(card: Card, shape: unknown): Card {
   return !card.cardShape && libraryCard(shape) === 'landscape'
-    ? { ...card, poster: card.thumbnail || card.backdrop || card.poster }
+    ? { ...card, poster: card.thumbnail || card.backdrop || card.poster,
+      posterFit: card.thumbnail ? card.thumbnailFit : card.backdrop ? card.backdropFit : card.posterFit }
     : card;
 }
 

@@ -69,7 +69,7 @@ export function BookCover({ card }: { card: Card }) {
   const size = m.small ? Math.min(230, m.width - m.gutter * 2 - 60) : m.wide ? 280 : 230;
   return (
     <View style={[{ paddingRight: 6, paddingBottom: 6 }, part.box]}>
-      <Cover uri={card.poster} shape="book" size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={1.7} />
+      <Cover uri={card.poster} fit={card.posterFit} shape="book" size={size} title={card.name} byline={card.media?.byline} accent={card.accent} lift={1.7} />
     </View>
   );
 }

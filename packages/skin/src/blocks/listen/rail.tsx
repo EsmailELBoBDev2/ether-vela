@@ -147,7 +147,7 @@ function MusicSidebar({ rail, onToggle, embedded = false }: { rail: boolean; onT
           : null}
         {entries.map(({ card, subtitle }) => (
           <LibraryRow key={card.id} rail={rail} place={placeOf(card)} card={card} title={card.name} subtitle={subtitle}
-            cover={card.kind === 'playlist' ? <PlaylistThumb playlist={playlists.find(p => p.id === card.id)} /> : <Cover uri={card.poster} shape={card.media?.role === 'artist' ? 'round' : 'square'} size={48} title={card.name} accent={card.accent} lift={0.2} />} />
+            cover={card.kind === 'playlist' ? <PlaylistThumb playlist={playlists.find(p => p.id === card.id)} /> : <Cover uri={card.poster} fit={card.posterFit} shape={card.media?.role === 'artist' ? 'round' : 'square'} size={48} title={card.name} accent={card.accent} lift={0.2} />} />
         ))}
         </View>
       </List>
@@ -246,7 +246,7 @@ function SpokenSidebar({ rail, onToggle, embedded = false }: { rail: boolean; on
             const under = progress.get(card.id);
             return (
               <LibraryRow key={card.id} rail={rail} place={placeOf(card)} card={card} title={card.name} subtitle={subtitle(card)}
-                cover={<View><Cover uri={card.poster} shape="square" size={48} title={card.name} accent={card.accent} lift={0.2} />
+                cover={<View><Cover uri={card.poster} fit={card.posterFit} shape="square" size={48} title={card.name} accent={card.accent} lift={0.2} />
                   {under ? <View style={{ position: 'absolute', left: 3, right: 3, bottom: 3, height: 3, borderRadius: 2, backgroundColor: alpha('#000000', 0.45), overflow: 'hidden' }}>
                     <View style={{ width: `${Math.round(listenedFraction(under) * 100)}%`, height: 3, backgroundColor: m.ui.accent }} /></View> : null}</View>} />
             );

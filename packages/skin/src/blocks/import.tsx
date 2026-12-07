@@ -499,7 +499,7 @@ function MatchedTrackRow({ match, included, onToggle }: { match: PlaylistImportM
         {included ? <Glyph symbol="checkmark" size={15} color={m.ui.onAccent} /> : null}
       </View>
       <View pointerEvents="none">
-        <Cover uri={card.poster} shape="square" size={44} title={card.name} accent={card.accent} lift={0.2} />
+        <Cover uri={card.poster} fit={card.posterFit} shape="square" size={44} title={card.name} accent={card.accent} lift={0.2} />
       </View>
       <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text numberOfLines={1} style={m.text({ 'font-size': '15px', 'font-weight': '650', color: '$ui.ink' })}>{card.name}</Text>

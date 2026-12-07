@@ -16,6 +16,9 @@ export interface Card {
   /** Titles that belong to a directory entry when the server knows their count. */
   itemCount?: number;
   thumbnail?: string;
+  thumbnailFit?: V.ArtworkRef['fit'];
+  posterFit?: V.ArtworkRef['fit'];
+  backdropFit?: V.ArtworkRef['fit'];
   id: string;
   /** A title kind (`movie`, `show`, `season`, `episode`) or the entry's kind (`collection`, `channel`, …). */
   kind: string;

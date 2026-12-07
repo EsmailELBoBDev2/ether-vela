@@ -414,7 +414,8 @@ export class Home {
     const fresh = await read;
     this.session.check(epoch, 'hero artwork');
     this.box.update('home', home => !home.value ? home : ({ ...home, value: {
-      ...home.value, hero: home.value.hero.map(hero => hero.id === id ? { ...hero, backdrop: fresh.backdrop, poster: fresh.poster, logo: fresh.logo } : hero),
+      ...home.value, hero: home.value.hero.map(hero => hero.id === id ? { ...hero, backdrop: fresh.backdrop, backdropFit: fresh.backdropFit,
+        poster: fresh.poster, posterFit: fresh.posterFit, logo: fresh.logo } : hero),
     } }));
     return fresh;
   }

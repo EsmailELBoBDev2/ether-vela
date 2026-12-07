@@ -1,3 +1,4 @@
+import { artworkPresentation } from '../../artwork-fit';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { FlatList, Platform, Text, View } from 'react-native';
 import { Image } from 'expo-image';
@@ -191,6 +192,7 @@ function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeigh
   const label = count ? `${card.name}, ${count}` : card.name;
   // A focused TV photo grows within half the gap. Directory labels keep their fixed size.
   const scale = Platform.isTV && focusRoom && !directory && state.focus && !host.env.still ? 1 + focusRoom / size : 1;
+  const artwork = artworkPresentation(card.posterFit);
   return (
     <FocusPressable ref={connect} {...handlers} accessibilityRole="button" accessibilityLabel={label}
       nativeID={id} testID={id}
@@ -199,7 +201,7 @@ function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeigh
       onPress={() => { notePress(button.current, pressKey); onPress(); }}
       style={[{ width: size, height: size + labelHeight, borderRadius: radius, transform: [{ scale }] }, style?.({ focus: state.focus, hover: state.hover })]}>
       <View style={{ height: size, borderRadius: radius, backgroundColor: m.ui.raised, overflow: 'hidden', alignItems: 'stretch', justifyContent: 'center' }}>
-        {card.poster ? <Image source={host.image(card.poster)} contentFit="cover" recyclingKey={card.id} style={{ flex: 1 }} />
+        {card.poster ? <Image source={host.image(card.poster)} contentFit={artwork.contentFit} recyclingKey={card.id} style={artwork.frame} />
           : <Text numberOfLines={1} style={m.text({ 'text-align': 'center', color: '$ui.inkQuiet' })}>{card.name}</Text>}
         {Platform.isTV && state.focus ? <View pointerEvents="none" style={{ position: 'absolute', inset: 0, borderRadius: radius, borderWidth: 3, borderColor: m.ui.ink }} /> : null}
       </View>

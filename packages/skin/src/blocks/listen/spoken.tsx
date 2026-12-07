@@ -125,7 +125,7 @@ function ResumeCard({ card, width }: { card: Card; width: string }) {
       contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 10 }}>
       {() => (
         <>
-          <View pointerEvents="none"><Cover uri={card.poster} shape="square" size={tv ? 88 : 72} title={card.name} accent={card.accent} lift={0.3} /></View>
+          <View pointerEvents="none"><Cover uri={card.poster} fit={card.posterFit} shape="square" size={tv ? 88 : 72} title={card.name} accent={card.accent} lift={0.3} /></View>
           <View pointerEvents="none" style={{ flex: 1, minWidth: 0, gap: 4 }}>
             <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '19px' : '15px', 'font-weight': '700', color: '$ui.ink' })}>{card.name}</Text>
             {from ? <Text numberOfLines={1} style={m.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{from}</Text> : null}
@@ -252,7 +252,7 @@ export function AudiobookView({ card }: { card: Card; detail?: DetailModel }) {
     <View testID="spoken-audiobook">
       <Wash accent={card.accent} image={card.poster} />
       <View style={{ paddingHorizontal: pad(m) }}>
-        <Header eyebrow={msg(roleLabel(card))} title={card.name} cover={<Cover uri={card.poster} shape="square" size={coverSize(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={2} />}>
+        <Header eyebrow={msg(roleLabel(card))} title={card.name} cover={<Cover uri={card.poster} fit={card.posterFit} shape="square" size={coverSize(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={2} />}>
           <Credits card={card} />
           <SpokenFacts card={card} />
           <SpokenProgress card={card} />
@@ -431,7 +431,7 @@ export function ShowView({ card }: { card: Card }) {
     <View testID="spoken-show">
       <Wash accent={card.accent} image={card.poster} />
       <View style={{ paddingHorizontal: pad(m) }}>
-        <Header eyebrow={msg(roleLabel(card))} title={card.name} cover={<Cover uri={card.poster} shape="square" size={coverSize(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={2} />}>
+        <Header eyebrow={msg(roleLabel(card))} title={card.name} cover={<Cover uri={card.poster} fit={card.posterFit} shape="square" size={coverSize(m)} title={card.name} byline={card.media?.byline} accent={card.accent} lift={2} />}>
           <Credits card={card} />
           <SpokenFacts card={card} />
         </Header>
@@ -452,7 +452,7 @@ export function CollectionView({ card }: { card: Card }) {
     <View testID="spoken-collection">
       <Wash accent={card.accent} image={card.poster} />
       <View style={{ paddingHorizontal: pad(m) }}>
-        <Header eyebrow={msg(roleLabel(card))} title={card.name} cover={<Cover uri={card.poster} shape="square" size={coverSize(m)} title={card.name} accent={card.accent} lift={2} />}>
+        <Header eyebrow={msg(roleLabel(card))} title={card.name} cover={<Cover uri={card.poster} fit={card.posterFit} shape="square" size={coverSize(m)} title={card.name} accent={card.accent} lift={2} />}>
           <Credits card={card} />
           <SpokenFacts card={card} />
         </Header>

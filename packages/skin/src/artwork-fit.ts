@@ -1,0 +1,20 @@
+import type { ImageContentFit } from 'expo-image';
+
+export type ArtworkFit = 'cover' | 'contain';
+
+const containInset = 12;
+
+/** The image occupies an inset rectangle for contain art, revealing the existing surface. */
+export function artworkPresentation(fit: ArtworkFit | undefined, defaultFit: ImageContentFit = 'cover') {
+  const inset = fit === 'contain' ? containInset : 0;
+  return {
+    contentFit: fit ?? defaultFit,
+    inset,
+    frame: { position: 'absolute', top: inset, right: inset, bottom: inset, left: inset } as const,
+  };
+}
+
+export function artworkFitBinding(source: string): string {
+  const slot = /^\{((?:card|hero|detail)\.(?:poster|backdrop|thumbnail))\}$/.exec(source);
+  return slot ? `${slot[1]}Fit` : '';
+}

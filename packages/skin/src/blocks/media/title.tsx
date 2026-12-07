@@ -1,4 +1,5 @@
 import { Image, type ImageSource } from 'expo-image';
+import { artworkPresentation, type ArtworkFit } from '../../artwork-fit';
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView, Text, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 import { msg, type Card } from '@vela/core';
@@ -12,8 +13,8 @@ import { MediaContentHeight, MediaFrameViewport } from './viewport';
 /** The page: its colour wash from the cover, a blurred cover behind the hero, the back control.
  * Framed, the document's title frame is the page: the wash and the content scroll in its region
  * and the frame's own close control closes it. */
-export function MediaFrame({ framed, accent, backdrop, wideArt, backdropComponents, children, titleActions }: {
-  framed: boolean; accent: string; backdrop: string; wideArt: boolean; backdropComponents?: [number, number]; children: ReactNode; titleActions?: ReactNode;
+export function MediaFrame({ framed, accent, backdrop, backdropFit, wideArt, backdropComponents, children, titleActions }: {
+  framed: boolean; accent: string; backdrop: string; backdropFit?: ArtworkFit; wideArt: boolean; backdropComponents?: [number, number]; children: ReactNode; titleActions?: ReactNode;
 }) {
   const host = useHost();
   const m = useMediaLook();
@@ -26,15 +27,18 @@ export function MediaFrame({ framed, accent, backdrop, wideArt, backdropComponen
   const contentHeight = viewport?.height === undefined ? undefined : Math.max(0, viewport.height - paddingTop);
   const content = viewport ? <MediaContentHeight.Provider value={contentHeight}>{children}</MediaContentHeight.Provider> : children;
   const backdropSource = useMemo(() => backdrop ? host.image(backdrop) : undefined, [backdrop, host.image]);
+  const { frame, contentFit } = artworkPresentation(backdropFit);
+  const contain = backdropFit === 'contain';
   const backdropStyle: ImageStyle = {
     position: 'absolute', top: wideArt ? 0 : -80, left: wideArt ? 0 : -80, right: wideArt ? 0 : -80, bottom: 0,
+    ...(contain ? frame : {}),
     opacity: wideArt ? 0.6 : backdropComponents ? 0.52 : 0.42,
   };
   const wash = (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: wideArt ? Math.min(640, m.height * 0.8) : 620, overflow: 'hidden' }}>
-      {backdropSource ? backdropComponents
+      {backdropSource ? backdropComponents && !contain
         ? <CoverColorBackdrop key={backdrop} source={backdropSource} components={backdropComponents} style={backdropStyle} transition={framed ? 240 : 0} />
-        : <Image source={backdropSource} contentFit="cover" blurRadius={wideArt ? 0 : 70} transition={framed ? 240 : 0} style={backdropStyle} />
+        : <Image source={backdropSource} contentFit={contentFit} blurRadius={wideArt || contain ? 0 : 70} transition={framed ? 240 : 0} style={backdropStyle} />
         : null}
       <View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
         m.box({ 'background-image': `linear-gradient(180deg, ${alpha(tint, 0.34)} 0%, ${alpha(m.ui.page, 0.55)} 55%, ${m.ui.page} 100%)` })]} />

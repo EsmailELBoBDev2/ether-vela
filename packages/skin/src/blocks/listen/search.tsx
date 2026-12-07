@@ -368,7 +368,7 @@ function TopResult({ card }: { card: Card }) {
         tv ? { borderWidth: 2, borderColor: focus ? m.ui.ink : 'transparent', transform: [{ scale: focus ? 1.02 : 1 }] } : {}, transition('background-color, transform', 160)]}
       contentStyle={{ padding: m.small ? 16 : 20, gap: 16, minHeight: tv ? 260 : m.small ? 180 : 220 }}>
       {lit => <>
-        <View pointerEvents="none"><Cover uri={card.poster} shape={round ? 'round' : 'square'} size={size} title={card.name} accent={card.accent} lift={0.6} /></View>
+        <View pointerEvents="none"><Cover uri={card.poster} fit={card.posterFit} shape={round ? 'round' : 'square'} size={size} title={card.name} accent={card.accent} lift={0.6} /></View>
         <View pointerEvents="none" style={{ gap: 6, paddingRight: 64 }}>
           <Text numberOfLines={2} style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': tv ? '34px' : m.small ? '24px' : '30px', 'line-height': '1.1', color: '$ui.ink', 'letter-spacing': '-0.01em' })}>{card.name}</Text>
           <Text numberOfLines={1} style={m.text({ 'font-size': tv ? '18px' : '14px', color: '$ui.inkSecondary' })}>{line}</Text>

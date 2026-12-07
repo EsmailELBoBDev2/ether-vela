@@ -103,7 +103,7 @@ function CoverBlock({ props, read }: { props: Props; read: RecordReader }) {
     case 'duplicates': return <DuplicatesCover size={size} />;
     case 'mosaic': return <Mosaic tracks={cardsOf(props.value('tracks'), read)} size={size} poster={props.text('poster') || card?.poster || undefined} />;
     default:
-      return card ? <Cover uri={card.poster} shape={kind} size={kind === 'book' ? Math.round(size / 1.5) : size} title={card.name} accent={card.accent} lift={lift}
+      return card ? <Cover uri={card.poster} fit={card.posterFit} shape={kind} size={kind === 'book' ? Math.round(size / 1.5) : size} title={card.name} accent={card.accent} lift={lift}
         {...(props.bool('byline') ? { byline: card.media?.byline } : {})} /> : null;
   }
 }

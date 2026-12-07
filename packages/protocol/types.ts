@@ -173,6 +173,8 @@ export interface QuickPollRequest extends Mutation { secret: string; device: Dev
 export interface QuickApproveRequest extends Mutation { code: string }
 export interface ArtworkRef {
   id: ID; kind: 'poster' | 'backdrop' | 'thumb' | 'logo' | 'still' | 'person' | 'channel' | 'resume'; tag: string;
+  /** Display fit for this artwork. Omit to use cover. */
+  fit?: 'cover' | 'contain';
   /** Positive dimensions describe delivered pixels; 0/0 means an unmeasured source. */
   sizes: { width: number; height: number; url: string }[]; blurHash?: string; thumbHash?: string; color?: string;
 }
