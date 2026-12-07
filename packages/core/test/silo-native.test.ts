@@ -139,3 +139,32 @@ test('maps signed native HLS and direct file plans and keeps progress on the act
   expect(stopIds[1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   expect(new Set(stopIds).size).toBe(2);
 });
+
+test('subtitle IDs use the same inventory indexes as native track selection', async () => {
+  const titleId = silo.home.sections.find(section => section.section_type === 'recently_added')!.items[0]!.content_id;
+  const { hls, versions } = silo.playback;
+  const selected = { id: 'playable', index: 1 };
+  const decision = { ...hls, playback_plan: { ...hls.playback_plan,
+    subtitle: { inventory: [{ track_id: 'unplayable', unplayable: true }, { track_id: 'playable', codec: 'vtt' }] },
+    selected_tracks: { ...hls.playback_plan.selected_tracks, subtitle: selected },
+  } };
+  const calls = routeFetch({
+    [`GET /api/v2/catalog/items/${titleId}/versions`]: versions,
+    'GET /api/v2/playback/capabilities': { installation_id: 'installation', protocol_versions: [3] },
+    'POST /api/v2/playback/start': decision,
+    [`POST /api/v2/playback/${hls.session_id}/replan`]: decision,
+  });
+  const adapter = new SiloAdapter(base, new FakeCredentials({ ...tokens(), viewer: profile }), () => {});
+  const client = { device, protocolVersions: [0], containers: ['mp4'], videoCodecs: ['h264'],
+    audioCodecs: ['aac'], subtitleFormats: ['vtt'], hls: true, mse: true };
+  const first = await adapter.startPlayback({ titleId, client, idempotencyKey: 'start-subtitles' });
+  expect(first.subtitleTracks.map(track => track.id)).toEqual(['subtitle:1']);
+  expect(first.selectedSubtitleTrackId).toBe('subtitle:1');
+  const command = { kind: 'tracks', sourceGeneration: first.sourceGeneration, seekGeneration: first.seekGeneration } as const;
+  await expect(adapter.changeTracks(first.sessionId, { ...command, subtitleTrackId: 'subtitle:0', idempotencyKey: 'invalid' }))
+    .rejects.toHaveProperty('status', 400);
+  await adapter.changeTracks(first.sessionId, { ...command, subtitleTrackId: 'subtitle:1', idempotencyKey: 'valid' });
+  expect(calls.filter(call => call.url.pathname.endsWith('/replan'))).toEqual([
+    expect.objectContaining({ body: expect.objectContaining({ selected_tracks: expect.objectContaining({ subtitle: selected }) }) }),
+  ]);
+});
