@@ -125,7 +125,7 @@ export function permittedMediaURL(input: string | URL, authorization?: MediaAuth
  * never escape the exact approved origin/base path. Assets use ordinary fetch. */
 export function authorizedMediaFetch(auth?: MediaAuthorization, lifetime?: AbortSignal): MediaFetch {
   return async (input, init) => {
-    lifetime?.throwIfAborted();
+    if (lifetime?.aborted) throw aborted();
     const url = permittedMediaURL(input instanceof Request ? input.url : String(input), auth);
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     if (auth) for (const [name, value] of Object.entries(auth.headers)) headers.set(name, value);
@@ -144,8 +144,17 @@ export function authorizedMediaFetch(auth?: MediaAuthorization, lifetime?: Abort
       });
       if (response.url) permittedMediaURL(response.url, auth);
       return response;
-    } catch (error) {
-      if (signal?.aborted) throw aborted();
+    } catch {
+      if (lifetime?.aborted) throw aborted();
+      if (requestSignal?.aborted) {
+        // Retain the classification, since browsers may reject with a generic AbortError.
+        // Abort reasons can contain private transport details.
+        const reason: unknown = requestSignal.reason;
+        if (reason instanceof DOMException && reason.name === 'TimeoutError')
+          throw new DOMException('Media request timed out', 'TimeoutError');
+        if (reason instanceof TypeError) throw new TypeError('Media request interrupted');
+        throw new DOMException('Media request aborted', 'AbortError');
+      }
       throw new TypeError('Media request failed');
     }
   };

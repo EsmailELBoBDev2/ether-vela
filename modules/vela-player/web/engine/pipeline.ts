@@ -179,8 +179,9 @@ export class SegmentPipeline {
     timeoutMs = 12000,
   ): Promise<ArrayBuffer> {
     const started = performance.now();
+    const timeout = AbortSignal.timeout(timeoutMs);
     const response = await this.fetcher(url, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+      signal: AbortSignal.any([signal, timeout]),
       credentials: 'same-origin',
     });
     if (!response.ok) {
@@ -204,6 +205,8 @@ export class SegmentPipeline {
         }
       } catch (error) {
         await reader.cancel().catch(() => {});
+        cancelled(signal);
+        timeout.throwIfAborted();
         throw error;
       } finally {
         reader.releaseLock();
@@ -235,7 +238,9 @@ export class SegmentPipeline {
           return await this.fetchBytes(url, signal, progress);
         } catch (error) {
           cancelled(signal);
-          const retryable = error instanceof TypeError || (error instanceof PlaybackFault && error.retryable);
+          const retryable = error instanceof TypeError ||
+            (error instanceof DOMException && error.name === 'TimeoutError') ||
+            (error instanceof PlaybackFault && error.retryable);
           if (!retryable || attempt >= 2 || performance.now() >= deadline) throw error;
           this.retrying = true;
           this.networkRetries++;
@@ -374,7 +379,7 @@ export class SegmentPipeline {
     this.onRendition(rendition);
     this.buffer = media.addSourceBuffer(rendition.mime);
     if (useParts) {
-      await this.runParts(rendition, list, preparedInit, this.startLiveAtEdge ? undefined : position, signal);
+      await this.runParts(rendition, list, preparedInit, this.startLiveAtEdge ? undefined : position, signal, positioned);
       return;
     }
     if (rendition.audioGroupId) {
@@ -424,6 +429,8 @@ export class SegmentPipeline {
             seekingTo = null;
             sequence = list.segments.find(segment => segment.start + segment.duration > landing.bufferedEnd + 0.05)?.sequence
               ?? list.segments.at(-1)!.sequence + 1;
+          } else {
+            await this.audio?.reposition(signal);
           }
         }
       }
@@ -655,13 +662,23 @@ export class SegmentPipeline {
 
   private async runParts(
     rendition: Rendition, list: Playlist, preparedInit: { url: string; bytes: ArrayBuffer } | undefined,
-    position: number | undefined, signal: AbortSignal,
+    position: number | undefined, signal: AbortSignal, positioned?: () => void,
   ) {
     const buffer = this.buffer!;
     let previous: LivePart | undefined;
     let init = '';
     let calibrated = this.liveWindowStart !== null;
     let playingPosition: number | null = position ?? this.publishedEdge! - list.lowLatency!.holdBack;
+    const land = () => {
+      if (playingPosition === null) return false;
+      const landing = liveSeekLanding(playingPosition, timeRanges(buffer.buffered));
+      if (!landing) return false;
+      if (this.video.currentTime !== landing.position) this.video.currentTime = landing.position;
+      playingPosition = null;
+      positioned?.();
+      positioned = undefined;
+      return true;
+    };
     while (!signal.aborted) {
       const mode = list.lowLatency;
       if (!mode) {
@@ -682,13 +699,7 @@ export class SegmentPipeline {
       if (this.pendingLiveSeek !== null) {
         playingPosition = this.pendingLiveSeek;
         this.pendingLiveSeek = null;
-        const landing = liveSeekLanding(playingPosition, timeRanges(buffer.buffered));
-        if (landing) {
-          this.video.currentTime = landing.position;
-          playingPosition = null;
-        } else {
-          previous = undefined;
-        }
+        if (!land()) previous = undefined;
       }
       if (!this.streamingAllowed || (playingPosition === null && bufferAhead(this.video) >= mode.holdBack + mode.partTarget)) {
         await delay(50, signal);
@@ -749,13 +760,7 @@ export class SegmentPipeline {
         this.published(list, true);
         calibrated = true;
       }
-      if (playingPosition !== null) {
-        const landing = liveSeekLanding(playingPosition, timeRanges(buffer.buffered));
-        if (landing) {
-          if (this.video.currentTime !== landing.position) this.video.currentTime = landing.position;
-          playingPosition = null;
-        }
-      }
+      land();
       const evictBefore = this.video.currentTime - 15;
       if (evictBefore > 0 && buffer.buffered.length && buffer.buffered.start(0) < evictBefore - 5) {
         await mutation(buffer, signal, () => buffer.remove(0, evictBefore));
