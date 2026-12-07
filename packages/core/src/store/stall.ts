@@ -75,6 +75,10 @@ export interface StallWatch {
   moved: number;
   /** Paused or ended: the viewer is not waiting, so nothing is due. */
   idle: boolean;
+  /** Playback has presented at the current source and seek generations. */
+  presented?: boolean;
+  /** Last change to the media clock, including advances below the stall progress threshold. */
+  tailMoved?: number;
   /** The server says the session's media is still being prepared. */
   serverPreparing: boolean;
   /** Where playback was first seen moving in this attempt, for PLAYED_SECONDS. */
@@ -153,20 +157,25 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const buffered = measure(last?.buffered ?? Number.NEGATIVE_INFINITY, bufferedEnd(sample));
   const ahead = measure(last?.ahead ?? Number.NEGATIVE_INFINITY, sample.bufferAheadSeconds ?? Number.NEGATIVE_INFINITY);
   const load = measure(last?.load ?? Number.NEGATIVE_INFINITY, sample.loadProgress ?? Number.NEGATIVE_INFINITY);
+  const generations = `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`;
   const marks: Marks = {
     state,
-    position: sample.position ?? last?.position,
+    position: sample.position ?? (generations === last?.generations && last.seekTarget === null ? last.position : undefined),
     seekTarget: sample.seekTarget ?? null,
     buffered: buffered.mark,
     ahead: ahead.mark,
     throughput: sample.throughputBps ?? null,
     load: load.mark,
     preparation: sample.preparation ?? null,
-    generations: `${sample.sourceGeneration ?? ''}:${sample.seekGeneration ?? ''}`,
+    generations,
   };
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
     ...watch, idle: false, marks,
+    presented: marks.seekTarget === null && (state === 'playing' ||
+      (!watch.idle && marks.generations === last?.generations && watch.presented === true)),
+    tailMoved: watch.idle || marks.position !== last?.position || marks.generations !== last?.generations ||
+      marks.seekTarget !== last?.seekTarget ? now : watch.tailMoved,
     sourceRetryFrom: newSeek || last?.state === 'paused' ? null : watch.sourceRetryFrom,
     retriedSource: newSeek ? false : watch.retriedSource,
     triedRemux: newSeek ? false : watch.triedRemux,
@@ -289,6 +298,21 @@ export function stallDeadline(watch: StallWatch, live = false): number | null {
   // Give the session watchdog its usual deadline to replace that session.
   const eventDeadline = live && !watch.eventsDown ? watch.played + quiet : Math.max(watch.played + quiet, reconnectDeadline);
   return Math.min(deadline, eventDeadline);
+}
+
+/** An overrunning clock or a stationary playhead at the end of a finite title can finish before recovery. */
+export function tailDeadline(watch: StallWatch, duration: number | undefined): number | null {
+  const { marks } = watch;
+  const position = marks?.position;
+  if (!marks || marks.seekTarget !== null || marks.state === 'ended' || marks.state === 'failed' ||
+      duration === undefined || !Number.isFinite(duration) || duration <= 0 ||
+      position === undefined || !Number.isFinite(position)) return null;
+  // Some engines keep advancing their clock after their last frame. Once past the title's
+  // duration by more than a second, completion is due immediately.
+  if (position > duration + 1) return 0;
+  if (watch.idle || !watch.presented || (marks.state !== 'playing' && marks.state !== 'buffering') ||
+      position < Math.max(duration / 2, duration - 2)) return null;
+  return (watch.tailMoved ?? watch.moved) + 3_000;
 }
 
 /** At the deadline (or after a failure the engine could not ride out): restart, or tell the viewer. */

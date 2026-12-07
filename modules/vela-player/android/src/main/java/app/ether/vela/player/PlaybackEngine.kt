@@ -248,6 +248,11 @@ internal class Media3Engine(
     })
     player.addListener(object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) { update() }
+      override fun onPlaybackStateChanged(playbackState: Int) {
+        if (!preview && playbackState == Player.STATE_ENDED) {
+          Log.i("vela-media3", "ended positionMs=${player.currentPosition} durationMs=${player.duration} tunneling=${player.isTunnelingEnabled}")
+        }
+      }
       override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (playWhenReady) {
           audioRecovery.requestPlay(true)
