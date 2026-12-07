@@ -16,6 +16,18 @@ export function mediaRetryAfter(value: string | null, now = Date.now()): number 
   return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
 }
 
+export class MediaReadError extends TypeError {
+  readonly kind = 'network';
+}
+
+export function isMediaReadError(error: unknown): boolean {
+  for (let depth = 0; error instanceof Error && depth < 8; depth++, error = error.cause) {
+    if (error instanceof MediaReadError || (error instanceof DOMException && error.name === 'TimeoutError'))
+      return true;
+  }
+  return false;
+}
+
 export class MediaHttpError extends Error {
   constructor(readonly httpStatus: number, readonly retryAfterMs?: number, reason?: string) {
     super(reason ? `HTTP ${httpStatus}: ${reason}` : `Media HTTP ${httpStatus}`);

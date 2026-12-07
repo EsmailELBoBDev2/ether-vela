@@ -360,8 +360,10 @@ export class LiveController {
     this.tile.restart(channelId);
   }
 
-  tileFailed(sessionId: string): void {
-    if (this.tile.ownsSurface('preview', sessionId)) this.tile.fail();
+  tileFailed(sessionId: string, refusedRevision?: number): void {
+    if (!this.tile.ownsSurface('preview', sessionId)) return;
+    if (refusedRevision !== undefined && this.tile.view().plan?.revision !== refusedRevision) return;
+    this.tile.fail();
   }
 
   // ---- Flicking ----

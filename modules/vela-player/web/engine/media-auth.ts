@@ -1,3 +1,4 @@
+import { MediaReadError } from './read-retry';
 import { redactMediaError } from '../../src/media-error';
 /** Host-private credentials. Never put this object in a playback plan/readout. */
 export interface MediaAuthorization {
@@ -133,8 +134,9 @@ export function authorizedMediaFetch(auth?: MediaAuthorization, lifetime?: Abort
     const signal = lifetime
       ? AbortSignal.any([lifetime, ...(requestSignal ? [requestSignal] : [])])
       : requestSignal;
+    let response: Response;
     try {
-      const response = await fetch(url, {
+      response = await fetch(url, {
         ...init,
         headers,
         signal,
@@ -142,8 +144,6 @@ export function authorizedMediaFetch(auth?: MediaAuthorization, lifetime?: Abort
         redirect: 'error',
         referrerPolicy: 'no-referrer',
       });
-      if (response.url) permittedMediaURL(response.url, auth);
-      return response;
     } catch {
       if (lifetime?.aborted) throw aborted();
       if (requestSignal?.aborted) {
@@ -152,11 +152,14 @@ export function authorizedMediaFetch(auth?: MediaAuthorization, lifetime?: Abort
         const reason: unknown = requestSignal.reason;
         if (reason instanceof DOMException && reason.name === 'TimeoutError')
           throw new DOMException('Media request timed out', 'TimeoutError');
+        if (reason instanceof MediaReadError) throw new MediaReadError('Media request interrupted');
         if (reason instanceof TypeError) throw new TypeError('Media request interrupted');
         throw new DOMException('Media request aborted', 'AbortError');
       }
-      throw new TypeError('Media request failed');
+      throw new MediaReadError('Media request failed');
     }
+    if (response.url) permittedMediaURL(response.url, auth);
+    return response;
   };
 }
 export { redactMediaError };

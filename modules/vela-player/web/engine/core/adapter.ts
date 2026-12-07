@@ -6,7 +6,7 @@ import type { OriginalMedia } from '../universal/source';
 import { acquireCoreVideo, prewarmCoreVideo } from './render/warmup';
 import { abortable } from './async';
 import { mediaHTTPStatus } from './source/errors';
-import { mediaHttpError } from '../read-retry';
+import { isMediaReadError, mediaHttpError } from '../read-retry';
 import { PlaybackCore, type CoreState } from './runtime';
 import type { AudioTrack } from './types';
 import { canonicalAudioCodec } from '../universal/audio/packages';
@@ -102,7 +102,11 @@ export class UniversalRuntime implements OriginalBackend {
       (state) => this.publish(state),
       (error, position) => {
         if (!this.disposed)
-          options.onFailure(error.message, position / 1e6, { httpStatus: mediaHTTPStatus(error), retryAfterMs: mediaHttpError(error)?.retryAfterMs });
+          options.onFailure(error.message, position / 1e6, {
+            httpStatus: mediaHTTPStatus(error),
+            retryAfterMs: mediaHttpError(error)?.retryAfterMs,
+            kind: isMediaReadError(error) ? 'network' : undefined,
+          });
       },
       (callbacks) =>
         (this.videoRouter = new VideoDecoderRouter(

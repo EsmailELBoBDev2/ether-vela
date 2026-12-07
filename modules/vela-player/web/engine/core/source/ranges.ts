@@ -1,3 +1,4 @@
+import { MediaReadError } from '../../read-retry';
 import { DeliveryMeter, mediaCapWait } from './delivery';
 import { BandwidthEstimator } from '../../abr';
 import { abortable, delay } from '../async';
@@ -733,7 +734,7 @@ export class RangeReader implements ByteReader {
     run.request = requestAbort;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const arm = () => {
-      timer = setTimeout(() => requestAbort.abort(new TypeError('Original forward range stalled')), 10000);
+      timer = setTimeout(() => requestAbort.abort(new MediaReadError('Original forward range stalled')), 10000);
     };
     const disarm = () => {
       if (timer) clearTimeout(timer);
@@ -805,7 +806,8 @@ export class RangeReader implements ByteReader {
         }
       }
     } catch (error) {
-      if (requestAbort.signal.reason instanceof RangePreempt) throw requestAbort.signal.reason;
+      const reason: unknown = requestAbort.signal.reason;
+      if (reason instanceof RangePreempt || reason instanceof MediaReadError) throw reason;
       throw error;
     } finally {
       if (run.request === requestAbort) run.request = undefined;

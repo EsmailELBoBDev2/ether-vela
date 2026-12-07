@@ -100,6 +100,17 @@ test('a listings-only guide has no ambient tune and releases a preview or full w
     const closePreview = controller.open('guide');
     await Promise.resolve();
     expect(tuned).toEqual(['one']);
+    expect(controller.view().tile.plan?.revision).toBe(1);
+
+    // A delayed refusal from a different grant must leave the current preview alone.
+    controller.tileFailed('session-1', 0);
+    expect(controller.view().tile.plan?.sessionId).toBe('session-1');
+    expect(stopped).toEqual([]);
+
+    controller.tileFailed('session-1', 1);
+    expect(controller.view().tile.state).toBe('unavailable');
+    expect(controller.view().tile.plan).toBeNull();
+    expect(stopped).toEqual(['session-1']);
     closePreview();
     expect(stopped).toEqual(['session-1']);
     expect(controller.view().tile.state).toBe('off');
