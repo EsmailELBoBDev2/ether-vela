@@ -12,6 +12,7 @@ import { msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
 import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
 import { PX } from '../css';
+import { isTvFormFactor } from '../tv-focus';
 import { tvPixelScale } from '../tv-pixel-scale';
 import type { ScreenPress, SkinHost } from '../host';
 import { fill, type RNode } from '../resolve';
@@ -113,7 +114,7 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
     const id = `${doc.screen}/${doc.page}`;
     try {
       const scale = host.viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android' ? tvPixelScale(width, height) : PX);
-      const resolved = resolveScreenDocument(doc, { width, height, tv: Platform.isTV, platform: devicePlatform(), fold, scale, ...(host.viewport.pxStep ? { step: host.viewport.pxStep } : {}) },
+      const resolved = resolveScreenDocument(doc, { width, height, tv: isTvFormFactor(), platform: devicePlatform(), fold, scale, ...(host.viewport.pxStep ? { step: host.viewport.pxStep } : {}) },
         'en', resolveUi(ui), { skin });
       if (resolved.warnings.length) console.warn(`${id}: ${resolved.warnings.join('; ')}`);
       lastGood.current = { id, resolved };
@@ -278,8 +279,8 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
 
   const screenHost = useMemo<SkinHost>(() => ({
     ...host,
-    env: { ...host.env, canMultiview: !!actions.multiview, canPlay: true, isTV: Platform.isTV, platform: devicePlatform(),
-      form: formFactor({ width: host.viewport.width, height: host.viewport.height, tv: Platform.isTV, fold: foldOpen(host.viewport) }),
+    env: { ...host.env, canMultiview: !!actions.multiview, canPlay: true, isTV: isTvFormFactor(), platform: devicePlatform(),
+      form: formFactor({ width: host.viewport.width, height: host.viewport.height, tv: isTvFormFactor(), fold: foldOpen(host.viewport) }),
       fold: foldOpen(host.viewport) ? host.viewport.fold!.posture as 'book' | 'tabletop' : '' },
     screenPress: press,
     screenLinkRefusal,

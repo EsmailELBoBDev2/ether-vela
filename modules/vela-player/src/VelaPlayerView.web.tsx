@@ -65,12 +65,11 @@ function unsupported(message: string): Failure {
 
 const mountBrowserPlayback: Mount = (node, initial) => {
   const assetBaseURL = playerAssetBase();
-  if (!assetBaseURL) throw new Error('This build has no player assets');
   let props = initial;
   let disposed = false;
   let host: Mounted | undefined;
   void import('../web/engine/host').then(({ createWebPlayerHost }) => {
-    if (!disposed) host = createWebPlayerHost(node, props, { assetBaseURL, access: currentMediaAccess });
+    if (!disposed) host = createWebPlayerHost(node, props, { assetBaseURL: assetBaseURL ?? undefined, access: currentMediaAccess });
   }).catch(error => {
     if (!disposed) props.onError?.(unsupported(error instanceof Error ? error.message : 'The player could not start'));
   });

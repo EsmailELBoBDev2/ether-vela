@@ -159,7 +159,7 @@ export interface WebPlayerHost {
 export interface WebPlayerHostOptions {
   /** Where the player's static payload lives: `${baseUrl}/player/<digest>/` (decoder packages,
    * worklets, subtitle assets). Not a prop, so skins never see or set it. */
-  assetBaseURL: string;
+  assetBaseURL?: string;
   /** The trusted controller's current media access. */
   access(): MediaAccess | null;
 }
