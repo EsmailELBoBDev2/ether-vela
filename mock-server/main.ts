@@ -297,6 +297,7 @@ let videoPlaybackTrace: {
   starts: { sessionId?: string; sourceGeneration?: number; selectedVersionId?: string }[];
   observations: Record<string, number[]>;
   slowStartup?: { dropEvents: boolean; releaseAt: number };
+  stallFixedQuality?: boolean;
   stops: { sessionId: string; sourceGeneration: number }[];
 } | undefined;
 /**
@@ -1607,7 +1608,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       pending = { neverVerify: pendingMode === 'never', pathId };
     }
     const selectedVersionId = body.versionId ?? versionData?.selectedVersionId;
-    const s = await createSession(g.id, body, pending, versionData ? { ...versionData, selectedVersionId } : undefined);
+    const s = await createSession(g.id, body, pending, versionData ? { ...versionData, selectedVersionId } : undefined,
+      !!tracedStart && trace?.stallFixedQuality);
     if (pending && !s.plan.paths.some(p => p.id === pending.pathId)) { sessions.delete(s.plan.sessionId); fail('source', 'media_not_generated', 'Requested MSE fixture is unavailable'); }
     if (body.multiview && channel) { placeTile(body.multiview, channel.id, s.plan.sessionId); capTileHeight(s.plan, body.multiview); }
     if (channel) s.liveEvent = liveEventOnChannel(channel.id);
@@ -1754,7 +1756,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
           videoPlaybackTrace.stops.push({ sessionId: s.plan.sessionId, sourceGeneration: s.plan.sourceGeneration });
         }
       }
-      applyCommand(s, body); return json(s.plan);
+      applyCommand(s, body);
+      // Freeze only the outgoing session, as soon as its fixed rendition is authorized.
+      const qualityTrace = videoPlaybackTrace;
+      if (qualityTrace?.stallFixedQuality && qualityTrace.starts[0]?.sessionId === s.plan.sessionId &&
+          body.kind === 'switch' && /^quality-\d+p$/.test(s.plan.selectedPathId)) s.mediaFrozen = true;
+      return json(s.plan);
     }
   }
   fail('not-found', 'endpoint_not_found', 'Endpoint not found');
@@ -1899,10 +1906,11 @@ async function dispatch(req: Request): Promise<Response> {
     }
     if (url.pathname === '/__admin/video-playback-trace') {
       if (req.method === 'POST') {
-        const { titleId, slowStartup } = await req.json();
+        const { titleId, slowStartup, stallFixedQuality } = await req.json();
         if (typeof titleId !== 'string' || !titleId) return new Response(null, { status: 400 });
         videoPlaybackTrace = {
           titleId, starts: [], observations: {}, stops: [],
+          ...(stallFixedQuality === true ? { stallFixedQuality: true } : {}),
           ...(slowStartup === true ? { slowStartup: { dropEvents: true, releaseAt: 0 } } : {}),
         };
       }

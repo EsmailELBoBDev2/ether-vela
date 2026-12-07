@@ -147,6 +147,16 @@ interface Pick { at: V.PlaybackPlan; sent: SentOn; command: TracksCommand; origi
  * command, not a newer choice (`snapshot`). */
 interface Echo { from: Set<string | null>; to: string | null; sourceGeneration: number; file: string | undefined }
 
+interface FixedQuality { id: string; quality?: V.QualityTarget }
+
+function fixedPath(plan: V.PlaybackPlan, choice: FixedQuality | undefined): V.PlaybackPath | undefined {
+  if (!choice) return undefined;
+  const paths = plan.paths.filter(path => !path.adaptive && (path.readiness === 'ready' || path.readiness === 'on-demand'));
+  const quality = choice.quality;
+  return paths.find(path => path.id === choice.id) ?? (quality && paths.find(path =>
+    path.quality?.width === quality.width && path.quality?.height === quality.height));
+}
+
 interface Intent {
   run: object;
   target: PlaybackTarget;
@@ -246,6 +256,8 @@ export class Playback {
   /** The live owner can detach and reattach a replacement before its engine sees the startup seek. */
   private pendingTimeshiftRecovery?: PlaybackState['timeshiftRecovery'];
   private localTracks = false;
+  private fixedQuality?: FixedQuality;
+  private qualitySwitch = 0;
   private audio: string | undefined;
   private subtitle: string | null | undefined;
   /** The file `audio` and `subtitle` were chosen on and what those tracks were there (track-match.ts). */
@@ -544,6 +556,46 @@ export class Playback {
         return;
       }
     }
+    // Resolve the viewer's fixed path (or Automatic) before publishing the replacement.
+    const choice = this.recovering && target.kind === 'title' ? this.fixedQuality : undefined;
+    if (choice || intent.resumeAutomatic && !playerAdapts(plan)) {
+      const unavailable = new VelaError({ class: 'request', code: 'quality_unavailable',
+        message: msg('player.quality.adaptiveUnavailable'), retry: { allowed: false } }, 422);
+      let failure: { error: unknown } | undefined;
+      const switchPath = async (path: V.PlaybackPath, mode: 'fixed' | 'automatic') => {
+        if (plan.selectedPathId === path.id) return;
+        plan = connection.plan(await this.send(connection.adapter, plan.sessionId, {
+          kind: 'switch', pathId: path.id, atSeconds: plan.positionSeconds ?? (target.kind === 'title' ? target.positionSeconds ?? 0 : 0),
+          sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
+          idempotencyKey: `${intent.key}-${mode}`,
+        }, 'engine'));
+      };
+      const fixed = fixedPath(plan, choice);
+      if (fixed) await switchPath(fixed, 'fixed').catch(() => {});
+      const restored = fixed && plan.selectedPathId === fixed.id ? fixed : undefined;
+      if (!restored && !playerAdapts(plan) && this.run === run && epoch === this.session.epoch) {
+        try {
+          const automatic = adaptivePath(plan);
+          if (automatic) await switchPath(automatic, 'automatic');
+          if (!choice && !playerAdapts(plan)) throw unavailable;
+        } catch (error) {
+          if (!choice) failure = { error };
+        }
+      }
+      if (failure || this.run !== run || epoch !== this.session.epoch) {
+        this.stopped(plan.sessionId);
+        try {
+          await this.send(connection.adapter, plan.sessionId, { kind: 'stop', sourceGeneration: plan.sourceGeneration,
+            seekGeneration: plan.seekGeneration, idempotencyKey: `cancel-${intent.key}` });
+          this.held.delete(plan.sessionId);
+        } catch { /* Keep it held for cleanup if the server could not be reached. */ }
+        if (failure && this.run === run && epoch === this.session.epoch) {
+          this.failed({ ...intent, key: `recover-${randomId()}` }, failure.error, attempt, preparation);
+        }
+        return;
+      }
+      this.fixedQuality = restored;
+    }
     // A replacement session that already carries the viewer's tracks needs no command, and a live
     // re-tune gets none at all: its tracks are the new stream's (with new ids) and live sessions
     // refuse track commands. Only choices that name a track in the new plan are carried, by id on
@@ -626,37 +678,6 @@ export class Playback {
           }
           plan = this.withLocalTracks(plan);
         }
-      }
-    }
-    // The server can start a replacement on Original. Resolve its Automatic path before
-    // publishing the replacement to the engine, so the old mode survives the restart.
-    if (intent.resumeAutomatic && !playerAdapts(plan)) {
-      const unavailable = new VelaError({ class: 'request', code: 'quality_unavailable',
-        message: msg('player.quality.adaptiveUnavailable'), retry: { allowed: false } }, 422);
-      let failure: { error: unknown } | undefined;
-      try {
-        const automatic = adaptivePath(plan);
-        if (!automatic) throw unavailable;
-        plan = connection.plan(await this.send(connection.adapter, plan.sessionId, {
-          kind: 'switch', pathId: automatic.id, atSeconds: plan.positionSeconds ?? (target.kind === 'title' ? target.positionSeconds ?? 0 : 0),
-          sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-          idempotencyKey: `${intent.key}-automatic`,
-        }, 'engine'));
-        if (!playerAdapts(plan)) throw unavailable;
-      } catch (error) {
-        failure = { error };
-      }
-      if (failure || this.run !== run || epoch !== this.session.epoch) {
-        this.stopped(plan.sessionId);
-        try {
-          await this.send(connection.adapter, plan.sessionId, { kind: 'stop', sourceGeneration: plan.sourceGeneration,
-            seekGeneration: plan.seekGeneration, idempotencyKey: `cancel-${intent.key}` });
-          this.held.delete(plan.sessionId);
-        } catch { /* Keep it held for cleanup if the server could not be reached. */ }
-        if (failure && this.run === run && epoch === this.session.epoch) {
-          this.failed({ ...intent, key: `recover-${randomId()}` }, failure.error, attempt, preparation);
-        }
-        return;
       }
     }
     if (this.seriesTracks && this.recovering && target.kind === 'title' && !target.audio) {
@@ -1225,6 +1246,18 @@ export class Playback {
     return result;
   }
 
+  /** The engine can accept a pick of the active path without sending a switch. */
+  rememberActiveQuality(sessionId: string, pathId: string): void {
+    const { plan, target } = this.box.get().playback;
+    if (target?.kind !== 'title' || plan?.sessionId !== sessionId || plan.live || plan.selectedPathId !== pathId) return;
+    const path = plan.paths.find(candidate => candidate.id === pathId);
+    if (!path) return;
+    this.qualitySwitch++;
+    this.fixedQuality = path.adaptive ? undefined : { id: path.id, quality: path.quality };
+  }
+
+  get hasFixedQuality(): boolean { return this.fixedQuality !== undefined; }
+
   /**
    * A player's session command (seek, pause, track change, path switch, fallback, stop). `origin`
    * says whether the viewer asked for it (a quality pick) or the engine sent it on its own (an
@@ -1277,10 +1310,14 @@ export class Playback {
     const answered = (plan: V.PlaybackPlan | null) => {
       if (watch && this.stall && current.sessionId === sessionId && this.box.get().playback.sessionId === sessionId) this.stall = engineCommandAnswered(this.stall, plan);
     };
+    const at = current.plan?.sessionId === sessionId ? current.plan : undefined;
+    const qualityPath = origin === 'viewer' && current.target?.kind === 'title' && at && !at.live &&
+      command.kind === 'switch' && 'pathId' in command ? at.paths?.find(path => path.id === command.pathId) : undefined;
+    const qualitySwitch = qualityPath ? ++this.qualitySwitch : undefined;
+    const run = this.run;
     // A stale track command is retried at the generations of a fresh read that proves
     // the session still plays the same file and version. Retry only the kinds still
     // owned by the command and still wanted by the player.
-    const at = current.plan?.sessionId === sessionId ? current.plan : undefined;
     const sent: SentOn = { sessionId, sourceGeneration: at?.sourceGeneration, version: at?.sourceFailure === 'version_unavailable' ? undefined : at?.selectedVersionId,
       file: fileOf(at), versions: this.versionsTaken, plan: at, tracks: command.kind === 'tracks' ? command : undefined };
     let tracks = command.kind === 'tracks' && current.sessionId === sessionId ? command : undefined;
@@ -1341,6 +1378,10 @@ export class Playback {
         });
       if (pick) this.dropPick(pick);
       answered(plan);
+      if (qualityPath && qualitySwitch === this.qualitySwitch && this.run === run &&
+          this.box.get().playback.sessionId === sessionId && plan.selectedPathId === qualityPath.id) {
+        this.fixedQuality = qualityPath.adaptive ? undefined : { id: qualityPath.id, quality: qualityPath.quality };
+      }
       // An accepted seek is the viewer's place at its reply's position and generations, also behind the plan shown,
       // in place of a published plan taken as its answer, while its session is still the one shown.
       if (seek) {
@@ -2509,6 +2550,7 @@ export class Playback {
     this.liveCursor = undefined;
     this.liveTransportIntent = undefined;
     this.localTracks = false;
+    this.fixedQuality = undefined;
     this.audio = undefined;
     this.subtitle = undefined;
     this.audioChoice = undefined;

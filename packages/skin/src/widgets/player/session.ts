@@ -283,6 +283,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       viewerQuality.current = sessionIdRef.current;
       pendingQuality.current = nextId.current;
       pendingQualitySource.current = current && input.renditionId === `path:${current.selectedPathId}` ? current.sourceGeneration : undefined;
+      if (current && pendingQualitySource.current !== undefined) {
+        vela.playback.rememberActiveQuality(current.sessionId, current.selectedPathId);
+      }
       qualityPick.current = input.renditionId ?? 'auto';
       setPendingQualityId(qualityPick.current);
     }
@@ -498,7 +501,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       automated.current = null;
       return;
     }
-    if (!plan || viewerQuality.current === sessionId || deliverySwitch.current === sessionId || pendingVersionId
+    if (!plan || vela.playback.hasFixedQuality || viewerQuality.current === sessionId || deliverySwitch.current === sessionId || pendingVersionId
       || now - deliveryChecked.current < STEP_CHECK_MS) return;
     deliveryChecked.current = now;
     const last = automated.current;

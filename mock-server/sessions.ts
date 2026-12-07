@@ -149,7 +149,7 @@ export function episodeMarkers(recapPreviewMarkers = false): NonNullable<Playbac
     ...(recapPreviewMarkers ? [{ kind: 'preview', startSeconds: 173, endSeconds: 178 } as const] : []),
   ];
 }
-export async function createSession(owner: string, request: PlaybackRequest, pending?: { neverVerify: boolean; pathId: string }, versionData?: Pick<PlaybackPlan, 'selectedVersionId' | 'versions' | 'rememberedChoice'>): Promise<Session> {
+export async function createSession(owner: string, request: PlaybackRequest, pending?: { neverVerify: boolean; pathId: string }, versionData?: Pick<PlaybackPlan, 'selectedVersionId' | 'versions' | 'rememberedChoice'>, offerFixedPaths = false): Promise<Session> {
   const id = crypto.randomUUID(), token = crypto.randomUUID(), base = `/sessions/media/${id}/${token}`;
   const available = await Bun.file(`${mediaRoot}/master.m3u8`).exists();
   const tracks = ['en', 'es'].map((language, n) => ({ id: `audio-${language}`, kind: 'audio' as const, language, name: n ? 'Spanish · test tone' : 'English · test tone', codec: 'aac', channels: 2, default: n === 0 }));
@@ -169,7 +169,7 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
   // A client that adapts across an HLS master itself (Ether 0.3.25 features.adaptiveHLS) gets the multi-rendition
   // transcode as an adaptive path, and each of its rungs as a path of one quality beside it (Ether's fixed rungs), which
   // a viewer's explicit quality switches to.
-  const adaptive = request.client.features?.adaptiveHLS ? plan.paths.find(path => path.id === 'transcode') : undefined;
+  const adaptive = (offerFixedPaths || request.client.features?.adaptiveHLS) ? plan.paths.find(path => path.id === 'transcode') : undefined;
   if (adaptive) {
     adaptive.adaptive = true;
     for (const rung of adaptive.qualities) plan.paths.push({ id: `quality-${rung.height}p`, kind: 'transcode', transport: 'hls', readiness: 'ready',
