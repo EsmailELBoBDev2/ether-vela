@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { card, storedPlayerSettings } from '@vela/core';
 import { episodeSpoilerCard } from '../src/episode-spoilers';
+import { accessor, type Env } from '../src/vocabulary';
 
 const choices = { hideEpisodeStills: true, hideEpisodeSummaries: true, hideEpisodeNames: true };
 const episode = {
@@ -32,4 +33,11 @@ test('played and in-progress episodes, and other title kinds, retain their origi
   for (const item of [{ ...episode, played: true }, { ...episode, progressSeconds: 1 }, { ...episode, kind: 'movie' }]) {
     expect(episodeSpoilerCard(item, choices)).toBe(item);
   }
+});
+
+test('a card caption hides an unwatched episode name, and a season label still wins (#125)', () => {
+  const env = { episodeSpoilers: choices } as Env;
+  expect(accessor('card.name')!({ index: 0, card: episode } as never, env)).toBe('Episode 3');
+  expect(accessor('card.name')!({ index: 0, card: { ...episode, played: true } } as never, env)).toBe('Pressure Drop');
+  expect(accessor('card.name')!({ index: 0, card: episode, seasonLabel: 'Season 1' } as never, env)).toBe('Season 1');
 });

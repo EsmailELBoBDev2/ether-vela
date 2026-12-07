@@ -304,7 +304,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   /** The context parts as one line (series · season · episode), for a card too narrow for the links. */
   'card.contextLine': (c, e) => joinMeta(cardContextParts(c, e).map(part => part.label)),
   ...Object.fromEntries(CARD_FIELDS.flatMap(f => [[`card.${f}`, from('card', x => String(x[f]))], [`hero.${f}`, from('hero', x => String(x[f]))]])),
-  'card.name': c => c.seasonLabel ?? c.card?.name ?? '',
+  'card.name': (c, e) => c.seasonLabel ?? (c.card ? episodeSpoilerCard(c.card, e.episodeSpoilers).name : ''),
   'card.played': from('card', x => yes(watchedMark(x))),
   'card.episodeNumberLabel': from('card', x => x.episodeNumberLabel),
   'card.durationLabel': from('card', x => x.durationLabel),
