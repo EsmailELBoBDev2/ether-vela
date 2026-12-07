@@ -30,7 +30,7 @@ import Animated, { makeMutable, type SharedValue } from 'react-native-reanimated
 import type { Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type GroupState, type SkinHost } from './host';
-import { EscapeScope, focusElement, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
+import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type PaintStyle } from './focus-pressable';
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { isFocusVisible } from './focus-visible';
@@ -587,7 +587,8 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
   }
   // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
   // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
-  const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
+  const overflowNavMenu = node.role === 'navigation' && node.escape?.includes('more');
+  const anchoredNavMenu = inHeader && overflowNavMenu && !!rows.top?.includes('100%');
   if (anchoredNavMenu) rows.top = rows.top!.replace('100%', '0px');
   const sharesHero = mainHeader && headerSharesHero(node, { position: rows.position, zIndex: rows['z-index'] });
   const headerPaint = sharesHero && header.hero ? header.paint : null;
@@ -1002,7 +1003,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
       if (ctx.screen && host.screenPress) host.screenPress(screenPress(press, arg, node, ctx, env));
       else host.dispatch(press.action, arg);
       // press.focus: the element the action draws (a drawer's first row) takes focus once drawn.
-      if (focus && !(web && focus === 'vela-more-menu')) requestAnimationFrame(() => focusElement(focus));
+      if (focus) focusAfterPress(focus);
     });
     // A toggle opens what its flag names (a menu, a drawer): it says whether that is open.
     const toggledFlag = press?.action === 'toggle' && press.arg ? fill(press.arg, ctx, env) : '';
@@ -1179,7 +1180,7 @@ export function Box({ node, ctx, route, after, hero, measure, cardExpansion, ren
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
         navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
-        webNavMenuId={web && node.id === 'vela-more-menu' ? node.id : undefined}
+        webNavMenuId={web && overflowNavMenu ? a11y.nativeID : undefined}
         guidedTVModal={tvModal}>
         {element}
       </EscapeScope>

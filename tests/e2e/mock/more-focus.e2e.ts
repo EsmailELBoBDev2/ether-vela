@@ -46,4 +46,29 @@ describe('More destinations', () => {
     await trigger.click();
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
   });
+
+  test('Jelly Twin’s header-anchored More keeps focus when its first row moves onto the bar', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.getByTestId('profile-menu').press('Enter');
+    await page.getByTestId('skin-picker').press('Enter');
+    await page.getByRole('button', { name: 'Jelly Twin', exact: true }).click();
+    await page.getByTestId('jt-search-button').waitFor({ state: 'visible' });
+    await browser.setViewport({ width: 900, height: 800 });
+    await app.open('/vela/library/audiobooks');
+    await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
+    const trigger = page.getByTestId('nav-more');
+    await trigger.press('Enter');
+    const first = page.locator('#jt-more-menu [data-testid^="nav-more-"]').first();
+    await first.waitFor({ state: 'visible' });
+    await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
+    const firstDestination = await first.getAttribute('data-testid');
+
+    await browser.setViewport({ width: 1150, height: 800 });
+    await expect.poll(() => first.evaluate((row, previous) =>
+      row === document.activeElement && row.getAttribute('data-testid') !== previous, firstDestination)).toBe(true);
+    await page.keyboard.press('Escape');
+    await first.waitFor({ state: 'hidden' });
+    await expect.poll(() => trigger.evaluate(row => row === document.activeElement)).toBe(true);
+  });
 });
