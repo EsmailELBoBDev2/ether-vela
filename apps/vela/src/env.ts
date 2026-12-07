@@ -61,8 +61,8 @@ export function environment({ state, view, live, route, entry, library, width, h
     canVisualize: canVisualize === true,
     viewer: state.auth.viewer,
     viewerAvatar: home.value?.viewerAvatar ?? '',
-    section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'calendar' ? CALENDAR_DESTINATION : route === 'screen' ? screenDestinationId(entry) : 'home',
-    query: state.search.query,
+    section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'calendar' ? CALENDAR_DESTINATION : route === 'screen' ? screenDestinationId(entry) : route === 'search' ? 'search' : 'home',
+    query: route === 'home' ? '' : state.search.query,
     small: width < 640,
     landscapePhone: isLandscapePhone(width, height ?? 0, Platform.isTV || (Platform.OS === 'ios' && Platform.isPad)),
     shortLandscape: !Platform.isTV && width < 1600 && height !== undefined && width > height && height < 500,
@@ -95,8 +95,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     entry,
     flags: view.flags,
     rowLoading: home.rowsLoading,
-    // Search draws in home's view, and on Apple TV's own search route.
-    search: route === 'home' || route === 'search' ? searchView(state.search, searchServers(state).length >= 2 && !state.search.library) : undefined,
+    search: route === 'search' ? searchView(state.search, searchServers(state).length >= 2 && !state.search.library) : undefined,
     live,
     // Only home draws heroes: its hero preview starting or stopping need not redraw other routes.
     preview: { cardId: state.previews.cardId, rowId: state.previews.rowId, heroId: route === 'home' ? state.previews.heroId : '' },
@@ -115,9 +114,9 @@ export function createEnvironmentReader() {
         .find(card => card.showId === entry && card.kind === 'episode' && card.progressSeconds > 0 && !card.played)
       : undefined;
     const season = inlineSeason(title?.value);
-    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, state.search.query,
+    const inputs = [appRenderTier(), state.auth.viewer, state.auth.plexHomeAvailable, state.ownerFeatures, state.home, state.libraries.value, route === 'home' ? '' : state.search.query,
       state.auth.crossServerSearch, state.auth.phase, state.auth.serverKind, state.servers,
-      route === 'home' || route === 'search' ? state.search : undefined, title, state.titles[season],
+      route === 'search' ? state.search : undefined, title, state.titles[season],
       resume, view.flags, view.heroIndex, view.heldHero, view.still,
       input.live, input.width, input.height, input.skinCount, input.skinName, input.app, state.auth.serverName, state.auth.serverVersion, state.servers.list.find(item => item.selected)?.kindLabel, library, state.previews.cardId, state.previews.rowId, route === 'home' ? state.previews.heroId : '', input.canVisualize, input.confirmExit, state.playerSettings.trailerPreviews,
       state.playerSettings.episodeSpoilers, state.auth.serverId, state.auth.viewerId, viewerLibraryOrder(state), state.downloads.supported];

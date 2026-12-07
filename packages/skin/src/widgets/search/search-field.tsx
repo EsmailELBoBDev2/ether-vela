@@ -1,7 +1,4 @@
-// The foundation's search field: what home's `searchField` slot holds (docs/skin-schema.md), as
-// compiled Cinematic's SearchField drew it, on the document's ui look: a glass pill with the
-// search glyph, the query (env.query) and a clear button while there is one. A document that
-// draws its own field places the bare `searchInput` widget instead.
+// The shared Search page field, drawn in the active document's control style.
 import { FocusPressable as Pressable } from '../../focus';
 import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
@@ -16,17 +13,17 @@ import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search-ch
 import { useQueryText } from './query-text';
 import { searchTextAfterClear } from './clear-edit';
 import { resolveUi } from '../../resolve/ui';
-import { type Focusable } from '../../escape';
+import { focusElement, focusTarget, type Focusable } from '../../escape';
 import { useSearchFocus } from './use-search-focus';
 import { useSearchDoneFocus } from './done-focus';
-import { useRouteFocusContext } from '../../route-focus';
 import { RevealContext } from '../../tv-reveal';
-import { measure, useHost, type WidgetProps } from '../../host';
+import { measure, useHost } from '../../host';
 import { SYMBOLS } from '../../icons';
 import { fontSizeOf, textStyle } from '../../translate';
 import { placeholderRows } from './placeholder-text';
 import { searchLineBox } from './line-box';
-import { openSystemSearch, systemSearch } from './system-search';
+import { usePageTop } from '../../page-header';
+import { ScreenActive } from '../../screen-active';
 import { liteRender, liteShadow } from '../../device-tier';
 import { luminance } from '../../screen/colour';
 
@@ -42,7 +39,7 @@ function Glyph({ symbol, size, color }: { symbol: 'search' | 'close'; size: numb
   );
 }
 
-export function SearchField({ ctx }: WidgetProps) {
+export function SearchField() {
   const host = useHost();
   const query = useQueryText();
   const ui = useMemo(() => resolveUi(host.doc.document.ui), [host.doc.document]);
@@ -87,14 +84,11 @@ export function SearchField({ ctx }: WidgetProps) {
     height: size.height,
     ...(compact ? { paddingLeft: 14, paddingRight: 4, gap: 10 } : null),
   };
-  // On TV, the field taking focus settles the route's first focus (results drawn as the viewer
-  // types never take it from the field), and on Android TV it is kept below the shell's bar.
-  const routeFocus = useRouteFocusContext();
+  // Keep the focused field in view when entering Search or returning from a result.
   const reveal = useContext(RevealContext);
   const frame = useRef<Focusable | null>(null);
   const fieldBounds = useRef<ComponentRef<typeof View>>(null);
   const onTvFocus = () => {
-    routeFocus?.focused();
     if (reveal && frame.current) reveal(frame.current);
   };
   const focus = (on: boolean, editing = !offersVelaSearchKeyboard()) => {
@@ -174,23 +168,27 @@ export function SearchField({ ctx }: WidgetProps) {
   // beside that destination, not inside it: the focus engine never focuses a focusable view's
   // subviews, so a clear button inside could not be reached.
   const [tvFocused, setTvFocused] = useState(false);
-  // Opening search folds what stands above the field (the hero's copy) and moves it up under the
-  // bar without a focus change: once the page has settled, a focused field is brought back below.
-  const searching = host.env.query !== '';
-  const held = focused || tvFocused;
+  const framed = Platform.isTV && !ownSearchKeyboard;
+  const active = useContext(ScreenActive);
+  const pageTop = usePageTop(host);
+  const setFlag = host.setFlag;
+  useEffect(() => () => setFlag('search-focused', false), [setFlag]);
+  const opened = useRef(false);
   useEffect(() => {
-    if (!reveal || !held) return;
-    const timer = setTimeout(() => frame.current && reveal(frame.current), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [searching]);
-  // The entry inside the field takes TV focus, but the field draws the ring (below) around its whole
-  // box: the shared focus look on the entry itself would show only as a line cut by the field's edge.
-  const system = systemSearch();
-  const framed = system || (Platform.isTV && !ownSearchKeyboard);
+    if (!framed) return;
+    return focusTarget('vela-search', reveal ?? undefined)(frame.current);
+  }, [framed, reveal]);
+  useEffect(() => {
+    if (!active || opened.current) return;
+    const task = requestAnimationFrame(() => {
+      opened.current = focusElement('vela-search');
+    });
+    return () => cancelAnimationFrame(task);
+  }, [active]);
   const Frame = framed ? PlainPressable : View;
   const tvProps = framed
     ? {
-        onPress: system ? () => openSystemSearch(host) : () => input.current?.focus(),
+        onPress: () => input.current?.focus(),
         onFocus: () => {
           setTvFocused(true);
           onTvFocus();
@@ -205,95 +203,93 @@ export function SearchField({ ctx }: WidgetProps) {
     : null;
 
   return (
-    <>
-    <View ref={fieldBounds} style={[styles.field, field, ring]}>
-      {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
-      {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
-      <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
-        <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        {system ? <Text numberOfLines={1} style={[quiet, lineBox]}>{placeholder}</Text> : <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
-          <TextField
-            ref={input}
-            focusBounds={fieldBounds}
-            value={query.text}
-            onChange={editQuery}
-            placeholder={placeholder}
-            placeholderTextColor={hintColor}
-            accessibilityLabel={msg('ui.searchYourLibrary')}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            testID={`search-${ctx.index}`}
-            nativeID="vela-search"
-            focusable
-            onSubmitEditing={() => submit()}
-            onKeyPress={keyPressed}
-            onFocus={() => focus(true)}
-            onBlur={() => {
-              clearing.current = undefined;
-              focus(false);
+    <View style={[styles.page, { paddingTop: pageTop + (compact ? 24 : 40), paddingHorizontal: compact ? 18 : 36 }]}>
+      <Text accessibilityRole="header" style={[text, { color: ui.ink, fontSize: compact ? 28 : 38, fontWeight: '700' }]}>{msg('ui.search')}</Text>
+      <View ref={fieldBounds} style={[styles.field, field, ring]}>
+        {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
+        {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
+        <Frame ref={frame as never} style={styles.entry} {...tvProps}>
+          <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
+          <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
+            <TextField
+              ref={input}
+              focusBounds={fieldBounds}
+              value={query.text}
+              onChange={editQuery}
+              placeholder={placeholder}
+              placeholderTextColor={hintColor}
+              accessibilityLabel={msg('ui.searchYourLibrary')}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              testID="search-0"
+              nativeID="vela-search"
+              focusable
+              onSubmitEditing={() => submit()}
+              onKeyPress={keyPressed}
+              onFocus={() => focus(true)}
+              onBlur={() => {
+                clearing.current = undefined;
+                focus(false);
+              }}
+              style={[inputText, styles.input, lineBox]}
+            />
+          </PlainPressable>
+        </Frame>
+        {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
+        {query.text !== '' ? (
+          <Pressable
+            // A browser click normally moves focus to the button before activating it.
+            {...(Platform.OS === 'web' ? { onMouseDown: (event: { preventDefault(): void }) => {
+              if (input.current?.isFocused()) event.preventDefault();
+            } } : {})}
+            onPress={() => {
+              clearQuery();
+              // On TV the button leaves with the text: focus goes back to the field, not nowhere.
+              if (Platform.isTV) requestAnimationFrame(() => {
+                if (ownSearchKeyboard) input.current?.focus();
+                else frame.current?.requestTVFocus?.();
+              });
             }}
-            style={[inputText, styles.input, lineBox]}
+            accessibilityRole="button"
+            accessibilityLabel={msg('ui.clearSearch')}
+            // A 44pt target around the 36pt mark, inside the field's own bounds.
+            hitSlop={compact ? 4 : undefined}
+            onHoverIn={() => setClearHover(true)}
+            onHoverOut={() => setClearHover(false)}
+            onFocus={() => setClearFocus(true)}
+            onBlur={() => setClearFocus(false)}
+            style={[
+              styles.clear,
+              compact ? { width: size.clear, height: size.clear } : null,
+              {
+                // Concentric with the field: its corner less the clear button's inset.
+                borderRadius: Math.max(0, radius - (size.height - size.clear) / 2),
+                backgroundColor: clearLit ? ui.ink : clearHover || clearFocus ? ui.controlHover : ui.control,
+              },
+            ]}
+          >
+            <Glyph symbol="close" size={compact ? 14 : 16} color={clearLit ? ui.inkInverse : ui.ink} />
+          </Pressable>
+        ) : null}
+        {typing ? (
+          <SearchKeyboard
+            label={msg('ui.searchYourLibrary')}
+            value={query.text}
+            placeholder={placeholder}
+            doneLabel="Done"
+            onDone={doneKeyboard}
+            onClose={closeKeyboard}
+            returnFocus={keyboardButton}
+            testID="search-0-keyboard"
           />
-        </PlainPressable>}
-      </Frame>
-      {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
-      {!system && query.text !== '' ? (
-        <Pressable
-          // A browser click normally moves focus to the button before activating it.
-          {...(Platform.OS === 'web' ? { onMouseDown: (event: { preventDefault(): void }) => {
-            if (input.current?.isFocused()) event.preventDefault();
-          } } : {})}
-          onPress={() => {
-            clearQuery();
-            // On TV the button leaves with the text: focus goes back to the field, not nowhere.
-            if (Platform.isTV) requestAnimationFrame(() => {
-              if (ownSearchKeyboard) input.current?.focus();
-              else frame.current?.requestTVFocus?.();
-            });
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={msg('ui.clearSearch')}
-          // A 44pt target around the 36pt mark, inside the field's own bounds.
-          hitSlop={compact ? 4 : undefined}
-          onHoverIn={() => setClearHover(true)}
-          onHoverOut={() => setClearHover(false)}
-          onFocus={() => setClearFocus(true)}
-          onBlur={() => setClearFocus(false)}
-          style={[
-            styles.clear,
-            compact ? { width: size.clear, height: size.clear } : null,
-            {
-              // Concentric with the field: its corner less the clear button's inset.
-              borderRadius: Math.max(0, radius - (size.height - size.clear) / 2),
-              backgroundColor: clearLit ? ui.ink : clearHover || clearFocus ? ui.controlHover : ui.control,
-            },
-          ]}
-        >
-          <Glyph symbol="close" size={compact ? 14 : 16} color={clearLit ? ui.inkInverse : ui.ink} />
-        </Pressable>
-      ) : null}
-      {typing ? (
-        <SearchKeyboard
-          label={msg('ui.searchYourLibrary')}
-          value={query.text}
-          placeholder={placeholder}
-          doneLabel="Done"
-          onDone={doneKeyboard}
-          onClose={closeKeyboard}
-          returnFocus={keyboardButton}
-          testID={`search-${ctx.index}-keyboard`}
-        />
-      ) : null}
+        ) : null}
+      </View>
+      {ownSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />}
     </View>
-    {ownSearchKeyboard && <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />}
-    </>
   );
 }
 
-
-/** How long opening search takes to lay out before the field is checked against the bar. */
-const SETTLE_MS = 250;
 const FIELD_HEIGHT = 60;
 const CLEAR_SIZE = 44;
 const REGULAR = { height: FIELD_HEIGHT, clear: CLEAR_SIZE, font: 17, glyph: 20 };
@@ -301,6 +297,7 @@ const REGULAR = { height: FIELD_HEIGHT, clear: CLEAR_SIZE, font: 17, glyph: 20 }
 const COMPACT = { height: 44, clear: 36, font: 16, glyph: 18 };
 
 const styles = StyleSheet.create({
+  page: { width: '100%', maxWidth: 840, alignSelf: 'center', gap: 16 },
   field: {
     flexDirection: 'row',
     alignItems: 'center',

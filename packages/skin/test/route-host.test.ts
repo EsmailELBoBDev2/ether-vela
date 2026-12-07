@@ -31,8 +31,8 @@ test('data and callbacks are compared even when flags are irrelevant', () => {
   expect(sameRouteHost(host, { ...host, dispatch: () => {} }, [node()])).toBe(false);
 });
 
-test('compiled Mochi home ignores profile menu but responds to empty search focus', () => {
+test('compiled Mochi Home ignores profile menu and Search focus flags', () => {
   const home = resolveDocument(mochi, 1280).routes.home!;
   expect(sameRouteHost(host, changed(['menu']), [home])).toBe(true);
-  expect(sameRouteHost(host, changed(['search-focused']), [home])).toBe(false);
+  expect(sameRouteHost(host, changed(['search-focused']), [home])).toBe(true);
 });

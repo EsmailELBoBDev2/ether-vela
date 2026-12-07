@@ -9,10 +9,10 @@ import { episodePage } from '../../../episode-page';
 //
 // Deliberate difference from the compiled Index (agreed with the orchestrator): opening a title
 // from 900 px keeps the 360 px home pane where the reader was; compiled reset it to the top.
-import type { Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
+import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.23';
+const version = '1.0.24';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 /** A rule under a box (and nothing on its other sides). */
@@ -44,7 +44,7 @@ const inkWash = {
 const navFocus: Style = { 'background-color': '$ui.focusFill', color: '$ink', outline: 'none' };
 
 // The rail's primary links.
-const plain = (text: string, press: { action: 'home' | 'search' | 'live' | 'manageLibraries' | 'signOut' }, when: Condition[]): Node => ({
+const plain = (text: string, press: { action: 'home' | 'search' | 'live' | 'manageLibraries' | 'signOut' }, when: Condition[]): BoxNode => ({
   type: 'box',
   press,
   label: text,
@@ -53,6 +53,12 @@ const plain = (text: string, press: { action: 'home' | 'search' | 'live' | 'mana
   focus: navFocus,
   children: [{ type: 'text', text }],
 });
+
+const searchButton: BoxNode = {
+  ...plain('{s:search}', { action: 'search' }, [{ test: 'env.viewer' }]),
+  style: { display: 'flex', width: '44px', height: '44px', 'align-items': 'center', 'justify-content': 'center', 'border-radius': '6px' },
+  children: [{ type: 'icon', symbol: 'search', style: { width: '18px', height: '18px' } }],
+};
 
 // ---------------------------------------------------------------- shell
 const nav: Node = {
@@ -79,7 +85,8 @@ const nav: Node = {
       style: { width: '58px', height: '22px' },
     },
     plain('{s:home}', { action: 'home' }, [{ test: 'env.viewer' }]),
-    plain('{s:search}', { action: 'search' }, [{ test: 'env.viewer' }]),
+    { type: 'box', style: { flex: '1' } },
+    { ...searchButton, when: [small, { test: 'env.viewer' }] },
     // The reader's plate (their avatar where the server gives one, else their initial) and name opens
     // their menu: the profile menu primitive, printed plain below.
     { type: 'box', id: 'index-profile', when: [{ test: 'env.viewer' }], press: { action: 'toggle', arg: 'menu' }, label: '{s:profile}', testId: 'profile-menu',
@@ -159,6 +166,8 @@ const shell: Node = {
         width: '100%',
       } as Style,
     },
+    { type: 'box', role: 'navigation', label: '{s:search}', when: [wide, { test: 'env.viewer' }],
+      style: { position: 'absolute', top: '12px', right: '20px', 'z-index': '20' }, children: [searchButton] },
     // A press outside the reader's menu closes it (and goes nowhere else).
     { type: 'box', when: [{ test: 'env.viewer' }, { test: 'flag:menu' }], press: { action: 'close', arg: 'menu' }, label: '{s:close}', testId: 'profile-menu-dismiss',
       style: { position: 'absolute', top: '0px', right: '0px', bottom: '0px', left: '0px', 'z-index': '29', 'background-color': 'transparent' } },
@@ -365,51 +374,9 @@ const home: Node = {
         },
       ],
     },
-    // The search field: a bold label, the bare input and a plain Clear over a 2 px rule.
     {
       type: 'box',
       when: [ready],
-      style: {
-        display: 'flex',
-        'flex-direction': 'row',
-        'align-items': 'center',
-        gap: '12px',
-        margin: '18px 4% 0px',
-        padding: '8px 0px',
-        ...rule('2px', '$ink'),
-      },
-      children: [
-        { type: 'text', text: '{s:searchLabel}', style: { 'font-size': '12px', 'font-weight': '700' } },
-        {
-          type: 'widget',
-          widget: 'searchInput',
-          params: {
-            placeholder: '{s:searchPlaceholder}',
-            label: '{s:searchLibrary}',
-            placeholderColor: '$placeholder',
-          },
-          style: {
-            flex: '1',
-            'min-width': '0px',
-            padding: '8px',
-            color: '$ink',
-            'font-family': serif,
-            'font-size': '16px',
-          },
-        },
-        {
-          type: 'box',
-          when: [{ test: 'env.query' }],
-          press: { action: 'clearSearch' },
-          label: '{s:clearSearch}',
-          style: { display: 'flex', 'flex-direction': 'column', 'text-align': 'center' },
-          children: [{ type: 'text', text: '{s:clear}' }],
-        },
-      ],
-    },
-    {
-      type: 'box',
-      when: [ready, { test: 'env.searching', not: true }],
       style: { display: 'flex', 'flex-direction': 'column', padding: '0px 4%' },
       children: [
         {
@@ -444,7 +411,7 @@ const home: Node = {
     { type: 'box', when: [ready], style: { height: '24px' } },
     {
       type: 'box',
-      when: [ready, { test: 'env.searching', not: true }],
+      when: [ready],
       style: { display: 'flex', 'flex-direction': 'column' },
       children: [
         { type: 'repeat', over: 'home.rows', item: { type: 'use', template: 'row' } },

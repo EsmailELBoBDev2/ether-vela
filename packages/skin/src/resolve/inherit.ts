@@ -249,15 +249,19 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
   delete routes.home;
   if (routes.search) routes.search = {
     type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
-    children: [
-      searchScope,
-      groupedSearch,
-      {
-        type: 'box', when: [{ test: 'search.allServers', not: true }],
-        style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
-        children: [searchControls, routes.search, searchPaging],
-      },
-    ],
+    children: [{
+      type: 'box', when: [{ test: 'env.query' }],
+      style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
+      children: [
+        searchScope,
+        groupedSearch,
+        {
+          type: 'box', when: [{ test: 'search.allServers', not: true }],
+          style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
+          children: [searchControls, routes.search, searchPaging],
+        },
+      ],
+    }],
   };
   if (routes.title) routes.title = sharedCast(routes.title);
   if (!doc.routes?.library) routes.library = hasFlowHeader(doc.slots?.shell)

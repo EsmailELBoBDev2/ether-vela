@@ -7,7 +7,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.29';
+const id = 'latenight', version = '1.0.30';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -216,11 +216,10 @@ const shell: Node = { type: 'box', style: { display: 'flex', 'flex-direction': '
 // The broadcast: the featured title's picture, crisp, behind the first rows.
 const stage: Node = { type: 'repeat', over: 'home.hero', item: { type: 'box', motion: 'tuneIn', style: { position: 'absolute', top: '0px', left: '0px', right: '0px', height: 'max(640px, 88vh)', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'pointer-events': 'none', 'mask-image': 'linear-gradient(180deg, black 0%, black 66%, transparent 100%)' },
   small: { height: '600px' }, children: [
-    { type: 'box', when: [{ test: 'env.searching', not: true }], style: { position: 'absolute', ...inset('0px') }, children: [
+    { type: 'box', style: { position: 'absolute', ...inset('0px') }, children: [
       { type: 'image', when: [{ test: 'hero.backdrop' }], src: '{hero.backdrop}', alt: '', fade: true, motion: 'judder', style: { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', transition: 'opacity 300ms linear' } },
       { type: 'image', when: [{ test: 'hero.backdrop', not: true }, { test: 'hero.poster' }], src: '{hero.poster}', alt: '', style: { position: 'absolute', top: '-20%', left: '-20%', width: '140%', height: '140%', 'object-fit': 'cover', filter: 'blur(80px) saturate(1.4)', opacity: '0.6' } },
     ] },
-    { type: 'image', when: [{ test: 'env.searching' }, { test: 'hero.backdrop' }], src: '{hero.backdrop}', alt: '', style: { position: 'absolute', top: '-12%', left: '-12%', width: '124%', height: '124%', 'object-fit': 'cover', filter: 'blur(60px) saturate(1.3)', opacity: '0.35' } },
     { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'linear-gradient(90deg, $scrim-deep 0%, $scrim-mid 34%, $scrim-clear 70%), linear-gradient(0deg, $page 0%, $scrim-strong 22%, $scrim-clear 56%), linear-gradient(180deg, $scrim-top 0%, $scrim-clear 24%)' } },
     // The picture tunes in: one burst of snow every time the featured title changes.
     snow('tune'),
@@ -250,7 +249,7 @@ const heroInfo = (primary: boolean): Node => ({ type: 'box', press: { action: 's
 
 const lateNightHeroTitle: Node = { type: 'text', text: '{hero.name}', role: 'heading', level: 1, style: { 'font-family': print, 'font-size': 'clamp(32px, 6vw, 58px)', 'line-height': '1.04', 'letter-spacing': '0.01em', 'text-transform': 'uppercase', 'line-clamp': '3', 'text-shadow': '2px 0px 0px $chroma-cyan' }, wide: { 'font-size': 'clamp(32px, 6vw, 66px)' }, small: { 'font-size': 'clamp(22px, 6.9vw, 32px)' } };
 
-const heroCopy: Node = { type: 'repeat', over: 'home.hero', when: [{ test: 'env.searching', not: true }], item: { type: 'box', style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '14px 14px', 'max-width': '60rem' }, small: { ...gutterSmall, gap: '12px 12px', 'max-width': 'none' }, children: [
+const heroCopy: Node = { type: 'repeat', over: 'home.hero', item: { type: 'box', style: { display: 'flex', 'flex-direction': 'column', ...gutter, gap: '14px 14px', 'max-width': '60rem' }, small: { ...gutterSmall, gap: '12px 12px', 'max-width': 'none' }, children: [
   { type: 'widget', widget: 'observe', params: { receipt: '{hero.receipt}' } },
   { type: 'box', motion: 'osd1', style: { display: 'flex', 'flex-direction': 'row', gap: '10px 10px', 'align-items': 'center' }, children: [
     { type: 'text', text: '▶ {s:play}', style: { ...osdText('22px'), padding: '3px 8px 1px', 'background-color': '$osd-plate', 'text-shadow': 'none', 'white-space': 'nowrap', 'flex-shrink': '0' }, small: { 'font-size': '18px' } },
@@ -275,13 +274,13 @@ const preset = (current: boolean): Node => ({ type: 'box', press: { action: 'pic
       { type: 'box', when: [{ test: 'env.rotating', not: true }], style: { position: 'absolute', ...inset('0px'), 'background-color': '$osd' } },
     ] : [] },
   ] });
-const presets: Node = { type: 'box', role: 'group', label: '{s:featured}', motion: 'osd4', when: [{ test: 'env.searching', not: true }, { test: 'env.heroCount', is: 'gt', value: '1' }],
+const presets: Node = { type: 'box', role: 'group', label: '{s:featured}', motion: 'osd4', when: [{ test: 'env.heroCount', is: 'gt', value: '1' }],
   style: { display: 'flex', 'flex-direction': 'row', gap: '8px 8px', 'align-items': 'center', ...gutter, 'padding-top': '26px' } as Style, small: { ...gutterSmall, 'padding-top': '18px', gap: '6px 6px' } as Style, children: [
     { type: 'text', text: '{s:presets}', style: { ...osdText('18px', '$ink-quiet'), 'text-shadow': 'none', 'margin-right': '6px' }, small: { display: 'none' } },
     { type: 'repeat', over: 'home.heroes', item: { type: 'box', style: { display: 'flex' }, children: [preset(true), preset(false)] } },
   ] };
 
-const copyColumn: Node = { type: 'box', when: [{ test: 'env.heroCount', is: 'gt', value: '0' }, { test: 'env.searching', not: true }], style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'justify-content': 'flex-end', 'box-sizing': 'border-box', 'min-height': 'calc(clamp(500px, 62vh, 700px) - 90px)', 'padding-top': 'calc(78px + 40px)' },
+const copyColumn: Node = { type: 'box', when: [{ test: 'env.heroCount', is: 'gt', value: '0' }], style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'justify-content': 'flex-end', 'box-sizing': 'border-box', 'min-height': 'calc(clamp(500px, 62vh, 700px) - 90px)', 'padding-top': 'calc(78px + 40px)' },
   small: { 'min-height': '420px', 'padding-top': 'calc(98px + 30px + env(safe-area-inset-top))' }, children: [heroCopy, presets] };
 
 const cardArtStyle: Style = { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', transition: 'opacity 260ms linear' };
@@ -354,16 +353,12 @@ const home: Node = { type: 'box', style: { position: 'relative', display: 'flex'
     ] },
   { type: 'box', testId: 'latenight-home-empty',
     when: [{ test: 'env.load', is: 'eq', value: 'ready' }, { test: 'env.heroCount', is: 'eq', value: '0' },
-      { test: 'env.rowCount', is: 'eq', value: '0' }, { test: 'env.searching', not: true }],
+      { test: 'env.rowCount', is: 'eq', value: '0' }],
     role: 'status', style: { ...gutter, 'padding-top': '112px' },
     children: [{ type: 'text', text: '{t:ui.nothingHereYet}', style: osdText('28px') }] },
-  { type: 'slot', slot: 'searchField', when: [{ test: 'env.load', is: 'eq', value: 'ready' }], states: [
-    { when: [{ test: 'env.searching' }], style: { 'padding-top': '112px' } },
-    { when: [{ test: 'env.heroCount', is: 'eq', value: '0' }, { test: 'env.rowCount', is: 'gt', value: '0' }], style: { 'padding-top': '112px' } },
-  ], style: { display: 'flex', 'flex-direction': 'column', 'padding-top': '34px', 'padding-bottom': '14px', 'padding-left': 'max(30px, 3.6vw)', 'padding-right': 'max(30px, 3.6vw)', 'align-items': 'center' } as Style,
-    small: { 'padding-top': '24px', 'padding-bottom': '8px', 'padding-left': '16px', 'padding-right': '16px' } as Style, inner: { width: '100%', 'max-width': '720px', animation: 'vr-dissolve 300ms steps(3) 360ms both' } },
   // Rows sit in one container: a repeat's own style (and so its flex order) belongs to its item.
-  { type: 'box', when: [{ test: 'env.searching', not: true }], style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'padding-top': '26px', 'padding-bottom': '40px' }, small: { 'padding-top': '16px' }, children: [
+  { type: 'box', style: { position: 'relative', display: 'flex', 'flex-direction': 'column', 'padding-top': '26px', 'padding-bottom': '40px' }, small: { 'padding-top': '16px' }, states: [{ when: [{ test: 'env.heroCount', is: 'eq', value: '0' }, { test: 'env.rowCount', is: 'gt', value: '0' }],
+    style: { 'padding-top': 'calc(env(vela-page-header-bottom) + 24px)' } }], children: [
     { type: 'repeat', over: 'home.rows', item: { type: 'use', template: 'row' } },
   ] },
 ] };

@@ -1,11 +1,9 @@
 import type { Env } from './vocabulary';
 
-export function routeLoading({ route, load, homeSlow }: Pick<Env, 'route' | 'load' | 'homeSlow'>, hasSearch: boolean) {
+export function routeLoading({ route, homeSlow }: Pick<Env, 'route' | 'homeSlow'>) {
   const home = route === 'home';
-  const searching = home && hasSearch;
   return {
-    holdCover: route === 'library' || (home && !searching),
-    showRoute: !searching || load === 'ready',
-    showSlowHome: home && !searching && homeSlow,
+    holdCover: route === 'library' || home,
+    showSlowHome: home && homeSlow,
   };
 }

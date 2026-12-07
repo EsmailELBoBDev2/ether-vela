@@ -1,4 +1,4 @@
-// Home: the folding search field, the featured banner, My Media and the rows.
+// Home: the featured banner, My Media and the rows.
 import type { Condition, Node, Style } from '../../../skin';
 import {
   type Press,
@@ -15,9 +15,6 @@ import {
   jelly,
   kindGlyphs,
   tile,
-  iconBtn,
-  iconBtnHover,
-  iconBtnFocus,
   submit,
   submitFocus,
   spinner,
@@ -41,7 +38,6 @@ const dot: Style = {
 const mediaBar: Node = {
   type: 'repeat',
   over: 'home.hero',
-  when: [{ test: 'env.searching', not: true }],
   item: {
     type: 'box',
     motion: 'fadeIn',
@@ -292,7 +288,6 @@ const libraryTile = (press: Press, when: Condition[]): Node => ({
 const myMedia: Node = {
   type: 'box',
   when: [
-    { test: 'env.searching', not: true },
     { test: 'env.homeMediaCount', is: 'gt', value: '0' },
   ],
   style: col({ gap: '8px', 'padding-bottom': '26px' }),
@@ -342,89 +337,6 @@ const myMedia: Node = {
   ],
 };
 
-// Search: a field that stays folded away until the header's search opens it or it holds a query.
-const open: Condition[][] = [[{ test: 'env.searchFocused' }], [{ test: 'env.searching' }]];
-const folded: Style = col({
-  'overflow-x': 'hidden',
-  'overflow-y': 'hidden',
-  'max-height': '0px',
-  opacity: '0',
-  transition: 'opacity 160ms linear',
-  'flex-shrink': '0',
-});
-const searchBox: Style = row({
-  position: 'relative',
-  margin: '18px auto 6px',
-  width: 'calc(100% - 28px)',
-  'max-width': '760px',
-  height: '48px',
-  'box-sizing': 'border-box',
-  'align-items': 'center',
-  gap: '10px',
-  padding: '0px 6px 0px 14px',
-  'border-radius': '4px',
-  'background-color': '$field',
-  border: '1px solid $field',
-  'flex-shrink': '0',
-});
-const searchField: Node = {
-  type: 'box',
-  style: folded,
-  layoutTransition: '220ms ease-out',
-  states: open.map(when => ({ when, style: { ...folded, 'max-height': '96px', opacity: '1' } })),
-  children: [
-    {
-      type: 'box',
-      style: searchBox,
-      states: [
-        {
-          when: [{ test: 'env.searchFocused' }],
-          style: {
-            ...searchBox,
-            'border-color': '$accent',
-            'border-top-color': '$accent',
-            'border-bottom-color': '$accent',
-          },
-        },
-      ],
-      children: [
-        glyph('search', 20, {
-          style: { width: '20px', height: '20px', 'flex-shrink': '0', color: '$secondary' },
-          states: [
-            {
-              when: [{ test: 'env.searchFocused' }],
-              style: { width: '20px', height: '20px', 'flex-shrink': '0', color: '$accent' },
-            },
-          ],
-        }),
-        {
-          type: 'widget',
-          widget: 'searchInput',
-          params: { placeholder: '{s:search}', label: '{s:searchLibrary}', placeholderColor: '$quiet' },
-          style: {
-            flex: '1',
-            'min-width': '0px',
-            height: '100%',
-            color: '$ink-strong',
-            'font-size': '16px',
-            outline: 'none',
-          },
-        },
-        {
-          type: 'box',
-          when: [{ test: 'env.searching' }],
-          press: { action: 'clearSearch' },
-          label: '{s:clearSearch}',
-          style: iconBtn(36),
-          hover: iconBtnHover,
-          focus: iconBtnFocus,
-          children: [glyph('close', 18)],
-        },
-      ],
-    },
-  ],
-} as Node;
-
 export const home: Node = {
   type: 'box',
   style: col({ 'padding-bottom': '40px', color: '$ink', 'font-family': sans }),
@@ -433,12 +345,10 @@ export const home: Node = {
     failure('{s:homeFailed}'),
     ...(
       [
-        searchField,
         { type: 'box', style: col(), children: [mediaBar] },
         {
           type: 'box',
           when: [
-            { test: 'env.searching', not: true },
             { test: 'env.heroCount', is: 'eq', value: '0' },
           ],
           style: { height: '22px', 'flex-shrink': '0' },
@@ -448,7 +358,6 @@ export const home: Node = {
         // Repeats sit in a container: a repeat's own style (its flex order among these nodes) belongs to its items.
         {
           type: 'box',
-          when: [{ test: 'env.searching', not: true }],
           style: col(),
           children: [
             {
@@ -460,7 +369,7 @@ export const home: Node = {
         },
         {
           type: 'box',
-          when: [{ test: 'env.searching', not: true }, { test: 'env.homeHasMore' }],
+          when: [{ test: 'env.homeHasMore' }],
           style: col({
             position: 'relative',
             height: '100px',
@@ -481,7 +390,6 @@ export const home: Node = {
           ],
         },
         emptyState(jelly('folder', 44), '{s:nothingHere}', '{s:noRows}', [
-          { test: 'env.searching', not: true },
           { test: 'env.rowCount', is: 'eq', value: '0' },
           { test: 'env.heroCount', is: 'eq', value: '0' },
         ]),

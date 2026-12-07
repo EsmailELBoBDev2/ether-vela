@@ -1,7 +1,6 @@
 // Marquee's frame: the sidebar (an icon rail on narrower screens, a drawer on phones),
 // the top bar and the account menu.
 import type { Condition, Node, ProfileMenuLook, Style } from '../../../skin';
-import { searchBox } from './search';
 import {
   sans,
   bar,
@@ -321,58 +320,13 @@ const topBar: Node = {
   small: { height: px(bar.small), 'padding-right': '6px', gap: '2px' },
   children: [
     barStart,
-    { type: 'box', style: { display: 'none' }, small: { display: 'flex', flex: '1' } },
+    { type: 'box', style: { flex: '1' } },
     {
       type: 'box',
-      press: { action: 'search', focus: 'vela-search' },
+      press: { action: 'search' },
       label: '{s:search}',
       ...round(44),
-      style: { ...round(44).style, display: 'none' },
-      small: { display: 'flex' },
       children: [glyph('search', 22)],
-    },
-    {
-      type: 'box',
-      style: {
-        position: 'relative',
-        display: 'flex',
-        'flex-direction': 'row',
-        flex: '1',
-        'min-width': '0px',
-        'justify-content': 'center',
-      },
-      small: { display: 'none' },
-      children: [
-        { ...searchBox, when: [is('env.section', 'home'), notSmall] } as Node,
-        {
-          type: 'box',
-          when: [isnt('env.section', 'home')],
-          press: { action: 'search', focus: 'vela-search' },
-          label: '{s:searchYourLibrary}',
-          style: {
-            position: 'relative',
-            outline: 'auto',
-            display: 'flex',
-            'flex-direction': 'row',
-            gap: '10px',
-            'align-items': 'center',
-            width: 'min(560px, 100%)',
-            'box-sizing': 'border-box',
-            height: '38px',
-            padding: '0px 14px',
-            'border-radius': '6px',
-            'background-color': '$field',
-            color: '$ink-faint',
-            cursor: 'text',
-          },
-          hover: { 'background-color': '$field-focus' },
-          focus: { 'box-shadow': ring('$amber') },
-          children: [
-            glyph('search', 18),
-            { type: 'text', text: '{s:search}', style: { 'font-size': '15px' } },
-          ],
-        },
-      ],
     },
     {
       type: 'box',

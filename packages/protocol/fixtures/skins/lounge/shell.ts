@@ -258,15 +258,14 @@ const navigationSheet: Node = {
   ],
 };
 
-// Search stays one press away on phones, beside the profile.
-const phoneSearch: Node = {
+// Search sits at the right edge of the header, beside the profile.
+const searchButton: Node = {
   type: 'box',
-  press: { action: 'search', focus: 'vela-search' },
+  press: { action: 'search' },
   controlStates: false,
   label: '{s:search}',
-  testId: 'nav-search-phone',
-  style: { display: 'none' },
-  small: {
+  testId: 'nav-search',
+  style: {
     position: 'relative',
     display: 'flex',
     'align-items': 'center',
@@ -400,45 +399,6 @@ export const shell: Node = {
                     { type: 'repeat', over: 'nav.destinations', item: libraryTab },
                     { ...tab('{s:liveTv}', { action: 'live' }, onLive, 'nav-live'), when: [...showLive!, { test: 'nav.liveMore', not: true }] },
                     moreTab,
-                    {
-                      type: 'box',
-                      press: { action: 'search', focus: 'vela-search' },
-                      controlStates: false,
-                      label: '{s:search}',
-                      testId: 'nav-search',
-                      style: {
-                        position: 'relative',
-                        display: 'flex',
-                        'flex-direction': 'row',
-                        'align-items': 'center',
-                        gap: '10px',
-                        height: 'clamp(44px, 3.4vw, 62px)',
-                        'box-sizing': 'border-box',
-                        padding: '0px clamp(18px, 1.5vw, 28px)',
-                        'border-radius': '999px',
-                        color: '$ink-dim',
-                        'font-size': 'clamp(16px, 1.25vw, 24px)',
-                        'font-weight': '600',
-                        'flex-shrink': '0',
-                        transition: lift,
-                      },
-                      focus: {
-                        'background-color': '$ink',
-                        color: '$ground',
-                        scale: '1.08',
-                        'box-shadow': '0px 14px 34px -10px rgba(0, 0, 0, 0.7)',
-                      },
-                      hover: { color: '$ink', 'background-color': 'rgba(255, 255, 255, 0.12)' },
-                      small: { height: '40px', padding: '0px 12px' },
-                      children: [
-                        {
-                          type: 'icon',
-                          symbol: 'search',
-                          style: { width: 'clamp(18px, 1.3vw, 26px)', height: 'clamp(18px, 1.3vw, 26px)' },
-                        },
-                        { type: 'text', text: '{s:search}', small: { display: 'none' } },
-                      ],
-                    },
                   ],
                 },
                 moreMenu,
@@ -446,7 +406,7 @@ export const shell: Node = {
             },
             navigationTrigger,
             { type: 'box', style: { display: 'none' }, small: { display: 'flex', flex: '1', 'min-width': '0px' } },
-            phoneSearch,
+            searchButton,
             {
               type: 'box',
               id: 'lounge-profile',
