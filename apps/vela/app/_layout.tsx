@@ -7,7 +7,7 @@ import { useSideInsets, useVela, VelaProvider } from '../src/vela';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { systemBarStyle } from '../src/system-bar-style';
 import { AudioDock } from '../src/media/audio';
-import { SurfaceProvider, SurfaceToasts } from '../src/surfaces';
+import { SurfaceProvider } from '../src/surfaces';
 import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
@@ -26,7 +26,6 @@ export default function Layout() {
               <AudioDock>
                 <Screens />
               </AudioDock>
-              <SurfaceToasts />
             </VisualizerProvider>
           </SurfaceProvider>
         </VelaProvider>

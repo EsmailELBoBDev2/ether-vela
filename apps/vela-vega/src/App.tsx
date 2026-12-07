@@ -4,7 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { VelaProvider } from '../../vela/src/vela';
-import { SurfaceProvider, SurfaceToasts } from '../../vela/src/surfaces';
+import { SurfaceProvider } from '../../vela/src/surfaces';
 import { appRenderTier } from '../../vela/src/render-tier';
 import SignIn from '../../vela/app/(auth)/sign-in';
 import Connect from '../../vela/app/(auth)/connect';
@@ -74,7 +74,6 @@ export function App() {
               <Stack.Screen name="/settings" component={Settings} />
               <Stack.Screen name="/multiview" component={Multiview} />
             </Stack.Navigator>
-            <SurfaceToasts />
           </SurfaceProvider>
         </VelaProvider>
       </BaseNavigationContainer>
