@@ -26,10 +26,11 @@ export function setLocale(json: string): void {
 }
 export function localeContext(): LocaleContext { return current; }
 /** A request projects synchronously under its own locale without changing the session locale. */
-export function withLocale<T>(json: string | undefined, run: () => T): T {
+export function withLocale<T>(json: string | LocaleContext | undefined, run: () => T): T {
   if (!json) return run();
   const previous = current;
-  setLocale(json);
+  if (typeof json === 'string') setLocale(json);
+  else current = json;
   try { return run(); } finally { current = previous; }
 }
 export function msg(key: string, params: Record<string, string | number> = {}): string {
