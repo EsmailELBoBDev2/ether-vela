@@ -88,11 +88,11 @@ const SIGNED_OUT = ['/sign-in', '/connect'];
 
 /** Place one alert layer inside the focused native screen. In sections, the shell
  * wraps this layer so its menus still paint over the alerts. */
-export function SurfaceToastLayer({ children }: { children: ReactNode }) {
+export function SurfaceToastLayer({ children, active }: { children: ReactNode; active?: boolean }) {
   const focused = useIsFocused();
   return <View style={{ flex: 1 }}>
     {children}
-    {focused ? <SurfaceToasts /> : null}
+    {(active ?? focused) ? <SurfaceToasts /> : null}
   </View>;
 }
 

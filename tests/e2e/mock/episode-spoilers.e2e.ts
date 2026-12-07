@@ -82,3 +82,38 @@ test('Up Next conceals the next unplayed episode through the credits and reveals
     }
   }
 });
+
+test('Playlist Manager masks the visible name and entry actions for an unwatched episode', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await app.open('/vela/title/episode-2-3');
+  await screen.getByTestId('detail-add-playlist').tap();
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const member = page.getByRole('checkbox', { name: /Weekend watch$/ });
+  const check = member.getByText('✓', { exact: true });
+  await member.waitFor();
+  expect(await check.count()).toBe(0);
+  await member.click();
+  try {
+    await check.waitFor();
+    await app.open('/vela/');
+    await hideSpoilers(screen);
+    await app.open('/vela/playlists');
+    await screen.getByRole('button', 'Open Weekend watch').tap();
+    await screen.getByTestId('manage-playlist').tap();
+    const dialog = page.getByRole('dialog');
+    const remove = dialog.getByRole('button', { name: 'Remove Episode 3 from playlist', exact: true });
+    await expect.poll(() => remove.count()).toBe(1);
+    expect(await dialog.getByText('Episode 3', { exact: true }).count()).toBe(1);
+    expect(await dialog.getByLabel('Reorder Episode 3').count()).toBe(1);
+    expect(await dialog.getByRole('button', { name: 'Move Episode 3 up' }).count()).toBe(1);
+    expect(await dialog.getByRole('button', { name: 'Remove Pressure Drop from playlist' }).count()).toBe(0);
+  } finally {
+    await app.open('/vela/title/episode-2-3');
+    await screen.getByTestId('detail-add-playlist').tap();
+    await member.waitFor();
+    if (await check.isVisible()) {
+      await member.click();
+      await check.waitFor({ state: 'hidden' });
+    }
+  }
+});

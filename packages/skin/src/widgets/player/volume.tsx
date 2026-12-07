@@ -1,6 +1,6 @@
 // Mute and the slider share their implementation in the toolbar and in its Volume menu.
-import { useRef, useState, type ComponentRef } from 'react';
-import { View, type GestureResponderEvent } from 'react-native';
+import { View } from 'react-native';
+import { useTrackScrub } from './use-track-scrub';
 import { msg } from '@vela/core';
 import { ChromeButton } from './button';
 import type { CommandInput } from './context';
@@ -53,23 +53,14 @@ function Slider({
   send: Props['send'];
   onActive: Props['onActive'];
 }) {
-  const box = useRef<ComponentRef<typeof View>>(null);
-  const frame = useRef({ left: 0, width: 1 });
-  const [dragging, setDragging] = useState<number | null>(null);
+  const { track, preview, handlers } = useTrackScrub(1, value => send({ type: 'volume', value }), true);
   const width = look.size(SLIDER_WIDTH);
   const knob = look.size(12);
-  const shown = Math.max(0, Math.min(1, dragging ?? level));
-
-  const at = (event: GestureResponderEvent) =>
-    Math.max(0, Math.min(1, (event.nativeEvent.pageX - frame.current.left) / Math.max(1, frame.current.width)));
-  const apply = (value: number) => {
-    setDragging(value);
-    send({ type: 'volume', value });
-  };
+  const shown = Math.max(0, Math.min(1, preview ?? level));
 
   return (
     <View
-      ref={box}
+      ref={track}
       accessibilityRole="adjustable"
       accessibilityLabel={msg('ui.volume')}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(shown * 100) }}
@@ -84,22 +75,17 @@ function Slider({
       style={{ width, height: look.size(22), justifyContent: 'center', marginRight: look.size(SLIDER_MARGIN) }}
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
+      {...handlers}
       onResponderGrant={event => {
-        const pageX = event.nativeEvent.pageX;
         onActive(true);
-        box.current?.measureInWindow((left, _top, measured) => {
-          frame.current = { left, width: measured };
-          apply(Math.max(0, Math.min(1, (pageX - left) / Math.max(1, measured))));
-        });
+        handlers.onResponderGrant(event);
       }}
-      onResponderMove={event => apply(at(event))}
       onResponderRelease={event => {
-        apply(at(event));
-        setDragging(null);
+        handlers.onResponderRelease(event);
         onActive(false);
       }}
       onResponderTerminate={() => {
-        setDragging(null);
+        handlers.onResponderTerminate();
         onActive(false);
       }}
     >

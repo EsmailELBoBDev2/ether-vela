@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from '../src/widgets/player/scrub-gesture';
+import { measureScrubTrack, scrubResponder, scrubFraction, scrubResult, type ScrubGesture } from '../src/widgets/player/scrub-gesture';
 
 test('the scrubber paints a clamped position and waits for a known duration', () => {
   expect(scrubFraction(40, 80)).toBe(0.5);
@@ -77,4 +77,27 @@ test('release skips an already-sent target and immediately sends a different one
   };
   expect(scrubResult(release, 100, 201)).toEqual({ preview: null, seek: null });
   expect(scrubResult({ ...release, pageX: 75 }, 100, 201)).toEqual({ preview: null, seek: 75 });
+});
+
+test('a quick tap commits once after native measurement and leaves no preview', () => {
+  const updates: ReturnType<typeof scrubResult>[] = [];
+  const slider = scrubResponder(press => { if (press) updates.push(scrubResult(press, 1)); });
+  let measured!: (x: number, y: number, width: number) => void;
+  slider.begin({ measureInWindow: callback => { measured = callback; } }, 60);
+  slider.release(80);
+  measured(40, 0, 160);
+  expect(updates).toEqual([{ preview: null, seek: null }, { preview: null, seek: 0.25 }]);
+});
+
+test('cancelling or superseding a press discards its pending measurement', () => {
+  const updates: number[] = [];
+  const slider = scrubResponder(press => { if (press) updates.push(press.pageX); });
+  const callbacks: ((x: number, y: number, width: number) => void)[] = [];
+  const track = { measureInWindow: (callback: (x: number, y: number, width: number) => void) => { callbacks.push(callback); } };
+  slider.begin(track, 10);
+  slider.begin(track, 20);
+  callbacks[0]!(0, 0, 100);
+  slider.cancel();
+  callbacks[1]!(0, 0, 100);
+  expect(updates).toEqual([]);
 });
