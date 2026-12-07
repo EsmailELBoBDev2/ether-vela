@@ -3,6 +3,8 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
+import { sameGuideClockDay } from '@vela/core';
+import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { advanceGuideClock, loadGuide, time, guideRetry, VelaError, type Images, type GuideChannel, type GuideModel } from '@vela/core';
 import type { LiveSource } from './source';
 import { Tile, type TileSurface, type TileView } from './tile';
@@ -10,7 +12,7 @@ import { Zap } from './zap';
 import { guideFailure, navigationTiming } from './diagnostics';
 import { guideClockWork } from './clock-work';
 import { coversRange, timeWindow } from './navigation';
-import { guideDayOffset, prependOffset, requestedDays, timeline } from './timeline';
+import { guideDayOffset, prependOffset, requestedDays, timeline, timelineClock } from './timeline';
 
 /** Where Live TV is on screen. Multiview reads the lineup and listings but never tunes the preview tile. */
 export type Surface = 'guide' | 'home' | 'watch' | 'multiview';
@@ -308,7 +310,8 @@ export class LiveController {
   /** Play a programme from the channel's archive: an ended one (catch-up), or the one on air from its start. */
   playProgramme(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver', replace = false): void {
     if (!channelId || !programmeId || !this.options.openCatchUp) return;
-    const range = this.guide?.channels.find(channel => channel.id === channelId)?.programmes.find(p => p.id === programmeId)?.archiveRange;
+    const programme = this.channels().find(channel => channel.id === channelId)?.programmes.find(p => p.id === programmeId);
+    const range = programme && guideClockProgramme(programme, guideClockEpoch(this.guide)).archiveRange;
     this.options.openCatchUp(channelId, programmeId, kind === 'startOver' ? 'start' : undefined, replace, range);
   }
 
@@ -381,7 +384,7 @@ export class LiveController {
     this.watchZap.cancel();
   }
 
-  /** Remote movement takes precedence over the next full clock projection. */
+  /** Remote movement takes precedence over rebasing the retained timeline at local midnight. */
   guideInput(): void { this.clockWork.input(); }
 
   dispose(): void {
@@ -402,7 +405,7 @@ export class LiveController {
   // ---- Inside ----
 
   private channels(): GuideChannel[] {
-    return this.guide?.channels ?? [];
+    return this.guide ? guideClockRows(this.guide) : [];
   }
 
   private get rememberKey(): string {
@@ -447,8 +450,9 @@ export class LiveController {
   private tick = (opening = false): void => {
     const now = this.timing.now();
     this.timer = this.timing.set(this.tick, MINUTE - (now % MINUTE) + 50);
-    if (opening) this.projectClock();
-    else this.clockWork.request();
+    const selected = this.blocks.get(this.day);
+    if (!opening && selected && !sameGuideClockDay(selected, now)) this.clockWork.request();
+    else this.projectClock();
   };
 
   private projectClock(): void {
@@ -464,10 +468,14 @@ export class LiveController {
       if (next.day >= Math.min(-1, this.firstArchiveDay) && next.day < DAYS) advanced.set(next.day, next);
     }
     if (advanced.size) {
+      const retained = shift === 0 && advanced.size === this.blocks.size ? this.guide : null;
       this.blocks.clear(); for (const [day, block] of advanced) this.blocks.set(day, block);
       this.day = Math.max(this.firstArchiveDay, this.day - shift);
       this.firstDay = Math.min(...advanced.keys()); this.lastDay = Math.max(...advanced.keys());
-      this.guide = timeline(this.blocks, this.day);
+      const selected = this.blocks.get(this.day);
+      this.guide = retained && selected
+        ? timelineClock(retained, selected, this.blocks.get(0), this.now)
+        : timeline(this.blocks, this.day);
     } else if (this.blocks.size) {
       this.blocks.clear();
       this.day = this.firstDay = this.lastDay = 0;
@@ -491,7 +499,7 @@ export class LiveController {
     const lookahead = this.guideLookahead;
     const previousGuide = this.guide;
     const readingGuide = this.surfaces.has('guide');
-    const channels = this.guide?.channels ?? [];
+    const channels = this.channels();
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
       const at = channels.findIndex(c => c.id === id);
@@ -512,7 +520,7 @@ export class LiveController {
         : { from: -1, to: 0 };
       let loaded = block && this.loadedChannels.get(block);
       if (block && !loaded) {
-        loaded = new Set(block.channels.filter(channel => channel.listingsLoaded && !channel.listingsUnavailable).map(channel => channel.id));
+        loaded = new Set(guideClockRows(block).filter(channel => channel.listingsLoaded && !channel.listingsUnavailable).map(channel => channel.id));
         this.loadedChannels.set(block, loaded);
       }
       if (!read && block && range.from >= 0 && (block.currentUntil ?? 0) >= this.clockUntil

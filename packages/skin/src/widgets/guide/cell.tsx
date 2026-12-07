@@ -1,5 +1,6 @@
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
+import { useGuideCellClock } from './clock';
 import { guideRender } from './diagnostics';
 import { memo, type ComponentProps } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
@@ -70,7 +71,8 @@ function metaLine(p: GuideProgramme): string {
 
 export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   guideRender('cell');
-  const { look, lightweight, programme: p, channel, scale, row, small, nowMinute, scrollX } = props;
+  const { look, lightweight, channel, scale, row, small, scrollX } = props;
+  const { programme: p, minute: nowMinute } = useGuideCellClock(props.programme, props.nowMinute);
   const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p);
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
@@ -152,7 +154,8 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   && a.programme.at === b.programme.at && a.programme.span === b.programme.span
   && (!Platform.isTV || nearViewportEdge(a) === nearViewportEdge(b))
   && a.programme.episode === b.programme.episode && a.programme.tone === b.programme.tone
-  && a.programme.replay === b.programme.replay && a.programme.ended === b.programme.ended);
+  && a.programme.replay === b.programme.replay && a.programme.ended === b.programme.ended
+  && a.nowMinute === b.nowMinute && a.programme.airing === b.programme.airing);
 
 /** Selection changes reuse the same text and replay glyph, including the Text layout. */
 const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, details, lightweight, hasDetails }: {

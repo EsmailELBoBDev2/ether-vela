@@ -2,6 +2,8 @@
 // to top (and on iOS a status-bar tap) returns to the first channel.
 import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { FlatList, View } from 'react-native';
+import { guideClockChannel } from '@vela/core';
+import { useGuideClockEpoch } from './clock';
 import { BackToTop } from './back-to-top';
 import { deepInGuide } from './navigation';
 import { msg, type GuideChannel } from '@vela/core';
@@ -59,13 +61,14 @@ export function NowList({
 
 function NowRow({
   look,
-  channel: c,
+  channel,
   onWatch,
 }: {
   look: GuideLook;
   channel: GuideChannel;
   onWatch(channelId: string): void;
 }) {
+  const c = guideClockChannel(channel, useGuideClockEpoch());
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press

@@ -1,0 +1,97 @@
+import type { GuideChannel, GuideModel, GuideProgramme } from './guide';
+
+type ProgrammeClock = Pick<GuideProgramme, 'airing' | 'ended' | 'progress' | 'remainingLabel' | 'startsLabel' | 'startsInLabel' | 'replay' | 'archiveRange'>;
+type ChannelClock = Pick<GuideChannel, 'now' | 'next' | 'nowId' | 'nowProgress' | 'nowRemaining' | 'nextLabel' | 'nowArt' | 'nowEpisode' | 'nowGenre' | 'nowStartOver'>;
+const programmes = new WeakMap<GuideProgramme, (now: number) => ProgrammeClock>();
+const channels = new WeakMap<GuideChannel, (now: number) => ChannelClock>();
+const snapshots = new WeakMap<GuideModel, { source: GuideModel; now: number }>();
+
+export function trackGuideProgramme(programme: GuideProgramme, clock: (now: number) => ProgrammeClock): GuideProgramme {
+  programmes.set(programme, clock);
+  return programme;
+}
+
+export function trackGuideChannel(channel: GuideChannel, clock: (now: number) => ChannelClock): GuideChannel {
+  channels.set(channel, clock);
+  return channel;
+}
+
+// The timeline translates geometry across days. Carry the original absolute times with it.
+export function placeGuideProgramme(programme: GuideProgramme, offset: number): GuideProgramme {
+  const placed = { ...programme, at: programme.at + offset };
+  const clock = programmes.get(programme);
+  return clock ? trackGuideProgramme(placed, clock) : placed;
+}
+
+export function placeGuideChannel(channel: GuideChannel, listed: boolean, entries: GuideProgramme[]): GuideChannel {
+  const placed = { ...channel, listed, programmes: entries };
+  const clock = channels.get(channel);
+  return clock ? trackGuideChannel(placed, clock) : placed;
+}
+
+export function guideClockProgramme(programme: GuideProgramme, now: number | undefined): GuideProgramme {
+  const clock = programmes.get(programme);
+  if (!clock || now === undefined) return programme;
+  const current = clock(now);
+  return {
+    ...programme,
+    airing: current.airing, ended: current.ended, progress: current.progress,
+    get remainingLabel() { return current.remainingLabel; },
+    get startsInLabel() { return current.startsInLabel; },
+    get startsLabel() { return current.startsLabel; },
+    replay: current.replay,
+    archiveRange: current.archiveRange,
+  };
+}
+
+export function guideClockChannel(channel: GuideChannel, now: number | undefined): GuideChannel {
+  const clock = channels.get(channel);
+  if (!clock || now === undefined) return channel;
+  let current: ChannelClock | undefined;
+  let entries: GuideProgramme[] | undefined;
+  const read = () => current ??= clock(now);
+  return {
+    ...channel,
+    get now() { return read().now; },
+    get next() { return read().next; },
+    get nowId() { return read().nowId; },
+    get nowProgress() { return read().nowProgress; },
+    get nowRemaining() { return read().nowRemaining; },
+    get nextLabel() { return read().nextLabel; },
+    get nowArt() { return read().nowArt; },
+    get nowEpisode() { return read().nowEpisode; },
+    get nowGenre() { return read().nowGenre; },
+    get nowStartOver() { return read().nowStartOver; },
+    get programmes() { return entries ??= channel.programmes.map(programme => guideClockProgramme(programme, now)); },
+  };
+}
+
+export function guideClockEpoch(model: GuideModel | null | undefined): number | undefined {
+  return model ? snapshots.get(model)?.now : undefined;
+}
+
+export function guideClockSource(model: GuideModel): GuideModel {
+  return snapshots.get(model)?.source ?? model;
+}
+
+export function guideClockRows(model: GuideModel): GuideChannel[] {
+  return guideClockSource(model).channels;
+}
+
+export function guideClockChannelById(model: GuideModel | null | undefined, id: string): GuideChannel | undefined {
+  const channel = model && guideClockRows(model).find(row => row.id === id);
+  return channel ? guideClockChannel(channel, guideClockEpoch(model)) : undefined;
+}
+
+/** A new clock snapshot shares the listing geometry. Format only the rows a consumer reads. */
+export function guideClockSnapshot<T extends GuideModel>(model: T, now: number, labels: Pick<GuideModel, 'nowMinute' | 'nowLabel' | 'landing'> & Partial<Pick<GuideModel, 'day' | 'dayLabel' | 'days'>>): T {
+  const source = guideClockSource(model);
+  const rows = source.channels;
+  let projected: GuideChannel[] | undefined;
+  const snapshot = {
+    ...source as T, ...labels,
+    get channels() { return projected ??= rows.map(row => guideClockChannel(row, now)); },
+  };
+  snapshots.set(snapshot, { source, now });
+  return snapshot;
+}

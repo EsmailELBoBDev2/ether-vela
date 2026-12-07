@@ -1,4 +1,5 @@
-import { useGuideMinute } from './clock';
+import { guideClockChannel, guideClockProgramme } from '@vela/core';
+import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { nativeGuideChannels, nativeGuideLineup } from './native-data';
 import { msg } from '@vela/core';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentType } from 'react';
@@ -31,6 +32,7 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   const { model, rows, look, small, zoom, Surface } = props;
   const navigation = useGuideNavigation();
   const now = useGuideMinute(model.nowMinute);
+  const epoch = useGuideClockEpoch();
   const scale = minuteWidth(small, zoom), row = rowHeight(small, true), rail = railWidth(small, true);
   const [viewport, setViewport] = useState({ first: Math.max(0, rows.findIndex(c => c.id === props.landing.channelId) - 1), last: 12, from: Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 });
   const reportedWindow = useRef<typeof viewport | null>(null);
@@ -75,7 +77,7 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
     if (!target) return false;
     waiting.current = null; time.current = target.minute; enter(undefined, target.minute, false); return true;
   };
-  useEffect(() => { applyTime(); }, [model.dayStarts, model.nowMinute]);
+  useEffect(() => { applyTime(); }, [model.dayStarts, now]);
   useImperativeHandle(props.handle, () => ({
     focusGrid: channel => enter(channel),
     restoreAfterPlayback(place) {
@@ -115,10 +117,13 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
     // The native viewport rounds out to half-hour slots. Its boundary labels can be
     // partially outside the ruler, so render only ticks known to fit within that window.
     const ticks = model.ticks.filter(tick => tick.minute > viewport.from && tick.minute < viewport.to - 30);
-    return { ticks, dayLabel: model.dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), rows: nativeGuideChannels(rows.slice(range.start, range.end), window.from, window.to),
-      drawings: rows.slice(range.start, range.end).map(c => rowDrawing(c, c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to), scale, row, window, now, look, small)),
+    const visible = rows.slice(range.start, range.end);
+    return { ticks, dayLabel: model.dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), rows: nativeGuideChannels(visible, window.from, window.to),
+      drawings: visible.map(c => rowDrawing(guideClockChannel(c, epoch),
+        c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
+        scale, row, window, now, look, small)),
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? Date.now() - model.nowMinute * 60000 };
-  }, [rows, viewport, model.minutes, model.ticks, model.dayLabel, model.nowLabel, now, model.startsAt, scale, row, rail, look, small]);
+  }, [rows, viewport, model.minutes, model.ticks, model.dayLabel, model.nowLabel, now, epoch, model.startsAt, scale, row, rail, look, small]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     reportedWindow.current = v;
     setViewport(old => old.first === v.first && old.last === v.last && old.from === v.from && old.to === v.to ? old : v);
