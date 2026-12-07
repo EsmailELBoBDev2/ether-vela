@@ -1,7 +1,7 @@
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { usePlaybackEndFocus } from '../../src/playback-end-focus';
 import { backToOrigin } from '../../src/router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
 import { useTitleToastChrome } from '../../src/surfaces';
 import { DetailSystemBars, DocumentScreen } from '../../src/screen';
@@ -16,6 +16,7 @@ import { useModalRoute } from '../../src/modal-route';
 import { libraryOpenParams } from '../../src/browse/library-query';
 import { clientLaunchParentOrigin } from '../../src/data/platform';
 import type { SkinHost } from '@vela/skin';
+import { adjacentSeasonIds, warmSeasons } from '../../src/detail-season';
 
 export default function Title() {
   const { id, library, media, galleryFrom, parent } = useLocalSearchParams<{ id: string; library?: string; media?: string; galleryFrom?: string; parent?: string }>();
@@ -35,6 +36,7 @@ export default function Title() {
   const openingSeason = useVelaState(state => parent
     ? state.titles[parent]?.value?.seasons.find(card => card.id === id)?.name
     : undefined);
+  const seasons = useVelaState(state => state.titles[parent || id || '']?.value?.seasons);
   useEffect(() => {
     if (parentId && parentId !== id) void store.catalogue.title(parentId);
   }, [parentId, id, store]);
@@ -53,6 +55,19 @@ export default function Title() {
     ? { pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } }
     : '/'), [store, library]));
   const focused = useIsFocused();
+  useEffect(() => {
+    if (!focused || !seasons?.length) return;
+    const warm = new AbortController();
+    const timer = setTimeout(() => {
+      void warmSeasons(adjacentSeasonIds(seasons, parent ? id : undefined), season => store.catalogue.title(season), warm.signal);
+    }, 250);
+    return () => { clearTimeout(timer); warm.abort(); };
+  }, [focused, id, parent, seasons, store]);
+  useLayoutEffect(() => {
+    if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' && focused && parent) {
+      console.info('Vela nav profile', 'season route layout effect', Date.now(), kind ?? 'loading');
+    }
+  }, [focused, kind, parent]);
   usePlaybackEndFocus(id, focused);
   const launchable = useVelaState(state => {
     const detail = state.titles[id ?? '']?.value;

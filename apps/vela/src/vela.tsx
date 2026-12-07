@@ -36,6 +36,7 @@ import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
+import { adjacentSeasonIds, warmSeasons } from './detail-season';
 import { ViewerPicker } from './viewer-picker';
 import { useViewerPrompt } from './viewer-prompt';
 import { navigatorPadsSystemBars, NO_INSETS, useViewportFrame } from './screen-insets';
@@ -686,10 +687,26 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   // env.canVisualize: the shipped visualizer's own check for this device (it turns false if the
   // renderer fails here), which the visualizer block reads.
   const visualizes = useCanVisualize(true);
+  const seasonWarm = useRef<{ timer: ReturnType<typeof setTimeout>; abort: AbortController } | undefined>(undefined);
+  useEffect(() => () => {
+    clearTimeout(seasonWarm.current?.timer);
+    seasonWarm.current?.abort.abort();
+  }, [store, state.auth.revision]);
   // Read ahead for navigation destinations and focused search results.
   const prefetch = useCallback<NonNullable<SkinHost['prefetch']>>((action, arg) => {
     if (action === 'select') {
-      const [id, kind] = arg.split('|');
+      const [id, kind, , show] = arg.split('|');
+      if (id && kind === 'season' && show) {
+        clearTimeout(seasonWarm.current?.timer);
+        seasonWarm.current?.abort.abort();
+        const abort = new AbortController();
+        const timer = setTimeout(() => {
+          const seasons = store.getState().titles[show]?.value?.seasons ?? [];
+          void warmSeasons(adjacentSeasonIds(seasons, id), season => store.catalogue.title(season), abort.signal);
+        }, 180);
+        seasonWarm.current = { timer, abort };
+        return;
+      }
       if (id && kind && (opensMediaPage(kind) || ['movie', 'show', 'season', 'episode'].includes(kind))) void store.catalogue.title(id);
     }
     if (action === 'library' && arg && arg !== CALENDAR_DESTINATION && !screenOf(arg)) void prefetchLibrary(store, arg).catch(() => {});

@@ -6,6 +6,21 @@ export function seasonByKey(detail: DetailModel | undefined, key: string): Card 
     : detail?.seasons.find(season => season.id === key);
 }
 
+/** Warm the focused season first, then its immediate neighbours in shelf order. */
+export function adjacentSeasonIds(seasons: readonly Card[], key?: string): string[] {
+  const index = key ? seasons.findIndex(card => card.id === key) : 0;
+  if (index < 0) return [];
+  return [seasons[index], seasons[index + 1], seasons[index - 1]]
+    .flatMap(card => card?.kind === 'season' ? [card.id] : []);
+}
+
+export async function warmSeasons(ids: readonly string[], read: (id: string) => Promise<void>, signal: AbortSignal) {
+  for (const id of ids) {
+    if (signal.aborted) return;
+    await read(id);
+  }
+}
+
 /** A one-season show opens its episodes directly. The show answer can contain only a preview. */
 export function inlineSeason(detail: DetailModel | undefined): string {
   return detail?.title[0]?.kind === 'show' && !detail.pending.includes('seasons') && detail.seasons.length === 1

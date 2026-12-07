@@ -74,6 +74,9 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       router.push({ pathname: '/title/[id]', params: { id: target, library, ...(parent ? { parent } : {}) } });
     };
     if (kind === 'season' && id) {
+      if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') {
+        console.info('Vela nav profile', 'season select', Date.now(), store.getState().titles[id]?.load ?? 'cold');
+      }
       if (!id.startsWith('@number:')) return openTitle(id, showId);
       if (showId) {
         const openSeason = () => openTitle(seasonByKey(store.getState().titles[showId]?.value, id)?.id ?? showId, showId);
