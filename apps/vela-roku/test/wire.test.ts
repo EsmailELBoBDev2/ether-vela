@@ -12,7 +12,7 @@ function evaluate(expression: string) {
   try {
     const program = join(directory, 'test.brs');
     writeFileSync(program, `sub Main()\n${expression}\nend sub\n`);
-    const result = Bun.spawnSync(['brs', '--root', directory, join(app, 'source/wire.brs'), join(app, 'source/captions.brs'), program]);
+    const result = Bun.spawnSync(['brs', '--root', directory, join(app, 'source/wire.brs'), join(app, 'source/captions.brs'), join(app, 'components/Player.brs'), join(app, 'components/Browse.brs'), program]);
     expect(result.stderr.toString()).toBe('');
     expect(result.exitCode).toBe(0);
     return result.stdout.toString().trim();
@@ -72,4 +72,24 @@ test('renders WebVTT against title time and refreshes signed windows', () => {
     print cueText(cues, 67.5) = ""
     print cueWindow("/captions.vtt?sig=abc&from_ms=0", 65.25)
   `)).toBe('true\nHello & goodbye\nSecond line\ntrue\n/captions.vtt?sig=abc&from_ms=65250');
+});
+
+test('only flagged credits with a next episode end playback', () => {
+  expect(evaluate(`
+    m.video = { state: "playing" }
+    marker = { kind: "credits", startSeconds: 40, endSeconds: 60 }
+    m.playing = { completed: false, failed: false, menu: "", position: 45, plan: { markers: [marker] }, nextTitle: { id: "next" } }
+    entries = playerActions()
+    print entries[0].kind
+    print entries[0].data = 60
+    marker.final = false
+    entries = playerActions()
+    print entries[0].kind
+    marker.final = true
+    entries = playerActions()
+    print entries[0].kind
+    m.playing.nextTitle = invalid
+    entries = playerActions()
+    print entries[0].kind
+  `)).toBe('seek\ntrue\nseek\nfinish-next\nseek');
 });

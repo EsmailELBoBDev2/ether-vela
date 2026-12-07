@@ -145,3 +145,45 @@ test('releasing held Right discards the repeat blocked on listings and keeps out
   expect(accessibility).toBe('Five. Next programme. 7:30 PM');
   unlisten();
 });
+
+test('a horizontal move waiting for listings yields to new navigation and never replays later', () => {
+  const input = guideDirectionQueue();
+  input.input('ArrowRight', false);
+  expect(input.waitForListings()).toBe(true);
+  expect(input.peek()).toBe('ArrowRight'); // A listings update can still retry it.
+  input.input('ArrowDown', false);
+  expect(input.peek()).toBe('ArrowDown');
+  input.take();
+  expect(input.idle()).toBe(true);
+});
+
+test('Select waits for both queued moves to commit even when a preceding horizontal move stalls', () => {
+  const input = guideDirectionQueue();
+  input.waitForCommit();
+  for (const key of ['ArrowLeft', 'ArrowDown', 'ArrowDown', 'Select']) input.input(key, false);
+  expect(input.peek()).toBeUndefined();
+  input.committed();
+  expect(input.peek()).toBe('ArrowLeft');
+  expect(input.waitForListings()).toBe(false);
+  for (let row = 0; row < 2; row++) {
+    expect(input.peek()).toBe('ArrowDown');
+    input.waitForCommit(input.take());
+    expect(input.peek()).toBeUndefined();
+    input.committed();
+  }
+  expect(input.peek()).toBe('Select');
+  input.take();
+  expect(input.idle()).toBe(true);
+});
+
+test('quiet discards a repeat waiting for listings and retains an explicit press', () => {
+  const input = guideDirectionQueue();
+  input.input('ArrowRight', true);
+  expect(input.waitForListings()).toBe(true);
+  input.quiet();
+  expect(input.idle()).toBe(true);
+  input.input('ArrowLeft', false);
+  expect(input.waitForListings()).toBe(true);
+  input.quiet();
+  expect(input.peek()).toBe('ArrowLeft');
+});

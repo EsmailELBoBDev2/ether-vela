@@ -3,8 +3,8 @@ import type { Browser } from '@e2e-dev/web';
 
 export function videoState(browser: Browser) {
   return browser.evaluate(() => {
-    const stage = document.querySelector('[data-testid="watch-stage"]');
-    for (const element of stage?.querySelectorAll('*') ?? []) {
+    // A nested watch leaves the underlying stage mounted without a player.
+    for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
       const video = element.shadowRoot?.querySelector('video');
       if (video) return {
         hasFrame: video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,

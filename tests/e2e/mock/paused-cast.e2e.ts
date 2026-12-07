@@ -163,3 +163,50 @@ test('an episode uses its billing, falls back to the show, and an empty film has
     await restore();
   }
 });
+
+test('Back from a server trailer opened through paused cast restores the film', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const restore = await restoreWatchState(browser, [film]);
+  const toggle = screen.getByTestId('player-toggle');
+  const strip = screen.getByTestId('player-paused-cast');
+  const route = async () => new URL(await browser.url()).pathname;
+  const closeDetails = screen.getByTestId('detail-close').last();
+  try {
+    await app.open('/vela/watch/' + film + '?positionSeconds=20');
+    await waitForVideoPlayback(browser, screen);
+    await toggle.press('Enter');
+    await expect(strip.getByText('Mara Vale', { exact: true })).toBeVisible();
+    const pausedAt = (await videoState(browser)).position;
+
+    await strip.getByRole('button', 'Mara Vale, Commander', { exact: true }).tap();
+    await expect(screen.getByRole('heading', 'Mara Vale', { exact: true })).toBeVisible();
+    await screen.getByTestId('title-title-1-1').tap();
+    await expect(screen.getByRole('heading', 'The Last Observatory', { exact: true })).toBeVisible();
+    await screen.getByTestId('detail-trailer').tap();
+    await expect.poll(route).toBe('/vela/watch/extra-observatory-preview');
+    await expect.poll(async () => (await videoState(browser)).hasFrame, { timeout: 30_000 }).toBe(true);
+    const trailer = screen.getByTestId('watch-stage').last();
+    await app.screenshot('paused-cast-server-trailer');
+
+    await trailer.getByTestId('player-close').tap();
+    await expect.poll(route).toBe('/vela/title/' + film);
+    await expect(screen.getByRole('heading', 'The Last Observatory', { exact: true })).toBeVisible();
+    await closeDetails.tap();
+    await expect.poll(route).toBe('/vela/person');
+    await expect(screen.getByRole('heading', 'Mara Vale', { exact: true })).toBeVisible();
+    await closeDetails.tap();
+    await expect.poll(route).toBe('/vela/watch/' + film);
+    await expect(strip.getByText('Mara Vale', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(toggle).toHaveAttribute('aria-label', 'Play');
+    await expect(toggle).toBeEnabled();
+    expect(Math.abs((await videoState(browser)).position - pausedAt)).toBeLessThan(1);
+    await app.screenshot('paused-cast-film-restored');
+
+    await toggle.press('Enter');
+    await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(pausedAt);
+    await screen.getByTestId('player-close').tap();
+  } finally {
+    await app.open('/vela/');
+    await restore();
+  }
+});

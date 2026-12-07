@@ -112,7 +112,8 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   // Android's picture-in-picture window keeps the watch on screen while the app is in the background.
   const { width, height } = useWindowDimensions();
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest);
+  const focused = useIsFocused();
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused);
   // The desktop shells draw their native video beneath the page while it plays.
   const [videoBeneathPage, setVideoBeneathPage] = useState(false);
   useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);
@@ -124,7 +125,6 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   useWatchLaunchReady(!!skin);
   const sessionId = session.view.plan?.sessionId ?? '';
   const channels = liveView.guide?.channels;
-  const focused = useIsFocused();
   // A programme from the archive flicks channels too: up and down tune the neighbours live.
   useLiveWatch(focused && (target.kind === 'channel' || target.kind === 'programme'));
   useEffect(() => {
