@@ -3,7 +3,7 @@ sub startPlayer(detail as object, position as double)
         detail: detail, position: position, sequence: 0, elapsed: 0
         message: "Preparing playback…", operation: "start playback"
         index: 0, menu: "", offset: 0, visible: true
-        closing: false, started: false, failed: false, completed: false, foundEpisode: false
+        closing: false, finalSent: false, started: false, failed: false, completed: false, foundEpisode: false
     }
     if detail.title.kind = "episode"
         m.playing.nextTitle = detail.nextUp
@@ -57,9 +57,7 @@ sub playerResult(callback as string, result as object)
     if callback = "stop"
         leavePlayer()
     else if callback = "observation"
-        if player.closing
-            stopSession()
-        else if player.pendingCommand <> invalid
+        if not player.closing and not player.completed and player.pendingCommand <> invalid
             command = player.pendingCommand
             player.pendingCommand = invalid
             sendCommand(command)
@@ -68,13 +66,10 @@ sub playerResult(callback as string, result as object)
         if success(result) and result.data.sessionId <> invalid
             if player.closing
                 player.plan = result.data
-                stopSession()
             else
                 applyPlan(result.data)
             end if
-        else if player.closing
-            stopSession()
-        else
+        else if not player.closing
             player.message = "Ether could not " + player.operation + "."
             if callback = "plan" then player.failed = true
             player.visible = true
@@ -82,7 +77,12 @@ sub playerResult(callback as string, result as object)
         end if
     else
         nextResult(callback, result)
-        if player.closing then finishPlayer(false, false)
+    end if
+    if callback = "stop" or m.task <> invalid then return
+    if player.closing
+        continuePlayerClose()
+    else if player.completed and player.finalSent <> true
+        observation("ended")
     end if
 end sub
 
@@ -138,6 +138,7 @@ end sub
 sub observation(state as string)
     player = m.playing
     plan = player.plan
+    if player.closing or state = "ended" then player.finalSent = true
     player.sequence = player.sequence + 1
     now = CreateObject("roDateTime")
     request(sessionPath() + "/observations", {
@@ -185,13 +186,20 @@ sub finishPlayer(completed as boolean, playNext as boolean)
     player.closing = true
     player.completed = completed
     player.playNext = playNext
-    if m.task <> invalid then return
+    if not completed and player.started and (m.video.state = "playing" or m.video.state = "paused")
+        player.position = player.origin + m.video.position
+    end if
     m.video.control = "stop"
+    if m.task = invalid then continuePlayerClose()
+end sub
+
+sub continuePlayerClose()
+    player = m.playing
     if player.plan = invalid
         leavePlayer()
-    else if player.started
+    else if player.started and player.finalSent <> true
         state = "paused"
-        if completed then state = "ended"
+        if player.completed then state = "ended"
         observation(state)
     else
         stopSession()
@@ -199,7 +207,6 @@ sub finishPlayer(completed as boolean, playNext as boolean)
 end sub
 
 sub stopSession()
-    m.video.control = "stop"
     plan = m.playing.plan
     if plan = invalid
         leavePlayer()
@@ -208,14 +215,19 @@ sub stopSession()
     end if
 end sub
 
-sub leavePlayer()
-    player = m.playing
+sub hidePlayer()
     m.playing = invalid
+    m.video.control = "stop"
     clearCaptions()
     m.video.visible = false
     m.video.content = invalid
     m.overlay.visible = false
     m.browse.visible = true
+end sub
+
+sub leavePlayer()
+    player = m.playing
+    hidePlayer()
     if player.playNext and player.nextTitle <> invalid
         title = player.nextTitle
         startPlayer({ title: title }, resumePosition(title))
