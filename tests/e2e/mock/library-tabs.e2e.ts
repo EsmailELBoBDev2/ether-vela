@@ -1,6 +1,5 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
-import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Library tab strip layout release gate', () => {
@@ -8,26 +7,27 @@ describe('Library tab strip layout release gate', () => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1600, height: 900 });
     await app.open('/vela/library/movies');
-    const page = runningBrowserPage(new URL(await browser.url()).origin);
     await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
-    const tab = page.getByTestId('section-library:movies').getByRole('tab', { name: 'Recommendations', exact: true });
-    await tab.waitFor({ state: 'visible' });
-    const style = () => tab.evaluate(element => {
-      const { boxShadow, backgroundColor } = getComputedStyle(element);
-      return { boxShadow: boxShadow || 'none', backgroundColor };
-    });
-    await expect.poll(async () => (await style()).backgroundColor).not.toBe('');
+    const style = (focus?: boolean) => browser.evaluate(focus => {
+      // Retained library renders can share a test ID while the navigator changes scenes.
+      const tabs = document.querySelectorAll<HTMLElement>('[role=tab][aria-selected=true][aria-label=Recommendations]');
+      const tab = [...tabs].find(element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+      if (!tab) return null;
+      if (focus === true && tab !== document.activeElement) tab.focus();
+      if (focus === false) tab.blur();
+      const { boxShadow, backgroundColor } = getComputedStyle(tab);
+      return { boxShadow, backgroundColor };
+    }, focus);
+    await expect.poll(style).toMatchObject({ boxShadow: 'none' });
     const unfocused = await style();
-    expect(unfocused.boxShadow).toBe('none');
-    await expect.poll(async () => {
-      // The retained library can finish drawing a new tab during the transition.
-      if (!await tab.evaluate(element => element === document.activeElement)) await tab.focus();
-      return (await style()).boxShadow;
-    }).toMatch(/0px 0px 0px 4px/);
-    expect((await style()).backgroundColor).toBe(unfocused.backgroundColor);
+    await expect.poll(async () => (await style(true))?.boxShadow).toMatch(/0px 0px 0px 4px/);
+    expect((await style())?.backgroundColor).toBe(unfocused?.backgroundColor);
     await app.screenshot('selected-library-tab-focus-ring');
-    await tab.blur();
-    await expect.poll(async () => (await style()).boxShadow).toBe('none');
+    await style(false);
+    await expect.poll(style).toMatchObject({ boxShadow: 'none' });
   });
 
   test('a collections tab gives the tabs their own row on a phone and keeps one row from 820 px up', async ({ app, browser, screen }) => {
