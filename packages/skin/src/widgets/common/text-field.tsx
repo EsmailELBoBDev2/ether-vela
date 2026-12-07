@@ -9,7 +9,7 @@ import { Platform, Pressable, StyleSheet, TextInput, View, type StyleProp, type 
 
 import { useRevealKeyboardField, type KeyboardFieldBounds } from '../../keyboard-viewport';
 import { useFocusStyles } from '../../focus';
-import { systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
+import { guidedTvFocus, systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import { FieldFrame } from './field-frame';
 import { fieldKeyboardKind } from './field-keyboard';
 import { TvKeyboard } from './tv-keyboard';
@@ -35,6 +35,9 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const [focused, setFocused] = useState(false);
   const ownKeyboard = useOwnTvKeyboard();
   const fallback = ownKeyboard && !keyboardManaged && props.editable !== false && !!props.onChangeText;
+  // A native editor by itself may be skipped by the D-pad focus engine.
+  const selectToEdit = !keyboardManaged && guidedTvFocus() && props.editable !== false && props.focusable !== false;
+  const wrapped = fallback || selectToEdit;
   const [typing, setTyping] = useState(false);
   const opener = useRef<ComponentRef<typeof Pressable>>(null);
   const framed = Platform.isTV && !!frameStyle;
@@ -62,20 +65,22 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     underlineColorAndroid={props.underlineColorAndroid ?? 'transparent'}
     style={[frameStyle && !framed && frameStyle, props.style,
       Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 },
-      (framed || fallback) && { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 }]} ref={attach} />;
-  if (fallback) {
+      (framed || wrapped) && { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 },
+      wrapped && { width: '100%', height: '100%' }]} ref={attach} />;
+  if (wrapped) {
     const label = props.accessibilityLabel ?? props.placeholder ?? msg('ui.velaSearchKeyboard');
     const { color, fontFamily, fontSize, fontWeight, ...box } = StyleSheet.flatten(props.style) ?? {};
-    const painted = <Pressable ref={opener} accessibilityRole="button" accessibilityLabel={label}
-      testID={props.testID} hasTVPreferredFocus={props.hasTVPreferredFocus} onPress={() => setTyping(true)}
+    const painted = <Pressable ref={opener} focusable accessibilityRole="button" accessibilityLabel={label}
+      testID={fallback ? props.testID : undefined} hasTVPreferredFocus={props.hasTVPreferredFocus}
+      onPress={fallback ? () => setTyping(true) : () => input.current?.focus()}
       onFocus={event => { setFocused(true); props.onFocus?.(event as never); }}
       onBlur={event => { setFocused(false); props.onBlur?.(event as never); }}
       style={[box, !framed && focused && { outlineWidth: 2, outlineColor: '#fff', outlineStyle: 'solid' }]}>
-      <View pointerEvents="none" style={{ flex: 1 }}>{field}</View>
+      <View pointerEvents={fallback ? "none" : "auto"} style={{ flex: 1 }}>{field}</View>
     </Pressable>;
     return <>
       {framed ? <FieldFrame ref={frame} focused={focused} style={frameStyle}>{painted}</FieldFrame> : painted}
-      {typing && <TvKeyboard kind={fieldKeyboardKind(props)} label={label} value={props.value ?? props.defaultValue ?? ''}
+      {fallback && typing && <TvKeyboard kind={fieldKeyboardKind(props)} label={label} value={props.value ?? props.defaultValue ?? ''}
         onChangeText={value => props.onChangeText?.(props.maxLength == null ? value : value.slice(0, props.maxLength))}
         placeholder={props.placeholder} doneLabel={msg('ui.keyboardDone')} onDone={() => setTyping(false)} onClose={() => setTyping(false)}
         returnFocus={opener} testID={props.testID ? `${props.testID}-keyboard` : undefined} />}
