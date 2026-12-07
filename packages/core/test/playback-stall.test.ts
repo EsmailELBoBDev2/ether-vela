@@ -45,14 +45,22 @@ test('a tail pause, unfinished seek, startup buffer or unknown duration cannot c
   expect(tailDeadline(watch, Infinity)).toBeNull();
 });
 
-test('a clock more than a second past a known end is immediately due, even while paused', () => {
+test('only active playback with a presented frame can end immediately on a clock overrun', () => {
   const atBoundary = feed([{ state: 'playing', position: 101 }]);
   expect(tailDeadline(atBoundary.watch, 100)).toBe(atBoundary.now + 3 * S);
-  for (const state of ['playing', 'buffering', 'paused']) {
-    const { watch } = feed([{ state, position: 101.01 }]);
+  for (const sample of [
+    { state: 'playing', position: 101.01 },
+    { state: 'buffering', position: 101.01, videoPresented: true },
+  ]) {
+    const { watch } = feed([sample]);
     expect(tailDeadline(watch, 100)).toBe(0);
     expect(tailDeadline(watch, undefined)).toBeNull();
   }
+  for (const state of ['paused', 'loading', 'buffering', 'playing']) {
+    expect(tailDeadline(feed([{ state, position: 101.01, videoPresented: false }]).watch, 100)).toBeNull();
+  }
+  expect(tailDeadline(feed([{ state: 'paused', position: 101.01, videoPresented: true }]).watch, 100)).toBeNull();
+  expect(tailDeadline(feed([{ state: 'buffering', position: 101.01 }]).watch, 100)).toBeNull();
 });
 
 test('a pending seek cannot complete playback using its projected position', () => {
@@ -223,7 +231,7 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number }, run: (h: {
+async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number) => Promise<void>; now: () => number;
   requests: string[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
@@ -274,6 +282,7 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
       detail: async () => ({ title: {} }),
       reportObservation: async (id: string, observation: PlayerObservation) => {
         observations.push(observation);
+        if (observations.length <= (options.endFailures ?? 0) && observation.state === 'ended') throw new Error('offline');
         if (observation.state === 'ended') ended.add(id);
         return { accepted: true };
       },
@@ -304,6 +313,48 @@ test('the watchdog reports a tail stall as ended once and leaves source recovery
     expect(switches).toEqual([]);
     expect(stops).toEqual([]);
     expect(requests).toEqual(['s1']);
+  });
+});
+
+test.each(['engine', 'watchdog'])('a failed synthetic end can be completed by the %s', async finisher => {
+  await withPlayback({ duration: 2470, endFailures: 1 }, async ({ playback, box, advance, observations }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
+    await advance(0);
+    expect(observations).toHaveLength(1);
+    expect(box.get().playback.phase).toBe('playing');
+    if (finisher === 'engine') {
+      await playback.observe('s1', { ...observations[0]!, idempotencyKey: 'engine-end', sequence: 2 });
+    }
+    await advance(1000);
+    expect(observations).toHaveLength(2);
+    if (finisher === 'watchdog') expect(observations[1]).toEqual(observations[0]);
+    expect(box.get().playback.phase).toBe('ended');
+  });
+});
+
+test('a persistent end report failure returns to ordinary stall recovery', async () => {
+  await withPlayback({ duration: 2470, endFailures: 2 }, async ({ playback, advance, observations, requests }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
+    await advance(11 * S);
+    expect(observations.map(observation => observation.state)).toEqual(['ended', 'ended', 'buffering']);
+    expect(requests).toEqual(['s1', 's2']);
+    await playback.stop();
+  });
+});
+
+test('an explicit start replaces a recovery in backoff', async () => {
+  await withPlayback({}, async ({ playback, box, advance, requests }) => {
+    const target = { kind: 'title', id: 'allen' } as const;
+    await playback.start(target);
+    playback.recover('s1');
+    expect(box.get().playback.phase).toBe('preparing');
+    await playback.start(target);
+    expect(requests).toEqual(['s1', 's2']);
+    await advance(S);
+    expect(requests).toEqual(['s1', 's2']);
+    await playback.stop();
   });
 });
 

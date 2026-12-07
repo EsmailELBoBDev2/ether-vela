@@ -90,3 +90,65 @@ test('an original-loss read cannot reopen a session while its replacement is pre
     jest.useRealTimers();
   }
 });
+
+test('a viewer track reopen leaves room for an automatic reopen of the same path', async () => {
+  const reopened = plan(3, { selectedAudioTrackId: '2' });
+  let initial = true;
+  const h = harness(reopened, async () => {
+    if (!initial) return reopened;
+    initial = false;
+    return plan(1);
+  });
+  Object.assign(h.adapter, { changeTracks: async () => plan(2, { selectedAudioTrackId: '2' }) });
+  await h.start();
+  try {
+    expect(await h.playback.command('watch', { kind: 'tracks', audioTrackId: '2', sourceGeneration: 1,
+      seekGeneration: 1, idempotencyKey: 'pick' }, 'viewer')).toBe(true);
+    expect(h.box.get().playback.plan?.sourceGeneration).toBe(2);
+    expect(await h.playback.originalLost('watch', 47, 2)).toBe('reopened');
+    expect(h.box.get().playback.phase).toBe('playing');
+    expect(h.box.get().playback.plan?.sourceGeneration).toBe(3);
+  } finally { await h.playback.stop(); }
+});
+
+test('a published track reopen leaves the automatic reopen budget intact before its command reply', async () => {
+  const opening = plan(1, { selectedAudioTrackId: '1' });
+  const selected = plan(2, { selectedAudioTrackId: '2' });
+  const replacement = plan(3, { selectedAudioTrackId: '2' });
+  // All three generations are the same file; the viewer only changed its audio track.
+  for (const value of [opening, selected, replacement]) value.paths[0]!.sourceId = 'same-file';
+  let snapshot = opening;
+  const h = harness(opening, async () => snapshot);
+  const stream = Promise.withResolvers<(event: { event: string; id: string; data: string }) => Promise<void>>();
+  const sent = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<PlaybackPlan>();
+  Object.assign(h.adapter, {
+    streamViewerEvents: async () => {},
+    streamSession: async (_id: string, _cursor: string, emit: Parameters<typeof stream.resolve>[0], signal: AbortSignal) => {
+      stream.resolve(emit);
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    },
+    changeTracks: async () => { sent.resolve(); return reply.promise; },
+  });
+  // The fixture's initial start has no audio change yet.
+  h.adapter.startPlayback.mockImplementation(async () => opening);
+  await h.start();
+  const publish = await stream.promise;
+  const changing = h.playback.command('watch', { kind: 'tracks', audioTrackId: '2', sourceGeneration: 1,
+    seekGeneration: 1, idempotencyKey: 'pick' }, 'viewer');
+  try {
+    await sent.promise;
+    await publish({ event: 'plan', id: '2', data: JSON.stringify({
+      type: 'plan', cursor: '2', revision: 2, sessionId: 'watch', plan: selected,
+    }) });
+    expect(h.box.get().playback.plan?.sourceGeneration).toBe(2);
+    snapshot = replacement;
+    await h.playback.originalLost('watch', 47, 2);
+    expect(h.box.get().playback.phase).toBe('playing');
+    expect(h.box.get().playback.plan?.sourceGeneration).toBe(3);
+  } finally {
+    reply.resolve(selected);
+    await changing;
+    await h.playback.stop();
+  }
+});

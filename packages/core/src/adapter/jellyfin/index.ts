@@ -1510,16 +1510,17 @@ export class JellyfinAdapter
                 }
             }, 409);
     }
-    private async report(s: Session, stopped = false) {
-        const path = s.plan.paths.find(p => p.id === s.plan.selectedPathId);
+    private async report(s: Session, stopped = false, plan = s.plan) {
+        const path = plan.paths.find(p => p.id === plan.selectedPathId);
         const body = {
-            ItemId: s.itemId, MediaSourceId: s.source.Id, PlaySessionId: s.playSessionId, PositionTicks: ticks(s.plan.positionSeconds), IsPaused: s.plan.state === 'paused', CanSeek: !s.plan.channelId, PlayMethod: path?.kind === 'direct' ? 'DirectPlay' : path?.kind === 'remux' ? 'DirectStream' : 'Transcode', AudioStreamIndex: s.plan.selectedAudioTrackId === undefined ? undefined : Number(s.plan.selectedAudioTrackId), SubtitleStreamIndex: s.plan.selectedSubtitleTrackId === undefined ? undefined : s.plan.selectedSubtitleTrackId === null ? -1 : Number(s.plan.selectedSubtitleTrackId), LiveStreamId: s.source.LiveStreamId
+            ItemId: s.itemId, MediaSourceId: s.source.Id, PlaySessionId: s.playSessionId, PositionTicks: ticks(plan.positionSeconds), IsPaused: plan.state === 'paused', CanSeek: !plan.channelId, PlayMethod: path?.kind === 'direct' ? 'DirectPlay' : path?.kind === 'remux' ? 'DirectStream' : 'Transcode', AudioStreamIndex: plan.selectedAudioTrackId === undefined ? undefined : Number(plan.selectedAudioTrackId), SubtitleStreamIndex: plan.selectedSubtitleTrackId === undefined ? undefined : plan.selectedSubtitleTrackId === null ? -1 : Number(plan.selectedSubtitleTrackId), LiveStreamId: s.source.LiveStreamId
         };
         if (!s.started) {
             await this.request('POST', 'Sessions/Playing', body);
             s.started = true;
         }
         await this.request('POST', stopped ? 'Sessions/Playing/Stopped' : 'Sessions/Playing/Progress', body);
+        s.plan = plan;
         if (stopped) {
             s.stopped = true;
             if (s.source.LiveStreamId)
@@ -1541,12 +1542,12 @@ export class JellyfinAdapter
                 };
             if (!Number.isFinite(r.positionSeconds) || r.positionSeconds < 0)
                 throw this.error('request', 'invalid_position', 'Invalid playback position');
-            s.plan = {
+            const plan: V.PlaybackPlan = {
                 ...s.plan, positionSeconds: r.positionSeconds, state: r.state === 'ended' ? 'ended' : r.state === 'paused' ? 'paused' : 'playing',
                 selectedAudioTrackId: r.audioTrackId ?? s.plan.selectedAudioTrackId,
                 selectedSubtitleTrackId: r.subtitleTrackId === undefined ? s.plan.selectedSubtitleTrackId : r.subtitleTrackId, revision: s.plan.revision + 1
             };
-            await this.report(s, r.state === 'ended');
+            await this.report(s, r.state === 'ended', plan);
             s.sequence = r.sequence;
             return {
                 accepted: true
@@ -1560,13 +1561,15 @@ export class JellyfinAdapter
             if (saved) return saved;
             this.generation(s, r);
             if (s.stopped) return cloneJson(s.plan);
+            let plan = { ...s.plan, revision: s.plan.revision + 1 };
             if (r.kind === 'seek') {
                 if (!Number.isFinite(r.positionSeconds) || r.positionSeconds < 0)
                     throw this.error('request', 'invalid_position', 'Invalid playback position');
                 if (s.plan.channelId)
                     throw this.error('request', 'unsupported', 'Seeking live TV is unavailable');
-                s.plan = {
-                    ...s.plan, paths: s.plan.paths.map(path => {
+                plan = {
+                    ...plan, positionSeconds: r.positionSeconds, seekGeneration: plan.seekGeneration + 1,
+                    paths: plan.paths.map(path => {
                         if (path.transport !== 'hls' || path.readiness === 'on-demand')
                             return path;
                         const url = new URL(this.mediaURL(path.url));
@@ -1576,19 +1579,12 @@ export class JellyfinAdapter
                         };
                     })
                 };
-                s.plan = {
-                    ...s.plan, positionSeconds: r.positionSeconds, seekGeneration: s.plan.seekGeneration + 1
-                };
             }
             else
-                s.plan = {
-                    ...s.plan, state: r.kind === 'stop' ? 'ended' : r.kind === 'pause' ? 'paused' : 'playing'
+                plan = {
+                    ...plan, state: r.kind === 'stop' ? 'ended' : r.kind === 'pause' ? 'paused' : 'playing'
                 };
-            s.plan = {
-                ...s.plan, revision: s.plan.revision + 1
-            };
-            if (!s.stopped)
-                await this.report(s, r.kind === 'stop');
+            await this.report(s, r.kind === 'stop', plan);
             const result = cloneJson(s.plan);
             s.mutations.set(r.idempotencyKey, result);
             return result;
