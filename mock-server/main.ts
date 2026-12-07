@@ -277,6 +277,14 @@ let audioHandoff: {
   starts: { titleId: string; prepared: boolean; status: number; sessionId?: string }[];
   observations: Record<string, V.PlayerObservation['state'][]>;
 } | undefined;
+// Scoped to one title and one test. Count starts before asynchronous session
+// creation so even a start whose response was lost or is still pending is visible.
+let videoPlaybackTrace: {
+  titleId: string;
+  starts: { sessionId?: string; sourceGeneration?: number; selectedVersionId?: string }[];
+  observations: Record<string, number[]>;
+  stops: { sessionId: string; sourceGeneration: number }[];
+} | undefined;
 /**
  * The playback start faults (Faults in media.ts), for a start that is not queued: a 503
  * `preparation_pending` while `pending` names a count left, else the viewer's last stopped session
@@ -1536,6 +1544,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (channel && faults.liveTuneDelayMs) await Bun.sleep(faults.liveTuneDelayMs);
     const title = videoChild ?? allTitles.find(t => t.id === body.titleId), extra = extras.find(e => e.id === body.extraId);
     if (!title && !extra && !channel) fail('not-found', 'title_not_found', 'Playback target not found');
+    const trace = videoPlaybackTrace;
+    const tracedStart: NonNullable<typeof videoPlaybackTrace>['starts'][number] | undefined =
+      trace && title?.id === trace.titleId ? {} : undefined;
+    if (tracedStart) trace!.starts.push(tracedStart);
     if (title && faults.videoStartDelayOnceMs) {
       const delay = faults.videoStartDelayOnceMs;
       faults.videoStartDelayOnceMs = 0;
@@ -1585,6 +1597,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       // Only the programme on air is the game on air.
       if (!archive.airing) s.liveEvent = null;
     }
+    if (tracedStart) {
+      const { sessionId, sourceGeneration, selectedVersionId } = s.plan;
+      Object.assign(tracedStart, { sessionId, sourceGeneration, selectedVersionId });
+    }
     return json(s.plan);
   }
   const sheet = /^\/sessions\/([^/]+)\/trickplay\/([^/]+)\/([^/]+)\.jpg$/.exec(path);
@@ -1630,6 +1646,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         if (audioHandoff && s.plan.media === 'audio' && body.sequence > s.sequence) {
           const states = audioHandoff.observations[s.plan.sessionId] ??= [];
           if (!states.includes(body.state)) states.push(body.state);
+        }
+        const trace = videoPlaybackTrace;
+        if (trace && s.plan.titleId === trace.titleId && body.sequence > s.sequence) {
+          const generations = trace.observations[s.plan.sessionId] ??= [];
+          if (!generations.includes(s.plan.sourceGeneration)) generations.push(s.plan.sourceGeneration);
         }
         observe(s, body);
         if (body.state === 'ended') recordPlayback(s, true);
@@ -1695,7 +1716,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         if (boundary) body = { ...body, atSeconds: boundary.atSeconds };
       }
       if (body.kind === 'switch' && 'pathId' in body) { const p = s.plan.paths.find(p => p.id === body.pathId); if (!p) fail('not-found', 'path_not_found', 'Unknown path'); if (p.kind === 'transcode' && faults.capacityExhausted) fail('capacity', 'capacity_exhausted', 'Mock capacity exhausted'); if (p.kind === 'transcode' && faults.fallbackUnavailable) fail('source', 'fallback_unavailable', 'Fallback unavailable'); if (!byBitrate && !sidecarFixture.enabled && !(faults.unindexedMkv && p.id === 'remux') && !p.boundaries.some(b => b.atSeconds === body.atSeconds && (!s.plan.selectedAudioTrackId || b.audioTrackIds.includes(s.plan.selectedAudioTrackId)) && (!s.plan.selectedSubtitleTrackId || b.subtitleTrackIds.includes(s.plan.selectedSubtitleTrackId)))) fail('conflict', 'unsafe_boundary', 'No proven switch boundary'); }
-      if (body.kind === 'stop') { recordPlayback(s, false); lastStopped.set(s.owner, s.plan.sessionId); }
+      if (body.kind === 'stop') {
+        recordPlayback(s, false);
+        lastStopped.set(s.owner, s.plan.sessionId);
+        if (videoPlaybackTrace && s.plan.titleId === videoPlaybackTrace.titleId) {
+          videoPlaybackTrace.stops.push({ sessionId: s.plan.sessionId, sourceGeneration: s.plan.sourceGeneration });
+        }
+      }
       applyCommand(s, body); return json(s.plan);
     }
   }
@@ -1838,6 +1865,15 @@ async function dispatch(req: Request): Promise<Response> {
         faults.audioStartPending = 0;
         return json({ armed: false });
       }
+    }
+    if (url.pathname === '/__admin/video-playback-trace') {
+      if (req.method === 'POST') {
+        const { titleId } = await req.json();
+        if (typeof titleId !== 'string' || !titleId) return new Response(null, { status: 400 });
+        videoPlaybackTrace = { titleId, starts: [], observations: {}, stops: [] };
+      }
+      if (req.method === 'DELETE') videoPlaybackTrace = undefined;
+      return json(videoPlaybackTrace ?? null);
     }
     if (url.pathname === '/__admin/calendar' && (req.method === 'GET' || req.method === 'POST')) {
       if (req.method === 'POST') {

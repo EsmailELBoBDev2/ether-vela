@@ -24,6 +24,10 @@ describe('Page alert layering', () => {
       const home = screen.getByTestId('section-home:home');
       await expect(home).toBeVisible();
 
+      // Layering and dismissal are independent of the toast's 12-second lifetime.
+      // Keep it on the same clock tick through the screenshot and both assertions.
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 1_000);
       const banner = page.getByTestId('live-alert');
       const closeGame = banner.getByText('Close game', { exact: true }).first();
       await expect.poll(async () => {
