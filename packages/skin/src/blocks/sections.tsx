@@ -13,7 +13,7 @@ import { Component, useContext, useEffect, useRef, useState, type ComponentRef, 
 import { Platform, ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
 import { pageScrollMemory } from '../screen/scroll-memory';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { InheritedContext, useHost } from '../host';
 import { guidedTvFocus } from '../tv-focus';
 import { fill, holds, type Template } from '../resolve';
@@ -70,14 +70,14 @@ export function useStreamedCount(count: number): number {
 function SectionRise({ look, index, children }: { look: BlockLook; index: number; children: ReactNode }) {
   const t = useSharedValue(look.still ? 1 : 0);
   useEffect(() => {
-    if (look.still) return;
+    if (look.still) { t.value = 1; return; }
+    if (t.value === 1) return;
     t.value = withDelay(
       Math.min(index, 8) * 70,
       withTiming(1, { duration: 620, easing: Easing.bezier(0.16, 1, 0.3, 1) }),
     );
-    // Only on mount: a section that is already shown does not rise again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return () => cancelAnimation(t);
+  }, [look.still, index, t]);
   const animated = useAnimatedStyle(() => ({
     opacity: t.value,
     transform: [{ translateY: (1 - t.value) * 18 }],

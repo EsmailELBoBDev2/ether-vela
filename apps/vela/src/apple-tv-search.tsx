@@ -44,14 +44,6 @@ export function AppleTvSearch() {
   }, [navigation]);
   useNativeDismissal();
   const back = useMemo(() => <SearchBack onPress={leave} />, [leave]);
-  // The field opens empty, so a query left from elsewhere would show results for nothing typed.
-  useEffect(() => {
-    if (store.getState().search.query !== '') store.search.clear();
-    return () => {
-      store.search.clear();
-    };
-  }, [store]);
-
   // Return asks for focus in the results once they have answered for the submitted text.
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);

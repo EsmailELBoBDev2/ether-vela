@@ -44,7 +44,9 @@ function SeasonTitle({ parent, ...params }: TitleParams & { parent: string }) {
       console.info('Vela nav profile', 'season route layout effect', Date.now(), available ? 'heading' : 'loading');
     }
   }, [focused, available]);
-  useEffect(() => afterOpeningFrame(() => startTransition(() => setPainted(true))), []);
+  useEffect(() => {
+    if (!painted) return afterOpeningFrame(() => startTransition(() => setPainted(true)));
+  }, [painted]);
   return (
     <DetailSystemBars>
       <ModalRouteFrame active={focused} still={still} entry={id} ready={painted && ready}>
