@@ -36,10 +36,13 @@ function listen() {
   };
   const down = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    if (!event.repeat) claimed = false;
     const dismiss = [...dialogs].pop();
-    if (!dismiss && !claimed) return;
+    if (!dismiss && !claimed) {
+      stopIfIdle();
+      return;
+    }
     swallow(event);
-    if (claimed) return;
     claimed = true;
     if (!event.repeat) dismiss?.();
   };
@@ -53,11 +56,11 @@ function listen() {
     release();
   };
   window.addEventListener('keydown', down, true);
-  document.addEventListener('keyup', up, true);
+  window.addEventListener('keyup', up, true);
   window.addEventListener('blur', release);
   unlisten = () => {
     window.removeEventListener('keydown', down, true);
-    document.removeEventListener('keyup', up, true);
+    window.removeEventListener('keyup', up, true);
     window.removeEventListener('blur', release);
   };
 }

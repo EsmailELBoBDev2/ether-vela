@@ -31,17 +31,15 @@ async function installRemote(page: Page) {
   await page.reload();
 }
 
-async function remoteBack(page: Page) {
-  return page.evaluate(() => {
-    const press = (type: string) => {
+async function remoteBack(page: Page, keys: ('keydown' | 'keyup')[] = ['keydown', 'keyup'], onWindow = false) {
+  return page.evaluate(({ keys, onWindow }) => {
+    for (const type of keys) {
       const event = new KeyboardEvent(type, { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'keyCode', { value: 461 });
-      document.activeElement!.dispatchEvent(event);
-    };
-    press('keydown');
-    press('keyup');
+      (onWindow ? window : document.activeElement!).dispatchEvent(event);
+    }
     return (window as typeof window & { remoteBackState: { fallbacks: number; exits: number } }).remoteBackState;
-  });
+  }, { keys, onWindow });
 }
 
 async function connectRemote(page: Page) {
@@ -85,6 +83,30 @@ test('webOS Back closes one dialog and stays in the app', async ({ app, browser,
   await expect(screen.getByRole('dialog', "Who's watching?")).toBeHidden();
   await expect(screen.getByRole('link', 'Home')).toBeVisible();
 });
+
+for (const release of [true, false]) {
+  test(`window-targeted webOS Back can dismiss consecutive dialogs (${release ? 'with' : 'without'} keyup)`, async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await signInRemote(page);
+    const dialog = screen.getByRole('dialog', "Who's watching?");
+    for (let press = 0; press < 2; press++) {
+      const opener = page.getByRole('button', { name: "Who's watching?" });
+      if (!(await opener.isVisible())) await page.getByTestId('profile-menu').click();
+      await opener.click();
+      await expect(dialog).toBeVisible();
+      expect(await remoteBack(page, release ? ['keydown', 'keyup'] : ['keydown'], true)).toEqual({ fallbacks: 0, exits: 0 });
+      await expect(dialog).toBeHidden();
+      if (press === 1) {
+        const allowed = await page.evaluate(() => window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', repeat: true, cancelable: true }),
+        ));
+        expect(allowed).toBe(release);
+      }
+    }
+    await app.screenshot(release ? 'webos-back-window-keyup' : 'webos-back-missing-keyup');
+  });
+}
 
 test('webOS Back closes the Plex profile dialog without navigation', async ({ app, browser, screen }) => {
   await app.open('/vela/');
