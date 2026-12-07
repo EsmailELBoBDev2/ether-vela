@@ -81,10 +81,12 @@ function Screens() {
         // On a TV the title page is presented within the app's root view: react-native-tvos finds
         // the root view to move focus (a route's first focus, a preferred control), and a page
         // presented in a view controller of its own is outside it, so no focus request lands.
-        options={{
+        options={({ route }) => ({
           presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
           contentStyle: { backgroundColor: 'transparent' },
-        }}
+          // A season opens inside an existing detail frame. Show the new heading without blending it over the old one.
+          animation: 'parent' in (route.params ?? {}) ? 'none' : 'fade',
+        })}
       />
       {/* Playback must present above title/person modals. A card is pushed beneath their
           native controller on iOS and Android, hiding the playing film and its controls. */}

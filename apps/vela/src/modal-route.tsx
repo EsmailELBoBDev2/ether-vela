@@ -1,5 +1,5 @@
 import { useFocusEffect, usePreventRemove, useRootNavigationState, useRoute } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
 import { BackHandler, Platform, View } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
@@ -67,6 +67,8 @@ export function ModalRouteFrame({ active, still, entry, ready, enterWhenReady = 
   const ownsScrim = useSyncExternalStore(frames.subscribe, () => frames.needsScrim(previous), () => true);
   const modalRef = useRef<ComponentRef<typeof View>>(null);
   const webFocusedEntry = useRef('');
+  // Relinquish focus immediately. Pause the covered title's artwork and shelves after the next frame.
+  const contentActive = useDeferredValue(active);
   useEffect(() => {
     if (Platform.OS !== 'web' || !active || !ready || webFocusedEntry.current === entry) return;
     const opened = Date.now();
@@ -97,7 +99,7 @@ export function ModalRouteFrame({ active, still, entry, ready, enterWhenReady = 
     </FocusBoundary>
   );
   return (
-    <ScreenActive.Provider value={active}>
+    <ScreenActive.Provider value={contentActive}>
       {Platform.OS === 'web' ? (
         <Reanimated.View ref={modalRef} testID={MODAL_TEST_ID} style={{ flex: 1, ...(still ? {} : {
           animationName: MODAL_ENTER_KEYFRAMES, animationDuration: MODAL_ENTER_MS, animationTimingFunction: 'ease-out', animationFillMode: 'both',
