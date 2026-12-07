@@ -10,6 +10,7 @@ internal sealed class DisplayMatch
 {
     internal sealed record Mode(int Width, int Height, double RefreshRate, bool HdrSupported, bool HdrOn, string Device);
 
+    private bool fullscreen;
     private string? switchedDevice;
     private (Luid Adapter, uint Id, bool WasOn)? switchedHdr;
     internal string FrameRateState { get; private set; } = "off";
@@ -39,9 +40,17 @@ internal sealed class DisplayMatch
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
+    // Called by the window while holding the same lock as playback's Apply and Restore.
+    internal void SetFullscreen(bool on)
+    {
+        fullscreen = on;
+        if (!on) Restore();
+    }
+
     /// <summary>Puts the window's monitor in the content's frame rate and range, where allowed.</summary>
     internal void Apply(IntPtr window, double? frameRate, bool? hdrContent, PlaybackSettings settings)
     {
+        if (!fullscreen) return;
         var device = MonitorDevice(window);
         if (device == null) { FrameRateState = RangeState = "unsupported"; return; }
         FrameRateState = !settings.MatchFrameRate ? "off" : frameRate is double fps && fps > 0 ? MatchRefresh(device, fps) : FrameRateState;

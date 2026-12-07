@@ -111,7 +111,6 @@ internal sealed class Playback : IDisposable
         {
             if (fullscreen == value) return;
             fullscreen = value; matchedSource = "";
-            if (!value) RestoreDisplay();
         }
     }
 

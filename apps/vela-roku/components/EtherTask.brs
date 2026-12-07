@@ -17,7 +17,7 @@ sub execute()
             result.tokens = rotation.data
             result.refreshKey = newKey()
         else
-            result.code = rotation.code
+            result = rotation
             result.retryRefresh = rotation.code = 409
         end if
     end if

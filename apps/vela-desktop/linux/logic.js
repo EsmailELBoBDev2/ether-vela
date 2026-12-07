@@ -200,3 +200,21 @@ function liveSnapshot(window, position, wasBehind, reconnecting) {
     edgeSource: window?.source ?? null, reconnecting, delivery: window?.edge != null && !reconnecting ? 'available' : 'unknown', canCatchUp: behind } };
 }
 Object.assign(module.exports, { isLive, isStartOver, demuxerOptions, timeshiftLanding, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, liveSnapshot });
+
+/** Apply a subtitle selection once per change, and only cache a successful mpv command. */
+async function applySubtitle(applied, track, nativeTracks, command, mediaSource) {
+  const selected = track?.id ?? null;
+  if (applied === selected) return applied;
+  if (!track) {
+    await command('set_property', 'sid', 'no');
+  } else if (track.delivery?.kind === 'external') {
+    await command('sub-add', mediaSource(track.delivery.url || track.url), 'select');
+  } else {
+    const native = typeof track.streamIndex === 'number' && nativeTracks?.find(t =>
+      t.type === 'sub' && !t.external && t['ff-index'] === track.streamIndex);
+    if (!native) return applied;
+    await command('set_property', 'sid', native.id);
+  }
+  return selected;
+}
+module.exports.applySubtitle = applySubtitle;

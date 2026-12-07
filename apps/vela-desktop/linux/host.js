@@ -7,7 +7,7 @@ const { once } = require('node:events');
 const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
-const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, audioOptions, subtitleProperties,
+const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, audioOptions, subtitleProperties, applySubtitle,
   isLive, isStartOver, demuxerOptions, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget } = require('./logic');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become the validated local
 // paths, which mpv opens itself; the media proxy and its grant are never involved.
@@ -64,7 +64,7 @@ async function create({ window, emit }) {
   const xid = handle.length >= 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE());
   const child = spawn(path.join(root(), 'vela-mpv'), [String(xid), socket], {
     env: { ...process.env, LD_LIBRARY_PATH: path.join(root(), 'lib') }, stdio: ['pipe','pipe','ignore'] });
-  let ipc, proxy, plan, source = '', seek = '', disposed = false, timer, sequence = 0, lastCommand = -1, pendingSeek, externalSubtitle, accessGeneration = 0, loadedAt = 0, appliedTracks = {}, activeEntry = null, localSource = false;
+  let ipc, proxy, plan, source = '', seek = '', disposed = false, timer, sequence = 0, lastCommand = -1, pendingSeek, appliedSubtitle, accessGeneration = 0, loadedAt = 0, appliedAudio, activeEntry = null, localSource = false;
   let rect = { x:0, y:0, width:0, height:0, scaleFactor:1 }, chain = Promise.resolve();
   let renderer = '', facts = null, described = 0, subtitleAppearance = '';
   let subtitlePosition = 100, captionLift = 0;
@@ -170,13 +170,15 @@ async function create({ window, emit }) {
         const report = liveSnapshot(window, liveSeek?.target ?? position, liveBehind, reconnecting);
         liveBehind = report.behind; live = report.live;
       }
-      for (const kind of ['audio','subtitle']) {
-        const id = plan[kind === 'audio' ? 'selectedAudioTrackId' : 'selectedSubtitleTrackId'];
-        const track = plan[kind === 'audio' ? 'audioTracks' : 'subtitleTracks']?.find(t => t.id === id);
-        const native = p['track-list']?.find(t => t.type === (kind === 'audio' ? 'audio' : 'sub') && t['ff-index'] === track?.streamIndex);
-        if (native && appliedTracks[kind] !== native.id) { await cmd('set_property', kind === 'audio' ? 'aid' : 'sid', native.id); appliedTracks[kind]=native.id; }
-        else if (kind === 'subtitle' && track?.delivery?.kind === 'external' && externalSubtitle !== id) { await cmd('sub-add',mediaSource(track.delivery.url || track.url),'select'); externalSubtitle=id; }
-        else if (kind === 'subtitle' && !id) await cmd('set_property','sid','no');
+      const audioTrack = plan.audioTracks?.find(t => t.id === plan.selectedAudioTrackId);
+      const nativeAudio = p['track-list']?.find(t => t.type === 'audio' && t['ff-index'] === audioTrack?.streamIndex);
+      if (nativeAudio && appliedAudio !== nativeAudio.id) {
+        await cmd('set_property', 'aid', nativeAudio.id);
+        appliedAudio = nativeAudio.id;
+      }
+      const subtitle = plan.subtitleTracks?.find(t => t.id === plan.selectedSubtitleTrackId);
+      if (subtitle || !plan.selectedSubtitleTrackId) {
+        appliedSubtitle = await applySubtitle(appliedSubtitle, subtitle, p['track-list'], cmd, mediaSource);
       }
       send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:p['demuxer-cache-duration'] || 0,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] || 0,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:facts,output:output()});
       if (liveSeek?.startup) return;
@@ -259,7 +261,7 @@ async function create({ window, emit }) {
         liveStartup = selected.transport === 'hls' && plan.live?.timeshift && !isStartOver(plan)
           ? { key: ++liveStartupId, live: plan.live, requested: plan.seekGeneration > 0 ? plan.positionSeconds : null } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
-        await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace'); source=key; localSource=local; externalSubtitle=null; appliedTracks={}; loadedAt=Date.now(); facts=null;
+        await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace'); source=key; localSource=local; appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
         liveBehind=false; liveSeek=null;
         await cmd('set_property','speed',1);
       }
