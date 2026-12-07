@@ -1,0 +1,6 @@
+{
+  "files": ["manifest", "source/**/*.brs", "components/**/*.{brs,xml}"],
+  "createPackage": false,
+  "copyToStaging": false,
+  "deploy": false
+}
