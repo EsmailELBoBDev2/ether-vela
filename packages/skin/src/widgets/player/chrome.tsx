@@ -689,7 +689,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   });
   const castVisible = !!castBounds;
   const controlsInset = captionInsets(picture, video, controlsTop).bottom;
-  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, controlsTop, panels, castBounds?.top);
+  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, controlsTop, 
+    panels, castBounds?.top, idle.visible && !card && topBarHeight > topBarFade
+      ? frame.top + topBarHeight - topBarFade : undefined);
   const source = state.snapshot?.video;
   const aspect = source ? source.width / source.height : 0;
   const pictureWidth = picture.right - picture.left;

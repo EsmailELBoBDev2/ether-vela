@@ -2,6 +2,7 @@ import Foundation
 
 @main struct Probe {
     static func main() {
+        subtitlesKeepAuthoredWindowPlacement()
         subtitleWindowPolling()
         subtitleClockFollowsBackwardLanding()
         subtitleLandingResetsExhaustedBudget()
@@ -270,6 +271,22 @@ import Foundation
         precondition(polling.nextRead(at: 30_000, now: 241, inFlight: false) == nil)
         precondition(polling.resetWindow(reload: true))
         precondition(polling.nextRead(at: 240_000, now: 242, inFlight: false)?.from == 240_000)
+    }
+
+    static func subtitlesKeepAuthoredWindowPlacement() {
+        let source = """
+        WEBVTT
+
+        00:01:29.000 --> 00:01:36.000 line:0% position:25%
+        Top cue
+
+        00:01:29.000 --> 00:01:36.000
+        Regular cue
+        """
+        let cues = try! SubtitleWindow(origin: 60).cues(Data(source.utf8))
+        precondition(cues.count == 2 && cues[0].start == 29)
+        precondition(cues[0].alignment == 8 && cues[0].position?.x == 0.25 && cues[0].position?.y == 0)
+        precondition(cues[1].alignment == nil && cues[1].position == nil)
     }
 
     static func subtitleWindowPolling() {

@@ -8,10 +8,12 @@ const GAP = 10;
  * are relative to the stage. A narrow side panel leaves a column; a wide panel leaves a band. */
 export function captionInsets(
   picture: CaptionRect, visibleVideo: CaptionRect, controlsTop: number, panels: readonly CaptionRect[] = [], castTop = Infinity,
+  controlsBottom = -Infinity,
 ): CaptionInsets {
   const video = { ...visibleVideo, bottom: Math.min(visibleVideo.bottom, Math.min(controlsTop, castTop) - GAP) };
   // The controls may start in the lower half of a tabletop, wholly outside the picture.
   video.bottom = Math.max(video.top + 1, video.bottom);
+  video.top = Math.max(video.top, Math.min(video.bottom - 1, controlsBottom + GAP));
   for (const panel of panels) {
     if (panel.top >= video.bottom || panel.bottom <= video.top ||
         panel.left >= video.right || panel.right <= video.left) continue;

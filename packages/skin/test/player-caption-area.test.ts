@@ -66,3 +66,14 @@ test('the highest visible bottom obstruction sets the caption floor in Fit and F
   expect(captionInsets(picture, fit, controlsTop).bottom).toBe(100);
   expect(captionInsets(picture, picture, controlsTop, [], 550).bottom).toBe(90);
 });
+
+test('the measured title band clears the picture independently of the bottom bar', () => {
+  expect(captionInsets(stage, video, 760, [], Infinity, 33).top).toBe(45);
+  const shown = captionInsets(stage, video, 760, [], Infinity, 103);
+  const hidden = captionInsets(stage, video, Infinity);
+  expect(shown).toMatchObject({ top: 113, bottom: 150 });
+  expect(moveCaptionInsets(shown, hidden, 0.5)).toMatchObject({
+    top: 53.5,
+    bottom: 58.125,
+  });
+});

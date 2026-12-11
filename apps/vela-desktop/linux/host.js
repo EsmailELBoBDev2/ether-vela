@@ -349,6 +349,7 @@ async function create({ window, emit }) {
       captionLift = Math.max(0, Math.min(100, layout.lift));
       await Promise.all([
         updateSubtitlePosition(),
+        cmd('set_property', 'sub-margin-y', Math.max(34, Math.min(720, layout.verticalMargin || 34))).catch(() => {}),
         cmd('set_property', 'sub-margin-x', Math.max(19, Math.min(4096, Math.round(layout.margin)))).catch(() => {}),
         cmd('set_property', 'sub-align-x', ['left', 'right'].includes(layout.align) ? layout.align : 'center').catch(() => {}),
       ]);

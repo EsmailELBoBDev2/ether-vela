@@ -85,6 +85,8 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
       margin: Math.max(19, Math.ceil(margin)),
       textScale: insets?.textHeight === undefined ? 1 : insets.textHeight / height,
       lift: Math.min(100, (insets?.bottom ?? 0) * 100 / height),
+      // mpv exposes one vertical margin for unstyled subtitles, in 720px units.
+      verticalMargin: Math.max(34, Math.ceil((insets?.top ?? 0) * 720 / height)),
     } });
   };
   // The desktop shells consume single commands. Give sound updates their own native IDs

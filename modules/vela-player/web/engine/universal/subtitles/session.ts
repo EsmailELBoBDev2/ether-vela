@@ -323,6 +323,7 @@ export class SubtitleSession {
             y: v.y * scale,
             width: v.width * scale,
             height: v.height * scale,
+            picture: { x: picture.x * scale, y: picture.y * scale, width: picture.width * scale, height: picture.height * scale },
             pictureHeight: v.pictureHeight * scale,
           };
       if (ass && (origin?.x !== picture.x || origin?.y !== picture.y)) {
