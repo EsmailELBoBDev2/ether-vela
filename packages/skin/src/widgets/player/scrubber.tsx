@@ -205,6 +205,26 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   }));
   // The bubble: the drag or step target, and on TV where a step landed until the engine is there.
   const preview = target ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : null);
+  // Keep the time label immediate. Wait for the preview to settle before asking
+  // for a large sprite sheet, so a click or a held step can keep moving the clock.
+  const [previewFrame, setPreviewFrame] = useState<{
+    source: NonNullable<Props['thumbnail']>;
+    seconds: number;
+    frame: TrickplayFrame | null;
+  } | null>(null);
+  useEffect(() => {
+    if (preview === null || !thumbnail) return;
+    let unsubscribe: (() => void) | undefined;
+    const refresh = () => setPreviewFrame({ source: thumbnail, seconds: preview, frame: thumbnail.frame(preview) });
+    const timer = setTimeout(() => {
+      unsubscribe = thumbnail.subscribe(refresh);
+      refresh();
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [preview, thumbnail]);
   const previewFraction = preview !== null && duration > 0 ? Math.max(0, Math.min(1, preview / duration)) : fraction;
   const bar = look.size(active || focused ? 6 : 4);
   const thumb = look.size(14);
@@ -213,7 +233,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   // all, over the clock row below). Its bottom margin and its wrapper's top margin (in bars.tsx)
   // keep the layout as it was, and the wrapper contains the whole target.
   const reach = scrubberReach(look.tv, look.touch);
-  const still = preview !== null && thumbnail ? thumbnail(preview) : null;
+  const still = previewFrame?.source === thumbnail && previewFrame?.seconds === preview ? previewFrame.frame : null;
   // The last frame drawn stays mounted (unseen) between previews, so its sheet, a large image, is
   // decoded once rather than each time the bubble comes up.
   const lastStill = useRef<TrickplayFrame | null>(null);

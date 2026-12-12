@@ -46,7 +46,15 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
     const max = Number(await scrub.getAttribute('aria-valuemax'));
     const box = await page.getByTestId('player-scrub').boundingBox();
     if (!box || !max) throw new Error('Playback scrubber is unavailable');
+    // The scrubber shows the requested position before a burst is dispatched.
+    const confirmation = page.waitForResponse(response => {
+      const request = response.request();
+      if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/commands')) return false;
+      const command = request.postDataJSON();
+      return command?.kind === 'seek' && Math.abs(command.positionSeconds - position) < 2;
+    });
     await page.mouse.click(box.x + box.width * position / max, box.y + box.height / 2);
+    expect((await confirmation).ok()).toBe(true);
     await expect(screen.getByTestId('player-status')).toBeHidden();
     await expect.poll(async () => Math.abs(Number(await scrub.getAttribute('aria-valuenow')) - position)).toBeLessThan(2);
   };
