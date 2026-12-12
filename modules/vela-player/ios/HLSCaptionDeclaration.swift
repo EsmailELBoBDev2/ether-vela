@@ -3,6 +3,7 @@ import Foundation
 struct HLSCaptionDeclaration: Sendable, Equatable {
     let codec: String
     let service: Int
+    var language: String? = nil
 
     private static let attribute = try! NSRegularExpression(pattern: #"([A-Z0-9-]+)=(?:"([^"]*)"|([^,]*))(?:,|$)"#)
 
@@ -23,9 +24,9 @@ struct HLSCaptionDeclaration: Sendable, Equatable {
             guard fields["TYPE"] == "CLOSED-CAPTIONS", let id = fields["INSTREAM-ID"] else { continue }
             let fact: HLSCaptionDeclaration
             if id.hasPrefix("CC"), let channel = Int(id.dropFirst(2)), (1...4).contains(channel) {
-                fact = HLSCaptionDeclaration(codec: "cea-608", service: channel)
+                fact = HLSCaptionDeclaration(codec: "cea-608", service: channel, language: fields["LANGUAGE"])
             } else if id.hasPrefix("SERVICE"), let service = Int(id.dropFirst(7)), (1...63).contains(service) {
-                fact = HLSCaptionDeclaration(codec: "cea-708", service: service)
+                fact = HLSCaptionDeclaration(codec: "cea-708", service: service, language: fields["LANGUAGE"])
             } else { continue }
             if let existing = declarations[name], existing != fact { ambiguous.insert(name) }
             declarations[name] = fact

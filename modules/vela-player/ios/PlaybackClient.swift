@@ -215,7 +215,7 @@ final class PlaybackClient {
                 let is708 = subtypes.contains(kCMClosedCaptionFormatType_CEA708)
                 guard option.mediaType == .closedCaption || is608 || is708 || declaration != nil else { continue }
                 let codec = declaration?.codec ?? (is608 ? "cea-608" : is708 ? "cea-708" : "closed-captions")
-                let language = option.extendedLanguageTag ?? "und"
+                let language = declaration?.language ?? option.extendedLanguageTag ?? "und"
                 let id = declaration.map { "av-hls-cc-\($0.codec)-\($0.service)" } ?? "av-hls-cc-\(index)"
                 options[id] = option
                 var fact: [String: Any] = ["id": id, "label": language == "und" ? declaredName ?? option.displayName : option.displayName,
