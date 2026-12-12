@@ -149,7 +149,7 @@ function HeroPicture({ Surface, url, activePicture, onEnded }: {
   </View>;
 }
 
-const heroClip = { ...StyleSheet.absoluteFillObject, overflow: 'hidden' } as const;
+const heroClip = [StyleSheet.absoluteFill, { overflow: 'hidden' as const }];
 
 /** The hero counts as visible only while some of it is on the screen itself. */
 const ON_SCREEN: Reach = { below: 0, after: 0 };
