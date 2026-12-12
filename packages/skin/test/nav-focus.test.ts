@@ -64,3 +64,12 @@ test('Search paints focus on an avatar-sized disc inside the header hit target o
   expect(disc?.base.groupFocus?.width).toBeUndefined();
   expect(disc?.base.groupFocus?.height).toBeUndefined();
 });
+
+test('a phone header draws the Search disc and the avatar at the same compact size', () => {
+  const nodes = [...descendants(resolveDocument(cinematicDoc, 390).shell!)];
+  const disc = nodes.find(node => node.testId === 'header-search-disc');
+  const avatar = nodes.find(node => node.testId === 'header-profile-avatar');
+
+  expect(disc?.base.style).toMatchObject({ width: '36px', height: '36px' });
+  expect([avatar?.base.style.width, avatar?.base.style.height]).toEqual(['36px', '36px']);
+});

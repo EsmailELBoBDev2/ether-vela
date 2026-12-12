@@ -408,7 +408,7 @@ export const shell: Node = {
               focus: navFocus,
               small: { height: `${phone.target}px`, padding: '0px', width: `${phone.target}px`, 'justify-content': 'center' },
               children: [
-                { ...viewerBadge(headerAvatarSize, '14px', { size: 30, fontSize: '13px' }), testId: 'header-profile-avatar' },
+                { ...viewerBadge(headerAvatarSize, '14px', { size: phone.chrome, fontSize: '15px' }), testId: 'header-profile-avatar' },
                 {
                   type: 'text',
                   text: '{env.viewer}',
