@@ -75,7 +75,7 @@ internal class ImageSubtitleWindow(
     active = set
     pending?.cancel(false)
     output(CueGroup.EMPTY_TIME_ZERO)
-    if (set == null) return
+    if (set == null || set.segments.isEmpty()) return
     pending = worker.submit {
       val result = runCatching {
         var group = CueGroup.EMPTY_TIME_ZERO

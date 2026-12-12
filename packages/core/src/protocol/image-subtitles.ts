@@ -183,34 +183,124 @@ export class ImageSubtitleSource {
 
 export interface PgsDisplaySet { titleMs: number; segments: string }
 
-function supDisplaySets(window: ImageSubtitleWindow, listing: ImageSubtitleListing): PgsDisplaySet[] {
+interface PgsSegment { type: number; payload: Uint8Array }
+interface SupDisplay { titleMs: number; composition: Uint8Array; segments: PgsSegment[] }
+const PCS = 0x16, PDS = 0x14, ODS = 0x15, END = 0x80;
+const EPOCH_START = 0x80, ACQUISITION = 0x40;
+const MAX_OBJECT_PIXELS = 4096 * 4096;
+const u16 = (bytes: Uint8Array, at: number) => (bytes[at]! << 8) | bytes[at + 1]!;
+
+function supDisplaySets(window: ImageSubtitleWindow, listing: ImageSubtitleListing): SupDisplay[] {
   const { bytes, index } = window;
   const input = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const output: PgsDisplaySet[] = [];
-  const sample = new Uint8Array(bytes.length);
-  let size = 0;
-  let pts: number | undefined;
+  const output: SupDisplay[] = [];
+  let display: SupDisplay | undefined;
   for (let cursor = 0; cursor < bytes.length;) {
     if (cursor + 13 > bytes.length || input.getUint16(cursor) !== 0x5047) throw new Error('Invalid SUP packet');
     const type = input.getUint8(cursor + 10);
-    const length = input.getUint16(cursor + 11);
-    const end = cursor + 13 + length;
+    const end = cursor + 13 + input.getUint16(cursor + 11);
     if (end > bytes.length) throw new Error('Truncated SUP packet');
-    if (type === 0x16) pts = input.getUint32(cursor + 2);
-    // Media3 takes PGS segments without the SUP magic and packet clocks.
-    sample.set(bytes.subarray(cursor + 10, end), size);
-    size += end - cursor - 10;
-    if (type === 0x80) {
-      if (pts !== undefined) output.push({
-        titleMs: imageSubtitleTitleMs(pts, listing.timestampOffsetMs, index * listing.windowDurationMs),
-        segments: base64(sample.subarray(0, size)),
-      });
-      pts = undefined;
-      size = 0;
+    const payload = bytes.subarray(cursor + 13, end);
+    if (type === PCS) {
+      if (payload.length < 11) throw new Error('Truncated PGS composition');
+      display = { composition: payload, segments: [],
+        titleMs: imageSubtitleTitleMs(input.getUint32(cursor + 2), listing.timestampOffsetMs, index * listing.windowDurationMs) };
+    } else if (type === END) {
+      if (display) output.push(display);
+      display = undefined;
+    } else {
+      display?.segments.push({ type, payload });
     }
     cursor = end;
   }
-  return output.sort((a, b) => a.titleMs - b.titleMs);
+  return output;
+}
+
+function encodePgs(segments: readonly PgsSegment[]): string {
+  const bytes = new Uint8Array(segments.reduce((sum, segment) => sum + 3 + segment.payload.length, 0));
+  const header = new DataView(bytes.buffer);
+  let at = 0;
+  for (const { type, payload } of segments) {
+    bytes[at] = type;
+    header.setUint16(at + 1, payload.length);
+    bytes.set(payload, at + 3);
+    at += 3 + payload.length;
+  }
+  return base64(bytes);
+}
+
+interface PgsObject { complete: boolean; segments: Uint8Array[] }
+interface PgsState {
+  ready: boolean;
+  palettes: Map<number, Uint8Array>;
+  objects: Map<number, PgsObject>;
+  tail?: PgsDisplaySet;
+}
+
+function replayPgs(display: SupDisplay, state: PgsState): PgsDisplaySet | undefined {
+  const { composition, titleMs } = display;
+  if (composition[7] === EPOCH_START || (!state.ready && composition[7] === ACQUISITION)) {
+    state.ready = true;
+    state.palettes.clear();
+    state.objects.clear();
+  }
+  if (!state.ready) return;
+
+  for (const { type, payload } of display.segments) {
+    if (type === PDS && payload.length >= 2 && (payload.length - 2) % 5 === 0) {
+      const id = payload[0]!;
+      const entries = new Map<number, Uint8Array>();
+      for (const data of [state.palettes.get(id), payload]) {
+        if (!data) continue;
+        for (let at = 2; at < data.length; at += 5) entries.set(data[at]!, data.subarray(at, at + 5));
+      }
+      const palette = new Uint8Array(2 + 5 * entries.size);
+      palette.set(payload.subarray(0, 2));
+      let at = 2;
+      for (const entry of entries.values()) {
+        palette.set(entry, at);
+        at += entry.length;
+      }
+      state.palettes.set(id, palette);
+    } else if (type === ODS && payload.length >= 4) {
+      const id = u16(payload, 0);
+      const flags = payload[3]!;
+      const prior = state.objects.get(id);
+      if (flags & 0x80) {
+        if (payload.length < 11) throw new Error('Truncated PGS object');
+        const width = u16(payload, 7), height = u16(payload, 9);
+        if (!width || !height || width * height > MAX_OBJECT_PIXELS) throw new Error('PGS object exceeds size limit');
+        state.objects.set(id, { complete: !!(flags & 0x40), segments: [payload] });
+      } else if (prior && !prior.complete && prior.segments[0]?.[2] === payload[2]) {
+        state.objects.set(id, { complete: !!(flags & 0x40), segments: [...prior.segments, payload] });
+      }
+    }
+  }
+
+  let objectBytes = 0;
+  for (const object of state.objects.values()) {
+    for (const segment of object.segments) objectBytes += segment.byteLength;
+  }
+  if (objectBytes > 32 * 1024 * 1024 || state.objects.size > 256) throw new Error('PGS object cache exceeds size limit');
+
+  const palette = state.palettes.get(composition[9]!);
+  const sample: PgsSegment[] = [];
+  let at = 11;
+  for (let n = 0; n < composition[10]!; n++) {
+    const size = composition[at + 3]! & 0x80 ? 16 : 8;
+    if (at + size > composition.length) throw new Error('Truncated PGS placement');
+    const object = state.objects.get(u16(composition, at));
+    if (!palette || !object?.complete) return { titleMs, segments: '' };
+    // Media3 takes one placement per display set. Give it one self-contained sample for each object.
+    const picture = new Uint8Array(11 + size);
+    picture.set(composition.subarray(0, 11));
+    picture[10] = 1;
+    picture.set(composition.subarray(at, at + size), 11);
+    sample.push({ type: PCS, payload: picture }, { type: PDS, payload: palette },
+      ...object.segments.map(payload => ({ type: ODS, payload })), { type: END, payload: new Uint8Array() });
+    at += size;
+  }
+  return { titleMs, segments: encodePgs(sample) };
 }
 
 export interface PgsWindow {
@@ -219,27 +309,52 @@ export interface PgsWindow {
   displays: PgsDisplaySet[];
 }
 
+const pgsState = new WeakMap<PgsWindow, PgsState>();
+
 export async function readPgsWindow(source: ImageSubtitleSource, listing: ImageSubtitleListing,
   index: number, signal: AbortSignal, previous?: PgsWindow): Promise<PgsWindow> {
   const startMs = index * listing.windowDurationMs;
   const endMs = Math.min(startMs + listing.windowDurationMs, listing.durationMs || Infinity);
-  const window = await source.window(listing, index, signal);
-  const displays = supDisplaySets(window, listing).filter(display => display.titleMs < endMs);
-  let tail = displays.filter(display => display.titleMs < startMs).at(-1);
-  if (window.previous !== undefined && !tail && displays[0]?.titleMs !== startMs) {
-    if (previous?.endMs === startMs) {
-      tail = previous.displays.at(-1);
-    } else {
-      for (let earlier: number | undefined = window.previous; earlier !== undefined;) {
-        const prior = await source.window(listing, earlier, signal);
-        tail = supDisplaySets(prior, listing).filter(display => display.titleMs < startMs).at(-1);
-        if (tail) break;
-        earlier = prior.previous;
-      }
-    }
+  const chain = [];
+  let bytes = 0;
+  let saved: PgsState | undefined;
+  for (let earlier: number | undefined = index; earlier !== undefined;) {
+    const window = await source.window(listing, earlier, signal);
+    bytes += window.bytes.length;
+    if (bytes > 64 * 1024 * 1024) throw new Error('PGS replay exceeds size limit');
+    chain.push(window);
+    earlier = window.previous;
+    if (earlier === index - 1 && previous?.endMs === startMs) saved = pgsState.get(previous);
+    if (saved) break;
   }
-  const inside = displays.filter(display => display.titleMs >= startMs);
-  return { startMs, endMs, displays: tail ? [tail, ...inside] : inside };
+  const displays = chain.reverse().flatMap(window => supDisplaySets(window, listing))
+    .filter(display => display.titleMs < endMs && (!saved || display.titleMs >= startMs))
+    .sort((a, b) => a.titleMs - b.titleMs);
+  const epoch = displays.findIndex(display => display.composition[7] === EPOCH_START);
+  const acquisition = displays.findIndex(display => display.composition[7] === ACQUISITION);
+  const from = saved ? 0 : epoch >= 0 ? epoch : acquisition >= 0 ? acquisition : displays.length;
+  const state: PgsState = { ready: saved?.ready ?? false, palettes: new Map(saved?.palettes), objects: new Map(saved?.objects), tail: saved?.tail };
+  const inside: PgsDisplaySet[] = [];
+  let tail = state.tail;
+  let stamp: number | undefined;
+  const seen = new Set<string>();
+  for (const display of displays.slice(from)) {
+    if (stamp !== display.titleMs) {
+      stamp = display.titleMs;
+      seen.clear();
+    }
+    const key = encodePgs([{ type: PCS, payload: display.composition }, ...display.segments]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const sample = replayPgs(display, state);
+    if (!sample) continue;
+    state.tail = sample;
+    if (display.titleMs < startMs) tail = sample;
+    else inside.push(sample);
+  }
+  const result = { startMs, endMs, displays: tail ? [tail, ...inside] : inside };
+  pgsState.set(result, state);
+  return result;
 }
 
 /** Clock-driven delivery of the current window and, when ready, its immediate successor. */

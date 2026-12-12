@@ -25,7 +25,7 @@ test('a cold seek into the empty window finds the authored cue, then clears at t
   expect(display[0]?.bitmaps[0]).toMatchObject({ width: 320, height: 16, x: 800, y: 1000 });
   const next = await readPgsWindow(source, listing, 2, signal, landing);
   expect(next.displays.map(set => set.titleMs)).toEqual([28_000, 64_000]);
-  expect(decode(next.displays[1]!.segments, 64)[0]?.bitmaps).toEqual([]);
+  expect(next.displays[1]?.segments).toBe('');
 
   const refused = await source.window(listing, 3, signal).catch(error => error);
   const fallback = new ImageSubtitleFallback();

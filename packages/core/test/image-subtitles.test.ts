@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { ImageSubtitleListing, PlaybackPlan } from '@vela/protocol/types';
 import { ImageSubtitleFallback, ImageSubtitleSource, ImageSubtitleUnavailable, imageSubtitleFormat,
-  imageSubtitleRetryMs, imageSubtitleTitleMs, imageSubtitleWindow, nextImageSubtitleWindow } from '../src/protocol/image-subtitles';
+  imageSubtitleRetryMs, imageSubtitleTitleMs, imageSubtitleWindow, nextImageSubtitleWindow, readPgsWindow } from '../src/protocol/image-subtitles';
 import { mediaPlan } from '../src/protocol/media';
 
 const origin = 'http://mock';
@@ -104,4 +104,106 @@ test('reads a dvdsub listing and preserves the Matroska bytes for a host decoder
   expect((await read.window(described, -1, signal())).bytes).toEqual(mks);
   await expect(read.window(described, -2, signal())).rejects.toThrow('outside the title');
   await expect(read.window(described, described.windowCount, signal())).rejects.toThrow('outside the title');
+});
+
+function display(ms: number, state: number, assets = false, objectId = 1): number[] {
+  const packet = (type: number, payload: number[]) => {
+    const pts = (ms - listing.timestampOffsetMs) * 90;
+    return [0x50, 0x47, pts >>> 24, (pts >>> 16) & 255, (pts >>> 8) & 255, pts & 255,
+      0, 0, 0, 0, type, payload.length >>> 8, payload.length & 255, ...payload];
+  };
+  return [
+    ...packet(0x16, [7, 128, 4, 56, 0, 0, 0, state, 0, 0, 1, 0, objectId, 0, 0, 0, 20, 0, 30]),
+    ...(assets ? [
+      ...packet(0x14, [0, 0, 1, 235, 128, 128, 255]),
+      ...packet(0x15, [0, 1, 0, 0xc0, 0, 0, 7, 0, 1, 0, 1, 1, 0, 0]),
+    ] : []),
+    ...packet(0x80, []),
+  ];
+}
+
+function replaySource(windows: Map<number, { bytes?: number[]; prev?: boolean }>, requests: number[] = []) {
+  return new ImageSubtitleSource(url, '7', async href => {
+    const index = Number(new URL(href).searchParams.get('window'));
+    requests.push(index);
+    const data = windows.get(index)!;
+    const headers = new Headers();
+    if (data.prev) headers.set('Link', `<${url}&window=${index - 1}>; rel=prev`);
+    return data.bytes?.length ? new Response(Uint8Array.from(data.bytes), { headers }) :
+      Response.json({ status: 'empty', window: index }, { headers });
+  });
+}
+
+test('replays the whole previous chain through empty windows and deduplicates overlap', async () => {
+  const reads: number[] = [];
+  const epoch = display(28_000, 0x80, true);
+  const normal = display(61_000, 0);
+  const source = replaySource(new Map([
+    [0, { bytes: epoch }], [1, { prev: true }], [2, { bytes: [...epoch, ...normal, ...normal], prev: true }],
+  ]), reads);
+  const window = await readPgsWindow(source, listing, 2, signal());
+  expect(reads).toEqual([2, 1, 0]);
+  expect(window.displays.map(set => set.titleMs)).toEqual([28_000, 61_000]);
+  const [epochBytes, normalBytes] = window.displays.map(set => Buffer.from(set.segments, 'base64'));
+  expect(normalBytes![10]).toBe(0);
+  expect(epochBytes![10]).toBe(0x80);
+  // Media3 receives the same restored palette and object after the 22-byte PCS.
+  expect(normalBytes!.subarray(22)).toEqual(epochBytes!.subarray(22));
+  expect(normalBytes!.subarray(22).length).toBeGreaterThan(3);
+});
+
+test('an epoch present in replay takes precedence over an older acquisition point', async () => {
+  const source = replaySource(new Map([
+    [0, { bytes: display(28_000, 0x40, true) }],
+    [1, { bytes: [...display(31_000, 0), ...display(32_000, 0x80, true)], prev: true }],
+  ]));
+  const window = await readPgsWindow(source, listing, 1, signal());
+  expect(window.displays.map(set => set.titleMs)).toEqual([32_000]);
+});
+
+test('acquires only when an acquisition point appears without epoch start and rejects unknown objects', async () => {
+  const source = replaySource(new Map([
+    [-1, { bytes: display(-1000, 0, true) }],
+    [0, { bytes: [...display(1000, 0), ...display(2000, 0x40, true), ...display(3000, 0), ...display(4000, 0, false, 2)], prev: true }],
+  ]));
+  const window = await readPgsWindow(source, listing, 0, signal());
+  expect(window.displays.map(set => set.titleMs)).toEqual([2000, 3000, 4000]);
+  expect(window.displays[1]?.segments).not.toBe('');
+  expect(window.displays[2]?.segments).toBe('');
+});
+
+test('an empty earliest window and Normal-only preroll stay blank until an acquisition arrives', async () => {
+  const source = replaySource(new Map([
+    [-1, {}], [0, { bytes: display(1000, 0, true), prev: true }],
+    [1, { bytes: display(31_000, 0x40, true), prev: true }],
+  ]));
+  const first = await readPgsWindow(source, listing, 0, signal());
+  expect(first.displays).toEqual([]);
+  const next = await readPgsWindow(source, listing, 1, signal(), first);
+  expect(next.displays.map(set => set.titleMs)).toEqual([31_000]);
+});
+
+test('an independently decodable window starts at its leading epoch without a previous read', async () => {
+  const reads: number[] = [];
+  const source = replaySource(new Map([[2, { bytes: [...display(58_000, 0x80, true), ...display(61_000, 0)] }]]), reads);
+  const window = await readPgsWindow(source, listing, 2, signal());
+  expect(reads).toEqual([2]);
+  expect(window.displays.map(set => set.titleMs)).toEqual([58_000, 61_000]);
+});
+
+test('a pending response without links does not end the previous chain', async () => {
+  const reads: number[] = [];
+  const serving = replaySource(new Map([[1, { prev: true }], [0, { bytes: display(28_000, 0x80, true) }]]), reads);
+  let pending = true;
+  const source = new ImageSubtitleSource(url, '7', async (href, init) => {
+    if (pending) {
+      pending = false;
+      return Response.json({ status: 'pending' }, { status: 202, headers: { 'Retry-After': '1' } });
+    }
+    const window = await serving.window(listing, Number(new URL(href).searchParams.get('window')), init.signal!);
+    const headers = window.previous === undefined ? {} : { Link: `<${url}&window=${window.previous}>; rel=prev` };
+    return window.bytes.length ? new Response(window.bytes, { headers }) : Response.json({ status: 'empty', window: window.index }, { headers });
+  }, async () => {});
+  expect((await readPgsWindow(source, listing, 1, signal())).displays.map(set => set.titleMs)).toEqual([28_000]);
+  expect(reads).toEqual([1, 0]);
 });
