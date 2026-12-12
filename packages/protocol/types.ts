@@ -297,7 +297,14 @@ export interface CalendarResponse { events: CalendarEvent[] }
 
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
   /** Server-selected next episode; null means none. Omitted by older servers. */ nextUp?: Title | null;
+  /** Read-only plugin enrichment for this title (a content guide, say). Omitted by older servers. */
+  titleDetails?: PluginTitleDetail[];
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }
+/** One plugin's title-scoped detail section, such as a parents guide. */
+export interface PluginTitleDetail {
+  key: string; title: string; summary?: string; source?: string; updatedAt?: string;
+  categories?: { key: string; name: string; severity?: string; items?: { text: string; spoiler?: boolean }[] }[];
+}
 /** A plugin-defined action displayed in the shared player controls. */
 export interface ClientLaunchAction {
   id: string;

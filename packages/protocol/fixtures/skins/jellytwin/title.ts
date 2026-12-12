@@ -333,6 +333,7 @@ const titleTop: Node = {
               },
               small: { 'font-size': '15px' },
             },
+            { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
             {
               type: 'box',
               style: col({

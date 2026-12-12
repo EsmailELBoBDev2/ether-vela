@@ -3,7 +3,7 @@
 import type * as V from '../wire';
 import { slotSpec } from '../wire';
 import type { ArtworkRef, Bootstrap, LibraryLiveItem, Row as WireRow, RowEntry, ScreenNavigationEntry, SurfaceContribution, SurfaceRow, Title, TitleDetail } from '../wire';
-import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row } from '../models';
+import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Rating, Row, TitleGuide, TitleGuideCategory } from '../models';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
@@ -604,6 +604,32 @@ export function withPluginChildren(detail: DetailModel, rows: Row[], videoContai
   };
 }
 
+const guideText = (value: unknown, max: number): string =>
+  typeof value === 'string' ? Array.from(value.trim()).slice(0, max).join('') : '';
+
+/** Plugin detail sections as the title page shows them: bounded, with empty parts dropped. */
+export function titleGuides(details: V.TitleDetail['titleDetails']): TitleGuide[] {
+  if (!Array.isArray(details)) return [];
+  const out: TitleGuide[] = [];
+  for (const detail of details.slice(0, 3)) {
+    const title = guideText(detail?.title, 80);
+    if (!title || !Array.isArray(detail.categories)) continue;
+    const categories: TitleGuideCategory[] = [];
+    for (const category of detail.categories.slice(0, 12)) {
+      const name = guideText(category?.name, 80);
+      if (!name) continue;
+      const items = (Array.isArray(category.items) ? category.items : []).slice(0, 200)
+        .map(item => ({ text: guideText(item?.text, 1200), spoiler: item?.spoiler === true }))
+        .filter(item => item.text);
+      categories.push({ key: guideText(category.key, 40) || name, name, severity: guideText(category.severity, 40), items });
+    }
+    if (!categories.length) continue;
+    out.push({ key: guideText(detail.key, 40) || title, title, summary: guideText(detail.summary, 400),
+      source: guideText(detail.source, 160), updatedAt: guideText(detail.updatedAt, 60), categories });
+  }
+  return out;
+}
+
 export function detailModel(
   data: TitleDetail,
   images?: Images,
@@ -681,6 +707,7 @@ export function detailModel(
     themeMusicExpiresAt: theme.expiresAt,
     related: [],
     mediaFacts: [...facts, ...mediaFacts(data)],
+    titleGuides: titleGuides(data.titleDetails),
     resumePosition: clock(position),
     crew: (data.crew ?? []).map(credit),
     crewPeople: (data.crew ?? []).map(person),

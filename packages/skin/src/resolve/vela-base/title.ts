@@ -502,6 +502,7 @@ export const band: Node = {
           ],
         },
         clientResume,
+        { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
         ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), compactTitle] })),
       ],
     },

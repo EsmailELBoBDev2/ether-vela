@@ -241,6 +241,7 @@ export const titleActions: Node = {
       style: { 'font-size': '17px', 'line-height': '1.6', color: '$ink-soft' },
       small: { 'font-size': '15px' },
     },
+    { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
   ],
 };
 

@@ -428,6 +428,7 @@ export const titleCopy: Node = {
       },
       small: { 'font-size': '15px' },
     },
+    { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
     {
       type: 'text',
       when: [{ test: 'detail.crewLine' }],
