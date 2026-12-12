@@ -141,6 +141,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [active, setActive] = useState(false);
+  const [previewClearance, setPreviewClearance] = useState(0);
   const [settlingSeek, setSettlingSeek] = useState(false);
   const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(seekTimer.current), []);
@@ -639,10 +640,22 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     scale: look.scale,
     small: look.small,
   });
+  const scrubClearance = bottomBarVisible && !opened ? Math.ceil(previewClearance) : 0;
+  // A seek can report buffering even though the viewer is still paused. Keep the cast in
+  // its raised position through those reports while the preview is on screen.
+  const lastTransport = useRef<{ sessionId: typeof sessionId; paused: boolean }>(undefined);
+  useLayoutEffect(() => {
+    if (view.state === 'paused' || view.state === 'playing') {
+      lastTransport.current = { sessionId, paused: view.state === 'paused' };
+    }
+  }, [sessionId, view.state]);
+  const pausedForCast = view.state === 'paused' && !waiting
+    || scrubClearance > 0 && view.state === 'buffering'
+      && lastTransport.current?.sessionId === sessionId && lastTransport.current?.paused;
   const castHeight = look.size(look.short ? 44 : 56);
-  const castBounds = choices.showCastWhenPaused && view.state === 'paused' && !waiting && !active
+  const castBounds = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
     && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
-    ? pausedCastBounds(controlsTop, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
+    ? pausedCastBounds(controlsTop - scrubClearance, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
       skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0)
     : undefined;
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
@@ -788,7 +801,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
-      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
+      <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus,
+        scrubClearance > 0 && styles.previewLayer]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
         <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
@@ -815,16 +829,20 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           toggle={steady.toggle}
           closeMenu={steady.closeMenu}
           onActive={setActive}
+          onPreviewClearance={setPreviewClearance}
           live={live}
           overlay={overlay}
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
-        bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
-        availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
-      {/* Over the bottom bar's fade (which would dim it and take its presses); gone while a menu is open. */}
-      {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom} chromeUp={idle.visible} seek={seek} /> : null}
+      {/* The cast and skip button have clearance above the preview. Keep them above the
+          transport fade as they move, so raising the transport does not dim their contents. */}
+      <View style={[StyleSheet.absoluteFill, scrubClearance > 0 && styles.previewLayer]} pointerEvents="box-none">
+        {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
+          bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
+          availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
+        {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom + scrubClearance} chromeUp={idle.visible} seek={seek} /> : null}
+      </View>
       <View
         style={{
           position: 'absolute',
@@ -911,4 +929,5 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   menuAboveStatus: { zIndex: 1 },
+  previewLayer: { zIndex: 2 },
 });
