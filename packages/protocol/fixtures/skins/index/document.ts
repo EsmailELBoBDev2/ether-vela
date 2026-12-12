@@ -12,9 +12,10 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.24';
+const version = '1.0.25';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
+const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
 /** A rule under a box (and nothing on its other sides). */
 const rule = (width: string, color: string): Style => ({
   'border-width': '0px',
@@ -109,7 +110,8 @@ const libraries: Node = {
   small: { 'flex-direction': 'row', 'overflow-x': 'auto', 'overflow-y': 'hidden', 'scrollbar-width': 'none', padding: '0px 12px 10px', gap: '12px' },
   children: [{ type: 'repeat', over: 'nav.destinations', item: {
     type: 'box', press: { action: 'library', arg: '{dest.id}' }, label: '{dest.name}',
-    style: { position: 'relative', padding: '4px', 'border-radius': '6px', 'flex-shrink': '0', 'white-space': 'nowrap' },
+    style: { position: 'relative', padding: '4px', 'border-radius': '6px', 'flex-shrink': '0' },
+    small: { 'white-space': 'nowrap' },
     focus: navFocus,
     children: [{ type: 'text', text: '{dest.name}' }],
   } }],
@@ -132,18 +134,19 @@ const shell: Node = {
     { 'flex-direction': 'column' },
   ),
   children: [
-    // Wide: an 11.25rem rail of the bar's ground, the bar wrapping inside it. Small: the bar alone.
+    // Wide: a scrollable reading rail. Small: the bar and horizontal library strip.
     {
       type: 'box',
       ...responsive(
         {
           display: 'flex',
           'flex-direction': 'column',
-          width: '11.25rem',
+          width: railWidth,
+          'overflow-y': 'auto',
           'flex-shrink': '0',
           'background-color': '$rail',
         },
-        { width: 'auto', 'flex-shrink': '1' },
+        { width: 'auto', 'flex-shrink': '1', 'overflow-y': 'visible' },
       ),
       children: [nav, libraries],
     },
@@ -173,7 +176,7 @@ const shell: Node = {
       style: { position: 'absolute', top: '0px', right: '0px', bottom: '0px', left: '0px', 'z-index': '29', 'background-color': 'transparent' } },
     { type: 'profileMenu', when: [{ test: 'env.viewer' }, { test: 'flag:menu' }], role: 'dialog', label: '{s:profile}', escape: 'menu', returnFocus: 'index-profile',
       ...responsive(
-        { position: 'absolute', top: '12px', left: 'calc(11.25rem + 12px)', 'z-index': '30', width: '17rem', 'max-height': 'calc(100vh - 24px)', 'overflow-y': 'auto',
+        { position: 'absolute', top: '12px', left: `calc(${railWidth} + 12px)`, 'z-index': '30', width: '17rem', 'max-height': 'calc(100vh - 24px)', 'overflow-y': 'auto',
           'box-sizing': 'border-box', padding: '12px 16px', display: 'flex', 'flex-direction': 'column', gap: '2px',
           'background-color': '$field', border: '1px solid $line', 'box-shadow': '4px 4px 0px $rail' } as Style,
         { top: '100px', left: '12px', right: '12px', width: 'auto', 'max-height': 'calc(100vh - 112px)' },

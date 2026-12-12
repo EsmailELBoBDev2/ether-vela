@@ -258,28 +258,76 @@ const navigationSheet: Node = {
   ],
 };
 
-// Search sits at the right edge of the header, beside the profile.
-const searchButton: Node = {
+const chromeDisc: Style = {
+  position: 'relative',
+  display: 'flex',
+  'align-items': 'center',
+  'justify-content': 'center',
+  width: 'clamp(44px, 3.4vw, 62px)',
+  height: 'clamp(44px, 3.4vw, 62px)',
+  'flex-shrink': '0',
+  'border-radius': '999px',
+};
+const compactDisc: Style = { width: '44px', height: '44px' };
+const headerTarget = {
+  controlStates: false,
+  group: true,
+  style: { ...chromeDisc, outline: 'none' },
+  small: compactDisc,
+} satisfies Partial<BoxNode>;
+
+const headerDisc = (testId: string, content: Node): BoxNode => ({
+  type: 'box',
+  testId,
+  style: {
+    ...chromeDisc,
+    color: '$ground',
+    'background-image': 'linear-gradient(140deg, #f5f1e9 0%, #dcb998 100%)',
+  },
+  small: compactDisc,
+  groupHover: { opacity: '0.88' },
+  children: [
+    content,
+    {
+      type: 'box',
+      style: {
+        position: 'absolute',
+        inset: '-3px',
+        'border-radius': '999px',
+        border: '3px solid $ink',
+        'pointer-events': 'none',
+        opacity: '0',
+      },
+      groupFocus: { opacity: '1' },
+    },
+  ],
+});
+
+const searchButton: BoxNode = {
+  ...headerTarget,
   type: 'box',
   press: { action: 'search' },
-  controlStates: false,
   label: '{s:search}',
   testId: 'nav-search',
-  style: {
-    position: 'relative',
-    display: 'flex',
-    'align-items': 'center',
-    'justify-content': 'center',
-    width: '44px',
-    height: '44px',
-    'flex-shrink': '0',
-    'border-radius': '999px',
-    color: '$ink',
-    transition: lift,
-  },
-  focus: { 'background-color': '$ink', color: '$ground' },
-  hover: { 'background-color': 'rgba(255, 255, 255, 0.12)' },
-  children: [{ type: 'icon', symbol: 'search', style: { width: '20px', height: '20px' } }],
+  children: [headerDisc('header-search-disc', {
+    type: 'icon', symbol: 'search', style: { width: '20px', height: '20px' },
+  })],
+};
+
+const profileButton: BoxNode = {
+  ...headerTarget,
+  type: 'box',
+  id: 'lounge-profile',
+  press: { action: 'toggle', arg: 'menu' },
+  label: '{s:profile}',
+  testId: 'profile-menu',
+  a11y: { expanded: [{ test: 'flag:menu' }], haspopup: 'dialog' },
+  children: [headerDisc('header-avatar-disc', {
+    type: 'text',
+    text: '{env.viewerInitial}',
+    style: { ...chromeDisc, 'font-size': 'clamp(18px, 1.35vw, 26px)', 'font-weight': '700' },
+    small: { ...compactDisc, 'font-size': '17px' },
+  })],
 };
 
 export const shell: Node = {
@@ -407,46 +455,7 @@ export const shell: Node = {
             navigationTrigger,
             { type: 'box', style: { display: 'none' }, small: { display: 'flex', flex: '1', 'min-width': '0px' } },
             searchButton,
-            {
-              type: 'box',
-              id: 'lounge-profile',
-              press: { action: 'toggle', arg: 'menu' },
-              controlStates: false,
-              label: '{s:profile}',
-              testId: 'profile-menu',
-              a11y: { expanded: [{ test: 'flag:menu' }], haspopup: 'dialog' },
-              style: {
-                position: 'relative',
-                display: 'flex',
-                'flex-shrink': '0',
-                'border-radius': '999px',
-                transition: lift,
-              },
-              focus: {
-                scale: '1.12',
-                'box-shadow': '0px 0px 0px 4px rgba(255, 255, 255, 0.94), 0px 0px 40px 4px rgba(220, 185, 152, 0.4)',
-              },
-              hover: { scale: '1.06' },
-              children: [
-                {
-                  type: 'text',
-                  text: '{env.viewerInitial}',
-                  style: {
-                    display: 'flex',
-                    'align-items': 'center',
-                    'justify-content': 'center',
-                    width: 'clamp(44px, 3.4vw, 62px)',
-                    height: 'clamp(44px, 3.4vw, 62px)',
-                    'border-radius': '999px',
-                    'font-size': 'clamp(18px, 1.35vw, 26px)',
-                    'font-weight': '700',
-                    color: '$ground',
-                    'background-image': 'linear-gradient(140deg, #f5f1e9 0%, #dcb998 100%)',
-                  },
-                  small: { width: '44px', height: '44px', 'font-size': '17px' },
-                },
-              ],
-            },
+            profileButton,
           ],
         },
       ],

@@ -37,6 +37,18 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
       await page.getByTestId('library-filters').first().waitFor();
       await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
 
+      if (skin === 'Lounge') {
+        const search = page.getByTestId('nav-search');
+        const searchDisc = await page.getByTestId('header-search-disc').boundingBox();
+        const avatarDisc = await page.getByTestId('header-avatar-disc').boundingBox();
+        const target = await search.boundingBox();
+        if (!searchDisc || !avatarDisc || !target) throw new Error('Lounge header controls are hidden');
+        expect([searchDisc.width, searchDisc.height]).toEqual([avatarDisc.width, avatarDisc.height]);
+        expect(searchDisc.y + searchDisc.height / 2).toBe(avatarDisc.y + avatarDisc.height / 2);
+        expect(target.width).toBeGreaterThanOrEqual(44);
+        expect(target.height).toBeGreaterThanOrEqual(44);
+      }
+
       // The responsive toolbar can have a second copy outside the viewport.
       // Use the onscreen button's center even if something intercepts the tap.
       const onscreen = await page.waitForFunction(() => {

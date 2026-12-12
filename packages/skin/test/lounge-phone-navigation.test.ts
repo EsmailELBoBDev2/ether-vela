@@ -45,3 +45,27 @@ test('Lounge phone controls are at least 44px', () => {
   expect([px(search.base.style.width), px(search.base.style.height)]).toEqual([44, 44]);
   expect([px(badge.base.style.width), px(badge.base.style.height)]).toEqual([44, 44]);
 });
+
+test('Lounge header discs share a square frame and a centered focus ring at every width', () => {
+  for (const width of [390, 800, 1200, 1920]) {
+    const shell = resolveDocument(lounge, width).shell!;
+    const search = byTestId(shell, 'nav-search')!;
+    const profile = byTestId(shell, 'profile-menu')!;
+    const searchDisc = byTestId(shell, 'header-search-disc')!;
+    const avatarDisc = byTestId(shell, 'header-avatar-disc')!;
+    const size = search.base.style.width;
+    expect(size).toBe(width === 390 ? '44px' : 'clamp(44px, 3.4vw, 62px)');
+    for (const target of [search, profile]) {
+      expect(target.kind === 'box' && target.group).toBe(true);
+      expect(target.base.style.outline).toBe('none');
+      expect(target.base.style['background-image']).toBeUndefined();
+    }
+    for (const disc of [searchDisc, avatarDisc]) {
+      expect([disc.base.style.width, disc.base.style.height]).toEqual([size, size]);
+      expect(disc.base.style['background-image']).toBe(searchDisc.base.style['background-image']);
+      if (disc.kind !== 'box') throw new Error('Expected a box for the header disc');
+      const ring = disc.children.find(child => child.base.groupFocus?.opacity === '1');
+      expect(ring?.base.style).toMatchObject({ position: 'absolute', inset: '-3px', opacity: '0' });
+    }
+  }
+});
