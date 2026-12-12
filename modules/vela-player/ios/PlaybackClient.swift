@@ -200,28 +200,34 @@ final class PlaybackClient {
                 guard !Task.isCancelled else { return }
                 discovered = try? await item.asset.loadMediaSelectionGroup(for: .legible)
             }
-            guard let group = discovered,
+            guard let group = discovered, !group.options.isEmpty,
                   !Task.isCancelled, self.captionItem === item, !self.dead else { return }
-            let captions = group.options.filter { $0.isPlayable && $0.mediaType == .closedCaption }
-            guard !captions.isEmpty else { return }
-            self.captionGroup = group
+            let manifest = await self.readHLSCaptionDeclarations()
+            guard !Task.isCancelled, self.captionItem === item else { return }
             var options: [String: AVMediaSelectionOption] = [:]
             var facts: [[String: Any]] = []
-            for (index, option) in captions.enumerated() {
-                let id = "av-hls-cc-\(index)"
-                options[id] = option
-                let subtypes = option.mediaSubTypes.map(\.uint32Value)
-                let codec = subtypes.contains(kCMClosedCaptionFormatType_CEA608) ? "cea-608"
-                    : subtypes.contains(kCMClosedCaptionFormatType_CEA708) ? "cea-708" : "closed-captions"
-                let language = option.extendedLanguageTag ?? "und"
+            for (index, option) in group.options.enumerated() where option.isPlayable {
                 let title = option.commonMetadata.first { $0.commonKey == .commonKeyTitle }
-                let declaredName = language == "und" ? try? await title?.load(.stringValue) : nil
-                facts.append(["id": id, "label": declaredName ?? option.displayName, "language": language, "codec": codec])
+                let declaredName = try? await title?.load(.stringValue)
+                let declaration = manifest[declaredName ?? option.displayName]
+                let subtypes = option.mediaSubTypes.map(\.uint32Value)
+                let is608 = subtypes.contains(kCMClosedCaptionFormatType_CEA608)
+                let is708 = subtypes.contains(kCMClosedCaptionFormatType_CEA708)
+                guard option.mediaType == .closedCaption || is608 || is708 || declaration != nil else { continue }
+                let codec = declaration?.codec ?? (is608 ? "cea-608" : is708 ? "cea-708" : "closed-captions")
+                let language = option.extendedLanguageTag ?? "und"
+                let id = declaration.map { "av-hls-cc-\($0.codec)-\($0.service)" } ?? "av-hls-cc-\(index)"
+                options[id] = option
+                var fact: [String: Any] = ["id": id, "label": language == "und" ? declaredName ?? option.displayName : option.displayName,
+                                          "language": language, "codec": codec]
+                if let declaration { fact["captionService"] = declaration.service }
+                facts.append(fact)
             }
-            guard !Task.isCancelled, self.captionItem === item else { return }
+            guard !Task.isCancelled, self.captionItem === item, !options.isEmpty else { return }
+            self.captionGroup = group
             self.captionOptions = options
             let selected = item.currentMediaSelection.selectedMediaOption(in: group)
-            self.applyHLSCaption(pinOff: selected == nil || captions.contains { $0 == selected })
+            self.applyHLSCaption(pinOff: selected == nil || options.values.contains { $0 == selected })
             self.captionSelectionObservation = NotificationCenter.default
                 .publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
                 .sink { [weak self, weak item] _ in
@@ -231,6 +237,22 @@ final class PlaybackClient {
                     }
                 }
             self.emit("hls-captions", facts)
+        }
+    }
+
+    private func readHLSCaptionDeclarations() async -> [String: HLSCaptionDeclaration] {
+        guard let url else { return [:] }
+        let request = ScopedMediaRequest(url: url, access: nil, offset: nil, count: 512 * 1024,
+                                         followsCrossOriginRedirects: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    let body = (try? request.run()).flatMap { String(data: $0.data, encoding: .utf8) } ?? ""
+                    continuation.resume(returning: HLSCaptionDeclaration.parse(body))
+                }
+            }
+        } onCancel: {
+            request.cancel()
         }
     }
 
@@ -598,6 +620,9 @@ final class PlaybackClient {
                     guard !Task.isCancelled, !self.dead, !self.failed else { return }
                 }
                 self.loadPhase = .loaded
+                if self.remoteHLS, let item = engine.currentAVPlayer?.currentItem, self.captionItem !== item {
+                    self.observeHLSCaptions(item)
+                }
                 self.readHLSVariant()
                 self.startPresentationTimer()
                 self.reportPresentation()
