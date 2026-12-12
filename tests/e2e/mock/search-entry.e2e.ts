@@ -31,6 +31,13 @@ test('the header opens a separate Search page with its field focused', async ({ 
 
   await expect(screen.getByTestId('hero-primary')).toBeVisible();
   await expect(input).not.toBeVisible();
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const disc = page.getByTestId('header-search-disc');
+  const avatar = page.getByTestId('header-profile-avatar');
+  await expect.poll(async () => {
+    const [discBox, avatarBox] = await Promise.all([disc.boundingBox(), avatar.boundingBox()]);
+    return discBox && avatarBox && [discBox.width - avatarBox.width, discBox.height - avatarBox.height];
+  }).toEqual([0, 0]);
   await expect(search).toHaveAttribute('href', '/vela/search');
   await search.press('Enter');
 
