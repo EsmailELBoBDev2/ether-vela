@@ -113,7 +113,7 @@ export const kindLabel = (kind = '', label = '') => label || KINDS[kind] || '';
  * password behind a choice when Plex is there too (open at once when it is not), a code last. */
 export function signInOptions({ plex, password, quick, typing, minimal = false }: { plex: boolean; password: boolean; quick: boolean; typing: boolean; minimal?: boolean }) {
   const fields = password && (!plex || typing);
-  const primary = fields ? 'password' : plex && !minimal ? 'plex' : quick ? 'code' : plex ? 'plex' : null;
+  const primary = fields ? 'password' : plex ? 'plex' : quick ? 'code' : null;
   return {
     plex,
     primary,

@@ -70,6 +70,7 @@ export function ServerSignIn({ server, plex, password, allowsEmptyPassword, quic
       {!options.fields && error ? <Alert>{error}</Alert> : null}
       {minimal && options.plexPrimary ? plexButton : null}
       {options.quickInBody ? codeButton ?? codeLink : null}
+      {minimal && options.offerFields ? <TextAction label="Sign in with a username instead" testID="connect-use-password" disabled={busy} onPress={onTyping} /> : null}
       {extras}
     </>}
     actions={minimal ? undefined : <>
