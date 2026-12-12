@@ -104,8 +104,7 @@ internal object PlayerCapabilities {
         "version" to 1,
         "range" to true,
         "webgpu" to false,
-        // Media3's extractors. Not m2ts: Media3 reads 188-byte TS only, without the Blu-ray stream types.
-        "demuxContainers" to listOf("mkv", "webm", "mp4", "mov", "mpegts", "avi", "ogg", "flv", "mpegps"),
+        "demuxContainers" to originalDemuxContainers,
         "videoDecoders" to video,
         "audioDecoders" to audio,
       ),

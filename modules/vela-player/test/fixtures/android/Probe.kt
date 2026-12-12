@@ -24,6 +24,8 @@ fun main(args: Array<String>) {
     return
   }
   mediaButtonStarts()
+  check(originalDemuxContainers.containsAll(listOf("mkv", "mp4")))
+  check(originalDemuxContainers.none { it in setOf("mpegts", "m2ts") })
 
   check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
   check(!usesFfmpegFlac("audio/flac", false) { false })
