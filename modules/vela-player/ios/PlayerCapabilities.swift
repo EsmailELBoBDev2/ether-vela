@@ -55,7 +55,7 @@ enum PlayerCapabilities {
             "containers": ["mp4"],
             "videoCodecs": video,
             "audioCodecs": ["aac", "ac3", "eac3"],
-            "subtitleFormats": ["webvtt", "srt", "ass", "ssa", "tx3g"],
+            "subtitleFormats": ["webvtt", "srt", "ass", "ssa", "tx3g", "dvbsub"],
             "hdr": hdr,
             "hls": true,
             "mse": false,
