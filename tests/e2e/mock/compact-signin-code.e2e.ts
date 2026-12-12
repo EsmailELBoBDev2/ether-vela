@@ -32,5 +32,10 @@ for (const codeOnly of [false, true]) {
       expect((await page.getByTestId('server-plex').boundingBox())?.height).toBe(46);
     }
     expect((await page.getByTestId('connect-quick').boundingBox())?.height).toBe(codeOnly ? 46 : 44);
+    await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
+    // The scene sits to the left of the step, but its horizon runs the whole width behind it.
+    const line = await page.getByTestId('auth-horizon-line').boundingBox();
+    expect(line && [Math.round(line.x), Math.round(line.width)]).toEqual([0, 650]);
+    await app.screenshot(`compact-split-${codeOnly ? 'code' : 'plex'}`);
   });
 }

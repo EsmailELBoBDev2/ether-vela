@@ -77,8 +77,13 @@ export function Horizon({ plan, width: stageWidth, height, maxSail, waiting, bra
     transitionDuration: ms,
     transitionTimingFunction: easing(ease),
   } as unknown as ViewStyle);
+  // The world (sky, sea, line, light) always spans the whole stage. In a split the mark and the
+  // light it stands in are centred in the scene's pane, and the horizon runs on behind the step.
+  const world = stageWidth;
   const width = plan.split ? Math.min(plan.pane, stageWidth) : stageWidth;
   const centre = width / 2;
+  const peak = world > 0 ? (centre / world) * 100 : 50;
+  const lineStops = `${palette.line}00 0%, ${palette.line}aa ${(peak * 0.44).toFixed(2)}%, ${palette.line} ${peak.toFixed(2)}%, ${palette.line}aa ${(peak + (100 - peak) * 0.56).toFixed(2)}%, ${palette.line}00 100%`;
   const sailHeight = plan.split ? Math.max(1, plan.sail) : maxSail;
   const sailWidth = sailHeight * SAIL_ASPECT;
   const scale = plan.split ? 1 : plan.sail / maxSail;
@@ -86,21 +91,21 @@ export function Horizon({ plan, width: stageWidth, height, maxSail, waiting, bra
   const mark = branding?.wordmark ? host.image(branding.wordmark) : undefined;
   const backdrop = branding?.backdrop ? host.image(branding.backdrop) : undefined;
   return (
-    <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page, overflow: 'hidden' }, plan.split && { right: undefined, width }]} pointerEvents="none"
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page, overflow: 'hidden' }]} pointerEvents="none"
       accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {/* First appearance: the dusk comes up out of the dark as the sail draws. */}
       <Animated.View style={[StyleSheet.absoluteFill, draw && !still ? fadeIn(0, 1400) : null]}>
       {/* Everything hangs from the horizon: one transform moves the whole world. */}
-      <Animated.View style={[styles.anchor, { width, transform: [{ translateY: plan.horizon }] }, glide(move)]}>
+      <Animated.View style={[styles.anchor, { width: world, transform: [{ translateY: plan.horizon }] }, glide(move)]}>
         {/* Sky */}
         <View style={[styles.above, { height: height + 40 }]}>
           {backdrop ? <Image source={backdrop} contentFit="cover" style={[StyleSheet.absoluteFill, { opacity: 0.62 }]} /> : null}
           <View style={[StyleSheet.absoluteFill, { backgroundImage: gradient(palette.sky, palette.skyAt, backdrop ? 0.55 : 1) } as ViewStyle]} />
-          <Animated.View style={[styles.sun, { left: centre - width * 0.75, width: width * 1.5, backgroundImage: `radial-gradient(ellipse 50% 100% at 50% 100%, ${palette.glow}55 0%, ${palette.glow}00 70%)` } as ViewStyle, motion('velaSkyDrift')]} />
+          <Animated.View style={[styles.sun, { left: centre - world * 0.75, width: world * 1.5, backgroundImage: `radial-gradient(ellipse 50% 100% at 50% 100%, ${palette.glow}55 0%, ${palette.glow}00 70%)` } as ViewStyle, motion('velaSkyDrift')]} />
         </View>
         {/* Water */}
         <View style={[styles.below, { height: height + 40, backgroundImage: `linear-gradient(180deg, ${palette.sea[0]} 0%, ${palette.sea[1]} 18%, ${palette.sea[2]} 55%)` } as ViewStyle]}>
-          <View style={[styles.underglow, { left: centre - width * 0.7, width: width * 1.4, backgroundImage: `radial-gradient(ellipse 50% 100% at 50% 0%, ${palette.glow}38 0%, ${palette.glow}00 72%)` } as ViewStyle]} />
+          <View style={[styles.underglow, { left: centre - world * 0.7, width: world * 1.4, backgroundImage: `radial-gradient(ellipse 50% 100% at 50% 0%, ${palette.glow}38 0%, ${palette.glow}00 72%)` } as ViewStyle]} />
           {plan.sail > 0 && !branding?.name && !mark ? GLINTS.map((glint, i) => (
             <Animated.View key={i} style={[styles.glint, {
               top: Math.round(glint.y * Math.max(0.5, scale)),
@@ -111,14 +116,14 @@ export function Horizon({ plan, width: stageWidth, height, maxSail, waiting, bra
           )) : null}
         </View>
         {/* The line and its glow */}
-        <Animated.View style={[styles.glow, { backgroundImage: `radial-gradient(ellipse 48% 50% at 50% 50%, ${palette.glow}70 0%, ${palette.glow}00 100%)`, left: centre - width * 0.7, width: width * 1.4 } as ViewStyle, motion('velaHorizonBreath')]} />
-        <View style={[styles.line, { backgroundImage: `linear-gradient(90deg, ${palette.line}00 0%, ${palette.line}aa 22%, ${palette.line} 50%, ${palette.line}aa 78%, ${palette.line}00 100%)` } as ViewStyle]} />
-        <Animated.View style={[styles.drift, { width }, motion('velaHorizonDrift')]}>
-          <View style={[styles.highlight, { left: width * 0.3, width: width * 0.4, backgroundImage: `linear-gradient(90deg, #ffffff00, #ffffffcc, #ffffff00)` } as ViewStyle]} />
+        <Animated.View style={[styles.glow, { backgroundImage: `radial-gradient(ellipse 48% 50% at 50% 50%, ${palette.glow}70 0%, ${palette.glow}00 100%)`, left: centre - world * 0.7, width: world * 1.4 } as ViewStyle, motion('velaHorizonBreath')]} />
+        <View testID="auth-horizon-line" style={[styles.line, { backgroundImage: `linear-gradient(90deg, ${lineStops})` } as ViewStyle]} />
+        <Animated.View style={[styles.drift, { width: world }, motion('velaHorizonDrift')]}>
+          <View style={[styles.highlight, { left: centre - world * 0.2, width: world * 0.4, backgroundImage: `linear-gradient(90deg, #ffffff00, #ffffffcc, #ffffff00)` } as ViewStyle]} />
         </Animated.View>
         {/* Waiting: a brighter light travelling the line. */}
-        <Animated.View style={[styles.drift, { width, opacity: waiting ? 1 : 0 }, glide({ ms: 600, ease: HORIZON_EASE }), waiting ? motion('velaHorizonSweep') : null]}>
-          <View style={[styles.sweep, { left: width / 2 - 70, backgroundImage: `radial-gradient(ellipse 50% 50% at 50% 50%, #ffffffee 0%, ${palette.line}88 30%, ${palette.glow}00 100%)` } as ViewStyle]} />
+        <Animated.View style={[styles.drift, { width: world, opacity: waiting ? 1 : 0 }, glide({ ms: 600, ease: HORIZON_EASE }), waiting ? motion('velaHorizonSweep') : null]}>
+          <View style={[styles.sweep, { left: centre - 70, backgroundImage: `radial-gradient(ellipse 50% 50% at 50% 50%, #ffffffee 0%, ${palette.line}88 30%, ${palette.glow}00 100%)` } as ViewStyle]} />
         </Animated.View>
         {/* The sail and its reflection, drawn at the largest size and scaled onto the line. */}
         {mark ? (
