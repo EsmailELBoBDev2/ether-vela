@@ -141,6 +141,9 @@ export const frameFor = (node: RNode) => web || needsAnimatedFrame(node) ? AView
 
 export const web = Platform.OS === 'web';
 
+// The section body occupies the window even when the shell's controls sit inside side insets.
+export const FullWidthSection = createContext(false);
+
 /** Clip a layer in its own stacking context. An inset moves only the paint edge, so
  * covering a route keeps the same scroll viewport and focus coordinates for Back. */
 export function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: number }) {
