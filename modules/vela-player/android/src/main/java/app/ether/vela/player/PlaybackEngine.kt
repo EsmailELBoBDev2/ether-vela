@@ -200,6 +200,8 @@ internal class Media3Engine(
     { onSubtitleCues(it) })
   private var imageSubtitleSelected = false
   override fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {
+    // Media3's deselection emits a clear we suppress while the external track owns the layer.
+    if (selected && !imageSubtitleSelected) onSubtitleCues(CueGroup.EMPTY_TIME_ZERO)
     imageSubtitleSelected = selected
     imageWindow.set(window)
   }
