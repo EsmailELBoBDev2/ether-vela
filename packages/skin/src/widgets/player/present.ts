@@ -921,6 +921,10 @@ export function automatic(plan: PlaybackPlan | null, path: Path | undefined, pin
   return adaptive ? { offered: true, id: `path:${adaptive.id}` } : { offered: false, id: null };
 }
 
+export function scrubPreviewClearance(offset: number, labelHeight: number, frameHeight: number, gap: number): number {
+  return offset + labelHeight + (frameHeight > 0 ? frameHeight + gap : 0);
+}
+
 /** Where the bubble's left edge sits: centred on the target, clamped to the timeline. */
 export function bubbleLeft(fraction: number, trackWidth: number, bubbleWidth: number): number {
   const centred = fraction * trackWidth - bubbleWidth / 2;

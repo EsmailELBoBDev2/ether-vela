@@ -36,13 +36,14 @@ export function PausedCast({ look, people, openPerson, bottom, height, available
   if (layout.stripWidth <= 0) return null;
   return (
     <View testID="player-paused-cast" pointerEvents="box-none"
-      style={{ position: 'absolute', left: look.gutter, bottom, height, width: layout.stripWidth, maxWidth: availableWidth }}>
+      style={{
+        position: 'absolute', left: look.gutter, bottom, height, width: layout.stripWidth, maxWidth: availableWidth,
+        // Keep the backing with the strip and mask picture detail behind the text.
+        borderRadius: look.radiusControl, backgroundColor: look.page, overflow: 'hidden',
+      }}>
       <ScrollView horizontal scrollEnabled={layout.scrollable} removeClippedSubviews={false}
         accessibilityLabel={msg('player.pausedCast')}
-        style={{
-          width: layout.stripWidth, maxWidth: availableWidth, height, flexGrow: 0,
-          borderRadius: look.radiusControl, backgroundColor: look.scrim,
-        }}
+        style={{ width: layout.stripWidth, maxWidth: availableWidth, height, flexGrow: 0 }}
         contentContainerStyle={{ gap, padding, alignItems: 'stretch', flexGrow: 0 }}>
         {people.map((person, i) => (
           <CastCredit key={`${person.id || person.name}-${i}`} look={look} person={person}

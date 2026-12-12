@@ -300,6 +300,7 @@ interface BottomProps {
   toggle(menu: Exclude<Opened, null>): void;
   closeMenu(): void;
   onActive(active: boolean): void;
+  onPreviewClearance(clearance: number): void;
   live: LiveWatch;
   /** A plugin overlay the viewer toggles from the chrome (the scores ticker): its button. */
   overlay?: TickerToggle;
@@ -438,7 +439,7 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
@@ -452,6 +453,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
         disabled={blocked}
         onSeek={seek}
         onActive={onActive}
+        onPreviewClearance={onPreviewClearance}
         thumbnail={state.thumbnail}
         liveScrubSeek={state.liveScrubSeek}
       />
@@ -468,7 +470,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom, live }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
@@ -487,6 +489,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
         disabled={blocked}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
+        onPreviewClearance={onPreviewClearance}
         live={{ label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
       />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
