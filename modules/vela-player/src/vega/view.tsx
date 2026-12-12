@@ -8,7 +8,7 @@ import { decodedVideoFrame } from '../../web/engine/first-video-frame';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
-import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
 import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
@@ -395,8 +395,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         if (disposed) return;
         await player.load(source, loadStart, 'application/x-mpegurl');
       } else {
+        const fallback = reference.protocol === 'http:' && latest.current.onSessionCommand ? fileHlsFallback(initial, path) : undefined;
         const opened = await new Promise<boolean>((resolve, reject) => {
-          const timeout = setTimeout(() => fileFailed?.(new Error('File metadata timed out')), 15_000);
+          const timeout = setTimeout(() => fileFailed?.(new Error('File metadata timed out')), fileOpenTimeout(fallback));
           fileReady = () => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; resolve(true); };
           fileFailed = error => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; reject(error); };
           try {
@@ -408,7 +409,6 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           }
         }).catch(error => {
           if (disposed) return false;
-          const fallback = reference.protocol === 'http:' ? fileHlsFallback(initial, path) : undefined;
           if (!fallback || !latest.current.onSessionCommand) throw error;
           emit('recovering');
           send({ kind: 'switch', pathId: fallback.id, atSeconds: startingPosition }, -1);

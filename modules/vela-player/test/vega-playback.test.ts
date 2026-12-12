@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { QUIET_SECONDS } from '../../../packages/core/src/store/stall';
 
 const origin = 'https://ether.example';
 const fetchOriginal = globalThis.fetch;
@@ -75,6 +76,8 @@ test('cleartext file fallback keeps the same source and timeline unless Ether na
     audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'idle' },
   };
   expect(fileHlsFallback(plan, original)).toBe(remux);
+  expect(fileOpenTimeout(fileHlsFallback(plan, original))).toBeLessThan(QUIET_SECONDS[0] * 1000);
+  expect(fileOpenTimeout(undefined)).toBeGreaterThan(fileOpenTimeout(remux));
   expect(fileHlsFallback({ ...plan, paths: [original, other] }, original)).toBeUndefined();
   expect(fileHlsFallback({ ...plan, fallback: { state: 'ready', pathId: other.id } }, original)).toBe(other);
 });

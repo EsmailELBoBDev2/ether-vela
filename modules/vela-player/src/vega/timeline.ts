@@ -47,3 +47,7 @@ export function fileHlsFallback(plan: PlaybackPlan, direct: Path) {
     path.timelineId === direct.timelineId && path.edition === direct.edition,
   );
 }
+
+export function fileOpenTimeout(fallback: Path | undefined) {
+  return fallback ? 3_000 : 15_000;
+}
