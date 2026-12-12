@@ -201,8 +201,10 @@ test('a pending response without links does not end the previous chain', async (
       return Response.json({ status: 'pending' }, { status: 202, headers: { 'Retry-After': '1' } });
     }
     const window = await serving.window(listing, Number(new URL(href).searchParams.get('window')), init.signal!);
-    const headers = window.previous === undefined ? {} : { Link: `<${url}&window=${window.previous}>; rel=prev` };
-    return window.bytes.length ? new Response(window.bytes, { headers }) : Response.json({ status: 'empty', window: window.index }, { headers });
+    const headers = new Headers();
+    if (window.previous !== undefined) headers.set('Link', `<${url}&window=${window.previous}>; rel=prev`);
+    return window.bytes.length ? new Response(Uint8Array.from(window.bytes), { headers }) :
+      Response.json({ status: 'empty', window: window.index }, { headers });
   }, async () => {});
   expect((await readPgsWindow(source, listing, 1, signal())).displays.map(set => set.titleMs)).toEqual([28_000]);
   expect(reads).toEqual([1, 0]);
