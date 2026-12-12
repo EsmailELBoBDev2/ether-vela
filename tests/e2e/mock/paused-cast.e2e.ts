@@ -88,7 +88,9 @@ for (const layout of [
           await app.screenshot(`scrub-${layout.name}-${fraction}`);
           results.push(await bubble.evaluate((element, { fraction, track }) => {
             const box = element.getBoundingClientRect();
-            const cast = document.querySelector('[data-testid="player-paused-cast"]')?.getBoundingClientRect();
+            const strip = document.querySelector('[data-testid="player-paused-cast"]');
+            const cast = strip?.getBoundingClientRect();
+            const backing = strip && getComputedStyle(strip);
             // The preview lets pointer events pass through. Make it hit-testable only for this probe.
             const bubble = element as HTMLElement;
             const pointerEvents = bubble.style.pointerEvents;
@@ -104,6 +106,7 @@ for (const layout of [
                   box.left + box.width * x, box.top + box.height * y,
                 ))),
                 belowCast: !!cast && cast.height > 0 && cast.left <= target && target <= cast.right && cast.bottom <= box.top,
+                hasBacking: backing?.backgroundColor === 'rgb(16, 19, 24)' && parseFloat(backing.borderTopLeftRadius) > 0,
               };
             } finally {
               bubble.style.pointerEvents = pointerEvents;
@@ -113,7 +116,9 @@ for (const layout of [
       } finally {
         await page.mouse.up();
       }
-      expect(results).toEqual(Array.from({ length: 3 }, () => ({ atTarget: true, inViewport: true, onTop: true, belowCast: true })));
+      expect(results).toEqual(Array.from({ length: 3 }, () => ({
+        atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true,
+      })));
     } finally {
       await app.open('/vela/');
       await restore();
