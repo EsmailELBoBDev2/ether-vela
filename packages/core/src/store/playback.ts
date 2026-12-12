@@ -1470,6 +1470,7 @@ export class Playback {
         ...(audioTrackId !== undefined && (!tracks || this.latest('audio', true) === number) && !pick?.left.audio ? { audioTrackId } : {}),
         ...(subtitleTrackId !== undefined && (!tracks || this.latest('subtitle', true) === number) && !pick?.left.subtitle ? { subtitleTrackId } : {}) };
       if (again.audioTrackId === undefined && again.subtitleTrackId === undefined) return undefined;
+      if (again.subtitleTrackId === undefined) delete again.burnImageSubtitles;
       // The reply answers the kinds sent again; the others are no longer this command's choice.
       if (tracks) {
         if (again.audioTrackId === undefined) chosen.audio.delete(number);
@@ -3204,7 +3205,8 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
 /** The plan shows what a track command asked for of `kind`. */
 function showsKind(plan: V.PlaybackPlan, command: TracksCommand, kind: 'audio' | 'subtitle'): boolean {
   return kind === 'audio' ? command.audioTrackId !== undefined && plan.selectedAudioTrackId === command.audioTrackId
-    : command.subtitleTrackId !== undefined && (plan.selectedSubtitleTrackId ?? null) === command.subtitleTrackId;
+    : command.subtitleTrackId !== undefined && (plan.selectedSubtitleTrackId ?? null) === command.subtitleTrackId &&
+      (!command.burnImageSubtitles || plan.subtitleTracks.some(track => track.id === command.subtitleTrackId && track.delivery?.kind === 'burn-in'));
 }
 
 /** A report recorded `pick`'s choice of `kind`, and on a later source (a reopen) the player first showed another selection (`first`). */
@@ -3216,7 +3218,7 @@ function reopenedOther(pick: Pick, kind: 'audio' | 'subtitle'): boolean {
 
 /** The track command without the kinds `drop` names. */
 function without(command: TracksCommand, drop: { audio?: boolean; subtitle?: boolean }): TracksCommand {
-  return { ...command, ...(drop.audio ? { audioTrackId: undefined } : {}), ...(drop.subtitle ? { subtitleTrackId: undefined } : {}) };
+  return { ...command, ...(drop.audio ? { audioTrackId: undefined } : {}), ...(drop.subtitle ? { subtitleTrackId: undefined, burnImageSubtitles: undefined } : {}) };
 }
 
 /**

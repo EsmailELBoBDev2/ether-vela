@@ -106,6 +106,8 @@ export interface VelaPlayerProps {
    * with bars; it changes while playing. Captions keep to the part that shows. Ambient views, previews
    * and tiles ignore it; so do implementations without the choice (the web). */
   videoFill?: boolean;
+  /** Encoded PGS display sets on the title clock, for the host's existing bitmap decoder. */
+  pgsWindow?: PgsPlaybackWindow;
   /** Emit position/state throughout playback, including buffering and pause. The shared host
    * watches progress for session recovery; paused/ended states disable its stall deadline. */
   onSnapshot?: (snapshot: Snapshot) => void;
@@ -125,6 +127,15 @@ export interface VelaPlayerProps {
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
   onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
+}
+
+export interface PgsPlaybackWindow {
+  sessionId: string;
+  sourceGeneration: number;
+  trackId: string;
+  startMs: number;
+  endMs: number;
+  displays: { titleMs: number; segments: string }[];
 }
 
 /** Media credentials for one server. Only the trusted playback controller holds this; it never

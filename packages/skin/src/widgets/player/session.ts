@@ -14,6 +14,7 @@ import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, pres
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
+import { useImageSubtitles } from './image-subtitles';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
@@ -65,7 +66,7 @@ const PICTURE_CHOICE = (Platform.OS === 'ios' || Platform.OS === 'android') && !
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1]): PlaybackSession {
   const pictureChoice = PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
@@ -626,12 +627,19 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     : plan ?? undefined, [plan, recovery]);
   const actionError = playback.phase === 'playing' ? playback.error : '';
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
+  const imageSubtitles = useImageSubtitles(versionFailure || external ? null : plan, fetchMedia, (command, snapshot) => {
+    if (snapshot.sessionId !== sessionId) return;
+    void vela.playback.command(sessionId, command, 'engine', {
+      positionSeconds: snapshot.seekTarget ?? snapshot.position, paused: viewerPaused.current || snapshot.state === 'paused',
+    });
+  });
   const view: VelaPlayerProps = {
     seekSteps: { back: settings.seekBack, forward: settings.seekForward,
       backLabel: msg('ui.backSeconds', { seconds: settings.seekBack }),
       forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
     plan: versionFailure ? undefined : enginePlan,
     playActionId: playback.playActionId,
+    pgsWindow: imageSubtitles.window,
     ...watchViewControls(sound, sent, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {
@@ -642,6 +650,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         if (duration !== next.duration || state !== next.state) next = { ...next, duration, state };
       }
       latest.current = next;
+      imageSubtitles.update(next);
       if (observeVersionSwitch.current?.(next)) return;
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp,
         liveClock: !!plan?.catchUp || plan?.live?.mode === 'startOver' ||

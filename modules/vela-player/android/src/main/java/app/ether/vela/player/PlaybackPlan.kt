@@ -175,8 +175,10 @@ internal class PlanTrack(
 
   val isWindowedSubtitle: Boolean get() = isExternal && externalFormat == "webvtt-window"
 
+  val isImageWindow: Boolean get() = isExternal && deliveryFormat == "pgs"
+
   val canRenderExternal: Boolean
-    get() = isExternal && externalFormat?.lowercase() !in listOf("vobsub", "dvd_subtitle", "pgs", "hdmv_pgs_subtitle")
+    get() = isExternal && externalFormat?.lowercase() !in listOf("vobsub", "dvdsub", "dvd_subtitle", "pgs", "hdmv_pgs_subtitle")
 
   /** MergingMediaPeriod prefixes each source's Format.id with its child index. External
    * subtitle sources start at 1; source 0 is the original file and must not match by suffix. */

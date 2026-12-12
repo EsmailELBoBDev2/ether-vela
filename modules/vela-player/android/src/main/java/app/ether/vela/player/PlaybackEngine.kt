@@ -45,6 +45,7 @@ internal interface PlaybackEngine {
   fun seek(seconds: Double)
   fun seekToDefaultPosition()
   fun windowedSubtitle(url: Uri?) {}
+  fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {}
   fun select(type: String, id: Long?)
   /** Subtitle delay in seconds: positive shows cues later (SubtitleDelay). */
   fun subtitleOffset(seconds: Double) {}
@@ -194,6 +195,14 @@ internal class Media3Engine(
   private var windowedTrack: Uri? = null
   private val windowed = WindowedSubtitles(main, grant,
     { player.currentPosition * 1000 - subtitleDelay.offsetUs }, { onSubtitleCues(it) })
+  private val imageWindow = ImageSubtitleWindow(main,
+    { titleSeconds(player.currentPosition / 1000.0) * 1000 - subtitleDelay.offsetUs / 1000.0 },
+    { onSubtitleCues(it) })
+  private var imageSubtitleSelected = false
+  override fun imageSubtitle(selected: Boolean, window: PgsPlaybackWindow?) {
+    imageSubtitleSelected = selected
+    imageWindow.set(window)
+  }
   private var timeshiftSeek: Double? = null
   private var reportTimeshiftEviction = false
   private var refused = false
@@ -384,7 +393,7 @@ internal class Media3Engine(
       }
       // libass draws the selected ASS track; Media3's plainer cues for it would be a second copy.
       override fun onCues(cueGroup: CueGroup) {
-        if (windowedTrack == null) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
+        if (windowedTrack == null && !imageSubtitleSelected) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
       }
       override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
@@ -829,6 +838,7 @@ internal class Media3Engine(
     released = true
     onChange = {}
     onFailure = { _, _, _, _ -> }
+    imageWindow.release()
     onSubtitleCues = {}
     main.removeCallbacks(tick)
     windowedSubtitle(null)

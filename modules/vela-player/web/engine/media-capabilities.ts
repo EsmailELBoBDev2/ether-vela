@@ -54,7 +54,7 @@ async function probe(signal: AbortSignal) {
     subtitleCapabilities(signal, true).catch(() => []),
   ]);
   const subtitles = originalPlayback
-    ? availableSubtitles
+    ? availableSubtitles.filter(format => format !== 'pgs' && format !== 'vobsub')
     : availableSubtitles.filter((format) => ['webvtt', 'ether-vtt-window'].includes(format));
   return {
     ...(originalPlayback ? { originalPlayback } : {}),

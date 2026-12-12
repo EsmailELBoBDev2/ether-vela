@@ -1,3 +1,4 @@
+import { fetch as fetchMedia } from 'expo/fetch';
 import { useVelaState } from '@vela/core/react';
 // The watch route: a title, a channel (`?kind=channel`) or an extra (`?kind=extra`) played full
 // screen through VelaPlayerView, under the player chrome in the active document's look. Core's
@@ -124,7 +125,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const skin = host('watch', id);
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, skin?.primaryInput === 'touch', false).compact;
   const focused = useIsFocused();
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia);
   // The desktop shells draw their native video beneath the page while it plays.
   const [videoBeneathPage, setVideoBeneathPage] = useState(false);
   useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);

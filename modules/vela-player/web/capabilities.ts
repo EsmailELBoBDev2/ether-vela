@@ -22,7 +22,7 @@ export interface PayloadCapabilities {
   embeddedSubtitleFormats: string[];
 }
 
-const EMBEDDED_SUBTITLES = ['srt', 'webvtt', 'ass', 'ssa', 'pgs', 'tx3g'];
+const EMBEDDED_SUBTITLES = ['srt', 'webvtt', 'ass', 'ssa', 'tx3g'];
 const codecName = /^[a-z0-9_-]{1,40}$/;
 
 const videoFormats: [string, string][] = [
@@ -150,9 +150,9 @@ async function probe(signal: AbortSignal): Promise<PlayerCapabilities> {
   const managed = (globalThis as typeof globalThis & { ManagedMediaSource?: typeof MediaSource })
     .ManagedMediaSource;
   const mediaSource = managed ?? globalThis.MediaSource;
-  // VobSub is decoded by the app's own code (subtitles/vobsub.ts), not a payload library.
+  // Ether treats bitmap formats in this list as support for broker windows.
   const embedded = original
-    ? [...payload!.embeddedSubtitleFormats.filter((format) => EMBEDDED_SUBTITLES.includes(format)), 'vobsub']
+    ? payload!.embeddedSubtitleFormats.filter((format) => EMBEDDED_SUBTITLES.includes(format))
     : [];
   const overlays = payload ? ['webvtt', 'ether-vtt-window', ...embedded] : [];
   return {
