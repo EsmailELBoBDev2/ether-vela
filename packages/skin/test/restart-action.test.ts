@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction, shouldReflowTitleActions } from '../src/restart-action';
+import { heroMore } from '../src/resolve/vela-base/home';
 import type { RNode } from '../src/resolve';
 import type { Css } from '../src/translate';
 import { accessor } from '../src/vocabulary';
@@ -43,6 +44,21 @@ test('a compact restart is a labelled 44px mark with no words', () => {
   expect(restart.press).toEqual({ action: 'play', arg: 'film|||0' });
   expect(restart.base.style).toMatchObject({ width: '44px', height: '44px' });
   expect(restart.children).toEqual([expect.objectContaining({ kind: 'icon', symbol: 'restart' })]);
+});
+
+test('compact hero More info and Restart override a labelled pill’s minimum and center as equal circles', () => {
+  const more = heroMore(false);
+  const tallerPill = { ...secondary, base: { style: { ...secondary.base.style, 'min-height': '58px' } } };
+  const restart = restartAction(tallerPill, tallerPill, 'film|||0', 'Restart', true);
+  for (const style of [{ ...more.style, ...more.small }, restart.base.style]) {
+    expect(style).toMatchObject({
+      width: '44px', height: '44px', 'min-width': '44px', 'min-height': '44px',
+      'align-self': 'center', 'border-radius': '9999px',
+      'padding-top': '0px', 'padding-bottom': '0px', 'flex-shrink': '0',
+    });
+  }
+  expect(more.style?.['min-height']).toBe('58px');
+  expect(heroMore(true).small?.width).toBeUndefined();
 });
 
 test('a restart cloned from Resume leaves out its progress track', () => {
