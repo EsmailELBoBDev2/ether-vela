@@ -61,6 +61,16 @@ test('blocks arriving into a showing step come at once, in turn', () => {
 });
 
 describe('server sign-in', () => {
+  test('code is primary only when no other primary action is shown', () => {
+    const modes = { plex: false, password: false, quick: true, typing: false };
+    expect(signInOptions(modes).primary).toBe('code');
+    expect(signInOptions({ ...modes, plex: true }).primary).toBe('plex');
+    expect(signInOptions({ ...modes, plex: true, minimal: true }).primary).toBe('code');
+    expect(signInOptions({ ...modes, plex: true, quick: false, minimal: true }).primary).toBe('plex');
+    expect(signInOptions({ ...modes, password: true, minimal: true }).primary).toBe('password');
+    expect(signInOptions({ ...modes, plex: true, password: true, typing: true }).primary).toBe('password');
+    expect(signInOptions({ ...modes, quick: false }).primary).toBeNull();
+  });
   test('compact sign-in keeps an advertised code in the body when the footer is hidden', () => {
     const modes = { plex: false, password: false, quick: true, typing: false };
     expect(signInOptions(modes).quickInBody).toBe(false);
