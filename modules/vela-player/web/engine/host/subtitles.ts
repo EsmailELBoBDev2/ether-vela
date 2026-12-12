@@ -7,6 +7,7 @@ import type { PlaybackSession } from '../model';
 import { readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { requestTracks } from './authorizations';
+import { applyNativeCaptions } from './native-captions';
 export function releaseOverlay(context: HostContext) {
   context.tracks.overlayJob?.abort();
   context.tracks.overlayJob = undefined;
@@ -163,6 +164,10 @@ export function subtitleFailed(context: HostContext, failure: SubtitleFailure) {
 export function applySubtitle(context: HostContext, position?: number) {
   context.tracks.nativeTrack?.remove();
   context.tracks.nativeTrack = undefined;
+  if (applyNativeCaptions(context)) {
+    void context.tracks.overlay?.select(null).catch(() => {});
+    return;
+  }
   if (context.tracks.overlay) {
     const selected = context.tracks.overlay.tracks.find((track) => track.id === context.tracks.subtitle);
     if (selected?.delivery.kind === 'burn-in') {

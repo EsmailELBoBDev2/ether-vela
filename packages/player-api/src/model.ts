@@ -174,7 +174,7 @@ export interface Snapshot {
   pendingSubtitleTrackId: string | null;
   chapters: Chapter[];
   subtitleError: string | null;
-  subtitleStyle: SubtitlePreferences;
+  subtitleStyle: SubtitlePreferences | null;
   subtitleStyleAvailable: boolean;
   subtitleReportingId?: string | null;
   subtitleClientOnly?: boolean;

@@ -159,15 +159,17 @@ test('HLS caption services supplement sidecars without changing the Off selectio
       { id: 'service2', label: '', language: 'es', codec: 'application/cea-708', captionService: 2 },
       { id: 'cc2', label: 'English CC', language: 'en', codec: 'application/x-mp4-cea-608', captionService: 2 },
       { id: 'unknown', label: '', language: 'und', codec: 'application/cea-608' },
+      { id: 'browser', label: 'CC1', language: 'en', codec: 'closed-captions' },
     ],
   } as unknown as Snapshot;
   const view = present(source, snapshot);
   expect(view.subtitles).toEqual([
     { id: 'sidecar', name: 'English', detail: 'WebVTT' },
     { id: 'cc1', name: 'CC1', detail: 'CEA-608' },
-    { id: 'service2', name: 'SERVICE2', detail: 'Spanish · CEA-708' },
+    { id: 'service2', name: 'Spanish', detail: 'CEA-708' },
     { id: 'cc2', name: 'English CC', detail: 'CEA-608' },
     { id: 'unknown', name: 'CC', detail: 'CEA-608' },
+    { id: 'browser', name: 'English', detail: 'CC' },
   ]);
   expect(view.subtitleId).toBe('');
   expect(present(source, { ...snapshot, subtitleTrackId: 'cc1' }).subtitleId).toBe('cc1');

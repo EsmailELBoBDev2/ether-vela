@@ -545,6 +545,9 @@ final class PlaybackSession {
         if name == "track-list" {
             applyTracks()
         }
+        if name == "hls-captions", let id = report.subtitleTrackId, id.hasPrefix("av-hls-cc-") {
+            _ = player?.selectHLSCaption(id)
+        }
         if name == "video-params", !state.videoParams.isEmpty {
             logOutput()
         }
@@ -554,7 +557,7 @@ final class PlaybackSession {
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
         report.publish(state, seekTarget: reportedSeekTarget,
-                       force: name == "hls-variant" || name == "subtitle-error" || hadFrame != state.hasFrame)
+                       force: name == "hls-variant" || name == "hls-captions" || name == "subtitle-error" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 
@@ -664,6 +667,9 @@ final class PlaybackSession {
     private func applyTracks() {
         guard let plan, let path = plan.selectedPath else {
             return
+        }
+        if report.subtitleTrackId?.hasPrefix("av-hls-cc-") != true {
+            player?.clearHLSCaption()
         }
         applySidecar()
         guard path.isOriginalFile, !state.tracks.isEmpty else {
@@ -940,6 +946,12 @@ final class PlaybackSession {
             guard id != nil, state.subtitleError != nil else { return nil }
             sidecar.forget()
         }
+        if let id, player?.selectHLSCaption(id) == true {
+            report.chooseSubtitle(id)
+            sidecar.forget()
+            report.publish(state, seekTarget: pendingSeek, force: true)
+            return nil
+        }
         if playsOriginal, let id, id.hasPrefix("mpv-sub-"), let trackId = Int64(id.dropFirst(8)),
            state.tracks.contains(where: { $0["type"] as? String == "sub" && $0["id"] as? Int64 == trackId }) {
             report.chooseSubtitle(id)
@@ -951,7 +963,8 @@ final class PlaybackSession {
         guard let id else {
             // Off for a sidecar is the player's own on any path: the server has nothing to change, and its
             // answer on its HLS would be a new source, restarting playback.
-            guard SidecarSubtitle.offIsLocal(playsOriginal: playsOriginal, current: plan?.subtitleTrack(report.subtitleTrackId)) else {
+            let caption = report.subtitleTrackId?.hasPrefix("av-hls-cc-") == true
+            guard caption || SidecarSubtitle.offIsLocal(playsOriginal: playsOriginal, current: plan?.subtitleTrack(report.subtitleTrackId)) else {
                 report.requestSubtitle(nil)
                 report.sessionCommand(["kind": "tracks", "subtitleTrackId": NSNull()])
                 return nil
@@ -977,6 +990,7 @@ final class PlaybackSession {
             // report takes the server's answer rather than keeping the viewer's earlier sidecar choice, which
             // the new source would otherwise add again on top of the server's subtitle.
             report.requestSubtitle(id)
+            player?.clearHLSCaption()
             applySidecar()
             report.sessionCommand(["kind": "tracks", "subtitleTrackId": id])
             return nil

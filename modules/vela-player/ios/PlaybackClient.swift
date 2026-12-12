@@ -46,6 +46,12 @@ final class PlaybackClient {
     private var readRetryStarted: TimeInterval?
     private var lastRemoteHLSItem: AVPlayerItem?
     private var remoteHLSReadErrors: AnyCancellable?
+    private var captionDiscovery: Task<Void, Never>?
+    private var captionSelectionObservation: AnyCancellable?
+    private var captionItem: AVPlayerItem?
+    private var captionGroup: AVMediaSelectionGroup?
+    private var captionOptions: [String: AVMediaSelectionOption] = [:]
+    private var captionChoice: String?
     private var remoteHLSRetryDeadline: Task<Void, Never>?
     private var remoteHLSRetryPosition: Double?
     private var readRetryAttempt = 0
@@ -154,6 +160,73 @@ final class PlaybackClient {
     }
 
     func value(_ name: String) -> Any? { properties[name] }
+
+    func selectHLSCaption(_ id: String) -> Bool {
+        guard captionOptions[id] != nil else { return false }
+        set("sid", "no")
+        captionChoice = id
+        applyHLSCaption()
+        return true
+    }
+
+    func clearHLSCaption() {
+        captionChoice = nil
+        applyHLSCaption()
+    }
+
+    private func applyHLSCaption(pinOff: Bool = false) {
+        guard let item = captionItem, let group = captionGroup else { return }
+        let option = captionChoice.flatMap { captionOptions[$0] }
+        let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+        if pinOff || (selected != option && (option != nil || captionOptions.values.contains { $0 == selected })) {
+            item.select(option, in: group)
+        }
+    }
+
+    private func observeHLSCaptions(_ item: AVPlayerItem?) {
+        captionDiscovery?.cancel()
+        captionSelectionObservation = nil
+        captionItem = item
+        captionGroup = nil
+        captionOptions = [:]
+        emit("hls-captions", nil)
+        guard let item, fullScreen else { return }
+        captionDiscovery = Task { @MainActor [weak self, item] in
+            guard let self, !Task.isCancelled, self.captionItem === item else { return }
+            self.engine?.currentAVPlayer?.appliesMediaSelectionCriteriaAutomatically = false
+            var discovered = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+            if discovered?.options.isEmpty != false, item.status == .unknown {
+                for await status in item.publisher(for: \.status).values where status != .unknown { break }
+                guard !Task.isCancelled else { return }
+                discovered = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+            }
+            guard let group = discovered,
+                  !Task.isCancelled, self.captionItem === item, !self.dead else { return }
+            let captions = group.options.filter { $0.isPlayable && $0.mediaType == .closedCaption }
+            guard !captions.isEmpty else { return }
+            self.captionGroup = group
+            let facts = captions.enumerated().map { index, option -> [String: Any] in
+                let id = "av-hls-cc-\(index)"
+                self.captionOptions[id] = option
+                let subtypes = option.mediaSubTypes.map(\.uint32Value)
+                let codec = subtypes.contains(kCMClosedCaptionFormatType_CEA608) ? "cea-608"
+                    : subtypes.contains(kCMClosedCaptionFormatType_CEA708) ? "cea-708" : "closed-captions"
+                return ["id": id, "label": option.displayName, "language": option.extendedLanguageTag ?? "und", "codec": codec]
+            }
+            let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+            self.applyHLSCaption(pinOff: selected == nil || captions.contains { $0 == selected })
+            self.captionSelectionObservation = NotificationCenter.default
+                .publisher(for: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
+                .sink { [weak self, weak item] _ in
+                    Task { @MainActor in
+                        guard let self, let item, self.captionItem === item else { return }
+                        self.applyHLSCaption()
+                    }
+                }
+            self.emit("hls-captions", facts)
+        }
+    }
+
     private func emit(_ name: String, _ value: Any?) {
         properties[name] = value
         onProperty?(name, value)
@@ -170,6 +243,7 @@ final class PlaybackClient {
                 emit("aid", Int64(audio))
             }
         case "sid":
+            clearHLSCaption()
             clearWindowedSubtitles()
             subtitle = Int(value)
             if let subtitle { engine?.selectSubtitleTrack(index: subtitle); emit("sid", Int64(subtitle)) }
@@ -261,6 +335,7 @@ final class PlaybackClient {
             Task { @MainActor in await engine.seekToLiveEdge(offsetSeconds: offset) }
         case "sub-add":
             guard args.count > 1, let url = URL(string: args[1]), let engine else { return }
+            clearHLSCaption()
             clearWindowedSubtitles()
             // The plan's format, for a URL that does not name it (an ASS sidecar draws through libass).
             let hint = args.count > 3 && !args[3].isEmpty ? args[3] : nil
@@ -303,6 +378,7 @@ final class PlaybackClient {
             self.liveItemObservation = nil
             self.remoteHLSReadErrors = nil
             self.lastRemoteHLSItem = nil
+            self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
             self.rendering.removeSurface()
             self.formatDescription = nil
@@ -342,8 +418,10 @@ final class PlaybackClient {
                 // Published values initially belong to the previous load on this reused
                 // engine. Only subsequent transitions can fail this client's source.
                 if self.remoteHLS {
-                    engine.$currentAVPlayerItem.dropFirst().compactMap { $0 }.sink { [weak self] item in
-                        self?.observeRemoteHLSItem(item)
+                    engine.$currentAVPlayerItem.dropFirst().sink { [weak self] item in
+                        guard let self else { return }
+                        if let item { self.observeRemoteHLSItem(item) }
+                        self.observeHLSCaptions(item)
                     }.store(in: &self.subscriptions)
                 }
                 engine.$state.dropFirst().sink { [weak self] state in
@@ -679,6 +757,7 @@ final class PlaybackClient {
          "lang": track.language ?? "und", "codec": track.codec, "external": track.isExternal]
     }
     func selectWindowedSubtitle(_ url: URL, origin: Double) {
+        clearHLSCaption()
         set("sid", "no")
         windowedSubtitles = WindowedSubtitles(url: url, origin: origin, access: VelaMediaAccessStore.snapshot)
         drawCaptions()
@@ -1088,6 +1167,12 @@ final class PlaybackClient {
     }
 
     func destroy() {
+        captionDiscovery?.cancel()
+        captionDiscovery = nil
+        captionSelectionObservation = nil
+        captionItem = nil
+        captionGroup = nil
+        captionOptions = [:]
         presentationTimer?.invalidate(); presentationTimer = nil
         displayCriteriaObservation?.invalidate(); displayCriteriaObservation = nil
         displayObservers.forEach(NotificationCenter.default.removeObserver)
