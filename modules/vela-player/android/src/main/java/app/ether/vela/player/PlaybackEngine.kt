@@ -481,7 +481,10 @@ internal class Media3Engine(
         .setTargetOffsetMs(plan.lowLatencySeconds?.times(1000)?.toLong()?.coerceAtLeast(250) ?: 18_000)
         .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
 
-    if (plan?.selectedPath?.transport == "hls") builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+    if (plan?.selectedPath?.transport == "hls") {
+      builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+      if (plan.selectedSubtitleTrackId == null) select("sub", null)
+    }
     if (plan?.selectedPath?.transport == "dash") builder.setMimeType(MimeTypes.APPLICATION_MPD)
     builder.setSubtitleConfigurations(plan?.subtitleTracks.orEmpty().mapNotNull { track ->
       if (!track.canRenderExternal || track.isWindowedSubtitle) return@mapNotNull null
@@ -519,26 +522,41 @@ internal class Media3Engine(
     val offsets = mutableMapOf<String, Int>()
     val embeddedSubtitles = plan?.subtitleTracks.orEmpty().filterNot { it.isExternal }.sortedBy { it.streamIndex ?: Int.MAX_VALUE }
     val originalSubtitleIds = mutableSetOf<String>()
+    val hls = plan?.selectedPath?.transport == "hls"
+    val captionIds = mutableSetOf<String>()
     state.tracks = tracks.groups.flatMap { group ->
       val type = when (group.type) { C.TRACK_TYPE_AUDIO -> "audio"; C.TRACK_TYPE_TEXT -> "sub"; else -> return@flatMap emptyList() }
       (0 until group.length).mapNotNull { index ->
         val format = group.getTrackFormat(index)
+        val codec = if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType
+        val captionStandard = if (hls && type == "sub") when (codec) {
+          MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608 -> 608
+          MimeTypes.APPLICATION_CEA708 -> 708
+          else -> null
+        } else null
+        val captionService = captionStandard?.let { format.accessibilityChannel.takeIf { channel -> channel > 0 } }
+        val captionId = captionStandard?.let { "hls-cc-$it-${captionService ?: 0}" }
+        if (captionId != null && (!group.isTrackSupported(index) || !captionIds.add(captionId))) return@mapNotNull null
         if (type == "sub" && originalUri != null && format.id?.let { !originalSubtitleIds.add(it) } == true) {
           return@mapNotNull null
         }
         val id = (choices.size + 1).toLong()
         choices[id] = group to index
-        val external = plan?.subtitleTracks?.firstOrNull { it.matchesExternalFormat(format.id) }
+        val external = if (captionId == null) plan?.subtitleTracks?.firstOrNull { it.matchesExternalFormat(format.id) } else null
         val ordinal = offsets[type] ?: 0
-        if (external == null) offsets[type] = ordinal + 1
-        val planned = external ?: if (type == "sub") embeddedSubtitles.getOrNull(ordinal)
-          else plan?.audioTracks.orEmpty().sortedBy { it.streamIndex ?: Int.MAX_VALUE }.getOrNull(ordinal)
-        val codec = if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType
+        if (external == null && captionId == null) offsets[type] = ordinal + 1
+        val planned = when {
+          captionId != null -> null
+          external != null -> external
+          type == "sub" -> embeddedSubtitles.getOrNull(ordinal)
+          else -> plan?.audioTracks.orEmpty().sortedBy { it.streamIndex ?: Int.MAX_VALUE }.getOrNull(ordinal)
+        }
         if (group.isTrackSelected(index)) {
           if (type == "audio") state.audioId = id else state.subtitleId = id
         }
         mapOf("id" to id, "type" to type, "ff-index" to planned?.streamIndex?.toLong(), "external" to (external != null),
-          "plan-id" to planned?.id, "title" to format.label, "lang" to format.language, "codec" to codec)
+          "plan-id" to planned?.id, "title" to format.label, "lang" to format.language, "codec" to codec,
+          "caption-id" to captionId, "caption-service" to captionService)
       }
     }
   }

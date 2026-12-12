@@ -16,6 +16,8 @@ export interface Track {
   delivery?: SubtitleDelivery;
   forced?: boolean;
   hearingImpaired?: boolean;
+  /** CEA-608 channel or CEA-708 service number, when known. */
+  captionService?: number;
 }
 export interface Rendition {
   id: string;

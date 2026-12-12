@@ -256,6 +256,7 @@ interface AnyTrack {
   forced?: boolean;
   default?: boolean;
   hearingImpaired?: boolean;
+  captionService?: number;
   delivery?: { kind: string; format?: string };
 }
 
@@ -307,6 +308,8 @@ const SUBTITLE_FORMATS: Record<string, string> = {
   ass: 'ASS', ssa: 'ASS', 'text/x-ssa': 'ASS',
   pgs: 'PGS', sup: 'PGS', hdmv_pgs_subtitle: 'PGS', 'application/pgs': 'PGS',
   vtt: 'WebVTT', webvtt: 'WebVTT', 'webvtt-window': 'WebVTT', 'text/vtt': 'WebVTT', 'application/x-mp4-vtt': 'WebVTT',
+  eia_608: 'CEA-608', 'cea-608': 'CEA-608', 'application/cea-608': 'CEA-608', 'application/x-mp4-cea-608': 'CEA-608',
+  eia_708: 'CEA-708', 'cea-708': 'CEA-708', 'application/cea-708': 'CEA-708',
 };
 
 function subtitleFormat(codec: string | undefined): string {
@@ -323,9 +326,13 @@ function trackOption(track: AnyTrack, subtitle: boolean): TrackOption {
   const restated = new Set([language, language && languageLabel(language)].filter(Boolean).map(word => word.toLowerCase()));
   const onlyRestates = (part: string) => part.split(/\s+/).every(word =>
     !word || restated.has(word.toLowerCase()) || !!subtitleFormat(word) || /^(application|audio|text|video)\//i.test(word));
-  const name = subtitle
+  const named = subtitle
     ? title.split(/\s*·\s*/).filter(part => !onlyRestates(part)).join(' · ')
     : title;
+  const service = track.captionService;
+  const name = named || (subtitle && (format === 'CEA-608' || format === 'CEA-708')
+    ? service && service > 0 ? `${format === 'CEA-608' ? 'CC' : 'SERVICE'}${service}` : 'CC'
+    : '');
   const parts = [
     name,
     subtitle && language ? languageLabel(language) : language,
