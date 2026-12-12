@@ -61,6 +61,13 @@ test('blocks arriving into a showing step come at once, in turn', () => {
 });
 
 describe('server sign-in', () => {
+  test('compact sign-in keeps an advertised code in the body when the footer is hidden', () => {
+    const modes = { plex: false, password: false, quick: true, typing: false };
+    expect(signInOptions(modes).quickInBody).toBe(false);
+    expect(signInOptions({ ...modes, minimal: true }).quickInBody).toBe(true);
+    expect(signInOptions({ ...modes, password: true, minimal: true }).quickInBody).toBe(true);
+    expect(signInOptions({ ...modes, quick: false, minimal: true }).quickInBody).toBe(false);
+  });
   test('Plex comes first wherever the server offers it; a password is a choice', () => {
     const both = signInOptions({ plex: true, password: true, quick: true, typing: false });
     expect(both).toMatchObject({ plexPrimary: true, fields: false, offerFields: true, quick: true });

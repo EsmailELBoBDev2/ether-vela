@@ -58,13 +58,15 @@ export function ServerSignIn({ server, plex, password, allowsEmptyPassword, quic
   const layout = useAuthLayout();
   const ready = useStage()?.ready;
   const height = layout?.controlHeight ?? 56;
-  const options = signInOptions({ plex, password, quick, typing: typing || (!!error && !plex) });
+  const options = signInOptions({ plex, password, quick, typing: typing || (!!error && !plex), minimal });
+  const codeAction = options.quick ? <TextAction label="Use a code" testID="connect-quick" disabled={busy} onPress={onQuick} /> : null;
   const plexButton = <Pill primary={options.plexPrimary} preferFocus={options.plexPrimary && ready && !busy} label="Continue with Plex" testID="server-plex" height={options.plexPrimary ? height : height - 6} disabled={busy} onPress={onPlex}><PlexMark /></Pill>;
   return <StepFrame heading={minimal ? undefined : <ServerHeading server={server} />}
     body={<>
       {options.fields ? <Credentials error={error} busy={busy} canPassword allowsEmptyPassword={allowsEmptyPassword} canQuick={false} compact={minimal}
         onSignIn={onSignIn} onQuick={onQuick} /> : null}
       {!options.fields && error ? <Alert>{error}</Alert> : null}
+      {options.quickInBody ? codeAction : null}
       {extras}
     </>}
     actions={minimal ? undefined : <>
@@ -72,7 +74,7 @@ export function ServerSignIn({ server, plex, password, allowsEmptyPassword, quic
       {options.offerFields ? <Pill label="Sign in with a username instead" testID="connect-use-password" height={height - 6} disabled={busy} onPress={onTyping} /> : null}
       {options.plex && !options.plexPrimary ? plexButton : null}
       <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' }}>
-        {options.quick ? <TextAction label="Use a code" testID="connect-quick" disabled={busy} onPress={onQuick} /> : null}
+        {codeAction}
         {onChangeServer ? <TextAction label="Use a different server" testID="auth-choose-server" disabled={busy} onPress={onChangeServer} /> : null}
       </View>
     </>} />;
