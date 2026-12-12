@@ -52,6 +52,16 @@ test('a native grant cannot replace the progressive URL with a foreign destinati
   await expect(mediaURL('/sessions/file.mp4')).rejects.toThrow();
 });
 
+test('progressive playback accepts HTTP on the configured server, not other origins or schemes', async () => {
+  const lan = 'http://10.77.0.1:32550';
+  setMediaAccess({ origin: lan, pathPrefix: '/sessions/', headers: async () => ({}),
+    nativeURL: async url => `${url}?grant=fixture` });
+  await expect(mediaURL('/sessions/file.mp4')).resolves.toBe(`${lan}/sessions/file.mp4?grant=fixture`);
+  await expect(mediaURL('http://10.77.0.1:32551/sessions/file.mp4')).rejects.toThrow();
+  setMediaAccess({ origin: 'ftp://ether.example', pathPrefix: '/sessions/', headers: async () => ({}) });
+  await expect(mediaURL('/sessions/file.mp4')).rejects.toThrow();
+});
+
 test('cleartext file fallback keeps the same source and timeline unless Ether names the path', () => {
   const reference = { mimeType: 'video/mp4', qualities: [], boundaries: [] };
   const original = { ...reference, id: 'file', kind: 'direct', transport: 'file', readiness: 'ready',
