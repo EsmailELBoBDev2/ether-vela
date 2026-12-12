@@ -193,10 +193,18 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       setReload(value => value + 1);
     }
 
+    function logMediaError(details: Record<string, number | string | undefined>) {
+      console.warn('Vega playback media error', {
+        sessionId: initial.sessionId, sourceGeneration: initial.sourceGeneration, seekGeneration: initial.seekGeneration,
+        transport: selectedPath.transport, position: position(), ...details,
+      });
+    }
+
     function recover(error?: ShakaError) {
       if (disposed || failure || renewing) return;
       const value = error?.category === 1 ? error.data?.[1] : undefined;
       const status = typeof value === 'number' && value >= 400 && value <= 599 ? value : undefined;
+      if (typeof error?.code === 'number') logMediaError({ shakaCode: error.code, category: error.category, status });
       if ((status === 401 || status === 403 || status === 410) && latest.current.onSessionRefresh &&
           (refresh.current?.sessionId !== initial.sessionId || refresh.current.url !== url || Date.now() - refresh.current.at >= 15_000)) {
         refresh.current = { sessionId: initial.sessionId, url: url!, at: Date.now() };
@@ -240,7 +248,12 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         else emit();
       },
       ended: () => { seekTarget = null; emit('ended'); },
-      error: () => { if (fileFailed) fileFailed(new Error('File load failed')); else recover(); },
+      error: () => {
+        if (disposed) return;
+        logMediaError({ nativeCode: video.error?.code });
+        if (fileFailed) fileFailed(new Error('File load failed'));
+        else recover();
+      },
     };
 
     function send(kind: Pick<Extract<SessionCommand, { kind: 'seek' }>, 'kind' | 'positionSeconds'> |
