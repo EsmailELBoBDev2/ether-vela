@@ -186,13 +186,14 @@ interface TopProps {
   title: string;
   visible: boolean;
   bleed?: ViewStyle;
+  fadeTrim: number;
   onClose(): void;
 }
 
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo, closeButton, facts }: TopProps) {
+export const TopBar = memo(function TopBar({ look, title, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
   const showFacts = !!facts.delivery || facts.output.length > 0;
   const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
   const fade = topFade(look);
@@ -213,9 +214,10 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
   return (
     <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
+        testID="player-top-scrim"
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
         locations={[0, 0.55, 1]}
-        style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
+        style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: fadeTrim }, bleed]}
         pointerEvents="none"
       />
     }>

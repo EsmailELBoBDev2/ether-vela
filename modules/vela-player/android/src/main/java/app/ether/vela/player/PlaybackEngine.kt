@@ -52,7 +52,7 @@ internal interface PlaybackEngine {
   fun speed(value: Double) {}
   val assTrackSelected: Boolean
   /** Draws the selected ASS/SSA track at the playing position: -1 none selected, 0 unchanged, 1 drawn, 2 blank. */
-  fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int
+  fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, force: Boolean): Int
   fun release()
   /** Stops now and releases once the decoder has wound down, without holding the caller meanwhile. */
   fun releaseSoon() = release()
@@ -784,14 +784,14 @@ internal class Media3Engine(
     }
   }
 
-  override fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int {
+  override fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, force: Boolean): Int {
     val track = assTrack ?: return -1
     val width = (state.videoParams["w"] as? Long)?.toInt() ?: 0
     val height = (state.videoParams["h"] as? Long)?.toInt() ?: 0
     // While playing, the picture tracks the last released frame (whose release may be up to a frame ahead).
     val since = (System.nanoTime() - frameRelease) / 1_000_000
     val time = if (player.isPlaying && framePts >= 0 && since in -100..250) framePts / 1000 + since else player.currentPosition
-    return ass?.render(track, time - subtitleDelay.offsetUs / 1000, bitmap, width, height, force) ?: -1
+    return ass?.render(track, time - subtitleDelay.offsetUs / 1000, bitmap, width, height, topEdge, force) ?: -1
   }
   override fun release() {
     released = true

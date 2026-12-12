@@ -11,6 +11,7 @@ interface CaptionBox {
 export interface SubtitleViewport extends CaptionBox {
   pictureHeight: number;
   authored?: CaptionBox;
+  picture?: CaptionBox;
 }
 const bitmapCanvases = new WeakMap<PGSBitmap, HTMLCanvasElement>();
 export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay, viewport: SubtitleViewport) {
@@ -23,8 +24,10 @@ export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay,
     const crop = bitmap.crop ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
     return { bitmap, crop, top: y + bitmap.y * scale, left: x + bitmap.x * scale };
   });
-  const bottom = frames.reduce((edge, frame) => Math.max(edge, frame.top + frame.crop.height * scale), floor);
-  const lift = frames.reduce((distance, frame) => Math.min(distance, Math.max(0, frame.top - picture.y)), bottom - floor);
+  const isTop = (top: number, height: number) => top + height / 2 < picture.y + picture.height / 2;
+  const bottomFrames = frames.filter(frame => !isTop(frame.top, frame.crop.height * scale));
+  const bottom = bottomFrames.reduce((edge, frame) => Math.max(edge, frame.top + frame.crop.height * scale), floor);
+  const lift = bottomFrames.reduce((distance, frame) => Math.min(distance, Math.max(0, frame.top - picture.y)), bottom - floor);
   context.save();
   context.beginPath();
   context.rect(picture.x, picture.y, picture.width, Math.max(0, floor - picture.y));
@@ -47,7 +50,9 @@ export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay,
       crop.width,
       crop.height,
       left,
-      top - lift,
+      isTop(top, crop.height * scale)
+        ? top + captionDisplacement('top', top, top + crop.height * scale, picture, viewport)
+        : top - lift,
       crop.width * scale,
       crop.height * scale,
     );

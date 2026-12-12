@@ -123,10 +123,13 @@ enum CaptionGeometry {
     /// Reuse the bottom-band rule in reflected coordinates for the top band.
     static func bitmapOffsets(_ boxes: [CGRect], forced: IndexSet, top: CGFloat?, bottom: CGFloat?,
                               screen: CGRect, pixel: CGFloat) -> [CGFloat] {
-        let above = bitmapLifts(boxes.map { flip($0, in: screen) }, forced: forced,
-                                edge: top.map { screen.minY + screen.maxY - $0 }, screen: screen, pixel: pixel)
-        let below = bitmapLifts(boxes, forced: forced, edge: bottom, screen: screen, pixel: pixel)
-        return zip(above, below).map { $0 - $1 }
+        let bounds = VelaCaptionBox(left: screen.minX, top: screen.minY, right: screen.maxX, bottom: screen.maxY, forced: false)
+        let frames = boxes.enumerated().map { index, box in
+            VelaCaptionBox(left: box.minX, top: box.minY, right: box.maxX, bottom: box.maxY, forced: forced.contains(index))
+        }
+        var offsets = Array(repeating: 0.0, count: frames.count)
+        velaCaptionBitmapOffsets(frames, frames.count, bounds, top ?? screen.minY, bottom ?? screen.maxY, pixel, &offsets)
+        return offsets.map { CGFloat($0) }
     }
 
     /// Anchor the lift to the lowest bitmap intersecting the band, with a pixel of clearance.
@@ -150,7 +153,10 @@ enum CaptionGeometry {
     static func plainDialogue(text: String, effect: String, marginV: Int,
                               style: (alignment: Int, marginV: Int, angle: Double, font: String), playResY: Int,
                               edge: Edge = .bottom) -> Bool {
-        guard (edge == .top || (marginV == 0 && style.marginV >= 0 && style.marginV * 3 <= playResY)), style.angle == 0,
+        if edge == .top {
+            return velaCaptionAssTopDialogue(text, effect, Int32(clamping: style.alignment), style.angle, style.font)
+        }
+        guard marginV == 0, style.marginV >= 0, style.marginV * 3 <= playResY, style.angle == 0,
               !style.font.hasPrefix("@"), effect.allSatisfy(\.isWhitespace) else { return false }
         // Scanned by Unicode scalar, as libass reads bytes: a brace followed by a combining mark still opens a block.
         var alignment: Int?
@@ -160,8 +166,8 @@ enum CaptionGeometry {
                   formatting(rest[rest.index(after: open)..<close], transform: true, alignment: &alignment) else { return false }
             rest = rest[rest.index(after: close)...]
         }
-        if let alignment { return edge == .top ? alignment >= 7 : alignment <= 3 }
-        return style.alignment & 12 == (edge == .top ? 4 : 0)
+        if let alignment { return alignment <= 3 }
+        return style.alignment & 12 == 0
     }
 
     /// Whether every tag in an override block (comment text before the first is ignored, as libass does) is an

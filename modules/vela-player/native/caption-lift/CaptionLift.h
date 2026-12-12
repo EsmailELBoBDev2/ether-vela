@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 typedef struct {
   double left, top, right, bottom;
@@ -54,5 +55,30 @@ static inline void velaCaptionBitmapLifts(const VelaCaptionBox *boxes, size_t co
   for (size_t i = 0; i < count; ++i) {
     if (velaCaptionMoves(boxes[i], band, anchor->top)) lifts[i] = fmax(0, distance);
   }
+}
+// Mirror the bottom-band calculation around the screen's horizontal axis.
+// Positive offsets move down and negative offsets move up.
+static inline void velaCaptionBitmapOffsets(const VelaCaptionBox *boxes, size_t count,
+                                           VelaCaptionBox screen, double top, double bottom,
+                                           double pixel, double *offsets) {
+  const VelaCaptionBox band = {screen.left, bottom, screen.right, screen.bottom, false};
+  velaCaptionBitmapLifts(boxes, count, band, screen.top, pixel, offsets);
+  for (size_t i = 0; i < count; ++i) offsets[i] = 0 - offsets[i];
+  if (top <= screen.top || !count) return;
+
+  VelaCaptionBox *reflected = calloc(count, sizeof(*reflected));
+  double *lifts = calloc(count, sizeof(*lifts));
+  if (reflected && lifts) {
+    const double axis = screen.top + screen.bottom;
+    for (size_t i = 0; i < count; ++i) {
+      VelaCaptionBox box = boxes[i];
+      reflected[i] = (VelaCaptionBox){box.left, axis - box.bottom, box.right, axis - box.top, box.forced};
+    }
+    const VelaCaptionBox topBand = {screen.left, axis - top, screen.right, screen.bottom, false};
+    velaCaptionBitmapLifts(reflected, count, topBand, screen.top, pixel, lifts);
+    for (size_t i = 0; i < count; ++i) offsets[i] += lifts[i];
+  }
+  free(reflected);
+  free(lifts);
 }
 #endif

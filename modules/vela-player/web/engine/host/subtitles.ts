@@ -92,6 +92,7 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
           y: top,
           width: Math.max(1, rect.width - Math.max(x, insets?.right ?? 0) - left),
           height: Math.max(1, rect.height - Math.max(y, insets?.bottom ?? 0) - top),
+          picture: { x, y, width: rect.width - 2 * x, height: rect.height - 2 * y },
           pictureHeight: captionTextHeightOverride(rect.width, rect.height, width / height, fill) ?? rect.height - 2 * y,
         };
       },

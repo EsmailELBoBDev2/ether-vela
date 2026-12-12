@@ -141,6 +141,12 @@ enum CaptionGeometryProbe {
         check(CaptionGeometry.bitmapOffsets([rect(10, 30), rect(120, 140), rect(320, 340)],
                                             forced: [], top: 60, bottom: 300, screen: bounds, pixel: 1) == [50, 0, -40],
               "top and bottom bitmap cues move while the middle stays authored")
+        check(CaptionGeometry.bitmapOffsets([rect(10, 30), rect(45, 65)], forced: [1],
+                                            top: 60, bottom: nil, screen: bounds, pixel: 1) == [14, 0],
+              "top bitmap stops a pixel before a forced sign")
+        check(CaptionGeometry.bitmapOffsets([rect(10, 30), rect(45, 65)], forced: [0],
+                                            top: 60, bottom: nil, screen: bounds, pixel: 1) == [0, 0],
+              "forced top anchor leaves other images authored")
 
         // Image cues map against the whole picture: 220×32 on a 640×360 canvas over a 2× picture is 440×64.
         let position = CGRect(x: 210.0 / 640, y: 300.0 / 360, width: 220.0 / 640, height: 32.0 / 360)

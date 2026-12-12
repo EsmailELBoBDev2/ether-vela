@@ -168,7 +168,10 @@ test('a top WebVTT cue clears the title row and returns when the controls hide',
     await expect(close).toBeVisible();
     const titleBottom = await browser.evaluate(() =>
       document.querySelector('[data-testid="player-close"]')!.getBoundingClientRect().bottom);
-    await expect.poll(subtitleTop).toBeGreaterThan(titleBottom);
+    const scrimBottom = await browser.evaluate(() =>
+      document.querySelector('[data-testid="player-top-scrim"]')!.getBoundingClientRect().bottom);
+    expect(scrimBottom).toBeGreaterThan(titleBottom);
+    await expect.poll(subtitleTop).toBeGreaterThanOrEqual(scrimBottom);
     await app.screenshot('top-cue-controls-shown');
 
     await expect.poll(async () => {

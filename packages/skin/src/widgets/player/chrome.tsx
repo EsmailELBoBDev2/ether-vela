@@ -37,7 +37,7 @@ import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureT
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import { captionAuthoredSize, captionTextHeightOverride, type CaptionInsets } from '@vela/player-api';
-import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
+import { CAPTION_MOVE_MS, captionInsets, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
@@ -689,9 +689,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   });
   const castVisible = !!castBounds;
   const controlsInset = captionInsets(picture, video, controlsTop).bottom;
-  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, controlsTop, 
-    panels, castBounds?.top, idle.visible && !card && topBarHeight > topBarFade
-      ? frame.top + topBarHeight - topBarFade : undefined);
+  const topBoundary = topCaptionBoundary(topBarHeight, topBarFade);
+  const { left, right, top: captionTop, bottom } = captionInsets(
+    picture, video, controlsTop, panels, castBounds?.top,
+    idle.visible && !card && topBoundary > 0 ? frame.top + topBoundary : undefined,
+  );
   const source = state.snapshot?.video;
   const aspect = source ? source.width / source.height : 0;
   const pictureWidth = picture.right - picture.left;
@@ -798,7 +800,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} />
+        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
