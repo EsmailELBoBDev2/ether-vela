@@ -205,14 +205,21 @@ final class PlaybackClient {
             let captions = group.options.filter { $0.isPlayable && $0.mediaType == .closedCaption }
             guard !captions.isEmpty else { return }
             self.captionGroup = group
-            let facts = captions.enumerated().map { index, option -> [String: Any] in
+            var options: [String: AVMediaSelectionOption] = [:]
+            var facts: [[String: Any]] = []
+            for (index, option) in captions.enumerated() {
                 let id = "av-hls-cc-\(index)"
-                self.captionOptions[id] = option
+                options[id] = option
                 let subtypes = option.mediaSubTypes.map(\.uint32Value)
                 let codec = subtypes.contains(kCMClosedCaptionFormatType_CEA608) ? "cea-608"
                     : subtypes.contains(kCMClosedCaptionFormatType_CEA708) ? "cea-708" : "closed-captions"
-                return ["id": id, "label": option.displayName, "language": option.extendedLanguageTag ?? "und", "codec": codec]
+                let language = option.extendedLanguageTag ?? "und"
+                let title = option.commonMetadata.first { $0.commonKey == .commonKeyTitle }
+                let declaredName = language == "und" ? try? await title?.load(.stringValue) : nil
+                facts.append(["id": id, "label": declaredName ?? option.displayName, "language": language, "codec": codec])
             }
+            guard !Task.isCancelled, self.captionItem === item else { return }
+            self.captionOptions = options
             let selected = item.currentMediaSelection.selectedMediaOption(in: group)
             self.applyHLSCaption(pinOff: selected == nil || captions.contains { $0 == selected })
             self.captionSelectionObservation = NotificationCenter.default
