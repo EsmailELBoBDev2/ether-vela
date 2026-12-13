@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
 import { isTvFormFactor, playerFocusHost, reportsPressFocus, type FocusMove } from '../../tv-focus';
-import { backStepReadiness, playerBackSteps, windowStepEvent } from './back-steps';
+import { backStepReadiness, playerActiveChanged, playerBackSteps, windowStepEvent } from './back-steps';
 import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
@@ -262,6 +262,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     return () => { facts?.(); background?.(); if (owns()) steps.reset(); };
   }, []);
   useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
+  useEffect(() => playerActiveChanged(playerBackSteps(), active !== false), [active]);
 
   useRemote(event => {
     const actions = latest.current;

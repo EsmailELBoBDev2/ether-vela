@@ -172,6 +172,11 @@ export function playerBackSteps(): BackSteps {
   return shared;
 }
 
+/** The player left the front (inactive): its window goes, so nothing of it is swallowed or steps later. */
+export function playerActiveChanged(steps: BackSteps, active: boolean): void {
+  if (!active) steps.reset();
+}
+
 /** The key event a window step is routed as: the same direction, completed, on the picture. */
 export function windowStepEvent(direction: Direction): { eventType: 'left' | 'right'; eventKeyAction: 1; focus: string } {
   return { eventType: direction > 0 ? 'right' : 'left', eventKeyAction: 1, focus: PICTURE_TEST_ID };

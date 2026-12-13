@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backStepReadiness, backSteps, windowStepEvent } from '../src/widgets/player/back-steps';
+import { backStepReadiness, backSteps, playerActiveChanged, windowStepEvent } from '../src/widgets/player/back-steps';
 import { routePressFocusEvent, PICTURE_TEST_ID } from '../src/widgets/player/remote-actions';
 import { keepsStageOnReveal } from '../src/widgets/player/stage-input';
 import { grantFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
@@ -317,4 +317,17 @@ test('the same fact delivered twice (two mounted players feed one window) is cou
 test('an inactive player (another route over it) neither feeds the window nor takes its steps', () => {
   expect(backStepReadiness({ visible: false, menuOpen: false, active: false }).owner).toBe(false);
   expect(backStepReadiness({ visible: false, menuOpen: false }).owner).toBe(true);
+});
+
+test('a player that leaves the front clears the window: back in front, a Right and a long Right are not swallowed', () => {
+  const b = windowWith();
+  b.fact(fact(2, 'right', 'began'), true);
+  b.fact(fact(2, 'right', 'ended'), true);
+  b.fact(fact(3, 'right', 'began'), true);
+  playerActiveChanged(b, false);
+  playerActiveChanged(b, true);
+  expect(b.swallows(key('right'))).toBe(false);
+  expect(b.swallows(key('longRight', 0))).toBe(false);
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([]);
 });
