@@ -163,10 +163,12 @@ test('each host adapter gets the claim through the shared requests and does its 
   const a = playerRemote('one', (target, outcome) => outcomes.push(`${target} ${outcome}`), preferring);
   a.attach();
   expect(a.waits).toBe(false);
+  // Back's claim of the picture, the one claim these hosts get (the timeline's focus there is its preferred
+  // prop, player-focus-way.test.ts), with or without its view yet.
   a.requests.claim('player-stage-input', null);
-  a.requests.claim('player-scrub', view);
-  expect(asked).toEqual(['player-stage-input none one', 'player-scrub view one']);
-  expect(outcomes).toEqual(['player-stage-input granted', 'player-scrub granted']);
+  a.requests.claim('player-stage-input', view);
+  expect(asked).toEqual(['player-stage-input none one', 'player-stage-input view one']);
+  expect(outcomes).toEqual(['player-stage-input granted', 'player-stage-input granted']);
   expect(calls).toEqual([]);
   // Apple TV: the native request, asked with the target and this player's scope, answered later.
   const native: string[] = [];
@@ -183,5 +185,10 @@ test('each host adapter gets the claim through the shared requests and does its 
   expect(heardB).toEqual([]);
   await settle();
   expect(heardB).toEqual(['player-stage-input granted']);
+  // And the timeline asked from the kept picture (the request way), the other claim this host gets.
+  b.requests.claim('player-scrub', view);
+  expect(native).toEqual(['player-stage-input two', 'player-scrub two']);
+  await settle();
+  expect(heardB).toEqual(['player-stage-input granted', 'player-scrub granted']);
   expect(calls).toEqual([]);
 });
