@@ -38,13 +38,16 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
       await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
 
       if (skin === 'Index') {
-        const topInset = await page.evaluate(() => {
+        const { topInset, rightInset, width } = await page.evaluate(() => {
           const probe = document.createElement('div');
           probe.style.paddingTop = 'env(safe-area-inset-top)';
+          probe.style.paddingRight = 'env(safe-area-inset-right)';
           document.body.append(probe);
-          const inset = Number.parseFloat(getComputedStyle(probe).paddingTop);
+          const style = getComputedStyle(probe);
+          const topInset = Number.parseFloat(style.paddingTop);
+          const rightInset = Number.parseFloat(style.paddingRight);
           probe.remove();
-          return inset;
+          return { topInset, rightInset, width: document.documentElement.clientWidth };
         });
         const rail = await page.getByTestId('index-rail-header').boundingBox();
         const back = await page.getByTestId('index-library-back').boundingBox();
@@ -54,6 +57,10 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
         expect(back.y).toBeGreaterThanOrEqual(topInset);
         expect(search.y).toBeGreaterThanOrEqual(topInset);
         expect(search.x + search.width).toBeLessThanOrEqual(back.x);
+        const railRight = rail.x + rail.width;
+        const catalogueGutter = (width - railRight) * 0.04;
+        expect(Math.abs(back.x - railRight)).toBeLessThanOrEqual(1);
+        expect(back.x + back.width).toBeLessThanOrEqual(width - rightInset - catalogueGutter + 1);
         expect(search.width).toBeGreaterThanOrEqual(44);
         expect(search.height).toBeGreaterThanOrEqual(44);
       }

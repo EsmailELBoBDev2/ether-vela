@@ -12,10 +12,11 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.26';
+const version = '1.0.27';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
+const columnGutter = '4%';
 /** A rule under a box (and nothing on its other sides). */
 const rule = (width: string, color: string): Style => ({
   'border-width': '0px',
@@ -277,7 +278,7 @@ const card: Node = {
 const catalogue = (heading: string, over: string, when: Condition[] = []): Node => ({
   type: 'box',
   when,
-  style: { display: 'flex', 'flex-direction': 'column', padding: '20px 4%', gap: '4px' },
+  style: { display: 'flex', 'flex-direction': 'column', padding: `20px ${columnGutter}`, gap: '4px' },
   children: [
     { type: 'text', text: heading, role: 'heading', level: 2, style: { 'font-size': '24px', 'font-weight': '700' } },
     { type: 'repeat', over, item: { type: 'use', template: 'card' } },
@@ -444,12 +445,16 @@ const library: Node = {
     {
       type: 'box',
       when: [ready],
-      press: { action: 'home' },
-      label: '{s:back}',
-      testId: 'index-library-back',
-      style: bordered,
-      ...borderedStates,
-      children: [{ type: 'text', text: '{s:back}' }],
+      style: { 'padding-right': columnGutter },
+      children: [{
+        type: 'box',
+        press: { action: 'home' },
+        label: '{s:back}',
+        testId: 'index-library-back',
+        style: { ...bordered, 'margin-right': 'env(safe-area-inset-right)' },
+        ...borderedStates,
+        children: [{ type: 'text', text: '{s:back}' }],
+      }],
     },
     { type: 'use', template: 'velaLibraryViews', when: [ready] },
     { type: 'use', template: 'velaLibraryFilters', when: [ready] },
