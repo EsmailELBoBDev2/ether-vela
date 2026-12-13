@@ -85,8 +85,8 @@ for (const layout of [
         for (const fraction of [0.02, 0.5, 0.98]) {
           await page.mouse.move(track.x + track.width * fraction, track.y + track.height / 2);
           await bubble.waitFor();
-          await app.screenshot(`scrub-${layout.name}-${fraction}`);
-          results.push(await bubble.evaluate((element, { fraction, track }) => {
+          // The strip lifts and gains its backing a frame after the bubble appears: probe the settled layout.
+          const probe = () => bubble.evaluate((element, { fraction, track }) => {
             const box = element.getBoundingClientRect();
             const strip = document.querySelector('[data-testid="player-paused-cast"]');
             const cast = strip?.getBoundingClientRect();
@@ -111,7 +111,11 @@ for (const layout of [
             } finally {
               bubble.style.pointerEvents = pointerEvents;
             }
-          }, { fraction, track }));
+          }, { fraction, track });
+          const settled = { atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true };
+          await expect.poll(probe, { timeout: 3_000 }).toEqual(settled);
+          await app.screenshot(`scrub-${layout.name}-${fraction}`);
+          results.push(await probe());
         }
       } finally {
         await page.mouse.up();
