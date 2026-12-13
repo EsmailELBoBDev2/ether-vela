@@ -1,4 +1,5 @@
 // Contexts, style translation and shared primitives used by the node renderers.
+import type { homeFocusOwner } from './home-focus-owner';
 import { createHeaderPaint } from './shell-header';
 import type { ComponentType } from 'react';
 import { createContext, use, useContext, type ReactNode } from 'react';
@@ -129,6 +130,10 @@ export const ShellHeader = createContext<{
   hero: boolean;
   paint: ReturnType<typeof createHeaderPaint>;
 } | null>(null);
+
+export const HomeFocusOwner = createContext<ReturnType<typeof homeFocusOwner<object, object>> | null>(null);
+export const HomeHeaderControl = createContext<((tag: number | undefined) => void) | null>(null);
+export const HomeHeaderDestination = createContext<number | undefined>(undefined);
 
 export const InHeader = createContext(false);
 

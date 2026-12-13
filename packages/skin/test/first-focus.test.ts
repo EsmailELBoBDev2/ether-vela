@@ -55,3 +55,40 @@ test('a viewer move before primary layout leaves focus with the viewer', () => {
   runTimers();
   expect(moves).toEqual([]);
 });
+
+test('the featured title acknowledging opening focus cancels its delayed retry', () => {
+  const { focus, moves, runTimers } = setup();
+  const featured = {};
+  focus.offer(featured, 'select');
+  runTimers();
+  focus.focused(featured);
+  runTimers();
+  expect(moves).toEqual([featured]);
+});
+
+test('an acknowledged fallback still allows a late primary action to take initial focus', () => {
+  const { focus, moves, runTimers } = setup();
+  const fallback = {};
+  const primary = {};
+  focus.offer(fallback, 'select');
+  runTimers();
+  focus.focused(fallback);
+  focus.offer(primary, 'play');
+  focus.focused(primary);
+  runTimers();
+  expect(moves).toEqual([fallback, primary]);
+});
+
+test('the featured target can request focus through its guide and acknowledge by control', () => {
+  const { focus, moves, runTimers } = setup();
+  const featured = {};
+  const requests: Focusable[] = [];
+  focus.offer(featured, 'select', false, () => {
+    requests.push(featured);
+    focus.focused(featured);
+  });
+  runTimers();
+  runTimers();
+  expect(requests).toEqual([featured]);
+  expect(moves).toEqual([]);
+});

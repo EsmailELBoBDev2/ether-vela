@@ -44,8 +44,8 @@ import { SectionBodyFocus } from './focus-boundary';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
 import { animation } from './motion';
-import { HeroInteraction, bindAndroidHeroButton, useBoxHero } from './render-hero';
-import { heroButtonRank } from './hero-focus';
+import { HeroInteraction, bindAndroidHeroButton, focusHeroAction, useBoxHero } from './render-hero';
+import { heroButtonRank, requestHeroThroughGuide } from './hero-focus';
 import { fill, holds, type RNode } from './resolve';
 import type { Css } from './translate';
 import { itemKey as vocabularyKey, type Card, type Ctx, type Env } from './vocabulary';
@@ -62,7 +62,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 
@@ -486,6 +486,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const buttonRef = useRef<Focusable | null>(null);
   const suppressPress = useRef(false);
   const guideRef = useRef<Focusable | null>(null);
+  const heroGuide = useRef<ComponentRef<typeof TVFocusGuideView> & Focusable>(null);
   const releaseButton = useRef<(() => void) | undefined>(undefined);
   const band = useContext(Band);
   // A section the remote reaches though it presses nothing: below a scroll's last control, or one
@@ -723,6 +724,16 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     }) : 0;
     return () => { if (frame) cancelAnimationFrame(frame); pagers.delete(rowId); };
   }, [node.pager, fx.scrollX, rowId, pagerWidth]);
+
+  const homeOwner = host.nativeFocusPaint && node.press ? use(HomeFocusOwner) : null;
+  const homeNav = isTvFocus() && env.route === 'home' && node.press?.action === 'home'
+    && selectable(node) && (inHeader || !routeFocus) && !unfocusable && !disabled;
+  const reportHomeNav = homeNav ? use(HomeHeaderControl) : null;
+  useLayoutEffect(() => {
+    if (!reportHomeNav || fx.hidden || !buttonRef.current) return;
+    reportHomeNav(findNodeHandle(buttonRef.current as HostInstance) ?? undefined);
+    return () => reportHomeNav(undefined);
+  }, [reportHomeNav, fx.hidden]);
 
   if (fx.hidden) return null;
 
@@ -973,6 +984,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // A static Home hero is already in its final position at the first native layout.
     const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
       && press?.action === 'play' && node.testId === 'hero-primary' && use(ScreenActive);
+    const clearFocus = () => {
+      set('focus', false);
+      if (ownFocusPaint) ownFocusPaint.value = false;
+      if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
+      if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
+      if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
+    };
     const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
@@ -981,7 +999,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       if (!target) return;
       buttonRef.current = target;
       const heroRank = heroButton ? heroButtonRank(press!.action, fill(press!.arg, ctx, env)) : -1;
-      if (heroRank >= 0) buttonCarry?.add(target, heroRank);
+      const requestHero = heroRank >= 0 && tvHero ? () => {
+        if (buttonRef.current !== target) return;
+        if (!requestHeroThroughGuide(heroGuide.current, findNodeHandle(target as HostInstance))) target.requestTVFocus?.();
+      } : undefined;
+      if (requestHero && tvHero) {
+        tvHero.focus.add(target, heroRank);
+        tvHero.requests.set(target, requestHero);
+      }
       const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
       const unfocusPrimary = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
@@ -997,7 +1022,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const ungrid = gridCell && (cardPrimary || searchCard) && focusable && !disabled
         ? gridCell.grid.register(gridCell.index, target, findNodeHandle(target as HostInstance) ?? null) : undefined;
       if (press && !disabled && !unfocusable && node.directionalFocus !== false && selectable(node)) {
-        routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play');
+        routeFocus?.offer(target, press.action, env.route === 'title' && press.action === 'play' && node.testId === 'detail-play', requestHero);
       }
       // A reading stop is the route's first focus when nothing else offers itself first (a final game's panels).
       else if (!press && stop && ctx.screen) routeFocus?.offer(target, 'stop');
@@ -1007,8 +1032,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         buttonRef.current = null;
         // When the focused action disappears outside a directional turn, restore the primary action.
         unbindAndroidHero?.();
-        if (heroRank >= 0 && buttonCarry?.remove(target) && tvHero?.pending === undefined) {
-          requestAnimationFrame(() => buttonCarry.take()?.requestTVFocus?.());
+        if (requestHero && tvHero) {
+          tvHero.requests.delete(target);
+          if (tvHero.focus.remove(target) && tvHero.pending === undefined) {
+            requestAnimationFrame(() => focusHeroAction(tvHero, tvHero.focus.take()));
+          }
         }
         unregister?.();
         unfocusPrimary?.();
@@ -1054,12 +1082,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // More sits near the right edge. A sparse page may have no focusable control in that column.
     const nextFocusDown = inHeader && press?.action === 'only' && pressArg === 'more'
       ? use(SectionBodyFocus) : undefined;
+    const nextFocusUp = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
     const button = press ? (
       <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}
         pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
-        nextFocusDown={nextFocusDown}
+        nextFocusDown={nextFocusDown} nextFocusUp={nextFocusUp}
         {...(web ? { dataSet: { velaFocus: 'frame', ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           if (heroAction && (key === 'ArrowLeft' || key === 'ArrowRight')) {
@@ -1093,6 +1122,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         } : searchLayout}
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
+          const target = buttonRef.current;
+          if (target && homeOwner) homeOwner.focus(target, clearFocus, tvHero ?? undefined, tvHero ? () => {
+            tvHero.pending = undefined;
+            tvHero.focus.leave();
+          } : undefined);
           set('focus', visible);
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
@@ -1117,11 +1151,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
         }}
         onBlur={() => {
-          set('focus', false);
-          if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
-          if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
+          if (buttonRef.current && homeOwner) homeOwner.blur(buttonRef.current);
+          else clearFocus();
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
-          if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
         }}
         onPointerDown={event => {
           set('focus', false);
@@ -1176,7 +1208,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // flickered on and off about 25 times a second for as long as it rested there (#60).
     const focusFrame = !web && Platform.isTV && !!(press || stop);
     element = (
-      <Frame ref={guide ? (guideRef as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
+      <Frame ref={guide ? (guideRef as never) : trapHero ? (heroGuide as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
           if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
@@ -1279,7 +1311,10 @@ function tvGuide(node: Extract<RNode, { kind: 'box' }>, env: Env, band: boolean,
   // Coming down from the centred scope should enter a search group at its first card on
   // Android TV, even when the group's sparse grid ends well to the left of the scope.
   const searchGrid = guidedTvFocus() && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
-  const region = searchGrid || node.role === 'navigation' || (band && systemTvFocus() && focusableWithin(node));
+  // A wrapper around all shelves is taller than the viewport. Giving it a destination
+  // lets its remembered child compete with the hero and the individual shelf guides.
+  const homeShelves = env.route === 'home' && node.children.some(child => child.kind === 'repeat' && child.over === 'home.rows');
+  const region = searchGrid || node.role === 'navigation' || (band && !homeShelves && systemTvFocus() && focusableWithin(node));
   if (!scope && !region) return undefined;
   // Flags are read only by a scope: a flag change redraws scopes, not every region.
   const trap = scope && selectEnv(env, 'flags', `scope:${node.escape!.join(',')}`, flags => scopeOpen(node.escape!, flags));

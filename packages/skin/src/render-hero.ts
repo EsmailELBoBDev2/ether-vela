@@ -13,8 +13,16 @@ import { useFocusedTVKeys } from './tv-keys';
 
 interface TVHeroGroup {
   focus: ReturnType<typeof heroFocusCarry<Focusable>>;
+  requests: WeakMap<Focusable, () => void>;
   step?: SkinHost['stepHero'];
   pending?: { direction: HeroDirection; inputs: HeroInput[] };
+}
+
+export function focusHeroAction(group: TVHeroGroup, target: Focusable | undefined) {
+  if (!target) return;
+  const request = group.requests.get(target);
+  if (request) request();
+  else target.requestTVFocus?.();
 }
 
 export const HeroInteraction = createContext<boolean | TVHeroGroup>(false);
@@ -52,7 +60,7 @@ export function useBoxHero(host: SkinHost, hero: boolean | undefined) {
   const swipe = useHeroSwipe(!!hero, hero ? env.home?.hero.length ?? 0 : 0, hero ? env.heroIndex : 0, host.dispatch);
   const heroParent = useContext(HeroInteraction);
   const ownTVHero = useMemo<TVHeroGroup | null>(() =>
-    Platform.isTV && hero ? { focus: heroFocusCarry<Focusable>() } : null, [hero]);
+    Platform.isTV && hero ? { focus: heroFocusCarry<Focusable>(), requests: new WeakMap() } : null, [hero]);
   const tvHero = ownTVHero ?? (typeof heroParent === 'object' ? heroParent : null);
   const buttonCarry = tvHero?.focus;
   const heroCount = ownTVHero ? env.home?.hero.length ?? 0 : 0;
@@ -71,7 +79,7 @@ export function useBoxHero(host: SkinHost, hero: boolean | undefined) {
       const buttons = ownTVHero.focus.visualTargets();
       if (!buttons.length) return;
       const result = heroAfterTurn(buttons.length, pending.direction, pending.inputs);
-      buttons[result.focus]?.requestTVFocus?.();
+      focusHeroAction(ownTVHero, buttons[result.focus]);
       if ('turn' in result && ownTVHero.step) {
         ownTVHero.pending = { direction: result.turn, inputs: result.remaining };
         ownTVHero.step(result.turn);
@@ -95,7 +103,7 @@ export function useBoxHero(host: SkinHost, hero: boolean | undefined) {
       ownTVHero.pending = { direction: move.turn, inputs: [] };
       ownTVHero.step(move.turn);
     } else if (move.focus !== index) {
-      buttons[move.focus]?.requestTVFocus?.();
+      focusHeroAction(ownTVHero, buttons[move.focus]);
     }
   });
   return { swipe, inHero: !!heroParent || !!hero, ownTVHero, tvHero, buttonCarry };
