@@ -75,7 +75,7 @@ export function Previews({ store, state, onHome, heroIndex, heldHero, still, sea
       card: cardsAllowed && cardId ? { url, activePicture } : null,
       pointerHover: cardsAllowed && pointerHover,
       focusNavigation: cardsAllowed && focusNavigation,
-      heroUrl: cardId ? '' : url,
+      hero: !cardId && url ? { url, activePicture } : null,
       intent,
       heroVisible,
       heroEnded,

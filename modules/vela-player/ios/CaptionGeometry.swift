@@ -2,9 +2,13 @@
 // unflipped layers convert with `flip` at the boundary. No UIKit or AppKit, so the fixture test runs it.
 import CoreGraphics
 import Foundation
+// The app target imports VelaPlayer without the caption implementation's module search path.
+@_implementationOnly import VelaCaptionLift
 
 struct CaptionInsets: Equatable {
-    let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat
+    let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat, textHeight: CGFloat
+    let textMinimum: CGFloat
+    let authoredWidth: CGFloat, authoredHeight: CGFloat
 
     init(_ fields: [String: Any]? = nil) {
         func points(_ name: String) -> CGFloat {
@@ -13,6 +17,16 @@ struct CaptionInsets: Equatable {
         }
         left = points("left"); right = points("right")
         top = points("top"); bottom = points("bottom")
+        textHeight = points("textHeight")
+        textMinimum = points("textMinimum")
+        authoredWidth = points("authoredWidth"); authoredHeight = points("authoredHeight")
+    }
+
+    func authoredPicture(in visible: CGRect) -> CGRect {
+        guard authoredWidth > 0, authoredHeight > 0 else { return visible }
+        let scale = min(1, visible.width / authoredWidth, visible.height / authoredHeight)
+        let width = authoredWidth * scale, height = authoredHeight * scale
+        return CGRect(x: visible.midX - width / 2, y: visible.midY - height / 2, width: width, height: height)
     }
 
     func fit(_ picture: CGRect, in bounds: CGRect, flipped: Bool = true) -> CGRect {
@@ -37,6 +51,37 @@ enum CaptionGeometry {
     static func lift(top: CGFloat, bottom: CGFloat, edge: CGFloat?, ceiling: CGFloat) -> CGFloat {
         guard let edge else { return 0 }
         return max(0, min(bottom - edge, top - ceiling))
+    }
+
+    /// Place the line box in the authored picture and translate its affected edge into the safe area.
+    static func textY(height: CGFloat, alignment: Int?, position: CGFloat?, raised: Bool,
+                      picture: CGRect, available: CGRect) -> CGFloat {
+        let edge: Edge?
+        let desired: CGFloat
+        if let position, (0...1).contains(position) {
+            edge = position <= 0.5 ? .top : .bottom
+            desired = picture.minY + position * picture.height - height
+        } else if let alignment, alignment >= 7 {
+            edge = .top
+            desired = picture.minY + picture.height * 0.06
+        } else if let alignment, alignment >= 4 {
+            edge = nil
+            desired = picture.midY - height / 2
+        } else {
+            edge = .bottom
+            desired = picture.maxY - picture.height * (raised ? 0.16 : 0.06) - height
+        }
+        let y = max(picture.minY, min(picture.maxY - height, desired))
+        switch edge {
+        case .top where available.minY > picture.minY:
+            return y + lift(top: picture.maxY - y - height, bottom: picture.maxY - y,
+                            edge: picture.maxY - available.minY, ceiling: 0)
+        case .bottom:
+            return y - lift(top: y, bottom: y + height, edge: reservedEdge(picture: picture, available: available),
+                            ceiling: picture.minY)
+        default:
+            return y
+        }
     }
 
     /// All three rasters use the same frame coordinates. Only move dialogue when the independent passes
@@ -77,56 +122,59 @@ enum CaptionGeometry {
         return blocked
     }
 
-    /// Anchor the lift to the lowest bitmap intersecting the band, with a pixel of clearance.
-    static func bitmapLifts(_ boxes: [CGRect], forced: IndexSet, edge: CGFloat?, screen: CGRect, pixel: CGFloat) -> [CGFloat] {
-        var amounts = boxes.map { _ in CGFloat.zero }
-        guard let edge else { return amounts }
-        let band = CGRect(x: screen.minX, y: edge, width: screen.width, height: max(0, screen.maxY - edge))
-        let inBand = boxes.indices.filter { !boxes[$0].intersection(band).isEmpty }
-        // At equal bottoms choose the taller piece, then the leftmost, regardless of flags.
-        guard let anchor = inBand.max(by: { a, b in
-            let lhs = boxes[a], rhs = boxes[b]
-            return (lhs.maxY, lhs.height, -lhs.minX) < (rhs.maxY, rhs.height, -rhs.minX)
-        }), !forced.contains(anchor) else { return amounts }
-        let lowest = boxes[anchor]
-        let moving = IndexSet(inBand.filter { boxes[$0].maxY > lowest.minY && !forced.contains($0) })
-        let stationary = boxes.indices.filter { !moving.contains($0) && !boxes[$0].isEmpty }.map { boxes[$0] }
-        var distance = lowest.maxY - edge
-        for i in moving {
-            let box = boxes[i]
-            distance = min(distance, box.minY - screen.minY)
-            for other in stationary where other.minY < box.maxY &&
-                min(other.maxX, box.maxX) >= max(other.minX, box.minX) {
-                distance = min(distance, box.minY - other.maxY - pixel)
-            }
+    /// Reuse the bottom-band rule in reflected coordinates for the top band.
+    static func bitmapOffsets(_ boxes: [CGRect], forced: IndexSet, top: CGFloat?, bottom: CGFloat?,
+                              screen: CGRect, pixel: CGFloat) -> [CGFloat] {
+        let bounds = VelaCaptionBox(left: screen.minX, top: screen.minY, right: screen.maxX, bottom: screen.maxY, forced: false)
+        let frames = boxes.enumerated().map { index, box in
+            VelaCaptionBox(left: box.minX, top: box.minY, right: box.maxX, bottom: box.maxY, forced: forced.contains(index))
         }
-        for i in moving { amounts[i] = max(0, distance) }
-        return amounts
+        var offsets = Array(repeating: 0.0, count: frames.count)
+        velaCaptionBitmapOffsets(frames, frames.count, bounds, top ?? screen.minY, bottom ?? screen.maxY, pixel, &offsets)
+        return offsets.map { CGFloat($0) }
     }
 
-    /// Whether a libass event is plain bottom dialogue, the only kind lifted. Its first explicit alignment or resolved style anchors it at the
-    /// bottom (alignment as libass stores it, VALIGN bits clear; MarginV within the lower third of `playResY`, or 0 while that is unknown (0); no
-    /// angle; no vertical @ font), it has no margin or effect of its own, and every override tag is formatting that
-    /// cannot move it: an allowlist, so anything else (\an \pos \move \org \clip \p \r \fr…, unknown or malformed
-    /// tags, `{\an 8}`) counts as placed.
+    /// Anchor the lift to the lowest bitmap intersecting the band, with a pixel of clearance.
+    static func bitmapLifts(_ boxes: [CGRect], forced: IndexSet, edge: CGFloat?, screen: CGRect, pixel: CGFloat) -> [CGFloat] {
+        var amounts = Array(repeating: 0.0, count: boxes.count)
+        guard let edge else { return amounts.map { CGFloat($0) } }
+        let band = VelaCaptionBox(left: screen.minX, top: edge, right: screen.maxX, bottom: screen.maxY, forced: false)
+        let frames = boxes.enumerated().map { index, box in
+            VelaCaptionBox(left: box.minX, top: box.minY, right: box.maxX, bottom: box.maxY, forced: forced.contains(index))
+        }
+        velaCaptionBitmapLifts(frames, frames.count, band, screen.minY, pixel, &amounts)
+        return amounts.map { CGFloat($0) }
+    }
+
+    enum Edge: Hashable { case top, bottom }
+
+    /// A dialogue event is anchored by its first alignment override or its resolved style.
+    /// Only allowlisted formatting may accompany it. Position, motion, clips, drawing and
+    /// unknown overrides preserve their authored geometry. Keep the bottom margin guard for
+    /// dialogue with a sign-like vertical placement.
     static func plainDialogue(text: String, effect: String, marginV: Int,
-                              style: (alignment: Int, marginV: Int, angle: Double, font: String), playResY: Int) -> Bool {
+                              style: (alignment: Int, marginV: Int, angle: Double, font: String), playResY: Int,
+                              edge: Edge = .bottom) -> Bool {
+        if edge == .top {
+            return velaCaptionAssTopDialogue(text, effect, Int32(clamping: style.alignment), style.angle, style.font)
+        }
         guard marginV == 0, style.marginV >= 0, style.marginV * 3 <= playResY, style.angle == 0,
               !style.font.hasPrefix("@"), effect.allSatisfy(\.isWhitespace) else { return false }
         // Scanned by Unicode scalar, as libass reads bytes: a brace followed by a combining mark still opens a block.
-        var aligned = false
+        var alignment: Int?
         var rest = Substring(text).unicodeScalars
         while let open = rest.firstIndex(of: "{") {
             guard let close = rest[open...].firstIndex(of: "}"),
-                  formatting(rest[rest.index(after: open)..<close], transform: true, aligned: &aligned) else { return false }
+                  formatting(rest[rest.index(after: open)..<close], transform: true, alignment: &alignment) else { return false }
             rest = rest[rest.index(after: close)...]
         }
-        return aligned || style.alignment & 12 == 0
+        if let alignment { return alignment <= 3 }
+        return style.alignment & 12 == 0
     }
 
     /// Whether every tag in an override block (comment text before the first is ignored, as libass does) is an
     /// allowlisted formatting tag; \t(...) only when `transform`, and only with such tags inside.
-    private static func formatting(_ block: Substring.UnicodeScalarView, transform: Bool, aligned: inout Bool) -> Bool {
+    private static func formatting(_ block: Substring.UnicodeScalarView, transform: Bool, alignment: inout Int?) -> Bool {
         guard var start = block.firstIndex(of: "\\") else { return true }
         var tags: [Substring] = [], depth = 0
         for i in block.indices.dropFirst(block.distance(from: block.startIndex, to: start) + 1) {
@@ -136,15 +184,15 @@ enum CaptionGeometry {
         tags.append(Substring(block[block.index(after: start)...]))
         return tags.allSatisfy { tag in
             if transform, tag.count == 3, tag.hasPrefix("an"), let digit = tag.last, "123456789".contains(digit) {
-                defer { aligned = true }
-                return aligned || "123".contains(digit)
+                if alignment == nil { alignment = Int(String(digit)) }
+                return true
             }
             if tag.range(of: formattingTag, options: .regularExpression) != nil { return true }
             guard transform, tag.hasPrefix("t("), tag.hasSuffix(")"),
                   let inner = tag.dropFirst(2).dropLast().firstIndex(of: "\\") else { return false }
             let times = tag[tag.index(tag.startIndex, offsetBy: 2)..<inner].split(separator: ",", omittingEmptySubsequences: false)
             return times.count <= 4 && times.dropLast().allSatisfy { $0.range(of: #"^-?\d+(\.\d+)?$"#, options: .regularExpression) != nil }
-                && times.last!.isEmpty && formatting(tag[inner..<tag.index(before: tag.endIndex)].unicodeScalars, transform: false, aligned: &aligned)
+                && times.last!.isEmpty && formatting(tag[inner..<tag.index(before: tag.endIndex)].unicodeScalars, transform: false, alignment: &alignment)
         }
     }
     private static let formattingTag = #"^(b\d*|[ius][01]?|[1-4]?c(&H[0-9A-Fa-f]{1,8}&?)?|([1-4]a|alpha)(&H[0-9A-Fa-f]{1,2}&?)?"#

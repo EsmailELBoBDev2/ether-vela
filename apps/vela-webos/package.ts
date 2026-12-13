@@ -1,6 +1,7 @@
 import { cp, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { staticTarGzip } from '../../packages/release/archive';
 import { controlFile, ipkArchive, validateAppInfo, type AppInfo } from './ipk';
 
 const here = import.meta.dir;
@@ -49,6 +50,7 @@ try {
     .replace('href="/vela/favicon.ico"', 'href="./favicon.ico"')
     .replace(/(src|href)="\/(?!\/)/g, '$1="./');
   await Bun.write(entry, html);
+  await rm(join(app, 'boot-handoff.js'), { force: true });
   const host = await Bun.build({ entrypoints: [join(here, 'host.ts')], target: 'browser', format: 'iife', outdir: app });
   if (!host.success) throw new Error('Could not bundle the webOS host');
   await cp(join(here, 'assets'), join(app, 'assets'), { recursive: true });
@@ -58,14 +60,9 @@ try {
   }) + '\n');
   await Bun.write(join(control, 'control'), controlFile(info));
 
-  const controlTar = join(stage, 'control.tar.gz');
-  const dataTar = join(stage, 'data.tar.gz');
-  const tarEnvironment = { ...process.env, COPYFILE_DISABLE: '1' };
-  command(['tar', '--format', 'ustar', '-czf', controlTar, 'control'], control, tarEnvironment);
-  command(['tar', '--format', 'ustar', '-czf', dataTar, 'usr'], data, tarEnvironment);
   const file = join(output, `${info.id}_${info.version}_all.ipk`);
   await mkdir(output, { recursive: true });
-  await Bun.write(file, ipkArchive(await Bun.file(controlTar).bytes(), await Bun.file(dataTar).bytes()));
+  await Bun.write(file, ipkArchive(staticTarGzip(control, ['control']), staticTarGzip(data, ['usr'])));
   console.log(file);
 } finally {
   await rm(stage, { recursive: true, force: true });

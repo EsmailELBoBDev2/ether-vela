@@ -1,7 +1,25 @@
 import { expect, test } from 'bun:test';
 import { defaultHlsVariant, parsePlaylist } from '../web/engine/hls';
+import { nativeMediaPlaylist } from '../web/engine/native-hls';
 
 const base = 'http://192.168.68.65:32550/sessions/media/S/G/live/index.m3u8';
+
+test('native HLS preserves a single-variant caption master without enabling ABR', async () => {
+  const variant = new URL('v/index.m3u8', base).href;
+  const caption = '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",INSTREAM-ID="CC1"';
+  const oneRung = `#EXTM3U\n${caption}\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,CLOSED-CAPTIONS="cc"\nv/index.m3u8\n`;
+  const attach = (master: string) => nativeMediaPlaylist(base, new AbortController().signal, 0, async input => {
+    const url = String(input);
+    const response = new Response(url === base ? master : '#EXTM3U\n#EXTINF:4,\nseg.m4s\n#EXT-X-ENDLIST\n');
+    Object.defineProperty(response, 'url', { value: url });
+    return response;
+  });
+  expect(await attach(oneRung)).toEqual({ url: base, duration: null });
+  expect(await attach(oneRung + '#EXT-X-STREAM-INF:BANDWIDTH=900000,CLOSED-CAPTIONS="cc"\nother.m3u8\n'))
+    .toEqual({ url: variant, duration: 4 });
+  await expect(attach(oneRung.replace('v/index.m3u8', 'https://different.example/index.m3u8')))
+    .rejects.toThrow('HLS variant outside broker origin');
+});
 
 test("Ether's live playlist (a discontinuity sequence, a start offset, programme dates) is the pipeline's", () => {
   const list = parsePlaylist(

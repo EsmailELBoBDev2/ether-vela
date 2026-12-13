@@ -1,3 +1,4 @@
+import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
@@ -192,6 +193,7 @@ if (levelsEnabled) capabilities.features.pluginLevels = { available: true, tabRo
 const subtitleSearchEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_NO_SUBTITLE_SEARCH !== '1';
 if (subtitleSearchEnabled) capabilities.features.subtitleSearch = { available: true, languages: subtitleLanguages };
 if (process.env.VELA_MOCK_GUIDE_WINDOW === '1') capabilities.liveGuideWindow = { maxChannels: 128, maxWindowMinutes: 180 };
+capabilities.features.watchOrderNextUp = { available: true };
 if (process.env.VELA_MOCK_LIVE_LINEUP_BATCH === '1') capabilities.features.liveLineupBatch = { available: true, maxLimit: 2048 };
 const labPreset = process.env.VELA_MOCK_LAB === '1';
 const videoLibraries: V.Library[] = labPreset ? [
@@ -332,6 +334,7 @@ function fail(cls: V.ProtocolError['class'], code: string, message: string, extr
   const status = statusOverride ?? { auth: 401, policy: 403, 'not-found': 404, source: 502, decoder: 422, playback: 422, capacity: 503, transient: 503, request: 400, conflict: 409 }[cls];
   throw Response.json({ error: { class: cls, code, message, retry: { allowed: ['capacity', 'transient'].includes(cls), ...(cls === 'capacity' ? { afterSeconds: 3, maxAttempts: 3 } : {}) }, ...extra } } satisfies V.ErrorResponse, { status, headers: { 'Cache-Control': 'no-store', ...(cls === 'capacity' ? { 'Retry-After': '3' } : {}) } });
 }
+const switchBeforeSeek = new WeakSet<Session>();
 function checkGenerations(body: { sourceGeneration?: unknown; seekGeneration?: unknown }, currentGenerations: V.Generations): void {
   const source = body.sourceGeneration ?? 0;
   const seek = body.seekGeneration ?? 0;
@@ -1431,6 +1434,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         ? [{ name: 'Jules Fox', role: 'Station chief' }]
         : raw.title.id === 'episode-1-3' ? [{ name: 'Nora Pike', role: 'Visitor' }] : raw.cast;
     const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    if (faults.watchOrderFixture && method === 'GET' && url.searchParams.get('watchOrderNextUp') === '1') {
+      if (title.id === 'episode-1-3') d.nextUp = present(g, allTitles.find(item => item.id === 'title-1-1')!);
+      if (title.id === 'episode-1-2') d.nextUp = null;
+    }
     if (faults.overlappingHomeProgress && title.id === overlapNextEpisode.showId) d.nextUp = present(g, overlapNextEpisode);
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));
@@ -1720,6 +1727,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       const implicitReplan = match[2] === 'commands' && body.kind === 'replan'
         && body.sourceGeneration == null && body.seekGeneration == null;
       if (!implicitReplan) checkGenerations(body, { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration });
+      if (match[2] === 'commands' && body.kind === 'seek' && switchBeforeSeek.delete(s)) {
+        const replacement = s.plan.versions?.[2];
+        if (!replacement || replacement.id === s.plan.playingVersionId) fail('request', 'invalid_fixture', 'The seek race requires a second release');
+        applyCommand(s, { kind: 'version', versionId: replacement.id, sourceGeneration: s.plan.sourceGeneration,
+          seekGeneration: s.plan.seekGeneration, idempotencyKey: 'switch-before-seek' });
+        checkGenerations(body, { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration });
+      }
       if (s.plan.state === 'ended') fail('conflict', 'session_ended', 'Session ended');
       if (match[2] === 'observations') {
         if (!Number.isInteger(body.sequence) || body.sequence < 1 || !Array.isArray(body.playableRanges) || !Number.isFinite(body.positionSeconds) || !['playing','paused','buffering','ended'].includes(body.state)) fail('request', 'invalid_observation', 'Invalid observation');
@@ -1791,7 +1805,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (body.kind === 'goLive') { goLive(s.plan, (s.plan.paths[0]?.url ?? '').replace(/\/live\/(archive\/[^/]+\/[^/]+\/)?master\.m3u8$/, '')); publish(s); return json(s.plan); }
       const duration = s.plan.durationSeconds ?? fixtureDurationSeconds;
       if (body.kind === 'seek' && !s.plan.live && (!Number.isFinite(body.positionSeconds) || body.positionSeconds < 0 || body.positionSeconds > duration)) fail('request', 'invalid_position', `Position must be 0–${duration}`);
-      if (body.kind === 'tracks' && !sidecarFixture.enabled) fail('policy', 'feature_unavailable', 'Changing active tracks needs a new source');
+      const bitmapBurn = s.imageSubtitles && body.burnImageSubtitles === true &&
+        s.plan.subtitleTracks.some(track => track.id === body.subtitleTrackId && track.delivery?.kind === 'external' &&
+          track.delivery.format === 'pgs' && track.delivery.canBurnIn);
+      if (body.kind === 'tracks' && !sidecarFixture.enabled && !bitmapBurn) fail('policy', 'feature_unavailable', 'Changing active tracks needs a new source');
       // A switch by bitrate (Ether 0.3.25): the highest offered rung whose peak is under the cap, at the session's position
       // unless the command names one; 422 quality_unavailable when none fits.
       let byBitrate = false;
@@ -1888,6 +1905,7 @@ async function dispatch(req: Request): Promise<Response> {
         if (typeof data.pathId === 'string') sidecarFixture.pathId = data.pathId;
         if (typeof data.versionSwitch === 'boolean') sidecarFixture.versionSwitch = data.versionSwitch;
         if (typeof data.windowed === 'boolean') sidecarFixture.windowed = data.windowed;
+        if (typeof data.inband === 'boolean') sidecarFixture.inband = data.inband;
       }
       return json(sidecarFixture);
     }
@@ -1915,9 +1933,14 @@ async function dispatch(req: Request): Promise<Response> {
       const plan = sessions.get(subtitleSelection[1]!)?.plan;
       return plan ? json({ trackId: plan.selectedSubtitleTrackId ?? null }) : new Response(null, { status: 404 });
     }
-    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version)$/.exec(url.pathname);
+    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version|switch-before-seek)$/.exec(url.pathname);
     if (req.method === 'POST' && sessionFault) {
       const session = sessions.get(sessionFault[1]!);
+      if (sessionFault[2] === 'switch-before-seek') {
+        if (!session) return new Response(null, { status: 404 });
+        switchBeforeSeek.add(session);
+        return new Response(null, { status: 204 });
+      }
       if (sessionFault[2] === 'alternate-version') {
         if (!session || !alternatePlayingVersion(session)) return Response.json({ alternated: false }, { status: 409 });
         return json({ sourceGeneration: session.plan.sourceGeneration });
@@ -2100,6 +2123,7 @@ async function dispatch(req: Request): Promise<Response> {
         publish(s);
       }
     }
+    if (media[3] === IMAGE_SUBTITLE_RESOURCE && s.imageSubtitles) return s.imageSubtitles(req);
     const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal));
     if (req.method === 'GET' && response.status === 200 && media[3].endsWith('/init.mp4')) requestedInit(s, media[3], () => !g.revoked && g.expires > Date.now());
     return response;

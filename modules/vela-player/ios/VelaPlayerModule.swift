@@ -118,7 +118,10 @@ public final class VelaPlayerModule: Module {
             AVPlayer.eligibleForHDRPlaybackDidChangeNotification, UIApplication.didBecomeActiveNotification,
         ]
         #if os(tvOS)
-        notifications += [.AVDisplayManagerModeSwitchEnd, .AVDisplayManagerModeSwitchSettingsChanged]
+        notifications += [
+            UIWindow.didBecomeKeyNotification, .AVPlayerAvailableHDRModesDidChange,
+            .AVDisplayManagerModeSwitchEnd, .AVDisplayManagerModeSwitchSettingsChanged,
+        ]
         #endif
         displayObservers = notifications.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -352,6 +355,9 @@ public final class VelaPlayerModule: Module {
             }
             Prop("captionInsets") { (view: VelaPlayerView, insets: [String: Any]?) in
                 view.setCaptionInsets(insets)
+            }
+            Prop("pgsWindow") { (view: VelaPlayerView, window: [String: Any]?) in
+                view.setPgsWindow(window)
             }
             Prop("videoFill") { (view: VelaPlayerView, fill: Bool?) in
                 view.setVideoFill(fill ?? false)

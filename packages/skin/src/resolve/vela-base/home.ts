@@ -1,3 +1,4 @@
+import { actionCircleRows } from '../../control-height';
 import type { Condition, Node, Style } from '@vela/protocol/skin';
 import {
   bone,
@@ -219,7 +220,7 @@ export const heroMore = (primary: boolean): Node => ({
   // named for a screen reader by its label.
   small: primary
     ? { ...pillSmall(true), ...growSmall }
-    : { width: `${phone.button}px`, height: `${phone.button}px`, padding: '0px', 'padding-left': '0px', 'padding-right': '0px', 'flex-shrink': '0' },
+    : actionCircleRows(phone.button),
   hover: primary
     ? { 'background-color': '$ui.inkHover' }
     : { 'background-color': '$ui.controlHover', 'border-color': '$ui.glassEdgeStrong' },

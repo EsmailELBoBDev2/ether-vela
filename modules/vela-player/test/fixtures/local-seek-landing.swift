@@ -2,6 +2,7 @@ import Foundation
 
 @main struct Probe {
     static func main() {
+        subtitlesKeepAuthoredWindowPlacement()
         subtitleWindowPolling()
         subtitleClockFollowsBackwardLanding()
         subtitleLandingResetsExhaustedBudget()
@@ -102,6 +103,12 @@ import Foundation
         precondition(recovering?.observe(seeking: false, picture: 60, position: 50) == nil)
         let late = LocalSeekLanding.finish(&recovering, .landed(ticket: 11, position: 53))
         precondition(late?.request == seek.request && late?.position == 53 && recovering == nil)
+
+        // A newer seek can supersede a ticket while the renderer is still moving.
+        // Its interruption must return to the latest picture, not the original departure.
+        var draining: LocalSeekLanding? = seek
+        precondition(draining?.observe(seeking: true, picture: 61, position: 61, rendering: true) == nil)
+        precondition(LocalSeekLanding.finish(&draining, .interrupted(ticket: 11))?.position == 61)
 
         // A read retry starts at the departure, even when the presentation tracker cached
         // the optimistic target. Waiting for the reopened source must keep the same cursor.
@@ -264,6 +271,22 @@ import Foundation
         precondition(polling.nextRead(at: 30_000, now: 241, inFlight: false) == nil)
         precondition(polling.resetWindow(reload: true))
         precondition(polling.nextRead(at: 240_000, now: 242, inFlight: false)?.from == 240_000)
+    }
+
+    static func subtitlesKeepAuthoredWindowPlacement() {
+        let source = """
+        WEBVTT
+
+        00:01:29.000 --> 00:01:36.000 line:0% position:25%
+        Top cue
+
+        00:01:29.000 --> 00:01:36.000
+        Regular cue
+        """
+        let cues = try! SubtitleWindow(origin: 60).cues(Data(source.utf8))
+        precondition(cues.count == 2 && cues[0].start == 29)
+        precondition(cues[0].alignment == 8 && cues[0].position?.x == 0.25 && cues[0].position?.y == 0)
+        precondition(cues[1].alignment == nil && cues[1].position == nil)
     }
 
     static func subtitleWindowPolling() {

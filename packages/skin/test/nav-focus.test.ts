@@ -35,14 +35,41 @@ test('filled navigation controls use the skin focus token independently of hover
   const controlHover = '#282c32';
   const skin = { ...cinematicDoc, ui: { ...cinematicDoc.ui, focusFill, controlHover } };
   const nodes = [...descendants(resolveDocument(skin, 1440).shell!)];
-  const search = nodes.find(node => node.kind === 'box' &&
-    node.press?.action === 'search' && node.base.hover?.['background-color'] === controlHover);
+  const search = nodes.find(node => node.testId === 'header-search-disc');
   const profile = nodes.find(node => node.testId === 'profile-menu');
   const compact = nodes.find(node => node.testId === 'mobile-navigation');
 
-  expect(search?.base.focus?.['background-color']).toBe(focusFill);
+  expect(search?.base.groupFocus?.['background-color']).toBe(focusFill);
   expect(profile?.base.focus?.['background-color']).toBe(focusFill);
   expect(nodes.some(node => node.base.groupFocus?.['background-color'] === focusFill &&
     node.base.groupHover?.['background-color'] === controlHover)).toBe(true);
   expect(compact?.kind === 'box' && compact.children[0]?.base.groupFocus?.['background-color']).toBe(focusFill);
+});
+
+test('Search paints focus on an avatar-sized disc inside the header hit target on every host', () => {
+  const nodes = [...descendants(resolveDocument(cinematicDoc, 1440).shell!)];
+  const target = nodes.find(node => node.kind === 'box' && node.press?.action === 'search');
+  const disc = nodes.find(node => node.testId === 'header-search-disc');
+  const avatar = nodes.find(node => node.testId === 'header-profile-avatar');
+  const size = disc?.base.style;
+
+  expect(target?.base.style).toMatchObject({ width: '44px', outline: 'none' });
+  expect(target?.base.style['background-color']).toBeUndefined();
+  expect(size).toMatchObject({ width: '32px', height: '32px' });
+  expect([size?.width, size?.height]).toEqual([avatar?.base.style.width, avatar?.base.style.height]);
+  // No host state may resize the circle away from the avatar.
+  expect(disc?.states.every(state => state.layer.style?.width === undefined)).toBe(true);
+  expect(disc?.base.groupFocus?.border).toBeDefined();
+  expect(disc?.base.groupFocus?.scale).toBeUndefined();
+  expect(disc?.base.groupFocus?.width).toBeUndefined();
+  expect(disc?.base.groupFocus?.height).toBeUndefined();
+});
+
+test('a phone header draws the Search disc and the avatar at the same compact size', () => {
+  const nodes = [...descendants(resolveDocument(cinematicDoc, 390).shell!)];
+  const disc = nodes.find(node => node.testId === 'header-search-disc');
+  const avatar = nodes.find(node => node.testId === 'header-profile-avatar');
+
+  expect(disc?.base.style).toMatchObject({ width: '36px', height: '36px' });
+  expect([avatar?.base.style.width, avatar?.base.style.height]).toEqual(['36px', '36px']);
 });

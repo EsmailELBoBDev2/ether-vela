@@ -11,7 +11,8 @@ internal data class SubtitleLook(
   val offsetSeconds: Double = 0.0,
 ) {
   /** Text height as a fraction of the video's height (the web player's 0.058 × size factor). */
-  val textFraction: Float get() = 0.058f * when (size) { "small" -> 0.75f; "large" -> 1.25f; "xl" -> 1.6f; else -> 1f }
+  val textFraction: Float get() = 0.058f * sizeFactor
+  val sizeFactor: Float get() = when (size) { "small" -> 0.75f; "large" -> 1.25f; "xl" -> 1.6f; else -> 1f }
   /** Space below the lowest line, as a fraction of the video's height. */
   val bottomFraction: Float get() = if (position == "raised") 0.2f else 0.08f
 

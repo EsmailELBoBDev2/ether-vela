@@ -1122,7 +1122,20 @@ test('the remote reaches Playback info through More on wide and compact rows', a
       await expect(screen.getByTestId(id)).toBeFocused();
     }
     const chromium = await browser.evaluate(() => /Chrome/.test(navigator.userAgent));
-    let position = Math.round((await videoState(browser)).position);
+    // Each check reads the player once, so a missing video is not taken for one at zero
+    // and a failure prints the whole media state.
+    const media = async () => {
+      const video = await videoState(browser);
+      return { found: video.found, position: Math.round(video.position), currentTime: video.position,
+        paused: video.paused, hasFrame: video.hasFrame, seeking: video.seeking };
+    };
+    let sample = await media();
+    const settle = (expected: Record<string, unknown>, message: string) =>
+      expect.poll(async () => (sample = await media()), { message }).toMatchObject({ found: true, hasFrame: true, seeking: false, ...expected });
+    await settle({ paused: true }, 'the paused video never settled on a frame before the seeks');
+    // The watch opened at 30 seconds and played briefly before the pause.
+    expect(sample.currentTime, `the paused video is before the requested 30 seconds: ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(29);
+    let position = sample.position;
     const buttons = ['player-toggle', 'player-back-10', 'player-forward-10', 'player-start-over', 'player-mute',
       'player-cc-button', 'player-audio-button', 'player-quality-button', 'player-speed-button', 'player-chapters-button',
       'player-sleep-button', 'player-pip-button', 'player-fullscreen', more, info];
@@ -1139,7 +1152,7 @@ test('the remote reaches Playback info through More on wide and compact rows', a
         if (pip) await expect(screen.getByTestId(id)).toBeEnabled();
         await tabTo(page, button);
         await page.keyboard.press(key);
-        await expect.poll(async () => Math.round((await videoState(browser)).position)).toBe(position);
+        await settle({ position }, `${key} on ${id} did not settle the video at ${position} seconds`);
         // Seeking temporarily disables Picture in picture and releases its browser focus.
         if (pip) expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
         else await expect(screen.getByTestId(destination)).toBeFocused();
@@ -1156,13 +1169,13 @@ test('the remote reaches Playback info through More on wide and compact rows', a
       if (start === 'player-cc-button') {
         await page.keyboard.press('Shift+ArrowRight');
         position += 10;
-        await expect.poll(async () => Math.round((await videoState(browser)).position)).toBe(position);
+        await settle({ position }, `Shift+ArrowRight on ${start} did not settle the video at ${position} seconds`);
         await expect(screen.getByTestId(start)).toBeFocused();
       }
       for (const [key, destination] of [['ArrowRight', more], ['ArrowRight', info], ['ArrowLeft', more], ['ArrowRight', info]]) {
         await page.keyboard.press(key);
         await expect(screen.getByTestId(destination)).toBeFocused();
-        expect(Math.round((await videoState(browser)).position)).toBe(position);
+        expect(await media(), `${key} to ${destination} moved the video`).toMatchObject({ found: true, position });
       }
       const row = page.getByTestId(more).locator('..');
       expect(await row.getByRole('button').last().getAttribute('aria-label')).toBe('Playback info');
@@ -1188,7 +1201,7 @@ test('the remote reaches Playback info through More on wide and compact rows', a
       await tabTo(page, page.getByTestId('player-sleep-button'));
       await page.keyboard.press('ArrowRight');
       await expect(screen.getByTestId(more)).toBeFocused();
-      expect(Math.round((await videoState(browser)).position)).toBe(position);
+      expect(await media(), `ArrowRight to ${more} moved the video`).toMatchObject({ found: true, position });
       await tabTo(page, page.getByTestId('player-sleep-button'));
       await page.setViewportSize({ width: 640, height: 900 });
       await expect(screen.getByTestId('player-phone-controls')).toBeVisible();

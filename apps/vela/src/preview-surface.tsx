@@ -10,13 +10,13 @@ import { cardPreviewPicture } from './card-preview-picture';
 const NO_EXPIRY = '9999-12-31T00:00:00.000Z';
 const PAUSE: Command = { id: 1, type: 'pause' };
 const EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
-export function PreviewSurface({ url, card, onEnded, onAspectChange, leaving = false, leaveDelay = 0 }: React.ComponentProps<PreviewSource['Surface']>) {
+export function PreviewSurface({ url, card, onEnded, onAspectChange, onVideoAspect, leaving = false, leaveDelay = 0 }: React.ComponentProps<PreviewSource['Surface']>) {
   const opacity = useRef(new Animated.Value(0)).current;
   const visible = useRef(false);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number }>();
   const [presenting, setPresenting] = useState(false);
-  const callbacks = useRef({ onEnded, onAspectChange, leaving, isCard: !!card });
-  callbacks.current = { onEnded, onAspectChange, leaving, isCard: !!card };
+  const callbacks = useRef({ onEnded, onAspectChange, onVideoAspect, leaving, isCard: !!card });
+  callbacks.current = { onEnded, onAspectChange, onVideoAspect, leaving, isCard: !!card };
   const picture = card && naturalSize && cardPreviewPicture(naturalSize, card.artworkHeight, card.maxWidth, card.activePicture);
   const preview = useMemo(() => ({ url, mimeType: 'video/mp4', expiresAt: NO_EXPIRY, loop: false, startSeconds: 10 }), [url]);
   const show = useCallback((playing: boolean, aspect = 16 / 9) => {
@@ -41,7 +41,10 @@ export function PreviewSurface({ url, card, onEnded, onAspectChange, leaving = f
   const snapshot = useCallback((value: Snapshot) => {
     const { width, height } = value.video ?? {};
     const playing = value.state === 'playing' && !value.waiting;
-    if (!callbacks.current.isCard) show(playing);
+    if (!callbacks.current.isCard) {
+      if (width && height && width > 0 && height > 0) callbacks.current.onVideoAspect?.(width / height);
+      show(playing);
+    }
     else if (!callbacks.current.leaving) {
       setPresenting(playing);
       if (width && height && width > 0 && height > 0) {

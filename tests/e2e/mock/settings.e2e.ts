@@ -102,6 +102,9 @@ describe('Settings deterministic release gate', () => {
     await app.open('/vela/live');
     await openSettings(screen);
     await screen.getByTestId('settings-back').press('ArrowDown');
+    const home = chosen(screen, 'On launch', 'Home');
+    await expect(home).toBeFocused();
+    await home.press('ArrowDown');
     const original = chosen(screen, 'On Wi-Fi', 'Original');
     await expect(original).toBeFocused();
     await original.press('ArrowRight');

@@ -278,6 +278,7 @@ export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
     videoCodecs: ['h264', 'hevc', 'av1', 'vp9'],
     audioCodecs: ['aac', 'ac3', 'eac3', 'flac', 'opus', 'mp3'],
     subtitleFormats: SUBTITLES,
+    imageSubtitleWindowFormats: [],
     hls: true, mse: false,
     hdr,
     // libplacebo applies every profile's RPU (Profile 7 from its base layer and RPU); the link carries HDR10 or SDR.
