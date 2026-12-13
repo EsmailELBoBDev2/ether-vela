@@ -19,6 +19,9 @@ import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewCo
 import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
+import { seekBurst } from './seek-burst';
+
+const SEEK_BURST_MS = 90;
 
 export interface PlaybackSession {
   chrome: Omit<PlayerChromeState, 'title' | 'close'>;
@@ -132,6 +135,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const plan = matchesWatch(target, playback.target) ? playback.plan : null;
   const sessionId = plan?.sessionId ?? '';
+  const [seeks] = useState(() => seekBurst<number>(SEEK_BURST_MS));
+  useLayoutEffect(() => () => seeks.cancel(), [seeks, sessionId, plan?.sourceGeneration, focused]);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   // The file showing, which a track pick names a track of.
@@ -150,6 +155,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const begin = useCallback(
     (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
+      seeks.cancel();
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -174,7 +180,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget, actionId);
       }
     },
-    [vela, kind, id, hasResumePosition(target) ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
+    [vela, seeks, kind, id, hasResumePosition(target) ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
 
   // A position belongs to the item it was reported for: another item (Next Episode) starts without it.
@@ -186,8 +192,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   // A retained route can unmount after another watch has taken over.
   const stop = useCallback(() => {
+    seeks.cancel();
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
-  }, [vela, external, kind, id]);
+  }, [vela, external, kind, id, seeks]);
 
   useLayoutEffect(() => {
     if (!id || external) return;
@@ -271,7 +278,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     [vela],
   );
 
-  const send = useCallback((input: CommandInput) => {
+  const dispatch = useCallback((input: CommandInput) => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
     if (input.type === 'mute' || input.type === 'volume') {
       if (input.type === 'mute' && !input.muted && forcedMute()) return;
@@ -327,6 +334,25 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     setSent({ command: { ...input, id: nextId.current } as Command, on: sessionIdRef.current });
   }, [vela, begin, external]);
+
+  const send = useCallback((input: CommandInput) => {
+    if (input.type !== 'seek') {
+      dispatch(input);
+      return;
+    }
+    const current = vela.getState().playback.plan;
+    if (!current || current.sessionId !== sessionIdRef.current || current.live || current.catchUp) {
+      dispatch(input);
+      return;
+    }
+    seeks.submit(input.seconds, seconds => {
+      const active = vela.getState().playback.plan;
+      if (active?.sessionId === current.sessionId && active.sourceGeneration === current.sourceGeneration &&
+          !versionRequest.current) {
+        dispatch({ type: 'seek', seconds });
+      }
+    });
+  }, [vela, dispatch, seeks]);
 
   // The sleep timer (core sleep.ts, as spoken audio has it): an ordinary pause after some minutes, or at
   // the end of what plays, which also holds back anything that would start after it. Each watch starts awake.
@@ -520,13 +546,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const refreshVersions = useCallback(() => {
     if (sessionId) void vela.playback.refreshVersions(sessionId);
   }, [vela, sessionId]);
-  // Scrub thumbnails: core reads the session's sheets as the scrubber asks; each arrival asks again.
-  const [sheets, setSheets] = useState(0);
-  useEffect(() => vela.playback.onTrickplay(() => setSheets(n => n + 1)), [vela]);
-  const thumbnail = useCallback(
-    (seconds: number) => (sessionId ? vela.playback.trickplayFrame(sessionId, seconds) : null),
-    [vela, sessionId, sheets],
-  );
+  const thumbnail = useMemo<PlayerChromeState['thumbnail']>(() => sessionId ? {
+    frame: seconds => vela.playback.trickplayFrame(sessionId, seconds),
+    subscribe: listener => vela.playback.onTrickplay(listener),
+  } : undefined, [vela, sessionId]);
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
   const recoveryVersion = showVersionRecovery && kind === 'title' && !external ? {
