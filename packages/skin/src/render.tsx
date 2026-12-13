@@ -1,4 +1,6 @@
 // Select the renderer for each node and compose document routes and their host providers.
+import { homeFocusOwner, homeHeaderFocus } from './home-focus-owner';
+import type { Focusable } from './escape';
 import { SearchField } from './widgets/search/search-field';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
@@ -33,7 +35,7 @@ import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './re
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, plainBoxes, screenPress, scrollListeners, type RouteLayoutValue, uiOf } from './render-shared';
-import { CompactHeroCopy, FullWidthSection, ReflowTitleActions } from './render-shared';
+import { CompactHeroCopy, FullWidthSection, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions } from './render-shared';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -78,6 +80,9 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
     && host.env.query === '' && !host.env.flags.includes('search-focused');
   const [paint] = useState(createHeaderPaint);
+  const [homeFocus] = useState(homeFocusOwner<object, object>);
+  const [homeHeader, setHomeHeader] = useState<Focusable>();
+  const [registerHomeHeader] = useState(() => homeHeaderFocus(setHomeHeader));
   const header = useMemo(() => shell?.headers.length
     ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,
   [shell, layout, reportHeader, hero, paint]);
@@ -86,7 +91,15 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>
         <FullWidthSection.Provider value={fullWidthSection}>
-          <ShellHeader.Provider value={header}><SkinNode node={node} ctx={ctx} /></ShellHeader.Provider>
+          <ShellHeader.Provider value={header}>
+            <HomeFocusOwner.Provider value={host.env.route === 'home' ? homeFocus : null}>
+              <HomeHeaderControl.Provider value={registerHomeHeader}>
+                <HomeHeaderDestination.Provider value={homeHeader}>
+                  <SkinNode node={node} ctx={ctx} />
+                </HomeHeaderDestination.Provider>
+              </HomeHeaderControl.Provider>
+            </HomeFocusOwner.Provider>
+          </ShellHeader.Provider>
         </FullWidthSection.Provider>
       </NavFit.Provider>
     </TrackedHost>
