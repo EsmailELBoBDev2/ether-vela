@@ -462,6 +462,35 @@ const inTitles = (page: Page, text: string) => page.evaluate(text => {
   };
 }, text);
 
+/** In `skin`, opens Movies' Library tab and walks well down the grid, so the heading and the first rows
+ * have scrolled away under the pinned views (the next page loads as the grid nears its end, so a press
+ * can wait on it). */
+async function scrolledMovies(page: Page, screen: Parameters<typeof waitForLaunchDismissal>[0], skin: string) {
+  await chooseSkin(page, skin);
+  await page.getByRole('link', { name: 'Movies', exact: true }).first().click();
+  await waitForLaunchDismissal(screen);
+  await openLibraryTab(page);
+  await focusSettledCard(page, 'title-title-1-1');
+  await page.evaluate(installPlace);
+  await expect.poll(async () => {
+    await page.keyboard.press('ArrowDown');
+    await frames(page);
+    return (await place(page)).scrollTop;
+  }, { message: 'scrolled deep', timeout: 30_000 }).toBeGreaterThan(1500);
+  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  expect((await place(page)).card).toBeTruthy();
+}
+
+/** Filters the library on show to Unwatched, and Favourites too, through the Filters panel. */
+async function filterMovies(page: Page, screen: Parameters<typeof waitForLaunchDismissal>[0], favourites: boolean) {
+  await page.getByTestId('library-filters').filter({ visible: true }).click();
+  await page.getByRole('radio', { name: 'Unwatched', exact: true }).click();
+  if (favourites) await page.getByRole('checkbox', { name: /Favou?rites/ }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(screen.getByRole('button', 'Remove Unwatched')).toBeVisible();
+  if (favourites) await expect(screen.getByRole('button', /Remove Favou?rites/)).toBeVisible();
+}
+
 for (const [skin, empty] of [['Lounge', 'Nothing here with these filters'], ['Cinematic', 'Nothing matches these filters']] as const) {
 test(`webOS ${skin} shows its empty message after a scrolled library filters down to nothing`, async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1920, height: 1080 });
@@ -475,31 +504,81 @@ test(`webOS ${skin} shows its empty message after a scrolled library filters dow
     await route.fulfill({ response, json: { ...data, items: [], total: 0, continuation: 'exhausted' } });
   });
   await signInRemote(page);
-  await chooseSkin(page, skin);
-  await page.getByRole('link', { name: 'Movies', exact: true }).first().click();
-  await waitForLaunchDismissal(screen);
-  await openLibraryTab(page);
-  await focusSettledCard(page, 'title-title-1-1');
-  await page.evaluate(installPlace);
-  // Well down the grid, so the heading and the first rows have scrolled away under the pinned views.
-  // The next page loads as the grid nears its end, so a press can wait on it.
-  await expect.poll(async () => {
-    await page.keyboard.press('ArrowDown');
-    await frames(page);
-    return (await place(page)).scrollTop;
-  }, { message: 'scrolled deep', timeout: 30_000 }).toBeGreaterThan(1500);
-  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
-  expect((await place(page)).card).toBeTruthy();
-
-  await page.getByTestId('library-filters').filter({ visible: true }).click();
-  await page.getByRole('radio', { name: 'Unwatched', exact: true }).click();
-  await page.getByRole('checkbox', { name: /Favou?rites/ }).click();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(screen.getByRole('button', 'Remove Unwatched')).toBeVisible();
-  await expect(screen.getByRole('button', /Remove Favou?rites/)).toBeVisible();
+  await scrolledMovies(page, screen, skin);
+  await filterMovies(page, screen, true);
   await expect.poll(() => inTitles(page, empty), { message: 'the empty message in sight' })
     .toEqual({ found: true, inside: true, scrollTop: 0 });
   await app.screenshot(`${skin.toLowerCase()}-filtered-empty`);
+});
+}
+
+/** The grid's first card on show: its test id, the titles' scroll offset, and whether that card lies
+ * wholly inside the titles' scroll view and the window. Measured on the grid's own card: a hidden page
+ * behind it can draw a card with the same test id. */
+const firstCard = (page: Page) => page.evaluate(() => {
+  const card = Array.from(document.querySelectorAll<HTMLElement>('[data-vela-library-grid] [data-vela-grid-row="0"] [data-testid^="title-"]'))
+    .find(node => node.getBoundingClientRect().width > 0 && !node.closest('[aria-hidden="true"], [inert]'));
+  // The grid draws only rows near the view: from far down, the first row is not drawn at all.
+  let scroller = (card ?? document.querySelector('[data-vela-library-grid]'))?.parentElement ?? null;
+  while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  const box = card?.getBoundingClientRect();
+  const body = scroller?.getBoundingClientRect();
+  return {
+    id: card?.dataset.testid ?? '',
+    scrollTop: Math.round(scroller?.scrollTop ?? -1),
+    shown: !!box && !!body && box.top >= Math.max(body.top, 0) && box.bottom <= Math.min(body.bottom, innerHeight),
+  };
+});
+
+for (const skin of ['Lounge', 'Cinematic']) {
+test(`webOS ${skin} starts a scrolled library's results at the top once a filter settles, and keeps that place for Back`, async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await scrolledMovies(page, screen, skin);
+  await filterMovies(page, screen, false);
+  // Many titles are left, so the old offset would still fit: the first row shows instead.
+  await expect.poll(async () => {
+    const { scrollTop, shown } = await firstCard(page);
+    return { scrollTop, shown };
+  }, { message: 'the first row in sight' }).toEqual({ scrollTop: 0, shown: true });
+  await app.screenshot(`${skin.toLowerCase()}-filtered-top`);
+
+  // From there the viewer's own place is kept: a few rows down, Back to the tab and Down to the same card.
+  await focusSettledCard(page, (await firstCard(page)).id);
+  for (let press = 0; press < 3; press++) {
+    const before = await place(page);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await place(page)).card).not.toBe(before.card);
+  }
+  await page.evaluate(() => Object.assign(window, { velaKept: (document.activeElement as HTMLElement).dataset.testid }));
+  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  const start = await place(page);
+  expect(start.scrollTop).toBeGreaterThan(0);
+  expect(start.shown).toBe(true);
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect.poll(async () => (await place(page)).control).toBe('tab:Library:true');
+  for (const seen of await frames(page)) expect(seen).toEqual({ card: '', control: 'tab:Library:true', scrollTop: start.scrollTop, shown: true });
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await place(page)).card).toBe(start.card);
+  for (const seen of await frames(page)) expect(seen).toEqual(start);
+});
+
+test(`webOS ${skin} shows the only result whole after a scrolled library filters down to one`, async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await scrolledMovies(page, screen, skin);
+  // The mock has one unwatched favourite.
+  await filterMovies(page, screen, true);
+  await expect.poll(() => page.locator('[data-vela-library-grid] [data-testid^="title-"]').filter({ visible: true }).count()).toBe(1);
+  await expect.poll(async () => {
+    const { scrollTop, shown } = await firstCard(page);
+    return { scrollTop, shown };
+  }, { message: 'the one card in sight' }).toEqual({ scrollTop: 0, shown: true });
+  await app.screenshot(`${skin.toLowerCase()}-filtered-one`);
 });
 }
 

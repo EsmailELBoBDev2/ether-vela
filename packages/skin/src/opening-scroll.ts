@@ -30,6 +30,39 @@ export function libraryStatusShown(env: Pick<Env, 'route' | 'load' | 'library'>)
     && !page.loading && page.model?.items.length === 0;
 }
 
+/** The query a library route's answer is for, once that answer has settled: the view and tab, search
+ * text, live filter, sort, direction and filters. A further page, a letter jump's window and a refresh
+ * keep it. Undefined while the answer is read (the earlier one shows then under the new controls). */
+export function libraryAnswerKey(env: Pick<Env, 'route' | 'load' | 'library'>): string | undefined {
+  const page = env.library;
+  const model = page?.model;
+  if (env.route !== 'library' || env.load !== 'ready' || !page || !model || page.loading || page.viewLoad !== 'ready') return undefined;
+  // Written the same however an answer spells the same query: fields in a fixed order, a missing
+  // value as its empty one, facets by field with their values sorted and empty ones left out.
+  const facets = Object.entries(model.facetFilters ?? {}).filter(([, values]) => values?.length)
+    .sort(([a], [b]) => a.localeCompare(b)).map(([field, values]) => [field, [...new Set(values)].sort()]);
+  return JSON.stringify([model.id, page.view ?? 'library', page.tabId ?? '', page.tabQuery ?? '', page.liveFilter ?? '', model.query ?? '',
+    model.sort ?? '', model.direction ?? '', model.kindFilter ?? '', model.genreFilter ?? '', model.playedFilter ?? '', !!model.favoriteFilter,
+    model.yearFilter || 0, facets]);
+}
+
+/** What a library route last settled on: its query, and whether its status was shown. */
+export interface LibraryTopState { key?: string; status: boolean }
+
+export function librarySettled(env: Pick<Env, 'route' | 'load' | 'library'>): LibraryTopState {
+  return { key: libraryAnswerKey(env), status: libraryStatusShown(env) };
+}
+
+/** Whether a library route starts its results at the top now: once when the answer to a changed query
+ * settles (a filter, sort, search, view or link changed in place), so the heading and the first titles
+ * show together rather than an offset kept from a longer answer; and on the change into its empty or
+ * failed state, which a refresh of the same query can bring too. Focus moves, Back to the tab, further
+ * pages, a letter jump and a refresh of the same query keep the offset; so does the first answer. */
+export function libraryTop(was: LibraryTopState, now: LibraryTopState): { next: LibraryTopState; top: boolean } {
+  const changed = now.key !== undefined && was.key !== undefined && now.key !== was.key;
+  return { next: { key: now.key ?? was.key, status: now.status }, top: changed || (now.status && !was.status) };
+}
+
 /** Keys that scroll a page or move keyboard focus in a browser. */
 const SCROLL_KEYS = new Set(['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End', ' ', 'Spacebar']);
 

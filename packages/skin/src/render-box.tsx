@@ -58,7 +58,7 @@ import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
 import { fitKey, measureCopy, measuredNavOverflow, type NavFitCell } from './nav-fit';
-import { libraryStatusShown, opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
+import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, viewerScrolledSince, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
@@ -66,6 +66,7 @@ import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
 import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
+const NO_LIBRARY: LibraryTopState = { status: false };
 
 const subscribeNothing = () => NOTHING;
 
@@ -708,21 +709,24 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     return () => { cancelAnimationFrame(frame); clearTimeout(settled); clearTimeout(lateContent); };
   }, [openingAtTop, env.entry, env.load]);
 
-  // A library that settles on its empty or failed state shows it from the top. Under the pinned
-  // toolbar the route's scroll view is shorter than the screen, but natively the page keeps a full
-  // screen's height, so when a grid scrolled far down shrinks to nothing its offset is pulled back
-  // only to that end: the pinned area's height down, with the heading and the message above the view
-  // (431 pt on the Apple TV simulator). Only the change into that state moves the route, so a
-  // populated grid keeps its place for Back.
-  const libraryStatus = routeScroll && libraryStatusShown(env);
-  const statusWas = useRef(libraryStatus);
+  // A library starts its results at the top once the answer to a changed query settles (filters, sort,
+  // search, view, or a link changed in place), so the heading and the first titles show together; and
+  // on the change into its empty or failed state. Under the pinned toolbar the route's scroll view is
+  // shorter than the screen, but natively the page keeps a full screen's height, so when a grid
+  // scrolled far down shrinks its offset is pulled back only to that end: the pinned area's height
+  // down, with the heading above the view and a single remaining card under the toolbar (431 pt on
+  // the Apple TV simulator). Focus moves, Back to the tab, further pages, a letter jump and a refresh
+  // of the same query keep the offset (opening-scroll.ts libraryTop).
+  const librarySettledNow = routeScroll && env.route === 'library' ? librarySettled(env) : NO_LIBRARY;
+  const libraryWas = useRef(librarySettledNow);
   useLayoutEffect(() => {
-    const was = statusWas.current;
-    statusWas.current = libraryStatus;
-    if (!libraryStatus || was) return;
+    const { next, top } = libraryTop(libraryWas.current, librarySettledNow);
+    libraryWas.current = next;
+    if (!top) return;
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
-  }, [libraryStatus]);
+    // A fresh object each render: its two fields are what can change.
+  }, [librarySettledNow.key, librarySettledNow.status]);
 
   useEffect(() => {
     if (!node.pager || !fx.scrollX || !rowId) return;
