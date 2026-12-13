@@ -112,8 +112,9 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         // Styled and image cues are placed from the picture's top; the surface's layers may count from their bottom
         // (the flip is its own inverse; sublayers inherit the surface's orientation).
         let down = { (box: CGRect, bounds: CGRect) in surface.isFlipped ? box : CaptionGeometry.flip(box, in: bounds) }
-        let top = down(picture, surface.bounds), edge = CaptionGeometry.reservedEdge(picture: top, available: down(rect, surface.bounds))
-        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: top, edge: edge, coded: coded, surface: surface, down: down) {
+        let top = down(picture, surface.bounds), available = down(rect, surface.bounds)
+        let edge = CaptionGeometry.reservedEdge(picture: top, available: available)
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: top, edge: edge, topEdge: available.minY, coded: coded, surface: surface, down: down) {
             captions.stringValue = ""
             return
         }
@@ -126,14 +127,15 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: top).map { (cue.id, image.cgImage, $0, image.isForced) }
         }
         let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
+        let bitmapTop = captionInsets.top > 0 ? surface.bounds.minY + captionInsets.top : nil
         let pixel = 1 / (surface.window?.backingScaleFactor ?? 1)
         let forced = IndexSet(frames.indices.filter { frames[$0].3 })
-        let lifts = CaptionGeometry.bitmapLifts(frames.map(\.2), forced: forced, edge: bitmapEdge, screen: surface.bounds, pixel: pixel)
+        let lifts = CaptionGeometry.bitmapOffsets(frames.map(\.2), forced: forced, top: bitmapTop, bottom: bitmapEdge, screen: surface.bounds, pixel: pixel)
         for ((id, image, frame, _), lift) in zip(frames, lifts) {
             let layer = images[id] ?? CALayer()
             if images[id] == nil { layer.zPosition = 1; surface.layer?.addSublayer(layer); images[id] = layer }
             layer.contents = image
-            layer.frame = down(frame.offsetBy(dx: 0, dy: -lift), surface.bounds)
+            layer.frame = down(frame.offsetBy(dx: 0, dy: lift), surface.bounds)
         }
         captions.stringValue = cues.compactMap { cue -> String? in
             switch cue.body {
@@ -143,15 +145,20 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             }
         }.joined(separator: "\n")
         let width = rect.width * 0.9
-        let margin = rect.height * 0.06
-        let height = min(rect.height - margin, captions.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: rect.height)).height ?? 0)
-        captions.frame = CGRect(x: rect.midX - width / 2,
-                                y: surface.isFlipped ? rect.maxY - margin - height : rect.minY + margin,
-                                width: width, height: height)
+        let height = min(available.height, captions.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: available.height)).height ?? 0)
+        let placement = cues.lazy.compactMap(\.placement).first
+        let y = CaptionGeometry.textY(height: height, alignment: placement?.alignment,
+                                      position: placement?.position?.y, raised: SubtitleAppearance.current.position == "raised",
+                                      picture: top, available: available)
+        var x = available.midX - width / 2
+        if let point = placement?.position, (0...1).contains(point.x), (0...1).contains(point.y) {
+            x = min(max(available.minX, top.minX + point.x * top.width - width / 2), available.maxX - width)
+        }
+        captions.frame = down(CGRect(x: x, y: y, width: width, height: height), surface.bounds)
     }
     /// Draws the active ASS/SSA track through libass; false when it is not one or libass is not built in.
     /// `picture` and `edge` count from the picture's top; `down` converts to the surface's layer.
-    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, picture: CGRect, edge: CGFloat?,
+    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, picture: CGRect, edge: CGFloat?, topEdge: CGFloat,
                             coded: CGSize, surface: NSView, down: (CGRect, CGRect) -> CGRect) -> Bool {
         guard ASSSubtitles.isAvailable, let index = engine.activeSubtitleTrackIndex,
               let track = engine.subtitleTracks.first(where: { $0.id == index }),
@@ -174,7 +181,8 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         let pixels = CGSize(width: picture.width * scale, height: picture.height * scale)
         let reserved = edge.map { ($0 - picture.minY) * scale }
         guard let (image, box) = styled.render(key: "\(track.id)|\(track.isExternal)", header: header, fonts: engine.fontAttachments,
-                                                cues: cues, time: time, pixels: pixels, storage: coded, edge: reserved) else {
+                                                cues: cues, time: time, pixels: pixels, storage: coded, edge: reserved,
+                                                topEdge: topEdge > picture.minY ? (topEdge - picture.minY) * scale : nil) else {
             placedCaption.isHidden = true
             styledCaption.isHidden = true
             return true

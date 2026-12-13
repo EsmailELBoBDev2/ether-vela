@@ -18,7 +18,7 @@ internal object AssNative {
   @JvmStatic external fun newTrack(handle: Long, header: ByteArray): Long
   @JvmStatic external fun addEvent(track: Long, chunk: ByteArray, startMs: Long, durationMs: Long)
   @JvmStatic external fun freeTrack(track: Long)
-  @JvmStatic external fun render(handle: Long, track: Long, timeMs: Long, bitmap: Bitmap, storageWidth: Int, storageHeight: Int, force: Boolean): Int
+  @JvmStatic external fun render(handle: Long, track: Long, timeMs: Long, bitmap: Bitmap, storageWidth: Int, storageHeight: Int, topEdge: Int, force: Boolean): Int
   @JvmStatic external fun destroy(handle: Long)
 }
 
@@ -54,10 +54,10 @@ internal class AssSubtitles private constructor(private val handle: Long) {
   @Synchronized fun has(id: String) = !released && id in tracks
 
   /** -1: no such track; 0: unchanged; 1: drawn; 2: nothing to show at this time. */
-  @Synchronized fun render(id: String, timeMs: Long, bitmap: Bitmap, videoWidth: Int, videoHeight: Int, force: Boolean): Int {
+  @Synchronized fun render(id: String, timeMs: Long, bitmap: Bitmap, videoWidth: Int, videoHeight: Int, topEdge: Int, force: Boolean): Int {
     if (released) return -1
     val track = tracks[id] ?: return -1
-    return AssNative.render(handle, track, timeMs, bitmap, videoWidth, videoHeight, force)
+    return AssNative.render(handle, track, timeMs, bitmap, videoWidth, videoHeight, topEdge, force)
   }
 
   @Synchronized fun release() {

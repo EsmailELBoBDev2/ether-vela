@@ -12,7 +12,8 @@ import android.view.View
 
 internal class AssOverlay(context: Context) : View(context), Choreographer.FrameCallback {
   /** Renders into the bitmap: -1 no ASS track, 0 unchanged, 1 drawn, 2 blank (PlaybackEngine.renderAss). */
-  var source: ((Bitmap, Boolean) -> Int)? = null
+  var source: ((Bitmap, Int, Boolean) -> Int)? = null
+  var topEdge = 0
   private var bitmap: Bitmap? = null
   private var showing = false
   var trackSelected = false
@@ -50,7 +51,7 @@ internal class AssOverlay(context: Context) : View(context), Choreographer.Frame
         bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         force = true
       }
-      when (draw(bitmap!!, force)) {
+      when (draw(bitmap!!, Math.round(topEdge.coerceIn(0, height) * (h.toFloat() / height)), force)) {
         1 -> { showing = true; invalidate() }
         -1, 2 -> if (showing) { showing = false; invalidate() }
       }

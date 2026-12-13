@@ -304,6 +304,7 @@ export class SubtitleSession {
         rect = this.options.surface.getBoundingClientRect(),
         dpr = Math.min(2, devicePixelRatio || 1);
       const picture = v.authored ?? v;
+      const textPicture = v.picture ?? v;
       const width = ass ? picture.width : rect.width,
         height = ass ? picture.height : rect.height,
         scale = Math.min(dpr, 4096 / width, 2160 / height),
@@ -323,6 +324,8 @@ export class SubtitleSession {
             y: v.y * scale,
             width: v.width * scale,
             height: v.height * scale,
+            picture: { x: textPicture.x * scale, y: textPicture.y * scale,
+              width: textPicture.width * scale, height: textPicture.height * scale },
             pictureHeight: v.pictureHeight * scale,
           };
       if (ass && (origin?.x !== picture.x || origin?.y !== picture.y)) {
@@ -343,6 +346,8 @@ export class SubtitleSession {
       return !previous || previous.x !== viewport.x || previous.y !== viewport.y ||
         previous.width !== viewport.width || previous.height !== viewport.height ||
         previous.pictureHeight !== viewport.pictureHeight ||
+        previous.picture?.x !== viewport.picture?.x || previous.picture?.y !== viewport.picture?.y ||
+        previous.picture?.width !== viewport.picture?.width || previous.picture?.height !== viewport.picture?.height ||
         previous.authored?.x !== viewport.authored?.x || previous.authored?.y !== viewport.authored?.y ||
         previous.authored?.width !== viewport.authored?.width || previous.authored?.height !== viewport.authored?.height;
     };

@@ -353,6 +353,7 @@ internal sealed class Playback : IDisposable
         captionTextScale = Get(layout, "textScale").ValueKind == JsonValueKind.Number ? Math.Clamp(Num(layout, "textScale"), 0, 1) : 1;
         ApplyCaptionSize();
         ApplyCaptionLift();
+        mpv.TrySet("sub-margin-y", Format(Math.Clamp(Num(layout, "verticalMargin"), 34, 720)));
         mpv.TrySet("sub-margin-x", Format(Math.Clamp(Math.Round(Num(layout, "margin")), 19, 4096)));
         mpv.TrySet("sub-align-x", Str(layout, "align") switch { "left" => "left", "right" => "right", _ => "center" });
     }

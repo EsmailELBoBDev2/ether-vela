@@ -152,7 +152,7 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
       return new Response('Invalid subtitle window', { status: 400 });
     const cues = [
       { start: 62_000, end: 65_000, vtt: '00:01:02.000 --> 00:01:05.000\nVela offset HLS subtitle.' },
-      { start: 89_000, end: 96_000, vtt: '00:01:29.000 --> 00:01:36.000\nVela subtitle across a seek.' },
+      { start: 89_000, end: 116_000, vtt: '00:01:29.000 --> 00:01:56.000 line:0%\nVela subtitle across a seek.' },
       { start: 194_000, end: 198_000, vtt: '00:03:14.000 --> 00:03:18.000\nVela subtitle in a later window.' },
     ];
     const complete = from + 120_000 >= 198_000;

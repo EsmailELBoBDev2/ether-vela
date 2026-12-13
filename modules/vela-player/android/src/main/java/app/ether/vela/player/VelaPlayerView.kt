@@ -141,7 +141,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     content.addView(subtitleLayer, videoLayout())
     content.addView(bitmapLayer, videoLayout())
     content.addView(assLayer, videoLayout())
-    assLayer.source = { bitmap, force -> controller.renderAss(bitmap, force) }
+    assLayer.source = { bitmap, topEdge, force -> controller.renderAss(bitmap, topEdge, force) }
     report.subtitleLook = SubtitleLook.from { lookStore.getString(it, null) }
     subtitleLook(report.subtitleLook, persist = false)
     addView(content, videoLayout())
@@ -370,13 +370,15 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     subtitleLayer.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
     layoutCaptions(subtitleLayer, x, y, w, h)
 
-    // Styled and bitmap cue coordinates belong to the full picture. The bottom band
+    // Styled and bitmap cue coordinates belong to the full picture. The chrome
     // is an obstacle for bitmap cues, independent of the dimensions of their canvas.
     val authoredWidth = if (pipStage == null && authoredCaptionWidth > 0) minOf(authoredCaptionWidth, captionPicture.width()) else captionPicture.width()
     val authoredHeight = if (pipStage == null && authoredCaptionHeight > 0) minOf(authoredCaptionHeight, captionPicture.height()) else captionPicture.height()
     val authoredX = captionPicture.centerX() - authoredWidth / 2
     val authoredY = captionPicture.centerY() - authoredHeight / 2
     // A fitted caption canvas can end above the cast. Pass the actual band in player coordinates.
+    bitmapLayer.topEdge = insets.top - authoredY
+    assLayer.topEdge = bitmapLayer.topEdge
     bitmapLayer.edge = height - insets.bottom - authoredY
     layoutCaptions(bitmapLayer, authoredX, authoredY, authoredWidth, authoredHeight)
     layoutCaptions(assLayer, authoredX, authoredY, authoredWidth, authoredHeight)

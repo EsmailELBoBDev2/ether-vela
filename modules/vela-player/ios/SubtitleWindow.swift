@@ -8,6 +8,8 @@ struct SubtitleWindow {
         let start: Double
         let end: Double
         let text: String
+        let alignment: Int?
+        let position: CGPoint?
     }
 
     let origin: Double
@@ -44,8 +46,9 @@ struct SubtitleWindow {
             let timingIndex = first.contains("-->") ? 0 : 1
             guard lines.indices.contains(timingIndex) else { return nil }
             let timing = lines[timingIndex].components(separatedBy: "-->")
-            guard timing.count == 2, let start = Self.seconds(timing[0]),
-                  let endToken = timing[1].split(whereSeparator: \.isWhitespace).first,
+            guard timing.count == 2, let start = Self.seconds(timing[0]) else { return nil }
+            let fields = timing[1].split(whereSeparator: \.isWhitespace)
+            guard let endToken = fields.first,
                   let end = Self.seconds(String(endToken)), end > start else { return nil }
             var text = lines.dropFirst(timingIndex + 1).joined(separator: "\n")
                 .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
@@ -54,8 +57,26 @@ struct SubtitleWindow {
                 text = text.replacingOccurrences(of: entity, with: character)
             }
             guard !text.isEmpty else { return nil }
-            return Cue(start: start - origin, end: end - origin, text: text)
+            let settings = fields.dropFirst()
+            guard !settings.contains("vertical:rl"), !settings.contains("vertical:lr") else {
+                return Cue(start: start - origin, end: end - origin, text: text, alignment: nil, position: nil)
+            }
+            let line = Self.setting("line:", in: settings)
+            let y = line.flatMap(Self.fraction)
+            let x = Self.setting("position:", in: settings).flatMap(Self.fraction) ?? 0.5
+            let top = y.map { $0 < 0.5 } ?? line.flatMap { Int($0) }.map { $0 >= 0 }
+            return Cue(start: start - origin, end: end - origin, text: text,
+                       alignment: top.map { $0 ? 8 : 2 }, position: y.map { CGPoint(x: x, y: $0) })
         }
+    }
+
+    private static func setting(_ name: String, in fields: ArraySlice<Substring>) -> Substring? {
+        fields.first(where: { $0.hasPrefix(name) })?.dropFirst(name.count).split(separator: ",").first
+    }
+
+    private static func fraction(_ value: Substring) -> Double? {
+        guard value.hasSuffix("%"), let percent = Double(value.dropLast()), (0...100).contains(percent) else { return nil }
+        return percent / 100
     }
 
     private static func seconds(_ token: String) -> Double? {
@@ -174,7 +195,8 @@ final class WindowedSubtitles {
                 case .success(let (parsed, complete)):
                     self.polling.received(complete: complete, at: now)
                     self.cues = parsed.enumerated().map { index, cue in
-                        SubtitleCue(id: index, startTime: cue.start, endTime: cue.end, body: .text(cue.text))
+                        let placement = cue.alignment.map { SubtitleTextPlacement(alignment: $0, position: cue.position) }
+                        return SubtitleCue(id: index, startTime: cue.start, endTime: cue.end, body: .text(cue.text), placement: placement)
                     }
                 case .failure(let error):
                     self.polling.refused(error as NSError, at: now)

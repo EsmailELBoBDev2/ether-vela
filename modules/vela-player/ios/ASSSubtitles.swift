@@ -20,7 +20,7 @@ final class ASSSubtitles {
     private struct Packet: Equatable {
         let line: String
         let interval: Range<Int64>
-        let plain: Bool
+        let edge: CaptionGeometry.Edge?
         let index: Int
     }
     private var fed = Set<String>()
@@ -36,6 +36,7 @@ final class ASSSubtitles {
         let sign: Frame?
         let top: CGFloat
         let bottom: Int
+        let indices: IndexSet
         var blocked: IndexSet?
     }
     private struct RoleRun {
@@ -51,9 +52,9 @@ final class ASSSubtitles {
         let dialogue: IndexSet
         let blocked: IndexSet
     }
-    private var layout: Layout?
+    private var layouts: [CaptionGeometry.Edge: Layout] = [:]
     private var buffer = [UInt8]()
-    private var mixedCache: (packets: [Packet], time: Int64, frame: MixedFrame?)?
+    private var mixedCaches: [CaptionGeometry.Edge: (packets: [Packet], time: Int64, frame: MixedFrame?)] = [:]
     private var fontsLoaded = 0
     private var size = (pixels: CGSize.zero, storage: CGSize.zero)
     private var image: (CGImage, CGRect)?
@@ -83,7 +84,7 @@ final class ASSSubtitles {
     /// new one starts a new libass track with its own header. Cues are the engine's raw event lines; the caller
     /// supplies the active cues again after a seek.
     func render(key: String, header: String, fonts: [FontAttachment], cues: [SubtitleCue], time: Double,
-                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil) -> (CGImage, CGRect)? {
+                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil, topEdge: CGFloat? = nil) -> (CGImage, CGRect)? {
         let now = Int64((time * 1000).rounded())
         if key != trackKey { reset(key: key, header: header) }
         if fonts.count > fontsLoaded {
@@ -93,8 +94,8 @@ final class ASSSubtitles {
                     ass_add_font(library, font.filename, UnsafeMutableRawPointer(mutating: base).assumingMemoryBound(to: CChar.self), Int32(bytes.count))
                 }
             }
-            layout = nil
-            mixedCache = nil
+            layouts.removeAll()
+            mixedCaches.removeAll()
             image = nil
             fontsLoaded = fonts.count
             if let splitRenderer { setFonts(splitRenderer) }
@@ -125,8 +126,8 @@ final class ASSSubtitles {
         let width = Int(pixels.width.rounded()), height = Int(pixels.height.rounded())
         guard width > 0, height > 0 else { return nil }
         if pixels != size.pixels || storage != size.storage {
-            layout = nil
-            mixedCache = nil
+            layouts.removeAll()
+            mixedCaches.removeAll()
             size = (pixels, storage)
             image = nil
             ass_set_frame_size(renderer, Int32(width), Int32(height))
@@ -135,7 +136,7 @@ final class ASSSubtitles {
         var change: Int32 = 0
         let first = ass_render_frame(renderer, track, now, &change)
         if change != 0 {
-            mixedCache = nil
+            mixedCaches.removeAll()
             image = nil
         }
         placedImage = nil
@@ -144,32 +145,70 @@ final class ASSSubtitles {
             if image == nil { image = composite(first, width: width, height: height) }
             return image
         }
-        guard let edge = edge?.rounded(.down) else { return original() }
+        guard edge != nil || topEdge != nil else { return original() }
         let nodes = sequence(first: first) { $0.pointee.next }.map { $0.pointee }
         let boxes = nodes.map(rect)
-        let bounds = boxes.filter { !$0.isEmpty }.reduce(CGRect.null) { $0.union($1) }.intersection(CGRect(x: 0, y: 0, width: width, height: height))
-        guard !bounds.isNull, bounds.maxY > edge, image == nil || CGFloat(bottom) > edge else { return original() }
+        let frame = CGRect(x: 0, y: 0, width: width, height: height)
+        let bounds = boxes.filter { !$0.isEmpty }.reduce(CGRect.null) { $0.union($1) }.intersection(frame)
+        guard !bounds.isNull else { return original() }
         let active = blocks.flatMap { level, buckets in buckets[now >> level] ?? [] }.sorted().map { packets[$0] }
-        guard active.contains(where: { !$0.plain }) else {
-            guard let image = original() else { return nil }
-            let lift = CaptionGeometry.lift(top: image.1.minY, bottom: CGFloat(bottom), edge: edge, ceiling: 0)
-            return (image.0, image.1.offsetBy(dx: 0, dy: -lift))
+
+        func movement(_ role: CaptionGeometry.Edge, _ limit: CGFloat?) -> (MixedFrame, CGFloat)? {
+            guard let limit, role == .top ? bounds.minY < limit : bounds.maxY > limit,
+                  active.contains(where: { $0.edge == role }) else { return nil }
+            if active.allSatisfy({ $0.edge == role }), let authored = original() {
+                let top = bounds.minY
+                let low = CGFloat(bottom)
+                let lift = role == .top
+                    ? CaptionGeometry.lift(top: CGFloat(height) - low, bottom: CGFloat(height) - top,
+                                           edge: CGFloat(height) - limit.rounded(.up), ceiling: 0)
+                    : CaptionGeometry.lift(top: top, bottom: low, edge: limit.rounded(.down), ceiling: 0)
+                guard lift > 0 else { return nil }
+                return (MixedFrame(dialogue: authored, sign: nil, top: top, bottom: bottom, indices: [], blocked: []),
+                        role == .top ? lift : -lift)
+            }
+            if mixedCaches[role]?.packets != active || mixedCaches[role]?.time != now {
+                let verified = verify(active, role: role, now: now, authored: nodes, boxes: boxes)
+                if mixedCaches[role]?.packets == active, verified != nil {
+                    mixedCaches[role]?.time = now
+                } else {
+                    mixedCaches[role] = (active, now, layers(active, role: role, header: header, now: now, authored: nodes,
+                                                             boxes: boxes, bounds: bounds, verified: verified))
+                }
+            }
+            guard let cache = mixedCaches[role]?.frame, let blocked = cache.blocked else { return nil }
+            let lift = role == .top
+                ? CaptionGeometry.lift(top: CGFloat(height - cache.bottom), bottom: CGFloat(height) - cache.top,
+                                       edge: CGFloat(height) - limit.rounded(.up), ceiling: 0)
+                : CaptionGeometry.lift(top: cache.top, bottom: CGFloat(cache.bottom), edge: limit.rounded(.down), ceiling: 0)
+            guard lift > 0, !blocked.contains(Int(lift)) else { return nil }
+            return (cache, role == .top ? lift : -lift)
         }
-        guard active.contains(where: { $0.plain }) else { return original() }
-        if mixedCache?.packets != active || mixedCache?.time != now {
-            let verified = verify(active, now: now, authored: nodes, boxes: boxes)
-            if mixedCache?.packets == active, verified != nil {
-                mixedCache?.time = now
-            } else {
-                mixedCache = (active, now, layers(active, header: header, now: now, authored: nodes,
-                                                  boxes: boxes, bounds: bounds, verified: verified))
+
+        let upper = movement(.top, topEdge)
+        let lower = movement(.bottom, edge)
+        if let (top, down) = upper, let (bottom, up) = lower {
+            // Each pass checks the other role at its authored position. Check where both would land.
+            let overlap = top.indices.contains { i in
+                bottom.indices.contains { j in
+                    boxes[i].offsetBy(dx: 0, dy: down).intersects(boxes[j].offsetBy(dx: 0, dy: up))
+                }
+            }
+            if !overlap {
+                let originalBottom = self.bottom
+                defer { self.bottom = originalBottom }
+                let moved = nodes.enumerated().map { index, node in
+                    var node = node
+                    if top.indices.contains(index) { node.dst_y += Int32(down) }
+                    if bottom.indices.contains(index) { node.dst_y += Int32(up) }
+                    return node
+                }
+                return composite(moved, width: width, height: height)
             }
         }
-        guard let cache = mixedCache?.frame, let blocked = cache.blocked else { return original() }
-        let lift = CaptionGeometry.lift(top: cache.top, bottom: CGFloat(cache.bottom), edge: edge, ceiling: 0)
-        guard lift > 0, !blocked.contains(Int(lift)) else { return original() }
+        guard let (cache, offset) = lower ?? upper else { return original() }
         placedImage = cache.sign
-        return (cache.dialogue.0, cache.dialogue.1.offsetBy(dx: 0, dy: -lift))
+        return (cache.dialogue.0, cache.dialogue.1.offsetBy(dx: 0, dy: offset))
     }
 
     /// Forgets the track, so the next file starts clean even when its track has the same key.
@@ -178,23 +217,25 @@ final class ASSSubtitles {
         track = nil
         trackKey = ""
         placedImage = nil
-        layout = nil
+        layouts.removeAll()
         buffer.removeAll()
         packets.removeAll()
         if let scratch { ass_free_track(scratch) }
         scratch = nil
-        mixedCache = nil
+        mixedCaches.removeAll()
         fed.removeAll()
         blocks.removeAll()
         image = nil
     }
 
-    private func plain(_ event: ASS_Event) -> Bool {
-        guard let track = track?.pointee, (0..<track.n_styles).contains(event.Style) else { return false }
+    private func dialogueEdge(_ event: ASS_Event) -> CaptionGeometry.Edge? {
+        guard let track = track?.pointee, (0..<track.n_styles).contains(event.Style) else { return nil }
         let style = track.styles[Int(event.Style)]
-        return CaptionGeometry.plainDialogue(text: string(event.Text), effect: string(event.Effect), marginV: Int(event.MarginV),
+        return [CaptionGeometry.Edge.bottom, .top].first { edge in
+            CaptionGeometry.plainDialogue(text: string(event.Text), effect: string(event.Effect), marginV: Int(event.MarginV),
                                              style: (Int(style.Alignment), Int(style.MarginV), style.Angle, string(style.FontName)),
-                                             playResY: max(0, Int(track.PlayResY)))
+                                             playResY: max(0, Int(track.PlayResY)), edge: edge)
+        }
     }
 
     private func string(_ c: UnsafeMutablePointer<CChar>?) -> String { c.map { String(cString: $0) } ?? "" }
@@ -238,7 +279,7 @@ final class ASSSubtitles {
         guard !overflow else { return }
         let interval = event.Start..<end
         let id = packets.count
-        packets.append(Packet(line: line, interval: interval, plain: plain(event), index: index))
+        packets.append(Packet(line: line, interval: interval, edge: dialogueEdge(event), index: index))
         var start = interval.lowerBound
         while start < interval.upperBound {
             let remaining = interval.upperBound - start
@@ -285,8 +326,8 @@ final class ASSSubtitles {
         return head.map { sequence(first: $0) { $0.pointee.next }.map { $0.pointee } } ?? []
     }
 
-    private func verify(_ active: [Packet], now: Int64, authored: [ASS_Image], boxes: [CGRect]) -> Layout? {
-        guard let layout, layout.active == active, layout.boxes == boxes,
+    private func verify(_ active: [Packet], role: CaptionGeometry.Edge, now: Int64, authored: [ASS_Image], boxes: [CGRect]) -> Layout? {
+        guard let layout = layouts[role], layout.active == active, layout.boxes == boxes,
               layout.distinct.allSatisfy({ i, j in !sameMask(authored[i], authored[j]) }),
               layout.runs.allSatisfy({ run in
                   guard let masks = isolated(run.packets, now: now), masks.map(rect) == run.boxes else { return false }
@@ -296,7 +337,7 @@ final class ASSSubtitles {
         return layout
     }
 
-    private func layers(_ active: [Packet], header: String, now: Int64, authored: [ASS_Image],
+    private func layers(_ active: [Packet], role: CaptionGeometry.Edge, header: String, now: Int64, authored: [ASS_Image],
                         boxes: [CGRect], bounds: CGRect, verified: Layout?) -> MixedFrame? {
         if splitRenderer == nil {
             splitRenderer = ass_renderer_init(library)
@@ -327,7 +368,7 @@ final class ASSSubtitles {
             }
             guard let dialogueImage = paint(text), let top = text.filter({ $0.w > 0 && $0.h > 0 }).map({ $0.dst_y }).min() else { return nil }
             let dialogueBottom = bottom
-            return MixedFrame(dialogue: dialogueImage, sign: paint(signs), top: CGFloat(max(0, top)), bottom: dialogueBottom, blocked: blocked)
+            return MixedFrame(dialogue: dialogueImage, sign: paint(signs), top: CGFloat(max(0, top)), bottom: dialogueBottom, indices: dialogue, blocked: blocked)
         }
 
         // Initial validation and cache hits use exactly the same coverage rule.
@@ -352,7 +393,7 @@ final class ASSSubtitles {
         }
 
         if let verified { return present(verified) }
-        layout = nil
+        layouts[role] = nil
         // Validate ownership against the actual authored paint list before caching a layout.
         // In libass 0.17.5 collision handling translates/clips nodes without changing their count.
         // ass_render_frame concatenates events by (Layer, ReadOrder). Isolate contiguous single-role
@@ -366,13 +407,14 @@ final class ASSSubtitles {
         var remaining = sorted[...], previousRole: Bool?
         while let first = remaining.first {
             let tied = remaining.prefix { order($0) == order(first) }
-            let role = tied.allSatisfy { $0.plain == first.plain } ? first.plain : nil
-            if let role, role == previousRole { slices[slices.count - 1].append(contentsOf: tied) }
+            let isDialogue = first.edge == role
+            let singleRole = tied.allSatisfy { ($0.edge == role) == isDialogue } ? isDialogue : nil
+            if let singleRole, singleRole == previousRole { slices[slices.count - 1].append(contentsOf: tied) }
             else { slices.append(Array(tied)) }
-            previousRole = role
+            previousRole = singleRole
             remaining = remaining.dropFirst(tied.count)
         }
-        let groups = slices.map { Dictionary(grouping: $0, by: \.plain) }
+        let groups = slices.map { Dictionary(grouping: $0) { $0.edge == role } }
         var runs: [RoleRun] = [], distinct: [(Int, Int)] = [], complexTie = false
         var cursor = 0
         var dialogue = IndexSet()
@@ -428,7 +470,8 @@ final class ASSSubtitles {
             for j in boxes.indices where !dialogue.contains(j) && !boxes[j].isEmpty {
                 let sign = boxes[j]
                 guard text.maxX >= sign.minX && sign.maxX >= text.minX else { continue }
-                let low = Int(text.minY - sign.maxY), high = Int(text.maxY - sign.minY)
+                let low = Int(role == .top ? sign.minY - text.maxY : text.minY - sign.maxY)
+                let high = Int(role == .top ? sign.maxY - text.minY : text.maxY - sign.minY)
                 if high >= 0 { blocked.insert(integersIn: max(0, low)...high) }
             }
         }
@@ -446,7 +489,7 @@ final class ASSSubtitles {
         // Static masks can fit through transparent padding (e.g. a three-line caption).
         // Allow only literal text and these time-independent escapes. Exclude full-height nodes:
         // an integer collision shift could change their clipped rows without changing their box.
-        if complexTie && !blocked.isEmpty && !blocked.contains(0) && boxes.allSatisfy({ $0.height < CGFloat(height) }),
+        if role == .bottom && complexTie && !blocked.isEmpty && !blocked.contains(0) && boxes.allSatisfy({ $0.height < CGFloat(height) }),
            active.allSatisfy({ packet in
                let event = track.pointee.events[packet.index]
                return string(event.Effect).isEmpty &&
@@ -457,7 +500,7 @@ final class ASSSubtitles {
             blocked = inkGuard(frame) ?? IndexSet(integer: 0)
         }
         let validated = Layout(active: active, boxes: boxes, runs: runs, distinct: distinct, dialogue: dialogue, blocked: blocked)
-        layout = validated
+        layouts[role] = validated
         return present(validated, prepared: prepared)
     }
 
@@ -536,6 +579,6 @@ final class ASSSubtitles {
     var placedImage: (CGImage, CGRect)? { nil }
     func clear() {}
     func render(key: String, header: String, fonts: [FontAttachment], cues: [SubtitleCue], time: Double,
-                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil) -> (CGImage, CGRect)? { nil }
+                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil, topEdge: CGFloat? = nil) -> (CGImage, CGRect)? { nil }
 }
 #endif
