@@ -797,7 +797,7 @@ internal class PlayerController(
   }
 
   /** The selected ASS/SSA track drawn by libass at the playing position (PlaybackEngine.renderAss). */
-  fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, force: Boolean): Int = engine?.renderAss(bitmap, topEdge, force) ?: -1
+  fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int = engine?.renderAss(bitmap, topEdge, minimumTextPixels, force) ?: -1
 
   /** Replays the plan as if it had just arrived. */
   private fun retry() {

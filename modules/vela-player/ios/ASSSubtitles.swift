@@ -57,6 +57,7 @@ final class ASSSubtitles {
     private var mixedCaches: [CaptionGeometry.Edge: (packets: [Packet], time: Int64, frame: MixedFrame?)] = [:]
     private var fontsLoaded = 0
     private var size = (pixels: CGSize.zero, storage: CGSize.zero)
+    private var fontScale = 1.0
     private var image: (CGImage, CGRect)?
     /// Where `image`'s lowest visible row ends, in frame pixels.
     private var bottom = 0
@@ -84,7 +85,8 @@ final class ASSSubtitles {
     /// new one starts a new libass track with its own header. Cues are the engine's raw event lines; the caller
     /// supplies the active cues again after a seek.
     func render(key: String, header: String, fonts: [FontAttachment], cues: [SubtitleCue], time: Double,
-                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil, topEdge: CGFloat? = nil) -> (CGImage, CGRect)? {
+                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil, topEdge: CGFloat? = nil,
+                minimumTextPixels: CGFloat = 0) -> (CGImage, CGRect)? {
         let now = Int64((time * 1000).rounded())
         if key != trackKey { reset(key: key, header: header) }
         if fonts.count > fontsLoaded {
@@ -132,6 +134,14 @@ final class ASSSubtitles {
             image = nil
             ass_set_frame_size(renderer, Int32(width), Int32(height))
             ass_set_storage_size(renderer, Int32(storage.width), Int32(storage.height))
+        }
+        let scale = dialogueScale(track.pointee, height: height, minimum: minimumTextPixels)
+        if scale != fontScale {
+            fontScale = scale
+            applyDialogueScale(renderer)
+            layouts.removeAll()
+            mixedCaches.removeAll()
+            image = nil
         }
         var change: Int32 = 0
         let first = ass_render_frame(renderer, track, now, &change)
@@ -226,6 +236,19 @@ final class ASSSubtitles {
         fed.removeAll()
         blocks.removeAll()
         image = nil
+    }
+
+    private func applyDialogueScale(_ renderer: OpaquePointer) {
+        let flags = fontScale > 1 ? ASS_OVERRIDE_BIT_SELECTIVE_FONT_SCALE : ASS_OVERRIDE_DEFAULT
+        ass_set_selective_style_override_enabled(renderer, Int32(flags.rawValue))
+        ass_set_font_scale(renderer, fontScale)
+    }
+
+    private func dialogueScale(_ track: ASS_Track, height: Int, minimum: CGFloat) -> Double {
+        guard minimum > 0, (0..<track.n_styles).contains(track.default_style) else { return 1 }
+        let style = track.styles[Int(track.default_style)]
+        let authored = style.FontSize * style.ScaleY * Double(height) / Double(track.PlayResY > 0 ? track.PlayResY : 288)
+        return authored.isFinite && authored > 0 ? max(1, Double(minimum) / authored) : 1
     }
 
     private func dialogueEdge(_ event: ASS_Event) -> CaptionGeometry.Edge? {
@@ -341,7 +364,9 @@ final class ASSSubtitles {
                         boxes: [CGRect], bounds: CGRect, verified: Layout?) -> MixedFrame? {
         if splitRenderer == nil {
             splitRenderer = ass_renderer_init(library)
-            if let splitRenderer { setFonts(splitRenderer) }
+            if let splitRenderer {
+                setFonts(splitRenderer)
+            }
         }
         if scratch == nil {
             ass_set_extract_fonts(library, 0)
@@ -352,6 +377,7 @@ final class ASSSubtitles {
         let width = Int(size.pixels.width.rounded()), height = Int(size.pixels.height.rounded())
         ass_set_frame_size(splitRenderer, Int32(width), Int32(height))
         ass_set_storage_size(splitRenderer, Int32(size.storage.width), Int32(size.storage.height))
+        applyDialogueScale(splitRenderer)
         let originalBottom = bottom
         defer { bottom = originalBottom }
 
@@ -579,6 +605,7 @@ final class ASSSubtitles {
     var placedImage: (CGImage, CGRect)? { nil }
     func clear() {}
     func render(key: String, header: String, fonts: [FontAttachment], cues: [SubtitleCue], time: Double,
-                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil, topEdge: CGFloat? = nil) -> (CGImage, CGRect)? { nil }
+                pixels: CGSize, storage: CGSize, edge: CGFloat? = nil, topEdge: CGFloat? = nil,
+                minimumTextPixels: CGFloat = 0) -> (CGImage, CGRect)? { nil }
 }
 #endif

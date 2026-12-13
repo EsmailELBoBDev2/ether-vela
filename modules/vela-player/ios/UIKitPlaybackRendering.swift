@@ -158,10 +158,11 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     private func drawText(_ cues: [SubtitleCue], rect: CGRect, picture: CGRect, textHeight: CGFloat) {
         let look = SubtitleAppearance.current
         // Drawn on every clock tick: only a change of cues, look or picture rebuilds the text.
-        let key = "\(cues.map(\.id))|\(look)|\(rect)|\(picture)|\(textHeight)"
+        let key = "\(cues.map(\.id))|\(look)|\(rect)|\(picture)|\(textHeight)|\(captionInsets.textMinimum)"
         guard key != textKey else { return }
         textKey = key
-        let height = min(max(12, textHeight * look.heightFraction), rect.height * 0.42)
+        let minimum = captionInsets.textMinimum * look.sizeFactor
+        let height = min(max(12, textHeight * look.heightFraction, minimum), rect.height * 0.42)
         let ink: UIColor = look.color == "yellow" ? UIColor(red: 1, green: 0.92, blue: 0.23, alpha: 1) : .white
         let base = UIFont.systemFont(ofSize: height, weight: .semibold)
         let shadow = NSShadow()
@@ -242,7 +243,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         let edge = CaptionGeometry.reservedEdge(picture: picture, available: available).map { ($0 - picture.minY) * scale }
         guard let (image, box) = styled.render(key: "\(track.id)|\(track.isExternal)", header: header, fonts: engine.fontAttachments,
                                                 cues: cues, time: time, pixels: pixels, storage: coded, edge: edge,
-                                                topEdge: available.minY > picture.minY ? (available.minY - picture.minY) * scale : nil) else {
+                                                topEdge: available.minY > picture.minY ? (available.minY - picture.minY) * scale : nil,
+                                                minimumTextPixels: captionInsets.textMinimum * SubtitleAppearance.current.sizeFactor * scale) else {
             placedCaption.isHidden = true
             styledCaption.isHidden = true
             return true

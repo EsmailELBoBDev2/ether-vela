@@ -1,3 +1,4 @@
+import { subtitleSizeFactor } from './preferences';
 import { captionDisplacement } from './caption-placement';
 import type { PGSDisplay, PGSBitmap } from './pgs';
 import type { SubtitlePreferences } from './types';
@@ -10,6 +11,7 @@ interface CaptionBox {
 }
 export interface SubtitleViewport extends CaptionBox {
   pictureHeight: number;
+  textMinimum?: number;
   authored?: CaptionBox;
   picture?: CaptionBox;
 }
@@ -71,8 +73,8 @@ export function paintText(
   viewport: SubtitleViewport,
 ) {
   if (viewport.width < 8 || viewport.height < 8) return;
-  const factor = { small: 0.75, medium: 1, large: 1.25, xl: 1.6 }[preferences.subtitleSize];
-  const preferredSize = Math.max(12, viewport.pictureHeight * 0.058) * factor;
+  const factor = subtitleSizeFactor[preferences.subtitleSize];
+  const preferredSize = Math.max(12, viewport.pictureHeight * 0.058, viewport.textMinimum ?? 0) * factor;
   let size = preferredSize;
   const font = (style: SubtitleTextStyle) =>
     `${style.italic ? 'italic ' : ''}${style.bold ? 'bold ' : ''}${size}px "Noto Sans", sans-serif`;

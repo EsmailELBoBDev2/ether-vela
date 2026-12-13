@@ -1,7 +1,8 @@
+import { assDialogueAtMinimum, type AssDialogueEvent, type AssDialogueStyle } from './ass-dialogue';
 import type { AssEventInput } from './cues';
 import { loadAssAssets, type AssAssets, type AssRendererPort } from './assets';
 export interface AssOutput {
-  render(time: number): void;
+  render(time: number, minimum: number): void;
   resize(width: number, height: number): void;
   dispose(): void;
 }
@@ -104,6 +105,35 @@ export async function createAssOutput(options: {
       }
     }
     let disposed = false;
+    let dialogue: { events: AssDialogueEvent[]; styles: AssDialogueStyle[]; texts: string[] } | undefined;
+    let requestedDialogue = false;
+    let lastSize = '';
+    const scriptHeight = Number(/^PlayResY:[ 	]*(\d+)/im.exec(options.content)?.[1]) || 288;
+    const sizeDialogue = (minimum: number) => {
+      if (!dialogue) {
+        if (!minimum || requestedDialogue) return;
+        requestedDialogue = true;
+        output.getStyles((styleError, styles) => {
+          if (disposed || styleError) return;
+          output.getEvents((eventError, events) => {
+            if (!disposed && !eventError) dialogue = { events, styles, texts: events.map(event => event.Text) };
+          });
+        });
+        return;
+      }
+      const frameHeight = options.canvas.height;
+      const key = `${minimum}:${frameHeight}`;
+      if (lastSize === key) return;
+      lastSize = key;
+      const { events, styles, texts } = dialogue;
+      events.forEach((event, index) => {
+        const text = assDialogueAtMinimum(event, styles[event.Style], scriptHeight, frameHeight, minimum);
+        if (texts[index] !== text) {
+          output.setEvent({ Text: text }, index);
+          texts[index] = text;
+        }
+      });
+    };
     const failed = () => {
       if (!disposed) options.onFailure();
     };
@@ -122,8 +152,10 @@ export async function createAssOutput(options: {
       throw options.signal.reason;
     }
     return {
-      render: (time) => {
-        if (!disposed && Number.isFinite(time)) output.setCurrentTime(true, time, 1);
+      render: (time, minimum) => {
+        if (disposed || !Number.isFinite(time)) return;
+        sizeDialogue(minimum);
+        output.setCurrentTime(true, time, 1);
       },
       resize: (width, height) => {
         if (!disposed) resize(width, height);

@@ -14,6 +14,7 @@ import {
   readSubtitlePreferences,
   validateSubtitlePreferences,
   updateSubtitlePreference,
+  subtitleSizeFactor,
 } from './preferences';
 import type {
   SubtitleContainer,
@@ -317,6 +318,7 @@ export class SubtitleSession {
             width: Math.round(width * scale),
             height: Math.round(height * scale),
             pictureHeight: v.pictureHeight * scale,
+            textMinimum: v.textMinimum === undefined ? undefined : v.textMinimum * scale,
           }
         : {
             authored: { x: picture.x * scale, y: picture.y * scale, width: picture.width * scale, height: picture.height * scale },
@@ -327,6 +329,7 @@ export class SubtitleSession {
             picture: { x: textPicture.x * scale, y: textPicture.y * scale,
               width: textPicture.width * scale, height: textPicture.height * scale },
             pictureHeight: v.pictureHeight * scale,
+            textMinimum: v.textMinimum === undefined ? undefined : v.textMinimum * scale,
           };
       if (ass && (origin?.x !== picture.x || origin?.y !== picture.y)) {
         origin = { x: picture.x, y: picture.y };
@@ -345,7 +348,7 @@ export class SubtitleSession {
       }
       return !previous || previous.x !== viewport.x || previous.y !== viewport.y ||
         previous.width !== viewport.width || previous.height !== viewport.height ||
-        previous.pictureHeight !== viewport.pictureHeight ||
+        previous.pictureHeight !== viewport.pictureHeight || previous.textMinimum !== viewport.textMinimum ||
         previous.picture?.x !== viewport.picture?.x || previous.picture?.y !== viewport.picture?.y ||
         previous.picture?.width !== viewport.picture?.width || previous.picture?.height !== viewport.picture?.height ||
         previous.authored?.x !== viewport.authored?.x || previous.authored?.y !== viewport.authored?.y ||
@@ -459,7 +462,7 @@ export class SubtitleSession {
           end,
           render: (stamp) => {
             if (surface.resize()) renderer.resize(surface.canvas.width, surface.canvas.height);
-            renderer.render(stamp);
+            renderer.render(stamp, (surface.viewport().textMinimum ?? 0) * subtitleSizeFactor[this.preferences.subtitleSize]);
           },
           dispose: () => {
             renderer.dispose();

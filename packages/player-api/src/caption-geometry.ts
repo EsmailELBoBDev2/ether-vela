@@ -13,3 +13,10 @@ export function captionAuthoredSize(width: number, height: number, aspect: numbe
   if (!(aspect > 0) || !Number.isFinite(aspect)) return { width, height };
   return { width: Math.min(width, height * aspect), height: Math.min(height, width / aspect) };
 }
+
+/** Match the phone's standard dialogue size in view points at the default viewer setting. */
+export function portraitCaptionMinimum(
+  width: number, height: number, touch: boolean, handsetLandscape = false,
+): number | undefined {
+  return touch && width > 0 && width < 600 && height > width && !handsetLandscape ? 16 : undefined;
+}

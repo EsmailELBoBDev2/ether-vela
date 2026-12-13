@@ -4,6 +4,7 @@
 #include "../jni_checks.h"
 #include "../../native/caption-lift/CaptionAss.h"
 #include "../../native/caption-lift/CaptionLift.h"
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@ typedef struct {
   ASS_Library *library;
   ASS_Renderer *renderer, *dialogueRenderer;
   int width, height, topEdge;
+  double fontScale;
   char *fontPath, *family;
 } Context;
 
@@ -200,7 +202,7 @@ ambiguous:
 // storageWidth/Height is the video's size, so scripts without PlayRes scale as the video does.
 JNIEXPORT jint JNICALL
 Java_app_ether_vela_player_AssNative_render(JNIEnv *env, jclass cls, jlong handle, jlong trackHandle, jlong timeMs,
-                                           jobject bitmap, jint storageWidth, jint storageHeight, jint topEdge, jboolean force) {
+                                           jobject bitmap, jint storageWidth, jint storageHeight, jint topEdge, jfloat minimumTextPixels, jboolean force) {
   (void)cls;
   Context *context = (Context *)(intptr_t)handle;
   if (!context || !trackHandle || !bitmap) return 0;
@@ -224,6 +226,24 @@ Java_app_ether_vela_player_AssNative_render(JNIEnv *env, jclass cls, jlong handl
     context->topEdge = topEdge;
   }
   Track *track = (Track *)(intptr_t)trackHandle;
+  const ASS_Track *full = track->full;
+  double scale = 1;
+  if (minimumTextPixels > 0 && full->default_style >= 0 && full->default_style < full->n_styles) {
+    const ASS_Style *style = &full->styles[full->default_style];
+    double authored = style->FontSize * style->ScaleY * context->height / (full->PlayResY > 0 ? full->PlayResY : 288);
+    if (authored > 0 && isfinite(authored)) scale = fmax(1, minimumTextPixels / authored);
+  }
+  if (context->fontScale != scale) {
+    int overrides = scale > 1 ? ASS_OVERRIDE_BIT_SELECTIVE_FONT_SCALE : ASS_OVERRIDE_DEFAULT;
+    ass_set_selective_style_override_enabled(context->renderer, overrides);
+    ass_set_font_scale(context->renderer, scale);
+    if (context->dialogueRenderer) {
+      ass_set_selective_style_override_enabled(context->dialogueRenderer, overrides);
+      ass_set_font_scale(context->dialogueRenderer, scale);
+    }
+    context->fontScale = scale;
+    force = JNI_TRUE;
+  }
   int changed = 0;
   ASS_Image *image = ass_render_frame(context->renderer, track->full, (long long)timeMs, &changed);
   if (!changed && !force) return 0;
