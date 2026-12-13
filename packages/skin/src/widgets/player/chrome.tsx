@@ -497,7 +497,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const guidedTV = guidedTvFocus();
   const backAction = showUpNext && state.routeFocused !== false ? 'menu'
     : info || (guidedTV && !state.disc)
-      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed)
+      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed && !state.backExits)
       : opened !== null && !state.disc ? 'menu' : 'exit';
 
   useShortcuts({
