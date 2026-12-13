@@ -3,14 +3,61 @@ import Foundation
 @main
 struct TVHDRCapabilityProbe {
     static func main() {
-        let permitsHDR = TVHDRCapability.permitsHDR
+        let state = TVHDRCapability.outputState
 
-        precondition(!permitsHDR(false, true, 2, 2), "An ineligible output cannot use HDR")
-        precondition(!permitsHDR(true, nil, nil, nil), "A cold probe needs a key window")
-        precondition(permitsHDR(true, true, 1, 1), "The system can switch from SDR when matching is enabled")
-        precondition(!permitsHDR(true, false, 1, 1), "A fixed SDR output must stay SDR")
-        precondition(permitsHDR(true, false, 2, 1), "Current EDR can identify a fixed HDR output")
-        precondition(permitsHDR(true, false, 1, 2), "Keep the configured output's potential EDR")
-        precondition(!permitsHDR(true, false, nil, nil), "Unknown headroom does not establish HDR output")
+        // Declaration.
+        precondition(state(false, true, 2, 2) == .sdr, "An ineligible output cannot use HDR")
+        precondition(state(true, nil, nil, nil) == .sdr, "A cold probe needs a key window")
+        precondition(state(true, nil, 2, 2) == .sdr, "Without a key window even headroom waits")
+        precondition(state(true, false, 2, 1) == .hdrProven, "Current EDR proves an HDR output")
+        precondition(state(true, false, 1, 2) == .hdrProven, "Potential EDR above 1 is still positive evidence")
+        precondition(state(true, false, 1, 1) == .hdrUnproven, "Headroom 1.0 with matching off is unknown, not SDR")
+        precondition(state(true, false, nil, nil) == .hdrUnproven, "Unread headroom is unknown, not SDR")
+        precondition(state(true, true, 1, 1) == .hdrUnproven, "Range matching at headroom 1.0 is unknown too (matching may be frame rate only)")
+        precondition(state(true, true, 2, 1) == .hdrProven, "Range matching with headroom is proven")
+        precondition(!TVHDROutputState.sdr.declaresHDR && TVHDROutputState.hdrUnproven.declaresHDR
+            && TVHDROutputState.hdrProven.declaresHDR, "Both HDR states declare the display's modes")
+
+        // Display rejection codes, as the engine classifies its masters.
+        let reject = TVHDRCapability.displayRejectionCode
+        let av = "AVFoundationErrorDomain"
+        let malformed = NSError(domain: "CoreMediaErrorDomain", code: -12642)
+        precondition(reject(NSError(domain: av, code: -11868), []) == -11868, "-11868 is a display rejection")
+        precondition(reject(NSError(domain: av, code: -11848), []) == -11848, "-11848 is a display rejection")
+        precondition(reject(NSError(domain: av, code: -11800), []) == nil, "Other failures are not")
+        precondition(reject(NSError(domain: NSURLErrorDomain, code: -1002), []) == nil, "A filtered master is about the playlist")
+        precondition(reject(nil, []) == nil, "No error, no rejection")
+        precondition(reject(NSError(domain: av, code: -11800, userInfo: [NSUnderlyingErrorKey: NSError(domain: av, code: -11868)]), []) == nil,
+                     "Only the item's own code counts, as in the engine")
+        precondition(reject(NSError(domain: av, code: -11848, userInfo: [NSUnderlyingErrorKey: malformed]), []) == nil,
+                     "A malformed playlist wrapped in -11848 is not about the display")
+        precondition(reject(NSError(domain: av, code: -11848), [-12642]) == nil, "Nor when the error log names -12642")
+        precondition(reject(NSError(domain: av, code: -11868), [-12938]) == -11868, "Other error log codes do not matter")
+
+        // What the server intends to deliver on a converted path.
+        let intends = TVHDRCapability.intendsHDRDelivery
+        let hdr: (id: String?, range: String?) = ("base", "hdr10"), dv: (id: String?, range: String?) = ("top", "DV")
+        let sdr: (id: String?, range: String?) = ("sdr", "sdr")
+        precondition(intends("hls", false, "hdr10", nil, []), "The target range")
+        precondition(intends("hls", false, "HLG", nil, []), "Ranges in any case")
+        precondition(!intends("hls", false, "sdr", nil, []), "An SDR target")
+        precondition(!intends("hls", false, "hdr10", nil, [hdr, sdr]), "Explicit SDR anywhere wins: AVPlayer could pick that rung")
+        precondition(intends("hls", false, nil, "base", [hdr, dv]), "The rendition the server opens with")
+        precondition(!intends("hls", false, nil, "base", [hdr, sdr]), "Not beside an SDR rung")
+        precondition(intends("hls", false, nil, nil, [hdr, dv]), "Neither stated: every rung HDR")
+        precondition(!intends("hls", false, nil, nil, [hdr, (id: "x", range: nil)]), "Neither stated: a rung without a range is unknown")
+        precondition(intends("hls", false, nil, "gone", [hdr]), "An opening rendition not in the ladder falls back to the ladder")
+        precondition(!intends("hls", false, nil, nil, []), "Nothing stated is unknown")
+        precondition(!intends("hls", true, "hdr10", nil, []), "An original over HLS is the engine's")
+        precondition(!intends("file", false, "hdr10", nil, []), "Only server HLS")
+
+        // When a display refusal restarts the start in SDR.
+        let restarts = TVHDRCapability.refusalRestartsInSDR
+        precondition(restarts(true, true, false, true, false), "Declared HDR, intended HDR, before a frame, eligible, settled")
+        precondition(!restarts(false, true, false, true, false), "An SDR declaration has nothing to drop")
+        precondition(!restarts(true, false, false, true, false), "Not when the server did not intend HDR")
+        precondition(!restarts(true, true, true, true, false), "Start-up only")
+        precondition(!restarts(true, true, false, false, false), "Not when the display is no longer HDR-eligible")
+        precondition(!restarts(true, true, false, true, true), "Not during a display mode switch")
     }
 }

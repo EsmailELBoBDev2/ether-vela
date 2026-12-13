@@ -3,22 +3,24 @@ import AVKit
 import os
 import UIKit
 
+@MainActor
 enum TVHDROutput {
     private static let logger = Logger(subsystem: "app.ether.vela", category: "HDRCapabilities")
 
-    @MainActor
+    /// The state behind the last declaration.
+    private(set) static var lastState = TVHDROutputState.sdr
+
     static func modes() -> AVPlayer.HDRMode {
         let eligible = AVPlayer.eligibleForHDRPlayback
         let modes = AVPlayer.availableHDRModes
-        let window = UIApplication.shared.connectedScenes.lazy
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let window = keyWindow
         let screen = window?.windowScene?.screen
         let matching = window?.avDisplayManager.isDisplayCriteriaMatchingEnabled
         let potential = screen?.potentialEDRHeadroom
         let current = screen?.currentEDRHeadroom
-        let output = TVHDRCapability.permitsHDR(
-            eligible: eligible, matching: matching, current: current, potential: potential
-        ) ? modes : []
+        let state = TVHDRCapability.outputState(eligible: eligible, matching: matching, current: current, potential: potential)
+        lastState = state
+        let output = state.declaresHDR ? modes : []
         logger.info("""
             eligibleForHDRPlayback=\(eligible) availableHDRModes=\(modes.rawValue) \
             potentialEDRHeadroom=\(potential.map { String(describing: $0) } ?? "unknown", privacy: .public) \
@@ -27,5 +29,14 @@ enum TVHDROutput {
             outputHDRModes=\(output.rawValue)
             """)
         return output
+    }
+
+    /// Whether the display is switching modes now, as the engine checks before it trusts a refusal.
+    static var switchingModes: Bool {
+        keyWindow?.avDisplayManager.isDisplayModeSwitchInProgress == true
+    }
+
+    private static var keyWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 }
