@@ -1084,9 +1084,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const toggledFlag = press?.action === 'toggle' && press.arg ? fill(press.arg, ctx, env) : '';
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
-    // More sits near the right edge. A sparse page may have no focusable control in that column.
-    const nextFocusDown = inHeader && press?.action === 'only' && pressArg === 'more'
-      ? use(SectionBodyFocus) : undefined;
+    // A floating header can sit outside the body engine's directional search. The body guide
+    // remembers the control that sent Up, and gives Home and More a matching way back down.
+    const entersBody = homeNav || (press?.action === 'only' && pressArg === 'more');
+    const nextFocusDown = inHeader && entersBody ? use(SectionBodyFocus) : undefined;
     const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
     const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (
