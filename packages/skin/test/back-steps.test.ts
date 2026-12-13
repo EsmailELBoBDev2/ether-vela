@@ -1,0 +1,166 @@
+import { expect, test } from 'bun:test';
+import { backSteps, windowStepEvent } from '../src/widgets/player/back-steps';
+import { routePressFocusEvent, PICTURE_TEST_ID } from '../src/widgets/player/remote-actions';
+import { keepsStageOnReveal } from '../src/widgets/player/stage-input';
+import { grantFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
+import type { Shortcuts } from '../src/widgets/player/keys';
+import type { PlayerPressFact } from '../src/tv-focus';
+
+// Replays of the Back hand-off overlap (r79 captures): the scope's press facts in delivered order and the
+// React Native key events, with the steps each produces. `seeks` are the hand-off's own steps; a key event
+// not swallowed goes to ordinary routing (keys.ts), which steps when it began on the picture or timeline.
+let at = 0;
+const fact = (id: number, type: string, phase: PlayerPressFact['phase'], origin = 'player-toggle'): PlayerPressFact =>
+  ({ id, type, phase, origin, at: at++ });
+const key = (eventType: string, eventKeyAction = 1) => ({ eventType, eventKeyAction });
+
+function replay(steps: (['fact', PlayerPressFact, boolean?] | ['key', { eventType: string; eventKeyAction: number }] | ['granted'] | ['abandoned'])[]) {
+  const b = backSteps();
+  const seeks: number[] = [];
+  const ordinary: string[] = [];
+  for (const step of steps) {
+    if (step[0] === 'fact') b.fact(step[1], step[2] ?? true);
+    else if (step[0] === 'key') { if (!b.swallows(step[1])) ordinary.push(step[1].eventType); }
+    else if (step[0] === 'granted') b.granted();
+    else b.abandoned();
+    // keys.ts takes a due step once the controls have hidden; here, at once.
+    const due = b.takeStep();
+    if (due) seeks.push(due);
+  }
+  return { seeks, ordinary };
+}
+
+const back = (id = 1): ['fact', PlayerPressFact][] => [['fact', fact(id, 'menu', 'began')], ['fact', fact(id, 'menu', 'ended')]];
+
+test('Back, Right on the toggle in the hand-off: the Right is the first step, once, and its key event goes nowhere else', () => {
+  const r = replay([...back(), ['fact', fact(2, 'right', 'began')], ['key', key('right', 0)], ['fact', fact(2, 'right', 'ended')], ['key', key('right')], ['granted'],
+    // The second Right begins on the picture: ordinary routing steps it.
+    ['fact', fact(3, 'right', 'began', 'player-stage-input')], ['fact', fact(3, 'right', 'ended', 'player-stage-input')], ['key', key('right')]]);
+  expect(r.seeks).toEqual([1]);
+  expect(r.ordinary).toEqual(['right', 'right']);
+  // Two steps in all: the hand-off's and ordinary routing's (the key-down of the first only reaches routing, which ignores it).
+});
+
+test('the same on the timeline: the hand-off steps once and the timeline does not step it again', () => {
+  const r = replay([...back(), ['fact', fact(2, 'left', 'began', 'player-scrub')], ['key', key('left')], ['fact', fact(2, 'left', 'ended', 'player-scrub')], ['granted']]);
+  expect(r.seeks).toEqual([-1]);
+  expect(r.ordinary).toEqual([]);
+});
+
+test('the key event may come before or after the end fact; either way one step and no duplicate', () => {
+  const before = replay([...back(), ['fact', fact(2, 'right', 'began')], ['key', key('right')], ['fact', fact(2, 'right', 'ended')]]);
+  const after = replay([...back(), ['fact', fact(2, 'right', 'began')], ['fact', fact(2, 'right', 'ended')], ['key', key('right')]]);
+  expect(before).toEqual({ seeks: [1], ordinary: [] });
+  expect(after).toEqual({ seeks: [1], ordinary: [] });
+});
+
+test('a cancelled or reset press steps nothing', () => {
+  expect(replay([...back(), ['fact', fact(2, 'right', 'began')], ['fact', fact(2, 'right', 'cancelled')]]).seeks).toEqual([]);
+  expect(replay([...back(), ['fact', fact(2, 'right', 'began')], ['fact', fact(2, 'right', 'reset')], ['fact', fact(2, 'right', 'ended')]]).seeks).toEqual([]);
+});
+
+test('a press that began before the Back ended (in fact order) is not the hand-off\'s', () => {
+  const r = replay([['fact', fact(1, 'menu', 'began')], ['fact', fact(2, 'right', 'began')], ['fact', fact(1, 'menu', 'ended')],
+    ['fact', fact(2, 'right', 'ended')], ['key', key('right')]]);
+  expect(r).toEqual({ seeks: [], ordinary: ['right'] });
+});
+
+test('only presses that began on an outgoing control: the picture, none and player-chrome are not', () => {
+  for (const origin of ['player-stage-input', 'none', 'player-chrome', '']) {
+    const r = replay([...back(), ['fact', fact(2, 'right', 'began', origin)], ['fact', fact(2, 'right', 'ended', origin)], ['key', key('right')]]);
+    expect(r).toEqual({ seeks: [], ordinary: ['right'] });
+  }
+});
+
+test('up, down and select in the hand-off are ordinary navigation', () => {
+  const r = replay([...back(), ['fact', fact(2, 'down', 'began')], ['fact', fact(2, 'down', 'ended')], ['key', key('down')],
+    ['fact', fact(3, 'select', 'began')], ['fact', fact(3, 'select', 'ended')], ['key', key('select')]]);
+  expect(r).toEqual({ seeks: [], ordinary: ['down', 'select'] });
+});
+
+test('a long press (held past the long-press recognizer) steps nothing', () => {
+  const r = replay([...back(), ['fact', fact(2, 'right', 'began')], ['key', key('longRight', 0)], ['key', key('longRight', 1)], ['fact', fact(2, 'right', 'ended')]]);
+  expect(r).toEqual({ seeks: [], ordinary: ['longRight', 'longRight'] });
+});
+
+test('no window without a Back that hides the controls, after the picture is granted, or once abandoned', () => {
+  // Settled: arrows with the controls hidden, no Back.
+  expect(replay([['fact', fact(2, 'right', 'began', 'player-stage-input')], ['fact', fact(2, 'right', 'ended', 'player-stage-input')], ['key', key('right')]]))
+    .toEqual({ seeks: [], ordinary: ['right'] });
+  // A Back that closes something else (the info card): the menu end opens nothing.
+  expect(replay([['fact', fact(1, 'menu', 'ended'), false], ['fact', fact(2, 'right', 'began'), false], ['fact', fact(2, 'right', 'ended'), false], ['key', key('right')]]))
+    .toEqual({ seeks: [], ordinary: ['right'] });
+  // +5..+20 ms: the picture was granted before the arrow began (on the picture).
+  expect(replay([...back(), ['granted'], ['fact', fact(2, 'right', 'began', 'player-stage-input')], ['fact', fact(2, 'right', 'ended', 'player-stage-input')], ['key', key('right')]]))
+    .toEqual({ seeks: [], ordinary: ['right'] });
+  // A press on a control after the grant (controls woken again) is ordinary navigation.
+  expect(replay([...back(), ['granted'], ['fact', fact(2, 'right', 'began')], ['fact', fact(2, 'right', 'ended')], ['key', key('right')]]))
+    .toEqual({ seeks: [], ordinary: ['right'] });
+  // Abandoned (a panel opened, a second Back): the press is ordinary again.
+  expect(replay([...back(), ['fact', fact(2, 'right', 'began')], ['abandoned'], ['fact', fact(2, 'right', 'ended')], ['key', key('right')]]))
+    .toEqual({ seeks: [], ordinary: ['right'] });
+});
+
+test('a press in the window still steps when it ends after the grant (the grant waits for it)', () => {
+  expect(replay([...back(), ['fact', fact(2, 'right', 'began')], ['granted'], ['fact', fact(2, 'right', 'ended')], ['key', key('right')]]))
+    .toEqual({ seeks: [1], ordinary: [] });
+});
+
+test('the swallow decision is the same for every listener of one key event', () => {
+  const b = backSteps();
+  b.fact(fact(1, 'menu', 'ended'), true);
+  b.fact(fact(2, 'right', 'began'), true);
+  const event = key('right');
+  expect(b.swallows(event)).toBe(true);
+  expect(b.swallows(event)).toBe(true);
+  // Another event of the same key has no press left to match.
+  expect(b.swallows(key('right'))).toBe(false);
+});
+
+test('a press that already stepped keeps its key event swallowed when the hand-off ends before that event arrives', () => {
+  expect(replay([...back(), ['fact', fact(2, 'right', 'began', 'player-scrub')], ['fact', fact(2, 'right', 'ended', 'player-scrub')], ['granted'], ['abandoned'], ['key', key('right')]]))
+    .toEqual({ seeks: [1], ordinary: [] });
+});
+
+test('an ended press whose key event never came stops swallowing at the next press end', () => {
+  // Without that bound it would swallow a later, unrelated Right on the picture.
+  expect(replay([...back(), ['fact', fact(2, 'right', 'began')], ['fact', fact(2, 'right', 'ended')], ['granted'], ['abandoned'],
+    ['fact', fact(3, 'right', 'began', 'player-stage-input')], ['fact', fact(3, 'right', 'ended', 'player-stage-input')], ['key', key('right')]]))
+    .toEqual({ seeks: [1], ordinary: ['right'] });
+});
+
+test('a window step is due once, kept until taken, and an abandoned hand-off drops it', () => {
+  const b = backSteps();
+  b.fact(fact(1, 'menu', 'ended'), true);
+  b.fact(fact(2, 'right', 'began'), true);
+  b.fact(fact(2, 'right', 'ended'), true);
+  expect(b.takeStep()).toBe(1);
+  expect(b.takeStep()).toBe(null);
+  b.fact(fact(3, 'menu', 'ended'), true);
+  b.fact(fact(4, 'left', 'began'), true);
+  b.fact(fact(4, 'left', 'ended'), true);
+  b.abandoned();
+  expect(b.takeStep()).toBe(null);
+});
+
+test('a window step is an ordinary picture step: the same seek and timeline reveal, and the picture is kept', () => {
+  try {
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+    setPlayerFocusHost({ requestFocus: grantFocus, onPressFact: () => () => {} });
+    const run = (event: Parameters<typeof routePressFocusEvent>[0]) => {
+      const calls: (string | number)[] = [];
+      const actions = { visible: false, seekBack: 10, seekForward: 10, wake: (f?: string) => calls.push(`wake:${f}`), seekBy: (n: number) => calls.push(n) } as unknown as Shortcuts;
+      const result = routePressFocusEvent(event, actions, null, null, 0);
+      return { owner: result.owner, calls };
+    };
+    const picture = run({ eventType: 'right', eventKeyAction: 1, focus: PICTURE_TEST_ID });
+    expect(run(windowStepEvent(1))).toEqual(picture);
+    expect(picture).toEqual({ owner: 'picture', calls: [10, 'wake:timeline'] });
+    expect(run(windowStepEvent(-1)).calls).toEqual([-10, 'wake:timeline']);
+    // Taken once the controls have hidden, the reveal keeps the picture, so a Right begun on it carries on.
+    expect(keepsStageOnReveal('timeline', { visible: false, systemFocus: true, pressFocus: true, holdsPressFocus: true, timelineReady: true })).toBe(true);
+  } finally {
+    setPlayerFocusHost({ requestFocus: grantFocus });
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});

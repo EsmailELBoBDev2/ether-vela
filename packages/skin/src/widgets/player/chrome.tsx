@@ -23,6 +23,7 @@ import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { onPlayerFocusOutcome, playerFocusRequests, TimelineFocusClaim } from './player-focus';
 import { handOff, playerElsewhere, type HandOffEvent } from './hand-off';
+import { playerBackSteps } from './back-steps';
 import { InfoCard } from './info-card';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
@@ -537,6 +538,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (step.claim === 'picture') requests.claim(PICTURE_TEST_ID, pictureRef.current, focusOwner);
     if (step.claim === 'timeline') requests.claim(SCRUBBER_TEST_ID, timelineRef.current, focusOwner);
     if (step.unkeep) setStageKept(false);
+    // The Back hand-off's steps (back-steps.ts): no press joins after the grant, and a step due is taken
+    // once the controls have hidden (keys.ts); any other end of the hand-off drops them.
+    if (event.type === 'outcome' && event.target === PICTURE_TEST_ID && step.hide && event.outcome === 'granted') playerBackSteps().granted();
+    else if (event.type === 'interrupt' || (!step.hiding && (step.release || step.hide))) playerBackSteps().abandoned();
     if (step.hide) {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-hide', event: event.type, outcome: event.type === 'outcome' ? event.outcome : undefined });
       idleHide.current();

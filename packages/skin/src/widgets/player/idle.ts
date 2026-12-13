@@ -8,6 +8,7 @@ import { PLAYER_CHROME_IDLE_MS, useIdleVisibility, type Idle } from './idle-visi
 import { pictureTouch } from './picture-tap';
 import { useRemote } from './remote';
 import { handleRemoteIdle } from './remote-event';
+import { playerBackSteps } from './back-steps';
 
 /** A television is watched from across the room and worked with a remote: it waits longer. */
 const IDLE_MS = Platform.isTV ? 6000 : PLAYER_CHROME_IDLE_MS;
@@ -50,7 +51,8 @@ export function useIdle(hold: boolean): Idle {
   // the chrome stands (hiding moves focus to the stage, which would otherwise wake it at once).
   // Only a completed press counts: a chrome brought up on Android's key-down would take the native
   // focus from the picture before the key-up, which the shortcuts read (remote-actions.ts).
-  useRemote(event => handleRemoteIdle(event, idle));
+  // A Back hand-off press's key event wakes nothing: the chrome is handing focus to the picture (back-steps.ts).
+  useRemote(event => { if (!playerBackSteps().swallows(event)) handleRemoteIdle(event, idle); });
 
   return idle;
 }

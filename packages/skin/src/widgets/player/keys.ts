@@ -5,7 +5,8 @@
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
-import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
+import { isTvFormFactor, playerFocusHost, reportsPressFocus, type FocusMove } from '../../tv-focus';
+import { playerBackSteps, windowStepEvent } from './back-steps';
 import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
@@ -230,8 +231,29 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     });
   }, [holdsBack]);
 
+  // The Back hand-off's steps (back-steps.ts): a Left or Right begun on a control while the controls hand
+  // focus to the picture is the first step. It is taken once the controls have hidden, routed as the same
+  // press on the picture: the same seek and timeline reveal a picture step makes.
+  useEffect(() => playerFocusHost().onPressFact?.(fact => {
+    const s = latest.current;
+    playerBackSteps().fact(fact, s.active !== false && s.backAction === 'controls');
+  }), []);
+  useEffect(() => {
+    if (visible) return;
+    const direction = playerBackSteps().takeStep();
+    if (!direction) return;
+    const result = routePressFocusEvent(windowStepEvent(direction), latest.current, timeline.current, handoff.current, performance.now());
+    handoff.current = result.handoff;
+    if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back-step', direction, owner: result.owner ?? null });
+  }, [visible]);
+
   useRemote(event => {
     const actions = latest.current;
+    // A Back hand-off press's own key event: its step is the hand-off's (above).
+    if (playerBackSteps().swallows(event)) {
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-router', type: event.eventType, keyAction: event.eventKeyAction ?? null, ignored: 'back-step' });
+      return;
+    }
     if (actions.active === false) {
       if (REMOTE_TRACE && (event.eventType === 'left' || event.eventType === 'right')) {
         traceRemoteEntry({ src: 'js-router', type: event.eventType, ignored: 'inactive' });
