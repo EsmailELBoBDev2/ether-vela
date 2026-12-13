@@ -6,7 +6,7 @@ import { grantFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus'
 import type { Shortcuts } from '../src/widgets/player/keys';
 import type { PlayerPressFact } from '../src/tv-focus';
 
-// Replays of the Back hand-off overlap (r79 captures): the scope's press facts in delivered order and the
+// Replays of the Back hand-off overlap (simulator captures): the scope's press facts in delivered order and the
 // React Native key events, with the steps each produces. `seeks` are the hand-off's own steps; a key event
 // not swallowed goes to ordinary routing (keys.ts), which steps when it began on the picture or timeline.
 let at = 0;
