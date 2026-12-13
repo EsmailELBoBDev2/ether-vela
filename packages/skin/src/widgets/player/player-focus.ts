@@ -52,7 +52,9 @@ export function playerRemote(scope: string, report: PlayerFocusReport, host: Pla
     onBackground,
     attach() {
       const facts = host.onPressFact?.(fact => {
-        if (fact.scope !== undefined && fact.scope !== scope) return;
+        // Only facts stamped with this player's token: an untagged fact (a scope whose token is not set yet)
+        // belongs to no player.
+        if (fact.scope !== scope) return;
         for (const listener of [...factListeners]) listener(fact);
       });
       const background = host.onBackground?.(() => { for (const listener of [...backgroundListeners]) listener(); });

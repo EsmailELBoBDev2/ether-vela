@@ -13,7 +13,7 @@
 // is not "held" for the pushed screens above it.
 import { useSyncExternalStore } from 'react';
 import { BackHandler, Platform, TVEventControl } from 'react-native';
-import { backHolds, type BackHoldOptions } from './back-holds';
+import { backHolds, playerMenuPresses, type BackDelivery, type BackHoldOptions, type NavigationOutcome, type PlayerMenuFacts } from './back-holds';
 import { systemTvFocus } from './tv-focus';
 import { REMOTE_TRACE, traceRemoteEntry } from './widgets/player/remote-trace';
 
@@ -38,9 +38,9 @@ const holds = backHolds({
 /**
  * While held, Back (Menu on tvOS) runs `onBack` first; it answers whether it handled the press. A
  * `route` hold runs after transient controls decline. A `fallback` hold runs before the host’s
- * `unhandled` callback.
+ * `unhandled` callback. `delivery.identified`: the press is one the player recorded (back-holds.ts).
  */
-export function holdBack(onBack: () => boolean, options: BackHoldOptions = {}): () => void {
+export function holdBack(onBack: (delivery: BackDelivery) => boolean, options: BackHoldOptions = {}): () => void {
   if (Platform.OS === 'web') return () => undefined;
   return holds.hold(onBack, options);
 }
@@ -51,25 +51,20 @@ export function useBackHeld(): boolean {
 }
 
 /** A screen's removal was prevented while Back was held: unless its press was already handled (tvOS's Menu
- * can reach both), it closes the innermost open thing, as Back would. False: a press of its own reached
- * nothing that took it, so the screen closes itself. */
-export function backFromNavigation(prevented?: { data?: { action?: { type?: string; payload?: unknown; source?: string } } }): boolean {
-  const taken = holds.fromNavigation();
+ * can reach both), it closes the innermost open thing, as Back would. `close`: a press of the player's own
+ * reached nothing that took it, so the screen closes itself; `dropped`: an unidentified removal (another
+ * press, a programmatic one) nothing took, which leaves the screen as it is. */
+export function backFromNavigation(prevented?: { data?: { action?: { type?: string; payload?: unknown; source?: string } } }): NavigationOutcome {
+  const outcome = holds.fromNavigation();
   if (REMOTE_TRACE) {
     const action = prevented?.data?.action;
-    traceRemoteEntry({ src: 'js-nav', type: action?.type ?? null, payload: action?.payload ?? null, source: action?.source ?? null, taken });
+    traceRemoteEntry({ src: 'js-nav', type: action?.type ?? null, payload: action?.payload ?? null, source: action?.source ?? null, outcome });
   }
-  return taken;
+  return outcome;
 }
 
-/** The player in front reports its Menu presses (Apple TV press facts) so each Back is told apart by its
- * press, not by time (back-holds.ts): `began` records it, a cancel or reset drops it (id 0: every one). */
-export function noteMenuPress(id: number, phase: 'began' | 'ended' | 'cancelled' | 'reset'): void {
-  if (phase === 'began') holds.menuPress(id);
-  else if (phase !== 'ended') holds.menuGone(id);
-}
-
-/** The player stopped reporting its presses (it left the front or went away). */
-export function forgetMenuPresses(): void {
-  holds.forgetPresses();
+/** A mounted player reports its Menu presses (Apple TV press facts) so each Back is told apart by its press,
+ * not by time (back-holds.ts), by its own scope. Returns `active` (in front or not) and the teardown. */
+export function hearMenuPresses(player: PlayerMenuFacts, owns: () => boolean) {
+  return playerMenuPresses(holds, player, owns);
 }

@@ -133,7 +133,7 @@ test('a player detached and attached again (its effects run again) still retries
   expect(heardIds).toEqual([1]);
 });
 
-test('facts without a scope (a host with a single scope) reach the player', () => {
+test('a fact without this player\'s token (untagged: a scope whose token is not set yet) reaches no player', () => {
   const listeners = new Set<(fact: PlayerPressFact) => void>();
   const host: PlayerFocusHost = {
     requestFocus: async () => 'granted' as const,
@@ -144,7 +144,9 @@ test('facts without a scope (a host with a single scope) reach the player', () =
   const seen: number[] = [];
   a.onPressFact(f => seen.push(f.id));
   listeners.forEach(listener => listener({ id: 7, type: 'right', phase: 'began', origin: 'player-toggle', at: 0 }));
-  expect(seen).toEqual([7]);
+  listeners.forEach(listener => listener({ id: 8, type: 'right', phase: 'began', origin: 'player-toggle', at: 0, scope: '' }));
+  listeners.forEach(listener => listener({ id: 9, type: 'right', phase: 'began', origin: 'player-toggle', at: 0, scope: 'front' }));
+  expect(seen).toEqual([9]);
 });
 
 test('each host adapter gets the claim through the shared requests and does its own focus operation', async () => {

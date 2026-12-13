@@ -77,9 +77,8 @@ test('the player is elsewhere on a route blur and when a panel opens, among the 
   expect(playerElsewhere({ ...here, ended: true })).toBe(true);
 });
 
-test('without press identity, a second hardware Back within the same-press window still reaches the player: it exits', () => {
-  // back-holds.ts dedupes a screen removal after a handled press (SAME_PRESS_MS) only when no press fact tells
-  // it apart (back-identity.test.ts); hardware Back events always reach the holds.
+test('a second Back within the same-press window still reaches the player and hides the controls', () => {
+  // back-holds.ts dedupes a screen removal after a handled press (SAME_PRESS_MS), not hardware Back presses.
   const listeners = new Set<() => boolean>();
   let clock = 0;
   const holds = backHolds({
@@ -89,14 +88,18 @@ test('without press identity, a second hardware Back within the same-press windo
   const press = () => [...listeners].reverse().some(handler => handler());
   let state = { hiding: false };
   const steps: unknown[] = [];
-  holds.hold(() => { const step = handOff(state, { type: 'back', laidOut: true, waits: true }); state = { hiding: step.hiding }; steps.push(step); return !step.exit; }, { route: true });
+  holds.hold(delivery => {
+    const step = handOff(state, { type: 'back', laidOut: true, waits: true, identified: delivery.identified });
+    state = { hiding: step.hiding }; steps.push(step); return !step.exit;
+  }, { route: true });
   expect(press()).toBe(true);
-  // The same press reaching the native stack is taken for it; the screen stays.
-  expect(holds.fromNavigation()).toBe(true);
+  // The same press reaching the native stack is ignored; the screen stays.
+  holds.fromNavigation();
   clock += 200;
-  // The second press: the hold declines it (exit), so Back goes on to leave the screen.
-  expect(press()).toBe(false);
-  expect(steps).toEqual([{ hiding: true, claim: 'picture' }, { hiding: false, release: true, exit: true }]);
+  expect(press()).toBe(true);
+  holds.fromNavigation();
+  expect(holds.held()).toBe(true);
+  expect(steps).toEqual([{ hiding: true, claim: 'picture' }, { hiding: false, release: true, hide: true }]);
 });
 
 test('the controls hidden another way (background, idle) end the hand-off and let its claim go', () => {
@@ -104,9 +107,11 @@ test('the controls hidden another way (background, idle) end the hand-off and le
   expect(handOff(idle, { type: 'hidden' })).toEqual({ hiding: false });
 });
 
-test('a second, distinct Back during the hand-off lets the claim go and exits', () => {
-  expect(handOff(hiding, { type: 'back', laidOut: true, waits: true })).toEqual({ hiding: false, release: true, exit: true });
-  expect(handOff(hiding, { type: 'back', laidOut: false, waits: true })).toEqual({ hiding: false, release: true, exit: true });
+test('a second Back during the hand-off lets the claim go: told apart by its press it exits, otherwise it hides the old way', () => {
+  for (const laidOut of [true, false]) {
+    expect(handOff(hiding, { type: 'back', laidOut, waits: true, identified: true })).toEqual({ hiding: false, release: true, exit: true });
+    expect(handOff(hiding, { type: 'back', laidOut, waits: true })).toEqual({ hiding: false, release: true, hide: true });
+  }
 });
 
 test('the timeline asks only while the picture is kept and no hand-off to the picture runs', () => {

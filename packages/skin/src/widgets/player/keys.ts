@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
 import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
 import type { PlayerRemote } from './player-focus';
-import { forgetMenuPresses, holdBack, noteMenuPress } from '../../menu-key';
+import { hearMenuPresses, holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
 import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
@@ -44,8 +44,9 @@ export interface Shortcuts {
   backAction: PlayerBackAction;
   closeInfo(): void;
   infoOpen?: boolean;
-  /** Back with the controls up; false when Back exits instead (a second Back during the hand-off). */
-  hideControls(): boolean | void;
+  /** Back with the controls up; false when Back exits instead (a second, identified press during the
+   * hand-off). `identified`: a press the player recorded (back-holds.ts), so distinct from the first. */
+  hideControls(identified?: boolean): boolean | void;
   /** Live watch takes its own keys first (up and down dial channels); answers whether it took one. */
   liveKey?(key: string): boolean;
   /** A live channel with a rewind window: the side presses step through it as on a film. */
@@ -226,14 +227,14 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   const holdsBack = shortcuts.backAction !== 'exit';
   useLayoutEffect(() => {
     if (!holdsBack) return;
-    return holdBack(() => {
+    return holdBack(delivery => {
       const s = latest.current;
-      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction });
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction, identified: delivery.identified });
       s.activity?.();
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
         case 'info': s.closeInfo(); return true;
-        case 'controls': handoff.current = null; return s.hideControls() !== false;
+        case 'controls': handoff.current = null; return s.hideControls(delivery.identified) !== false;
         case 'exit': return false;
       }
     });
@@ -263,18 +264,25 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const facts = remote.onPressFact(fact => {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-fact', id: fact.id, type: fact.type, phase: fact.phase, origin: fact.origin, pressAt: fact.at, owner: owns() });
       if (!owns()) return;
-      // Its Menu presses tell its Back deliveries apart (menu-key.ts); a reset may be any press.
-      if (fact.type === 'menu' || fact.phase === 'reset') noteMenuPress(fact.id, fact.phase);
       steps.fact(fact, latest.current.backAction === 'controls');
       takeBackSteps();
     });
-    const background = remote.onBackground(() => { steps.reset(); forgetMenuPresses(); });
-    return () => { facts(); background(); steps.reset(); forgetMenuPresses(); };
+    const background = remote.onBackground(() => steps.reset());
+    return () => { facts(); background(); steps.reset(); };
+  }, [remote]);
+  // Its Menu presses tell its Back deliveries apart (menu-key.ts), by its own scope: another player's
+  // mounting, blur or teardown leaves them alone.
+  const menuPresses = useRef<ReturnType<typeof hearMenuPresses> | null>(null);
+  useEffect(() => {
+    if (!remote) return;
+    const presses = hearMenuPresses(remote, () => backStepReadiness(latest.current).owner);
+    menuPresses.current = presses;
+    return () => { menuPresses.current = null; presses.stop(); };
   }, [remote]);
   useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
   useEffect(() => {
     if (remote) playerActiveChanged(remote.steps, active !== false);
-    if (active === false) forgetMenuPresses();
+    menuPresses.current?.active(active !== false);
   }, [active, remote]);
 
   useRemote(event => {

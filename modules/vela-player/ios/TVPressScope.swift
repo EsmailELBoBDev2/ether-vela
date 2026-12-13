@@ -306,7 +306,8 @@ final class TVPressScope: ExpoView {
         }
         let (scope, view) = first
         let pressing = scope.pressing
-        let lost = scope.lostPhases
+        // Lab trace only: read only while tracing.
+        let lost = traceRequest == nil ? "" : scope.lostPhases
         if pressing > 0 {
             traceRequest?(target, "declined", pressing, lost)
             return "declined"

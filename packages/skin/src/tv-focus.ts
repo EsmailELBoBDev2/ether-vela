@@ -145,7 +145,7 @@ export type FocusRequestResult = 'granted' | 'declined';
  * control it began on (`none`: unknown, not the picture) and its timestamp in ms. `reset`: the host stopped
  * hearing a press it still listed, or something may have changed for such a press; it keeps declining while
  * that press is down. Not an end, but like one a moment to ask again. `scope`: the player scope the press
- * began in (the token the player gave its Scope); absent on a host without scopes. */
+ * began in (the token the player gave its Scope). A fact without its player's token reaches no player. */
 export interface PlayerPressFact {
   id: number;
   type: string;

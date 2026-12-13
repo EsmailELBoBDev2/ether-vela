@@ -557,8 +557,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     }
     return step;
   });
-  // False: a second, distinct Back during the hand-off, which exits playback instead.
-  const hideToPicture = () => !idle.visible || !runHandOff({ type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits }).exit;
+  // False: a second press the player told apart from the first during the hand-off, which exits instead.
+  const hideToPicture = (identified = false) => !idle.visible
+    || !runHandOff({ type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits, identified }).exit;
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only
   // while the picture is kept (the reducer ignores the rest, so a repeated answer does nothing).
