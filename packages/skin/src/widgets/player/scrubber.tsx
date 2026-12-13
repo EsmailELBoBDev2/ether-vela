@@ -10,7 +10,7 @@
 import type { TrickplayFrame } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
@@ -23,6 +23,7 @@ import { SCRUBBER_TEST_ID, scrubberRemoteAction, type RemoteTimeline } from './r
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
+import { TimelineFocusClaim } from './player-focus';
 
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
@@ -56,7 +57,20 @@ interface Props {
 
 export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
-  const claim = useFocusClaim(preferred);
+  // A reveal from the kept picture asks for focus through the guarded request instead (chrome.tsx).
+  const claimByRequest = useContext(TimelineFocusClaim);
+  const claim = useFocusClaim(preferred && !claimByRequest);
+  const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
+  // Once per reveal: a later layout (a resize) must not take focus back.
+  const asked = useRef(false);
+  if (!preferred) asked.current = false;
+  const laidOut = useRef(false);
+  const askOnce = () => {
+    if (!preferred || asked.current || !claimByRequest || !laidOut.current) return;
+    asked.current = true;
+    claimByRequest(pressRef.current as never);
+  };
+  useEffect(askOnce, [preferred, claimByRequest]);
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
@@ -270,7 +284,9 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         disabled={disabled || duration <= 0}
         focusable={(look.tv || Platform.OS === 'web') && !disabled && duration > 0}
         testID={SCRUBBER_TEST_ID}
+        ref={pressRef}
         hasTVPreferredFocus={claim}
+        onLayout={claimByRequest ? () => { laidOut.current = true; askOnce(); } : undefined}
         {...(Platform.OS === 'web' ? { dataSet: { velaFocus: 'timeline' } } : {})}
         onFocus={() => {
           if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: true });

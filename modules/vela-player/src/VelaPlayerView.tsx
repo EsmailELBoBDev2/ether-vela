@@ -36,8 +36,6 @@ interface NativeModule {
   liveScrubSeek?: boolean;
   reportsPressFocus?: boolean;
   reportsFocusMoves?: boolean;
-  installFocusGuard?(): Promise<boolean>;
-  guardRemoteFocus?(id: string | null, handoff: string | null, controls: readonly string[]): void;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   traceRemote?(): Promise<void>;
   remoteTraceClock?(): number;
@@ -100,13 +98,6 @@ export const PlayerPressScope: ComponentType<ViewProps> | undefined = apple && P
 export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
 export const reportsPlayerPressFocus = () => nativeModule.reportsPressFocus === true;
 export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === true;
-
-/** Installs the native focus guard (Apple TV), once at startup; resolves whether it is in place. */
-export const installPlayerFocusGuard = async (): Promise<boolean> => (await nativeModule.installFocusGuard?.()) === true;
-/** While set, the control `id` keeps native focus as long as a press that began on it is down. */
-export const guardPlayerRemoteFocus = (id: string | null, handoff: string | null, controls: readonly string[]): void => {
-  nativeModule.guardRemoteFocus?.(id, handoff, controls);
-};
 
 /** Apple TV: asks focus for the player control `target` (its testID). Declined while a press that began
  * inside the player is down; rejects when no such control is mounted. Hosts without it grant. */

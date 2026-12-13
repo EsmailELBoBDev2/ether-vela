@@ -101,7 +101,7 @@ enum TVRemoteTrace {
         TVPressScope.traceRequest = { target, result, pressing, lost in
             trace(["ev": "focus-request", "target": target, "result": result, "pressing": pressing, "lost": lost])
         }
-        trace(["ev": "installed", "sendEvent": application, "focusGuard": TVRemotePresses.guarding, "emitter": emitter,
+        trace(["ev": "installed", "sendEvent": application, "emitter": emitter,
                "recognizers": recognizerCount, "pressScope": true])
     }
 

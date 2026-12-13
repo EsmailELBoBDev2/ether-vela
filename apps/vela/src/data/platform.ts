@@ -5,8 +5,8 @@ import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
 import { AppState, DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, guardPlayerRemoteFocus, installPlayerFocusGuard, onPlayerFocusMove, onPlayerPressFact, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
-import { grantFocus, noteInput, reportFocusMove, setPlayerFocusHost, setRemoteFocusGuard, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, onPlayerPressFact, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
+import { grantFocus, noteInput, reportFocusMove, setPlayerFocusHost, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
 import { screenArtWidth } from '../render-tier';
@@ -61,9 +61,6 @@ setPlayerFocusHost(appleTv
       },
     }
   : { requestFocus: grantFocus });
-if (appleTv) {
-  void installPlayerFocusGuard().then(installed => { if (installed) setRemoteFocusGuard(guardPlayerRemoteFocus); }, () => {});
-}
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
 else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
 noteInput(Platform.isTV ? 'remote' : 'touch');

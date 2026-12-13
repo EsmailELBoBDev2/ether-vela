@@ -1,7 +1,8 @@
 // The player's one set of focus requests (focus-request.ts) on this host's request and press facts
 // (tv-focus.ts), dropped when the host says the app left the foreground. Created by the first caller (the player's chrome,
 // as it mounts, so press facts are heard from then on). Outcome listeners subscribe and unsubscribe on their own.
-import { playerFocusHost } from '../../tv-focus';
+import { createContext } from 'react';
+import { playerFocusHost, type FocusTargetRef } from '../../tv-focus';
 import { focusRequests, type FocusRequestOutcome, type FocusRequests } from './focus-request';
 
 type Reporter = (target: string, outcome: FocusRequestOutcome, reason?: string) => void;
@@ -24,3 +25,8 @@ export function playerFocusRequests(): FocusRequests {
   }
   return shared;
 }
+
+/** Set by the chrome while the timeline's focus is to be asked for through the guarded request (a reveal
+ * from the kept picture on a host with press facts) rather than as the timeline's preferred focus: the
+ * timeline calls it with its view once laid out. */
+export const TimelineFocusClaim = createContext<((ref: FocusTargetRef | null) => void) | null>(null);

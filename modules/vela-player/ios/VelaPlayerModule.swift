@@ -196,14 +196,6 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("requestFocus") { (target: String) throws -> String in
             try MainActor.assumeIsolated { try TVPressScope.requestFocus(target) }
         }.runOnQueue(.main)
-        // A guard that keeps the player's picture focused while a press begun on it is down: React Native's
-        // focus requests wait for the press to end (TVRemotePresses). Resolves whether it is installed.
-        AsyncFunction("installFocusGuard") { () -> Bool in
-            MainActor.assumeIsolated { TVRemotePresses.install() }
-        }.runOnQueue(.main)
-        Function("guardRemoteFocus") { (id: String?, handoff: String?, controls: [String]?) in
-            TVRemotePresses.guardFocus(id, handoff: handoff, controls: controls ?? [])
-        }
         // Lab builds with the remote trace on (TVRemoteTrace); never called otherwise.
         AsyncFunction("traceRemote") {
             MainActor.assumeIsolated { TVRemoteTrace.install() }
