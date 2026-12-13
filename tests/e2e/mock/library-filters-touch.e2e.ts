@@ -37,6 +37,26 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
       await page.getByTestId('library-filters').first().waitFor();
       await page.getByTestId('vela-launch').waitFor({ state: 'detached' });
 
+      if (skin === 'Index') {
+        const topInset = await page.evaluate(() => {
+          const probe = document.createElement('div');
+          probe.style.paddingTop = 'env(safe-area-inset-top)';
+          document.body.append(probe);
+          const inset = Number.parseFloat(getComputedStyle(probe).paddingTop);
+          probe.remove();
+          return inset;
+        });
+        const rail = await page.getByTestId('index-rail-header').boundingBox();
+        const back = await page.getByTestId('index-library-back').boundingBox();
+        const search = await page.getByTestId('index-header-search').boundingBox();
+        if (!rail || !back || !search) throw new Error('Index header controls are hidden');
+        expect(rail.y).toBeGreaterThanOrEqual(topInset);
+        expect(back.y).toBeGreaterThanOrEqual(topInset);
+        expect(search.y).toBeGreaterThanOrEqual(topInset);
+        expect(search.x + search.width).toBeLessThanOrEqual(back.x);
+        expect(search.width).toBeGreaterThanOrEqual(44);
+        expect(search.height).toBeGreaterThanOrEqual(44);
+      }
       if (skin === 'Lounge') {
         const search = page.getByTestId('nav-search');
         const searchDisc = await page.getByTestId('header-search-disc').boundingBox();
@@ -47,6 +67,20 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
         expect(searchDisc.y + searchDisc.height / 2).toBe(avatarDisc.y + avatarDisc.height / 2);
         expect(target.width).toBeGreaterThanOrEqual(44);
         expect(target.height).toBeGreaterThanOrEqual(44);
+
+        await profile.focus();
+        const rim = page.getByTestId('header-avatar-disc-rim');
+        await expect.poll(() => rim.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+        expect(await rim.boundingBox()).toEqual(avatarDisc);
+
+        const heading = await page.getByRole('heading', { name: 'Movies', exact: true }).boundingBox();
+        const poster = await page.locator('[data-vela-library-grid] [data-testid^="title-"]').first().boundingBox();
+        const firstTab = await page.getByRole('tab', { name: 'Recommendations', exact: true }).boundingBox();
+        const header = await page.getByRole('navigation', { name: 'Main', exact: true }).boundingBox();
+        if (!heading || !header || !poster || !firstTab) throw new Error('Lounge library chrome is hidden');
+        expect(heading.y - header.y - header.height).toBeGreaterThanOrEqual(24);
+        expect(Math.abs(firstTab.x - heading.x)).toBeLessThanOrEqual(5);
+        expect(heading.x).toBe(poster.x);
       }
 
       // The responsive toolbar can have a second copy outside the viewport.

@@ -290,9 +290,10 @@ const headerDisc = (testId: string, content: Node): BoxNode => ({
     content,
     {
       type: 'box',
+      testId: `${testId}-rim`,
       style: {
         position: 'absolute',
-        inset: '-3px',
+        inset: '0px',
         'border-radius': '999px',
         border: '3px solid $ink',
         'pointer-events': 'none',

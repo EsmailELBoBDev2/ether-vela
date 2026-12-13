@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.25';
+const version = '1.0.26';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
@@ -57,6 +57,7 @@ const plain = (text: string, press: { action: 'home' | 'search' | 'live' | 'mana
 
 const searchButton: BoxNode = {
   ...plain('{s:search}', { action: 'search' }, [{ test: 'env.viewer' }]),
+  testId: 'index-header-search',
   style: { display: 'flex', width: '44px', height: '44px', 'align-items': 'center', 'justify-content': 'center', 'border-radius': '6px' },
   children: [{ type: 'icon', symbol: 'search', style: { width: '18px', height: '18px' } }],
 };
@@ -66,6 +67,7 @@ const nav: Node = {
   type: 'box',
   role: 'navigation',
   label: '{s:mainNavigation}',
+  testId: 'index-rail-header',
   ...responsive(
     {
       display: 'flex',
@@ -80,14 +82,16 @@ const nav: Node = {
   ),
   children: [
     {
-      type: 'image',
-      src: 'assets/brand/vela-lockup-paper.svg',
-      alt: '{s:vela}',
-      style: { width: '58px', height: '22px' },
+      type: 'box',
+      style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', 'justify-content': 'space-between', width: '100%', gap: '12px' },
+      small: { width: 'auto' },
+      children: [
+        { type: 'image', src: 'assets/brand/vela-lockup-paper.svg', alt: '{s:vela}', style: { width: '58px', height: '22px' } },
+        searchButton,
+      ],
     },
     plain('{s:home}', { action: 'home' }, [{ test: 'env.viewer' }]),
-    { type: 'box', style: { flex: '1' } },
-    { ...searchButton, when: [small, { test: 'env.viewer' }] },
+    { type: 'box', style: { display: 'none' }, small: { display: 'flex', flex: '1' } },
     // The reader's plate (their avatar where the server gives one, else their initial) and name opens
     // their menu: the profile menu primitive, printed plain below.
     { type: 'box', id: 'index-profile', when: [{ test: 'env.viewer' }], press: { action: 'toggle', arg: 'menu' }, label: '{s:profile}', testId: 'profile-menu',
@@ -126,12 +130,13 @@ const shell: Node = {
       'flex-direction': 'row',
       height: '100%',
       'min-height': '0px',
+      'padding-top': 'env(safe-area-inset-top)',
       'background-color': '$page',
       color: '$ink',
       'color-scheme': 'light',
       'font-family': serif,
     } as Style,
-    { 'flex-direction': 'column' },
+    { 'flex-direction': 'column', 'padding-top': '0px' },
   ),
   children: [
     // Wide: a scrollable reading rail. Small: the bar and horizontal library strip.
@@ -169,14 +174,12 @@ const shell: Node = {
         width: '100%',
       } as Style,
     },
-    { type: 'box', role: 'navigation', label: '{s:search}', when: [wide, { test: 'env.viewer' }],
-      style: { position: 'absolute', top: '12px', right: '20px', 'z-index': '20' }, children: [searchButton] },
     // A press outside the reader's menu closes it (and goes nowhere else).
     { type: 'box', when: [{ test: 'env.viewer' }, { test: 'flag:menu' }], press: { action: 'close', arg: 'menu' }, label: '{s:close}', testId: 'profile-menu-dismiss',
       style: { position: 'absolute', top: '0px', right: '0px', bottom: '0px', left: '0px', 'z-index': '29', 'background-color': 'transparent' } },
     { type: 'profileMenu', when: [{ test: 'env.viewer' }, { test: 'flag:menu' }], role: 'dialog', label: '{s:profile}', escape: 'menu', returnFocus: 'index-profile',
       ...responsive(
-        { position: 'absolute', top: '12px', left: `calc(${railWidth} + 12px)`, 'z-index': '30', width: '17rem', 'max-height': 'calc(100vh - 24px)', 'overflow-y': 'auto',
+        { position: 'absolute', top: 'calc(env(safe-area-inset-top) + 12px)', left: `calc(${railWidth} + 12px)`, 'z-index': '30', width: '17rem', 'max-height': 'calc(100vh - 24px)', 'overflow-y': 'auto',
           'box-sizing': 'border-box', padding: '12px 16px', display: 'flex', 'flex-direction': 'column', gap: '2px',
           'background-color': '$field', border: '1px solid $line', 'box-shadow': '4px 4px 0px $rail' } as Style,
         { top: '100px', left: '12px', right: '12px', width: 'auto', 'max-height': 'calc(100vh - 112px)' },
@@ -443,6 +446,7 @@ const library: Node = {
       when: [ready],
       press: { action: 'home' },
       label: '{s:back}',
+      testId: 'index-library-back',
       style: bordered,
       ...borderedStates,
       children: [{ type: 'text', text: '{s:back}' }],

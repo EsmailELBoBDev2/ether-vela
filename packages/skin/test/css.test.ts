@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 import type { Measure } from '../src/css';
+import index from '@vela/protocol/fixtures/skins/index/document';
+import { resolveDocument } from '../src/resolve';
 
 // css.ts asks react-native which platform it draws on; the real package is Flow source Bun
 // cannot load, so provide the platform here.
@@ -69,6 +71,15 @@ describe('length expressions', () => {
     expect(length('env(safe-area-inset-top)', m)).toBe(47);
     expect(length('calc(env(safe-area-inset-bottom) + 8px)', m)).toBe(42);
     expect(length('max(env(safe-area-inset-left), 16px)', m)).toBe(16);
+  });
+
+  test('Index moves its wide shell below the host top inset', () => {
+    const shell = resolveDocument(index, 1200).shell!;
+    const padding = shell.base.style['padding-top'];
+    if (typeof padding !== 'string') throw new Error('Expected Index shell top padding');
+    expect(length(padding, measure(1200, 1920))).toBe(47);
+    const withoutInset = { ...m, viewport: { ...m.viewport, insets: { ...m.viewport.insets, top: 0 } } };
+    expect(length(padding, withoutInset)).toBe(0);
   });
 
   test('page header clearance uses measured layout points and composes with spacing', () => {

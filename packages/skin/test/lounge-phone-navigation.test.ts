@@ -65,7 +65,7 @@ test('Lounge header discs share a square frame and a centered focus ring at ever
       expect(disc.base.style['background-image']).toBe(searchDisc.base.style['background-image']);
       if (disc.kind !== 'box') throw new Error('Expected a box for the header disc');
       const ring = disc.children.find(child => child.base.groupFocus?.opacity === '1');
-      expect(ring?.base.style).toMatchObject({ position: 'absolute', inset: '-3px', opacity: '0' });
+      expect(ring?.base.style).toMatchObject({ position: 'absolute', inset: '0px', opacity: '0' });
     }
   }
 });
