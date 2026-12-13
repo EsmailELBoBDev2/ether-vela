@@ -157,7 +157,10 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const [closing, setClosing] = useState(false);
   // A remote Back dismisses the chrome. The player's explicit Close can leave with chrome showing.
   const backHeld = useBackHeld();
-  const allowClose = usePreventRemove(focused && backHeld && !closing, backFromNavigation);
+  // A prevented removal goes to Back's holds; when its own press reached nothing that took it (a second
+  // Back), the route closes itself, once, the way its Close does.
+  const closeRef = useRef<() => void>(() => {});
+  const allowClose = usePreventRemove(focused && backHeld && !closing, event => { if (!backFromNavigation(event)) closeRef.current(); });
 
   const local = session.view.plan?.sessionId.startsWith('local-') === true;
   const offline = useVelaState(state => state.auth.phase === 'offline');
@@ -250,6 +253,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     stop();
     backToOrigin(offline || local ? '/downloads' : '/');
   }, [allowClose, stop, offline, local]);
+  closeRef.current = close;
 
   const openAfterEnd = async (titleId: string, endedSessionId: string) => {
     if (!navigation.isFocused() || store.getState().playback.sessionId !== endedSessionId) return;

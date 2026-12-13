@@ -555,8 +555,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-hide', event: event.type, outcome: event.type === 'outcome' ? event.outcome : undefined });
       idleHide.current();
     }
+    return step;
   });
-  const hideToPicture = () => { if (idle.visible) runHandOff({ type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits }); };
+  // False: a second, distinct Back during the hand-off, which exits playback instead.
+  const hideToPicture = () => !idle.visible || !runHandOff({ type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits }).exit;
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only
   // while the picture is kept (the reducer ignores the rest, so a repeated answer does nothing).

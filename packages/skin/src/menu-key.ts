@@ -50,12 +50,26 @@ export function useBackHeld(): boolean {
   return useSyncExternalStore(holds.subscribe, holds.held, () => false);
 }
 
-/** A screen's removal was prevented while Back was held: unless the press was already handled
- * (tvOS's Menu reaches both), it closes the innermost open thing, as Back would. */
-export function backFromNavigation(prevented?: { data?: { action?: { type?: string; payload?: unknown; source?: string } } }): void {
+/** A screen's removal was prevented while Back was held: unless its press was already handled (tvOS's Menu
+ * can reach both), it closes the innermost open thing, as Back would. False: a press of its own reached
+ * nothing that took it, so the screen closes itself. */
+export function backFromNavigation(prevented?: { data?: { action?: { type?: string; payload?: unknown; source?: string } } }): boolean {
+  const taken = holds.fromNavigation();
   if (REMOTE_TRACE) {
     const action = prevented?.data?.action;
-    traceRemoteEntry({ src: 'js-nav', type: action?.type ?? null, payload: action?.payload ?? null, source: action?.source ?? null });
+    traceRemoteEntry({ src: 'js-nav', type: action?.type ?? null, payload: action?.payload ?? null, source: action?.source ?? null, taken });
   }
-  holds.fromNavigation();
+  return taken;
+}
+
+/** The player in front reports its Menu presses (Apple TV press facts) so each Back is told apart by its
+ * press, not by time (back-holds.ts): `began` records it, a cancel or reset drops it (id 0: every one). */
+export function noteMenuPress(id: number, phase: 'began' | 'ended' | 'cancelled' | 'reset'): void {
+  if (phase === 'began') holds.menuPress(id);
+  else if (phase !== 'ended') holds.menuGone(id);
+}
+
+/** The player stopped reporting its presses (it left the front or went away). */
+export function forgetMenuPresses(): void {
+  holds.forgetPresses();
 }

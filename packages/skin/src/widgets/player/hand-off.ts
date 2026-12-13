@@ -10,7 +10,8 @@
 // retry a press fact brings. Anything that takes the player elsewhere meanwhile (a panel, Up Next, a
 // failure, playback ending, the route losing focus, the picture going away, the controls hidden another
 // way) ends the hand-off and lets its request go without hiding; the first five also end a timeline
-// hand-off (below). A second Back hides the old way.
+// hand-off (below). A second, distinct Back during the hand-off lets its request and steps go and exits
+// playback.
 // While a hand-off runs, the chrome does not idle out (hold.ts `active`).
 //
 // A timeline revealed from the kept picture asks for focus the same way, unless a hand-off to the
@@ -42,6 +43,8 @@ export interface HandOffStep {
   hide?: boolean;
   /** Let the kept picture go. */
   unkeep?: boolean;
+  /** A distinct second Back: Back exits playback (the hold declines it, so the screen closes). */
+  exit?: boolean;
 }
 
 export function handOff(state: { hiding: boolean }, event: HandOffEvent): HandOffStep {
@@ -49,7 +52,7 @@ export function handOff(state: { hiding: boolean }, event: HandOffEvent): HandOf
   switch (event.type) {
     case 'back':
       if (!event.waits && !hiding) return { hiding: false, claim: 'picture', hide: true };
-      if (hiding) return { hiding: false, release: true, hide: true };
+      if (hiding) return { hiding: false, release: true, exit: true };
       return event.laidOut ? { hiding: true, claim: 'picture' } : { hiding: true };
     case 'laidOut':
       return hiding ? { hiding, claim: 'picture' } : { hiding };
