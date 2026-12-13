@@ -34,11 +34,11 @@ export function libraryStatusShown(env: Pick<Env, 'route' | 'load' | 'library'>)
  * (`queryKey`: sort, direction, filters, search, tab and collection as requested, never a server's
  * echo of them), the view and tab, and the tab's search and live filter. A further page, a letter
  * jump's window and a refresh keep it. Undefined while the answer is read (the earlier one shows then
- * under the new controls), and on Live until its own answer has come (`liveAnswered`). */
+ * under the new controls), and while the page cannot yet say which request its answer is for (`requestKnown`). */
 export function libraryAnswerKey(env: Pick<Env, 'route' | 'load' | 'library'>): string | undefined {
   const page = env.library;
   const model = page?.model;
-  if (env.route !== 'library' || env.load !== 'ready' || !page || !model || page.loading || page.viewLoad !== 'ready' || page.liveAnswered === false) return undefined;
+  if (env.route !== 'library' || env.load !== 'ready' || !page || !model || page.loading || page.viewLoad !== 'ready' || page.requestKnown === false) return undefined;
   // Without the app's own key, the answer's fields, written the same however an answer spells the
   // same query: a missing value as its empty one, facets by field with values sorted, empty ones left out.
   const asked = page.queryKey ?? (() => {

@@ -8,7 +8,7 @@ import type { Env } from '@vela/skin';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
 import { watchViewerVisibility } from '../data/viewer-visibility';
 import { useSectionFocus } from '../section-focus';
-import { asQueried, jumpIndexEligible, libraryAnswerQuery, queryForLibraryTab, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
+import { asQueried, jumpIndexEligible, libraryAnswerQuery, libraryRequestKnown, queryForLibraryTab, rejectedSavedFilters, withoutLibraryFilters } from './library-query';
 import { libraryExtras, noPart, viewPart, type Part } from './library-parts';
 
 type CollectionsPart = Part<CollectionPage> & { firstPage?: CollectionPage };
@@ -31,7 +31,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
   const store = useVela();
   // The library list is published again once a server without declared tabs has been probed.
   const destinations = useVelaState(state => state.libraries.value);
-  const declaredTabs = destinations?.find(library => library.id === id)?.tabs;
+  const declared = destinations?.find(library => library.id === id);
+  const declaredTabs = declared?.tabs;
   const canRecommend = store.catalogue.libraryRecommendationsAvailable;
   const canJump = store.catalogue.libraryJumpIndexAvailable;
   const liveAvailable = useVelaState(state => state.home.value?.libraryLiveAvailable ?? false);
@@ -323,14 +324,14 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       extras,
       jumpBuckets,
       jumpStart: jumpEligible ? browseQuery.start : undefined,
-      queryKey: libraryAnswerQuery(id, browseQuery),
+      queryKey: libraryAnswerQuery(id, browseQuery, declared?.browse),
       // Only the reset reads this: viewLoad keeps reporting the earlier Live answer as before.
-      liveAnswered: usableView !== 'live' || (liveState.key === liveKey && !liveState.loading),
+      requestKnown: libraryRequestKnown(browseQuery, declared?.browse) && (usableView !== 'live' || (liveState.key === liveKey && !liveState.loading)),
       // Only the part the view shows: Recommended never waits on, or fails with, collections.
       extrasLoading: extrasView && (!part || part.load === 'idle' || part.load === 'loading'),
       extrasFailed: extrasView && (part?.load === 'failed' || !!part?.moreFailed),
     };
-  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, jump, jumpKey, id]);
+  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, jump, jumpKey, id, declared?.browse]);
 
   const failed = current?.load === 'failed';
   const load: Env['load'] = failed ? 'failed' : page.model ? 'ready' : 'loading';

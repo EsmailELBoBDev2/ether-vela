@@ -31,8 +31,10 @@ export interface LibraryPage {
    * its search left out): sort and direction as requested, filters, search, tab and collection. A
    * library starts its results at the top when the answer to another of these settles. */
   queryKey?: string;
-  /** False while Live shows an earlier answer under a new search or filter, before its own has come. */
-  liveAnswered?: boolean;
+  /** False while the page cannot yet say which request its answer is for: Live showing an earlier
+   * answer under a new search or filter before its own has come, or a sort or direction left to a
+   * library default that the library list has not declared yet. Only the reset to the top reads it. */
+  requestKnown?: boolean;
   /** The view on show: the current sort and filters' answer, or while it is read, the last one. */
   model?: LibraryModel;
   /** The first page of the current sort and filters is being read. */
