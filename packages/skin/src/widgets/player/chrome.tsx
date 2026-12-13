@@ -843,9 +843,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   // Kept only while the timeline is still a hand-off target, rechecked each render (stage-input.ts).
   const kept = stageStillKept(stageKept, timelineFacts);
-  const stageInput = stageInputMounted({ tv: Platform.isTV, visible: idle.visible, kept: kept || hiding, upNext: showUpNext, failed: !!failed });
+  const stageInput = stageInputMounted({ tv: isTvFocus(), visible: idle.visible, kept: kept || hiding, upNext: showUpNext, failed: !!failed });
   // Kept through a reveal, the view is no destination of its own for accessibility.
-  const stageHidden = Platform.isTV && idle.visible && stageInput;
+  const stageHidden = isTvFocus() && idle.visible && stageInput;
   useLayoutEffect(() => {
     if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', mounted: stageInput, kept });
     if (!stageInput || !kept) setStageKept(false);

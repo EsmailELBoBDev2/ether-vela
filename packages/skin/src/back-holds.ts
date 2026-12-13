@@ -149,9 +149,11 @@ export function backHolds(platform: BackPlatform) {
      * removal) is offered to the open controls once, by its first delivery: `taken` when one took it, `close`
      * when none did, so the screen closes itself (exactly one pop). Without a recorded press: right after a
      * handled press it is that press (`taken`); otherwise the innermost open control may take it, and
-     * `dropped` when none does (the screen stays, as before: a programmatic removal lands here too). */
-    fromNavigation(): NavigationOutcome {
-      const press = presses.find(p => !p.removal);
+     * `dropped` when none does (the screen stays, as before). `back`: the removal is a pop (the native stack's
+     * on Menu, or a go-back); any other action (a replace, a navigate) is handled as one without a press. */
+    fromNavigation(back = true): NavigationOutcome {
+      // Only a back removal (a pop) can be a press's; any other (a replace, a navigate) is never paired.
+      const press = back ? presses.find(p => !p.removal) : undefined;
       if (!press) {
         if (samePress()) return 'taken';
         if (!dispatch(held, UNIDENTIFIED)) return 'dropped';

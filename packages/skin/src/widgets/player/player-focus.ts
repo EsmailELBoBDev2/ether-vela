@@ -8,8 +8,7 @@
 // picture as the controls hide): the widget says that it wants focus and which facts hold, and this module
 // decides how the host focuses it and does it (focusWay). The widgets hold no host or way decision.
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react';
-import { Platform } from 'react-native';
-import { playerFocusHost, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../../tv-focus';
+import { isTvFocus, playerFocusHost, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../../tv-focus';
 import { useFocusClaim } from '../common/focus-claim';
 import { timelineAskBy, timelineByRequest } from './hand-off';
 import { backSteps, type BackSteps } from './back-steps';
@@ -118,8 +117,8 @@ export function useTimelineFocus(ref: RefObject<FocusTargetRef | null>, wanted: 
 }
 
 /** The picture's focus as the controls hide (Back's claim, idle, a Skip button going): its preferred focus on
- * TV while `wanted`. On a host that waits for presses Back also asks it by request (the hand-off); elsewhere
+ * a host with native TV focus while `wanted`. On a host that waits for presses Back also asks it by request (the hand-off); elsewhere
  * that claim is granted at once (preferFocus) and this prop is its operation. */
 export function picturePreferredFocus(wanted: boolean): boolean {
-  return Platform.isTV && wanted;
+  return isTvFocus() && wanted;
 }

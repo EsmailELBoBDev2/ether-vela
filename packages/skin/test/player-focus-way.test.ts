@@ -2,10 +2,10 @@ import { expect, mock, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const platform = { isTV: true, OS: 'android' };
-mock.module('react-native', () => ({ Platform: platform }));
+mock.module('react-native', () => ({ Platform: { isTV: true, OS: 'android' } }));
 const { focusWay, picturePreferredFocus, timelineFocusWay } = await import('../src/widgets/player/player-focus');
 const { timelineByRequest } = await import('../src/widgets/player/hand-off');
+const { setTvHostFacts } = await import('../src/tv-focus');
 
 test('the adapter decides how a wanted control is focused: by request only from the kept picture on a host that waits for presses', () => {
   expect(focusWay(true, true)).toBe('request');
@@ -28,8 +28,9 @@ test('every reveal of the timeline goes through the adapter, on Apple TV too, ke
 });
 
 test('first-mount preferred focus is today\'s on hosts that do not wait for presses (Android TV, Vega, web, Windows)', () => {
-  // Today's scrubber: useFocusClaim(preferred && !viaRequest), viaRequest latched from the kept picture only on
-  // a host with press facts, so never on these hosts.
+  // Compares the value handed to useFocusClaim (which keeps its own base Platform.isTV gate, focus-claim.ts):
+  // today's scrubber passed preferred && !viaRequest, viaRequest latched from the kept picture only on a host
+  // with press facts, so never on these hosts.
   for (const wanted of [true, false]) {
     for (const kept of [true, false]) {
       let previous = false;
@@ -50,13 +51,14 @@ test('first-mount preferred focus is today\'s on hosts that do not wait for pres
   }
 });
 
-test('the picture\'s preferred focus is produced by the adapter: on TV while wanted, as today', () => {
-  platform.isTV = true;
-  expect(picturePreferredFocus(true)).toBe(true);
-  expect(picturePreferredFocus(false)).toBe(false);
-  platform.isTV = false;
+test('the picture\'s preferred focus is produced by the adapter: on a host with native TV focus, while wanted', () => {
+  for (const tvFocus of ['system', 'guided'] as const) {
+    setTvHostFacts({ tvFocus, tvKeyboard: false });
+    expect(picturePreferredFocus(true)).toBe(true);
+    expect(picturePreferredFocus(false)).toBe(false);
+  }
+  setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
   expect(picturePreferredFocus(true)).toBe(false);
-  platform.isTV = true;
 });
 
 test('no focus way or host decision is left in the timeline or on the picture', () => {
@@ -68,6 +70,9 @@ test('no focus way or host decision is left in the timeline or on the picture', 
   expect(scrubber.match(/hasTVPreferredFocus=\{[^}]*\}/g)).toEqual(['hasTVPreferredFocus={focus.hasTVPreferredFocus}']);
   const chrome = src('chrome.tsx');
   expect(chrome.includes('useFocusClaim')).toBe(false);
+  // The shared stage checks use the host's capability, as the picture's focusable does.
+  expect(chrome.includes('stageInputMounted({ tv: isTvFocus(),')).toBe(true);
+  expect(chrome.includes('const stageHidden = isTvFocus() && ')).toBe(true);
   expect(chrome.includes('playerHoldsPressFocus()')).toBe(true); // keepsStageOnReveal's fact only
   const picture = chrome.slice(chrome.indexOf('ref={pictureRef'), chrome.indexOf('/>', chrome.indexOf('ref={pictureRef')));
   expect(picture.match(/hasTVPreferredFocus=\{.*\}/g)).toEqual(['hasTVPreferredFocus={picturePreferredFocus(!skip && !idle.visible)}']);

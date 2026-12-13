@@ -31,7 +31,7 @@ function playerFacts(scope: string) {
  * `teardown()` is called). The player's controls hold Back while they are up; Back starts the hand-off to the
  * picture, which hides them on the grant. Timers run in `wait`.
  */
-function watchRoute(options: { teardown?: 'now' | 'later' } = {}) {
+function watchRoute(options: { teardown?: 'now' | 'later'; routeHold?: boolean } = {}) {
   const listeners = new Set<() => boolean>();
   let clock = 0;
   let timers: { at: number; fire: () => void }[] = [];
@@ -55,6 +55,8 @@ function watchRoute(options: { teardown?: 'now' | 'later' } = {}) {
     clock = until;
   };
   let routeThere = true;
+  let hardware = 0;
+  let fallThroughs = 0;
   let pops = 0;
   let popsUnder = 0;
   let closes = 0;
@@ -88,17 +90,23 @@ function watchRoute(options: { teardown?: 'now' | 'later' } = {}) {
     pop();
     if (options.teardown !== 'later') teardown();
   };
-  /** A removal of the route: the native stack's on Menu, or the router's goBack. */
-  const removal = () => {
+  /** A removal of the route: the native stack's on Menu, or the router's goBack (both pops); `replace`: a
+   * programmatic replace of the route, which is no Back. */
+  const removal = (kind: 'pop' | 'replace' = 'pop') => {
     if (!routeThere) return;
-    if (!holds.held()) { pop(); return; }
-    if (holds.fromNavigation() === 'close') close();
+    if (!holds.held()) { if (kind === 'pop') pop(); return; }
+    if (holds.fromNavigation(kind === 'pop') === 'close') close();
   };
   const H = () => {
     if (!menuKey) return;
+    hardware += 1;
     if ([...listeners].reverse().some(handler => handler())) return;
+    fallThroughs += 1;
     if (routeThere) removal(); else popsUnder += 1;
   };
+  // A route-level hold that stays for the route's life (as a route with its own Back does): it keeps the menu
+  // key on, so hardware events keep reaching JavaScript after the grant. It closes the route itself.
+  if (options.routeHold) holds.hold(() => { if (routeThere) close(); else popsUnder += 1; return true; }, { route: true });
   let id = 0;
   /** A Menu press begins in the player and ends at once (a tap), as on the remote. */
   const press = () => {
@@ -108,7 +116,8 @@ function watchRoute(options: { teardown?: 'now' | 'later' } = {}) {
     return id;
   };
   return {
-    holds, N: removal, H, press, granted, wait, teardown, front,
+    holds, N: () => removal(), replace: () => removal('replace'), H, press, granted, wait, teardown, front,
+    hardware: () => hardware, fallThroughs: () => fallThroughs,
     leaveFront: () => { inFront = false; presses.active(false); },
     pops: () => pops, popsUnder: () => popsUnder, closes: () => closes,
     actions, visible: () => visible, menuKey: () => menuKey,
@@ -150,6 +159,68 @@ for (const gap of [200, 300, 400]) {
     });
   }
 }
+
+// The same with a route-level hold that keeps the menu key on after the grant, so the second press's hardware
+// event is delivered too. The player stays mounted until both deliveries of a press are in (one physical press).
+for (const gap of [200, 300, 400]) {
+  for (const order of ['HN', 'NH'] as const) {
+    for (const grant of [false, true]) {
+      test(`a route hold keeps hardware events coming: two Backs ${gap} ms apart, ${order}, ${grant ? 'after' : 'before'} the grant, one pop`, () => {
+        const r = watchRoute({ teardown: 'later', routeHold: true });
+        r.press(); deliver(r, order);
+        if (grant) r.granted();
+        expect(r.menuKey()).toBe(true);
+        r.wait(gap);
+        r.press(); deliver(r, order);
+        expect(r.hardware()).toBe(2);
+        expect(r.actions).toEqual(grant ? ['hand-off'] : ['hand-off', 'exit']);
+        expect(r.pops()).toBe(1);
+        expect(r.popsUnder()).toBe(0);
+        expect(r.fallThroughs()).toBe(0);
+        expect(r.closes()).toBe(1);
+      });
+    }
+  }
+}
+
+test('a second removal for a press that already had one is not that press: unidentified, the time rule', () => {
+  const r = watchRoute();
+  r.press(); r.N();
+  // Unidentified, and within SAME_PRESS_MS of the handled press: taken for it, as before.
+  r.N();
+  expect(r.actions).toEqual(['hand-off']);
+  expect(r.pops()).toBe(0);
+  expect(r.closes()).toBe(0);
+  // Past the window, a further removal with no press is unidentified too: it never exits.
+  r.wait(SAME_PRESS_MS + 10);
+  r.N();
+  expect(r.actions).toEqual(['hand-off', 'hide']);
+  expect(r.closes()).toBe(0);
+});
+
+test('a replace is never paired with a press: M1 N1 grant M2 REPLACE N2 closes once, by N2', () => {
+  const r = watchRoute();
+  r.press(); r.N();
+  r.granted();
+  r.wait(200);
+  r.press();
+  r.replace();
+  expect(r.closes()).toBe(0);
+  r.N();
+  expect(r.closes()).toBe(1);
+  expect(r.pops()).toBe(1);
+});
+
+test('a replace while a press is outstanding leaves the press to its own removal', () => {
+  const listeners = new Set<() => boolean>();
+  const holds = backHolds({ listen: h => { listeners.add(h); return () => listeners.delete(h); }, now: () => 10_000, later: () => 0, cancel: () => {} });
+  const seen: boolean[] = [];
+  holds.hold(delivery => { seen.push(delivery.identified); return true; });
+  holds.menuPress(1, 'front');
+  expect(holds.fromNavigation(false)).toBe('taken');
+  expect(holds.fromNavigation(true)).toBe('taken');
+  expect(seen).toEqual([false, true]);
+});
 
 test('N1 H1 N2 H2: the exit closes once, and the second press\'s hardware event does not fall through to the router', () => {
   const r = watchRoute({ teardown: 'later' });

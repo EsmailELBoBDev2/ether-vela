@@ -50,14 +50,18 @@ export function useBackHeld(): boolean {
   return useSyncExternalStore(holds.subscribe, holds.held, () => false);
 }
 
+/** The removals a Back press makes: the native stack's pop on Menu (POP, seen in every capture) and a go-back.
+ * Any other prevented action (REPLACE, NAVIGATE, a reset) is never taken for a press. */
+const BACK_ACTIONS = new Set(['POP', 'GO_BACK']);
+
 /** A screen's removal was prevented while Back was held: unless its press was already handled (tvOS's Menu
  * can reach both), it closes the innermost open thing, as Back would. `close`: a press of the player's own
  * reached nothing that took it, so the screen closes itself; `dropped`: an unidentified removal (another
  * press, a programmatic one) nothing took, which leaves the screen as it is. */
 export function backFromNavigation(prevented?: { data?: { action?: { type?: string; payload?: unknown; source?: string } } }): NavigationOutcome {
-  const outcome = holds.fromNavigation();
+  const action = prevented?.data?.action;
+  const outcome = holds.fromNavigation(BACK_ACTIONS.has(action?.type ?? ''));
   if (REMOTE_TRACE) {
-    const action = prevented?.data?.action;
     traceRemoteEntry({ src: 'js-nav', type: action?.type ?? null, payload: action?.payload ?? null, source: action?.source ?? null, outcome });
   }
   return outcome;
