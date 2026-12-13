@@ -17,7 +17,7 @@ type Request = (request: number, signal: AbortSignal | undefined, activity: (() 
  * An Ether-like server whose events stream behaves as `connect` says, under a deterministic
  * clock (no wall-clock sleeps). Media keeps playing on the player throughout unless a test says otherwise.
  */
-async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title', id: 'movie' }, first: Request | null = null, disc = false) {
+async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title', id: 'movie' }, first: Request | null = null, disc = false, streamingPlaybackEvents = true) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 1_000_000;
@@ -68,7 +68,7 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
   };
   const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
   const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
-  const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
+  const playback = new Playback(box, session as unknown as Session, () => {}, () => {}, undefined, undefined, undefined, streamingPlaybackEvents);
   let position = 100, received = 0;
   /** `trickle`: not moving, but bytes keep arriving (an engine reloading or refreshing its playlist behind a frozen picture). */
   const media = { moving: true, paused: false, trickle: false };
@@ -118,6 +118,36 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
 
 const event = (type: string, revision: number, extra: object) =>
   ({ event: type, id: String(revision), data: JSON.stringify({ type, sessionId: 's1', revision, cursor: String(revision), ...extra }) });
+
+test('a host with buffered HTTP follows session snapshots and keeps playing through a missed read', async () => {
+  const h = await harness(async () => new Promise(() => {}), undefined, null, false, false);
+  try {
+    h.failSnapshots(() => new TypeError('network connection was lost'));
+    await h.advance(7_000);
+    h.failSnapshots(null);
+    h.server.plan = h.plan('s1', { sourceGeneration: 2, revision: 2 });
+    h.server.cursor = 2;
+    await h.advance(60_000);
+    expect(h.cursors).toEqual([]);
+    expect(h.box.get().playback.plan?.sourceGeneration).toBe(2);
+    expect(h.starts).toHaveLength(1);
+    expect(h.stops).toEqual([]);
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('successful snapshot polls do not hide an actual playback stall', async () => {
+  const h = await harness(async () => new Promise(() => {}), undefined, null, false, false);
+  try {
+    await h.advance(2_000);
+    h.media.moving = false;
+    await h.advance(15_000);
+    expect(h.cursors).toEqual([]);
+    expect(h.starts).toHaveLength(2);
+    expect(h.stops).toEqual(['s1']);
+    await h.playback.stop();
+  } finally { h.restore(); }
+});
 
 test('a dropped events stream is followed again while the media plays: no restart, replayed plan applied', async () => {
   for (const drop of ['eof', 'reset']) {
