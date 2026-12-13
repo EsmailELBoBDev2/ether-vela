@@ -17,8 +17,9 @@
 import type { FocusRequestResult, FocusTargetRef, PlayerPressFact } from '../../tv-focus';
 
 export interface FocusRequestHost {
-  /** Asks focus for the control `target` (its view `ref`). Rejects when the host has no such control. */
-  request(target: string, ref: FocusTargetRef | null): Promise<FocusRequestResult>;
+  /** Asks focus for the control `target` (its view `ref`). Rejects (or throws) when the host has no such
+   * control. A host that answers at once returns the result, which is reported inside the claim. */
+  request(target: string, ref: FocusTargetRef | null): FocusRequestResult | Promise<FocusRequestResult>;
   /** The host's press facts; a host without them never calls the listener. */
   onPressFact(listener: (fact: PlayerPressFact) => void): () => void;
   /** The app leaving the foreground. */
@@ -70,13 +71,7 @@ export function focusRequests(host: FocusRequestHost, report?: (target: string, 
     if (!claim) return;
     asking = claim.serial;
     endsAtAsk = ends;
-    let result: Promise<FocusRequestResult>;
-    try {
-      result = host.request(claim.target, claim.ref);
-    } catch (error) {
-      result = Promise.reject(error);
-    }
-    result.then(outcome => {
+    const answered = (outcome: FocusRequestResult) => {
       if (asking === claim.serial) asking = null;
       if (current?.serial !== claim.serial) return;
       if (outcome === 'granted') {
@@ -87,12 +82,23 @@ export function focusRequests(host: FocusRequestHost, report?: (target: string, 
       report?.(claim.target, 'declined');
       // A press ended while this request was on its way: no later fact may come, so ask again now.
       if (ends !== endsAtAsk) ask();
-    }, () => {
+    };
+    const failed = () => {
       if (asking === claim.serial) asking = null;
       if (current?.serial !== claim.serial) return;
       current = null;
       report?.(claim.target, 'failed');
-    });
+    };
+    let result: FocusRequestResult | Promise<FocusRequestResult>;
+    try {
+      result = host.request(claim.target, claim.ref);
+    } catch {
+      failed();
+      return;
+    }
+    // An answer given at once is reported inside the claim; its report may claim or release again.
+    if (typeof result === 'string') answered(result);
+    else result.then(answered, failed);
   };
 
   return {

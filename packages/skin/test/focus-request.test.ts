@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { grantFocus, type FocusRequestResult, type FocusTargetRef, type PlayerPressFact } from '../src/tv-focus';
+import { preferFocus, type FocusRequestResult, type FocusTargetRef, type PlayerPressFact } from '../src/tv-focus';
 import { focusRequests, type FocusRequestOutcome } from '../src/widgets/player/focus-request';
 
 /** A host that answers each request when the test says so, with its own press facts. */
@@ -212,13 +212,42 @@ test('the claim hands the host the control\'s view', () => {
   expect(refs).toEqual([view, null]);
 });
 
-test('a host without press facts focuses the view its normal way and grants', async () => {
+test('a host without press facts grants at once and calls nothing on the view: its focus is the control\'s preferred focus', () => {
   const calls: string[] = [];
-  expect(await grantFocus('player-scrub', { requestTVFocus: () => calls.push('tv'), focus: () => calls.push('focus') })).toBe('granted');
-  expect(await grantFocus('player-scrub', { focus: () => calls.push('focus') })).toBe('granted');
-  expect(calls).toEqual(['tv', 'focus']);
-  // No mounted view is an error, not a decline: no press fact would ever come to retry it.
-  await expect(grantFocus('player-scrub', null)).rejects.toThrow('player-scrub');
+  const view = { requestTVFocus: () => calls.push('tv'), focus: () => calls.push('focus') };
+  expect(preferFocus()).toBe('granted');
+  // Through the shared requests: granted inside the claim (no microtask), no view needed, no focus call.
+  const outcomes: string[] = [];
+  const requests = focusRequests({ request: preferFocus, onPressFact: () => () => {} }, (target, outcome) => outcomes.push(`${target} ${outcome}`));
+  requests.claim('player-stage-input', null);
+  expect(outcomes).toEqual(['player-stage-input granted']);
+  requests.claim('player-scrub', view);
+  expect(outcomes).toEqual(['player-stage-input granted', 'player-scrub granted']);
+  expect(calls).toEqual([]);
+  expect(requests.pending()).toBe(null);
+});
+
+test('an answer given inside the claim may claim or release again from its report (re-entrancy)', () => {
+  const asked: string[] = [];
+  const outcomes: string[] = [];
+  const owner = {};
+  let requests: ReturnType<typeof focusRequests>;
+  requests = focusRequests({ request: target => { asked.push(target); return 'granted'; }, onPressFact: () => () => {} }, (target, outcome) => {
+    outcomes.push(`${target} ${outcome}`);
+    // The report claims the next target, then lets its own claim go: both from inside the first claim.
+    if (target === 'player-stage-input') { requests.claim('player-scrub', null, owner); requests.release(owner, 'test'); }
+  });
+  requests.claim('player-stage-input', null, owner);
+  expect(asked).toEqual(['player-stage-input', 'player-scrub']);
+  expect(outcomes).toEqual(['player-stage-input granted', 'player-scrub granted']);
+  expect(requests.pending()).toBe(null);
+});
+
+test('a host that throws inside the claim fails it at once', () => {
+  const outcomes: string[] = [];
+  const requests = focusRequests({ request: () => { throw new Error('no view'); }, onPressFact: () => () => {} }, (target, outcome) => outcomes.push(`${target} ${outcome}`));
+  requests.claim('player-scrub');
+  expect(outcomes).toEqual(['player-scrub failed']);
 });
 
 test('a reset fact (the host lost track of a press) wakes a declined claim; the host decides again', async () => {

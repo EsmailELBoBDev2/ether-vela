@@ -1,6 +1,9 @@
-// The player's focus hand-offs on a host whose focus requests wait for remote presses (Apple TV), as pure
-// decisions; chrome.tsx carries them out through the shared requests (focus-request.ts). Pure.
+// The player's focus hand-offs, as pure decisions; chrome.tsx carries them out through the shared requests
+// (focus-request.ts). Pure. On a host that does not wait for presses (no press facts: Android TV, Vega, web,
+// Windows) the host grants at once and its focus operation is the control's preferred focus as it mounts:
+// Back claims the picture and hides in one step, as the controls hid before.
 //
+// On a host whose focus requests wait for remote presses (Apple TV):
 // Back with the controls up starts a hand-off to the picture: the controls stay, mounted and focusable,
 // while the picture's input asks for focus; they hide once it is granted (or the request failed or was
 // dropped: the picture's preferred focus then takes it, as before). A declined request waits for the
@@ -19,7 +22,7 @@ import type { FocusRequestOutcome } from './focus-request';
 import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from './remote-actions';
 
 export type HandOffEvent =
-  | { type: 'back'; laidOut: boolean }
+  | { type: 'back'; laidOut: boolean; waits: boolean }
   | { type: 'laidOut' }
   | { type: 'outcome'; target: string; outcome: FocusRequestOutcome }
   | { type: 'interrupt'; pending: string | null }
@@ -45,6 +48,7 @@ export function handOff(state: { hiding: boolean }, event: HandOffEvent): HandOf
   const { hiding } = state;
   switch (event.type) {
     case 'back':
+      if (!event.waits && !hiding) return { hiding: false, claim: 'picture', hide: true };
       if (hiding) return { hiding: false, release: true, hide: true };
       return event.laidOut ? { hiding: true, claim: 'picture' } : { hiding: true };
     case 'laidOut':
@@ -98,4 +102,13 @@ export function playerElsewhere(facts: {
   upNext: boolean; failed: boolean; info: boolean; menuOpen: boolean; routeFocused: boolean; ended: boolean;
 }): boolean {
   return facts.upNext || facts.failed || facts.info || facts.menuOpen || !facts.routeFocused || facts.ended;
+}
+
+/** How a reveal's timeline is focused, one way per host. `byRequest` (timelineByRequest): revealed from the
+ * kept picture on a host that waits for presses, so asked through the player's request once preferred and
+ * laid out, and not preferred. Otherwise by its preferred focus as it mounts or turns preferred
+ * (focus-claim.ts, the host's focus operation as before); a host that does not wait for presses also claims
+ * it through the player's requests, granted at once with no focus call (preferFocus). */
+export function timelineFocus(preferred: boolean, byRequest: boolean, waits: boolean): { prefer: boolean; ask: boolean; claimAtOnce: boolean } {
+  return { prefer: preferred && !byRequest, ask: preferred && byRequest, claimAtOnce: preferred && !byRequest && !waits };
 }

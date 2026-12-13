@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { grantFocus, playerHoldsPressFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
+import { preferFocus, playerHoldsPressFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
 import { PICTURE_TEST_ID, routePressFocusEvent } from '../src/widgets/player/remote-actions';
 import type { Shortcuts } from '../src/widgets/player/keys';
 import { keepsStageOnReveal, stageInputFocusable, stageInputMounted, stageStillKept, timelineOnReveal } from '../src/widgets/player/stage-input';
@@ -33,7 +33,7 @@ test('kept, the view stays mounted and focusable with the chrome up; not kept, i
 });
 
 // The player's hand-offs wait for presses on a host that reports press facts (Apple TV); others keep today's path.
-const pressHost = { requestFocus: grantFocus, onPressFact: () => () => {} };
+const pressHost = { requestFocus: preferFocus, onPressFact: () => () => {} };
 
 test('only a host that reports press facts holds the player\'s focus requests for presses', () => {
   try {
@@ -41,7 +41,7 @@ test('only a host that reports press facts holds the player\'s focus requests fo
     setPlayerFocusHost(pressHost);
     expect(playerHoldsPressFocus()).toBe(true);
   } finally {
-    setPlayerFocusHost({ requestFocus: grantFocus });
+    setPlayerFocusHost({ requestFocus: preferFocus });
   }
 });
 
@@ -49,7 +49,7 @@ test('on a host that holds requests for presses, a picture step opens no timed h
   try {
     setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
     for (const holds of [true, false]) {
-      setPlayerFocusHost(holds ? pressHost : { requestFocus: grantFocus });
+      setPlayerFocusHost(holds ? pressHost : { requestFocus: preferFocus });
       const actions = { visible: false, seekBack: 15, seekForward: 5, wake() {}, seekBy() {} } as unknown as Shortcuts;
       const result = routePressFocusEvent({ eventType: 'right', eventKeyAction: 1, focus: PICTURE_TEST_ID }, actions, null, null, 0);
       expect(result.owner).toBe('picture');
@@ -62,7 +62,7 @@ test('on a host that holds requests for presses, a picture step opens no timed h
       expect(calls).toEqual(holds ? ['wake'] : ['step']);
     }
   } finally {
-    setPlayerFocusHost({ requestFocus: grantFocus });
+    setPlayerFocusHost({ requestFocus: preferFocus });
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
   }
 });
@@ -83,7 +83,7 @@ test('a second side press ending on the kept picture steps again and keeps nothi
     expect(keepsStageOnReveal('timeline', { ...host, visible: true })).toBe(false);
     expect(calls).toEqual([5, 'wake:timeline']);
   } finally {
-    setPlayerFocusHost({ requestFocus: grantFocus });
+    setPlayerFocusHost({ requestFocus: preferFocus });
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
   }
 });

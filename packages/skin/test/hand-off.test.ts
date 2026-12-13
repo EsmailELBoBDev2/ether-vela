@@ -1,17 +1,43 @@
 import { expect, test } from 'bun:test';
-import { handOff, playerElsewhere, timelineAskBy, timelineByRequest } from '../src/widgets/player/hand-off';
+import { handOff, playerElsewhere, timelineAskBy, timelineByRequest, timelineFocus } from '../src/widgets/player/hand-off';
 import { backHolds } from '../src/back-holds';
+import { preferFocus } from '../src/tv-focus';
+import { focusRequests } from '../src/widgets/player/focus-request';
 import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from '../src/widgets/player/remote-actions';
 
 const idle = { hiding: false };
 const hiding = { hiding: true };
 
 test('Back starts the hand-off: the picture asks once laid out, or at once when it already is', () => {
-  expect(handOff(idle, { type: 'back', laidOut: false })).toEqual({ hiding: true });
-  expect(handOff(idle, { type: 'back', laidOut: true })).toEqual({ hiding: true, claim: 'picture' });
+  expect(handOff(idle, { type: 'back', laidOut: false, waits: true })).toEqual({ hiding: true });
+  expect(handOff(idle, { type: 'back', laidOut: true, waits: true })).toEqual({ hiding: true, claim: 'picture' });
   expect(handOff(hiding, { type: 'laidOut' })).toEqual({ hiding: true, claim: 'picture' });
   // A layout with no hand-off asks nothing.
   expect(handOff(idle, { type: 'laidOut' })).toEqual({ hiding: false });
+});
+
+test('on a host that does not wait for presses, Back claims the picture and hides in the same step', () => {
+  // The picture is not mounted yet there; its focus is its preferred focus as it mounts (the host's operation).
+  expect(handOff(idle, { type: 'back', laidOut: false, waits: false })).toEqual({ hiding: false, claim: 'picture', hide: true });
+  expect(handOff(idle, { type: 'back', laidOut: true, waits: false })).toEqual({ hiding: false, claim: 'picture', hide: true });
+});
+
+test('carried out as the chrome does, the at-once grant re-enters the hand-off harmlessly: one hide, nothing pending', () => {
+  let state = { hiding: false };
+  const hides: string[] = [];
+  const owner = {};
+  const run = (event: Parameters<typeof handOff>[1]) => {
+    const step = handOff(state, event);
+    state = { hiding: step.hiding };
+    if (step.release) requests.release(owner, 'hand-off');
+    if (step.claim === 'picture') requests.claim(PICTURE_TEST_ID, null, owner);
+    if (step.hide) hides.push(event.type);
+  };
+  const requests = focusRequests({ request: preferFocus, onPressFact: () => () => {} }, (target, outcome) => run({ type: 'outcome', target, outcome }));
+  run({ type: 'back', laidOut: false, waits: false });
+  expect(hides).toEqual(['back']);
+  expect(state).toEqual({ hiding: false });
+  expect(requests.pending()).toBe(null);
 });
 
 test('the picture\'s answer: granted, failed or dropped hides; declined waits', () => {
@@ -62,7 +88,7 @@ test('a second Back within the same-press window still reaches the player and hi
   const press = () => [...listeners].reverse().some(handler => handler());
   let state = { hiding: false };
   const steps: unknown[] = [];
-  holds.hold(() => { const step = handOff(state, { type: 'back', laidOut: true }); state = { hiding: step.hiding }; steps.push(step); return true; }, { route: true });
+  holds.hold(() => { const step = handOff(state, { type: 'back', laidOut: true, waits: true }); state = { hiding: step.hiding }; steps.push(step); return true; }, { route: true });
   expect(press()).toBe(true);
   // The same press reaching the native stack is ignored; the screen stays.
   holds.fromNavigation();
@@ -79,8 +105,8 @@ test('the controls hidden another way (background, idle) end the hand-off and le
 });
 
 test('a second Back during the hand-off lets the claim go and hides the old way', () => {
-  expect(handOff(hiding, { type: 'back', laidOut: true })).toEqual({ hiding: false, release: true, hide: true });
-  expect(handOff(hiding, { type: 'back', laidOut: false })).toEqual({ hiding: false, release: true, hide: true });
+  expect(handOff(hiding, { type: 'back', laidOut: true, waits: true })).toEqual({ hiding: false, release: true, hide: true });
+  expect(handOff(hiding, { type: 'back', laidOut: false, waits: true })).toEqual({ hiding: false, release: true, hide: true });
 });
 
 test('the timeline asks only while the picture is kept and no hand-off to the picture runs', () => {
@@ -125,4 +151,16 @@ test('the timeline\'s branch is taken as the reveal starts and kept until it end
   expect(timelineByRequest(false, true, false)).toBe(false);
   // The reveal ended: reset.
   expect(timelineByRequest(true, false, true)).toBe(false);
+});
+
+test('a timeline reveal is focused one way per host: by request from the kept picture, otherwise by its preferred focus', () => {
+  // Apple TV, the picture kept: asked through the request, not preferred.
+  expect(timelineFocus(true, true, true)).toEqual({ prefer: false, ask: true, claimAtOnce: false });
+  // Apple TV, any other reveal: its preferred focus as it mounts, as before.
+  expect(timelineFocus(true, false, true)).toEqual({ prefer: true, ask: false, claimAtOnce: false });
+  // A host that does not wait for presses (Android TV, Vega): the same preferred focus at mount, and the claim
+  // through the requests, granted at once with no focus call.
+  expect(timelineFocus(true, false, false)).toEqual({ prefer: true, ask: false, claimAtOnce: true });
+  // Not preferred (web, a hidden bar, blocked): nothing.
+  for (const waits of [true, false]) expect(timelineFocus(false, false, waits)).toEqual({ prefer: false, ask: false, claimAtOnce: false });
 });

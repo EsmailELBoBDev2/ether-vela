@@ -503,7 +503,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const timelineFacts = { blocked, live: live.live, liveSeekable: !!live.window?.seekable, duration: view.duration };
   const wake = (focus?: Reveal) => {
     if (focus) setReveal(focus);
-    if (Platform.isTV && keepsStageOnReveal(focus, {
+    if (keepsStageOnReveal(focus, {
       visible: idle.visible, systemFocus: systemTvFocus(), pressFocus: reportsPressFocus(), holdsPressFocus: playerHoldsPressFocus(),
       timelineReady: timelineOnReveal(timelineFacts),
     })) setStageKept(true);
@@ -517,13 +517,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     }
   }, [idle.visible]);
 
-  // Back on a host that reports remote presses (Apple TV): the controls stay mounted and focusable while
-  // the picture's input mounts and asks for focus through the guarded request (focus-request.ts); they
-  // hide once it is granted, so a press that began on a control ends there instead of being cancelled by
-  // its control going away. The decisions are hand-off.ts's; this carries them out. The picture asks once
-  // it is laid out (a request before the native view exists is rejected), or at once when it already is.
+  // Back claims the picture through this player's requests on every host; the host's adapter grants it and
+  // does the focusing. On a host that reports remote presses (Apple TV) the controls stay mounted and
+  // focusable while the picture's input mounts and asks for focus through the guarded request
+  // (focus-request.ts); they hide once it is granted, so a press that began on a control ends there instead
+  // of being cancelled by its control going away. The picture asks once it is laid out (a request before
+  // the native view exists is rejected), or at once when it already is. Elsewhere the request is granted at
+  // once and the controls hide in the same step; the picture takes its preferred focus as it mounts (below),
+  // as before. The decisions are hand-off.ts's; this carries them out.
   const [focusOwner] = useState(() => ({}));
-  const claimsHandOff = playerHoldsPressFocus();
   const pictureRef = useRef<Focusable>(null);
   const pictureLaidOut = useRef(false);
   const timelineRef = useRef<FocusTargetRef | null>(null);
@@ -554,7 +556,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       idleHide.current();
     }
   });
-  const hideToPicture = () => { if (idle.visible) runHandOff({ type: 'back', laidOut: pictureLaidOut.current }); };
+  const hideToPicture = () => { if (idle.visible) runHandOff({ type: 'back', laidOut: pictureLaidOut.current, waits: remote.waits }); };
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only
   // while the picture is kept (the reducer ignores the rest, so a repeated answer does nothing).
@@ -599,7 +601,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
     closeInfo, infoOpen: info,
-    hideControls: claimsHandOff ? hideToPicture : idle.hide,
+    hideControls: hideToPicture,
     liveKey: live.live || live.archive ? live.key : undefined,
     liveSteps: !!rewind,
     alertKey: takeToastKey,
@@ -838,9 +840,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   // Kept only while the timeline is still a hand-off target, rechecked each render (stage-input.ts).
   const kept = stageStillKept(stageKept, timelineFacts);
-  const stageInput = stageInputMounted({ tv: Platform.isTV, visible: idle.visible, kept: kept || hiding, upNext: showUpNext, failed: !!failed });
+  const stageInput = stageInputMounted({ tv: isTvFocus(), visible: idle.visible, kept: kept || hiding, upNext: showUpNext, failed: !!failed });
   // Kept through a reveal, the view is no destination of its own for accessibility.
-  const stageHidden = Platform.isTV && idle.visible && stageInput;
+  const stageHidden = isTvFocus() && idle.visible && stageInput;
   useLayoutEffect(() => {
     if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', mounted: stageInput, kept });
     if (!stageInput || !kept) setStageKept(false);
@@ -896,14 +898,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         style={StyleSheet.absoluteFill}
         ref={pictureRef as never}
         // Laid out while the controls hide: the picture asks for focus (Back, above).
-        onLayout={claimsHandOff ? () => { pictureLaidOut.current = true; runHandOff({ type: 'laidOut' }); } : undefined}
+        onLayout={() => { pictureLaidOut.current = true; runHandOff({ type: 'laidOut' }); }}
         focusable={isTvFocus() ? stageInputFocusable(idle.visible, kept || hiding) : Platform.OS === 'android'}
         // Focus has left the kept picture: it goes.
         onBlur={kept ? () => { if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', blur: true }); setStageKept(false); } : undefined}
         accessibilityElementsHidden={stageHidden || undefined}
         importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.
-        hasTVPreferredFocus={Platform.isTV && !skip && !idle.visible}
+        hasTVPreferredFocus={isTvFocus() && !skip && !idle.visible}
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
@@ -1063,7 +1065,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     </View>
   );
   const claimed = <PlayerRemoteContext.Provider value={remote}>
-    <TimelineFocusClaim.Provider value={claimsHandOff && kept ? claimTimeline : null}>{chrome}</TimelineFocusClaim.Provider>
+    <TimelineFocusClaim.Provider value={kept ? claimTimeline : null}>{chrome}</TimelineFocusClaim.Provider>
   </PlayerRemoteContext.Provider>;
   return PressScope ? <PressScope scope={remote.scope} style={StyleSheet.absoluteFill} pointerEvents="box-none">{claimed}</PressScope> : claimed;
 }

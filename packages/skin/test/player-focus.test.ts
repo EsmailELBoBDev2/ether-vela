@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { FocusRequestResult, FocusTargetRef, PlayerFocusHost, PlayerPressFact } from '../src/tv-focus';
+import { preferFocus, type FocusRequestResult, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../src/tv-focus';
 import { playerRemote } from '../src/widgets/player/player-focus';
 import type { FocusRequestOutcome } from '../src/widgets/player/focus-request';
 
@@ -136,7 +136,7 @@ test('a player detached and attached again (its effects run again) still retries
 test('facts without a scope (a host with a single scope) reach the player', () => {
   const listeners = new Set<(fact: PlayerPressFact) => void>();
   const host: PlayerFocusHost = {
-    requestFocus: async () => 'granted',
+    requestFocus: async () => 'granted' as const,
     onPressFact(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
   const a = playerRemote('front', () => {}, host);
@@ -145,4 +145,38 @@ test('facts without a scope (a host with a single scope) reach the player', () =
   a.onPressFact(f => seen.push(f.id));
   listeners.forEach(listener => listener({ id: 7, type: 'right', phase: 'began', origin: 'player-toggle', at: 0 }));
   expect(seen).toEqual([7]);
+});
+
+test('each host adapter gets the claim through the shared requests and does its own focus operation', async () => {
+  const view = { requestTVFocus: () => calls.push('requestTVFocus'), focus: () => calls.push('focus') };
+  const calls: string[] = [];
+  // Android TV, Vega, web, Windows: preferFocus. Invoked with the claim, granted inside it, no call on the view
+  // (the control's preferred focus as it mounts is the operation).
+  const asked: string[] = [];
+  const preferring: PlayerFocusHost = { requestFocus: (target, ref, scope) => { asked.push(`${target} ${ref ? 'view' : 'none'} ${scope}`); return preferFocus(); } };
+  const outcomes: string[] = [];
+  const a = playerRemote('one', (target, outcome) => outcomes.push(`${target} ${outcome}`), preferring);
+  a.attach();
+  expect(a.waits).toBe(false);
+  a.requests.claim('player-stage-input', null);
+  a.requests.claim('player-scrub', view);
+  expect(asked).toEqual(['player-stage-input none one', 'player-scrub view one']);
+  expect(outcomes).toEqual(['player-stage-input granted', 'player-scrub granted']);
+  expect(calls).toEqual([]);
+  // Apple TV: the native request, asked with the target and this player's scope, answered later.
+  const native: string[] = [];
+  const pressing: PlayerFocusHost = {
+    requestFocus: (target, _ref, scope) => { native.push(`${target} ${scope}`); return Promise.resolve('granted'); },
+    onPressFact: () => () => {},
+  };
+  const heardB: string[] = [];
+  const b = playerRemote('two', (target, outcome) => heardB.push(`${target} ${outcome}`), pressing);
+  b.attach();
+  expect(b.waits).toBe(true);
+  b.requests.claim('player-stage-input', view);
+  expect(native).toEqual(['player-stage-input two']);
+  expect(heardB).toEqual([]);
+  await settle();
+  expect(heardB).toEqual(['player-stage-input granted']);
+  expect(calls).toEqual([]);
 });

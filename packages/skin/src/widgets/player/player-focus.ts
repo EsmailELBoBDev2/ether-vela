@@ -13,6 +13,9 @@ export type PlayerFocusReport = (target: string, outcome: FocusRequestOutcome, r
 export interface PlayerRemote {
   /** The token this player gives its host Scope. */
   scope: string;
+  /** The host waits for presses (it reports press facts, Apple TV): its focus requests may be declined, and
+   * the hand-offs wait for their answers. Otherwise it grants at once (preferFocus). */
+  waits: boolean;
   requests: FocusRequests;
   steps: BackSteps;
   /** This player's press facts (its own scope only, while attached), until the returned function is called. */
@@ -42,6 +45,7 @@ export function playerRemote(scope: string, report: PlayerFocusReport, host: Pla
   }, report);
   return {
     scope,
+    waits: host.onPressFact !== undefined,
     requests,
     steps: backSteps(),
     onPressFact,

@@ -4,7 +4,7 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
-import { grantFocus, isTvFormFactor, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
+import { preferFocus, isTvFormFactor, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
@@ -18,7 +18,7 @@ export const exitConfirmationRequired = false;
 export const sectionBackNeedsHomeFallback = false;
 setTvHostFacts({ ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
 // Web and Windows: no press facts; a player focus request focuses the element and is granted.
-setPlayerFocusHost({ requestFocus: grantFocus });
+setPlayerFocusHost({ requestFocus: preferFocus });
 if (typeof window !== 'undefined') {
   noteInput('keyboard');
   window.addEventListener('pointerdown', event => noteInput(event.pointerType === 'touch' ? 'touch' : 'pointer'), true);

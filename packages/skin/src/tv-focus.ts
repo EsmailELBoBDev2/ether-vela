@@ -161,12 +161,12 @@ export interface FocusTargetRef {
   focus?(): void;
 }
 
-/** The focus call of a host without press facts: the view's own focus, always granted. A missing view is an
- * error, not a decline: no press fact would ever come to ask again. */
-export async function grantFocus(target: string, ref: FocusTargetRef | null): Promise<FocusRequestResult> {
-  if (!ref) throw new Error(`No mounted player control ${target}`);
-  if (ref.requestTVFocus) ref.requestTVFocus();
-  else ref.focus?.();
+/** The focus request of a host without press facts (Android TV, Vega, web, Windows): granted at once, inside
+ * the claim. Its focus operation is the one these hosts have always used for the player's controls: the
+ * control the player wants takes its preferred focus as it mounts or turns preferred (react-native-tvos
+ * hasTVPreferredFocus), so this calls nothing on the view. An imperative focus call after mount would move
+ * focus a frame or more later than the preferred focus does. */
+export function preferFocus(): FocusRequestResult {
   return 'granted';
 }
 
@@ -177,16 +177,16 @@ export async function grantFocus(target: string, ref: FocusTargetRef | null): Pr
  * - `requestFocus` asks focus for a control of the player whose scope token is `scope`, looked up only
  *   inside that player. Granted: the host issued its focus call (not that focus landed). Declined: only a
  *   host with press facts, while a press that began inside that player is down; ask again on that press's
- *   end. Rejects when the control is not mounted there.
+ *   end. Rejects when the control is not mounted there. A host that answers at once may return the result.
  * - `onPressFact`: the host's press facts, each with its scope; hosts without them leave it out. */
 export interface PlayerFocusHost {
   Scope?: ComponentType<ViewProps & { scope?: string }>;
-  requestFocus(target: string, ref: FocusTargetRef | null, scope?: string): Promise<FocusRequestResult>;
+  requestFocus(target: string, ref: FocusTargetRef | null, scope?: string): FocusRequestResult | Promise<FocusRequestResult>;
   onPressFact?(listener: (fact: PlayerPressFact) => void): () => void;
   /** The app leaving the foreground, where waiting focus requests are dropped (hosts that decline). */
   onBackground?(listener: () => void): () => void;
 }
-let playerHost: PlayerFocusHost = { requestFocus: grantFocus };
+let playerHost: PlayerFocusHost = { requestFocus: preferFocus };
 
 /** Called once at host startup. */
 export function setPlayerFocusHost(host: PlayerFocusHost): void {

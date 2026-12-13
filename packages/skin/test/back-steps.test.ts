@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { backStepReadiness, backSteps, playerActiveChanged, windowStepEvent } from '../src/widgets/player/back-steps';
 import { routePressFocusEvent, PICTURE_TEST_ID } from '../src/widgets/player/remote-actions';
 import { keepsStageOnReveal } from '../src/widgets/player/stage-input';
-import { grantFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
+import { preferFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
 import type { Shortcuts } from '../src/widgets/player/keys';
 import type { PlayerPressFact } from '../src/tv-focus';
 
@@ -254,7 +254,7 @@ test('whether keys.ts may take the steps now: the player active and not elsewher
 test('a window step is an ordinary picture step: the same seek and timeline reveal, and the picture is kept', () => {
   try {
     setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
-    setPlayerFocusHost({ requestFocus: grantFocus, onPressFact: () => () => {} });
+    setPlayerFocusHost({ requestFocus: preferFocus, onPressFact: () => () => {} });
     const run = (event: Parameters<typeof routePressFocusEvent>[0]) => {
       const calls: (string | number)[] = [];
       const actions = { visible: false, seekBack: 10, seekForward: 10, wake: (f?: string) => calls.push(`wake:${f}`), seekBy: (n: number) => calls.push(n) } as unknown as Shortcuts;
@@ -268,7 +268,7 @@ test('a window step is an ordinary picture step: the same seek and timeline reve
     // Taken once the controls have hidden, the reveal keeps the picture, so a Right begun on it carries on.
     expect(keepsStageOnReveal('timeline', { visible: false, systemFocus: true, pressFocus: true, holdsPressFocus: true, timelineReady: true })).toBe(true);
   } finally {
-    setPlayerFocusHost({ requestFocus: grantFocus });
+    setPlayerFocusHost({ requestFocus: preferFocus });
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
   }
 });

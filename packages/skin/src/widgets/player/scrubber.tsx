@@ -24,7 +24,7 @@ import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
 import { PlayerRemoteContext, TimelineFocusClaim } from './player-focus';
-import { timelineAskBy, timelineByRequest } from './hand-off';
+import { timelineAskBy, timelineByRequest, timelineFocus } from './hand-off';
 
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
@@ -59,20 +59,30 @@ interface Props {
 
 export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
-  // A reveal from the kept picture asks for focus through the guarded request instead (chrome.tsx), once
-  // per reveal (hand-off.ts). The branch is taken as the reveal starts and kept until it ends, so the
-  // context going away later (the picture no longer kept) never turns on preferred focus mid-reveal.
+  // The timeline's focus at a reveal goes through the player's requests, one way per host (hand-off.ts
+  // timelineFocus): from the kept picture on a host that waits for presses it is asked by request (chrome.tsx)
+  // once laid out; otherwise it is the timeline's preferred focus as it mounts or turns preferred, as before,
+  // and a host that grants at once also gets the claim. The way is decided as the reveal starts and kept
+  // until it ends, so the request context going away later never turns on preferred focus mid-reveal.
   const claimByRequest = useContext(TimelineFocusClaim);
   const remoteState = useContext(PlayerRemoteContext);
   const viaRequest = useRef(false);
   viaRequest.current = timelineByRequest(viaRequest.current, !!preferred, !!claimByRequest);
-  const claim = useFocusClaim(preferred && !viaRequest.current);
+  const way = timelineFocus(!!preferred, viaRequest.current, remoteState?.waits ?? false);
+  const claim = useFocusClaim(way.prefer);
   const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
   const laidOut = useRef(false);
   const askRef = useRef(claimByRequest);
   askRef.current = claimByRequest;
+  const wayRef = useRef(way);
+  wayRef.current = way;
   const [ask] = useState(() => timelineAskBy(() => askRef.current?.(pressRef.current as never)));
-  useEffect(() => { ask.update({ preferred: !!preferred && viaRequest.current, laidOut: laidOut.current }); }, [preferred, claimByRequest]);
+  const [claimAtOnce] = useState(() => timelineAskBy(() => remoteState?.requests.claim(SCRUBBER_TEST_ID, pressRef.current as never)));
+  const askNow = () => {
+    ask.update({ preferred: wayRef.current.ask, laidOut: laidOut.current });
+    claimAtOnce.update({ preferred: wayRef.current.claimAtOnce, laidOut: laidOut.current });
+  };
+  useEffect(askNow, [preferred, claimByRequest]);
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
@@ -323,7 +333,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         testID={SCRUBBER_TEST_ID}
         ref={pressRef}
         hasTVPreferredFocus={claim}
-        onLayout={() => { laidOut.current = true; ask.update({ preferred: !!preferred && viaRequest.current, laidOut: true }); }}
+        onLayout={() => { laidOut.current = true; askNow(); }}
         {...(Platform.OS === 'web' ? { dataSet: { velaFocus: 'timeline' } } : {})}
         onFocus={() => {
           if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: true });
