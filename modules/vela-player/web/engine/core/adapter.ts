@@ -115,6 +115,7 @@ export class UniversalRuntime implements OriginalBackend {
           callbacks,
           options.retry?.video,
           this.dolbyVision.kind === 'base-layer' && this.dolbyVision.dualLayer === true,
+          options.captions,
         )),
       options.mediaRequests,
     );

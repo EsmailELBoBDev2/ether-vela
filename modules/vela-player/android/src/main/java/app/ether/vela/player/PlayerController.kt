@@ -532,12 +532,14 @@ internal class PlayerController(
       engine?.select("audio", audioId)
     }
     if (window != null) return
-    val subtitleId = subtitle?.let { localSubtitleId(it.id) }
+    val subtitleId = report.subtitleTrackId?.let { id ->
+      if (subtitle != null) localSubtitleId(id) else discoveredSubtitleEngineId(id)
+    }
     if (subtitleId != null) {
       if (state.subtitleId != subtitleId) {
         engine?.select("sub", subtitleId)
       }
-    } else if (subtitle == null && report.subtitleTrackId?.startsWith("mpv-sub-") != true) {
+    } else if (subtitle == null) {
       engine?.select("sub", null)
     }
   }
@@ -720,10 +722,13 @@ internal class PlayerController(
   private fun localSubtitleId(id: String): Long? =
     state.tracks.firstOrNull { it["type"] == "sub" && it["plan-id"] == id }?.get("id") as? Long
 
+  private fun discoveredSubtitleEngineId(id: String): Long? =
+    state.tracks.firstOrNull { it.discoveredSubtitleId(playsOriginal) == id }?.get("id") as? Long
+
   private fun selectSubtitle(id: String?): String? {
     if (id == report.subtitleTrackId) return null
-    val local = id?.takeIf { it.startsWith("mpv-sub-") }?.removePrefix("mpv-sub-")?.toLongOrNull()
-    if (local != null && playsOriginal && state.tracks.any { it["type"] == "sub" && it["id"] == local }) {
+    val local = id?.let(::discoveredSubtitleEngineId)
+    if (local != null) {
       report.subtitleTrackId = id
       report.subtitleClientOnly = true
       engine?.select("sub", local)

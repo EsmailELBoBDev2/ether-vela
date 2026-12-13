@@ -134,6 +134,7 @@ let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;
 export async function serveMedia(req: Request, resource: string, truncateOriginal = false, etag?: string): Promise<Response> {
+  if (resource.startsWith('cea/')) return serveCaptionFixture(req, resource.slice(4));
   if (faults.rangeFailSeconds !== rangeFailureSetting) {
     rangeFailureSetting = faults.rangeFailSeconds;
     rangeFailureUntil = Date.now() + rangeFailureSetting * 1000;
@@ -253,4 +254,33 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
     }, cancel() { cancelled = true; },
   });
   return new Response(body, { status, headers });
+}
+
+async function serveCaptionFixture(req: Request, resource: string): Promise<Response> {
+  if (resource === 'master.m3u8') return new Response(
+    '#EXTM3U\n#EXT-X-VERSION:7\n' +
+    '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="English",LANGUAGE="en",INSTREAM-ID="CC1"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=330000,CODECS="avc1.4d400d,mp4a.40.2",CLOSED-CAPTIONS="cc"\nindex.m3u8\n',
+    { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } },
+  );
+  if (resource === 'index.m3u8') return new Response(
+    '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:9\n#EXT-X-MAP:URI="init.mp4"\n' +
+    '#EXTINF:8.042667,\npart-0.m4s\n#EXT-X-ENDLIST\n',
+    { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } },
+  );
+  if (resource !== 'init.mp4' && resource !== 'part-0.m4s')
+    return new Response('Unknown caption fixture resource', { status: 404 });
+  const file = Bun.file(new URL('../modules/vela-player/test/fixtures/fragmented-cea-avc.mp4', import.meta.url));
+  const view = new DataView(await file.arrayBuffer());
+  let mediaStart = 0;
+  while (mediaStart + 8 <= view.byteLength) {
+    if (view.getUint32(mediaStart + 4) === 0x6d6f6f66) break; // moof
+    const size = view.getUint32(mediaStart);
+    if (size < 8) return new Response('Invalid caption fixture', { status: 500 });
+    mediaStart += size;
+  }
+  const part = resource === 'init.mp4' ? file.slice(0, mediaStart) : file.slice(mediaStart);
+  return new Response(req.method === 'HEAD' ? null : part, {
+    headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(part.size) },
+  });
 }

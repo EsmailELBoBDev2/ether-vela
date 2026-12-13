@@ -256,6 +256,7 @@ interface AnyTrack {
   forced?: boolean;
   default?: boolean;
   hearingImpaired?: boolean;
+  captionService?: number;
   delivery?: { kind: string; format?: string };
 }
 
@@ -307,6 +308,9 @@ const SUBTITLE_FORMATS: Record<string, string> = {
   ass: 'ASS', ssa: 'ASS', 'text/x-ssa': 'ASS',
   pgs: 'PGS', sup: 'PGS', hdmv_pgs_subtitle: 'PGS', 'application/pgs': 'PGS',
   vtt: 'WebVTT', webvtt: 'WebVTT', 'webvtt-window': 'WebVTT', 'text/vtt': 'WebVTT', 'application/x-mp4-vtt': 'WebVTT',
+  eia_608: 'CEA-608', 'cea-608': 'CEA-608', 'application/cea-608': 'CEA-608', 'application/x-mp4-cea-608': 'CEA-608',
+  eia_708: 'CEA-708', 'cea-708': 'CEA-708', 'application/cea-708': 'CEA-708',
+  'closed-captions': 'CC',
 };
 
 function subtitleFormat(codec: string | undefined): string {
@@ -323,13 +327,19 @@ function trackOption(track: AnyTrack, subtitle: boolean): TrackOption {
   const restated = new Set([language, language && languageLabel(language)].filter(Boolean).map(word => word.toLowerCase()));
   const onlyRestates = (part: string) => part.split(/\s+/).every(word =>
     !word || restated.has(word.toLowerCase()) || !!subtitleFormat(word) || /^(application|audio|text|video)\//i.test(word));
-  const name = subtitle
+  const named = subtitle
     ? title.split(/\s*·\s*/).filter(part => !onlyRestates(part)).join(' · ')
     : title;
+  const service = track.captionService;
+  const caption = subtitle && ['CEA-608', 'CEA-708', 'CC'].includes(format);
+  const name = caption
+    ? (language && (!named || /^(CC|SERVICE)\s*\d*$/i.test(named)) ? languageLabel(language) : named)
+      || (service && service > 0 && format !== 'CC' ? `${format === 'CEA-608' ? 'CC' : 'SERVICE'}${service}` : 'CC')
+    : named;
   const parts = [
     name,
     subtitle && language ? languageLabel(language) : language,
-    subtitle ? format : (track.codec ?? '').toUpperCase(),
+    subtitle ? (name === format ? '' : format) : (track.codec ?? '').toUpperCase(),
     track.channels ? `${track.channels} ch` : '',
     track.forced ? 'Forced' : '',
     track.hearingImpaired ? 'SDH' : '',

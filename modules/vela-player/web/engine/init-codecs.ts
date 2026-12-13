@@ -1,3 +1,5 @@
+import { captionNalFormat, captionPairs, type CaptionNalFormat, type CaptionPair } from './core/demux/cea-sei';
+
 // What an fMP4 stream carries, read from its own bytes. A server that offers a media playlist
 // without a quality ladder (Ether's live remux) never names its codecs, and MSE needs the exact
 // RFC 6381 string before it takes a byte, so the segment pipeline reads it from the init segment:
@@ -6,6 +8,7 @@
 
 interface Box {
   type: string;
+  offset: number;
   start: number;
   end: number;
 }
@@ -28,7 +31,7 @@ function boxes(view: DataView, start: number, end: number): Box[] {
       header = 16;
     } else if (size === 0) size = end - at;
     if (size < header || at + size > end) break;
-    out.push({ type, start: at + header, end: at + size });
+    out.push({ type, offset: at, start: at + header, end: at + size });
     at += size;
   }
   return out;
@@ -165,6 +168,15 @@ export interface InitFacts {
   mime: string;
   /** Each track's media timescale, by track ID. */
   timescales: Map<number, number>;
+  captionVideo?: CaptionVideo;
+}
+
+interface CaptionVideo {
+  id: number;
+  timescale: number;
+  format: CaptionNalFormat;
+  duration: number;
+  size: number;
 }
 
 /** The stream's MIME type and timescales from its init segment, or null when it cannot be read. */
@@ -175,6 +187,7 @@ export function initFacts(bytes: ArrayBuffer): InitFacts | null {
   const video: string[] = [],
     audio: string[] = [];
   const timescales = new Map<number, number>();
+  let captionVideo: CaptionVideo | undefined;
   for (const trak of children(view, moov, 'trak')) {
     const tkhd = child(view, trak, 'tkhd');
     const mdia = child(view, trak, 'mdia');
@@ -193,10 +206,87 @@ export function initFacts(bytes: ArrayBuffer): InitFacts | null {
     const codec = entry && sampleCodec(view, entry);
     if (!codec) return null;
     (handler === 'vide' ? video : audio).push(codec);
+    if (handler === 'vide' && entry && !captionVideo) {
+      const config = boxes(view, entry.start + 78, entry.end).find(box => box.type === 'avcC' || box.type === 'hvcC');
+      const format = config && captionNalFormat(codec, new Uint8Array(bytes, config.start, config.end - config.start));
+      const timescale = timescales.get(trackId);
+      if (format && timescale) {
+        const defaults = children(view, child(view, moov, 'mvex'), 'trex')
+          .find(box => box.end - box.start >= 24 && view.getUint32(box.start + 4) === trackId);
+        captionVideo = {
+          id: trackId, timescale, format,
+          duration: defaults ? view.getUint32(defaults.start + 12) : 0,
+          size: defaults ? view.getUint32(defaults.start + 16) : 0,
+        };
+      }
+    }
   }
   const codecs = [...video, ...audio];
   if (!codecs.length) return null;
-  return { mime: `${video.length ? 'video' : 'audio'}/mp4; codecs="${codecs.join(',')}"`, timescales };
+  return { mime: `${video.length ? 'video' : 'audio'}/mp4; codecs="${codecs.join(',')}"`, timescales, captionVideo };
+}
+
+export interface TimedCaptionPairs {
+  time: number;
+  pairs: CaptionPair[];
+}
+
+/** Read only the video samples from clear fMP4 fragments, using their composition times. */
+export function fragmentCaptions(bytes: ArrayBuffer, track: CaptionVideo, offset = 0): TimedCaptionPairs[] {
+  const view = new DataView(bytes);
+  const top = boxes(view, 0, view.byteLength);
+  const output: TimedCaptionPairs[] = [];
+  try {
+    for (const box of top) {
+      if (box.type !== 'moof') continue;
+      const data = top.find(candidate => candidate.type === 'mdat' && candidate.offset >= box.end);
+      if (!data) continue;
+      for (const traf of children(view, box, 'traf')) {
+        const tfhd = child(view, traf, 'tfhd');
+        const tfdt = child(view, traf, 'tfdt');
+        if (!tfhd || !tfdt || view.getUint32(tfhd.start + 4) !== track.id) continue;
+        const flags = view.getUint32(tfhd.start) & 0xffffff;
+        let header = tfhd.start + 8;
+        const base = flags & 1 ? Number(view.getBigUint64(header)) : box.offset;
+        if (flags & 1) header += 8;
+        if (flags & 2) header += 4;
+        const duration = flags & 8 ? view.getUint32(header) : track.duration;
+        if (flags & 8) header += 4;
+        const size = flags & 16 ? view.getUint32(header) : track.size;
+        let time = view.getUint8(tfdt.start) === 1
+          ? Number(view.getBigUint64(tfdt.start + 4)) : view.getUint32(tfdt.start + 4);
+        let position = data.start;
+        for (const trun of children(view, traf, 'trun')) {
+          const fields = view.getUint32(trun.start);
+          const count = view.getUint32(trun.start + 4);
+          let cursor = trun.start + 8;
+          if (fields & 1) {
+            position = base + view.getInt32(cursor);
+            cursor += 4;
+          }
+          if (fields & 4) cursor += 4;
+          for (let index = 0; index < count && cursor <= trun.end; index++) {
+            const sampleDuration = fields & 0x100 ? view.getUint32(cursor) : duration;
+            if (fields & 0x100) cursor += 4;
+            const sampleSize = fields & 0x200 ? view.getUint32(cursor) : size;
+            if (fields & 0x200) cursor += 4;
+            if (fields & 0x400) cursor += 4;
+            const composition = fields & 0x800
+              ? ((fields >>> 24) === 1 ? view.getInt32(cursor) : view.getUint32(cursor)) : 0;
+            if (fields & 0x800) cursor += 4;
+            if (cursor > trun.end || position < data.start || sampleSize === 0 || position + sampleSize > data.end) break;
+            const pairs = captionPairs(new Uint8Array(bytes, position, sampleSize), track.format);
+            if (pairs.length) output.push({ time: (time + composition) / track.timescale + offset, pairs });
+            time += sampleDuration;
+            position += sampleSize;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return output.sort((a, b) => a.time - b.time);
 }
 
 /** Where a media segment's first fragment starts (its tfdt), in seconds, or null if unreadable. */
