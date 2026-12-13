@@ -265,7 +265,7 @@ async function serveCaptionFixture(req: Request, resource: string): Promise<Resp
   );
   if (resource === 'index.m3u8') return new Response(
     '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:9\n#EXT-X-MAP:URI="init.mp4"\n' +
-    '#EXTINF:8.149333,\npart-0.m4s\n#EXT-X-ENDLIST\n',
+    '#EXTINF:8.042667,\npart-0.m4s\n#EXT-X-ENDLIST\n',
     { headers: { 'Content-Type': 'application/vnd.apple.mpegurl' } },
   );
   if (resource !== 'init.mp4' && resource !== 'part-0.m4s')

@@ -6,7 +6,8 @@ import { hlsCaptions } from '../web/engine/hls';
 
 // AndroidX Media3 1.11.1, libraries/test_data/src/test/assets/media/mp4,
 // fragmented_captions.mp4 and fragmented_captions_h265.mp4 (Apache-2.0).
-// The AVC samples are copied into a longer fMP4 with silent AAC for the browser fixture.
+// The browser fixture copies the original AVC SEI and adds a silent continuation
+// without SEI, leaving enough time to inspect the cue in a whole-frame screenshot.
 const fixtures: ['avc' | 'hevc', number][] = [
   ['avc', 1.889867],
   ['hevc', 1.935267],
@@ -19,7 +20,7 @@ test.each(fixtures)('decodes the CEA-608 caption from real %s fMP4 video samples
   const decoder = new CeaDecoder();
   const events = fragmentCaptions(bytes, track, 10)
     .flatMap(sample => decoder.push(sample.time, sample.pairs)).filter(event => event.text);
-  expect(events).toHaveLength(codec === 'avc' ? 4 : 1);
+  expect(events).toHaveLength(1);
   expect(events[0]).toMatchObject({ codec: 'cea-608', service: 1, text: '♪MUSIC♪' });
   expect(events[0].time).toBeCloseTo(10 + time, 5);
   expect(captionPairs(Uint8Array.of(0, 0, 0, 255, 6, 4), track.format)).toEqual([]);

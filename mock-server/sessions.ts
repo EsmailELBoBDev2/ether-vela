@@ -38,7 +38,7 @@ export function withSidecar(plan: PlaybackPlan, base: string) {
       hls.url = `${base}/cea/master.m3u8`;
       hls.qualities = [];
       hls.boundaries = [];
-      plan.durationSeconds = 8.15;
+      plan.durationSeconds = 8.043;
       plan.chapters = [];
     }
   }

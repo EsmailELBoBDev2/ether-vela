@@ -52,7 +52,12 @@ async function checkCaptions(app: App, browser: Browser, screen: Screen, route: 
     const caption = screen.getByRole('radio', 'English, CEA-608', { exact: true });
     const cue = page.locator('[data-vela-in-stream-captions]');
     const toggle = screen.getByTestId('player-toggle');
-    if (await toggle.getAttribute('aria-label') === 'Pause') await toggle.press('Enter');
+    if (route === 'mse') {
+      if (await toggle.getAttribute('aria-label') === 'Pause') await toggle.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-label', 'Play');
+    } else {
+      await expect(toggle).toHaveAttribute('aria-label', 'Pause');
+    }
     await button.press('Enter');
     await expect(off).toHaveAttribute('aria-checked', 'true');
     await expect(screen.getByRole('radio', 'sidecar, English · WebVTT', { exact: true })).toBeVisible();
@@ -61,21 +66,11 @@ async function checkCaptions(app: App, browser: Browser, screen: Screen, route: 
     await expect(caption).toHaveAttribute('aria-checked', 'true');
     await app.screenshot(`chromium-${route}-caption-menu`);
     await button.press('Enter');
+    await expect(screen.getByTestId('player-menu')).toBeHidden();
     if (route === 'mse') {
       await video.evaluate((element: HTMLVideoElement) => { element.currentTime = 1.94; });
     } else {
-      // The source clears each caption about five frames after it appears. Pause through the
-      // shared player control at the first visible cue so polling does not miss that window.
-      await cue.evaluate(element => {
-        const observer = new MutationObserver(() => {
-          if (element.hasAttribute('hidden') || element.textContent !== '♪MUSIC♪') return;
-          const pause = document.querySelector<HTMLElement>('[data-testid="player-toggle"][aria-label="Pause"]');
-          if (!pause) return;
-          observer.disconnect();
-          pause.click();
-        });
-        observer.observe(element, { attributes: true, childList: true, subtree: true });
-      });
+      await expect.poll(() => cue.isVisible()).toBe(true);
       await toggle.press('Enter');
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
     }
