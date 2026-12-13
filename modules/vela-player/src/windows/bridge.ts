@@ -21,6 +21,8 @@ export function listen(listener: (message: Message) => void): () => void {
   return () => bridge?.removeEventListener('message', receive);
 }
 let sequence = 0;
+let nativeCapabilities: PlayerCapabilities | undefined;
+export const lastNativeCapabilities = () => nativeCapabilities;
 export function windowsCapabilities(): Promise<PlayerCapabilities> {
   const requestId = `capabilities-${++sequence}`;
   return new Promise((resolve, reject) => {
@@ -32,7 +34,9 @@ export function windowsCapabilities(): Promise<PlayerCapabilities> {
       // A libmpv host reports what it measured (display, audio endpoint, GPU); the lists are composed here.
       else {
         const value = message.value as PlayerCapabilities & { mpv?: MpvProbe };
-        resolve(value?.mpv ? mpvCapabilities(value.mpv) : value);
+        const detected = value?.mpv ? mpvCapabilities(value.mpv) : value;
+        nativeCapabilities = detected;
+        resolve(detected);
       }
     });
     send({ kind: 'capabilities', requestId });

@@ -32,6 +32,8 @@ export interface ClientCapabilities {
   originalPlayback?: OriginalPlaybackCapabilities;
   device: Device; protocolVersions: number[]; containers: string[]; videoCodecs: string[];
   audioCodecs: string[]; subtitleFormats: string[]; /** Native HLS acceptance, independent of MSE. */ hls: boolean; mse: boolean;
+  /** Bitmap formats the client can consume from the broker's listing and window URLs. */
+  imageSubtitleWindowFormats?: ImageSubtitleFormat[];
   maxWidth?: number; maxHeight?: number; maxBitrate?: number;
   /** What the player does beyond playing a path: `adaptiveHLS`, it adapts across a multi-variant HLS master itself
    * (sent only to a server that offers features.adaptiveHLS). `recapPreviewMarkers` opts into recap and preview ranges. */

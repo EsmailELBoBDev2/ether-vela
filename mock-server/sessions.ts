@@ -313,7 +313,7 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     plan.serverHandoff = 'pending';
   }
   if (faults.imageSubtitleWindows && !request.channelId && !request.extraId) {
-    const acceptsPgs = request.client.subtitleFormats?.includes('pgs') ?? false;
+    const acceptsPgs = (request.client.imageSubtitleWindowFormats ?? request.client.subtitleFormats)?.includes('pgs') ?? false;
     imageSubtitleTrack(plan, base, acceptsPgs);
     if (acceptsPgs) s.imageSubtitles = imageSubtitleFixture();
   }

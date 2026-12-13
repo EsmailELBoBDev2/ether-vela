@@ -258,7 +258,7 @@ const AUDIO = [
 ];
 const CONTAINERS = ['mkv', 'webm', 'mp4', 'mov', 'mpegts', 'm2ts', 'avi', 'ogg', 'flv', 'asf', 'rm', 'mpegps'];
 // libass renders ASS/SSA with their styling; PGS, VobSub and DVB bitmaps are drawn by mpv itself.
-const SUBTITLES = ['webvtt', 'srt', 'ass', 'ssa', 'dvbsub', 'tx3g'];
+const SUBTITLES = ['webvtt', 'srt', 'ass', 'ssa', 'pgs', 'vobsub', 'dvbsub', 'tx3g'];
 
 /** Negotiation capabilities for a libmpv desktop host. HLS is the server's fallback, kept to what it emits. */
 export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
@@ -278,6 +278,7 @@ export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
     videoCodecs: ['h264', 'hevc', 'av1', 'vp9'],
     audioCodecs: ['aac', 'ac3', 'eac3', 'flac', 'opus', 'mp3'],
     subtitleFormats: SUBTITLES,
+    imageSubtitleWindowFormats: [],
     hls: true, mse: false,
     hdr,
     // libplacebo applies every profile's RPU (Profile 7 from its base layer and RPU); the link carries HDR10 or SDR.
