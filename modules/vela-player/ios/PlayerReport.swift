@@ -162,6 +162,7 @@ final class PlayerReport {
         guard let id else {
             return plan.subtitleTrack(plan.selectedSubtitleTrackId)?.isExternal != false
         }
+        if id.hasPrefix("av-hls-cc-") { return plan.selectedPath?.transport == "hls" }
         return plan.subtitleTrack(id)?.isExternal == true
     }
 
@@ -228,6 +229,7 @@ final class PlayerReport {
 
     private func snapshot(_ plan: VelaPlan, _ state: PlayerState, path: VelaPlanPath?, phase: String, seekTarget: Double?, failure: String?) -> [String: Any] {
         let confirmedPath = state.loaded && failure == nil ? path : nil
+        let nativeCaption = subtitleTrackId?.hasPrefix("av-hls-cc-") == true
         var out: [String: Any] = [
             "sessionId": plan.sessionId,
             "sourceGeneration": plan.sourceGeneration,
@@ -239,14 +241,14 @@ final class PlayerReport {
             "qualityIds": [String](),
             "renditions": [Any](),
             "audioTracks": plan.audioTracks.map(\.snapshot),
-            "subtitleTracks": plan.subtitleTracks.map(\.snapshot) + (path == nil ? [] : discoveredSubtitles(plan, state).map(\.snapshot)),
+            "subtitleTracks": plan.subtitleTracks.map(\.snapshot) + (path == nil ? [] : discoveredSubtitles(plan, state).map(\.snapshot) + state.hlsCaptions),
             "audioTrackIds": plan.audioTracks.map(\.id),
             "chapters": (plan.chapters ?? []).map(\.snapshot),
             "throughputHistory": state.cacheSpeed.map { [Double($0 * 8)] } ?? [],
             // Live speed is managed by the player, as on the web: no choices, always 1×.
             "speed": plan.isLive ? 1 : speed,
             "speeds": plan.isLive ? [Double]() : Self.speeds,
-            "subtitleStyleAvailable": SubtitleAppearance.honoured,
+            "subtitleStyleAvailable": SubtitleAppearance.honoured && !nativeCaption,
             "subtitleClientOnly": subtitleClientOnly,
             "audioClientOnly": audioClientOnly,
             "outputPreferences": PlaybackPreferences.current.values,
@@ -275,7 +277,7 @@ final class PlayerReport {
             "loadProgress": state.loadProgress,
             "pendingSubtitleTrackId": nil,
             "subtitleError": state.subtitleError,
-            "subtitleStyle": SubtitleAppearance.current.snapshot.merging(["offsetSeconds": state.subtitleOffset]) { $1 },
+            "subtitleStyle": nativeCaption ? nil : SubtitleAppearance.current.snapshot.merging(["offsetSeconds": state.subtitleOffset]) { $1 },
             "live": plan.isLive ? live(state, seekTarget: seekTarget) : nil,
             "seekTarget": seekTarget,
             "preparation": phase == "loading" ? (state.tracks.isEmpty ? "media-metadata" : "initial-buffer") : nil,

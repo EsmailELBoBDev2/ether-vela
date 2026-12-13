@@ -354,6 +354,7 @@ export class Playback {
     private readonly seriesTracks?: SeriesTracks,
     private readonly downloads?: Downloads,
     private readonly markPlayStart?: (actionId: string, event: string) => void,
+    private readonly streamingPlaybackEvents = true,
   ) {
     this.trickplay.subscribe(() => this.trickplayChanged());
     session.onReset(kind => {
@@ -936,7 +937,8 @@ export class Playback {
       this.patch({ plan, phase: 'playing' }, viewerTrackReopen);
     };
     const adapter = connection.adapter;
-    this.followNow = hasEventStream(adapter) ? undefined : id => {
+    const stream = this.streamingPlaybackEvents && hasEventStream(adapter) ? adapter : undefined;
+    this.followNow = stream ? undefined : id => {
       if (id !== sessionId || this.run !== run || controller.signal.aborted) return;
       void adapter.sessionSnapshot(sessionId).then(snapshot => { if (snapshot.plan.sessionId === sessionId) show(present(withPlaying(snapshot.plan, snapshot))); }).catch(() => undefined);
     };
@@ -945,7 +947,7 @@ export class Playback {
       let lostPlan: V.PlaybackPlan | undefined;
       while (this.run === run && !controller.signal.aborted && this.box.get().playback.phase === 'playing') {
         try {
-          if (hasEventStream(adapter)) {
+          if (stream) {
             connected = 0;
             const resumed = refollows > 0;
             let plans = 0, deadline: ReturnType<typeof setTimeout> | undefined;
@@ -965,7 +967,7 @@ export class Playback {
               }
               show(plan);
             };
-            const follow = followSession(adapter, present, sessionId, onPlan, attempt.signal, liveEvent => {
+            const follow = followSession(stream, present, sessionId, onPlan, attempt.signal, liveEvent => {
               if (this.run !== run || controller.signal.aborted) return;
               const current = this.box.get().playback.liveEvent;
               if (current?.id !== liveEvent?.id || current?.feed !== liveEvent?.feed) this.patch({ liveEvent });
@@ -1000,6 +1002,7 @@ export class Playback {
           const snapshot = await adapter.sessionSnapshot(sessionId);
           if (snapshot.plan.sessionId !== sessionId) throw new Error('Invalid session snapshot');
           show(present(withPlaying(snapshot.plan, snapshot)));
+          refollows = 0;
           await delay(POLL_SECONDS * 1000, controller.signal);
         } catch (error) {
           if (controller.signal.aborted) break;
@@ -1009,7 +1012,7 @@ export class Playback {
           // Only the events connection was lost (it ended, the network dropped it, the server was
           // briefly unavailable): the media plays on, so the stream is followed again. A server's
           // own answer (the session is gone, the request refused, an error event) restarts at once.
-          if (hasEventStream(adapter) && !lostPlan && !serverAnswered(error)) {
+          if (stream && !lostPlan && !serverAnswered(error)) {
             // The media is trusted to play on only while it is seen playing (stall.ts eventsLost): a
             // network drop that took its reads down too, or left its engine reloading behind a frozen
             // picture, is restarted once the attempt's quiet budget passes without play.
@@ -1024,6 +1027,11 @@ export class Playback {
               try { await delay((live ? Math.min(seconds, 2) : seconds) * 1000, controller.signal); } catch { break; }
               continue;
             }
+          } else if (!stream && this.streamingPlaybackEvents === false && !serverAnswered(error) &&
+              refollows < REFOLLOW_SECONDS.length) {
+            // A missed snapshot on a buffered HTTP host doesn't require reopening its media.
+            try { await delay(REFOLLOW_SECONDS[refollows++]! * 1000, controller.signal); } catch { break; }
+            continue;
           }
           if (!this.failSessionRequest(sessionId, error, true)) this.recover(sessionId, undefined, undefined, false, lostPlan);
           break;
@@ -1462,6 +1470,7 @@ export class Playback {
         ...(audioTrackId !== undefined && (!tracks || this.latest('audio', true) === number) && !pick?.left.audio ? { audioTrackId } : {}),
         ...(subtitleTrackId !== undefined && (!tracks || this.latest('subtitle', true) === number) && !pick?.left.subtitle ? { subtitleTrackId } : {}) };
       if (again.audioTrackId === undefined && again.subtitleTrackId === undefined) return undefined;
+      if (again.subtitleTrackId === undefined) delete again.burnImageSubtitles;
       // The reply answers the kinds sent again; the others are no longer this command's choice.
       if (tracks) {
         if (again.audioTrackId === undefined) chosen.audio.delete(number);
@@ -3196,7 +3205,8 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
 /** The plan shows what a track command asked for of `kind`. */
 function showsKind(plan: V.PlaybackPlan, command: TracksCommand, kind: 'audio' | 'subtitle'): boolean {
   return kind === 'audio' ? command.audioTrackId !== undefined && plan.selectedAudioTrackId === command.audioTrackId
-    : command.subtitleTrackId !== undefined && (plan.selectedSubtitleTrackId ?? null) === command.subtitleTrackId;
+    : command.subtitleTrackId !== undefined && (plan.selectedSubtitleTrackId ?? null) === command.subtitleTrackId &&
+      (!command.burnImageSubtitles || plan.subtitleTracks.some(track => track.id === command.subtitleTrackId && track.delivery?.kind === 'burn-in'));
 }
 
 /** A report recorded `pick`'s choice of `kind`, and on a later source (a reopen) the player first showed another selection (`first`). */
@@ -3208,7 +3218,7 @@ function reopenedOther(pick: Pick, kind: 'audio' | 'subtitle'): boolean {
 
 /** The track command without the kinds `drop` names. */
 function without(command: TracksCommand, drop: { audio?: boolean; subtitle?: boolean }): TracksCommand {
-  return { ...command, ...(drop.audio ? { audioTrackId: undefined } : {}), ...(drop.subtitle ? { subtitleTrackId: undefined } : {}) };
+  return { ...command, ...(drop.audio ? { audioTrackId: undefined } : {}), ...(drop.subtitle ? { subtitleTrackId: undefined, burnImageSubtitles: undefined } : {}) };
 }
 
 /**

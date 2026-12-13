@@ -13,6 +13,14 @@ export interface PGSDisplay {
   height: number;
   bitmaps: PGSBitmap[];
 }
+
+/** The shared replay sends one self-contained display per placement at the same timestamp. */
+export function windowedPgsDisplay(sample: { titleMs: number; segments: string }): PGSDisplay | undefined {
+  const bytes = Uint8Array.from(atob(sample.segments), char => char.charCodeAt(0));
+  const displays = new PGSDecoder().push(bytes, sample.titleMs / 1000);
+  const first = displays[0];
+  if (first) return { ...first, bitmaps: displays.flatMap(display => display.bitmaps) };
+}
 const MAX_PIXELS = 4096 * 4096,
   MAX_BYTES = 32 * 1024 * 1024;
 const u16 = (a: Uint8Array, i: number) => (a[i] << 8) | a[i + 1];

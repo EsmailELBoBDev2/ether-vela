@@ -10,6 +10,12 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 
+internal fun Map<String, Any?>.discoveredSubtitleId(original: Boolean): String? {
+  if (this["type"] != "sub" || this["external"] == true || this["plan-id"] != null) return null
+  val id = this["id"] as? Long ?: return null
+  return this["caption-id"] as? String ?: if (original) "mpv-sub-$id" else null
+}
+
 internal class PlayerReport(
   private val emitSnapshot: (Map<String, Any?>) -> Unit,
   private val emitObservation: (Map<String, Any?>) -> Unit,
@@ -191,10 +197,17 @@ internal class PlayerReport(
       "renditions" to emptyList<Any>(),
       "audioTracks" to plan?.audioTracks.orEmpty().map { it.snapshot },
       "subtitleTracks" to (plan?.subtitleTracks.orEmpty().map { it.snapshot } + state.tracks.mapNotNull { track ->
-        val id = track["id"] as? Long
-        if (!current || plan?.selectedPath?.isOriginalFile != true || track["type"] != "sub" || track["external"] == true || id == null ||
-          track["plan-id"] != null) null
-        else mapOf("id" to "mpv-sub-$id", "label" to (track["title"] ?: track["lang"] ?: "Subtitle $id"), "language" to (track["lang"] ?: "und"), "codec" to (track["codec"] ?: ""))
+        if (!current) return@mapNotNull null
+        val id = track.discoveredSubtitleId(plan?.selectedPath?.isOriginalFile == true) ?: return@mapNotNull null
+        val caption = track["caption-id"] != null
+        val label = track["title"] ?: if (caption) "" else track["lang"] ?: "Subtitle ${track["id"]}"
+        buildMap<String, Any?> {
+          put("id", id)
+          put("label", label)
+          put("language", track["lang"] ?: "und")
+          put("codec", track["codec"] ?: "")
+          track["caption-service"]?.let { put("captionService", it) }
+        }
       }),
       "audioTrackIds" to plan?.audioTracks.orEmpty().map { it.id },
       "chapters" to plan?.chapters.orEmpty().map { it.snapshot },

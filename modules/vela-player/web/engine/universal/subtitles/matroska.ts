@@ -695,6 +695,13 @@ export class MatroskaSubtitles implements SubtitleContainer {
   async packets(id: string, start: number, end: number, signal: AbortSignal): Promise<SubtitlePacketWindow> {
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || end - start > 60)
       throw new Error('Invalid subtitle packet window');
+    return this.readPackets(id, start, end, signal);
+  }
+  /** A bounded subtitle-only Matroska document can keep absolute PTS without a seek index. */
+  async documentPackets(id: string, signal: AbortSignal): Promise<SubtitlePacket[]> {
+    return (await this.readPackets(id, 0, Infinity, signal)).packets;
+  }
+  private async readPackets(id: string, start: number, end: number, signal: AbortSignal): Promise<SubtitlePacketWindow> {
     const track = this.actual.get(id);
     if (!track) throw new Error('Unknown actual subtitle track');
     if (track.unsupported) throw new Error(track.unsupported);

@@ -6,6 +6,7 @@ import { requestTracks } from './authorizations';
 import { activateSource } from './media';
 import { nativeAudio, applyNativeAudio } from './platform';
 import { ensureOverlay, applySubtitle } from './subtitles';
+import { captionChoices, applyNativeCaptions } from './native-captions';
 
 /**
  * A server transcode does not contain an unselected embedded subtitle.  Its track list still
@@ -86,6 +87,15 @@ export async function selectSubtitleFromCommand(
     }
   >,
 ) {
+  if (captionChoices(context).some(entry => entry.fact.id === command.trackId)) {
+    const current = context.session.current?.subtitleTracks.find(track => track.id === context.tracks.subtitle);
+    if (requiresServerSubtitleSelection(!!context.session.current?.serverControlled, context.media.source, current))
+      throw new Error('Turn off the server-rendered subtitle before selecting a closed caption');
+    context.tracks.subtitlePreference = command.trackId;
+    context.tracks.subtitle = command.trackId;
+    applySubtitle(context);
+    return true;
+  }
   const selected = command.trackId
     ? context.session.current?.subtitleTracks.find((t) => t.id === command.trackId)
     : null;
@@ -112,6 +122,7 @@ export async function selectSubtitleFromCommand(
     if (!burned && (command.trackId === null || (local?.delivery.kind !== 'burn-in' && !!local))) {
       context.tracks.subtitlePreference = command.trackId;
       context.tracks.subtitle = command.trackId;
+      applyNativeCaptions(context);
       await overlay.select(command.trackId);
       return true;
     }

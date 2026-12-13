@@ -33,6 +33,16 @@ enum CaptionGeometryProbe {
         check(edge(["bottom": 60], in: tall, bounds: CGRect(x: 0, y: 0, width: 800, height: 600)) == nil, "controls in the bar")
         check(edge(["bottom": 0.4]) == 359.6 && edge(["bottom": 60, "left": 62]) == 300, "thin band, bottom with side")
 
+        let reserved = rect(60, 300, x0: 0, x1: 640)
+        func textY(alignment: Int? = nil, position: CGFloat? = nil, available: CGRect = reserved) -> CGFloat {
+            CaptionGeometry.textY(height: 30, alignment: alignment, position: position, raised: false,
+                                  picture: picture, available: available)
+        }
+        check(abs(textY(alignment: 8) - 60) < 0.001 && abs(textY(alignment: 8, available: picture) - 21.6) < 0.001,
+              "top text clears the measured edge and returns to authored position")
+        check(textY(position: 0.1) == 60 && textY(position: 0.4) == 114, "only overlapping authored positions move")
+        check(textY(alignment: 5) == 165 && textY() == 270, "middle and bottom anchors")
+
         // Styled dialogue moves by exactly its visible overlap, and not at all when clear; a block too tall for the
         // room stops at the picture's top with its full height, its bottom still under the band.
         func lift(_ top: CGFloat, _ bottom: CGFloat, _ edge: CGFloat?) -> CGFloat { CaptionGeometry.lift(top: top, bottom: bottom, edge: edge, ceiling: 0) }
@@ -116,6 +126,27 @@ enum CaptionGeometryProbe {
         // libass only works out a missing PlayResY when it first renders: until then any style margin counts as placed.
         check(!plain("Unknown height", playResY: 0) && plain("No margin", styleMargin: 0, playResY: 0) && !plain("Below", styleMargin: -5), "unknown PlayResY")
         check(!plain("Turned", angle: 90) && !plain("Vertical", font: "@MS Gothic"), "angle, vertical font")
+
+        func topDialogue(_ text: String, alignment: Int = 2) -> Bool {
+            CaptionGeometry.plainDialogue(text: text, effect: "", marginV: 0,
+                                          style: (alignment, 10, 0, "Arial"), playResY: 360, edge: .top)
+        }
+        check(topDialogue("Top style", alignment: 6), "libass top-aligned style")
+        for alignment in 7...9 {
+            check(topDialogue("{\\an\(alignment)\\i1}Top"), "top alignment override")
+        }
+        for tag in ["pos(100,20)", "move(100,20,200,20)", "org(100,20)", "clip(0,0,640,360)", "iclip(0,0,640,360)", "p1"] {
+            check(!topDialogue("{\\an8\\\(tag)}Sign"), "positioned top sign: \(tag)")
+        }
+        check(CaptionGeometry.bitmapOffsets([rect(10, 30), rect(120, 140), rect(320, 340)],
+                                            forced: [], top: 60, bottom: 300, screen: bounds, pixel: 1) == [50, 0, -40],
+              "top and bottom bitmap cues move while the middle stays authored")
+        check(CaptionGeometry.bitmapOffsets([rect(10, 30), rect(45, 65)], forced: [1],
+                                            top: 60, bottom: nil, screen: bounds, pixel: 1) == [14, 0],
+              "top bitmap stops a pixel before a forced sign")
+        check(CaptionGeometry.bitmapOffsets([rect(10, 30), rect(45, 65)], forced: [0],
+                                            top: 60, bottom: nil, screen: bounds, pixel: 1) == [0, 0],
+              "forced top anchor leaves other images authored")
 
         // Image cues map against the whole picture: 220×32 on a 640×360 canvas over a 2× picture is 440×64.
         let position = CGRect(x: 210.0 / 640, y: 300.0 / 360, width: 220.0 / 640, height: 32.0 / 360)

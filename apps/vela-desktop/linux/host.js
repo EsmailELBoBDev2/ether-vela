@@ -52,6 +52,7 @@ async function capabilities() {
     maxChannels: sink?.maxChannels || pulse?.channels || 2, maxSampleRate: sink?.maxSampleRate || undefined };
   return { mpv, containers: ['mp4','mkv','webm','mpegts'], videoCodecs: ['h264','hevc','vp9','av1'],
     audioCodecs: ['aac','ac3','eac3','dts','truehd','flac','opus'], subtitleFormats: ['webvtt','srt','ass','ssa','pgs','tx3g'],
+    imageSubtitleWindowFormats: [],
     hls: true, mse: false, originalPlayback: { version: 1, range: true, webgpu: false,
       demuxContainers: ['mkv','webm','mp4','mpegts'], videoDecoders: ['h264','hevc','vp9','av1'],
       audioDecoders: ['aac','ac3','eac3','dts','truehd','flac','alac','opus','vorbis','mp3','mp2','pcm_s16le','pcm_s24le','pcm_s32le'] } };
@@ -349,6 +350,7 @@ async function create({ window, emit }) {
       captionLift = Math.max(0, Math.min(100, layout.lift));
       await Promise.all([
         updateSubtitlePosition(),
+        cmd('set_property', 'sub-margin-y', Math.max(34, Math.min(720, layout.verticalMargin || 34))).catch(() => {}),
         cmd('set_property', 'sub-margin-x', Math.max(19, Math.min(4096, Math.round(layout.margin)))).catch(() => {}),
         cmd('set_property', 'sub-align-x', ['left', 'right'].includes(layout.align) ? layout.align : 'center').catch(() => {}),
       ]);

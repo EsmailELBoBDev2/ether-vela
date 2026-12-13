@@ -106,8 +106,11 @@ export interface PlayerChromeState {
   useAutomatic?(): void;
   /** Counts a live channel's returns to the foreground that should play at the edge again (0 until one). */
   returnedLive?: number;
-  /** The scrub thumbnail (trickplay) for a position, once a session offers them and its sheet is here. */
-  thumbnail?(seconds: number): TrickplayFrame | null;
+  /** The timeline reads and follows trickplay sheets while a preview is visible. */
+  thumbnail?: {
+    frame(seconds: number): TrickplayFrame | null;
+    subscribe(listener: () => void): () => void;
+  };
   /** This device's streaming cap on each network and whether the network is metered now; a change
    * applies from the next start. */
   streaming?: { settings: StreamingSettings; metered: boolean; set(next: Partial<StreamingSettings>): void };

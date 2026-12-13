@@ -518,6 +518,13 @@ internal class PlayerController(
     Log.i("vela-media3", "video $video $codec range ${state.dynamicRange}; display ${host.describeDisplay()}")
   }
 
+  private var pgsWindow: PgsPlaybackWindow? = null
+
+  fun setPgsWindow(window: PgsPlaybackWindow?) {
+    pgsWindow = window
+    applyTracks()
+  }
+
   /** Selects the plan's chosen audio and subtitle streams by their source stream index. */
   private fun applyTracks() {
     val plan = plan ?: return
@@ -525,19 +532,27 @@ internal class PlayerController(
     val subtitle = plan.subtitleTrack(report.subtitleTrackId)
     val window = subtitle?.takeIf { it.isWindowedSubtitle }?.externalUrl?.let(MediaAccessStore::resolve)
     engine?.windowedSubtitle(window)
+    val image = pgsWindow?.takeIf {
+      subtitle?.isImageWindow == true && it.trackId == subtitle.id &&
+        it.sessionId == plan.sessionId && it.sourceGeneration == plan.sourceGeneration
+    }
+    engine?.imageSubtitle(subtitle?.isImageWindow == true, image)
+    if (subtitle?.isImageWindow == true) engine?.select("sub", null)
     if (state.tracks.isEmpty() || !localSubtitleSelection(path.isOriginalFile, subtitle, report.subtitleClientOnly)) return
     val audioIndex = plan.audioTrack(report.audioTrackId)?.streamIndex
     val audioId = audioIndex?.let { state.trackId("audio", it) }
     if (path.isOriginalFile && audioId != null && state.audioId != audioId) {
       engine?.select("audio", audioId)
     }
-    if (window != null) return
-    val subtitleId = subtitle?.let { localSubtitleId(it.id) }
+    if (window != null || subtitle?.isImageWindow == true) return
+    val subtitleId = report.subtitleTrackId?.let { id ->
+      if (subtitle != null) localSubtitleId(id) else discoveredSubtitleEngineId(id)
+    }
     if (subtitleId != null) {
       if (state.subtitleId != subtitleId) {
         engine?.select("sub", subtitleId)
       }
-    } else if (subtitle == null && report.subtitleTrackId?.startsWith("mpv-sub-") != true) {
+    } else if (subtitle == null) {
       engine?.select("sub", null)
     }
   }
@@ -720,18 +735,24 @@ internal class PlayerController(
   private fun localSubtitleId(id: String): Long? =
     state.tracks.firstOrNull { it["type"] == "sub" && it["plan-id"] == id }?.get("id") as? Long
 
+  private fun discoveredSubtitleEngineId(id: String): Long? =
+    state.tracks.firstOrNull { it.discoveredSubtitleId(playsOriginal) == id }?.get("id") as? Long
+
   private fun selectSubtitle(id: String?): String? {
     if (id == report.subtitleTrackId) return null
-    val local = id?.takeIf { it.startsWith("mpv-sub-") }?.removePrefix("mpv-sub-")?.toLongOrNull()
-    if (local != null && playsOriginal && state.tracks.any { it["type"] == "sub" && it["id"] == local }) {
+    val local = id?.let(::discoveredSubtitleEngineId)
+    if (local != null) {
       report.subtitleTrackId = id
       report.subtitleClientOnly = true
+      engine?.imageSubtitle(false, null)
+      engine?.windowedSubtitle(null)
       engine?.select("sub", local)
       report.publish(state, pendingSeek, force = true)
       return null
     }
     if (id == null) {
-      if (!localSubtitleSelection(playsOriginal, plan?.subtitleTrack(report.subtitleTrackId), report.subtitleClientOnly)) {
+      val previous = plan?.subtitleTrack(report.subtitleTrackId)
+      if (previous?.isImageWindow == true || !localSubtitleSelection(playsOriginal, previous, report.subtitleClientOnly)) {
         report.sessionCommand(mapOf("kind" to "tracks", "subtitleTrackId" to null))
         return null
       }
@@ -797,7 +818,7 @@ internal class PlayerController(
   }
 
   /** The selected ASS/SSA track drawn by libass at the playing position (PlaybackEngine.renderAss). */
-  fun renderAss(bitmap: android.graphics.Bitmap, force: Boolean): Int = engine?.renderAss(bitmap, force) ?: -1
+  fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int = engine?.renderAss(bitmap, topEdge, minimumTextPixels, force) ?: -1
 
   /** Replays the plan as if it had just arrived. */
   private fun retry() {

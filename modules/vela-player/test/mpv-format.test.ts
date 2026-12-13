@@ -131,6 +131,12 @@ describe('format helpers', () => {
 });
 
 describe('mpvCapabilities', () => {
+  test('Windows keeps embedded PGS and VobSub and explicitly declines broker bitmap windows', () => {
+    const caps = mpvCapabilities({ hdrDisplay: false, passthrough: [] });
+    expect(caps.originalPlayback?.demuxContainers).toContain('mkv');
+    expect(caps.subtitleFormats).toEqual(expect.arrayContaining(['pgs', 'vobsub']));
+    expect(caps.imageSubtitleWindowFormats).toEqual([]);
+  });
   test('a host can suppress unreliable original-file containers and retain HLS and lossless audio', () => {
     const caps = mpvCapabilities({ hdrDisplay: false, passthrough: [],
       containers: ['mpegts', 'ts'], excludedFileContainers: ['mpegts', 'm2ts', 'ts'] });

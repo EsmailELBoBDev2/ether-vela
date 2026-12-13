@@ -16,6 +16,8 @@ export interface Track {
   delivery?: SubtitleDelivery;
   forced?: boolean;
   hearingImpaired?: boolean;
+  /** CEA-608 channel or CEA-708 service number, when known. */
+  captionService?: number;
 }
 export interface Rendition {
   id: string;
@@ -172,7 +174,7 @@ export interface Snapshot {
   pendingSubtitleTrackId: string | null;
   chapters: Chapter[];
   subtitleError: string | null;
-  subtitleStyle: SubtitlePreferences;
+  subtitleStyle: SubtitlePreferences | null;
   subtitleStyleAvailable: boolean;
   subtitleReportingId?: string | null;
   subtitleClientOnly?: boolean;

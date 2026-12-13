@@ -1,3 +1,4 @@
+import { fetch as fetchMedia } from 'expo/fetch';
 import { useVelaState } from '@vela/core/react';
 // The watch route: a title, a channel (`?kind=channel`) or an extra (`?kind=extra`) played full
 // screen through VelaPlayerView, under the player chrome in the active document's look. Core's
@@ -17,7 +18,6 @@ import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@ve
 import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { backFromNavigation, nextTitleLabel, useBackHeld, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
-import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
@@ -122,9 +122,10 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   } : undefined;
   // Android's picture-in-picture window keeps the watch on screen while the app is in the background.
   const { width, height } = useWindowDimensions();
-  const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
+  const skin = host('watch', id);
+  const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, skin?.primaryInput === 'touch', false).compact;
   const focused = useIsFocused();
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia);
   // The desktop shells draw their native video beneath the page while it plays.
   const [videoBeneathPage, setVideoBeneathPage] = useState(false);
   useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);
@@ -132,7 +133,6 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const startVersion = session.chrome.startVersion ?? (target.kind === 'title' ? { selected: target.versionId, choose: selectVersion } : undefined);
   const useAutomatic = session.chrome.startVersion ? session.chrome.useAutomatic
     : target.kind === 'title' && target.versionId ? () => selectVersion() : undefined;
-  const skin = host('watch', id);
   // The chrome can show startup, Retry and Close before a media plan or frame arrives.
   useWatchLaunchReady(!!skin);
   const sessionId = session.view.plan?.sessionId ?? '';

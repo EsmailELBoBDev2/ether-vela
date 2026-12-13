@@ -21,14 +21,41 @@ test('JWT assertion targets Google OAuth with the Play scope and a one-hour life
   });
 });
 
-test('defaults to internal and alpha and accepts explicit shared testing tracks once', () => {
+test('publishes both artifacts to shared tracks when Play has no dedicated TV tracks', () => {
   const available = ['alpha', 'beta', 'internal', 'production'];
-  expect(releaseTracks(undefined, available)).toEqual(['internal', 'alpha']);
-  expect(releaseTracks(['alpha'], available)).toEqual(['alpha']);
-  expect(releaseTracks(['beta', 'alpha', 'beta'], available)).toEqual(['beta', 'alpha']);
+  expect(releaseTracks(undefined, available)).toEqual([
+    { track: 'internal', artifacts: ['phone', 'tv'] },
+    { track: 'alpha', artifacts: ['phone', 'tv'] },
+  ]);
+  expect(releaseTracks(['beta', 'alpha', 'beta'], available)).toEqual([
+    { track: 'beta', artifacts: ['phone', 'tv'] },
+    { track: 'alpha', artifacts: ['phone', 'tv'] },
+  ]);
+});
+
+test('routes the TV artifact to the dedicated track and the phone artifact to the default track', () => {
+  expect(releaseTracks(['alpha'], ['alpha', 'tv:alpha'])).toEqual([
+    { track: 'alpha', artifacts: ['phone'] },
+    { track: 'tv:alpha', artifacts: ['tv'] },
+  ]);
+  expect(releaseTracks(['alpha', 'tv:living-room', 'tv:living-room'], ['alpha', 'tv:living-room'])).toEqual([
+    { track: 'alpha', artifacts: ['phone'] },
+    { track: 'tv:living-room', artifacts: ['tv'] },
+  ]);
+  expect(releaseTracks(['alpha'], ['alpha', 'tv:living-room'], 'living-room')).toEqual([
+    { track: 'alpha', artifacts: ['phone'] },
+    { track: 'tv:living-room', artifacts: ['tv'] },
+  ]);
+  expect(releaseTracks(['tv:alpha'], ['tv:alpha'])).toEqual([{ track: 'tv:alpha', artifacts: ['tv'] }]);
+});
+
+test('rejects missing, malformed and production track IDs', () => {
   expect(() => releaseTracks(undefined, ['internal', 'tv:alpha'])).toThrow('No matching testing track in Play Console (alpha)');
-  expect(() => releaseTracks(['tv:alpha'], ['tv:alpha'])).toThrow('shared testing track');
-  expect(() => releaseTracks(['production'], available)).toThrow('shared testing track');
+  expect(() => releaseTracks(['internal'], ['internal', 'tv:alpha'])).toThrow('No matching testing track in Play Console (tv:internal)');
+  expect(() => releaseTracks(['tv:alpha'], ['alpha'])).toThrow('No matching testing track in Play Console (tv:alpha)');
+  for (const track of ['production', 'tv:production', 'wear:alpha', 'tv:tv:alpha']) {
+    expect(() => releaseTracks([track], [track])).toThrow('Use an existing testing track');
+  }
 });
 
 test('a track update puts both bundles into a single completed release with localized notes', () => {

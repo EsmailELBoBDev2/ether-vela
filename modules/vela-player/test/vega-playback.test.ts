@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { QUIET_SECONDS } from '../../../packages/core/src/store/stall';
 
 const origin = 'https://ether.example';
 const fetchOriginal = globalThis.fetch;
@@ -52,6 +53,16 @@ test('a native grant cannot replace the progressive URL with a foreign destinati
   await expect(mediaURL('/sessions/file.mp4')).rejects.toThrow();
 });
 
+test('progressive playback accepts HTTP on the configured server, not other origins or schemes', async () => {
+  const lan = 'http://10.77.0.1:32550';
+  setMediaAccess({ origin: lan, pathPrefix: '/sessions/', headers: async () => ({}),
+    nativeURL: async url => `${url}?grant=fixture` });
+  await expect(mediaURL('/sessions/file.mp4')).resolves.toBe(`${lan}/sessions/file.mp4?grant=fixture`);
+  await expect(mediaURL('http://10.77.0.1:32551/sessions/file.mp4')).rejects.toThrow();
+  setMediaAccess({ origin: 'ftp://ether.example', pathPrefix: '/sessions/', headers: async () => ({}) });
+  await expect(mediaURL('/sessions/file.mp4')).rejects.toThrow();
+});
+
 test('cleartext file fallback keeps the same source and timeline unless Ether names the path', () => {
   const reference = { mimeType: 'video/mp4', qualities: [], boundaries: [] };
   const original = { ...reference, id: 'file', kind: 'direct', transport: 'file', readiness: 'ready',
@@ -65,6 +76,8 @@ test('cleartext file fallback keeps the same source and timeline unless Ether na
     audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'idle' },
   };
   expect(fileHlsFallback(plan, original)).toBe(remux);
+  expect(fileOpenTimeout(fileHlsFallback(plan, original))).toBeLessThan(QUIET_SECONDS[0] * 1000);
+  expect(fileOpenTimeout(undefined)).toBeGreaterThan(fileOpenTimeout(remux));
   expect(fileHlsFallback({ ...plan, paths: [original, other] }, original)).toBeUndefined();
   expect(fileHlsFallback({ ...plan, fallback: { state: 'ready', pathId: other.id } }, original)).toBe(other);
 });

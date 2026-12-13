@@ -1,5 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { test, type Browser } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import type { TitleDetail } from '@vela/protocol';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoPlayback, videoState } from './player-ready';
 import { choiceIn, leaveSettings, openSettings } from './settings-controls';
@@ -22,6 +25,109 @@ async function restoreWatchState(browser: Browser, ids: string[]) {
       })).status)), { ids, before });
     expect(statuses).toEqual(ids.map(() => 200));
   };
+}
+
+for (const layout of [
+  { name: 'ten-foot', width: 1920, height: 1080 },
+  { name: 'tablet', width: 810, height: 600 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  test(`scrub bubble clears paused cast on ${layout.name}`, async ({ app, browser, screen }) => {
+    if (layout.name === 'ten-foot') {
+      await app.open('/vela/');
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
+      const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
+      await page.addInitScript({ content: host });
+      await page.reload();
+      await page.getByTestId('connect-address-open').click();
+      await page.getByTestId('connect-address').fill(new URL(page.url()).origin);
+      await page.getByTestId('connect-continue').click();
+      await page.getByRole('button', { name: 'Sign in with a username instead' }).click();
+      await page.getByRole('textbox', { name: 'Username' }).fill('demo');
+      await page.getByRole('textbox', { name: 'Password' }).fill('vela');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
+      await page.getByRole('navigation').waitFor();
+    } else {
+      await signInMockViewer(app, screen);
+    }
+    const restore = await restoreWatchState(browser, [film]);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.setViewportSize({ width: layout.width, height: layout.height });
+    // Fill the wide strip so each scrub position has a cast card above it.
+    await page.route('**/vela/v0/titles/' + film, async route => {
+      const response = await route.fetch();
+      const title: TitleDetail = await response.json();
+      await route.fulfill({ response, json: {
+        ...title,
+        cast: [...title.cast, ...Array.from({ length: 12 }, (_, index) => ({
+          name: `Fixture Actor ${index + 1}`,
+          role: 'Crew',
+        }))],
+      } });
+    });
+    try {
+      await app.open('/vela/watch/' + film + '?positionSeconds=20');
+      await waitForVideoPlayback(browser, screen);
+      await screen.getByTestId('player-toggle').press('Enter');
+      const strip = page.getByTestId('player-paused-cast');
+      const bubble = page.getByTestId('player-scrub-bubble');
+      const slider = page.getByTestId('player-scrub');
+      await strip.waitFor();
+      await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
+      await slider.focus();
+      expect(await slider.evaluate(element => document.activeElement === element)).toBe(true);
+      const track = (await slider.boundingBox())!;
+      const results = [];
+      await page.mouse.move(track.x + 2, track.y + track.height / 2);
+      await page.mouse.down();
+      try {
+        for (const fraction of [0.02, 0.5, 0.98]) {
+          await page.mouse.move(track.x + track.width * fraction, track.y + track.height / 2);
+          await bubble.waitFor();
+          // The strip lifts and gains its backing a frame after the bubble appears: probe the settled layout.
+          const probe = () => bubble.evaluate((element, { fraction, track }) => {
+            const box = element.getBoundingClientRect();
+            const strip = document.querySelector('[data-testid="player-paused-cast"]');
+            const cast = strip?.getBoundingClientRect();
+            const backing = strip && getComputedStyle(strip);
+            // The preview lets pointer events pass through. Make it hit-testable only for this probe.
+            const bubble = element as HTMLElement;
+            const pointerEvents = bubble.style.pointerEvents;
+            bubble.style.setProperty('pointer-events', 'auto', 'important');
+            try {
+              const fractions = [[0.5, 0.5], [0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]];
+              const target = track.x + track.width * fraction;
+              const left = Math.min(track.x + track.width - box.width, Math.max(track.x, target - box.width / 2));
+              return {
+                atTarget: Math.abs(box.left - left) <= 2,
+                inViewport: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+                onTop: fractions.every(([x, y]) => bubble.contains(document.elementFromPoint(
+                  box.left + box.width * x, box.top + box.height * y,
+                ))),
+                belowCast: !!cast && cast.height > 0 && cast.left <= target && target <= cast.right && cast.bottom <= box.top,
+                hasBacking: backing?.backgroundColor === 'rgb(16, 19, 24)' && parseFloat(backing.borderTopLeftRadius) > 0,
+              };
+            } finally {
+              bubble.style.pointerEvents = pointerEvents;
+            }
+          }, { fraction, track });
+          const settled = { atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true };
+          await expect.poll(probe, { timeout: 3_000 }).toEqual(settled);
+          await app.screenshot(`scrub-${layout.name}-${fraction}`);
+          results.push(await probe());
+        }
+      } finally {
+        await page.mouse.up();
+      }
+      expect(results).toEqual(Array.from({ length: 3 }, () => ({
+        atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true,
+      })));
+    } finally {
+      await app.open('/vela/');
+      await restore();
+    }
+  });
 }
 
 test('paused film cast lays out above the scrubber, opens a person, and obeys the saved Playback choice', async ({ app, browser, screen }) => {

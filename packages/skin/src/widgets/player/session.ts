@@ -7,18 +7,22 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppState, Platform } from 'react-native';
 import { AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import type { PlaybackPlan } from '@vela/protocol/types';
+import type { ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
+import { useImageSubtitles } from './image-subtitles';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
+import { seekBurst } from './seek-burst';
+
+const SEEK_BURST_MS = 90;
 
 export interface PlaybackSession {
   chrome: Omit<PlayerChromeState, 'title' | 'close'>;
@@ -62,7 +66,7 @@ const PICTURE_CHOICE = (Platform.OS === 'ios' || Platform.OS === 'android') && !
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1]): PlaybackSession {
   const pictureChoice = PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
@@ -132,6 +136,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const plan = matchesWatch(target, playback.target) ? playback.plan : null;
   const sessionId = plan?.sessionId ?? '';
+  const [seeks] = useState(() => seekBurst<number>(SEEK_BURST_MS));
+  useLayoutEffect(() => () => seeks.cancel(), [seeks, sessionId, plan?.sourceGeneration, focused]);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   // The file showing, which a track pick names a track of.
@@ -150,6 +156,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const begin = useCallback(
     (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
+      seeks.cancel();
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -174,7 +181,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget, actionId);
       }
     },
-    [vela, kind, id, hasResumePosition(target) ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
+    [vela, seeks, kind, id, hasResumePosition(target) ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
 
   // A position belongs to the item it was reported for: another item (Next Episode) starts without it.
@@ -186,8 +193,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   // A retained route can unmount after another watch has taken over.
   const stop = useCallback(() => {
+    seeks.cancel();
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
-  }, [vela, external, kind, id]);
+  }, [vela, external, kind, id, seeks]);
 
   useLayoutEffect(() => {
     if (!id || external) return;
@@ -271,7 +279,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     [vela],
   );
 
-  const send = useCallback((input: CommandInput) => {
+  const dispatch = useCallback((input: CommandInput) => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
     if (input.type === 'mute' || input.type === 'volume') {
       if (input.type === 'mute' && !input.muted && forcedMute()) return;
@@ -327,6 +335,25 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     setSent({ command: { ...input, id: nextId.current } as Command, on: sessionIdRef.current });
   }, [vela, begin, external]);
+
+  const send = useCallback((input: CommandInput) => {
+    if (input.type !== 'seek') {
+      dispatch(input);
+      return;
+    }
+    const current = vela.getState().playback.plan;
+    if (!current || current.sessionId !== sessionIdRef.current || current.live || current.catchUp) {
+      dispatch(input);
+      return;
+    }
+    seeks.submit(input.seconds, seconds => {
+      const active = vela.getState().playback.plan;
+      if (active?.sessionId === current.sessionId && active.sourceGeneration === current.sourceGeneration &&
+          !versionRequest.current) {
+        dispatch({ type: 'seek', seconds });
+      }
+    });
+  }, [vela, dispatch, seeks]);
 
   // The sleep timer (core sleep.ts, as spoken audio has it): an ordinary pause after some minutes, or at
   // the end of what plays, which also holds back anything that would start after it. Each watch starts awake.
@@ -520,13 +547,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const refreshVersions = useCallback(() => {
     if (sessionId) void vela.playback.refreshVersions(sessionId);
   }, [vela, sessionId]);
-  // Scrub thumbnails: core reads the session's sheets as the scrubber asks; each arrival asks again.
-  const [sheets, setSheets] = useState(0);
-  useEffect(() => vela.playback.onTrickplay(() => setSheets(n => n + 1)), [vela]);
-  const thumbnail = useCallback(
-    (seconds: number) => (sessionId ? vela.playback.trickplayFrame(sessionId, seconds) : null),
-    [vela, sessionId, sheets],
-  );
+  const thumbnail = useMemo<PlayerChromeState['thumbnail']>(() => sessionId ? {
+    frame: seconds => vela.playback.trickplayFrame(sessionId, seconds),
+    subscribe: listener => vela.playback.onTrickplay(listener),
+  } : undefined, [vela, sessionId]);
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
   const recoveryVersion = showVersionRecovery && kind === 'title' && !external ? {
@@ -603,12 +627,28 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     : plan ?? undefined, [plan, recovery]);
   const actionError = playback.phase === 'playing' ? playback.error : '';
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
+  const [imageSubtitleFormats, setImageSubtitleFormats] = useState<ImageSubtitleFormat[]>();
+  useEffect(() => {
+    let mounted = true;
+    void vela.client().then(client => {
+      if (mounted) setImageSubtitleFormats(client.imageSubtitleWindowFormats ?? []);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [vela]);
+  const imageSubtitles = useImageSubtitles(versionFailure || external ? null : plan, fetchMedia, imageSubtitleFormats, (command, snapshot) => {
+    if (snapshot.sessionId !== sessionId) return;
+    void vela.playback.command(sessionId, command, 'engine', {
+      positionSeconds: snapshot.seekTarget ?? snapshot.position, paused: viewerPaused.current || snapshot.state === 'paused',
+    });
+  });
   const view: VelaPlayerProps = {
     seekSteps: { back: settings.seekBack, forward: settings.seekForward,
       backLabel: msg('ui.backSeconds', { seconds: settings.seekBack }),
       forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
     plan: versionFailure ? undefined : enginePlan,
     playActionId: playback.playActionId,
+    pgsWindow: imageSubtitles.pgsWindow,
+    vobSubWindow: imageSubtitles.vobSubWindow,
     ...watchViewControls(sound, sent, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {
@@ -619,6 +659,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         if (duration !== next.duration || state !== next.state) next = { ...next, duration, state };
       }
       latest.current = next;
+      imageSubtitles.update(next);
       if (observeVersionSwitch.current?.(next)) return;
       const redraw = clockRedrawMs({ quiet: quiet.current, live: !!plan?.live || !!plan?.catchUp,
         liveClock: !!plan?.catchUp || plan?.live?.mode === 'startOver' ||

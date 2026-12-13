@@ -8,14 +8,14 @@ import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
-import { ChromeButton, focusPlayerButton, RowFocus, type RowFocusEvent } from './button';
+import { ChromeButton, focusPlayerButton, OutlineInside, RowFocus, type RowFocusEvent } from './button';
 import { ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
 import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
-import { playerUsesHandheldGeometry, type PlayerLook } from './look';
-import { compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import type { PlayerLook } from './look';
+import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneBarSlide, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
@@ -187,13 +187,14 @@ interface TopProps {
   title: string;
   visible: boolean;
   bleed?: ViewStyle;
+  fadeTrim: number;
   onClose(): void;
 }
 
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo, closeButton, facts }: TopProps) {
+export const TopBar = memo(function TopBar({ look, title, visible, bleed, fadeTrim, onClose, openInfo, closeButton, facts }: TopProps) {
   const showFacts = !!facts.delivery || facts.output.length > 0;
   const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
   const fade = topFade(look);
@@ -214,9 +215,10 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
   return (
     <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
+        testID="player-top-scrim"
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
         locations={[0, 0.55, 1]}
-        style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
+        style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: fadeTrim }, bleed]}
         pointerEvents="none"
       />
     }>
@@ -291,7 +293,12 @@ interface BottomProps {
   menuHeight: number;
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
+  /** The height of the bar's controls (the timeline and the button row), without its fade or padding, and
+   * with the row's sink into that padding added back (the caller subtracts the sink for its own frame). */
+  onControlsLayout(height: number): void;
   bleed?: ViewStyle;
+  /** The frame's bottom safe-area inset under the bar, which counts toward its bottom margin. */
+  bottomInset?: number;
   send(command: CommandInput): void;
   toggleFullscreen(): void;
   seek(seconds: number): void;
@@ -299,6 +306,7 @@ interface BottomProps {
   toggle(menu: Exclude<Opened, null>): void;
   closeMenu(): void;
   onActive(active: boolean): void;
+  onPreviewClearance(clearance: number): void;
   live: LiveWatch;
   /** A plugin overlay the viewer toggles from the chrome (the scores ticker): its button. */
   overlay?: TickerToggle;
@@ -309,7 +317,7 @@ interface BottomProps {
 /** The chrome's button for a `toggle` player overlay (surfaces/player.tsx). */
 export interface TickerToggle { available: boolean; ticker: boolean; toggleTicker(): void; /** The overlay's name (its setting's label). */ label: string }
 
-export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
+const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
@@ -367,8 +375,13 @@ export function BottomBar(props: BottomProps) {
   }, [nativeEntry, rowControls, rowOrigin, sendHandoff]);
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
-  const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
+  const reach = scrubberReach(look.tv, look.touch);
+  const { phoneRow } = look;
+  const padding = bottomBarPadding(look, props.bottomInset ?? 0);
+  // The bar rises from no lower than its row's settled place above the inset (a phone's row: above the edge too).
+  const { sink } = phoneRowFit(phoneRow, padding);
+  const slide = phoneBarSlide(phoneRow, padding - sink, props.bottomInset ?? 0);
+  const shown = useMemo(() => shownStyle(look, visible, slide), [look, visible, slide]);
   return (
     <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
@@ -382,10 +395,12 @@ export function BottomBar(props: BottomProps) {
         style={{
           paddingTop: fade,
           paddingHorizontal: look.gutter,
-          paddingBottom: look.small ? (look.short ? 6 : 18) : look.size(30),
-          gap: look.size(look.small ? 10 : 14),
+          paddingBottom: padding,
         }}
       >
+        {/* The controls alone, without the fade above them or the padding under them, are what the
+            chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
+        <View style={{ gap: look.size(phoneRow ? 8 : look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height + sink)}>
         {state.actionError && !state.failure ? (
           <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
             {state.actionError}
@@ -416,6 +431,7 @@ export function BottomBar(props: BottomProps) {
         <RowFocus.Provider value={noteRowFocus}>
           <SteadyControls {...props} nextTab={nextTab ?? undefined} />
         </RowFocus.Provider>
+        </View>
         {nativeEntry && rowArmed && props.rowInfoAvailable ? (
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
@@ -429,8 +445,8 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus }: BottomProps) {
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus }: BottomProps) {
+  const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
@@ -446,6 +462,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
         onFocusChange={onTimelineFocus}
         onSeek={seek}
         onActive={onActive}
+        onPreviewClearance={onPreviewClearance}
         thumbnail={state.thumbnail}
         liveScrubSeek={state.liveScrubSeek}
       />
@@ -462,12 +479,12 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom, live, remoteTimeline, onTimelineFocus }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, live, remoteTimeline, onTimelineFocus }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
   const startsAt = live.windowStartAt;
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+  const reach = scrubberReach(look.tv, look.touch);
   return (
     <View testID="player-live-timeline" style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
@@ -484,6 +501,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
         onFocusChange={onTimelineFocus}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
+        onPreviewClearance={onPreviewClearance}
         live={{ label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
       />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -555,13 +573,15 @@ function Controls(props: BottomProps) {
   ].filter(Boolean).length;
   const labelWidths = [...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
     ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
-  const controlsWidth = look.size(52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
+  const { phoneRow } = look;
+  const controlsWidth = look.size(phoneRow ? PLAYER_BUTTON_WIDTH : 52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
     + labelWidths.reduce((width, label) => width + look.size(label), 0)
     + (iconCount + labelWidths.length) * look.size(8);
   const fit = fitChromeRow(rowWidth ?? (look.small ? 0 : Infinity), controlsWidth, look.tv ? 0 : volumeSliderWidth(look));
   const overflow = fit === 'overflow';
   const gap = look.size(overflow ? PHONE_CONTROL_GAP : 8);
-  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot);
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot, compactPlayWidth(phoneRow));
+  const fitRow = phoneRowFit(phoneRow, bottomBarPadding(look, props.bottomInset ?? 0));
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
@@ -631,12 +651,12 @@ function Controls(props: BottomProps) {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
-    <RowFocus.Provider value={null}>
+    <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
         onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
         {contents(menu)}
       </MenuPanel>
-    </RowFocus.Provider>
+    </RowFocus.Provider></OutlineInside.Provider>
   ) : null;
   // Each TV button is a native focus destination. The play toggle claims focus once on reveal.
   const play = (
@@ -648,7 +668,8 @@ function Controls(props: BottomProps) {
       icon={view.playing ? 'pause' : 'play'}
       label={view.ended ? msg('ui.finished') : view.playing ? msg('ui.pause') : msg('ui.play')}
       disabled={blocked}
-      size={overflow ? PHONE_PLAY_WIDTH : 52}
+      size={phoneRow ? PLAYER_BUTTON_WIDTH : overflow ? PHONE_PLAY_WIDTH : 52}
+      face={phoneRow ? PHONE_PLAY_FACE : undefined}
       testID="player-toggle"
       buttonRef={toggleRef}
       onPress={() => { if (view.playing) live.leftLive(); send({ type: view.playing ? 'pause' : 'play' }); }}
@@ -690,10 +711,11 @@ function Controls(props: BottomProps) {
     testID="player-more-button" onPress={() => toggle('more')} />;
   const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} nextFocusForward={props.nextTab} /> : null;
   const row = overflow ? (
-    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap, marginBottom: -fitRow.sink }}>
       {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
       <View testID="player-phone-controls"
-        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap,
+          marginStart: -fitRow.start, marginEnd: -fitRow.end }}>
         <View style={cluster}>
           {play}
           {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
@@ -708,8 +730,9 @@ function Controls(props: BottomProps) {
       {panel}
     </View>
   ) : (
-    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap }}>
-      <View style={cluster}>
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap, marginBottom: -fitRow.sink }}>
+      {/* As in the overflow row, the end faces meet the timeline's ends; the measured row keeps its width. */}
+      <View style={[cluster, { marginStart: -fitRow.start }]}>
         {play}
         {timeline || rewind ? steps : null}
         {timeline ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
@@ -727,7 +750,7 @@ function Controls(props: BottomProps) {
         {volume}
         {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
       </View>
-      <View style={[cluster, { marginLeft: 'auto', justifyContent: 'flex-end' }]}>
+      <View style={[cluster, { marginLeft: 'auto', marginEnd: -fitRow.end, justifyContent: 'flex-end' }]}>
         {!timeline && overlay?.available ? (
           <ChromeButton
             look={look}
@@ -837,7 +860,7 @@ function Controls(props: BottomProps) {
       {panel}
     </View>
   );
-  return <RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout>;
+  return <OutlineInside.Provider value={phoneRow}><RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout></OutlineInside.Provider>;
 }
 
 function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, leaveFromMenu }: BottomProps & {
