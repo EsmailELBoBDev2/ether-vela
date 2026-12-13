@@ -17,8 +17,10 @@ struct TVPressFact {
     let phase: String
     let origin: String
     let at: Double
+    /// The token of the scope the press began in (the player's own; empty until the player sets it).
+    var scope = ""
 
-    var body: [String: Any] { ["id": id, "type": type, "phase": phase, "origin": origin, "at": at] }
+    var body: [String: Any] { ["id": id, "type": type, "phase": phase, "origin": origin, "at": at, "scope": scope] }
 }
 
 /// Observes the presses that reach its view and never takes part in them.
@@ -214,12 +216,17 @@ final class TVPressScope: ExpoView {
         TVPressRecognizer(types: [.menu]),
     ]
     private var resign: NSObjectProtocol?
+    /// The mounted player's token (its `scope` prop): every fact carries it, and requests resolve their
+    /// target only inside the scope that has it.
+    @MainActor var scope = ""
 
     required init(appContext: AppContext? = nil) {
         super.init(appContext: appContext)
         for recognizer in recognizers {
-            recognizer.onFact = { [weak recognizer] fact, press in
+            recognizer.onFact = { [weak self, weak recognizer] fact, press in
                 MainActor.assumeIsolated {
+                    var fact = fact
+                    fact.scope = self?.scope ?? ""
                     TVPressScope.emit?(fact)
                     guard let recognizer else { return }
                     TVPressScope.trace?(fact, press, recognizer)
@@ -227,12 +234,12 @@ final class TVPressScope: ExpoView {
             }
             // A reset with a press still listed: JavaScript hears a `reset` fact, a moment to ask again (the lost
             // press stays down for requestFocus until its UIPress is over).
-            recognizer.onReset = { [weak recognizer] listed in
+            recognizer.onReset = { [weak self, weak recognizer] listed in
                 MainActor.assumeIsolated {
                     if let recognizer { TVPressScope.traceReset?(recognizer, listed) }
                     guard listed > 0 else { return }
                     let at = (ProcessInfo.processInfo.systemUptime * 1_000_000).rounded() / 1_000
-                    TVPressScope.emit?(TVPressFact(id: 0, type: "none", phase: "reset", origin: "none", at: at))
+                    TVPressScope.emit?(TVPressFact(id: 0, type: "none", phase: "reset", origin: "none", at: at, scope: self?.scope ?? ""))
                 }
             }
             addGestureRecognizer(recognizer)
@@ -277,20 +284,22 @@ final class TVPressScope: ExpoView {
     /// Lab trace only: the lost presses of both recognizers with their UIPress phase now.
     var lostPhases: String { recognizers.map(\.lostPhases).filter { !$0.isEmpty }.joined(separator: ",") }
 
-    /// Asks focus for the player control whose identifier (testID) is `target`. Declined while a press that
-    /// began inside that control's scope is down, or may be: moving focus then would cancel it. Read on the
-    /// main thread, where the recognizers write, in the same call that sends the command. Otherwise React
-    /// Native's own requestTVFocus command is sent to that control and the request is granted (asked, not
-    /// landed). No queue, timer or retry here: JavaScript asks again on the next ended, cancelled or reset fact.
-    /// A target that is not mounted in a scope, or mounted in two, is an error.
+    /// Asks focus for the player control whose identifier (testID) is `target`, inside the scope whose token
+    /// is `scope` (every live scope when none is given). Declined while a press that began inside that scope
+    /// is down, or may be: moving focus then would cancel it. Read on the main thread, where the recognizers
+    /// write, in the same call that sends the command. Otherwise React Native's own requestTVFocus command is
+    /// sent to that control and the request is granted (asked, not landed). No queue, timer or retry here:
+    /// JavaScript asks again on the next ended, cancelled or reset fact. A target that is not mounted in that
+    /// scope, or found in two, is an error.
     @MainActor
-    static func requestFocus(_ target: String) throws -> String {
-        let found = scopes.allObjects.filter { $0.window != nil }.compactMap { scope in find(target, in: scope).map { (scope, $0) } }
+    static func requestFocus(_ target: String, scope token: String? = nil) throws -> String {
+        let live = scopes.allObjects.filter { $0.window != nil && (token == nil || $0.scope == token) }
+        let found = live.compactMap { scope in find(target, in: scope).map { (scope, $0) } }
         guard let first = found.first else {
             traceRequest?(target, "missing", 0, "")
             throw Exception(name: "PlayerFocusTargetMissing", description: "No mounted player control \(target)")
         }
-        // One player at a time: a control found in two mounted scopes is not guessed between.
+        // Without a token (or with two scopes sharing one), a control found in two mounted scopes is not guessed between.
         guard found.count == 1 else {
             traceRequest?(target, "ambiguous", 0, "")
             throw Exception(name: "PlayerFocusTargetAmbiguous", description: "Player control \(target) is mounted in \(found.count) players")

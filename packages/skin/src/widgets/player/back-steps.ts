@@ -165,14 +165,9 @@ export function backStepReadiness(s: BackStepState): { owner: boolean; eligible:
   return { owner, eligible, ready: !s.visible || !!s.pictureKept?.() };
 }
 
-let shared: BackSteps | null = null;
-/** The player's one window (keys.ts feeds it facts and key events and takes its steps, chrome.tsx the hand-off; idle.ts and the timeline ask). */
-export function playerBackSteps(): BackSteps {
-  shared ??= backSteps();
-  return shared;
-}
-
-/** The player left the front (inactive): its window goes, so nothing of it is swallowed or steps later. */
+/** The player left the front (inactive): its own window goes, so nothing of it is swallowed or steps later.
+ * Each mounted player has its own window (player-focus.ts playerRemote): keys.ts feeds it facts and key
+ * events and takes its steps, chrome.tsx the hand-off; idle.ts and the timeline ask. */
 export function playerActiveChanged(steps: BackSteps, active: boolean): void {
   if (!active) steps.reset();
 }

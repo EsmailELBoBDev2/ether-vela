@@ -23,9 +23,8 @@ import { SCRUBBER_TEST_ID, scrubberRemoteAction, type RemoteTimeline } from './r
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
-import { TimelineFocusClaim } from './player-focus';
+import { PlayerRemoteContext, TimelineFocusClaim } from './player-focus';
 import { timelineAskBy, timelineByRequest } from './hand-off';
-import { playerBackSteps } from './back-steps';
 
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
@@ -64,6 +63,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   // per reveal (hand-off.ts). The branch is taken as the reveal starts and kept until it ends, so the
   // context going away later (the picture no longer kept) never turns on preferred focus mid-reveal.
   const claimByRequest = useContext(TimelineFocusClaim);
+  const remoteState = useContext(PlayerRemoteContext);
   const viaRequest = useRef(false);
   viaRequest.current = timelineByRequest(viaRequest.current, !!preferred, !!claimByRequest);
   const claim = useFocusClaim(preferred && !viaRequest.current);
@@ -217,7 +217,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
 
   useRemote(event => {
     // A Back hand-off press (back-steps.ts) steps through the hand-off: held, it does not repeat here.
-    if (playerBackSteps().swallows(event)) return;
+    if (remoteState?.steps.swallows(event)) return;
     const action = scrubberRemoteAction(event, focused, remoteDisabled);
     switch (action?.type) {
       case 'step': step(action.direction); break;

@@ -1,30 +1,64 @@
-// The player's one set of focus requests (focus-request.ts) on this host's request and press facts
-// (tv-focus.ts), dropped when the host says the app left the foreground. Created by the first caller (the player's chrome,
-// as it mounts, so press facts are heard from then on). Outcome listeners subscribe and unsubscribe on their own.
+// One mounted player's remote state: its focus requests (focus-request.ts) and its Back hand-off window
+// (back-steps.ts), both bound to the player's scope token. The host looks a requested control up only inside
+// that player's scope, and the player hears only the press facts of its own scope, so a second mounted player
+// (another watch route over or under it) never answers, resets or steps for this one. Outcomes go to this
+// player's own reporter. The chrome creates one as it mounts and attaches it to the host while mounted.
 import { createContext } from 'react';
-import { playerFocusHost, type FocusTargetRef } from '../../tv-focus';
+import { playerFocusHost, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../../tv-focus';
+import { backSteps, type BackSteps } from './back-steps';
 import { focusRequests, type FocusRequestOutcome, type FocusRequests } from './focus-request';
 
-type Reporter = (target: string, outcome: FocusRequestOutcome, reason?: string) => void;
-const reporters = new Set<Reporter>();
-let shared: FocusRequests | null = null;
+export type PlayerFocusReport = (target: string, outcome: FocusRequestOutcome, reason?: string) => void;
 
-/** Hears every outcome of the player's focus requests until the returned function is called. */
-export function onPlayerFocusOutcome(listener: Reporter): () => void {
-  reporters.add(listener);
-  return () => { reporters.delete(listener); };
+export interface PlayerRemote {
+  /** The token this player gives its host Scope. */
+  scope: string;
+  requests: FocusRequests;
+  steps: BackSteps;
+  /** This player's press facts (its own scope only, while attached), until the returned function is called. */
+  onPressFact(listener: (fact: PlayerPressFact) => void): () => void;
+  /** The app leaving the foreground (while attached), until the returned function is called. */
+  onBackground(listener: () => void): () => void;
+  /** Hears the host for this player until the returned function is called; again after that, as often as
+   * the chrome's effect runs. Listeners above stay through it. */
+  attach(): () => void;
 }
 
-export function playerFocusRequests(): FocusRequests {
-  if (!shared) {
-    shared = focusRequests({
-      request: (target, ref) => playerFocusHost().requestFocus(target, ref),
-      onPressFact: listener => playerFocusHost().onPressFact?.(listener) ?? (() => {}),
-      onBackground: listener => playerFocusHost().onBackground?.(listener) ?? (() => {}),
-    }, (target, outcome, reason) => reporters.forEach(reporter => reporter(target, outcome, reason)));
-  }
-  return shared;
+export function playerRemote(scope: string, report: PlayerFocusReport, host: PlayerFocusHost = playerFocusHost()): PlayerRemote {
+  const factListeners = new Set<(fact: PlayerPressFact) => void>();
+  const backgroundListeners = new Set<() => void>();
+  const onPressFact = (listener: (fact: PlayerPressFact) => void) => {
+    factListeners.add(listener);
+    return () => { factListeners.delete(listener); };
+  };
+  const onBackground = (listener: () => void) => {
+    backgroundListeners.add(listener);
+    return () => { backgroundListeners.delete(listener); };
+  };
+  const requests = focusRequests({
+    request: (target, ref) => host.requestFocus(target, ref, scope),
+    onPressFact,
+    onBackground,
+  }, report);
+  return {
+    scope,
+    requests,
+    steps: backSteps(),
+    onPressFact,
+    onBackground,
+    attach() {
+      const facts = host.onPressFact?.(fact => {
+        if (fact.scope !== undefined && fact.scope !== scope) return;
+        for (const listener of [...factListeners]) listener(fact);
+      });
+      const background = host.onBackground?.(() => { for (const listener of [...backgroundListeners]) listener(); });
+      return () => { facts?.(); background?.(); };
+    },
+  };
 }
+
+/** The mounted player's remote state, for its timeline. */
+export const PlayerRemoteContext = createContext<PlayerRemote | null>(null);
 
 /** Set by the chrome while the timeline's focus is to be asked for through the guarded request (a reveal
  * from the kept picture on a host with press facts) rather than as the timeline's preferred focus: the

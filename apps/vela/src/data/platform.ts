@@ -54,7 +54,7 @@ setTvHostFacts(tvFacts);
 // (focus-request.ts, back-steps.ts). Android TV and phones: the view's own focus, always granted.
 setPlayerFocusHost(appleTv
   ? {
-      Scope: PlayerPressScope, requestFocus: target => requestPlayerFocus(target), onPressFact: onPlayerPressFact,
+      Scope: PlayerPressScope, requestFocus: (target, _ref, scope) => requestPlayerFocus(target, scope), onPressFact: onPlayerPressFact,
       onBackground: listener => {
         const subscription = AppState.addEventListener('change', state => { if (state !== 'active') listener(); });
         return () => subscription.remove();

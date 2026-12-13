@@ -1,17 +1,148 @@
 import { expect, test } from 'bun:test';
+import type { FocusRequestResult, FocusTargetRef, PlayerFocusHost, PlayerPressFact } from '../src/tv-focus';
+import { playerRemote } from '../src/widgets/player/player-focus';
+import type { FocusRequestOutcome } from '../src/widgets/player/focus-request';
 
-test('every listener of the shared player requests hears the outcomes until it unsubscribes', async () => {
-  const { setPlayerFocusHost } = await import('../src/tv-focus');
-  const { playerFocusRequests, onPlayerFocusOutcome } = await import('../src/widgets/player/player-focus');
-  setPlayerFocusHost({ requestFocus: async () => 'granted' });
-  const requests = playerFocusRequests();
-  expect(playerFocusRequests()).toBe(requests);
-  const heard: string[] = [];
-  const stop = onPlayerFocusOutcome((target, outcome) => heard.push(`${target} ${outcome}`));
-  requests.claim('player-scrub');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  stop();
-  requests.claim('player-toggle');
-  await new Promise(resolve => setTimeout(resolve, 0));
-  expect(heard).toEqual(['player-scrub granted']);
+/** One host with two mounted players: requests name their scope; facts carry the scope they began in. */
+function twoPlayerHost() {
+  const asked: { target: string; scope?: string; answer(result: FocusRequestResult): void }[] = [];
+  const listeners = new Set<(fact: PlayerPressFact) => void>();
+  const host: PlayerFocusHost = {
+    requestFocus(target: string, _ref: FocusTargetRef | null, scope?: string) {
+      return new Promise<FocusRequestResult>(resolve => { asked.push({ target, scope, answer: resolve }); });
+    },
+    onPressFact(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+  const fact = (scope: string, id: number, type: string, phase: PlayerPressFact['phase']) =>
+    listeners.forEach(listener => listener({ id, type, phase, origin: 'player-toggle', at: id, scope }));
+  return { host, asked, fact, listeners };
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+function heard() {
+  const outcomes: string[] = [];
+  return { outcomes, report: (target: string, outcome: FocusRequestOutcome) => { outcomes.push(`${target} ${outcome}`); } };
+}
+
+test('each player asks for focus inside its own scope, with the same control ids', async () => {
+  const { host, asked } = twoPlayerHost();
+  const front = heard();
+  const rear = heard();
+  const a = playerRemote('front', front.report, host);
+  const b = playerRemote('rear', rear.report, host);
+  a.attach();
+  b.attach();
+  a.requests.claim('player-stage-input');
+  b.requests.claim('player-stage-input');
+  expect(asked.map(ask => `${ask.target}@${ask.scope}`)).toEqual(['player-stage-input@front', 'player-stage-input@rear']);
+  asked[0].answer('granted');
+  await settle();
+  // An outcome goes only to the player whose request it answers.
+  expect(front.outcomes).toEqual(['player-stage-input granted']);
+  expect(rear.outcomes).toEqual([]);
+});
+
+test('a player hears only the press facts of its own scope', () => {
+  const { host, fact } = twoPlayerHost();
+  const a = playerRemote('front', () => {}, host);
+  a.attach();
+  const seen: string[] = [];
+  a.onPressFact(f => seen.push(`${f.scope} ${f.id} ${f.phase}`));
+  fact('rear', 1, 'right', 'began');
+  fact('front', 2, 'right', 'began');
+  expect(seen).toEqual(['front 2 began']);
+});
+
+test('a declined request asks again only on an end in its own scope', async () => {
+  const { host, asked, fact } = twoPlayerHost();
+  const a = playerRemote('front', () => {}, host);
+  a.attach();
+  a.requests.claim('player-stage-input');
+  asked[0].answer('declined');
+  await settle();
+  fact('rear', 1, 'right', 'ended');
+  expect(asked.length).toBe(1);
+  fact('front', 2, 'right', 'ended');
+  expect(asked.length).toBe(2);
+});
+
+test('blurring or unmounting the rear player leaves the front player\'s request and steps intact', async () => {
+  const { host, asked, fact, listeners } = twoPlayerHost();
+  const front = heard();
+  const a = playerRemote('front', front.report, host);
+  const b = playerRemote('rear', () => {}, host);
+  const detachA = a.attach();
+  const detachB = b.attach();
+  // The front player is mid hand-off: a declined picture request and a window press that has stepped.
+  a.requests.claim('player-stage-input');
+  asked[0].answer('declined');
+  await settle();
+  const feed = (f: PlayerPressFact) => a.steps.fact(f, true);
+  a.onPressFact(feed);
+  fact('front', 1, 'menu', 'ended');
+  a.steps.handOffBegan();
+  fact('front', 2, 'right', 'began');
+  // The rear player goes inactive, then away.
+  b.steps.reset();
+  b.requests.drop('blur');
+  detachB();
+  expect(a.requests.pending()).toBe('player-stage-input');
+  fact('front', 2, 'right', 'ended');
+  asked[1].answer('granted');
+  await settle();
+  expect(front.outcomes).toEqual(['player-stage-input declined', 'player-stage-input granted']);
+  a.steps.granted();
+  expect(a.steps.takeSteps(true, true)).toEqual([1]);
+  // The rear player's subscriptions are gone; the front's go when it detaches.
+  expect(listeners.size).toBe(1);
+  detachA();
+  expect(listeners.size).toBe(0);
+});
+
+test('an outcome that arrives after the player went away is ignored', async () => {
+  const { host, asked } = twoPlayerHost();
+  const rear = heard();
+  const b = playerRemote('rear', rear.report, host);
+  const detach = b.attach();
+  const owner = {};
+  b.requests.claim('player-scrub', null, owner);
+  // What the chrome does as it goes: its own request goes, then its subscriptions.
+  b.requests.release(owner, 'teardown');
+  detach();
+  asked[0].answer('granted');
+  await settle();
+  expect(rear.outcomes).toEqual(['player-scrub dropped']);
+});
+
+test('a player detached and attached again (its effects run again) still retries on its facts', async () => {
+  const { host, asked, fact } = twoPlayerHost();
+  const a = playerRemote('front', () => {}, host);
+  const heardIds: number[] = [];
+  a.onPressFact(f => heardIds.push(f.id));
+  a.attach()();
+  a.attach();
+  a.requests.claim('player-stage-input');
+  asked[0].answer('declined');
+  await settle();
+  fact('front', 1, 'right', 'ended');
+  expect(asked.length).toBe(2);
+  expect(heardIds).toEqual([1]);
+});
+
+test('facts without a scope (a host with a single scope) reach the player', () => {
+  const listeners = new Set<(fact: PlayerPressFact) => void>();
+  const host: PlayerFocusHost = {
+    requestFocus: async () => 'granted',
+    onPressFact(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  const a = playerRemote('front', () => {}, host);
+  a.attach();
+  const seen: number[] = [];
+  a.onPressFact(f => seen.push(f.id));
+  listeners.forEach(listener => listener({ id: 7, type: 'right', phase: 'began', origin: 'player-toggle', at: 0 }));
+  expect(seen).toEqual([7]);
 });

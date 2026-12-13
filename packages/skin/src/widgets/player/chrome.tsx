@@ -4,7 +4,7 @@
 // controls with their menus, and the info card sits at the top right. It hides itself while
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
@@ -21,9 +21,8 @@ import { sheetReturnTarget } from '../common/sheet-focus';
 import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
-import { onPlayerFocusOutcome, playerFocusRequests, TimelineFocusClaim } from './player-focus';
+import { PlayerRemoteContext, playerRemote, TimelineFocusClaim, type PlayerFocusReport } from './player-focus';
 import { handOff, playerElsewhere, type HandOffEvent } from './hand-off';
-import { playerBackSteps } from './back-steps';
 import { InfoCard } from './info-card';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
@@ -256,13 +255,18 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [returnedLive]);
   // Plugin overlays and toasts (docs/plugin-screens.md: Surfaces), where the app draws them.
   const liveEvent = useVelaState(s => s.playback.liveEvent);
+  // This player's own focus requests and Back hand-off window, bound to its scope token (player-focus.ts):
+  // created as it mounts, so its press facts are heard from then on. Outcomes go to its hand-off (below).
+  const scopeToken = useId();
+  const reportFocus = useRef<PlayerFocusReport | null>(null);
+  const [remote] = useState(() => playerRemote(scopeToken, (target, outcome, reason) => reportFocus.current?.(target, outcome, reason)));
   // Next episode keeps this chrome: no run of taps, its badge or a quick step's target carries into
   // another title or session.
   useEffect(() => {
     interrupt();
     lastStep.current = null;
     setTapped(null);
-    playerBackSteps().reset();
+    remote.steps.reset();
   }, [watching]);
   // A focus hand-off to the picture is running (hand-off.ts): the chrome does not idle out meanwhile.
   const [hiding, setHiding] = useState(false);
@@ -270,7 +274,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const idle = useIdle(holdsChrome({
     state: view.state, started: playedSession.current === watching,
     panelOpen: opened !== null || info, active: active || hiding, failed: !!failed,
-  }));
+  }), remote.steps);
   const requestStartVersions = (id: string) => {
     if (currentStartVersions?.loading) return;
     setStartVersions({ attempt: startAttempt, loading: true, message: msg('player.start.loadingVersions') });
@@ -534,7 +538,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       hidingRef.current = step.hiding;
       setHiding(step.hiding);
     }
-    const requests = playerFocusRequests();
+    const { requests } = remote;
     if (step.release) requests.release(focusOwner, 'hand-off');
     if (step.releaseTimeline) requests.release(focusOwner, 'kept-gone');
     if (step.claim === 'picture') requests.claim(PICTURE_TEST_ID, pictureRef.current, focusOwner);
@@ -542,9 +546,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (step.unkeep) setStageKept(false);
     // The Back hand-off's steps (back-steps.ts): a window counts once its Back hides through this hand-off;
     // the grant lets keys.ts take its steps; any other end of the hand-off drops them.
-    if (event.type === 'back' && step.hiding) playerBackSteps().handOffBegan();
-    if (event.type === 'outcome' && event.target === PICTURE_TEST_ID && step.hide && event.outcome === 'granted') playerBackSteps().granted();
-    else if (event.type === 'interrupt' || (!step.hiding && (step.release || step.hide))) playerBackSteps().abandoned();
+    if (event.type === 'back' && step.hiding) remote.steps.handOffBegan();
+    if (event.type === 'outcome' && event.target === PICTURE_TEST_ID && step.hide && event.outcome === 'granted') remote.steps.granted();
+    else if (event.type === 'interrupt' || (!step.hiding && (step.release || step.hide))) remote.steps.abandoned();
     if (step.hide) {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-hide', event: event.type, outcome: event.type === 'outcome' ? event.outcome : undefined });
       idleHide.current();
@@ -554,10 +558,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only
   // while the picture is kept (the reducer ignores the rest, so a repeated answer does nothing).
-  useEffect(() => onPlayerFocusOutcome((target, outcome) => {
+  reportFocus.current = (target, outcome) => {
     if (target === SCRUBBER_TEST_ID && !keptRef.current) return;
     runHandOff({ type: 'outcome', target, outcome });
-  }), []);
+  };
 
   const guidedTV = guidedTvFocus();
   const backAction = watchBackAction({
@@ -601,6 +605,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     alertKey: takeToastKey,
     elsewhere: () => elsewhereRef.current,
     pictureKept: () => keptRef.current,
+    remote,
   }, remoteTimeline);
 
   const tv = look.tv && Platform.isTV;
@@ -850,7 +855,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     runHandOff({ type: 'timelineAsk', kept: keptRef.current, elsewhere: elsewhereRef.current });
   });
   // The kept picture went (its blur, the timeline no longer a target): a timeline request still waiting goes too.
-  useEffect(() => { if (!kept) runHandOff({ type: 'keptGone', pending: playerFocusRequests().pending() }); }, [kept]);
+  useEffect(() => { if (!kept) runHandOff({ type: 'keptGone', pending: remote.requests.pending() }); }, [kept]);
   // Anything that takes the player elsewhere ends a hand-off to the picture without hiding the controls.
   const elsewhere = playerElsewhere({
     upNext: showUpNext, failed: !!failed, info, menuOpen: opened !== null, routeFocused: state.routeFocused !== false, ended: view.state === 'ended',
@@ -858,19 +863,20 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   elsewhereRef.current = elsewhere;
   useEffect(() => {
     if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-elsewhere', elsewhere, upNext: showUpNext, failed: !!failed, info, opened, routeFocused: state.routeFocused !== false, ended: view.state === 'ended' });
-    if (elsewhere) runHandOff({ type: 'interrupt', pending: playerFocusRequests().pending() });
+    if (elsewhere) runHandOff({ type: 'interrupt', pending: remote.requests.pending() });
   }, [elsewhere]);
 
   // The host's press scope (Apple TV) is the native ancestor of the picture and every control; other
   // hosts add no view.
   const PressScope = playerFocusHost().Scope;
-  // This player's focus requests carry `focusOwner`. Created as the player mounts, so press facts are heard
-  // from then on; a request of this player's still waiting when it goes away is dropped with it (only its
-  // own: an incoming player's claim stays).
+  // This player hears its host while mounted; a request of its own still waiting when it goes is dropped.
   useEffect(() => {
-    const requests = playerFocusRequests();
-    return () => requests.release(focusOwner, 'teardown');
-  }, [focusOwner]);
+    const detach = remote.attach();
+    return () => {
+      remote.requests.release(focusOwner, 'teardown');
+      detach();
+    };
+  }, [remote, focusOwner]);
   const chrome = (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
       nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
@@ -1056,8 +1062,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       </SheetModal>
     </View>
   );
-  const claimed = <TimelineFocusClaim.Provider value={claimsHandOff && kept ? claimTimeline : null}>{chrome}</TimelineFocusClaim.Provider>;
-  return PressScope ? <PressScope style={StyleSheet.absoluteFill} pointerEvents="box-none">{claimed}</PressScope> : claimed;
+  const claimed = <PlayerRemoteContext.Provider value={remote}>
+    <TimelineFocusClaim.Provider value={claimsHandOff && kept ? claimTimeline : null}>{chrome}</TimelineFocusClaim.Provider>
+  </PlayerRemoteContext.Provider>;
+  return PressScope ? <PressScope scope={remote.scope} style={StyleSheet.absoluteFill} pointerEvents="box-none">{claimed}</PressScope> : claimed;
 }
 
 const styles = StyleSheet.create({

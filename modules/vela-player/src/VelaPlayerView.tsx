@@ -39,7 +39,7 @@ interface NativeModule {
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   traceRemote?(): Promise<void>;
   remoteTraceClock?(): number;
-  requestFocus?(target: string): Promise<'granted' | 'declined'>;
+  requestFocus?(target: string, scope?: string): Promise<'granted' | 'declined'>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
@@ -60,7 +60,7 @@ interface NativeModule {
 
 export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
 /** A remote press that began inside the player's press scope (Apple TV), one per phase. */
-export type PlayerPressFact = { id: number; type: string; phase: 'began' | 'ended' | 'cancelled' | 'reset'; origin: string; at: number };
+export type PlayerPressFact = { id: number; type: string; phase: 'began' | 'ended' | 'cancelled' | 'reset'; origin: string; at: number; scope?: string };
 
 interface NativeViewProps {
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
@@ -94,16 +94,17 @@ const NativeView = requireNativeViewManager<NativeViewProps>('VelaPlayer');
 const apple = Platform.OS === 'ios';
 /** Apple TV: the native view that notes each remote press beginning inside it (TVPressScope.swift), for
  * the player to wrap its picture and controls in. Other hosts have none. */
-export const PlayerPressScope: ComponentType<ViewProps> | undefined = apple && Platform.isTV
-  ? requireNativeViewManager<ViewProps>('VelaPlayer', 'TVPressScope') : undefined;
+export const PlayerPressScope: ComponentType<ViewProps & { scope?: string }> | undefined = apple && Platform.isTV
+  ? requireNativeViewManager<ViewProps & { scope?: string }>('VelaPlayer', 'TVPressScope') : undefined;
 export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
 export const reportsPlayerPressFocus = () => nativeModule.reportsPressFocus === true;
 export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === true;
 
-/** Apple TV: asks focus for the player control `target` (its testID). Declined while a press that began
- * inside the player is down; rejects when no such control is mounted. Hosts without it grant. */
-export const requestPlayerFocus = (target: string): Promise<'granted' | 'declined'> =>
-  nativeModule.requestFocus ? nativeModule.requestFocus(target) : Promise.resolve('granted');
+/** Apple TV: asks focus for the player control `target` (its testID) inside the press scope whose token is
+ * `scope`. Declined while a press that began inside that scope is down; rejects when no such control is
+ * mounted there. Hosts without it grant. */
+export const requestPlayerFocus = (target: string, scope?: string): Promise<'granted' | 'declined'> =>
+  nativeModule.requestFocus ? nativeModule.requestFocus(target, scope) : Promise.resolve('granted');
 
 /** Apple TV: each phase of every press that began inside the player's press scope. */
 export function onPlayerPressFact(listener: (fact: PlayerPressFact) => void): () => void {

@@ -144,13 +144,15 @@ export type FocusRequestResult = 'granted' | 'declined';
 /** A remote press that began inside the player: its id (the same for every phase), its key, its phase, the
  * control it began on (`none`: unknown, not the picture) and its timestamp in ms. `reset`: the host stopped
  * hearing a press it still listed, or something may have changed for such a press; it keeps declining while
- * that press is down. Not an end, but like one a moment to ask again. */
+ * that press is down. Not an end, but like one a moment to ask again. `scope`: the player scope the press
+ * began in (the token the player gave its Scope); absent on a host without scopes. */
 export interface PlayerPressFact {
   id: number;
   type: string;
   phase: 'began' | 'ended' | 'cancelled' | 'reset';
   origin: string;
   at: number;
+  scope?: string;
 }
 
 /** A control's view, as the host focuses it: React Native TV's requestTVFocus, otherwise focus. */
@@ -170,14 +172,16 @@ export async function grantFocus(target: string, ref: FocusTargetRef | null): Pr
 
 /** What the host supplies to the player for its remote focus, the same shape on every host.
  * - `Scope` wraps the player's picture and controls: on Apple TV a native view whose recognizers note each
- *   press that begins inside the player; without it the player renders no extra view.
- * - `requestFocus` asks focus for a player control. Granted: the host issued its focus call (not that focus
- *   landed). Declined: only a host with press facts, while a press that began inside the player is down;
- *   ask again on that press's end. Rejects when the control is not mounted.
- * - `onPressFact`: the host's press facts; hosts without them leave it out. */
+ *   press that begins inside the player; without it the player renders no extra view. Each mounted player
+ *   gives its Scope its own `scope` token.
+ * - `requestFocus` asks focus for a control of the player whose scope token is `scope`, looked up only
+ *   inside that player. Granted: the host issued its focus call (not that focus landed). Declined: only a
+ *   host with press facts, while a press that began inside that player is down; ask again on that press's
+ *   end. Rejects when the control is not mounted there.
+ * - `onPressFact`: the host's press facts, each with its scope; hosts without them leave it out. */
 export interface PlayerFocusHost {
-  Scope?: ComponentType<ViewProps>;
-  requestFocus(target: string, ref: FocusTargetRef | null): Promise<FocusRequestResult>;
+  Scope?: ComponentType<ViewProps & { scope?: string }>;
+  requestFocus(target: string, ref: FocusTargetRef | null, scope?: string): Promise<FocusRequestResult>;
   onPressFact?(listener: (fact: PlayerPressFact) => void): () => void;
   /** The app leaving the foreground, where waiting focus requests are dropped (hosts that decline). */
   onBackground?(listener: () => void): () => void;

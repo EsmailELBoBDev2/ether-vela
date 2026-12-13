@@ -115,6 +115,7 @@ enum TVRemoteTrace {
             "phase": fact.phase,
             "pressAt": fact.at,
             "origin": fact.origin,
+            "scope": fact.scope,
             "state": stateName(recognizer.state),
             "before": ["at": now(), "responder": describe(press.responder), "focus": focusedItem()],
         ])

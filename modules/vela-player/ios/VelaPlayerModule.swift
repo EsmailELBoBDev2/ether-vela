@@ -180,7 +180,8 @@ public final class VelaPlayerModule: Module {
             }
         }
         OnStopObserving("onFocusMove") { self.stopObservingFocusMoves() }
-        // Each phase of every remote press that began inside the player's press scope (TVPressScope).
+        // Each phase of every remote press that began inside a player's press scope (TVPressScope), with
+        // that scope's token.
         OnStartObserving("onPressFact") {
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -191,10 +192,11 @@ public final class VelaPlayerModule: Module {
         OnStopObserving("onPressFact") {
             DispatchQueue.main.async { MainActor.assumeIsolated { TVPressScope.emit = nil } }
         }
-        // A player control's focus, declined while a press that began inside the player is down
-        // (TVPressScope.requestFocus): "granted" or "declined"; rejects when the control is not mounted.
-        AsyncFunction("requestFocus") { (target: String) throws -> String in
-            try MainActor.assumeIsolated { try TVPressScope.requestFocus(target) }
+        // A player control's focus, looked up inside the press scope with that token and declined while a
+        // press that began inside that scope is down (TVPressScope.requestFocus): "granted" or "declined";
+        // rejects when the control is not mounted there.
+        AsyncFunction("requestFocus") { (target: String, scope: String?) throws -> String in
+            try MainActor.assumeIsolated { try TVPressScope.requestFocus(target, scope: scope) }
         }.runOnQueue(.main)
         // Lab builds with the remote trace on (TVRemoteTrace); never called otherwise.
         AsyncFunction("traceRemote") {
@@ -419,6 +421,10 @@ public final class VelaPlayerModule: Module {
         // the first view: it is the module's default one.
         View(TVPressScope.self) {
             ViewName("TVPressScope")
+            // The mounted player's token: its facts carry it and its requests name it.
+            Prop("scope") { (view: TVPressScope, scope: String) in
+                MainActor.assumeIsolated { view.scope = scope }
+            }
         }
         #endif
     }

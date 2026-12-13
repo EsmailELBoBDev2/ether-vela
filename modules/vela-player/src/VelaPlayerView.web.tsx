@@ -164,7 +164,7 @@ export const reportsPlayerPressFocus = (): boolean => false;
 export const reportsPlayerFocusMoves = (): boolean => false;
 export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
 export const PlayerPressScope = undefined;
-export const requestPlayerFocus = async (_target: string): Promise<'granted' | 'declined'> => 'granted';
+export const requestPlayerFocus = async (_target: string, _scope?: string): Promise<'granted' | 'declined'> => 'granted';
 export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
 
 /** A browser's picture-in-picture keeps the page in the foreground: nothing to report. */

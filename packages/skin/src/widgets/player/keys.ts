@@ -5,8 +5,9 @@
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
-import { isTvFormFactor, playerFocusHost, reportsPressFocus, type FocusMove } from '../../tv-focus';
-import { backStepReadiness, playerActiveChanged, playerBackSteps, windowStepEvent } from './back-steps';
+import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
+import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
+import type { PlayerRemote } from './player-focus';
 import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
@@ -54,6 +55,8 @@ export interface Shortcuts {
   elsewhere?(): boolean;
   /** The picture is kept through a timeline reveal now. */
   pictureKept?(): boolean;
+  /** This player's own press facts and Back hand-off window (player-focus.ts). */
+  remote?: PlayerRemote;
 }
 
 function typing(target: EventTarget | null): boolean {
@@ -242,32 +245,35 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   // as it is now (this runs before the chrome's own effects for the same render).
   const takeBackSteps = () => {
     const { owner, eligible, ready } = backStepReadiness(latest.current);
-    if (!owner) return;
-    for (const direction of playerBackSteps().takeSteps(eligible, ready)) {
+    const steps = latest.current.remote?.steps;
+    if (!owner || !steps) return;
+    for (const direction of steps.takeSteps(eligible, ready)) {
       const result = routePressFocusEvent(windowStepEvent(direction), latest.current, timeline.current, handoff.current, performance.now());
       handoff.current = result.handoff;
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back-step', direction, owner: result.owner ?? null });
     }
   };
+  const { remote } = shortcuts;
   useEffect(() => {
-    const steps = playerBackSteps();
-    // Only the player in front feeds the window (another mounted under a route over it does not).
+    if (!remote) return;
+    const { steps } = remote;
+    // This player's own facts only (its scope); while it is not in front it feeds nothing.
     const owns = () => backStepReadiness(latest.current).owner;
-    const facts = playerFocusHost().onPressFact?.(fact => {
+    const facts = remote.onPressFact(fact => {
       if (!owns()) return;
       steps.fact(fact, latest.current.backAction === 'controls');
       takeBackSteps();
     });
-    const background = playerFocusHost().onBackground?.(() => steps.reset());
-    return () => { facts?.(); background?.(); if (owns()) steps.reset(); };
-  }, []);
+    const background = remote.onBackground(() => steps.reset());
+    return () => { facts(); background(); steps.reset(); };
+  }, [remote]);
   useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
-  useEffect(() => playerActiveChanged(playerBackSteps(), active !== false), [active]);
+  useEffect(() => { if (remote) playerActiveChanged(remote.steps, active !== false); }, [active, remote]);
 
   useRemote(event => {
     const actions = latest.current;
     // A Back hand-off press's own key event: its step is the hand-off's (above).
-    if (playerBackSteps().swallows(event)) {
+    if (actions.remote?.steps.swallows(event)) {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-router', type: event.eventType, keyAction: event.eventKeyAction ?? null, ignored: 'back-step' });
       return;
     }
