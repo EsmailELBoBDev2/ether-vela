@@ -569,6 +569,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     failed: !!failed,
     disc: !!state.disc,
     controlsVisible: idle.visible,
+    backExits: !!state.backExits,
   });
 
   const remoteTimeline = useRef<RemoteTimeline | null>(null);

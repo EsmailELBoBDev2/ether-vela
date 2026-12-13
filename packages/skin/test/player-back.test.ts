@@ -23,6 +23,8 @@ for (const tv of [true, false]) {
     expect(watchBackAction({ ...state, info: true, controlsVisible: false })).toBe('info');
     expect(watchBackAction(state)).toBe(tv ? 'controls' : 'exit');
     expect(watchBackAction({ ...state, controlsVisible: false })).toBe('exit');
+    // This device leaves the player on Back (its On launch setting): no hide, so no Back hand-off window.
+    expect(watchBackAction({ ...state, backExits: true })).toBe('exit');
   });
 
   test(`Back leaves failed playback and disc controls on ${host}`, () => {

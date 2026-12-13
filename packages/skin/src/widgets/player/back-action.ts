@@ -9,9 +9,11 @@ interface WatchBackState {
   failed: boolean;
   disc: boolean;
   controlsVisible: boolean;
+  /** This device's setting: Back leaves the player rather than hiding the controls. */
+  backExits?: boolean;
 }
 
-export function watchBackAction({ tv, routeFocused, upNext, menuOpen, info, failed, disc, controlsVisible }: WatchBackState): PlayerBackAction {
+export function watchBackAction({ tv, routeFocused, upNext, menuOpen, info, failed, disc, controlsVisible, backExits }: WatchBackState): PlayerBackAction {
   if (upNext && routeFocused) return 'menu';
   // Disc transport and hosts without native TV focus keep the existing menu fallback.
   if (!info && (!tv || disc)) return menuOpen && !disc ? 'menu' : 'exit';
@@ -19,5 +21,5 @@ export function watchBackAction({ tv, routeFocused, upNext, menuOpen, info, fail
   if (menuOpen) return 'menu';
   if (failed) return 'exit';
   if (info) return 'info';
-  return tv && controlsVisible ? 'controls' : 'exit';
+  return tv && controlsVisible && !backExits ? 'controls' : 'exit';
 }

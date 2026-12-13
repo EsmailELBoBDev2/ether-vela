@@ -55,6 +55,7 @@ export interface PlayerChromeState {
   title: string;
   /** Whether a pushed watch can take Back; another watch may cover it. */
   routeFocused?: boolean;
+  backExits?: boolean;
   cast?: { people: readonly Person[]; openPerson?(person: Person): void };
   /** The playback host supports low-cost seeks during a VOD drag. */
   liveScrubSeek?: boolean;
