@@ -1,6 +1,6 @@
 import type { HostContext } from './state';
 
-export function nativeCaptions(context: HostContext) {
+function nativeCaptions(context: HostContext) {
   if (context.media.backend !== 'native-hls' || context.media.runtime) return [];
   return Array.from(context.surface.video.textTracks ?? [])
     .filter(track => track.kind === 'captions')
@@ -10,8 +10,15 @@ export function nativeCaptions(context: HostContext) {
     }));
 }
 
+export function captionChoices(context: HostContext) {
+  return [
+    ...nativeCaptions(context).map(({ track, fact }) => ({ fact, showing: track.mode === 'showing' })),
+    ...(context.media.encodedCaptions?.tracks ?? []),
+  ];
+}
+
 export function applyNativeCaptions(context: HostContext): boolean {
-  let selected = false;
+  let selected = context.media.encodedCaptions?.select(context.tracks.subtitle) ?? false;
   for (const { track, fact } of nativeCaptions(context)) {
     const show = context.tracks.subtitle === fact.id;
     const mode = show ? 'showing' : 'disabled';

@@ -16,7 +16,7 @@ export const sessions = new Map<string, Session>();
  * external file, beside a French track embedded in the source, as Jellyfin, Emby and Plex sidecars arrive, selected from the start when `selected` (a default or
  * remembered subtitle). The direct MP4 is the original file and `pathId` is where plans start. Track commands are
  * answered as Ether answers them: off the original file, with a new source generation. */
-export const sidecarFixture = { enabled: false, selected: true, pathId: 'direct', versionSwitch: false, windowed: false };
+export const sidecarFixture = { enabled: false, selected: true, pathId: 'direct', versionSwitch: false, windowed: false, inband: false };
 export function withSidecar(plan: PlaybackPlan, base: string) {
   plan.subtitleTracks = [{ id: 'sub-en', kind: 'subtitle', language: 'en', name: 'English · sidecar', codec: 'webvtt',
     delivery: { kind: 'external', format: 'webvtt', url: `${base}/subtitles.vtt` } },
@@ -32,6 +32,16 @@ export function withSidecar(plan: PlaybackPlan, base: string) {
   const remux = plan.paths.find(path => path.id === 'remux');
   if (remux) remux.quality = { width: 1280, height: 720, bitrate: 2200000, codec: 'h264', videoCodec: 'avc1.64001f', codecStatus: 'verified' };
   if (plan.paths.some(path => path.id === sidecarFixture.pathId)) plan.selectedPathId = sidecarFixture.pathId;
+  if (sidecarFixture.inband) {
+    const hls = plan.paths.find(path => path.id === plan.selectedPathId && path.transport === 'hls');
+    if (hls) {
+      hls.url = `${base}/cea/master.m3u8`;
+      hls.qualities = [];
+      hls.boundaries = [];
+      plan.durationSeconds = 8.15;
+      plan.chapters = [];
+    }
+  }
   versionSidecar(plan, base);
   if (sidecarFixture.windowed) {
     const hls = plan.paths.find(path => path.id === plan.selectedPathId && path.transport === 'hls') ?? remux;

@@ -8,7 +8,7 @@ import { readPosition, readDuration } from './position';
 import { browserFormat } from './browser-format';
 import { muxedAudioTrack } from '../muxed-audio';
 import { unplayablePaths } from './playability';
-import { nativeCaptions } from './native-captions';
+import { captionChoices } from './native-captions';
 
 export function snapshotHost(context: HostContext): Snapshot {
   const ranges = context.surface.video.buffered;
@@ -30,8 +30,8 @@ export function snapshotHost(context: HostContext): Snapshot {
       ? muxedAudioTrack(context.session.current.audioTracks, context.session.current.audioTrackId ?? context.tracks.audio)
       : null;
   const audioTrackIds = listedAudio.length ? listedAudio : muxedAudio ? [muxedAudio] : [];
-  const captions = nativeCaptions(context);
-  const nativeCaption = captions.find(({ track }) => track.mode === 'showing');
+  const captions = captionChoices(context);
+  const nativeCaption = captions.find(({ showing }) => showing);
   const subtitleTracks = [...(
     context.tracks.overlay?.tracks.map((track) => ({
       id: track.id,
