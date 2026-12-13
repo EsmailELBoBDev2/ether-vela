@@ -314,21 +314,11 @@ export function queryForLibraryTab(query: LibraryQuery, tab: NonNullable<Library
 
 /** What a library view asks for, as core keys it, without a letter jump's window, with the search as
  * the adapters send it (spaces around it dropped) and no empty facet lists (nothing is sent for them).
- * A sort or direction left out is the one the library declares (`browse`, from its destination, never
- * from an answer), so choosing the selected default again is the same request. Another value is another answer. */
-export function libraryAnswerQuery(id: string, query: LibraryQuery, browse?: Pick<NonNullable<Destination['browse']>, 'sorts' | 'defaultSort' | 'defaultDirection'>): string {
+ * Sort and direction count as asked for: choosing the one already in force names it, which is a new
+ * request, and an answer's echo of them never enters. Another value is another answer. */
+export function libraryAnswerQuery(id: string, query: LibraryQuery): string {
   const facets = Object.entries(query.facets ?? {}).filter(([, values]) => values?.length);
-  const sort = query.sort ?? browse?.defaultSort;
-  const direction = query.direction ?? (!browse || !sort ? undefined
-    : sort === browse.defaultSort ? browse.defaultDirection : browse.sorts.find(option => option.id === sort)?.directions[0]);
-  return libraryKey(id, { ...query, sort, direction, query: query.query?.trim() || undefined, facets: facets.length ? Object.fromEntries(facets) : undefined, start: undefined });
-}
-
-/** Whether libraryAnswerQuery can name the request yet: a sort and direction both asked for, or the
- * library's declared defaults to fill them. Until the library list declares them a key would change
- * when it arrives, with nothing asked for changing, so the page waits rather than guess from an answer. */
-export function libraryRequestKnown(query: LibraryQuery, browse?: Pick<NonNullable<Destination['browse']>, 'defaultSort'>): boolean {
-  return !!browse || (query.sort !== undefined && query.direction !== undefined);
+  return libraryKey(id, { ...query, query: query.query?.trim() || undefined, facets: facets.length ? Object.fromEntries(facets) : undefined, start: undefined });
 }
 
 /** A model read for another view, shown while this one is read, with this view's sort and

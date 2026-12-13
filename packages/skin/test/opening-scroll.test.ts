@@ -166,7 +166,7 @@ test('a search typed with spaces around it is the same search', () => {
 });
 
 test('a Live filter resets once its own answer has come, not on the earlier answer shown as ready', () => {
-  const live = (filter: string, answered: boolean) => asked('["movies"]', { view: 'live', tabId: 'live', liveFilter: filter, requestKnown: answered });
+  const live = (filter: string, answered: boolean) => asked('["movies"]', { view: 'live', tabId: 'live', liveFilter: filter, liveAnswered: answered });
   expect(tops(live('', true), live('news', false), live('news', false), live('news', true))).toEqual([false, false, true]);
   // A filter changed and taken back before its answer came keeps the offset.
   expect(tops(live('', true), live('news', false), live('', true))).toEqual([false, false]);

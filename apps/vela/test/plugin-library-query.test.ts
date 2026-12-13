@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { LibraryTab } from '@vela/protocol/types';
-import { libraryAnswerQuery, libraryRequestKnown, queryForLibraryTab } from '../src/browse/library-query';
+import { libraryAnswerQuery, queryForLibraryTab } from '../src/browse/library-query';
 
 test('a normal level tab uses the query from the browse toolbar', () => {
   const tab = { id: 'episodes', label: 'Episodes', kind: 'library', level: 'episode', sort: 'title' } satisfies LibraryTab;
@@ -36,20 +36,12 @@ test('a library answer is known by what was asked for, not by its window or by s
   expect(asked({ tab: 'smart-list' })).not.toBe(asked({ tab: 'smart-timeline' }));
 });
 
-test('the library\'s own default sort, asked for by name, is the same request as leaving it out', () => {
-  // As the library declares it (its destination's browse options), never as an answer echoes it.
-  const browse: Parameters<typeof libraryAnswerQuery>[2] = { defaultSort: 'title', defaultDirection: 'asc', sorts: [{ id: 'title', directions: ['asc', 'desc'] }, { id: 'year', directions: ['desc', 'asc'] }] };
-  const asked = (query: Parameters<typeof libraryAnswerQuery>[1]) => libraryAnswerQuery('movies', query, browse);
-  // Choosing the selected Title, Ascending again on a grid opened without a sort.
-  expect(asked({ sort: 'title', direction: 'asc' })).toBe(asked({}));
-  expect(asked({ sort: 'title' })).toBe(asked({}));
-  // A sort named without a direction takes that sort's first.
-  expect(asked({ sort: 'year' })).toBe(asked({ sort: 'year', direction: 'desc' }));
-  // A real change of sort or direction is still another request.
-  expect(asked({ sort: 'year', direction: 'desc' })).not.toBe(asked({}));
-  expect(asked({ direction: 'desc' })).not.toBe(asked({}));
-  // Without declared options, only what was asked for counts.
-  expect(libraryAnswerQuery('movies', { sort: 'title' })).not.toBe(libraryAnswerQuery('movies', {}));
+test('a sort chosen by name is a request of its own, even the one already in force', () => {
+  const asked = (query: Parameters<typeof libraryAnswerQuery>[1]) => libraryAnswerQuery('movies', query);
+  // Choosing the selected sort on a grid opened without one is a viewer's sort action: it starts at the top once.
+  expect(asked({ sort: 'title', direction: 'asc' })).not.toBe(asked({}));
+  // Choosing it again changes nothing further.
+  expect(asked({ sort: 'title', direction: 'asc' })).toBe(asked({ sort: 'title', direction: 'asc' }));
 });
 
 test('an empty facet list is no facet in the request key', () => {
@@ -58,13 +50,4 @@ test('an empty facet list is no facet in the request key', () => {
   expect(asked({ facets: {} })).toBe(asked({}));
   expect(asked({ facets: { studio: [], genre: ['Drama', 'Drama'] } })).toBe(asked({ facets: { genre: ['Drama'] } }));
   expect(asked({ facets: { studio: ['North'] } })).not.toBe(asked({}));
-});
-
-test('a request left to library defaults is named only once the library has declared them', () => {
-  const browse: Parameters<typeof libraryRequestKnown>[1] = { defaultSort: 'title' };
-  expect(libraryRequestKnown({}, browse)).toBe(true);
-  expect(libraryRequestKnown({ sort: 'year', direction: 'desc' })).toBe(true);
-  // Without the declaration, a sort or direction left out waits (an answer's echo is never used).
-  expect(libraryRequestKnown({})).toBe(false);
-  expect(libraryRequestKnown({ sort: 'year' })).toBe(false);
 });
