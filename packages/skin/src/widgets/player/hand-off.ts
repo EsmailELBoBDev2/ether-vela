@@ -6,11 +6,13 @@
 // dropped: the picture's preferred focus then takes it, as before). A declined request waits for the
 // retry a press fact brings. Anything that takes the player elsewhere meanwhile (a panel, Up Next, a
 // failure, playback ending, the route losing focus, the picture going away, the controls hidden another
-// way) ends the hand-off and lets its request go without hiding. A second Back hides the old way.
+// way) ends the hand-off and lets its request go without hiding; the first five also end a timeline
+// hand-off (below). A second Back hides the old way.
 // While a hand-off runs, the chrome does not idle out (hold.ts `active`).
 //
 // A timeline revealed from the kept picture asks for focus the same way, unless a hand-off to the
-// picture runs (it must not replace the picture's request). When the kept picture goes, a timeline
+// picture runs (it must not replace the picture's request) or the player is elsewhere (playerElsewhere),
+// which also lets a waiting timeline request and the kept picture go. When the kept picture goes, a timeline
 // request still waiting is let go; a failed or dropped one lets the kept picture go, so focus does not
 // stay on an invisible view.
 import type { FocusRequestOutcome } from './focus-request';
@@ -20,9 +22,9 @@ export type HandOffEvent =
   | { type: 'back'; laidOut: boolean }
   | { type: 'laidOut' }
   | { type: 'outcome'; target: string; outcome: FocusRequestOutcome }
-  | { type: 'interrupt' }
+  | { type: 'interrupt'; pending: string | null }
   | { type: 'hidden' }
-  | { type: 'timelineAsk'; kept: boolean }
+  | { type: 'timelineAsk'; kept: boolean; elsewhere: boolean }
   | { type: 'keptGone'; pending: string | null };
 
 export interface HandOffStep {
@@ -56,10 +58,13 @@ export function handOff(state: { hiding: boolean }, event: HandOffEvent): HandOf
       }
       return { hiding };
     case 'interrupt':
+      // Also ends a timeline hand-off: its waiting request goes and the picture is no longer kept.
+      if (hiding) return { hiding: false, release: true, unkeep: true };
+      return event.pending === SCRUBBER_TEST_ID ? { hiding, releaseTimeline: true, unkeep: true } : { hiding, unkeep: true };
     case 'hidden':
       return hiding ? { hiding: false, release: true } : { hiding };
     case 'timelineAsk':
-      return event.kept && !hiding ? { hiding, claim: 'timeline' } : { hiding };
+      return event.kept && !hiding && !event.elsewhere ? { hiding, claim: 'timeline' } : { hiding };
     case 'keptGone':
       return event.pending === SCRUBBER_TEST_ID ? { hiding, releaseTimeline: true } : { hiding };
   }
@@ -85,4 +90,12 @@ export function timelineAskBy(ask: () => void): { update(facts: { preferred: boo
 export function timelineByRequest(previous: boolean, preferred: boolean, byRequest: boolean): boolean {
   if (!preferred) return false;
   return previous || byRequest;
+}
+
+/** The player is elsewhere: a panel or the info card open, Up Next, a failure, playback ended, or the
+ * route without focus. A hand-off ends then, without hiding the controls. */
+export function playerElsewhere(facts: {
+  upNext: boolean; failed: boolean; info: boolean; menuOpen: boolean; routeFocused: boolean; ended: boolean;
+}): boolean {
+  return facts.upNext || facts.failed || facts.info || facts.menuOpen || !facts.routeFocused || facts.ended;
 }

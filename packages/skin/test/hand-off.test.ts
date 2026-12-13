@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { handOff, timelineAskBy, timelineByRequest } from '../src/widgets/player/hand-off';
+import { handOff, playerElsewhere, timelineAskBy, timelineByRequest } from '../src/widgets/player/hand-off';
+import { backHolds } from '../src/back-holds';
 import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from '../src/widgets/player/remote-actions';
 
 const idle = { hiding: false };
@@ -28,8 +29,48 @@ test('an answer with no hand-off, or for another target, does nothing (completio
 });
 
 test('a panel, Up Next, a failure, playback ending, a route blur or the picture going away ends the hand-off without hiding', () => {
-  expect(handOff(hiding, { type: 'interrupt' })).toEqual({ hiding: false, release: true });
-  expect(handOff(idle, { type: 'interrupt' })).toEqual({ hiding: false });
+  expect(handOff(hiding, { type: 'interrupt', pending: PICTURE_TEST_ID })).toEqual({ hiding: false, release: true, unkeep: true });
+  expect(handOff(idle, { type: 'interrupt', pending: null })).toEqual({ hiding: false, unkeep: true });
+});
+
+test('an interrupt also ends a timeline hand-off: its waiting request goes and the picture is no longer kept', () => {
+  // A declined timeline request must not retry behind a panel or after the route lost focus.
+  expect(handOff(idle, { type: 'interrupt', pending: SCRUBBER_TEST_ID })).toEqual({ hiding: false, releaseTimeline: true, unkeep: true });
+  // While the player is elsewhere, the timeline takes no fresh request.
+  expect(handOff(idle, { type: 'timelineAsk', kept: true, elsewhere: true })).toEqual({ hiding: false });
+});
+
+test('the player is elsewhere on a route blur and when a panel opens, among the rest', () => {
+  const here = { upNext: false, failed: false, info: false, menuOpen: false, routeFocused: true, ended: false };
+  expect(playerElsewhere(here)).toBe(false);
+  expect(playerElsewhere({ ...here, routeFocused: false })).toBe(true);
+  expect(playerElsewhere({ ...here, menuOpen: true })).toBe(true);
+  expect(playerElsewhere({ ...here, info: true })).toBe(true);
+  expect(playerElsewhere({ ...here, upNext: true })).toBe(true);
+  expect(playerElsewhere({ ...here, failed: true })).toBe(true);
+  expect(playerElsewhere({ ...here, ended: true })).toBe(true);
+});
+
+test('a second Back within the same-press window still reaches the player and hides the controls', () => {
+  // back-holds.ts dedupes a screen removal after a handled press (SAME_PRESS_MS), not hardware Back presses.
+  const listeners = new Set<() => boolean>();
+  let clock = 0;
+  const holds = backHolds({
+    listen: handler => { listeners.add(handler); return () => listeners.delete(handler); },
+    now: () => clock, later: () => 0, cancel: () => {},
+  });
+  const press = () => [...listeners].reverse().some(handler => handler());
+  let state = { hiding: false };
+  const steps: unknown[] = [];
+  holds.hold(() => { const step = handOff(state, { type: 'back', laidOut: true }); state = { hiding: step.hiding }; steps.push(step); return true; }, { route: true });
+  expect(press()).toBe(true);
+  // The same press reaching the native stack is ignored; the screen stays.
+  holds.fromNavigation();
+  clock += 200;
+  expect(press()).toBe(true);
+  holds.fromNavigation();
+  expect(holds.held()).toBe(true);
+  expect(steps).toEqual([{ hiding: true, claim: 'picture' }, { hiding: false, release: true, hide: true }]);
 });
 
 test('the controls hidden another way (background, idle) end the hand-off and let its claim go', () => {
@@ -43,10 +84,10 @@ test('a second Back during the hand-off lets the claim go and hides the old way'
 });
 
 test('the timeline asks only while the picture is kept and no hand-off to the picture runs', () => {
-  expect(handOff(idle, { type: 'timelineAsk', kept: true })).toEqual({ hiding: false, claim: 'timeline' });
+  expect(handOff(idle, { type: 'timelineAsk', kept: true, elsewhere: false })).toEqual({ hiding: false, claim: 'timeline' });
   // A step set kept, then Back ran before the timeline laid out: the timeline must not replace the picture's claim.
-  expect(handOff(hiding, { type: 'timelineAsk', kept: true })).toEqual({ hiding: true });
-  expect(handOff(idle, { type: 'timelineAsk', kept: false })).toEqual({ hiding: false });
+  expect(handOff(hiding, { type: 'timelineAsk', kept: true, elsewhere: false })).toEqual({ hiding: true });
+  expect(handOff(idle, { type: 'timelineAsk', kept: false, elsewhere: false })).toEqual({ hiding: false });
 });
 
 test('the timeline\'s claim: let go when the kept picture goes; a failed or dropped one lets the picture go', () => {

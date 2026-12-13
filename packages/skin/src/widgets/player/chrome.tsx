@@ -22,7 +22,7 @@ import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromM
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { onPlayerFocusOutcome, playerFocusRequests, TimelineFocusClaim } from './player-focus';
-import { handOff, type HandOffEvent } from './hand-off';
+import { handOff, playerElsewhere, type HandOffEvent } from './hand-off';
 import { InfoCard } from './info-card';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
@@ -521,6 +521,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const pictureLaidOut = useRef(false);
   const timelineRef = useRef<FocusTargetRef | null>(null);
   const keptRef = useRef(false);
+  const elsewhereRef = useRef(false);
   const idleHide = useRef(idle.hide);
   idleHide.current = idle.hide;
   const [runHandOff] = useState(() => (event: HandOffEvent) => {
@@ -802,15 +803,18 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   if (!stageInput) pictureLaidOut.current = false;
   const [claimTimeline] = useState(() => (ref: FocusTargetRef | null) => {
     timelineRef.current = ref;
-    runHandOff({ type: 'timelineAsk', kept: keptRef.current });
+    runHandOff({ type: 'timelineAsk', kept: keptRef.current, elsewhere: elsewhereRef.current });
   });
   // The kept picture went (its blur, the timeline no longer a target): a timeline request still waiting goes too.
   useEffect(() => { if (!kept) runHandOff({ type: 'keptGone', pending: playerFocusRequests().pending() }); }, [kept]);
   // Anything that takes the player elsewhere ends a hand-off to the picture without hiding the controls.
-  const elsewhere = showUpNext || !!failed || info || opened !== null || state.routeFocused === false || view.state === 'ended';
+  const elsewhere = playerElsewhere({
+    upNext: showUpNext, failed: !!failed, info, menuOpen: opened !== null, routeFocused: state.routeFocused !== false, ended: view.state === 'ended',
+  });
+  elsewhereRef.current = elsewhere;
   useEffect(() => {
     if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-elsewhere', elsewhere, upNext: showUpNext, failed: !!failed, info, opened, routeFocused: state.routeFocused !== false, ended: view.state === 'ended' });
-    if (elsewhere) runHandOff({ type: 'interrupt' });
+    if (elsewhere) runHandOff({ type: 'interrupt', pending: playerFocusRequests().pending() });
   }, [elsewhere]);
 
   // The host's press scope (Apple TV) is the native ancestor of the picture and every control; other
