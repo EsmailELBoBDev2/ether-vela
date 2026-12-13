@@ -34,7 +34,10 @@ export function imageSubtitleRetryMs(header: string | null, retries: number, now
 export class ImageSubtitleFallback {
   private attempted = new Set<string>();
   take(key: string, canBurnIn: boolean, error: unknown): boolean {
-    if (!canBurnIn || !(error instanceof ImageSubtitleUnavailable) || this.attempted.has(key)) return false;
+    return error instanceof ImageSubtitleUnavailable && this.takeUnsupported(key, canBurnIn);
+  }
+  takeUnsupported(key: string, canBurnIn: boolean): boolean {
+    if (!canBurnIn || this.attempted.has(key)) return false;
     this.attempted.add(key);
     return true;
   }
@@ -76,7 +79,8 @@ export class ImageSubtitleSource {
   }
 
   private read(url: string, signal: AbortSignal) {
-    return this.fetchMedia(url, { credentials: 'omit', redirect: 'error', signal });
+    const { fetchMedia } = this;
+    return fetchMedia(url, { credentials: 'omit', redirect: 'error', signal });
   }
 
   async describe(signal: AbortSignal): Promise<ImageSubtitleListing> {
@@ -309,6 +313,14 @@ export interface PgsWindow {
   displays: PgsDisplaySet[];
 }
 
+export interface VobSubWindow {
+  startMs: number;
+  endMs: number;
+  documents: { index: number; matroska: string; timestampOffsetMs: number }[];
+}
+
+const vobSubHistory = new WeakMap<VobSubWindow, { index: number; bytes: number }>();
+
 const pgsState = new WeakMap<PgsWindow, PgsState>();
 
 export async function readPgsWindow(source: ImageSubtitleSource, listing: ImageSubtitleListing,
@@ -357,59 +369,104 @@ export async function readPgsWindow(source: ImageSubtitleSource, listing: ImageS
   return result;
 }
 
+async function readVobSubWindow(source: ImageSubtitleSource, listing: ImageSubtitleListing,
+  index: number, signal: AbortSignal, previous?: VobSubWindow): Promise<VobSubWindow> {
+  const startMs = index * listing.windowDurationMs;
+  const endMs = Math.min(startMs + listing.windowDurationMs, listing.durationMs || Infinity);
+  const recent: VobSubWindow['documents'] = [];
+  const history = previous && vobSubHistory.get(previous);
+  let older: VobSubWindow['documents'] = [];
+  let bytes = 0;
+  // Each MKS has its own palette. Previous windows can hold an SPU that has not reached
+  // its stop command yet, even when the window covering the playhead has no packets.
+  for (let earlier: number | undefined = index; earlier !== undefined;) {
+    if (previous && history?.index === earlier) {
+      older = previous.documents;
+      bytes += history.bytes;
+      break;
+    }
+    const window = await source.window(listing, earlier, signal);
+    earlier = window.previous;
+    if (!window.bytes.length) continue;
+    bytes += window.bytes.length;
+    if (bytes > 16 * 1024 * 1024) throw new Error('VobSub replay exceeds size limit');
+    recent.push({ index: window.index, matroska: base64(window.bytes), timestampOffsetMs: listing.timestampOffsetMs });
+  }
+  if (bytes > 16 * 1024 * 1024) throw new Error('VobSub replay exceeds size limit');
+  const result = { startMs, endMs, documents: [...older, ...recent.reverse()] };
+  vobSubHistory.set(result, { index, bytes });
+  return result;
+}
+
 /** Clock-driven delivery of the current window and, when ready, its immediate successor. */
-export class PgsSubtitlePlayback {
+class ImageSubtitlePlayback<Window extends { startMs: number; endMs: number }> {
   private request?: AbortController;
   private listing?: ImageSubtitleListing;
   private index?: number;
   private seekGeneration?: number;
-  private current?: PgsWindow;
-  private prefetched?: PgsWindow;
+  private current?: Window;
+  private prefetched?: Window;
   private unavailableAhead?: { index: number; error: ImageSubtitleUnavailable };
+  private unavailableAtPlayhead?: ImageSubtitleUnavailable;
+  private settled = false;
 
-  constructor(private readonly source: ImageSubtitleSource) {}
+  constructor(private readonly source: ImageSubtitleSource, private readonly format: 'pgs' | 'vobsub',
+    private readonly readWindow: (source: ImageSubtitleSource, listing: ImageSubtitleListing,
+      index: number, signal: AbortSignal, previous?: Window) => Promise<Window>,
+    private readonly combine: (current: Window, next: Window) => Window) {}
 
   stop() {
     this.request?.abort();
     this.request = undefined;
+    this.unavailableAtPlayhead = undefined;
   }
 
-  update(titleMs: number, seekGeneration: number, available: (window: PgsWindow) => void,
-    failed: (error: unknown) => void): Promise<void> | undefined {
+  update(titleMs: number, seekGeneration: number, available: (window: Window) => void,
+    failed: (error: unknown) => void, settled = true): Promise<void> | undefined {
     if (!Number.isFinite(titleMs)) return;
+    this.settled = settled;
     const wanted = this.listing ? imageSubtitleWindow(this.listing, titleMs) : undefined;
-    if (this.request && wanted === this.index && seekGeneration === this.seekGeneration) return;
+    if (this.request && wanted === this.index && seekGeneration === this.seekGeneration) {
+      if (settled && this.unavailableAtPlayhead) {
+        const error = this.unavailableAtPlayhead;
+        this.unavailableAtPlayhead = undefined;
+        failed(error);
+      }
+      return;
+    }
     this.stop();
     const controller = new AbortController();
     this.request = controller;
     this.index = wanted;
     this.seekGeneration = seekGeneration;
     return this.load(titleMs, controller.signal, available).catch(error => {
-      if (!controller.signal.aborted) failed(error);
+      if (controller.signal.aborted) return;
+      if (!this.settled && error instanceof ImageSubtitleUnavailable) this.unavailableAtPlayhead = error;
+      else failed(error);
     });
   }
 
-  private async load(titleMs: number, signal: AbortSignal, available: (window: PgsWindow) => void) {
+  private async load(titleMs: number, signal: AbortSignal, available: (window: Window) => void) {
     const listing = this.listing ?? await this.source.describe(signal);
     signal.throwIfAborted();
     this.listing = listing;
-    if (listing.format !== 'pgs') throw new Error('Unexpected image subtitle format');
+    if (imageSubtitleFormat(listing.format) !== this.format) throw new Error('Unexpected image subtitle format');
     const index = imageSubtitleWindow(listing, titleMs);
     this.index = index;
     if (this.unavailableAhead?.index === index) throw this.unavailableAhead.error;
     const start = index * listing.windowDurationMs;
     const cached = [this.current, this.prefetched].find(item => item?.startMs === start);
-    const current = cached ?? await readPgsWindow(this.source, listing, index, signal, this.current);
+    const current = cached ?? await this.readWindow(this.source, listing, index, signal, this.current);
     signal.throwIfAborted();
     this.current = current;
     available(current);
 
     const next = nextImageSubtitleWindow(listing, index);
     if (next === undefined || this.unavailableAhead?.index === next) return;
-    let prefetched: PgsWindow;
+    let prefetched: Window;
     try {
       prefetched = this.prefetched?.startMs === current.endMs ? this.prefetched :
-        await readPgsWindow(this.source, listing, next, signal, current);
+        await this.readWindow(this.source, listing, next, signal, current);
     } catch (error) {
       // A failure ahead of the playhead must not transcode video the client can still play.
       if (!signal.aborted && error instanceof ImageSubtitleUnavailable) this.unavailableAhead = { index: next, error };
@@ -417,7 +474,21 @@ export class PgsSubtitlePlayback {
     }
     signal.throwIfAborted();
     this.prefetched = prefetched;
-    available({ startMs: start, endMs: prefetched.endMs,
-      displays: [...current.displays, ...prefetched.displays.filter(display => display.titleMs >= current.endMs)] });
+    available(this.combine(current, prefetched));
+  }
+}
+
+export class PgsSubtitlePlayback extends ImageSubtitlePlayback<PgsWindow> {
+  constructor(source: ImageSubtitleSource) {
+    super(source, 'pgs', readPgsWindow, (current, next) => ({
+      startMs: current.startMs, endMs: next.endMs,
+      displays: [...current.displays, ...next.displays.filter(display => display.titleMs >= current.endMs)],
+    }));
+  }
+}
+
+export class VobSubSubtitlePlayback extends ImageSubtitlePlayback<VobSubWindow> {
+  constructor(source: ImageSubtitleSource) {
+    super(source, 'vobsub', readVobSubWindow, (current, next) => ({ ...next, startMs: current.startMs }));
   }
 }

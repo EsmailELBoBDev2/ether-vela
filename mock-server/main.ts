@@ -1805,7 +1805,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (body.kind === 'goLive') { goLive(s.plan, (s.plan.paths[0]?.url ?? '').replace(/\/live\/(archive\/[^/]+\/[^/]+\/)?master\.m3u8$/, '')); publish(s); return json(s.plan); }
       const duration = s.plan.durationSeconds ?? fixtureDurationSeconds;
       if (body.kind === 'seek' && !s.plan.live && (!Number.isFinite(body.positionSeconds) || body.positionSeconds < 0 || body.positionSeconds > duration)) fail('request', 'invalid_position', `Position must be 0–${duration}`);
-      if (body.kind === 'tracks' && !sidecarFixture.enabled) fail('policy', 'feature_unavailable', 'Changing active tracks needs a new source');
+      const bitmapBurn = s.imageSubtitles && body.burnImageSubtitles === true &&
+        s.plan.subtitleTracks.some(track => track.id === body.subtitleTrackId && track.delivery?.kind === 'external' &&
+          track.delivery.format === 'pgs' && track.delivery.canBurnIn);
+      if (body.kind === 'tracks' && !sidecarFixture.enabled && !bitmapBurn) fail('policy', 'feature_unavailable', 'Changing active tracks needs a new source');
       // A switch by bitrate (Ether 0.3.25): the highest offered rung whose peak is under the cap, at the session's position
       // unless the command names one; 422 quality_unavailable when none fits.
       let byBitrate = false;

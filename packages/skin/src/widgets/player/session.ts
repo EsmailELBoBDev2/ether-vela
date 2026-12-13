@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AppState, Platform } from 'react-native';
 import { AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import type { PlaybackPlan } from '@vela/protocol/types';
+import type { ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
@@ -627,7 +627,15 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     : plan ?? undefined, [plan, recovery]);
   const actionError = playback.phase === 'playing' ? playback.error : '';
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
-  const imageSubtitles = useImageSubtitles(versionFailure || external ? null : plan, fetchMedia, (command, snapshot) => {
+  const [imageSubtitleFormats, setImageSubtitleFormats] = useState<ImageSubtitleFormat[]>();
+  useEffect(() => {
+    let mounted = true;
+    void vela.client().then(client => {
+      if (mounted) setImageSubtitleFormats(client.imageSubtitleWindowFormats ?? []);
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [vela]);
+  const imageSubtitles = useImageSubtitles(versionFailure || external ? null : plan, fetchMedia, imageSubtitleFormats, (command, snapshot) => {
     if (snapshot.sessionId !== sessionId) return;
     void vela.playback.command(sessionId, command, 'engine', {
       positionSeconds: snapshot.seekTarget ?? snapshot.position, paused: viewerPaused.current || snapshot.state === 'paused',
@@ -639,7 +647,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
     plan: versionFailure ? undefined : enginePlan,
     playActionId: playback.playActionId,
-    pgsWindow: imageSubtitles.window,
+    pgsWindow: imageSubtitles.pgsWindow,
+    vobSubWindow: imageSubtitles.vobSubWindow,
     ...watchViewControls(sound, sent, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {

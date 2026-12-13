@@ -63,6 +63,11 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
       },
       epoch: ++context.tracks.overlayEpoch,
       clock: () => readPosition(context),
+      imageWindow: (trackId, codec) => {
+        const window = codec === 'pgs' ? context.surface.pgsWindow : context.surface.vobSubWindow;
+        if (window?.trackId === trackId && window.sessionId === session.id &&
+            window.sourceGeneration === context.session.controller.source) return window;
+      },
       positioning: () => context.surface.video.seeking ||
         context.media.pipeline?.initialPositionPlaced === false ||
         (!!context.media.runtime && !!context.session.pendingSeek?.authorized),

@@ -628,6 +628,12 @@ probe); mse separately declares MSE availability. MSE alone does not promise TS
 demux or make an unqualified master playlist playable. A server may offer native
 HLS with empty qualities; an MSE path needs explicit compatible rendition metadata.
 
+`ClientCapabilities.imageSubtitleWindowFormats` declares the bitmap formats a
+client can read from broker listings and window URLs. An empty array declares
+no window reader. Keep embedded bitmap decoder names in `subtitleFormats` so
+the broker can offer an original file when the client supports its subtitle
+stream. Older brokers may use the legacy subtitle list for both.
+
 ### Ranked rows
 
 `Row.presentation: "ranked"` opts into a Top 10 surface. Rank is the one-based

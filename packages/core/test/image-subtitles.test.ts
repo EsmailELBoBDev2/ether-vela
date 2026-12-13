@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { ImageSubtitleListing, PlaybackPlan } from '@vela/protocol/types';
-import { ImageSubtitleFallback, ImageSubtitleSource, ImageSubtitleUnavailable, imageSubtitleFormat,
+import { ImageSubtitleFallback, ImageSubtitleSource, ImageSubtitleUnavailable, VobSubSubtitlePlayback, imageSubtitleFormat,
   imageSubtitleRetryMs, imageSubtitleTitleMs, imageSubtitleWindow, nextImageSubtitleWindow, readPgsWindow } from '../src/protocol/image-subtitles';
 import { mediaPlan } from '../src/protocol/media';
 
@@ -25,6 +25,45 @@ test('maps source PTS to title time, including unsigned PGS clock wrap', () => {
   expect(imageSubtitleTitleMs(3_600_000, listing.timestampOffsetMs, 30_000)).toBe(30_000);
   expect(imageSubtitleTitleMs(45_000, -47_700_000, 20_000)).toBeCloseTo(22_358.844, 3);
   expect(imageSubtitleFormat('dvdsub')).toBe('vobsub');
+});
+
+test('does not change the receiver of the supplied fetch function', async () => {
+  const source = new ImageSubtitleSource(url, '7', async function (this: unknown) {
+    expect(this).toBeUndefined();
+    return Response.json(listing);
+  });
+  expect((await source.describe(signal())).trackId).toBe('7');
+});
+
+test('a legacy unsupported delivery and a failed broker window share one burn-in attempt per track', () => {
+  const fallback = new ImageSubtitleFallback();
+  expect(fallback.takeUnsupported('7', false)).toBe(false);
+  expect(fallback.takeUnsupported('7', true)).toBe(true);
+  expect(fallback.take('7', true, new ImageSubtitleUnavailable())).toBe(false);
+  expect(fallback.take('8', true, new ImageSubtitleUnavailable())).toBe(true);
+  expect(fallback.takeUnsupported('8', true)).toBe(false);
+});
+
+test('VobSub replays the previous self-contained palette document and fetches only one window ahead', async () => {
+  const windows: number[] = [];
+  const listingURL = origin + '/sessions/media/s/g/subtitles/7.mks?source=rev';
+  const source = new ImageSubtitleSource(listingURL, '7', async href => {
+    const value = new URL(href).searchParams.get('window');
+    if (value === null) return Response.json({ ...listing, format: 'dvdsub', extension: 'mks',
+      windowUrlTemplate: listingURL + '&window={window}', windowCount: 4 });
+    const index = Number(value);
+    windows.push(index);
+    const headers = new Headers();
+    if (index > 0) headers.set('link', `<${listingURL}&window=${index - 1}>; rel=prev`);
+    return index === 1 ? Response.json({ status: 'empty', window: index }, { headers }) :
+      new Response(new Uint8Array([index]), { headers });
+  });
+  const playback = new VobSubSubtitlePlayback(source);
+  const reported: number[][] = [];
+  await playback.update(42_000, 1, window => reported.push(window.documents.map(file => file.index)),
+    error => { throw error; });
+  expect(windows).toEqual([1, 0, 2]);
+  expect(reported).toEqual([[0], [0, 2]]);
 });
 
 test('retries a pending window with the server hint, then keeps an empty window as valid data', async () => {

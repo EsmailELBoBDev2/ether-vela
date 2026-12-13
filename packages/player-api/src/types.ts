@@ -108,6 +108,7 @@ export interface VelaPlayerProps {
   videoFill?: boolean;
   /** Encoded PGS display sets on the title clock, for the host's existing bitmap decoder. */
   pgsWindow?: PgsPlaybackWindow;
+  vobSubWindow?: VobSubPlaybackWindow;
   /** Emit position/state throughout playback, including buffering and pause. The shared host
    * watches progress for session recovery; paused/ended states disable its stall deadline. */
   onSnapshot?: (snapshot: Snapshot) => void;
@@ -129,13 +130,20 @@ export interface VelaPlayerProps {
   onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
 }
 
-export interface PgsPlaybackWindow {
+export interface ImageSubtitleWindowScope {
   sessionId: string;
   sourceGeneration: number;
   trackId: string;
   startMs: number;
   endMs: number;
+}
+
+export interface PgsPlaybackWindow extends ImageSubtitleWindowScope {
   displays: { titleMs: number; segments: string }[];
+}
+
+export interface VobSubPlaybackWindow extends ImageSubtitleWindowScope {
+  documents: { index: number; matroska: string; timestampOffsetMs: number }[];
 }
 
 /** Media credentials for one server. Only the trusted playback controller holds this; it never

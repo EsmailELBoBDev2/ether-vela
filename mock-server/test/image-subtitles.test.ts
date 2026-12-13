@@ -63,7 +63,8 @@ test('playback prefetches one window, reuses it at the boundary and defers a 502
   }, async () => {});
   const playback = new PgsSubtitlePlayback(source);
   const ends: number[] = [];
-  const update = (ms: number, seek: number) => playback.update(ms, seek, window => ends.push(window.endMs), error => errors.push(error));
+  const update = (ms: number, seek: number, settled = true) =>
+    playback.update(ms, seek, window => ends.push(window.endMs), error => errors.push(error), settled);
   await update(29_000, 1);
   expect(reads).toEqual([null, '0', '0', '1']);
   expect(ends).toEqual([30_000, 60_000]);
@@ -74,8 +75,12 @@ test('playback prefetches one window, reuses it at the boundary and defers a 502
   await update(63_000, 2);
   expect(reads.at(-1)).toBe('3');
   expect(errors).toEqual([]);
+  await update(95_000, 3, false);
+  expect(errors).toEqual([]);
   await update(95_000, 3);
   expect(reads.filter(index => index === '3')).toHaveLength(1);
+  expect(errors).toHaveLength(1);
+  await update(95_100, 3);
   expect(errors).toHaveLength(1);
   expect(new ImageSubtitleFallback().take('7', true, errors[0])).toBe(true);
   playback.stop();
