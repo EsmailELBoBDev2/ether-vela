@@ -27,6 +27,12 @@ export interface LibraryPage {
   jumpBuckets?: LibraryJumpBucket[];
   /** Requested zero-based starting offset for a letter-jumped window (absent when at the top). */
   jumpStart?: number;
+  /** What the app asked for (core's libraryKey of the browse query, its window and the spaces around
+   * its search left out): sort and direction as requested, filters, search, tab and collection. A
+   * library starts its results at the top when the answer to another of these settles. */
+  queryKey?: string;
+  /** False while Live shows an earlier answer under a new search or filter, before its own has come. */
+  liveAnswered?: boolean;
   /** The view on show: the current sort and filters' answer, or while it is read, the last one. */
   model?: LibraryModel;
   /** The first page of the current sort and filters is being read. */

@@ -145,3 +145,29 @@ test('the same query settled twice is the same query, however its answer spells 
   // A real change is still a change.
   expect(key({}, { playedFilter: 'false' })).not.toBe(base);
 });
+
+const asked = (key: string, page: Record<string, unknown> = {}, model: Record<string, unknown> = {}) => grid(12, { queryKey: key, ...page }, model);
+
+test('another collection, or leaving one in place, starts at the top', () => {
+  // Two populated collections with the same library, tab, sort and filters.
+  expect(tops(asked('["movies","c1"]'), asked('["movies","c2"]', { viewLoad: 'loading' }), asked('["movies","c2"]'))).toEqual([false, true]);
+  // A collection opened under a library tab, left by pressing that tab: the same view, no collection.
+  expect(tops(asked('["movies","c1"]'), asked('["movies"]'))).toEqual([true]);
+});
+
+test('the same request answered with another sort or direction keeps the offset', () => {
+  // A server default or echo that changed between two answers to the same request.
+  expect(tops(asked('["movies"]'), asked('["movies"]', { viewLoad: 'loading' }), asked('["movies"]', {}, { sort: 'title', direction: 'desc' }))).toEqual([false, false]);
+});
+
+test('a search typed with spaces around it is the same search', () => {
+  expect(tops(asked('["movies"]', { tabQuery: 'night' }), asked('["movies"]', { tabQuery: 'night ' }))).toEqual([false]);
+  expect(tops(grid(12, {}, { query: 'night' }), grid(12, {}, { query: ' night ' }))).toEqual([false]);
+});
+
+test('a Live filter resets once its own answer has come, not on the earlier answer shown as ready', () => {
+  const live = (filter: string, answered: boolean) => asked('["movies"]', { view: 'live', tabId: 'live', liveFilter: filter, liveAnswered: answered });
+  expect(tops(live('', true), live('news', false), live('news', false), live('news', true))).toEqual([false, false, true]);
+  // A filter changed and taken back before its answer came keeps the offset.
+  expect(tops(live('', true), live('news', false), live('', true))).toEqual([false, false]);
+});

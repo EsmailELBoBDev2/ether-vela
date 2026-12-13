@@ -30,20 +30,24 @@ export function libraryStatusShown(env: Pick<Env, 'route' | 'load' | 'library'>)
     && !page.loading && page.model?.items.length === 0;
 }
 
-/** The query a library route's answer is for, once that answer has settled: the view and tab, search
- * text, live filter, sort, direction and filters. A further page, a letter jump's window and a refresh
- * keep it. Undefined while the answer is read (the earlier one shows then under the new controls). */
+/** The query a library route's answer is for, once that answer has settled: what the app asked for
+ * (`queryKey`: sort, direction, filters, search, tab and collection as requested, never a server's
+ * echo of them), the view and tab, and the tab's search and live filter. A further page, a letter
+ * jump's window and a refresh keep it. Undefined while the answer is read (the earlier one shows then
+ * under the new controls), and on Live until its own answer has come (`liveAnswered`). */
 export function libraryAnswerKey(env: Pick<Env, 'route' | 'load' | 'library'>): string | undefined {
   const page = env.library;
   const model = page?.model;
-  if (env.route !== 'library' || env.load !== 'ready' || !page || !model || page.loading || page.viewLoad !== 'ready') return undefined;
-  // Written the same however an answer spells the same query: fields in a fixed order, a missing
-  // value as its empty one, facets by field with their values sorted and empty ones left out.
-  const facets = Object.entries(model.facetFilters ?? {}).filter(([, values]) => values?.length)
-    .sort(([a], [b]) => a.localeCompare(b)).map(([field, values]) => [field, [...new Set(values)].sort()]);
-  return JSON.stringify([model.id, page.view ?? 'library', page.tabId ?? '', page.tabQuery ?? '', page.liveFilter ?? '', model.query ?? '',
-    model.sort ?? '', model.direction ?? '', model.kindFilter ?? '', model.genreFilter ?? '', model.playedFilter ?? '', !!model.favoriteFilter,
-    model.yearFilter || 0, facets]);
+  if (env.route !== 'library' || env.load !== 'ready' || !page || !model || page.loading || page.viewLoad !== 'ready' || page.liveAnswered === false) return undefined;
+  // Without the app's own key, the answer's fields, written the same however an answer spells the
+  // same query: a missing value as its empty one, facets by field with values sorted, empty ones left out.
+  const asked = page.queryKey ?? (() => {
+    const facets = Object.entries(model.facetFilters ?? {}).filter(([, values]) => values?.length)
+      .sort(([a], [b]) => a.localeCompare(b)).map(([field, values]) => [field, [...new Set(values)].sort()]);
+    return JSON.stringify([model.id, model.query?.trim() ?? '', model.sort ?? '', model.direction ?? '', model.kindFilter ?? '', model.genreFilter ?? '',
+      model.playedFilter ?? '', !!model.favoriteFilter, model.yearFilter || 0, facets]);
+  })();
+  return JSON.stringify([asked, page.view ?? 'library', page.tabId ?? '', page.tabQuery?.trim() ?? '', page.liveFilter ?? '']);
 }
 
 /** What a library route last settled on: its query, and whether its status was shown. */

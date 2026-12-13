@@ -638,24 +638,43 @@ test(`webOS Back from a Cinematic ${tab} row focuses the selected tab, and Down 
     if (document.activeElement !== element) element.focus();
     return document.activeElement === element;
   })).toBe(true);
-  const id = (await row.getAttribute('data-testid'))!;
   await page.evaluate(installRowPlace);
-  await page.evaluate(kept => Object.assign(window, { velaKeptRow: kept }), id);
-  await expect.poll(async () => new Set((await rowFrames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
-  const start = await rowPlace(page);
-  expect(start.row).toBe(id);
-  expect(start.shown).toBe(true);
-  await app.screenshot(`cinematic-${layout}-row-focus`);
+  // Back from his row, then from the last row with the rows scrolled: each time Back reaches the
+  // selected tab and Down returns to that row at the same offset.
+  const roundTrip = async (name: string) => {
+    const id = (await page.evaluate(() => (document.activeElement as HTMLElement).dataset.testid))!;
+    expect(id).toMatch(/^smart-view-/);
+    await page.evaluate(kept => Object.assign(window, { velaKeptRow: kept }), id);
+    await expect.poll(async () => new Set((await rowFrames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+    const start = await rowPlace(page);
+    expect(start.row).toBe(id);
+    expect(start.shown).toBe(true);
+    await app.screenshot(`cinematic-${layout}-${name}-row-focus`);
 
-  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
-  const onTab = { row: '', control: `tab:${tab}:true`, scrollTop: start.scrollTop, shown: true };
-  await expect.poll(async () => (await rowPlace(page)).control).toBe(onTab.control);
-  for (const seen of await rowFrames(page)) expect(seen).toEqual(onTab);
-  await app.screenshot(`cinematic-${layout}-tab-focus`);
+    expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+    const onTab = { row: '', control: `tab:${tab}:true`, scrollTop: start.scrollTop, shown: true };
+    await expect.poll(async () => (await rowPlace(page)).control).toBe(onTab.control);
+    for (const seen of await rowFrames(page)) expect(seen).toEqual(onTab);
+    await app.screenshot(`cinematic-${layout}-${name}-tab-focus`);
 
-  await page.keyboard.press('ArrowDown');
-  await expect.poll(async () => (await rowPlace(page)).row).toBe(id);
-  for (const seen of await rowFrames(page)) expect(seen).toEqual(start);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await rowPlace(page)).row).toBe(id);
+    for (const seen of await rowFrames(page)) expect(seen).toEqual(start);
+    return start;
+  };
+  await roundTrip('record-store');
+  // His row is the first of the mock's six, so its rows have not scrolled. At 720p the last row is
+  // below the view: focus it (the row scrolls itself into view), then the same round trip.
+  await browser.setViewport({ width: 1280, height: 720 });
+  await expect.poll(() => page.evaluate(() => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="smart-view-"][role="button"]')).filter(node => node.getBoundingClientRect().width > 0);
+    const last = rows.at(-1);
+    if (last && document.activeElement !== last) last.focus();
+    return rows.length > 1 && document.activeElement === last;
+  })).toBe(true);
+  await expect.poll(async () => (await rowPlace(page)).scrollTop).toBeGreaterThan(0);
+  const lower = await roundTrip('lower');
+  expect(lower.scrollTop).toBeGreaterThan(0);
 });
 }
 
