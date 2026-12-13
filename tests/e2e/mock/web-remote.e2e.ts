@@ -503,6 +503,83 @@ test(`webOS ${skin} shows its empty message after a scrolled library filters dow
 });
 }
 
+type RowPlace = { row: string; control: string; scrollTop: number; shown: boolean };
+
+/** Where focus is in a Smart View list or timeline: the row (its test id) or the control, the rows'
+ * scroll offset, and whether the row first focused there (`window.velaKeptRow`) is drawn wholly inside
+ * the rows' scroll view and the window. */
+function installRowPlace() {
+  Object.assign(window, { velaRowPlace: (): RowPlace => {
+    const active = document.activeElement as HTMLElement | null;
+    const control = active?.getAttribute('role') === 'tab'
+      ? `tab:${active.getAttribute('aria-label')}:${active.getAttribute('aria-selected')}`
+      : active?.getAttribute('aria-label') || active?.textContent || '';
+    const kept = (window as typeof window & { velaKeptRow?: string }).velaKeptRow;
+    const row = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${kept}"]`)).find(node => node.getBoundingClientRect().width > 0) : undefined;
+    let scroller = row?.parentElement ?? null;
+    while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const box = row?.getBoundingClientRect();
+    const body = scroller?.getBoundingClientRect();
+    return {
+      row: active?.dataset.testid?.startsWith('smart-view-') ? active.dataset.testid : '',
+      control,
+      scrollTop: Math.round(scroller?.scrollTop ?? -1),
+      shown: !!box && !!body && box.top >= Math.max(body.top, 0) && box.bottom <= Math.min(body.bottom, innerHeight),
+    };
+  } });
+}
+
+const rowPlace = (page: Page) => page.evaluate(() => (window as typeof window & { velaRowPlace(): RowPlace }).velaRowPlace());
+
+/** The row place over the next few frames. */
+const rowFrames = (page: Page) => page.evaluate(async () => {
+  const seen: RowPlace[] = [];
+  for (let i = 0; i < 6; i++) {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    seen.push((window as typeof window & { velaRowPlace(): RowPlace }).velaRowPlace());
+  }
+  return seen;
+});
+
+for (const [tab, layout] of [['History list', 'list'], ['History timeline', 'timeline']] as const) {
+test(`webOS Back from a Cinematic ${tab} row focuses the selected tab, and Down returns to the same row`, async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await chooseSkin(page, 'Cinematic');
+  await app.open(`/vela/library/videos?view=smart-${layout}`);
+  await waitForLaunchDismissal(screen);
+  await expect.poll(() => page.getByTestId(`smart-view-${layout}`).filter({ visible: true }).count()).toBe(1);
+  const row = page.locator(`[data-testid^="smart-view-"][aria-label^="The Record Store, "]`).filter({ visible: true });
+  await expect.poll(() => row.count()).toBe(1);
+  await waitForPaint(row);
+  await expect.poll(() => row.evaluate(node => {
+    const element = node as HTMLElement;
+    if (document.activeElement !== element) element.focus();
+    return document.activeElement === element;
+  })).toBe(true);
+  const id = (await row.getAttribute('data-testid'))!;
+  await page.evaluate(installRowPlace);
+  await page.evaluate(kept => Object.assign(window, { velaKeptRow: kept }), id);
+  await expect.poll(async () => new Set((await rowFrames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  const start = await rowPlace(page);
+  expect(start.row).toBe(id);
+  expect(start.shown).toBe(true);
+  await app.screenshot(`cinematic-${layout}-row-focus`);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  const onTab = { row: '', control: `tab:${tab}:true`, scrollTop: start.scrollTop, shown: true };
+  await expect.poll(async () => (await rowPlace(page)).control).toBe(onTab.control);
+  for (const seen of await rowFrames(page)) expect(seen).toEqual(onTab);
+  await app.screenshot(`cinematic-${layout}-tab-focus`);
+
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await rowPlace(page)).row).toBe(id);
+  for (const seen of await rowFrames(page)) expect(seen).toEqual(start);
+});
+}
+
 test('webOS Back blurs the library search field without moving to its tab', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
