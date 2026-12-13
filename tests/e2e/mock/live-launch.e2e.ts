@@ -15,7 +15,7 @@ test('cold launch opens the Live TV guide or resumes a channel, with Home undern
   const page = runningBrowserPage(origin);
   const path = async () => new URL(await browser.url()).pathname;
   // Navigate to a fresh document at the app root, keeping this browser's device preferences.
-  const coldLaunch = () => page.goto(new URL('/vela/', origin).href);
+  const coldLaunch = (entry = '/vela/') => page.goto(new URL(entry, origin).href);
   const guide = screen.getByRole('heading', 'Live TV');
   const player = screen.getByTestId('player-stage-input');
   const readChannelKey = () => browser.evaluate(prefix =>
@@ -33,7 +33,8 @@ test('cold launch opens the Live TV guide or resumes a channel, with Home undern
     await app.screenshot('launch-settings');
     await leaveSettings(screen);
 
-    await coldLaunch();
+    // Some hosts enter through sign-in before restoring their selected viewer.
+    await coldLaunch('/vela/sign-in');
     await expect(guide).toBeVisible();
     await expect.poll(path).toBe('/vela/live');
     const programme = page.locator('[data-testid^="guide-programme-"]').filter({ visible: true }).first();

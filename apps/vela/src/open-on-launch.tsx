@@ -29,7 +29,8 @@ export function OpenOnLaunch({ settings, live, viewerReady }: {
   const path = usePathname();
   const interactive = useContext(LaunchInteractive);
   const openingSettings = useRef(settings).current;
-  const pending = useRef(path === '/' && openingSettings.destination === 'live');
+  // A host may mount on the sign-in route before restoring its saved viewer.
+  const pending = useRef(openingSettings.destination === 'live');
 
   useEffect(() => {
     if (path !== '/' && path !== '/sign-in' && path !== '/connect') pending.current = false;
