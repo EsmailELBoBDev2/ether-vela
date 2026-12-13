@@ -286,6 +286,7 @@
   "detail.guideSpoilerHidden": "Spoiler hidden. Select to show",
   "detail.guideShowSpoiler": "Show spoiler",
   "detail.guideUpdated": "Updated {when}",
+  "detail.guideClose": "Close",
   "ui.continueWatching": "CONTINUE WATCHING",
   "ui.upNext": "UP NEXT",
   "ui.resumeEpisode": "Resume episode",

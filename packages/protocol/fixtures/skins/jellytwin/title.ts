@@ -292,6 +292,7 @@ const titleTop: Node = {
                   [{ test: 'detail.trailerReady' }],
                 ),
                 { type: 'widget', widget: 'titleActions', style: { 'align-self': 'center' } },
+                { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }], style: { 'align-self': 'center' } },
               ],
             },
             {
@@ -333,7 +334,6 @@ const titleTop: Node = {
               },
               small: { 'font-size': '15px' },
             },
-            { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
             {
               type: 'box',
               style: col({

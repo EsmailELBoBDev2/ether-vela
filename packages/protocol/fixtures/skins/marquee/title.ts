@@ -297,7 +297,7 @@ const facts: Node = {
         'flex-wrap': 'wrap',
         'margin-top': '4px',
       },
-      children: [playButton, upNextButton, trailerButton, { type: 'widget', widget: 'titleActions' }],
+      children: [playButton, upNextButton, trailerButton, { type: 'widget', widget: 'titleActions' }, { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] }],
     },
     {
       type: 'box',
@@ -323,7 +323,6 @@ const facts: Node = {
       style: { 'font-size': '16px', 'line-height': '1.6', color: '$ink', 'max-width': '52rem' },
       small: { 'font-size': '15px' },
     },
-    { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
     {
       type: 'box',
       when: [set('detail.hasMediaFacts')],
