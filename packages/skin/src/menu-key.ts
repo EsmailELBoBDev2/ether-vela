@@ -15,10 +15,14 @@ import { useSyncExternalStore } from 'react';
 import { BackHandler, Platform, TVEventControl } from 'react-native';
 import { backHolds, type BackHoldOptions } from './back-holds';
 import { systemTvFocus } from './tv-focus';
+import { REMOTE_TRACE, traceRemoteEntry } from './widgets/player/remote-trace';
 
 const holds = backHolds({
   listen(handler) {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', handler);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', REMOTE_TRACE ? () => {
+      traceRemoteEntry({ src: 'js-hw' });
+      return handler();
+    } : handler);
     return () => subscription.remove();
   },
   menuKey(enabled) {
@@ -48,6 +52,10 @@ export function useBackHeld(): boolean {
 
 /** A screen's removal was prevented while Back was held: unless the press was already handled
  * (tvOS's Menu reaches both), it closes the innermost open thing, as Back would. */
-export function backFromNavigation(): void {
+export function backFromNavigation(prevented?: { data?: { action?: { type?: string; payload?: unknown; source?: string } } }): void {
+  if (REMOTE_TRACE) {
+    const action = prevented?.data?.action;
+    traceRemoteEntry({ src: 'js-nav', type: action?.type ?? null, payload: action?.payload ?? null, source: action?.source ?? null });
+  }
   holds.fromNavigation();
 }

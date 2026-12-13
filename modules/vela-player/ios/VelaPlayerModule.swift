@@ -210,7 +210,6 @@ public final class VelaPlayerModule: Module {
             self.stopObservingDisplay()
             #if os(tvOS)
             self.stopObservingFocusMoves()
-            TVRemotePresses.reset()
             #endif
         }
         Function("networkMetered") { [weak self] () -> Bool in

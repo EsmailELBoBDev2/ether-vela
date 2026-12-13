@@ -3,7 +3,7 @@
 // player passes its recognizers. They only watch: they note, for each press, when it began, ended or was
 // cancelled, and the view it began on. The facts go to JavaScript (onPressFact), and requestFocus declines
 // a focus request while a press that began inside the player is down. The lab trace (TVRemoteTrace) logs
-// them beside the sendEvent: hook's lines so the two can be compared.
+// them.
 #if os(tvOS)
 import ExpoModulesCore
 import UIKit

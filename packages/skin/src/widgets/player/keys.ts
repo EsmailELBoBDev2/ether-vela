@@ -260,6 +260,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     // This player's own facts only (its scope); while it is not in front it feeds nothing.
     const owns = () => backStepReadiness(latest.current).owner;
     const facts = remote.onPressFact(fact => {
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-fact', id: fact.id, type: fact.type, phase: fact.phase, origin: fact.origin, pressAt: fact.at, owner: owns() });
       if (!owns()) return;
       steps.fact(fact, latest.current.backAction === 'controls');
       takeBackSteps();
