@@ -3,6 +3,7 @@ package app.ether.vela.player
 // Ether's mpegts family includes both 188-byte TS and Blu-ray M2TS.
 // Media3 can open the former, so advertise fMP4 HLS for the family until the server distinguishes them.
 internal val originalDemuxContainers = listOf("mkv", "webm", "mp4", "mov", "avi", "ogg", "flv", "mpegps")
+internal val imageSubtitleWindowFormats = listOf("pgs")
 
 /** Device facts, kept separate from Android's codec APIs so declaration policy can be tested. */
 internal data class VideoDecoderFacts(

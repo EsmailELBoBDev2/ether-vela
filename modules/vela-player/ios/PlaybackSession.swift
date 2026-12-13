@@ -141,6 +141,13 @@ final class PlaybackSession {
     func setSound(_ sound: [String: Any]?) { pendingSound = sound }
 
     private var pendingCommand: [String: Any]?
+    private var pgsWindow: PgsPlaybackWindow?
+    private var pgsWindowChanged = false
+
+    func setPgsWindow(_ fields: [String: Any]?) {
+        pgsWindow = fields.flatMap(PgsPlaybackWindow.init)
+        pgsWindowChanged = true
+    }
 
     // Expo's individual prop setters have no guaranteed ordering. Settle ambient policy
     // before starting a plan, then apply commands to the player that actually owns it.
@@ -155,6 +162,10 @@ final class PlaybackSession {
             hasPendingPlan = false
             let next = pendingPlan; pendingPlan = nil
             applyPlan(next)
+        }
+        if pgsWindowChanged {
+            pgsWindowChanged = false
+            applySidecar()
         }
         if let command = pendingCommand { pendingCommand = nil; applyCommand(command) }
     }
@@ -682,7 +693,7 @@ final class PlaybackSession {
             }
         }
         let subtitle = plan.subtitleTrack(report.subtitleTrackId)
-        let subtitleIndex = subtitle?.isExternal == false ? subtitle?.streamIndex : nil
+        let subtitleIndex = subtitle?.isExternal == false || subtitle?.isVobSubWindow == true ? subtitle?.streamIndex : nil
         if let subtitleIndex, let id = state.trackId(type: "sub", streamIndex: subtitleIndex) {
             if state.subtitleId != id {
                 player?.set("sid", String(id))
@@ -697,7 +708,17 @@ final class PlaybackSession {
     /// leaves it on, and a selection that moves away from it turns it off.
     private func applySidecar() {
         let selected = plan?.subtitleTrack(report.subtitleTrackId)
-        switch sidecar.step(selected, url: selected?.externalURL.flatMap(resolve), loaded: state.loaded) {
+        if let plan, let selected, selected.isPgsWindow {
+            let window = pgsWindow.flatMap {
+                $0.sessionId == plan.sessionId && $0.sourceGeneration == plan.sourceGeneration && $0.trackId == selected.id ? $0 : nil
+            }
+            _ = sidecar.step(nil, url: nil, loaded: state.loaded)
+            player?.setPgsWindow(window, origin: timeline.origin)
+            return
+        }
+        player?.clearPgsWindow()
+        let sidecarTrack = selected?.isVobSubWindow == true ? nil : selected
+        switch sidecar.step(sidecarTrack, url: sidecarTrack?.externalURL.flatMap(resolve), loaded: state.loaded) {
         case .add(let url):
             if selected?.delivery?.format == "webvtt-window" {
                 player?.selectWindowedSubtitle(url, origin: timeline.origin)
@@ -978,7 +999,13 @@ final class PlaybackSession {
         guard let track = plan?.subtitleTrack(id) else {
             return "No such subtitle track"
         }
-        if track.externalURL.flatMap(resolve) != nil {
+        if track.isPgsWindow {
+            report.chooseSubtitle(id)
+            applySidecar()
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
+            return nil
+        }
+        if !track.isVobSubWindow, track.externalURL.flatMap(resolve) != nil {
             // Added now, or once the media has loaded (applyTracks).
             report.chooseSubtitle(id)
             applySidecar()
@@ -996,6 +1023,7 @@ final class PlaybackSession {
             return nil
         }
         report.chooseSubtitle(id)
+        player?.clearPgsWindow()
         sidecar.forget()
         player?.set("sid", String(trackId))
         return nil

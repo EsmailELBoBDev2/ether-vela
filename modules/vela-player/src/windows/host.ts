@@ -2,7 +2,8 @@ import { earliestMediaEnd, fullscreenHost, mediaAttachmentKey } from '@vela/play
 import type { VelaPlayerProps, WebPlayerHost } from '@vela/player-api';
 import { readSubtitlePreferences, updateSubtitlePreference } from '../../web/engine/universal/subtitles/preferences';
 import type { SubtitlePreferences } from '../../web/engine/universal/subtitles/types';
-import { desktopMediaAuthorization, isDesktopNativeHost, listen, send } from './bridge';
+import { desktopMediaAuthorization, isDesktopNativeHost, lastNativeCapabilities, listen, send } from './bridge';
+import { embeddedBitmapSubtitles } from './embedded-subtitles';
 import { snapshotMatchesPlan, windowsSnapshot } from './snapshot';
 
 let sequence = 0;
@@ -56,8 +57,9 @@ function serializable(props: VelaPlayerProps, subtitles: SubtitlePreferences) {
   const command = props.command?.type === 'fullscreen' || props.command?.type === 'subtitleStyle' ? undefined : props.command;
   const plan = props.plan;
   const path = plan?.paths.find(path => path.id === plan.selectedPathId);
-  return { plan: plan ?? null, attachmentKey: mediaAttachmentKey(path), earliestEnd: earliestMediaEnd(plan?.durationSeconds),
-    command, active: props.active, metadata: props.metadata, serverError: props.serverError, subtitleAppearance: subtitles };
+  return { plan: plan ? embeddedBitmapSubtitles(plan, lastNativeCapabilities()) : null, attachmentKey: mediaAttachmentKey(path), earliestEnd: earliestMediaEnd(plan?.durationSeconds),
+    command, active: props.active, metadata: props.metadata, serverError: props.serverError, subtitleAppearance: subtitles,
+    pgsWindow: props.pgsWindow };
 }
 export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerProps, fallback?: (props: VelaPlayerProps) => WebPlayerHost): WebPlayerHost {
   const id = `windows-player-${++sequence}`;

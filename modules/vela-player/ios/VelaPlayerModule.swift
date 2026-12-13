@@ -353,6 +353,9 @@ public final class VelaPlayerModule: Module {
             Prop("captionInsets") { (view: VelaPlayerView, insets: [String: Any]?) in
                 view.setCaptionInsets(insets)
             }
+            Prop("pgsWindow") { (view: VelaPlayerView, window: [String: Any]?) in
+                view.setPgsWindow(window)
+            }
             Prop("videoFill") { (view: VelaPlayerView, fill: Bool?) in
                 view.setVideoFill(fill ?? false)
             }
