@@ -709,6 +709,7 @@ final class PlaybackSession {
     private func applySidecar() {
         let selected = plan?.subtitleTrack(report.subtitleTrackId)
         if let plan, let selected, selected.isPgsWindow {
+            player?.clearHLSCaption()
             let window = pgsWindow.flatMap {
                 $0.sessionId == plan.sessionId && $0.sourceGeneration == plan.sourceGeneration && $0.trackId == selected.id ? $0 : nil
             }

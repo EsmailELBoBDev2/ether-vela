@@ -3,14 +3,14 @@ import type { ImageSubtitleListing, PlaybackPlan } from '@vela/protocol/types';
 export const IMAGE_SUBTITLE_RESOURCE = 'subtitles/7.pgs';
 const TRACK = '7';
 
-export function imageSubtitleTrack(plan: PlaybackPlan, base: string, acceptsPgs: boolean) {
+export function imageSubtitleTrack(plan: PlaybackPlan, base: string, acceptsPgs: boolean, selectByDefault = true) {
   plan.subtitleTracks.push({
     id: TRACK, kind: 'subtitle', name: 'English · signs and songs', language: 'en', codec: 'pgs', streamIndex: 7,
     forced: true, default: true, delivery: acceptsPgs
       ? { kind: 'external', format: 'pgs', url: `${base}/${IMAGE_SUBTITLE_RESOURCE}?source=mock-pgs`, canBurnIn: true }
       : { kind: 'burn-in' },
   });
-  if (plan.selectedSubtitleTrackId === undefined || plan.selectedSubtitleTrackId === null) plan.selectedSubtitleTrackId = TRACK;
+  if (selectByDefault && plan.selectedSubtitleTrackId == null) plan.selectedSubtitleTrackId = TRACK;
   if (!acceptsPgs && plan.selectedSubtitleTrackId === TRACK && plan.paths.some(path => path.id === 'transcode')) {
     plan.selectedPathId = 'transcode';
   }

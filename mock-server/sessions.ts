@@ -314,7 +314,7 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
   }
   if (faults.imageSubtitleWindows && !request.channelId && !request.extraId) {
     const acceptsPgs = (request.client.imageSubtitleWindowFormats ?? request.client.subtitleFormats)?.includes('pgs') ?? false;
-    imageSubtitleTrack(plan, base, acceptsPgs);
+    imageSubtitleTrack(plan, base, acceptsPgs, !sidecarFixture.enabled);
     if (acceptsPgs) s.imageSubtitles = imageSubtitleFixture();
   }
   sessions.set(id, s); return s;

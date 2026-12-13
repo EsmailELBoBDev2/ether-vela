@@ -11,8 +11,10 @@ test('native HLS caption choices start Off and control the browser text track', 
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
   const sidecar = origin + '/__admin/sidecar';
+  const faults = origin + '/__admin/faults';
   const watch = origin + '/__admin/download-watch/title-1-1';
   const savedSidecar = await (await fetch(sidecar)).json();
+  const { imageSubtitleWindows } = await (await fetch(faults)).json();
   const savedWatch = await (await fetch(watch)).json();
   const write = async (url: string, value: unknown, method = 'POST') => {
     const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
@@ -23,6 +25,7 @@ test('native HLS caption choices start Off and control the browser text track', 
       Object.defineProperty(window, name, { value: undefined, configurable: true });
   });
   try {
+    await write(faults, { imageSubtitleWindows: true });
     await write(sidecar, { enabled: true, selected: false, pathId: 'transcode', windowed: false });
     await app.open('/vela/watch/title-1-1?positionSeconds=20');
     await waitForVideoPlayback(browser, screen);
@@ -44,6 +47,7 @@ test('native HLS caption choices start Off and control the browser text track', 
     await expect(off).toHaveAttribute('aria-checked', 'true');
     await expect.poll(read).toEqual({ mode: 'disabled', active: 0 });
     await expect(screen.getByRole('radio', 'sidecar, English · WebVTT', { exact: true })).toBeVisible();
+    await expect.poll(() => page.getByRole('radio', { name: /signs and songs/i }).isVisible()).toBe(true);
     await caption.press('Enter');
     await expect(caption).toHaveAttribute('aria-checked', 'true');
     await expect.poll(read).toEqual({ mode: 'showing', active: 1 });
@@ -53,6 +57,7 @@ test('native HLS caption choices start Off and control the browser text track', 
     await expect.poll(read).toEqual({ mode: 'disabled', active: 0 });
   } finally {
     await app.open('/vela/');
+    await write(faults, { imageSubtitleWindows });
     await write(sidecar, savedSidecar);
     await write(watch, savedWatch, 'PUT');
   }

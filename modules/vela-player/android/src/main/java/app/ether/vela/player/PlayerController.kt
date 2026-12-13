@@ -744,6 +744,8 @@ internal class PlayerController(
     if (local != null) {
       report.subtitleTrackId = id
       report.subtitleClientOnly = true
+      engine?.imageSubtitle(false, null)
+      engine?.windowedSubtitle(null)
       engine?.select("sub", local)
       report.publish(state, pendingSeek, force = true)
       return null

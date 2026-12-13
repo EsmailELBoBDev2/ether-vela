@@ -13,8 +13,10 @@ async function checkCaptions(app: App, browser: Browser, screen: Screen, route: 
     if (name) captionResources.add(`${name}:${response.status()}`);
   });
   const sidecar = origin + '/__admin/sidecar';
+  const faults = origin + '/__admin/faults';
   const watch = origin + '/__admin/download-watch/title-1-1';
   const savedSidecar = await (await fetch(sidecar)).json();
+  const { imageSubtitleWindows } = await (await fetch(faults)).json();
   const savedWatch = await (await fetch(watch)).json();
   const write = async (url: string, value: unknown, method = 'POST') => {
     const response = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
@@ -33,6 +35,7 @@ async function checkCaptions(app: App, browser: Browser, screen: Screen, route: 
     });
   }
   try {
+    await write(faults, { imageSubtitleWindows: true });
     await write(sidecar, { enabled: true, selected: false, pathId: 'transcode', windowed: false, inband: true });
     await app.open('/vela/watch/title-1-1?positionSeconds=1');
     const video = page.getByTestId('watch-stage').locator('video');
@@ -61,6 +64,7 @@ async function checkCaptions(app: App, browser: Browser, screen: Screen, route: 
     await button.press('Enter');
     await expect(off).toHaveAttribute('aria-checked', 'true');
     await expect(screen.getByRole('radio', 'sidecar, English · WebVTT', { exact: true })).toBeVisible();
+    await expect.poll(() => page.getByRole('radio', { name: /signs and songs/i }).isVisible()).toBe(true);
     await expect.poll(() => cue.count()).toBe(0);
     await caption.press('Enter');
     await expect(caption).toHaveAttribute('aria-checked', 'true');
@@ -83,6 +87,7 @@ async function checkCaptions(app: App, browser: Browser, screen: Screen, route: 
     await expect.poll(() => cue.count()).toBe(0);
   } finally {
     await app.open('/vela/');
+    await write(faults, { imageSubtitleWindows });
     await write(sidecar, savedSidecar);
     await write(watch, savedWatch, 'PUT');
   }
