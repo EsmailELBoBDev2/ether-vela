@@ -214,6 +214,7 @@ export const titleActions: Node = {
           ],
         },
         { type: 'widget', widget: 'titleActions' },
+        { type: 'widget', widget: 'titleGuide', when: [{ test: 'detail.hasTitleGuide' }] },
         {
           type: 'box',
           when: [set('detail.hasVersions')],
