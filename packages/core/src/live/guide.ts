@@ -72,7 +72,7 @@ const DAYS = 7;
 /** Legacy validity for failed coverage; ready data only revalidates on open/resume. */
 const FRESH = 5 * MINUTE;
 
-async function readLineup(api: GuideApi): Promise<Channel[]> {
+export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>): Promise<Channel[]> {
   const batch = api.guideLineup ? await api.guideLineup() : null;
   return batch ?? readGuidePages(cursor => api.channels(cursor, 100));
 }

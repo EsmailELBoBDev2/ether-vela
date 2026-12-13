@@ -1,0 +1,109 @@
+import { expect } from 'e2e';
+import { test } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
+import { signInMockViewer } from './sign-in';
+import { choiceIn, leaveSettings, openSettings } from './settings-controls';
+import { waitForVideoPlayback } from './player-ready';
+
+const SETTINGS = 'vela.pref.launch-settings';
+const PROMPT = 'vela.pref.viewer-prompt';
+const CHANNEL_PREFIX = 'vela.pref.vela.live.channel.';
+
+test('cold launch opens the Live TV guide or resumes a channel, with Home underneath', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const path = async () => new URL(await browser.url()).pathname;
+  // Navigate to a fresh document at the app root, keeping this browser's device preferences.
+  const coldLaunch = (entry = '/vela/') => page.goto(new URL(entry, origin).href);
+  const guide = screen.getByRole('heading', 'Live TV');
+  const player = screen.getByTestId('player-stage-input');
+  const readChannelKey = () => browser.evaluate(prefix =>
+    Object.keys(localStorage).find(key => key.startsWith(prefix)) ?? null, CHANNEL_PREFIX);
+  const saved = await browser.evaluate(({ settings, prompt, prefix }) => Object.fromEntries(
+    Object.keys(localStorage).filter(key => key === settings || key === prompt || key.startsWith(prefix))
+      .map(key => [key, localStorage.getItem(key)])), { settings: SETTINGS, prompt: PROMPT, prefix: CHANNEL_PREFIX });
+
+  try {
+    await openSettings(screen);
+    await expect(choiceIn(screen, 'On launch', 'Home')).toHaveAttribute('aria-checked', 'true');
+    await expect(choiceIn(screen, 'Resume last channel', 'Off')).toHaveCount(0);
+    await choiceIn(screen, 'On launch', 'Live TV').tap();
+    await expect(choiceIn(screen, 'Resume last channel', 'Off')).toHaveAttribute('aria-checked', 'true');
+    await app.screenshot('launch-settings');
+    await leaveSettings(screen);
+
+    // Some hosts enter through sign-in before restoring their selected viewer.
+    await coldLaunch('/vela/sign-in');
+    await expect(guide).toBeVisible();
+    await expect.poll(path).toBe('/vela/live');
+    const programme = page.locator('[data-testid^="guide-programme-"]').filter({ visible: true }).first();
+    await programme.focus();
+    await app.screenshot('launch-live-guide');
+    await programme.press('Escape');
+    await expect.poll(path).toBe('/vela/');
+
+    await app.open('/vela/watch/channel-1?kind=channel');
+    await waitForVideoPlayback(browser, screen);
+    await expect.poll(readChannelKey).not.toBeNull();
+    await browser.mouse.move(120, 120);
+    await screen.getByTestId('player-close').tap();
+    await expect.poll(path).toBe('/vela/');
+    await openSettings(screen);
+    await choiceIn(screen, 'Resume last channel', 'On').tap();
+    await expect(choiceIn(screen, 'Resume last channel', 'On')).toHaveAttribute('aria-checked', 'true');
+    await app.screenshot('launch-settings-resume');
+    await leaveSettings(screen);
+
+    await browser.evaluate(key => { localStorage.setItem(key, '{"onOpen":true}'); return null; }, PROMPT);
+    await coldLaunch();
+    const picker = screen.getByRole('dialog', "Who's watching?");
+    await expect(picker).toBeVisible();
+    await expect.poll(path).toBe('/vela/');
+    await expect(player).toHaveCount(0);
+    await screen.getByRole('button', 'Demo Viewer · 1 profile ✓').click();
+    await expect.poll(path).toBe('/vela/watch/channel-1');
+    await waitForVideoPlayback(browser, screen);
+    await app.screenshot('launch-live-playback');
+    await browser.mouse.move(120, 120);
+    await screen.getByTestId('player-close').tap();
+    await expect(player).toBeHidden();
+    await expect.poll(path).toBe('/vela/');
+
+    const key = await readChannelKey();
+    if (!key) throw new Error('Expected a remembered channel after tuning');
+    await browser.evaluate(prompt => { localStorage.removeItem(prompt); return null; }, PROMPT);
+    const playback = '**/vela/v0/playback';
+    await page.route(playback, route => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({
+      status: 409,
+      json: { error: { class: 'source', code: 'not_available', message: 'Fixture has no source', retry: { allowed: false } } },
+    }));
+    try {
+      await coldLaunch();
+      await expect(guide).toBeVisible();
+      await expect.poll(path).toBe('/vela/live');
+      await page.goBack();
+      await expect.poll(path).toBe('/vela/');
+    } finally {
+      await page.unroute(playback);
+    }
+    await browser.evaluate(key => { localStorage.setItem(key, 'removed-channel'); return null; }, key);
+    await coldLaunch();
+    await expect(guide).toBeVisible();
+    await expect.poll(path).toBe('/vela/live');
+    await expect(player).toHaveCount(0);
+    await page.goBack();
+    await expect.poll(path).toBe('/vela/');
+  } finally {
+    await browser.evaluate(({ settings, prompt, prefix, saved }) => {
+      for (const key of Object.keys(localStorage)) {
+        if (key === settings || key === prompt || key.startsWith(prefix)) localStorage.removeItem(key);
+      }
+      for (const [key, value] of Object.entries(saved)) {
+        if (value !== null) localStorage.setItem(key, value);
+      }
+      return null;
+    }, { settings: SETTINGS, prompt: PROMPT, prefix: CHANNEL_PREFIX, saved });
+    await coldLaunch();
+  }
+});
