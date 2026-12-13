@@ -44,7 +44,7 @@ import { SectionBodyFocus } from './focus-boundary';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
 import { animation } from './motion';
-import { HeroInteraction, bindAndroidHeroButton, focusHeroAction, useBoxHero } from './render-hero';
+import { HeroInteraction, HomeHeroUp, bindAndroidHeroButton, focusHeroAction, useBoxHero } from './render-hero';
 import { heroButtonRank, requestHeroThroughGuide } from './hero-focus';
 import { fill, holds, type RNode } from './resolve';
 import type { Css } from './translate';
@@ -729,11 +729,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const homeNav = isTvFocus() && env.route === 'home' && node.press?.action === 'home'
     && selectable(node) && (inHeader || !routeFocus) && !unfocusable && !disabled;
   const reportHomeNav = homeNav ? use(HomeHeaderControl) : null;
+  const homeNavPriority = node.testId === 'nav-home' ? 2 : 1;
   useLayoutEffect(() => {
     if (!reportHomeNav || fx.hidden || !buttonRef.current) return;
-    reportHomeNav(findNodeHandle(buttonRef.current as HostInstance) ?? undefined);
-    return () => reportHomeNav(undefined);
-  }, [reportHomeNav, fx.hidden]);
+    return reportHomeNav(buttonRef.current, homeNavPriority);
+  }, [reportHomeNav, fx.hidden, homeNavPriority]);
 
   if (fx.hidden) return null;
 
@@ -815,7 +815,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   }
   if (node.press) content = <PressLabelContent.Provider value={reflowAction ? 'title-action' : resume ? 'resume' : versions ? 'versions' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (node.profileMenu) content = <ProfileMenuTextLayout>{content}</ProfileMenuTextLayout>;
-  if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
+  if (hero) content = (
+    <HeroInteraction.Provider value={ownTVHero ?? true}>
+      {content}
+      {ownTVHero && env.route === 'home' && focusableWithin(node) ? <HomeHeroUp group={ownTVHero} /> : null}
+    </HeroInteraction.Provider>
+  );
   const scrimTail = 32;
   const scrimBarHeight = header?.height || 80;
   const layers = (
@@ -1082,7 +1087,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     // More sits near the right edge. A sparse page may have no focusable control in that column.
     const nextFocusDown = inHeader && press?.action === 'only' && pressArg === 'more'
       ? use(SectionBodyFocus) : undefined;
-    const nextFocusUp = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
+    const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
+    const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (
       <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}

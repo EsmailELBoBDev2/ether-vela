@@ -1,15 +1,18 @@
 // Hero gestures and focus for the boxes that draw its slides and controls.
-import { createContext, useContext, useLayoutEffect, useMemo } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { DeviceEventEmitter, Platform, findNodeHandle, type HostInstance } from 'react-native';
 import type { Focusable } from './escape';
 import type { SkinHost } from './host';
 import {
   androidHeroKeyDirection, androidHeroPageDirection, appleHeroInput, heroAfterTurn,
-  heroFocusCarry, heroHorizontalMove, type AndroidHeroKey, type HeroDirection, type HeroInput,
+  heroFocusCarry, heroFocusUnchanged, heroHorizontalMove, type AndroidHeroKey, type HeroDirection, type HeroInput,
 } from './hero-focus';
 import { useHeroSwipe } from './hero-swipe';
 import { systemTvFocus } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
+import { HomeHeaderDestination } from './render-shared';
+import { useRemote } from './widgets/player/remote';
+import { ScreenActive } from './screen-active';
 
 interface TVHeroGroup {
   focus: ReturnType<typeof heroFocusCarry<Focusable>>;
@@ -23,6 +26,31 @@ export function focusHeroAction(group: TVHeroGroup, target: Focusable | undefine
   const request = group.requests.get(target);
   if (request) request();
   else target.requestTVFocus?.();
+}
+
+/** Native directional search can scroll to the top without finding an overlaid header.
+ * Give the normal focus move a frame and hand off only if the hero still owns focus. */
+export function HomeHeroUp({ group }: { group: TVHeroGroup }) {
+  const header = useContext(HomeHeaderDestination);
+  const active = useContext(ScreenActive);
+  const frame = useRef<number | undefined>(undefined);
+  useEffect(() => () => {
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+  }, [active, header, group]);
+  useRemote(event => {
+    // A key-up can arrive after focus has already entered the hero from the shelf.
+    if (!active || !header || event.eventType !== 'up' || event.eventKeyAction !== 0 || event.repeatCount) return;
+    const focused = group.focus.current();
+    if (!focused) return;
+    if (frame.current !== undefined) cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      frame.current = undefined;
+      if (!heroFocusUnchanged(focused, group.focus.current())) return;
+      if (header.requestTVFocus) header.requestTVFocus();
+      else header.focus?.();
+    });
+  });
+  return null;
 }
 
 export const HeroInteraction = createContext<boolean | TVHeroGroup>(false);

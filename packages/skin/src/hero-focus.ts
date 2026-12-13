@@ -186,3 +186,11 @@ export function requestHeroThroughGuide(
   }
   return true;
 }
+
+/** A delayed Up fallback belongs to the same uninterrupted focus, even if a view is reused. */
+export function heroFocusUnchanged<T>(
+  previous: { target: T; since: number },
+  current: { target: T; since: number } | undefined,
+): boolean {
+  return current?.target === previous.target && current.since === previous.since;
+}

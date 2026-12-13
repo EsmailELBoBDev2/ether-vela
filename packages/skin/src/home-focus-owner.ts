@@ -18,3 +18,27 @@ export function homeFocusOwner<T, Group>() {
     },
   };
 }
+
+/** The shell may briefly mount two Home controls while fitting the header. Keep the main tab
+ * eligible when a secondary Home control is detached. */
+export function homeHeaderFocus<T>(report: (target: T | undefined) => void) {
+  const targets = new Map<T, number>();
+  const update = () => {
+    let target: T | undefined;
+    let priority = -Infinity;
+    for (const [candidate, rank] of targets) {
+      if (rank <= priority) continue;
+      target = candidate;
+      priority = rank;
+    }
+    report(target);
+  };
+  return (target: T, priority: number) => {
+    targets.set(target, priority);
+    update();
+    return () => {
+      targets.delete(target);
+      update();
+    };
+  };
+}

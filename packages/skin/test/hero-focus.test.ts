@@ -4,7 +4,7 @@
 // right turn); otherwise to the hero's primary button (Play or Resume, else More info, Restart
 // last), never to the pager.
 import { expect, test } from 'bun:test';
-import { androidHeroPageDirection, appleHeroInput, heroAfterTurn, heroButtonRank, heroFocusCarry, heroHorizontalMove, requestHeroThroughGuide } from '../src/hero-focus';
+import { androidHeroPageDirection, appleHeroInput, heroAfterTurn, heroButtonRank, heroFocusCarry, heroFocusUnchanged, heroHorizontalMove, requestHeroThroughGuide } from '../src/hero-focus';
 
 const resume = heroButtonRank('play', 'title-1');
 const restart = heroButtonRank('play', 'title-1|||0');
@@ -286,4 +286,16 @@ test('a hero request borrows the guide destination for one focus update', () => 
   expect(calls).toEqual([[42], 'request', []]);
   expect(requestHeroThroughGuide(guide, undefined)).toBe(false);
   expect(calls).toHaveLength(3);
+});
+
+test('an Up fallback only hands off while the original hero focus still owns the press', () => {
+  const carry = heroFocusCarry<string>();
+  carry.add('more', moreInfo);
+  carry.focused('more', true, 1000);
+  const before = carry.current()!;
+  expect(heroFocusUnchanged(before, carry.current())).toBe(true);
+  carry.leave();
+  expect(heroFocusUnchanged(before, carry.current())).toBe(false);
+  carry.focused('more', true, 1200);
+  expect(heroFocusUnchanged(before, carry.current())).toBe(false);
 });
