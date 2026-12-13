@@ -1,7 +1,7 @@
 import { getRandomValues } from 'expo-crypto';
 import type { VelaPlatform } from '@vela/core';
 import { VelaPlayer } from '@vela/player';
-import { setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
+import { grantFocus, setPlayerFocusHost, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../../vela/src/render-tier';
 import { config } from './config';
@@ -13,6 +13,8 @@ setTvHostFacts({
   tvFocus: 'guided', modalFocus: 'window', tvKeyboard: true, staticDocumentMotion: true, imperativeNativeProps: false,
 });
 noteInput('remote');
+// No press facts: a player focus request focuses the view and is granted.
+setPlayerFocusHost({ requestFocus: grantFocus });
 
 if (!globalThis.crypto?.getRandomValues) {
   Object.defineProperty(globalThis, 'crypto', { value: { ...globalThis.crypto, getRandomValues }, configurable: true });

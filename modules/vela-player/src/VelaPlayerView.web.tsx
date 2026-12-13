@@ -16,7 +16,7 @@ import { createWebPreview } from '../web/preview';
 import { isWindowsHost, setWindowsMediaAccess, windowsCapabilities } from './windows/bridge';
 import { createWindowsPlayerHost } from './windows/host';
 import { playbackEngine, playbackSurface, type PlaybackSurface } from './playback-surface';
-import type { PlayerFocusMove } from './VelaPlayerView';
+import type { PlayerFocusMove, PlayerPressFact } from './VelaPlayerView';
 export { onVideoBeneathPage } from './windows/host';
 
 export const VelaPlayer: VelaPlayerModule = {
@@ -166,6 +166,8 @@ export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (
 export const installPlayerFocusGuard = async (): Promise<boolean> => false;
 export const guardPlayerRemoteFocus = (_id: string | null, _handoff: string | null, _controls: readonly string[]): void => {};
 export const PlayerPressScope = undefined;
+export const requestPlayerFocus = async (_target: string): Promise<'granted' | 'declined'> => 'granted';
+export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
 
 /** A browser's picture-in-picture keeps the page in the foreground: nothing to report. */
 export const pictureInPicture = (): boolean => false;

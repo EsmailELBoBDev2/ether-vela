@@ -21,6 +21,7 @@ import { sheetReturnTarget } from '../common/sheet-focus';
 import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
+import { playerFocusRequests } from './player-focus';
 import { InfoCard } from './info-card';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
@@ -760,6 +761,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // The host's press scope (Apple TV) is the native ancestor of the picture and every control; other
   // hosts add no view.
   const PressScope = playerFocusHost().Scope;
+  // This player's focus requests carry `focusOwner`. Created as the player mounts, so press facts are heard
+  // from then on; a request of this player's still waiting when it goes away is dropped with it (only its
+  // own: an incoming player's claim stays).
+  const [focusOwner] = useState(() => ({}));
+  useEffect(() => {
+    const requests = playerFocusRequests();
+    return () => requests.release(focusOwner, 'teardown');
+  }, [focusOwner]);
   const chrome = (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
       nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>

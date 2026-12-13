@@ -41,6 +41,7 @@ interface NativeModule {
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   traceRemote?(): Promise<void>;
   remoteTraceClock?(): number;
+  requestFocus?(target: string): Promise<'granted' | 'declined'>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
@@ -56,9 +57,12 @@ interface NativeModule {
   addListener?(event: 'onCapabilitiesChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onNetwork', listener: (event: { metered?: boolean }) => void): { remove(): void };
   addListener?(event: 'onFocusMove', listener: (move: PlayerFocusMove) => void): { remove(): void };
+  addListener?(event: 'onPressFact', listener: (fact: PlayerPressFact) => void): { remove(): void };
 }
 
 export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
+/** A remote press that began inside the player's press scope (Apple TV), one per phase. */
+export type PlayerPressFact = { id: number; type: string; phase: 'began' | 'ended' | 'cancelled' | 'reset'; origin: string; at: number };
 
 interface NativeViewProps {
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
@@ -103,6 +107,17 @@ export const installPlayerFocusGuard = async (): Promise<boolean> => (await nati
 export const guardPlayerRemoteFocus = (id: string | null, handoff: string | null, controls: readonly string[]): void => {
   nativeModule.guardRemoteFocus?.(id, handoff, controls);
 };
+
+/** Apple TV: asks focus for the player control `target` (its testID). Declined while a press that began
+ * inside the player is down; rejects when no such control is mounted. Hosts without it grant. */
+export const requestPlayerFocus = (target: string): Promise<'granted' | 'declined'> =>
+  nativeModule.requestFocus ? nativeModule.requestFocus(target) : Promise.resolve('granted');
+
+/** Apple TV: each phase of every press that began inside the player's press scope. */
+export function onPlayerPressFact(listener: (fact: PlayerPressFact) => void): () => void {
+  const subscription = nativeModule.addListener?.('onPressFact', listener);
+  return () => subscription?.remove();
+}
 
 export function onPlayerFocusMove(listener: (move: PlayerFocusMove) => void): () => void {
   const subscription = nativeModule.addListener?.('onFocusMove', listener);

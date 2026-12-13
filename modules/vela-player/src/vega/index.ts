@@ -1,6 +1,6 @@
 import type { PlayerCapabilities, VelaPlayerModule, VelaPlayerViewProps } from '@vela/player-api';
 import type { VelaEmbedViewProps } from '../embed/types';
-import type { PlayerFocusMove } from '../VelaPlayerView';
+import type { PlayerFocusMove, PlayerPressFact } from '../VelaPlayerView';
 import { setBrokerOrigin, setMediaAccess } from './media-access';
 export { VelaPlayerView } from './view';
 export type { MediaAccess, VelaPlayerViewProps } from '@vela/player-api';
@@ -35,6 +35,8 @@ export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (
 export const installPlayerFocusGuard = async (): Promise<boolean> => false;
 export const guardPlayerRemoteFocus = (_id: string | null, _handoff: string | null, _controls: readonly string[]): void => {};
 export const PlayerPressScope = undefined;
+export const requestPlayerFocus = async (_target: string): Promise<'granted' | 'declined'> => 'granted';
+export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
 export const onNetwork = (listener: (metered: boolean) => void) => {
   listener(false);
   return () => {};

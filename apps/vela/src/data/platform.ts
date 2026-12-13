@@ -3,10 +3,10 @@
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
-import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
+import { AppState, DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, guardPlayerRemoteFocus, installPlayerFocusGuard, onPlayerFocusMove, PlayerPressScope, remoteTraceClock, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
-import { noteInput, reportFocusMove, setPlayerFocusHost, setRemoteFocusGuard, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, guardPlayerRemoteFocus, installPlayerFocusGuard, onPlayerFocusMove, onPlayerPressFact, PlayerPressScope, remoteTraceClock, requestPlayerFocus, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
+import { grantFocus, noteInput, reportFocusMove, setPlayerFocusHost, setRemoteFocusGuard, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
 import { screenArtWidth } from '../render-tier';
@@ -50,8 +50,18 @@ const tvFacts: TvHostFacts = {
 setTvHostFacts(tvFacts);
 // The player's picture keeps focus while a press begun on it is down; without the native hook the
 // player keeps its timed hand-off instead (remote-actions.ts).
+// Apple TV: player focus requests go through the native press scope, which declines one while a press
+// that began inside the player is down. Android TV and phones: the view's own focus, always granted.
+setPlayerFocusHost(appleTv
+  ? {
+      Scope: PlayerPressScope, requestFocus: target => requestPlayerFocus(target), onPressFact: onPlayerPressFact,
+      onBackground: listener => {
+        const subscription = AppState.addEventListener('change', state => { if (state !== 'active') listener(); });
+        return () => subscription.remove();
+      },
+    }
+  : { requestFocus: grantFocus });
 if (appleTv) {
-  setPlayerFocusHost({ Scope: PlayerPressScope });
   void installPlayerFocusGuard().then(installed => { if (installed) setRemoteFocusGuard(guardPlayerRemoteFocus); }, () => {});
 }
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);

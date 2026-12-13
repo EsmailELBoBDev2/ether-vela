@@ -2,8 +2,8 @@
 // VelaPlayerView.tsx is the native implementation (Aether on Apple, Media3 on Android);
 // VelaPlayerView.web.tsx is the web one. Both export the same shape.
 export { VelaPlayer, VelaPlayerView, claimPlayPause, liveScrubSeek, playDiscSound, deviceProfile, networkMetered, onNetwork, onVideoBeneathPage, pictureInPicture, sampleUIFrames } from './VelaPlayerView';
-export { reportsPlayerPressFocus, reportsPlayerFocusMoves, onPlayerFocusMove, installPlayerFocusGuard, guardPlayerRemoteFocus, PlayerPressScope, remoteTraceClock, traceRemote } from './VelaPlayerView';
-export type { MediaAccess, VelaPlayerViewProps } from './VelaPlayerView';
+export { reportsPlayerPressFocus, reportsPlayerFocusMoves, onPlayerFocusMove, onPlayerPressFact, requestPlayerFocus, installPlayerFocusGuard, guardPlayerRemoteFocus, PlayerPressScope, remoteTraceClock, traceRemote } from './VelaPlayerView';
+export type { MediaAccess, PlayerPressFact, VelaPlayerViewProps } from './VelaPlayerView';
 export { canEmbed, canLaunchPluginApp, canListenForCompanions, VelaEmbedView } from './embed';
 export type { VelaEmbedViewProps } from './embed';
 export { velaDownloads } from './downloads';

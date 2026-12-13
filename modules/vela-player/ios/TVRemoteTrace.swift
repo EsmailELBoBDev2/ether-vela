@@ -92,6 +92,15 @@ enum TVRemoteTrace {
             let menu = recognizer.allowedPressTypes.contains(NSNumber(value: UIPress.PressType.menu.rawValue))
             trace(["ev": "scope-reset", "listed": listed, "state": stateName(recognizer.state), "recognizer": menu ? "menu" : "keys"])
         }
+        TVPressScope.traceResponder = { presses, phase in
+            for press in presses {
+                trace(["ev": "scope-responder", "press": TVPressRecognizer.name(press.type), "phase": phase,
+                       "pressAt": (press.timestamp * 1_000_000).rounded() / 1_000])
+            }
+        }
+        TVPressScope.traceRequest = { target, result, pressing, lost in
+            trace(["ev": "focus-request", "target": target, "result": result, "pressing": pressing, "lost": lost])
+        }
         trace(["ev": "installed", "sendEvent": application, "focusGuard": TVRemotePresses.guarding, "emitter": emitter,
                "recognizers": recognizerCount, "pressScope": true])
     }

@@ -165,7 +165,7 @@ public final class VelaPlayerModule: Module {
         // onAudio: the audio player's status and the system's media commands (AudioPlayback).
         // onNetwork: the network became metered or unmetered (NetworkPath), for the streaming cap.
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
-        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove")
+        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onPressFact")
         #if os(tvOS)
         Constant("reportsPressFocus") {
             NotificationCenter.default.responds(to: NSSelectorFromString(
@@ -180,6 +180,22 @@ public final class VelaPlayerModule: Module {
             }
         }
         OnStopObserving("onFocusMove") { self.stopObservingFocusMoves() }
+        // Each phase of every remote press that began inside the player's press scope (TVPressScope).
+        OnStartObserving("onPressFact") {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    TVPressScope.emit = { [weak self] fact in self?.sendEvent("onPressFact", fact.body) }
+                }
+            }
+        }
+        OnStopObserving("onPressFact") {
+            DispatchQueue.main.async { MainActor.assumeIsolated { TVPressScope.emit = nil } }
+        }
+        // A player control's focus, declined while a press that began inside the player is down
+        // (TVPressScope.requestFocus): "granted" or "declined"; rejects when the control is not mounted.
+        AsyncFunction("requestFocus") { (target: String) throws -> String in
+            try MainActor.assumeIsolated { try TVPressScope.requestFocus(target) }
+        }.runOnQueue(.main)
         // A guard that keeps the player's picture focused while a press begun on it is down: React Native's
         // focus requests wait for the press to end (TVRemotePresses). Resolves whether it is installed.
         AsyncFunction("installFocusGuard") { () -> Bool in
