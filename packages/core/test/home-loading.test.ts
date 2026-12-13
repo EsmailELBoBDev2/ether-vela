@@ -1125,14 +1125,14 @@ function filmPlayed<T>(value: T, lastViewedAt?: string): T {
 }
 const finishedStop = { titleId: 'film', positionSeconds: 100, finished: true };
 const datedStop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
-/** A newer Home that omits `film` from Continue and shows it finished elsewhere (on `latest`), dated after the stop. */
-const finishedElsewhere = () => {
+/** A newer Home that omits `film` from Continue and shows it finished (or reset: `played` false) elsewhere (on `latest`), dated after the stop. */
+const finishedElsewhere = (played = true) => {
   const value = newerHome(['elsewhere', 5]) as unknown as { rows: { items: unknown[] }[] };
-  value.rows[1]!.items.push({ id: 'latest:film', kind: 'title', title: { ...progressTitle('film', 0), watch: { positionSeconds: 0, played: true, favorite: false, watchlisted: false, lastViewedAt: '2026-12-11T11:00:00Z' } }, receiptToken: '' });
+  value.rows[1]!.items.push({ id: 'latest:film', kind: 'title', title: { ...progressTitle('film', 0), watch: { positionSeconds: 0, played, favorite: false, watchlisted: false, lastViewedAt: '2026-12-11T11:00:00Z' } }, receiptToken: '' });
   return value as unknown as Bootstrap;
 };
 
-test('a finished title that an overtaken reconcile still lists on Continue is not brought back, by its own stop, another device or a newer local finish', async () => {
+test('a finished title that an overtaken reconcile still lists on Continue is not brought back, by its own stop, another device, a newer local finish or the read itself, nor one reset elsewhere', async () => {
   const seen: [string, unknown][] = [];
   for (const onShelf of [false, true]) {
     const cases = {
@@ -1143,6 +1143,11 @@ test('a finished title that an overtaken reconcile still lists on Continue is no
       // A newer local stop finishes it before its own reconcile asks.
       newerFinish: { stop: undefined, newer: newerHome(['elsewhere', 5]), answer: undefined,
         between: (f: ReturnType<typeof interleaving>) => f.home.watched(finishedStop) },
+      // Another device reset it to the start (not played), dated after the stop.
+      resetElsewhere: { stop: datedStop, newer: finishedElsewhere(false), answer: undefined },
+      // The read itself lists it on Continue played at 0, dated after the stop.
+      readFinish: { stop: datedStop, newer: newerHome(['elsewhere', 5]),
+        answer: filmPlayed(onShelf ? shelfRow('film', 42) : withOther(42, 'stale'), '2026-12-11T11:00:00Z') },
     };
     for (const [name, { stop, newer, answer, ...rest }] of Object.entries(cases)) {
       const { rows } = await firstStopUnderNewerLoad(newer, { onShelf, stop, answer, ...rest });
@@ -1150,6 +1155,16 @@ test('a finished title that an overtaken reconcile still lists on Continue is no
     }
   }
   expect(seen).toEqual(seen.map(([name]) => [name, [['continue', ['elsewhere']]]]));
+});
+
+test('a stop at zero seconds that the overtaken reconcile lists on Continue still joins it', async () => {
+  const seen: [boolean, unknown][] = [];
+  for (const onShelf of [false, true]) {
+    const stop = { titleId: 'film', positionSeconds: 0, finished: false };
+    const { rows } = await firstStopUnderNewerLoad(newerHome(['elsewhere', 5]), { onShelf, stop, answer: onShelf ? shelfRow('film', 0) : withOther(0, 'stale') });
+    seen.push([onShelf, rows.filter(row => row.purpose === 'continue').map(row => row.items.map(card => [card.id, card.progressSeconds, card.played]))]);
+  }
+  expect(seen).toEqual([false, true].map(onShelf => [onShelf, [[['film', 0, false], ['elsewhere', 5, false]]]]));
 });
 
 test('a Continue shelf a shelf-read reconcile brings back stands where Home showed it, among the newer load\'s rows', async () => {

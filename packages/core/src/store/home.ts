@@ -729,12 +729,14 @@ export class Home {
         }
         if (!whole) incoming = value ? new Map([[value.id, value]]) : new Map();
         // A newer layout is kept, but the title this read confirmed on Continue joins it: not a
-        // finished one, nor one whose kept place is now finished or reset (another device, a newer
-        // stop), nor one a newer stop has taken over. The projection then takes it off again if
-        // the viewer removed or marked it since.
+        // finished one, nor one a newer stop has taken over, nor one the projection will draw
+        // finished or reset by a place other than this stop's own (another device, this read).
+        // The projection then takes it off again if the viewer removed or marked it since.
         const kept = this.ledger.get(watched.titleId);
+        const drawn = kept ? (value ? decide(kept, value, start, watched) : kept.winner) : value && place(value);
+        const own = !!kept && kept.winner === kept.origin && !(value && later(value.lastViewedAt, kept.winner.viewedAt));
         const join = !whole && watched !== ANY_PROGRESS && !watched.finished && kept === entry
-          && (!kept || (!kept.winner.finished && kept.winner.positionSeconds > 0));
+          && !!drawn && !drawn.finished && (own || drawn.positionSeconds > 0);
         this.update(home => {
           const joined = join && home.value ? joinContinue(home.value, rows, watched.titleId, layout) : home.value;
           const base = home.value && whole ? merge(home.value) : joined;
