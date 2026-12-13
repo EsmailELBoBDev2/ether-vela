@@ -237,9 +237,10 @@ export function reconcileShelves(current: HomeModel, shelves: Row[]): HomeModel 
  * A title a reconcile's read (`fresh`, the rows it read) shows on Continue, carried into a newer
  * layout that lacks it, and nothing else from that read: into the matching Continue shelf (its
  * id, cursor and other cards kept) at the place the read gave it, else onto that shelf brought
- * back with the title alone, where the read had it. Unchanged when Continue already holds it.
+ * back with the title alone, where it stood in `layout` (the Home the read stands for). Unchanged
+ * when Continue already holds it.
  */
-export function joinContinue(current: HomeModel, fresh: readonly Row[], id: string): HomeModel {
+export function joinContinue(current: HomeModel, fresh: readonly Row[], id: string, layout: readonly Row[] = fresh): HomeModel {
   const holds = (row: Row) => row.purpose === 'continue' && row.items.some(value => value.id === id);
   const from = fresh.find(holds);
   if (!from || current.rows.some(holds)) return current;
@@ -251,7 +252,7 @@ export function joinContinue(current: HomeModel, fresh: readonly Row[], id: stri
   }
   const { drawnAs: _, ...own } = from;
   const rows = [...current.rows];
-  rows.splice(Math.min(fresh.indexOf(from), rows.length), 0, { ...own, items: [value], nextCursor: '', continuation: 'exhausted' });
+  rows.splice(Math.min(Math.max(0, layout.findIndex(row => row.id === from.id)), rows.length), 0, { ...own, items: [value], nextCursor: '', continuation: 'exhausted' });
   return { ...current, rows };
 }
 

@@ -5,6 +5,7 @@ import { StateBox, idle, type Load } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { Session } from '../src/store/session';
 import { homeWatch, type Change } from '../src/store/watch-state';
+import type { Watched } from '../src/discovery/progress';
 import type { Bootstrap } from '../src/wire';
 
 const bootstrap = { viewer: { id: 'v', name: 'Viewer' }, heroes: [], rows: [], defaultSkinId: 'cinematic', capabilities: { skins: [], features: {} } } as unknown as Bootstrap;
@@ -1019,14 +1020,15 @@ const newerHome = (...continuing: [string, number][]) => ({
  * publishes `newer` (none: no load). The reconcile then answers `answer` (`film` at 42 on Continue
  * and a stale row `stale`), or fails. `change` is confirmed before or after the load publishes.
  */
-async function firstStopUnderNewerLoad(newer: Bootstrap | undefined, options: { answer?: Bootstrap; fails?: boolean;
-  change?: Change; changeBeforeLoad?: boolean } = {}) {
-  const f = interleaving(0, { now: 0 }, progressBootstrap());
+async function firstStopUnderNewerLoad(newer: Bootstrap | undefined, options: { answer?: unknown; fails?: boolean;
+  change?: Change; changeBeforeLoad?: boolean; stop?: Watched; onShelf?: boolean; first?: Bootstrap; between?: (f: ReturnType<typeof interleaving>) => void } = {}) {
+  // On the shelf path Home shows `film` at 10 on Continue, so the reconcile reads that shelf alone.
+  const f = interleaving(0, { now: 0 }, options.first ?? (options.onShelf ? progressBootstrap('film', 10) : progressBootstrap()));
   await f.home.ensure();
-  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  const stop = options.stop ?? { titleId: 'film', positionSeconds: 42, finished: false };
   f.home.watched(stop);
   const reconciling = f.home.reconcile(stop);
-  const fresh = await f.asked('ambient');
+  const fresh = await f.asked(options.onShelf ? 'shelf' : 'ambient');
   if (options.change && options.changeBeforeLoad) f.home.changed('film', options.change);
   if (newer) {
     const loading = f.home.load();
@@ -1035,8 +1037,9 @@ async function firstStopUnderNewerLoad(newer: Bootstrap | undefined, options: { 
   }
   const loaded = f.box.get().home;
   if (options.change && !options.changeBeforeLoad) f.home.changed('film', options.change);
+  options.between?.(f);
   if (options.fails) fresh.reject(refused());
-  else fresh.resolve(options.answer ?? withOther(42, 'stale'));
+  else fresh.resolve(options.answer ?? (options.onShelf ? shelfRow('film', 42) : withOther(42, 'stale')));
   await reconciling;
   const rows = f.box.get().home.value!.rows;
   const continuing = rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.filter(card => card.id === 'film'));
@@ -1110,6 +1113,50 @@ test('a first stop taken off Continue or marked since the stop is not brought ba
       }
     }
   }
+});
+
+/** `value` (a Home answer or a shelf) with `film` played: at 0, last viewed at `lastViewedAt` when given. */
+function filmPlayed<T>(value: T, lastViewedAt?: string): T {
+  const copy = structuredClone(value) as unknown as { rows?: { items: { title: { id: string; watch: Record<string, unknown> } }[] }[]; items?: { title: { id: string; watch: Record<string, unknown> } }[] };
+  for (const item of [...(copy.items ?? []), ...(copy.rows ?? []).flatMap(row => row.items)]) {
+    if (item.title.id === 'film') item.title.watch = { ...item.title.watch, positionSeconds: 0, played: true, ...(lastViewedAt ? { lastViewedAt } : {}) };
+  }
+  return copy as unknown as T;
+}
+const finishedStop = { titleId: 'film', positionSeconds: 100, finished: true };
+const datedStop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+/** A newer Home that omits `film` from Continue and shows it finished elsewhere (on `latest`), dated after the stop. */
+const finishedElsewhere = () => {
+  const value = newerHome(['elsewhere', 5]) as unknown as { rows: { items: unknown[] }[] };
+  value.rows[1]!.items.push({ id: 'latest:film', kind: 'title', title: { ...progressTitle('film', 0), watch: { positionSeconds: 0, played: true, favorite: false, watchlisted: false, lastViewedAt: '2026-12-11T11:00:00Z' } }, receiptToken: '' });
+  return value as unknown as Bootstrap;
+};
+
+test('a finished title that an overtaken reconcile still lists on Continue is not brought back, by its own stop, another device or a newer local finish', async () => {
+  const seen: [string, unknown][] = [];
+  for (const onShelf of [false, true]) {
+    const cases = {
+      // The stop itself finished the film; the read still lists it on Continue, played at 0.
+      ownFinish: { stop: finishedStop, newer: newerHome(['elsewhere', 5]), answer: filmPlayed(onShelf ? shelfRow('film', 0) : withOther(0, 'stale')) },
+      // Another device finished it: the newer load shows it played, dated later, on another row.
+      elsewhere: { stop: datedStop, newer: finishedElsewhere(), answer: undefined },
+      // A newer local stop finishes it before its own reconcile asks.
+      newerFinish: { stop: undefined, newer: newerHome(['elsewhere', 5]), answer: undefined,
+        between: (f: ReturnType<typeof interleaving>) => f.home.watched(finishedStop) },
+    };
+    for (const [name, { stop, newer, answer, ...rest }] of Object.entries(cases)) {
+      const { rows } = await firstStopUnderNewerLoad(newer, { onShelf, stop, answer, ...rest });
+      seen.push([`${name}${onShelf ? ' (shelf read)' : ''}`, shelves(rows.filter(row => row.purpose === 'continue'))]);
+    }
+  }
+  expect(seen).toEqual(seen.map(([name]) => [name, [['continue', ['elsewhere']]]]));
+});
+
+test('a Continue shelf a shelf-read reconcile brings back stands where Home showed it, among the newer load\'s rows', async () => {
+  const first = { ...bootstrap, rows: [...progressBootstrap().rows, ...progressBootstrap('film', 10).rows] } as unknown as Bootstrap;
+  const { rows, continuing } = await firstStopUnderNewerLoad(newerHome(), { onShelf: true, first });
+  expect(shelves(rows)).toEqual([['latest', ['latest']], ['continue', ['film']]]);
+  expect(continuing.map(card => card.progressSeconds)).toEqual([42]);
 });
 
 test('a first stop whose overtaken reconcile fails adds nothing to the newer load\'s rows', async () => {

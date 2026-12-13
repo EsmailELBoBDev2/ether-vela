@@ -682,7 +682,8 @@ export class Home {
         // A title Home already shows on a progress shelf is brought up to date by reading those
         // shelves alone. Anything else (the first stop of a title, an audiobook part whose book is
         // the card, a book's reading place) may need a shelf Home does not show yet: Home itself.
-        const shown = this.box.get().home.value?.rows.filter(progressRow) ?? [];
+        const onShow = this.box.get().home.value?.rows ?? [];
+        const shown = onShow.filter(progressRow);
         const holding = watched === ANY_PROGRESS ? [] : shown.filter(row => row.items.some(card => card.id === watched.titleId));
         const read = holding.length ? await ticket.wait(this.readShelves(connection, shown)) : { rows: [], superseded: false };
         // The shelves that show the title must all have answered; otherwise Home itself. A shelf
@@ -692,7 +693,8 @@ export class Home {
         if (signal.aborted || generation !== this.reconcileGeneration) return;
         let incoming: Map<string, Card>;
         let merge: (home: HomeModel) => HomeModel;
-        let rows = shelves;
+        // The rows this read brought, and the Home they stand for (a shelf read: the one on show).
+        let rows = shelves, layout = onShow;
         if (shelves.length) {
           incoming = observations(shelves, [], watched);
           merge = home => reconcileShelves(home, shelves);
@@ -701,7 +703,7 @@ export class Home {
           const { home: fresh } = await ticket.wait(this.readFresh(connection, signal));
           incoming = observations(fresh.rows, fresh.hero, watched);
           merge = home => adoptHome(home, fresh);
-          rows = fresh.rows;
+          rows = layout = fresh.rows;
         }
         this.session.check(epoch, 'home progress');
         if (signal.aborted || generation !== this.reconcileGeneration) return;
@@ -726,10 +728,15 @@ export class Home {
           this.ledger.set(value.id, { origin: winner, winner, at: start, settled: this.publication, expires: this.clock() + LEDGER_MS });
         }
         if (!whole) incoming = value ? new Map([[value.id, value]]) : new Map();
+        // A newer layout is kept, but the title this read confirmed on Continue joins it: not a
+        // finished one, nor one whose kept place is now finished or reset (another device, a newer
+        // stop), nor one a newer stop has taken over. The projection then takes it off again if
+        // the viewer removed or marked it since.
+        const kept = this.ledger.get(watched.titleId);
+        const join = !whole && watched !== ANY_PROGRESS && !watched.finished && kept === entry
+          && (!kept || (!kept.winner.finished && kept.winner.positionSeconds > 0));
         this.update(home => {
-          // A newer layout is kept, but the title this read confirmed on Continue joins it; the
-          // projection then takes it off again if the viewer removed or marked it since.
-          const joined = !whole && home.value && watched !== ANY_PROGRESS ? joinContinue(home.value, rows, watched.titleId) : home.value;
+          const joined = join && home.value ? joinContinue(home.value, rows, watched.titleId, layout) : home.value;
           const base = home.value && whole ? merge(home.value) : joined;
           let next = base && this.project(base, start, incoming, watched);
           // A shelf brought back for the title alone goes again if the projection emptied it.
