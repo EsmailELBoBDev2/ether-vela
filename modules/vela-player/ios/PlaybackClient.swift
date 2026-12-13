@@ -110,6 +110,9 @@ final class PlaybackClient {
     private var audio: Int?
     private var audioReload: AudioReloadCursor?
     private var windowedSubtitles: WindowedSubtitles?
+    private var activePgsWindow: PgsPlaybackWindow?
+    private var pgsSidecar: (track: Int, url: URL)?
+    private var pgsSelected = false
     private var subtitle: Int?
     /// The viewer's subtitle delay for this title, in seconds (positive shows cues later).
     private var subtitleOffset = 0.0
@@ -282,6 +285,7 @@ final class PlaybackClient {
             }
         case "sid":
             clearHLSCaption()
+            clearPgsWindow()
             clearWindowedSubtitles()
             subtitle = Int(value)
             if let subtitle { engine?.selectSubtitleTrack(index: subtitle); emit("sid", Int64(subtitle)) }
@@ -401,6 +405,7 @@ final class PlaybackClient {
     }
 
     private func load(_ url: URL, adoptingQueuedSeek: Bool = false) {
+        clearPgsWindow()
         loadPhase = .loading
         resetSubtitleWindow(reload: true)
         if let opening = LocalSeekLanding.openingPosition(localSeek, at: start,
@@ -802,6 +807,32 @@ final class PlaybackClient {
         set("sid", "no")
         windowedSubtitles = WindowedSubtitles(url: url, origin: origin, access: VelaMediaAccessStore.snapshot)
         drawCaptions()
+    }
+
+    func setPgsWindow(_ window: PgsPlaybackWindow?, origin: Double) {
+        guard engineLoaded, let engine, !pgsSelected || activePgsWindow != window else { return }
+        set("sid", "no")
+        pgsSelected = true
+        activePgsWindow = window
+        guard let data = window?.sup(origin: origin), !data.isEmpty else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sup")
+        do {
+            try data.write(to: url, options: .atomic)
+            let track = engine.addExternalSubtitleTrack(ExternalSubtitleTrack(url: url))
+            pgsSidecar = (track.id, url)
+            engine.selectSubtitleTrack(index: track.id)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    func clearPgsWindow() {
+        pgsSelected = false
+        activePgsWindow = nil
+        guard let pgsSidecar else { return }
+        self.pgsSidecar = nil
+        engine?.removeExternalSubtitleTrack(id: pgsSidecar.track)
+        try? FileManager.default.removeItem(at: pgsSidecar.url)
     }
 
     private func clearWindowedSubtitles() {
@@ -1219,6 +1250,7 @@ final class PlaybackClient {
         displayObservers.forEach(NotificationCenter.default.removeObserver)
         displayObservers.removeAll()
         dead = true
+        clearPgsWindow()
         clearWindowedSubtitles()
         rendering.clearFrozenPicture()
         if let output = frameOutput { outputItem?.remove(output) }

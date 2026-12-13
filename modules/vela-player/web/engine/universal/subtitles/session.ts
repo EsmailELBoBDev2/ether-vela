@@ -1,11 +1,12 @@
 import type { ByteReader } from '../../core/types';
+import type { PgsPlaybackWindow, VobSubPlaybackWindow } from '@vela/player-api';
 import { MatroskaSubtitles } from './matroska';
 import { MP4Subtitles } from './mp4';
 import { readSubtitleDocument, readSubtitleDocumentResponse, SubtitleWindowPoll } from './external';
 import { assEvent, decodeSubtitleText, tx3gCue, utf8Cue, wvttCues } from './cues';
 import { SubtitleCueIndex, parseTextSubtitles, type SubtitleTextCue } from './text';
 import { paintPGS, paintText, type SubtitleViewport } from './canvas';
-import { PGSDecoder, type PGSDisplay } from './pgs';
+import { PGSDecoder, windowedPgsDisplay, type PGSDisplay } from './pgs';
 import { decodeVobSub, joinVobSubPackets, parseVobSubIdx, type VobSubCue } from './vobsub';
 import { createAssOutput, type AssOutput } from './ass';
 import { streamingPGS } from './streaming-pgs';
@@ -33,6 +34,7 @@ export interface SubtitleSessionOptions {
   source: SubtitleSource;
   epoch: number;
   clock: () => number;
+  imageWindow?: (trackId: string, codec: 'pgs' | 'vobsub') => PgsPlaybackWindow | VobSubPlaybackWindow | undefined;
   positioning?: () => boolean;
   assetBaseURL?: string;
   describedTracks?: readonly SubtitleDescription[];
@@ -87,6 +89,36 @@ function supPackets(bytes: Uint8Array): SubtitlePacket[] {
     at += 13 + length;
   }
   return result;
+}
+
+function vobSubCues(packets: SubtitlePacket[], configuration: Uint8Array | null, offset = 0): VobSubCue[] {
+  const palette = parseVobSubIdx(configuration);
+  return joinVobSubPackets(packets).flatMap(packet => {
+    const time = packet.time + offset;
+    const cue = decodeVobSub(packet.data, time, palette, packet.duration === null ? null : time + packet.duration);
+    return cue ? [cue] : [];
+  });
+}
+
+export async function decodeVobSubWindow(document: VobSubPlaybackWindow['documents'][number], signal: AbortSignal) {
+  const bytes = Uint8Array.from(atob(document.matroska), char => char.charCodeAt(0));
+  const reader: ByteReader = {
+    size: async () => bytes.length,
+    dispose: () => {},
+    read: async (offset, length, signal) => {
+      signal.throwIfAborted();
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  const file = await new MatroskaSubtitles(reader).open(signal);
+  try {
+    const track = file.tracks.find(track => track.codec === 'vobsub');
+    if (!track) throw new Error('VobSub window has no DVD subtitle track');
+    const packets = await file.documentPackets(track.id, signal);
+    return vobSubCues(packets, file.configuration(track.id), document.timestampOffsetMs / 1000);
+  } finally {
+    file.dispose();
+  }
 }
 /** Source-scoped subtitle module. Reader, clock and epoch authority remain with the core. */
 export class SubtitleSession {
@@ -384,6 +416,11 @@ export class SubtitleSession {
   private async prepare(track: SubtitleTrack, time: number, signal: AbortSignal): Promise<Prepared> {
     signal.throwIfAborted();
     if (track.delivery.kind === 'burn-in') throw new Error('Subtitle track requires server burn-in');
+    if (track.delivery.kind === 'external' && this.options.imageWindow) {
+      const id = track.serverId ?? track.id;
+      if (track.delivery.format === 'pgs') return this.windowedPGS(id);
+      if (track.delivery.format === 'vobsub' || track.delivery.format === 'dvdsub') return this.windowedVobSub(id, signal);
+    }
     if (
       track.codec === 'pgs' &&
       track.delivery.kind === 'embedded' &&
@@ -494,13 +531,7 @@ export class SubtitleSession {
       };
     } else if (track.codec === 'vobsub') {
       if (!this.container) throw new Error('VobSub subtitles must be embedded');
-      const configuration = parseVobSubIdx(this.container.configuration(track.id));
-      const cues = joinVobSubPackets(packets)
-        .map((packet) =>
-          decodeVobSub(packet.data, packet.time, configuration, packet.duration === null ? null : packet.time + packet.duration),
-        )
-        .filter((cue): cue is VobSubCue => cue !== null)
-        .sort((a, b) => a.start - b.start);
+      const cues = vobSubCues(packets, this.container.configuration(track.id)).sort((a, b) => a.start - b.start);
       draw = (stamp) => {
         // The latest subpicture that has started and not stopped; a newer one replaces it.
         let active: VobSubCue | undefined;
@@ -535,6 +566,81 @@ export class SubtitleSession {
           draw(stamp);
           last = stamp;
           appearance = this.appearanceRevision;
+        }
+      },
+      dispose: () => surface.canvas.remove(),
+    };
+  }
+  private windowedPGS(trackId: string): Prepared {
+    const surface = this.canvas(false);
+    const context = surface.canvas.getContext('2d');
+    if (!context) throw new Error('Subtitle overlay canvas unavailable');
+    let applied: PgsPlaybackWindow | undefined;
+    let sample: PgsPlaybackWindow['displays'][number] | undefined;
+    let display: PGSDisplay | undefined;
+    return {
+      canvas: surface.canvas,
+      end: Infinity,
+      complete: true,
+      render: stamp => {
+        const resized = surface.resize();
+        const candidate = this.options.imageWindow?.(trackId, 'pgs');
+        const window = candidate && 'displays' in candidate ? candidate : undefined;
+        const titleMs = stamp * 1000;
+        const next = window && window.startMs <= titleMs && titleMs < window.endMs
+          ? window.displays.findLast(entry => entry.titleMs <= titleMs)
+          : undefined;
+        if (applied === window && sample === next && !resized) return;
+        if (sample !== next) {
+          sample = next;
+          display = next?.segments ? windowedPgsDisplay(next) : undefined;
+        }
+        applied = window;
+        context.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
+        if (display) paintPGS(context, display, surface.viewport());
+      },
+      dispose: () => surface.canvas.remove(),
+    };
+  }
+  private windowedVobSub(trackId: string, signal: AbortSignal): Prepared {
+    const surface = this.canvas(false);
+    const context = surface.canvas.getContext('2d');
+    if (!context) throw new Error('Subtitle overlay canvas unavailable');
+    let window: VobSubPlaybackWindow | undefined;
+    let cues: VobSubCue[] = [];
+    let last: VobSubCue | undefined;
+    const decoded = new WeakMap<VobSubPlaybackWindow['documents'][number], Promise<VobSubCue[]>>();
+    return {
+      canvas: surface.canvas,
+      end: Infinity,
+      complete: true,
+      render: stamp => {
+        const candidate = this.options.imageWindow?.(trackId, 'vobsub');
+        const next = candidate && 'documents' in candidate ? candidate : undefined;
+        if (window !== next) {
+          if (!next || !window || stamp * 1000 < window.startMs || stamp * 1000 >= window.endMs) cues = [];
+          window = next;
+          if (next) void Promise.all(next.documents.map(document => {
+            let cached = decoded.get(document);
+            if (!cached) {
+              cached = decodeVobSubWindow(document, signal);
+              decoded.set(document, cached);
+            }
+            return cached;
+          })).then(parts => {
+            if (window === next && !signal.aborted) cues = parts.flat().sort((a, b) => a.start - b.start);
+          }).catch(error => {
+            if (window === next && !signal.aborted) this.fail(trackId, error);
+          });
+        }
+        const started = next && next.startMs <= stamp * 1000 && stamp * 1000 < next.endMs
+          ? cues.findLast(cue => cue.start <= stamp)
+          : undefined;
+        const cue = started && stamp < started.end ? started : undefined;
+        if (surface.resize() || cue !== last) {
+          last = cue;
+          context.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
+          if (cue) paintPGS(context, cue.display, surface.viewport());
         }
       },
       dispose: () => surface.canvas.remove(),

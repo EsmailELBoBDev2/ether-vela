@@ -70,6 +70,7 @@ interface NativeViewProps {
   tile?: number;
   videoFill?: boolean;
   captionInsets?: CaptionInsets;
+  pgsWindow?: VelaPlayerViewProps['pgsWindow'];
   serverError?: Failure | null;
   onSnapshot?: (event: NativeSyntheticEvent<Snapshot>) => void;
   onError?: (event: NativeSyntheticEvent<Failure>) => void;
@@ -282,6 +283,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     tile: props.tile,
     videoFill: props.videoFill === true,
     captionInsets: props.captionInsets,
+    pgsWindow: props.pgsWindow,
     serverError: props.serverError ? { ...props.serverError, message: redactMediaError(props.serverError.message) } : null,
     onSnapshot: forward(props.onSnapshot),
     onError: forward<Failure>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),

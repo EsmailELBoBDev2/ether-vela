@@ -207,6 +207,14 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     previewDirty = true
   }
 
+  private var pendingPgsWindow: Map<String, Any?>? = null
+  private var pgsWindowDirty = false
+
+  fun setPgsWindow(value: Map<String, Any?>?) {
+    pendingPgsWindow = value
+    pgsWindowDirty = true
+  }
+
   private var pendingSound: Map<String, Any?>? = null
 
   fun setSound(sound: Map<String, Any?>?) { pendingSound = sound }
@@ -230,6 +238,11 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       if (planDirty) {
         planDirty = false
         controller.setPlan(pendingPlan)
+      }
+      if (pgsWindowDirty) {
+        pgsWindowDirty = false
+        controller.setPgsWindow(PgsPlaybackWindow.from(pendingPgsWindow))
+        pendingPgsWindow = null
       }
     }
     pendingSound = null

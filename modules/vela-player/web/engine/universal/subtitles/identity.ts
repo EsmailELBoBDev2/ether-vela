@@ -15,6 +15,7 @@ export function subtitleIdentity(
     matches.length === 1 && descriptions.filter((track) => track.id === matches[0].id).length === 1
       ? matches[0].id
       : undefined;
+  const broker = serverId ? matches[0].delivery : undefined;
   return {
     id: serverId ?? `${container}:${containerTrackId}`,
     serverId,
@@ -28,6 +29,9 @@ export function subtitleIdentity(
       .slice(0, 512),
     default: defaultTrack,
     forced,
-    delivery: { kind: 'embedded' },
+    delivery: broker?.kind === 'external' &&
+      (codec === 'pgs' && broker.format === 'pgs' ||
+        codec === 'vobsub' && (broker.format === 'vobsub' || broker.format === 'dvdsub'))
+      ? broker : { kind: 'embedded' },
   };
 }

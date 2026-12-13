@@ -1,4 +1,4 @@
-import type { PlaybackPath, PlaybackPlan } from '../wire';
+import type { ImageSubtitleFormat, PlaybackPath, PlaybackPlan } from '../wire';
 
 /** Media references already resolved, by origin and reference. A following server sends the session's plan
  * again about once a second with the same references, and the URL parser is JavaScript in React Native. */
@@ -52,12 +52,22 @@ function hasPathURL(path: PlaybackPath): path is PlaybackPath & { url: string } 
   return path.readiness !== 'on-demand' && (path.readiness !== 'unavailable' || path.url !== undefined);
 }
 
+export function imageSubtitleFormat(format: string): Exclude<ImageSubtitleFormat, 'dvdsub'> | undefined {
+  if (format === 'pgs') return format;
+  if (format === 'vobsub' || format === 'dvdsub') return 'vobsub';
+}
+
+export function brokerMediaURL(origin: string, value: string, field: string): string {
+  const scope = { origin, pathPrefix: '/sessions/media/' };
+  return remembered(origin, 'media', value, () =>
+    parseMediaURL(value, field, scope, parsed => parsed.origin === origin &&
+      parsed.pathname.startsWith(scope.pathPrefix) && !parsed.username && !parsed.password && !parsed.hash, true).href);
+}
+
 /** Resolve broker-issued media references without changing their grant tokens. */
 export function mediaPlan(plan: PlaybackPlan, origin: string): PlaybackPlan {
   const scope = { origin, pathPrefix: '/sessions/media/' };
-  const url = (value: string, field: string) => remembered(origin, 'media', value, () =>
-    parseMediaURL(value, field, scope, parsed =>
-      parsed.origin === origin && parsed.pathname.startsWith(scope.pathPrefix) && !parsed.username && !parsed.password, true).href);
+  const url = (value: string, field: string) => brokerMediaURL(origin, value, field);
   // A sidecar's delivery URL (a subtitle downloaded mid-session too) is made absolute against the server
   // as the track URL is, so a native player can fetch it; one elsewhere is left exactly as it came.
   const delivery = (value: string, field: string) => remembered(origin, 'delivery', value, () => {
@@ -66,7 +76,7 @@ export function mediaPlan(plan: PlaybackPlan, origin: string): PlaybackPlan {
   });
   const track = (value: PlaybackPlan['audioTracks'][number], field: string) => {
     const resolved = value.url ? { ...value, url: url(value.url, `${field}.url`) } : value;
-    return resolved.delivery?.kind === 'external' ? { ...resolved, delivery: { ...resolved.delivery, url: delivery(resolved.delivery.url, `${field}.delivery.url`) } } : resolved;
+    return resolved.delivery?.kind === 'external' ? { ...resolved, delivery: { ...resolved.delivery, url: (imageSubtitleFormat(resolved.delivery.format) ? url : delivery)(resolved.delivery.url, `${field}.delivery.url`) } } : resolved;
   };
   return { ...plan, paths: plan.paths.map((path, index) => {
     const field = `paths[${index}]`;

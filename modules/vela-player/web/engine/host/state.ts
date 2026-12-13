@@ -1,4 +1,4 @@
-import type { CaptionInsets } from '@vela/player-api';
+import type { CaptionInsets, PgsPlaybackWindow, VobSubPlaybackWindow } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './services';
 import { CoreQuality } from '../core/quality';
 import { type OriginalBackend } from '../universal/loader';
@@ -140,6 +140,8 @@ export interface HostTelemetryState {
 export interface HostSurfaceState {
   video: ExtendedVideo;
   captionInsets?: CaptionInsets;
+  pgsWindow?: PgsPlaybackWindow;
+  vobSubWindow?: VobSubPlaybackWindow;
   fullscreenContainer: HTMLElement;
   ambient: boolean;
   /** One tile of a multiview grid: starts muted and never reads or writes the viewer's volume. */
