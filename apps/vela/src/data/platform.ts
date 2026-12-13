@@ -48,10 +48,9 @@ const tvFacts: TvHostFacts = {
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
-// The player's picture keeps focus while a press begun on it is down; without the native hook the
-// player keeps its timed hand-off instead (remote-actions.ts).
 // Apple TV: player focus requests go through the native press scope, which declines one while a press
-// that began inside the player is down. Android TV and phones: the view's own focus, always granted.
+// that began inside the player is down (its press facts also end the player's timed hand-off,
+// remote-actions.ts). Android TV and phones: the view's own focus, always granted.
 setPlayerFocusHost(appleTv
   ? {
       Scope: PlayerPressScope, requestFocus: target => requestPlayerFocus(target), onPressFact: onPlayerPressFact,

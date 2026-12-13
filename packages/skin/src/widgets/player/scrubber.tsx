@@ -24,6 +24,7 @@ import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
 import { TimelineFocusClaim } from './player-focus';
+import { timelineAskBy, timelineByRequest } from './hand-off';
 
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
@@ -57,20 +58,19 @@ interface Props {
 
 export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
-  // A reveal from the kept picture asks for focus through the guarded request instead (chrome.tsx).
+  // A reveal from the kept picture asks for focus through the guarded request instead (chrome.tsx), once
+  // per reveal (hand-off.ts). The branch is taken as the reveal starts and kept until it ends, so the
+  // context going away later (the picture no longer kept) never turns on preferred focus mid-reveal.
   const claimByRequest = useContext(TimelineFocusClaim);
-  const claim = useFocusClaim(preferred && !claimByRequest);
+  const viaRequest = useRef(false);
+  viaRequest.current = timelineByRequest(viaRequest.current, !!preferred, !!claimByRequest);
+  const claim = useFocusClaim(preferred && !viaRequest.current);
   const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
-  // Once per reveal: a later layout (a resize) must not take focus back.
-  const asked = useRef(false);
-  if (!preferred) asked.current = false;
   const laidOut = useRef(false);
-  const askOnce = () => {
-    if (!preferred || asked.current || !claimByRequest || !laidOut.current) return;
-    asked.current = true;
-    claimByRequest(pressRef.current as never);
-  };
-  useEffect(askOnce, [preferred, claimByRequest]);
+  const askRef = useRef(claimByRequest);
+  askRef.current = claimByRequest;
+  const [ask] = useState(() => timelineAskBy(() => askRef.current?.(pressRef.current as never)));
+  useEffect(() => { ask.update({ preferred: !!preferred && viaRequest.current, laidOut: laidOut.current }); }, [preferred, claimByRequest]);
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
   const [target, setTarget] = useState<number | null>(null);
@@ -286,7 +286,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         testID={SCRUBBER_TEST_ID}
         ref={pressRef}
         hasTVPreferredFocus={claim}
-        onLayout={claimByRequest ? () => { laidOut.current = true; askOnce(); } : undefined}
+        onLayout={() => { laidOut.current = true; ask.update({ preferred: !!preferred && viaRequest.current, laidOut: true }); }}
         {...(Platform.OS === 'web' ? { dataSet: { velaFocus: 'timeline' } } : {})}
         onFocus={() => {
           if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: true });

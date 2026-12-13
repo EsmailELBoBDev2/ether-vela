@@ -1,0 +1,88 @@
+// The player's focus hand-offs on a host whose focus requests wait for remote presses (Apple TV), as pure
+// decisions; chrome.tsx carries them out through the shared requests (focus-request.ts). Pure.
+//
+// Back with the controls up starts a hand-off to the picture: the controls stay, mounted and focusable,
+// while the picture's input asks for focus; they hide once it is granted (or the request failed or was
+// dropped: the picture's preferred focus then takes it, as before). A declined request waits for the
+// retry a press fact brings. Anything that takes the player elsewhere meanwhile (a panel, Up Next, a
+// failure, playback ending, the route losing focus, the picture going away, the controls hidden another
+// way) ends the hand-off and lets its request go without hiding. A second Back hides the old way.
+// While a hand-off runs, the chrome does not idle out (hold.ts `active`).
+//
+// A timeline revealed from the kept picture asks for focus the same way, unless a hand-off to the
+// picture runs (it must not replace the picture's request). When the kept picture goes, a timeline
+// request still waiting is let go; a failed or dropped one lets the kept picture go, so focus does not
+// stay on an invisible view.
+import type { FocusRequestOutcome } from './focus-request';
+import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from './remote-actions';
+
+export type HandOffEvent =
+  | { type: 'back'; laidOut: boolean }
+  | { type: 'laidOut' }
+  | { type: 'outcome'; target: string; outcome: FocusRequestOutcome }
+  | { type: 'interrupt' }
+  | { type: 'hidden' }
+  | { type: 'timelineAsk'; kept: boolean }
+  | { type: 'keptGone'; pending: string | null };
+
+export interface HandOffStep {
+  hiding: boolean;
+  /** Ask focus for this target. */
+  claim?: 'picture' | 'timeline';
+  /** Let this player's request go. */
+  release?: boolean;
+  /** Let this player's timeline request go. */
+  releaseTimeline?: boolean;
+  /** Hide the controls. */
+  hide?: boolean;
+  /** Let the kept picture go. */
+  unkeep?: boolean;
+}
+
+export function handOff(state: { hiding: boolean }, event: HandOffEvent): HandOffStep {
+  const { hiding } = state;
+  switch (event.type) {
+    case 'back':
+      if (hiding) return { hiding: false, release: true, hide: true };
+      return event.laidOut ? { hiding: true, claim: 'picture' } : { hiding: true };
+    case 'laidOut':
+      return hiding ? { hiding, claim: 'picture' } : { hiding };
+    case 'outcome':
+      if (event.target === PICTURE_TEST_ID) {
+        return hiding && event.outcome !== 'declined' ? { hiding: false, hide: true } : { hiding };
+      }
+      if (event.target === SCRUBBER_TEST_ID && (event.outcome === 'failed' || event.outcome === 'dropped')) {
+        return { hiding, unkeep: true };
+      }
+      return { hiding };
+    case 'interrupt':
+    case 'hidden':
+      return hiding ? { hiding: false, release: true } : { hiding };
+    case 'timelineAsk':
+      return event.kept && !hiding ? { hiding, claim: 'timeline' } : { hiding };
+    case 'keptGone':
+      return event.pending === SCRUBBER_TEST_ID ? { hiding, releaseTimeline: true } : { hiding };
+  }
+}
+
+/** The timeline's ask, once per reveal: when it is both preferred and laid out, in either order. A later
+ * layout (a resize) asks nothing; preferred turning off starts a new reveal. */
+export function timelineAskBy(ask: () => void): { update(facts: { preferred: boolean; laidOut: boolean }): void } {
+  let asked = false;
+  return {
+    update({ preferred, laidOut }) {
+      if (!preferred) { asked = false; return; }
+      if (asked || !laidOut) return;
+      asked = true;
+      ask();
+    },
+  };
+}
+
+/** Whether the timeline's focus for this reveal goes by request: decided as the reveal starts (preferred
+ * with the request context), kept until preferred turns off, so the context going away mid-reveal never
+ * turns on preferred focus. `previous` is the last answer. */
+export function timelineByRequest(previous: boolean, preferred: boolean, byRequest: boolean): boolean {
+  if (!preferred) return false;
+  return previous || byRequest;
+}

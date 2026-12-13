@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { grantFocus, playerHoldsPressFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
 import { PICTURE_TEST_ID, routePressFocusEvent } from '../src/widgets/player/remote-actions';
 import type { Shortcuts } from '../src/widgets/player/keys';
-import { hidesOnPictureOutcome, keepsStageOnReveal, stageInputFocusable, stageInputMounted, stageStillKept, timelineOnReveal } from '../src/widgets/player/stage-input';
+import { keepsStageOnReveal, stageInputFocusable, stageInputMounted, stageStillKept, timelineOnReveal } from '../src/widgets/player/stage-input';
 
 const host = { visible: false, systemFocus: true, pressFocus: true, holdsPressFocus: true, timelineReady: true };
 
@@ -67,7 +67,7 @@ test('on a host that holds requests for presses, a picture step opens no timed h
   }
 });
 
-test('a second side press ending on the kept picture steps again; the timeline\'s pending request, not a new one, moves focus', () => {
+test('a second side press ending on the kept picture steps again and keeps nothing new', () => {
   try {
     setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
     setPlayerFocusHost(pressHost);
@@ -79,21 +79,13 @@ test('a second side press ending on the kept picture steps again; the timeline\'
     } as unknown as Shortcuts;
     const result = routePressFocusEvent({ eventType: 'right', eventKeyAction: 1, focus: PICTURE_TEST_ID }, actions, null, null, 60);
     expect(result.owner).toBe('picture');
-    // A visible chrome keeps nothing new: the timeline's request is retried as presses end (focus-request.ts).
+    // A visible chrome keeps nothing new; moving focus to the timeline is its request's (hand-off.ts), not routing's.
     expect(keepsStageOnReveal('timeline', { ...host, visible: true })).toBe(false);
     expect(calls).toEqual([5, 'wake:timeline']);
   } finally {
     setPlayerFocusHost({ requestFocus: grantFocus });
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
   }
-});
-
-test('Back hides the controls once the picture\'s request is granted, or has failed or been dropped; a decline waits', () => {
-  expect(hidesOnPictureOutcome('granted')).toBe(true);
-  expect(hidesOnPictureOutcome('declined')).toBe(false);
-  // No way to the picture through the request: hide the old way (the picture's preferred focus takes it).
-  expect(hidesOnPictureOutcome('failed')).toBe(true);
-  expect(hidesOnPictureOutcome('dropped')).toBe(true);
 });
 
 test('while Back hands focus to the picture, its view is mounted and focusable with the controls still up', () => {

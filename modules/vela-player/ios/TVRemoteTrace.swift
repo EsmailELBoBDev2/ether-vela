@@ -1,6 +1,6 @@
 // Lab trace of Apple TV remote presses, installed only by builds with
 // EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE=1 (the JavaScript calls traceRemote). Nothing of it exists otherwise;
-// the sendEvent: wrapper it reads from is TVRemotePresses', present in every Apple TV build.
+// the sendEvent: wrapper it reads from is TVRemotePresses', which only this trace installs.
 // Every line is `[vela-player-remote] {json}` with "src":"native" and `at` in milliseconds of
 // ProcessInfo.systemUptime, the clock of UIPress.timestamp; remoteTraceClock gives the JavaScript the same.
 // The input path only captures values; JSON and logging run on a utility queue.
@@ -122,7 +122,7 @@ enum TVRemoteTrace {
 
     // MARK: App ingress
 
-    /// The application's sendEvent: is wrapped once by TVRemotePresses (in every build); the trace
+    /// The application's sendEvent: is wrapped once by TVRemotePresses (only for this trace); the trace
     /// takes each arrow press event from it before dispatch and snapshots it again after.
     private static func hookSendEvent() -> Bool {
         TVRemotePresses.install()

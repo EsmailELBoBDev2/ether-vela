@@ -2,7 +2,9 @@
 // event before and after UIKit dispatches it: an independent witness of the presses the player's press
 // scope (TVPressScope) reports. The wrapper uses the same method-wrapping pattern TVTextFields uses for
 // UITextField: the original runs exactly once with the same arguments, and every event other than an
-// arrow or Select press event passes straight on. Installed by the trace only; it changes nothing.
+// arrow or Select press event passes straight on. Installed by the trace only (TVRemoteTrace.install,
+// reached through traceRemote, which the JavaScript calls only with EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE=1);
+// it changes nothing.
 #if os(tvOS)
 import ObjectiveC
 import UIKit

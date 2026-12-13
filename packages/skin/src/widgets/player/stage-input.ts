@@ -43,10 +43,3 @@ export function timelineOnReveal(facts: { blocked: boolean; live: boolean; liveS
   if (facts.blocked) return false;
   return facts.live ? facts.liveSeekable : facts.duration > 0;
 }
-
-/** Back with the controls up, on a host whose requests wait for presses: the controls stay until the
- * picture's request is answered. A decline (a press is down) waits for the retry; anything else hides
- * them: granted, or no way through the request (the picture's preferred focus then takes it). */
-export function hidesOnPictureOutcome(outcome: 'granted' | 'declined' | 'failed' | 'dropped'): boolean {
-  return outcome !== 'declined';
-}

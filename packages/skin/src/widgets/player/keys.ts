@@ -219,6 +219,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     if (!holdsBack) return;
     return holdBack(() => {
       const s = latest.current;
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back', action: s.backAction });
       s.activity?.();
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
