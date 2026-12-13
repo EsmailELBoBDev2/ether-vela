@@ -5,10 +5,6 @@
 // are all decoded on the device.
 import AetherEngine
 import AVFoundation
-#if os(tvOS)
-import AVKit
-import UIKit
-#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -87,19 +83,11 @@ enum PlayerCapabilities {
     #if !os(macOS)
     @MainActor
     private static func outputHDRModes() -> AVPlayer.HDRMode {
-        guard AVPlayer.eligibleForHDRPlayback else { return [] }
         #if os(tvOS)
-        // An HDR-capable sink can still be locked to SDR. Keep the system's modes when
-        // it can switch the output for playback, or when the configured output has EDR headroom.
-        if #available(tvOS 16.0, *),
-           let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.keyWindow != nil }),
-           let window = scene.keyWindow,
-           !window.avDisplayManager.isDisplayCriteriaMatchingEnabled,
-           scene.screen.potentialEDRHeadroom <= 1 {
-            return []
-        }
+        return TVHDROutput.modes()
+        #else
+        return AVPlayer.eligibleForHDRPlayback ? AVPlayer.availableHDRModes : []
         #endif
-        return AVPlayer.availableHDRModes
     }
     #endif
 

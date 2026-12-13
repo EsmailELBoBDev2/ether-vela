@@ -13,6 +13,7 @@ Pod::Spec.new do |s|
   s.source         = { :git => 'https://github.com/braedonsaunders/vela.git' }
   s.static_framework = true
   s.source_files   = 'ios/*.swift', 'ios/Visualizer/*.swift'
+  s.tvos.source_files = 'ios/tvOS/*.swift'
   # libass for ASS/SSA as authored, from ass/build.sh (not committed). Without it ASS draws as plain text.
   ass = File.join(__dir__, 'ios', 'ass', 'build')
   if File.exist?(File.join(ass, 'Libass.xcframework'))
