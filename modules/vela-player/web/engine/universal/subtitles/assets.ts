@@ -1,9 +1,12 @@
+import type { AssDialogueEvent, AssDialogueStyle } from './ass-dialogue';
 import manifest from './assets.json';
 import { importModuleURL } from './module-url';
 export const subtitleAssetKey = manifest.assetKey;
 export interface AssRendererPort extends EventTarget {
   createEvent(event: Record<string, unknown>): void;
-  getStyles(callback: (error: Error | null, styles: { Name: string }[]) => void): void;
+  getStyles(callback: (error: Error | null, styles: AssDialogueStyle[]) => void): void;
+  getEvents(callback: (error: Error | null, events: AssDialogueEvent[]) => void): void;
+  setEvent(event: Pick<AssDialogueEvent, 'Text'>, index: number): void;
   _videoWidth: number;
   _videoHeight: number;
   resize(width: number, height: number, top?: number, left?: number): void;

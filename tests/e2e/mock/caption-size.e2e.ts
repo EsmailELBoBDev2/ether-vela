@@ -4,10 +4,18 @@ import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
-test('plain captions preserve the landscape font and keep portrait Fit and Fill the same size', async ({ app, browser, screen }) => {
+test('phone captions meet the portrait floor in Fit and Fill and preserve landscape sizes', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await page.addInitScript(() => {
+    // Emulate a phone's primary input while retaining the same browser context across rotation.
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => query === '(pointer: coarse)' ? {
+      ...matchMedia(query),
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    } as MediaQueryList : matchMedia(query);
     const fillText = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (...args) {
       if (this.canvas.hasAttribute('data-vela-subtitle')) {
@@ -35,6 +43,21 @@ test('plain captions preserve the landscape font and keep portrait Fit and Fill 
   const fixture = await sidecar(null);
 
   const size = () => page.locator('canvas[data-vela-subtitle]').getAttribute('data-caption-font-size');
+  const paintedHeight = () => page.locator('canvas[data-vela-subtitle]').evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+    let first = height;
+    let last = -1;
+    for (let y = 0; y < height; y++) {
+      for (let alpha = (y * width * 4) + 3; alpha < (y + 1) * width * 4; alpha += 4) {
+        if (!pixels[alpha]) continue;
+        first = Math.min(first, y);
+        last = y;
+        break;
+      }
+    }
+    return Math.max(0, last - first + 1) * canvas.getBoundingClientRect().height / height;
+  });
   const mode = () => page.locator('video').first().evaluate(video => video.style.objectFit);
   const toggle = async () => {
     const picture = page.getByTestId('player-picture-button');
@@ -56,10 +79,12 @@ test('plain captions preserve the landscape font and keep portrait Fit and Fill 
     await expect.poll(size).toBe('23.2');
 
     await browser.setViewport({ width: 390, height: 844 });
-    await expect.poll(size).toBe('12.72');
+    await expect.poll(size).toBe('16');
+    await expect.poll(paintedHeight).toBeGreaterThanOrEqual(16);
     await toggle();
     await expect.poll(mode).toBe('contain');
-    await expect.poll(size).toBe('12.72');
+    await expect.poll(size).toBe('16');
+    await expect.poll(paintedHeight).toBeGreaterThanOrEqual(16);
   } finally {
     await app.open('/vela/');
     await sidecar(fixture);

@@ -7,6 +7,7 @@ import Foundation
 
 struct CaptionInsets: Equatable {
     let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat, textHeight: CGFloat
+    let textMinimum: CGFloat
     let authoredWidth: CGFloat, authoredHeight: CGFloat
 
     init(_ fields: [String: Any]? = nil) {
@@ -17,6 +18,7 @@ struct CaptionInsets: Equatable {
         left = points("left"); right = points("right")
         top = points("top"); bottom = points("bottom")
         textHeight = points("textHeight")
+        textMinimum = points("textMinimum")
         authoredWidth = points("authoredWidth"); authoredHeight = points("authoredHeight")
     }
 
