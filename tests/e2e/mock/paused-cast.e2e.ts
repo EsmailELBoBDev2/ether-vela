@@ -115,6 +115,8 @@ for (const layout of [
           const settled = { atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true };
           await expect.poll(probe, { timeout: 3_000 }).toEqual(settled);
           await app.screenshot(`scrub-${layout.name}-${fraction}`);
+          // WebKit can re-run the layout pass while the screenshot is taken: read the settled state again.
+          await expect.poll(probe, { timeout: 3_000 }).toEqual(settled);
           results.push(await probe());
         }
       } finally {
