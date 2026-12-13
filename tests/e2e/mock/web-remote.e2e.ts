@@ -180,6 +180,35 @@ async function openLibraryTab(page: Page) {
   })).toBe(true);
 }
 
+/** The mock's Movies views, named as the place names a focused tab, with Library selected. */
+const LIBRARY_TABS = ['tab:Recommendations:false', 'tab:Library:true', 'tab:Collections:false'];
+
+/** From the selected tab, Right along the named toolbar controls to the last and once more (focus
+ * stays there), Left back to the first, then Right to the selected tab again. Each press must reach
+ * exactly the next named control while the titles keep their offset and the kept card stays drawn
+ * in sight (`onTab` is the place with focus on the selected tab). */
+async function walkToolbar(page: Page, onTab: Place, controls: string[]) {
+  const along = async (key: 'ArrowRight' | 'ArrowLeft', control: string) => {
+    await page.keyboard.press(key);
+    await expect.poll(async () => (await place(page)).control, { message: `${key} to ${control}` }).toBe(control);
+    for (const seen of await frames(page)) expect(seen).toEqual({ ...onTab, control });
+  };
+  // The named list is every remote-focusable control the toolbar draws, in order.
+  expect(await page.evaluate(() => {
+    const toolbar = document.querySelector('[data-testid="library-toolbar"]')!;
+    const name = (window as typeof window & { velaControl(el: Element | null): string }).velaControl;
+    return Array.from(toolbar.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'))
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
+      .map(name);
+  })).toEqual(controls);
+  const at = controls.indexOf(onTab.control);
+  expect(at).toBeGreaterThanOrEqual(0);
+  for (const control of controls.slice(at + 1)) await along('ArrowRight', control);
+  await along('ArrowRight', controls.at(-1)!);
+  for (const control of controls.slice(0, -1).reverse()) await along('ArrowLeft', control);
+  for (const control of controls.slice(1, at + 1)) await along('ArrowRight', control);
+}
+
 /** Signs in, opens Movies' Library tab from Home, loads a second page and focuses a card in it. */
 async function deepLibraryCard(page: Page, screen: Parameters<typeof waitForLaunchDismissal>[0]) {
   await signInRemote(page);
@@ -250,29 +279,8 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
   // titles stay put and drawn. Down from the tab then still returns to the card.
   expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
   await expect(screen.getByRole('tab', 'Library')).toBeFocused();
-  // The toolbar's remote-focusable controls in order, named as the place names the focused one.
-  const controls = await page.evaluate(() => {
-    const toolbar = document.querySelector('[data-testid="library-toolbar"]')!;
-    const name = (window as typeof window & { velaControl(el: Element | null): string }).velaControl;
-    return Array.from(toolbar.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'))
-      .filter(el => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
-      .map(name);
-  });
-  const at = controls.indexOf(onTab.control);
   // The last tab, then Search (Android TV's own search went from Collections to a poster here).
-  expect(controls.slice(at + 1, at + 3)).toEqual(['tab:Collections:false', 'Search this library']);
-  expect(controls).toContain('Filters');
-  expect(controls.some(control => control.startsWith('Sort'))).toBe(true);
-  const along = async (key: 'ArrowRight' | 'ArrowLeft', control: string) => {
-    await page.keyboard.press(key);
-    await expect.poll(async () => (await place(page)).control, { message: `${key} to ${control}` }).toBe(control);
-    for (const seen of await frames(page)) expect(seen).toEqual({ ...onTab, control });
-  };
-  // Press past the last control, then return via the first tab.
-  for (const control of controls.slice(at + 1)) await along('ArrowRight', control);
-  await along('ArrowRight', controls.at(-1)!);
-  for (const control of controls.slice(0, -1).reverse()) await along('ArrowLeft', control);
-  for (const control of controls.slice(1, at + 1)) await along('ArrowRight', control);
+  await walkToolbar(page, onTab, [...LIBRARY_TABS, 'Search this library', 'Filters', 'Sort: Recommended order, Ascending']);
   await page.keyboard.press('ArrowDown');
   await expect.poll(async () => (await place(page)).card).toBe(start.card);
   for (const seen of await frames(page)) expect(seen).toEqual(start);
@@ -327,6 +335,107 @@ test('webOS Back from a Mochi library grid focuses the active tab, and Down retu
   await expect(screen.getByRole('tab', 'Library')).toBeFocused();
   expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
   await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
+});
+
+/** Focuses a grid card `rows` rows down from the first, keeps it, and returns its place once settled. */
+async function keptCard(page: Page, first: string, rows: number) {
+  await focusSettledCard(page, first);
+  await page.evaluate(installPlace);
+  for (let press = 0; press < rows; press++) {
+    const before = await place(page);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await place(page)).card).not.toBe(before.card);
+  }
+  await page.evaluate(() => Object.assign(window, { velaKept: (document.activeElement as HTMLElement).dataset.testid }));
+  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  const start = await place(page);
+  expect(start.card).toBeTruthy();
+  expect(start.shown).toBe(true);
+  return start;
+}
+
+/** Back from the kept card to the selected Library tab, the named walk along the toolbar, and Down to
+ * the same card, with the titles kept throughout. */
+async function backAlongToolbar(page: Page, start: Place, controls: string[]) {
+  const onTab = { card: '', control: 'tab:Library:true', scrollTop: start.scrollTop, shown: true };
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect.poll(async () => (await place(page)).control).toBe(onTab.control);
+  for (const seen of await frames(page)) expect(seen).toEqual(onTab);
+  await walkToolbar(page, onTab, controls);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await place(page)).card).toBe(start.card);
+  for (const seen of await frames(page)) expect(seen).toEqual(start);
+}
+
+/** A fictional Plex server on the app's own origin with one movie section of 120 titles in six
+ * first-letter buckets, signed in through a stored grant (no plex.tv). Its title-ascending grid is
+ * the one the letter jump serves: the mock Ether server has no jump index. */
+async function plexMovies(page: Page, origin: string) {
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const films = letters.flatMap((letter, l) => Array.from({ length: 20 }, (_, i) => ({
+    ratingKey: String(1000 + l * 20 + i), key: `/library/metadata/${1000 + l * 20 + i}`, type: 'movie',
+    title: `${letter} Film ${String(i + 1).padStart(2, '0')}`, year: 2000 + i,
+  })));
+  await page.route(url => url.origin === origin && url.pathname !== '/vela' && !url.pathname.startsWith('/vela/'), route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    const identity = { machineIdentifier: 'mock-plex', version: 'mock' };
+    const start = Number(url.searchParams.get('X-Plex-Container-Start') ?? 0);
+    const size = Number(url.searchParams.get('X-Plex-Container-Size') ?? 100);
+    const container = path === '/identity' ? identity
+      : path === '/' ? { ...identity, friendlyName: 'Mock Plex' }
+      : path === '/library/sections' ? { size: 1, Directory: [{ key: '1', type: 'movie', title: 'Plex Movies' }] }
+      : path === '/library/sections/1/all' ? { size: Math.max(0, Math.min(size, films.length - start)), totalSize: films.length, offset: start, librarySectionID: 1, Metadata: films.slice(start, start + size) }
+      : path === '/library/sections/1/firstCharacter' ? { size: letters.length, Directory: letters.map(letter => ({ key: letter, title: letter, size: 20 })) }
+      : { size: 0, Directory: [], Metadata: [] };
+    return route.fulfill({ json: { MediaContainer: container } });
+  });
+  await page.evaluate(() => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    localStorage.setItem('vela.servers', JSON.stringify({ selectedId: id, servers: [
+      { id, name: 'Mock Plex', kind: 'plex', origin: location.origin, basePath: '/', machineIdentifier: 'mock-plex' },
+    ] }));
+    localStorage.setItem('vela.server-sessions', JSON.stringify({ [id]: {
+      accessToken: 'mock-pms-grant', refreshToken: '', expiresAt: '9999-12-31T23:59:59Z',
+      viewer: { id: 'mock-plex-owner', name: 'Mock Plex Owner', policyRevision: 'plex' },
+    } }));
+  });
+}
+
+test('webOS Back from a title-sorted grid reaches Jump along the toolbar and back, keeping the grid', async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  await plexMovies(page, origin);
+  await installRemote(page);
+  await app.open('/vela/library/1?view=library');
+  await waitForLaunchDismissal(screen);
+  // Jump is offered only for an unfiltered title-ascending grid with at least two letters.
+  await expect.poll(() => page.getByTestId('library-jump').filter({ visible: true }).count()).toBe(1);
+  const start = await keptCard(page, 'title-1000', 4);
+  expect(start.scrollTop).toBeGreaterThan(0);
+  await backAlongToolbar(page, start, ['tab:Recommended:false', 'tab:Library:true', 'tab:Collections:false',
+    'Search this library', 'Filters', 'Sort: Title, Ascending', 'Jump to letter']);
+  expect(await page.getByRole('button', { name: 'Clear all', exact: true }).count()).toBe(0);
+});
+
+test('webOS Back from a grid with two filters reaches Clear all along the toolbar and back, keeping the grid', async ({ app, browser, screen }) => {
+  // 720p, so the filtered titles still scroll under the pinned toolbar.
+  await browser.setViewport({ width: 1280, height: 720 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await app.open('/vela/library/movies?view=library&played=false&year=2012');
+  await waitForLaunchDismissal(screen);
+  await expect.poll(() => page.getByRole('button', { name: 'Clear all', exact: true }).filter({ visible: true }).count()).toBe(1);
+  const first = await page.locator('[data-vela-library-grid] [data-testid^="title-"]').filter({ visible: true }).first().getAttribute('data-testid');
+  const start = await keptCard(page, first!, 1);
+  expect(start.scrollTop).toBeGreaterThan(0);
+  // Active filters and Jump never show together (library-query.ts jumpIndexEligible).
+  await backAlongToolbar(page, start, [...LIBRARY_TABS, 'Search this library', 'Filters, 2 active',
+    'Sort: Recommended order, Ascending', 'Remove Unwatched', 'Remove 2012', 'Clear all']);
+  expect(await page.getByTestId('library-jump').count()).toBe(0);
 });
 
 /** Picks a skin from the profile menu's Appearance list. */
@@ -939,6 +1048,10 @@ for (const skin of ['Cinematic', 'Mochi', 'Lounge', 'Index']) {
     await page.keyboard.press('ArrowLeft');
     await expect(screen.getByRole('link', skin === 'Index' ? 'Movies' : 'Vela home')).toBeFocused();
 
+    // Sort ends this toolbar: the mock's unfiltered grid offers no Jump and no filter chips. The
+    // title-sorted and the filtered grids above end at Jump and at Clear all.
+    expect(await page.getByTestId('library-jump').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Clear all', exact: true }).count()).toBe(0);
     const last = page.getByTestId('library-sort');
     await last.focus();
     await page.evaluate(installPlace);
