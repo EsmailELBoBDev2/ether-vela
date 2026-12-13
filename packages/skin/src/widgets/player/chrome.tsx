@@ -52,7 +52,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, guardRemoteFocus, reportsFocusGuard, reportsFocusMoves, reportsPressFocus, systemTvFocus, type FocusMove } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, guardRemoteFocus, playerFocusHost, reportsFocusGuard, reportsFocusMoves, reportsPressFocus, systemTvFocus, type FocusMove } from '../../tv-focus';
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -757,7 +757,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     return () => guardRemoteFocus(null);
   }, [stageInput]);
 
-  return (
+  // The host's press scope (Apple TV) is the native ancestor of the picture and every control; other
+  // hosts add no view.
+  const PressScope = playerFocusHost().Scope;
+  const chrome = (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
       nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
@@ -932,6 +935,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       </SheetModal>
     </View>
   );
+  return PressScope ? <PressScope style={StyleSheet.absoluteFill} pointerEvents="box-none">{chrome}</PressScope> : chrome;
 }
 
 const styles = StyleSheet.create({

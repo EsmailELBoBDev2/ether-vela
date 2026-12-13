@@ -1,5 +1,5 @@
-import { useSyncExternalStore, type ComponentRef } from 'react';
-import type { TVFocusGuideView } from 'react-native';
+import { useSyncExternalStore, type ComponentRef, type ComponentType } from 'react';
+import type { TVFocusGuideView, ViewProps } from 'react-native';
 
 // React Native TV forwards the View ref with requestTVFocus, which is missing from its generated type.
 export type TvFocusGuideRef = ComponentRef<typeof TVFocusGuideView> & { requestTVFocus?(): void };
@@ -151,6 +151,23 @@ export function reportsFocusGuard(): boolean {
  * host without the guard. */
 export function guardRemoteFocus(id: string | null, handoff: string | null = null, controls: readonly string[] = []): void {
   remoteFocusGuard?.(id, id === null ? null : handoff, id === null ? [] : controls);
+}
+
+/** What the host supplies to the player for its remote focus. `Scope` wraps the player's picture and
+ * controls: on Apple TV a native view whose recognizers note each press that begins inside the player;
+ * without it the player renders a plain View. */
+export interface PlayerFocusHost {
+  Scope?: ComponentType<ViewProps>;
+}
+let playerHost: PlayerFocusHost = {};
+
+/** Called once at host startup. */
+export function setPlayerFocusHost(host: PlayerFocusHost): void {
+  playerHost = { ...host };
+}
+
+export function playerFocusHost(): PlayerFocusHost {
+  return playerHost;
 }
 
 export function menuPressReachesBackHandler(): boolean {

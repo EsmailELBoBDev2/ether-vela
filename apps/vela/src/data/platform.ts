@@ -5,8 +5,8 @@ import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
 import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, guardPlayerRemoteFocus, installPlayerFocusGuard, onPlayerFocusMove, remoteTraceClock, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
-import { noteInput, reportFocusMove, setRemoteFocusGuard, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, guardPlayerRemoteFocus, installPlayerFocusGuard, onPlayerFocusMove, PlayerPressScope, remoteTraceClock, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
+import { noteInput, reportFocusMove, setPlayerFocusHost, setRemoteFocusGuard, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
 import { screenArtWidth } from '../render-tier';
@@ -51,6 +51,7 @@ setTvHostFacts(tvFacts);
 // The player's picture keeps focus while a press begun on it is down; without the native hook the
 // player keeps its timed hand-off instead (remote-actions.ts).
 if (appleTv) {
+  setPlayerFocusHost({ Scope: PlayerPressScope });
   void installPlayerFocusGuard().then(installed => { if (installed) setRemoteFocusGuard(guardPlayerRemoteFocus); }, () => {});
 }
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);

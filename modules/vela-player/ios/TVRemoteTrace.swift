@@ -86,7 +86,29 @@ enum TVRemoteTrace {
             MainActor.assumeIsolated { if let window { scan(window) } }
         })
         for window in windows() { scan(window) }
-        trace(["ev": "installed", "sendEvent": application, "focusGuard": TVRemotePresses.guarding, "emitter": emitter, "recognizers": recognizerCount])
+        // The player's press scope (TVPressScope): its recognizers' facts, in the ingress line's fields.
+        TVPressScope.trace = { fact, press, recognizer in scopeFact(fact, press, recognizer) }
+        TVPressScope.traceReset = { recognizer, listed in
+            let menu = recognizer.allowedPressTypes.contains(NSNumber(value: UIPress.PressType.menu.rawValue))
+            trace(["ev": "scope-reset", "listed": listed, "state": stateName(recognizer.state), "recognizer": menu ? "menu" : "keys"])
+        }
+        trace(["ev": "installed", "sendEvent": application, "focusGuard": TVRemotePresses.guarding, "emitter": emitter,
+               "recognizers": recognizerCount, "pressScope": true])
+    }
+
+    /// A press scope fact, logged as `ingress-scope` with the fields of an `ingress` line (pressId is the
+    /// scope's own id) so the two can be matched press for press; `before.at` is when the recognizer saw it.
+    private static func scopeFact(_ fact: TVPressFact, _ press: UIPress, _ recognizer: UIGestureRecognizer) {
+        trace([
+            "ev": "ingress-scope",
+            "pressId": fact.id,
+            "press": fact.type,
+            "phase": fact.phase,
+            "pressAt": fact.at,
+            "origin": fact.origin,
+            "state": stateName(recognizer.state),
+            "before": ["at": now(), "responder": describe(press.responder), "focus": focusedItem()],
+        ])
     }
 
     // MARK: App ingress

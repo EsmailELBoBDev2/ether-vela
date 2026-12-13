@@ -2,12 +2,12 @@
 // contract (packages/player-api). Props are typed objects; events carry the shapes of
 // modules/vela-player/web/engine/model.ts. Media credentials go to the native side through VelaPlayer only.
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
-import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { liveStart } from './live-start';
 import { redactMediaError } from './media-error';
 import { nativeAudioCapabilities, withAudioPlayback } from './audio';
 import { Platform } from 'react-native';
-import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
+import type { NativeSyntheticEvent, StyleProp, ViewProps, ViewStyle } from 'react-native';
 import type {
   CaptionInsets,
   Command,
@@ -89,6 +89,10 @@ interface NativeViewProps {
 const nativeModule = requireNativeModule<NativeModule>('VelaPlayer');
 const NativeView = requireNativeViewManager<NativeViewProps>('VelaPlayer');
 const apple = Platform.OS === 'ios';
+/** Apple TV: the native view that notes each remote press beginning inside it (TVPressScope.swift), for
+ * the player to wrap its picture and controls in. Other hosts have none. */
+export const PlayerPressScope: ComponentType<ViewProps> | undefined = apple && Platform.isTV
+  ? requireNativeViewManager<ViewProps>('VelaPlayer', 'TVPressScope') : undefined;
 export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
 export const reportsPlayerPressFocus = () => nativeModule.reportsPressFocus === true;
 export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === true;

@@ -403,5 +403,12 @@ public final class VelaPlayerModule: Module {
                 view.setServerError(failure)
             }
         }
+        #if os(tvOS)
+        // The native ancestor of the player's picture and controls (TVPressScope). VelaPlayerView stays
+        // the first view: it is the module's default one.
+        View(TVPressScope.self) {
+            ViewName("TVPressScope")
+        }
+        #endif
     }
 }
