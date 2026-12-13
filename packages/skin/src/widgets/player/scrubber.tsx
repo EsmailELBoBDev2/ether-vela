@@ -25,6 +25,7 @@ import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from
 import { useFocusClaim } from '../common/focus-claim';
 import { TimelineFocusClaim } from './player-focus';
 import { timelineAskBy, timelineByRequest } from './hand-off';
+import { playerBackSteps } from './back-steps';
 
 const PAGE_SECONDS = 60;
 /** TV: the presses stop for this long, then the timeline seeks. */
@@ -214,6 +215,8 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   });
 
   useRemote(event => {
+    // A Back hand-off press (back-steps.ts) steps through the hand-off: held, it does not repeat here.
+    if (playerBackSteps().swallows(event)) return;
     const action = scrubberRemoteAction(event, focused, remoteDisabled);
     switch (action?.type) {
       case 'step': step(action.direction); break;

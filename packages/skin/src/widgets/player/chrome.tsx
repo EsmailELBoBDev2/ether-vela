@@ -261,6 +261,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     interrupt();
     lastStep.current = null;
     setTapped(null);
+    playerBackSteps().reset();
   }, [watching]);
   // A focus hand-off to the picture is running (hand-off.ts): the chrome does not idle out meanwhile.
   const [hiding, setHiding] = useState(false);
@@ -538,8 +539,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (step.claim === 'picture') requests.claim(PICTURE_TEST_ID, pictureRef.current, focusOwner);
     if (step.claim === 'timeline') requests.claim(SCRUBBER_TEST_ID, timelineRef.current, focusOwner);
     if (step.unkeep) setStageKept(false);
-    // The Back hand-off's steps (back-steps.ts): no press joins after the grant, and a step due is taken
-    // once the controls have hidden (keys.ts); any other end of the hand-off drops them.
+    // The Back hand-off's steps (back-steps.ts): a window counts once its Back hides through this hand-off;
+    // the grant lets keys.ts take its steps; any other end of the hand-off drops them.
+    if (event.type === 'back' && step.hiding) playerBackSteps().handOffBegan();
     if (event.type === 'outcome' && event.target === PICTURE_TEST_ID && step.hide && event.outcome === 'granted') playerBackSteps().granted();
     else if (event.type === 'interrupt' || (!step.hiding && (step.release || step.hide))) playerBackSteps().abandoned();
     if (step.hide) {
@@ -595,6 +597,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     liveKey: live.live || live.archive ? live.key : undefined,
     liveSteps: !!rewind,
     alertKey: takeToastKey,
+    elsewhere: () => elsewhereRef.current,
+    pictureKept: () => keptRef.current,
   }, remoteTimeline);
 
   const tv = look.tv && Platform.isTV;

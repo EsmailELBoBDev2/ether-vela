@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backSteps, windowStepEvent } from '../src/widgets/player/back-steps';
+import { backStepReadiness, backSteps, windowStepEvent } from '../src/widgets/player/back-steps';
 import { routePressFocusEvent, PICTURE_TEST_ID } from '../src/widgets/player/remote-actions';
 import { keepsStageOnReveal } from '../src/widgets/player/stage-input';
 import { grantFocus, setPlayerFocusHost, setTvHostFacts } from '../src/tv-focus';
@@ -14,19 +14,26 @@ const fact = (id: number, type: string, phase: PlayerPressFact['phase'], origin 
   ({ id, type, phase, origin, at: at++ });
 const key = (eventType: string, eventKeyAction = 1) => ({ eventType, eventKeyAction });
 
+// The harness stands in for the chrome and keys.ts: a Menu end that opens the window is followed by the
+// Back's hand-off (hiding); the picture is granted at ['granted'] (and at the end, if nothing ended the
+// hand-off), the controls hide with it, and the steps are taken then, through the picture-step path.
 function replay(steps: (['fact', PlayerPressFact, boolean?] | ['key', { eventType: string; eventKeyAction: number }] | ['granted'] | ['abandoned'])[]) {
   const b = backSteps();
   const seeks: number[] = [];
   const ordinary: string[] = [];
+  let hidden = false;
+  let ended = false;
+  const take = () => { for (const d of b.takeSteps(true, hidden)) seeks.push(d); };
   for (const step of steps) {
-    if (step[0] === 'fact') b.fact(step[1], step[2] ?? true);
-    else if (step[0] === 'key') { if (!b.swallows(step[1])) ordinary.push(step[1].eventType); }
-    else if (step[0] === 'granted') b.granted();
-    else b.abandoned();
-    // keys.ts takes a due step once the controls have hidden; here, at once.
-    const due = b.takeStep();
-    if (due) seeks.push(due);
+    if (step[0] === 'fact') {
+      b.fact(step[1], step[2] ?? true);
+      if (step[1].type === 'menu' && step[1].phase === 'ended' && (step[2] ?? true)) { b.handOffBegan(); hidden = false; ended = false; }
+    } else if (step[0] === 'key') { if (!b.swallows(step[1])) ordinary.push(step[1].eventType); }
+    else if (step[0] === 'granted') { b.granted(); hidden = true; ended = true; }
+    else { b.abandoned(); ended = true; }
+    take();
   }
+  if (!ended) { b.granted(); hidden = true; take(); }
   return { seeks, ordinary };
 }
 
@@ -80,7 +87,7 @@ test('up, down and select in the hand-off are ordinary navigation', () => {
 
 test('a long press (held past the long-press recognizer) steps nothing', () => {
   const r = replay([...back(), ['fact', fact(2, 'right', 'began')], ['key', key('longRight', 0)], ['key', key('longRight', 1)], ['fact', fact(2, 'right', 'ended')]]);
-  expect(r).toEqual({ seeks: [], ordinary: ['longRight', 'longRight'] });
+  expect(r).toEqual({ seeks: [], ordinary: [] });
 });
 
 test('no window without a Back that hides the controls, after the picture is granted, or once abandoned', () => {
@@ -107,8 +114,7 @@ test('a press in the window still steps when it ends after the grant (the grant 
 });
 
 test('the swallow decision is the same for every listener of one key event', () => {
-  const b = backSteps();
-  b.fact(fact(1, 'menu', 'ended'), true);
+  const b = windowWith();
   b.fact(fact(2, 'right', 'began'), true);
   const event = key('right');
   expect(b.swallows(event)).toBe(true);
@@ -129,18 +135,120 @@ test('an ended press whose key event never came stops swallowing at the next pre
     .toEqual({ seeks: [1], ordinary: ['right'] });
 });
 
-test('a window step is due once, kept until taken, and an abandoned hand-off drops it', () => {
-  const b = backSteps();
+// Deferred taking, as keys.ts does it: the steps wait for the grant and the hide.
+function windowWith(b = backSteps()) {
   b.fact(fact(1, 'menu', 'ended'), true);
+  b.handOffBegan();
+  return b;
+}
+
+test('no step is taken before the picture is granted, however ready the caller says it is', () => {
+  const b = windowWith();
   b.fact(fact(2, 'right', 'began'), true);
   b.fact(fact(2, 'right', 'ended'), true);
-  expect(b.takeStep()).toBe(1);
-  expect(b.takeStep()).toBe(null);
-  b.fact(fact(3, 'menu', 'ended'), true);
-  b.fact(fact(4, 'left', 'began'), true);
-  b.fact(fact(4, 'left', 'ended'), true);
-  b.abandoned();
-  expect(b.takeStep()).toBe(null);
+  expect(b.takeSteps(true, true)).toEqual([]);
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([1]);
+  expect(b.takeSteps(true, true)).toEqual([]);
+});
+
+test('two window arrows before the grant: both key events swallowed, two steps in press order, once', () => {
+  const b = windowWith();
+  b.fact(fact(2, 'right', 'began'), true);
+  b.fact(fact(2, 'right', 'ended'), true);
+  expect(b.swallows(key('right'))).toBe(true);
+  b.fact(fact(3, 'left', 'began', 'player-scrub'), true);
+  b.fact(fact(3, 'left', 'ended', 'player-scrub'), true);
+  expect(b.swallows(key('left'))).toBe(true);
+  b.granted();
+  // Granted, not yet hidden: nothing yet.
+  expect(b.takeSteps(true, false)).toEqual([]);
+  expect(b.takeSteps(true, true)).toEqual([1, -1]);
+  expect(b.takeSteps(true, true)).toEqual([]);
+});
+
+test('a window press that ends after the grant and the hide steps at once when the picture is kept, else not at all', () => {
+  const late = (ready: boolean) => {
+    const b = windowWith();
+    b.fact(fact(2, 'right', 'began'), true);
+    b.fact(fact(3, 'left', 'began'), true);
+    b.fact(fact(2, 'right', 'ended'), true);
+    b.granted();
+    expect(b.takeSteps(true, true)).toEqual([1]);
+    b.fact(fact(3, 'left', 'ended'), true);
+    const now = b.takeSteps(true, ready);
+    // Not ready now (the full controls came back): dropped, not kept for a later hide.
+    return [now, b.takeSteps(true, true)];
+  };
+  expect(late(true)).toEqual([[-1], []]);
+  expect(late(false)).toEqual([[], []]);
+});
+
+test('a hand-off interrupted between the step falling due and its taking steps nothing, then or later', () => {
+  const b = windowWith();
+  b.fact(fact(2, 'right', 'began'), true);
+  b.fact(fact(2, 'right', 'ended'), true);
+  b.granted();
+  // The player went elsewhere (a panel, Up Next, the route) before keys.ts took it.
+  expect(b.takeSteps(false, true)).toEqual([]);
+  expect(b.takeSteps(true, true)).toEqual([]);
+  // abandoned() alone drops it too.
+  const c = windowWith();
+  c.fact(fact(2, 'left', 'began'), true);
+  c.fact(fact(2, 'left', 'ended'), true);
+  c.abandoned();
+  c.granted();
+  expect(c.takeSteps(true, true)).toEqual([]);
+});
+
+test('teardown, a new title or the background resets everything: no step at a later hide', () => {
+  const b = windowWith();
+  b.fact(fact(2, 'right', 'began'), true);
+  b.fact(fact(2, 'right', 'ended'), true);
+  b.reset();
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([]);
+  // And a later arrow is ordinary.
+  b.fact(fact(3, 'right', 'began'), true);
+  expect(b.swallows(key('right'))).toBe(false);
+});
+
+test('a Menu end with no hand-off after it never swallows: the window closes at the first arrow key event', () => {
+  const b = backSteps();
+  b.fact(fact(1, 'menu', 'ended'), true);
+  b.fact(fact(2, 'right', 'began', 'player-scrub'), true);
+  // Timeline scrubbing, held and tapped, stays the timeline's.
+  expect(b.swallows(key('longRight', 0))).toBe(false);
+  b.fact(fact(2, 'right', 'ended', 'player-scrub'), true);
+  expect(b.swallows(key('right'))).toBe(false);
+  b.fact(fact(3, 'right', 'began', 'player-scrub'), true);
+  b.fact(fact(3, 'right', 'ended', 'player-scrub'), true);
+  expect(b.swallows(key('right'))).toBe(false);
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([]);
+});
+
+test('a held window arrow on the timeline: its long key events are the window\'s (no timeline repeat), an ordinary timeline hold is not', () => {
+  const b = windowWith();
+  b.fact(fact(2, 'right', 'began', 'player-scrub'), true);
+  expect(b.swallows(key('longRight', 0))).toBe(true);
+  b.fact(fact(2, 'right', 'ended', 'player-scrub'), true);
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([]);
+  const settled = backSteps();
+  settled.fact(fact(5, 'right', 'began', 'player-scrub'), true);
+  expect(settled.swallows(key('longRight', 0))).toBe(false);
+});
+
+test('whether keys.ts may take the steps now: the player active and not elsewhere; the controls hidden or the picture kept', () => {
+  const s = { visible: false, menuOpen: false };
+  expect(backStepReadiness(s)).toEqual({ eligible: true, ready: true });
+  expect(backStepReadiness({ ...s, visible: true })).toEqual({ eligible: true, ready: false });
+  expect(backStepReadiness({ ...s, visible: true, pictureKept: () => true })).toEqual({ eligible: true, ready: true });
+  for (const off of [{ active: false }, { menuOpen: true }, { infoOpen: true }, { stepBlocked: true }, { elsewhere: () => true }, { liveKey: () => true }]) {
+    expect(backStepReadiness({ ...s, ...off }).eligible).toBe(false);
+  }
+  expect(backStepReadiness({ ...s, liveKey: () => true, liveSteps: true }).eligible).toBe(true);
 });
 
 test('a window step is an ordinary picture step: the same seek and timeline reveal, and the picture is kept', () => {

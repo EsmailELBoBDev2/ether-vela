@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
 import { isTvFormFactor, playerFocusHost, reportsPressFocus, type FocusMove } from '../../tv-focus';
-import { playerBackSteps, windowStepEvent } from './back-steps';
+import { backStepReadiness, playerBackSteps, windowStepEvent } from './back-steps';
 import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
@@ -50,6 +50,10 @@ export interface Shortcuts {
   liveSteps?: boolean;
   /** A standing alert toast takes play/pause for its Watch; answers whether it took the press. */
   alertKey?(): boolean;
+  /** The player is elsewhere now (Up Next, a failure, info, a menu, the route left, ended). */
+  elsewhere?(): boolean;
+  /** The picture is kept through a timeline reveal now. */
+  pictureKept?(): boolean;
 }
 
 function typing(target: EventTarget | null): boolean {
@@ -232,20 +236,29 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   }, [holdsBack]);
 
   // The Back hand-off's steps (back-steps.ts): a Left or Right begun on a control while the controls hand
-  // focus to the picture is the first step. It is taken once the controls have hidden, routed as the same
-  // press on the picture: the same seek and timeline reveal a picture step makes.
-  useEffect(() => playerFocusHost().onPressFact?.(fact => {
-    const s = latest.current;
-    playerBackSteps().fact(fact, s.active !== false && s.backAction === 'controls');
-  }), []);
+  // focus to the picture is the first step. The steps are taken once the picture was granted and the
+  // controls have hidden (or, ending later, while the picture is kept), each routed as the same press on the
+  // picture: the same seek and timeline reveal a picture step makes. Whether the player may step is read
+  // as it is now (this runs before the chrome's own effects for the same render).
+  const takeBackSteps = () => {
+    const { eligible, ready } = backStepReadiness(latest.current);
+    for (const direction of playerBackSteps().takeSteps(eligible, ready)) {
+      const result = routePressFocusEvent(windowStepEvent(direction), latest.current, timeline.current, handoff.current, performance.now());
+      handoff.current = result.handoff;
+      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back-step', direction, owner: result.owner ?? null });
+    }
+  };
   useEffect(() => {
-    if (visible) return;
-    const direction = playerBackSteps().takeStep();
-    if (!direction) return;
-    const result = routePressFocusEvent(windowStepEvent(direction), latest.current, timeline.current, handoff.current, performance.now());
-    handoff.current = result.handoff;
-    if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-back-step', direction, owner: result.owner ?? null });
-  }, [visible]);
+    const steps = playerBackSteps();
+    const facts = playerFocusHost().onPressFact?.(fact => {
+      const s = latest.current;
+      steps.fact(fact, s.active !== false && s.backAction === 'controls');
+      takeBackSteps();
+    });
+    const background = playerFocusHost().onBackground?.(() => steps.reset());
+    return () => { facts?.(); background?.(); steps.reset(); };
+  }, []);
+  useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
 
   useRemote(event => {
     const actions = latest.current;

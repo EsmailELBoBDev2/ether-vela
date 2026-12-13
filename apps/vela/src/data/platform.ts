@@ -49,8 +49,8 @@ const tvFacts: TvHostFacts = {
 };
 setTvHostFacts(tvFacts);
 // Apple TV: player focus requests go through the native press scope, which declines one while a press
-// that began inside the player is down (its press facts also end the player's timed hand-off,
-// remote-actions.ts). Android TV and phones: the view's own focus, always granted.
+// that began inside the player is down; its press facts drive the retries and the Back hand-off's steps
+// (focus-request.ts, back-steps.ts). Android TV and phones: the view's own focus, always granted.
 setPlayerFocusHost(appleTv
   ? {
       Scope: PlayerPressScope, requestFocus: target => requestPlayerFocus(target), onPressFact: onPlayerPressFact,
