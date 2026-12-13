@@ -58,6 +58,7 @@ final class PlaybackClient {
     private var remoteHLSItemStatus: NSKeyValueObservation?
     /// The display refused this load's server HLS before its first frame.
     private var displayRejection: Int?
+    private var loggedRemoteVariant: String?
     private var captionDiscovery: Task<Void, Never>?
     private var captionSelectionObservation: AnyCancellable?
     private var captionItem: AVPlayerItem?
@@ -434,6 +435,7 @@ final class PlaybackClient {
             self.remoteHLSReadErrors = nil
             self.remoteHLSItemStatus = nil
             self.displayRejection = nil
+            self.loggedRemoteVariant = nil
             self.lastRemoteHLSItem = nil
             self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
@@ -1250,6 +1252,15 @@ final class PlaybackClient {
         if variant != (properties["hls-variant"] as? HLSVariant) {
             emit("hls-variant", variant)
         }
+        #if os(tvOS)
+        if engine.videoRoute == .remoteBypass, let item {
+            let format = "\(engine.videoFormat)", height = Int(item.presentationSize.height)
+            if loggedRemoteVariant != "\(format) \(height)" {
+                loggedRemoteVariant = "\(format) \(height)"
+                TVHDROutput.logRemoteVariant(format: format, height: height)
+            }
+        }
+        #endif
     }
 
     private func reportVideoFrame(at time: Double) {

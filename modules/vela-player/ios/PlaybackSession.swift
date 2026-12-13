@@ -438,6 +438,9 @@ final class PlaybackSession {
             client.declinesSoftwareEscalation = path.isOriginalFile && path.originalVideo?.dvProfile != nil
                 && declared == .hdrUnproven
             client.watchesDisplayRefusal = declared.declaresHDR && path.intendsHDRDelivery
+            if path.transport == "hls", !(path.original == true) {
+                TVHDROutput.logServerStart(probe: declared, ranges: path.statedRanges, intendsHDR: path.intendsHDRDelivery)
+            }
         }
         #endif
         client.setCaptionInsets(captionInsets)
@@ -671,6 +674,7 @@ final class PlaybackSession {
         #if os(tvOS)
         guard !ambient, tile == nil, !state.hasFrame else { return false }
         guard askForFreshPlan("display refused the HDR stream (\(code))", hdrRefused: true) else { return false }
+        TVHDROutput.logRefusal(code: code)
         return true
         #else
         return false

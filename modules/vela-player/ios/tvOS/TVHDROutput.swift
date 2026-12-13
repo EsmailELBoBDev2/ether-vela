@@ -22,6 +22,7 @@ enum TVHDROutput {
         lastState = state
         let output = state.declaresHDR ? modes : []
         logger.info("""
+            outputState=\(state.rawValue, privacy: .public) \
             eligibleForHDRPlayback=\(eligible) availableHDRModes=\(modes.rawValue) \
             potentialEDRHeadroom=\(potential.map { String(describing: $0) } ?? "unknown", privacy: .public) \
             currentEDRHeadroom=\(current.map { String(describing: $0) } ?? "unknown", privacy: .public) \
@@ -34,6 +35,22 @@ enum TVHDROutput {
     /// Whether the display is switching modes now, as the engine checks before it trusts a refusal.
     static var switchingModes: Bool {
         keyWindow?.avDisplayManager.isDisplayModeSwitchInProgress == true
+    }
+
+    /// A server HLS start: the output state of the latest probe, the ranges its plan states, and the intended
+    /// delivery read from them.
+    static func logServerStart(probe: TVHDROutputState, ranges: String, intendsHDR: Bool) {
+        logger.info("serverStart lastProbe=\(probe.rawValue, privacy: .public) \(ranges, privacy: .public) intendedHDR=\(intendsHDR)")
+    }
+
+    /// A server HDR start the display refused, restarting once in SDR.
+    static func logRefusal(code: Int) {
+        logger.info("hdrRefusal code=\(code) restart=sdr")
+    }
+
+    /// The variant AVPlayer is playing from a server HLS master, whenever its size or video format changes.
+    static func logRemoteVariant(format: String, height: Int) {
+        logger.info("remoteVariant videoFormat=\(format, privacy: .public) height=\(height) state=\(lastState.rawValue, privacy: .public)")
     }
 
     private static var keyWindow: UIWindow? {
