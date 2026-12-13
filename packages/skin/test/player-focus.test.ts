@@ -1,6 +1,9 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { preferFocus, type FocusRequestResult, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../src/tv-focus';
-import { playerRemote } from '../src/widgets/player/player-focus';
+
+// The adapter module also holds the controls' focus hook, which reads the platform.
+mock.module('react-native', () => ({ Platform: { isTV: true, OS: 'ios' } }));
+const { playerRemote } = await import('../src/widgets/player/player-focus');
 import type { FocusRequestOutcome } from '../src/widgets/player/focus-request';
 
 /** One host with two mounted players: requests name their scope; facts carry the scope they began in. */

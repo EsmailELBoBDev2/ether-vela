@@ -21,7 +21,7 @@ import { sheetReturnTarget } from '../common/sheet-focus';
 import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
-import { PlayerRemoteContext, playerRemote, TimelineFocusClaim, type PlayerFocusReport } from './player-focus';
+import { picturePreferredFocus, PlayerRemoteContext, playerRemote, TimelineFocusClaim, type PlayerFocusReport } from './player-focus';
 import { handOff, playerElsewhere, type HandOffEvent } from './hand-off';
 import { InfoCard } from './info-card';
 import { playbackInfoLayout } from './info-layout';
@@ -843,9 +843,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
 
   // Kept only while the timeline is still a hand-off target, rechecked each render (stage-input.ts).
   const kept = stageStillKept(stageKept, timelineFacts);
-  const stageInput = stageInputMounted({ tv: isTvFocus(), visible: idle.visible, kept: kept || hiding, upNext: showUpNext, failed: !!failed });
+  const stageInput = stageInputMounted({ tv: Platform.isTV, visible: idle.visible, kept: kept || hiding, upNext: showUpNext, failed: !!failed });
   // Kept through a reveal, the view is no destination of its own for accessibility.
-  const stageHidden = isTvFocus() && idle.visible && stageInput;
+  const stageHidden = Platform.isTV && idle.visible && stageInput;
   useLayoutEffect(() => {
     if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', mounted: stageInput, kept });
     if (!stageInput || !kept) setStageKept(false);
@@ -908,7 +908,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         accessibilityElementsHidden={stageHidden || undefined}
         importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.
-        hasTVPreferredFocus={isTvFocus() && !skip && !idle.visible}
+        hasTVPreferredFocus={picturePreferredFocus(!skip && !idle.visible)}
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>

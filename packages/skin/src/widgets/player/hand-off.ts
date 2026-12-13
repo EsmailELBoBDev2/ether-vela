@@ -107,12 +107,3 @@ export function playerElsewhere(facts: {
 }): boolean {
   return facts.upNext || facts.failed || facts.info || facts.menuOpen || !facts.routeFocused || facts.ended;
 }
-
-/** How a reveal's timeline is focused, one way per host. `byRequest` (timelineByRequest): revealed from the
- * kept picture on a host that waits for presses, so asked through the player's request once preferred and
- * laid out, and not preferred. Otherwise by its preferred focus as it mounts or turns preferred
- * (focus-claim.ts, the host's focus operation as before); a host that does not wait for presses also claims
- * it through the player's requests, granted at once with no focus call (preferFocus). */
-export function timelineFocus(preferred: boolean, byRequest: boolean, waits: boolean): { prefer: boolean; ask: boolean; claimAtOnce: boolean } {
-  return { prefer: preferred && !byRequest, ask: preferred && byRequest, claimAtOnce: preferred && !byRequest && !waits };
-}

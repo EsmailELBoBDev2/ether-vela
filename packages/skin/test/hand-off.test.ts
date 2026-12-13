@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { handOff, playerElsewhere, timelineAskBy, timelineByRequest, timelineFocus } from '../src/widgets/player/hand-off';
+import { handOff, playerElsewhere, timelineAskBy, timelineByRequest } from '../src/widgets/player/hand-off';
 import { backHolds } from '../src/back-holds';
 import { preferFocus } from '../src/tv-focus';
 import { focusRequests } from '../src/widgets/player/focus-request';
@@ -156,16 +156,4 @@ test('the timeline\'s branch is taken as the reveal starts and kept until it end
   expect(timelineByRequest(false, true, false)).toBe(false);
   // The reveal ended: reset.
   expect(timelineByRequest(true, false, true)).toBe(false);
-});
-
-test('a timeline reveal is focused one way per host: by request from the kept picture, otherwise by its preferred focus', () => {
-  // Apple TV, the picture kept: asked through the request, not preferred.
-  expect(timelineFocus(true, true, true)).toEqual({ prefer: false, ask: true, claimAtOnce: false });
-  // Apple TV, any other reveal: its preferred focus as it mounts, as before.
-  expect(timelineFocus(true, false, true)).toEqual({ prefer: true, ask: false, claimAtOnce: false });
-  // A host that does not wait for presses (Android TV, Vega): the same preferred focus at mount, and the claim
-  // through the requests, granted at once with no focus call.
-  expect(timelineFocus(true, false, false)).toEqual({ prefer: true, ask: false, claimAtOnce: true });
-  // Not preferred (web, a hidden bar, blocked): nothing.
-  for (const waits of [true, false]) expect(timelineFocus(false, false, waits)).toEqual({ prefer: false, ask: false, claimAtOnce: false });
 });

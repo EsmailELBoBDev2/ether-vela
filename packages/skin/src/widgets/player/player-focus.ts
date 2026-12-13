@@ -3,8 +3,15 @@
 // that player's scope, and the player hears only the press facts of its own scope, so a second mounted player
 // (another watch route over or under it) never answers, resets or steps for this one. Outcomes go to this
 // player's own reporter. The chrome creates one as it mounts and attaches it to the host while mounted.
-import { createContext } from 'react';
+//
+// It is also the one entry for the focus of a control the player wants (the timeline at a reveal, the
+// picture as the controls hide): the widget says that it wants focus and which facts hold, and this module
+// decides how the host focuses it and does it (focusWay). The widgets hold no host or way decision.
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { Platform } from 'react-native';
 import { playerFocusHost, type FocusTargetRef, type PlayerFocusHost, type PlayerPressFact } from '../../tv-focus';
+import { useFocusClaim } from '../common/focus-claim';
+import { timelineAskBy, timelineByRequest } from './hand-off';
 import { backSteps, type BackSteps } from './back-steps';
 import { focusRequests, type FocusRequestOutcome, type FocusRequests } from './focus-request';
 
@@ -66,7 +73,53 @@ export function playerRemote(scope: string, report: PlayerFocusReport, host: Pla
 /** The mounted player's remote state, for its timeline. */
 export const PlayerRemoteContext = createContext<PlayerRemote | null>(null);
 
-/** Set by the chrome while the timeline's focus is to be asked for through the guarded request (a reveal
- * from the kept picture on a host with press facts) rather than as the timeline's preferred focus: the
- * timeline calls it with its view once laid out. */
+/** Set by the chrome while the picture is kept through a reveal (the fact), to its entry for asking the
+ * timeline's focus from there through its hand-off (chrome.tsx), which calls this player's requests. */
 export const TimelineFocusClaim = createContext<((ref: FocusTargetRef | null) => void) | null>(null);
+
+/** How the host focuses a control the player wants, decided here and nowhere else. `request`: the host's
+ * focus request through this player's requests (the host may decline it while a press is down), for a
+ * control wanted from a view that stays focused, the kept picture, on a host that waits for presses (Apple
+ * TV): preferred focus would not move focus off it. `prefer`: the control's preferred focus as it mounts or
+ * turns preferred, the operation every host has always used for these controls otherwise; nothing is asked
+ * of the host then, so no answer can come to replace or settle another request. */
+export function focusWay(waits: boolean, fromKeptPicture: boolean): 'request' | 'prefer' {
+  return waits && fromKeptPicture ? 'request' : 'prefer';
+}
+
+/** The timeline's focus for a reveal, from the facts: `wanted` (the chrome wants it focused, a step from the
+ * remote), the picture `kept`, the host `waits` for presses. The way is taken as the reveal starts and kept
+ * until it ends (timelineByRequest), so the picture going later never turns on preferred focus mid-reveal.
+ * `prefer`: the timeline's preferred focus now; `ask`: the request is to be made once laid out. */
+export function timelineFocusWay(previous: boolean, facts: { wanted: boolean; kept: boolean; waits: boolean }) {
+  const fromKept = timelineByRequest(previous, facts.wanted, facts.kept);
+  const way = focusWay(facts.waits, fromKept);
+  return { fromKept, prefer: facts.wanted && way === 'prefer', ask: facts.wanted && way === 'request' };
+}
+
+/** The timeline's one focus entry: it says when it wants focus and renders its view with these props. On
+ * the request way it asks once per reveal, once laid out (a request before the native view exists is
+ * rejected), through the chrome's hand-off; on the preferred way the preferred prop is the operation, taken
+ * once rather than held (focus-claim.ts). */
+export function useTimelineFocus(ref: RefObject<FocusTargetRef | null>, wanted: boolean): { hasTVPreferredFocus: boolean; onLayout(): void } {
+  const remote = useContext(PlayerRemoteContext);
+  const askFromKept = useContext(TimelineFocusClaim);
+  const fromKept = useRef(false);
+  const way = timelineFocusWay(fromKept.current, { wanted, kept: !!askFromKept, waits: remote?.waits ?? false });
+  fromKept.current = way.fromKept;
+  const hasTVPreferredFocus = useFocusClaim(way.prefer);
+  const laidOut = useRef(false);
+  const latest = useRef({ ask: way.ask, askFromKept });
+  latest.current = { ask: way.ask, askFromKept };
+  const [asker] = useState(() => timelineAskBy(() => latest.current.askFromKept?.(ref.current)));
+  const update = () => asker.update({ preferred: latest.current.ask, laidOut: laidOut.current });
+  useEffect(update, [wanted, askFromKept]);
+  return { hasTVPreferredFocus, onLayout: () => { laidOut.current = true; update(); } };
+}
+
+/** The picture's focus as the controls hide (Back's claim, idle, a Skip button going): its preferred focus on
+ * TV while `wanted`. On a host that waits for presses Back also asks it by request (the hand-off); elsewhere
+ * that claim is granted at once (preferFocus) and this prop is its operation. */
+export function picturePreferredFocus(wanted: boolean): boolean {
+  return Platform.isTV && wanted;
+}
