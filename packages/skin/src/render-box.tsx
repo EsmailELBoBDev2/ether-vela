@@ -62,7 +62,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 
@@ -683,6 +683,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // A route can clip its own frame and delegate scrolling to an inner region.
   const modalRoot = route && detailRoute(host, node);
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
+  const homeSides = (route || hero || mainHeader) && env.route === 'home' && use(FullWidthSection)
+    ? selectViewport(host, 'home-sides', viewport => viewport.sides) : undefined;
   const routeScroll = !!route && !clipsModal;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
@@ -809,7 +811,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     <>
       {drawScrim ? <LinearGradient pointerEvents="none" colors={[navColour(0.88), navColour(0.8), navColour(0)]}
         locations={[0, scrimBarHeight / (scrimBarHeight + scrimTail), 1]}
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: -scrimTail }} /> : null}
+        style={{ position: 'absolute', top: 0, left: -(homeSides?.left ?? 0), right: -(homeSides?.right ?? 0), bottom: -scrimTail }} /> : null}
       {fx.backdropBlur ? <Backdrop blur={fx.backdropBlur} glass={style.backgroundColor !== undefined} /> : null}
       {fx.backgroundUrl ? <BackgroundImage src={fx.backgroundUrl} /> : null}
     </>
@@ -832,6 +834,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // a TV cannot afford across a home of masked rows (Basement was killed at 1.6 GB): on TV other
   // masks are left out and the box draws with hard edges.
   const masked = !filled && !Platform.isTV && !!(fx.mask || fx.radialMask);
+  // Expand the decorative stage together with its mask and veils. The surrounding
+  // scrolling content, including the hero copy, still lays out in the safe width.
+  if (homeSides && hero && drawn.position === 'absolute' && drawn.left === 0 && drawn.right === 0
+    && node.children.some(child => child.kind === 'widget' && child.widget === 'heroArtwork')) {
+    drawn.left = -homeSides.left;
+    drawn.right = -homeSides.right;
+  }
   const [geometry, inner] = masked ? partition(drawn, GEOMETRY) : [{}, drawn];
   const boxStyleFinal = masked ? { ...inner, flexGrow: 1 } : drawn;
   const dialog = web && modalRoot
@@ -854,6 +863,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (routeScroll || fx.scrollX || fx.scrollY) {
     const horizontal = !route && !!fx.scrollX && !fx.scrollY;
     const [contentStyle, scrollerStyle] = scrollStyles(boxStyleFinal, !!route, web);
+    if (route && homeSides) {
+      contentStyle.marginLeft = homeSides.left;
+      contentStyle.marginRight = homeSides.right;
+    }
     const guided = scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
