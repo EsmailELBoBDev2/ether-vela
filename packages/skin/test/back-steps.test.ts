@@ -242,9 +242,9 @@ test('a held window arrow on the timeline: its long key events are the window\'s
 
 test('whether keys.ts may take the steps now: the player active and not elsewhere; the controls hidden or the picture kept', () => {
   const s = { visible: false, menuOpen: false };
-  expect(backStepReadiness(s)).toEqual({ eligible: true, ready: true });
-  expect(backStepReadiness({ ...s, visible: true })).toEqual({ eligible: true, ready: false });
-  expect(backStepReadiness({ ...s, visible: true, pictureKept: () => true })).toEqual({ eligible: true, ready: true });
+  expect(backStepReadiness(s)).toEqual({ owner: true, eligible: true, ready: true });
+  expect(backStepReadiness({ ...s, visible: true })).toEqual({ owner: true, eligible: true, ready: false });
+  expect(backStepReadiness({ ...s, visible: true, pictureKept: () => true })).toEqual({ owner: true, eligible: true, ready: true });
   for (const off of [{ active: false }, { menuOpen: true }, { infoOpen: true }, { stepBlocked: true }, { elsewhere: () => true }, { liveKey: () => true }]) {
     expect(backStepReadiness({ ...s, ...off }).eligible).toBe(false);
   }
@@ -271,4 +271,50 @@ test('a window step is an ordinary picture step: the same seek and timeline reve
     setPlayerFocusHost({ requestFocus: grantFocus });
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
   }
+});
+
+test('a window closed for want of a hand-off keeps no step: a late Back, hand-off and grant then take nothing', () => {
+  // The arrow's end fact, then its key event (ordinary: it acted once), then the JS Back's hand-off.
+  const b = backSteps();
+  b.fact(fact(1, 'menu', 'ended'), true);
+  b.fact(fact(2, 'right', 'began'), true);
+  b.fact(fact(2, 'right', 'ended'), true);
+  expect(b.swallows(key('right'))).toBe(false);
+  b.handOffBegan();
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([]);
+});
+
+test('a hand-off begun after its window closed opens nothing: a later press on a control is ordinary', () => {
+  const b = backSteps();
+  b.fact(fact(1, 'menu', 'ended'), true);
+  b.fact(fact(2, 'left', 'began', 'player-scrub'), true);
+  expect(b.swallows(key('left'))).toBe(false);
+  b.fact(fact(2, 'left', 'ended', 'player-scrub'), true);
+  b.handOffBegan();
+  b.fact(fact(3, 'right', 'began'), true);
+  b.fact(fact(3, 'right', 'ended'), true);
+  expect(b.swallows(key('right'))).toBe(false);
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([]);
+});
+
+test('the same fact delivered twice (two mounted players feed one window) is counted once', () => {
+  const b = backSteps();
+  const twice = (f: PlayerPressFact) => { b.fact(f, true); b.fact(f, true); };
+  twice(fact(1, 'menu', 'ended'));
+  b.handOffBegan();
+  twice(fact(2, 'right', 'began'));
+  twice(fact(2, 'right', 'ended'));
+  expect(b.swallows(key('right'))).toBe(true);
+  b.granted();
+  expect(b.takeSteps(true, true)).toEqual([1]);
+  // Nothing left over to swallow the next arrow.
+  b.fact(fact(3, 'right', 'began', 'player-stage-input'), true);
+  expect(b.swallows(key('right'))).toBe(false);
+});
+
+test('an inactive player (another route over it) neither feeds the window nor takes its steps', () => {
+  expect(backStepReadiness({ visible: false, menuOpen: false, active: false }).owner).toBe(false);
+  expect(backStepReadiness({ visible: false, menuOpen: false }).owner).toBe(true);
 });

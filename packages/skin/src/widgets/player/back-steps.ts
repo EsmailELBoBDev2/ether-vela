@@ -35,7 +35,7 @@ function direction(type: string): Direction | null {
 export interface BackSteps {
   /** A press fact, with whether a Back now hides the controls through the hand-off. */
   fact(fact: PlayerPressFact, backHidesControls: boolean): void;
-  /** The Back began its hand-off to the picture (the chrome is hiding). */
+  /** The Back began its hand-off to the picture (the chrome is hiding); counts only while its window is open. */
   handOffBegan(): void;
   /** The picture was granted focus: no more presses join the window, and its steps may be taken. */
   granted(): void;
@@ -61,6 +61,8 @@ export function backSteps(): BackSteps {
   let presses: WindowPress[] = [];
   let steps: { id: number; direction: Direction }[] = [];
   const decided = new WeakMap<object, boolean>();
+  // Facts already counted (press id and phase), the latest few: a fact heard twice counts once.
+  let heard: string[] = [];
   const drop = (press: WindowPress) => { presses = presses.filter(p => p !== press); };
   // A press that already stepped keeps its key event swallowed; the rest go back to ordinary routing.
   const stepped = () => presses.filter(p => p.ended && !p.matched && !p.long);
@@ -68,6 +70,9 @@ export function backSteps(): BackSteps {
 
   return {
     fact(fact, backHidesControls) {
+      const mark = `${fact.id}:${fact.phase}:${fact.type}`;
+      if (heard.includes(mark)) return;
+      heard = [...heard.slice(-31), mark];
       // A press end: an earlier press that ended with its key event never come stops waiting for it.
       if (fact.phase === 'ended') presses = presses.filter(p => !p.ended || p.id === fact.id);
       if (fact.type === 'menu') {
@@ -88,7 +93,7 @@ export function backSteps(): BackSteps {
       if (press.matched || press.long) drop(press);
       if (!press.long) steps = [...steps, { id: press.id, direction: press.direction }].sort((a, b) => a.id - b.id);
     },
-    handOffBegan() { handingOff = true; },
+    handOffBegan() { if (open) handingOff = true; },
     granted() {
       if (!handingOff) return;
       open = false;
@@ -102,9 +107,9 @@ export function backSteps(): BackSteps {
       let swallow = false;
       const dir = direction(event.eventType);
       if (dir !== null && open && !handingOff) {
-        // The Menu end hid nothing: no window after all.
-        open = false;
-        presses = presses.filter(p => p.ended && p.matched);
+        // The Menu end hid nothing: no window after all, and nothing of it steps later.
+        clear();
+        presses = [];
       }
       const long = event.eventType === 'longLeft' || event.eventType === 'longRight';
       if (dir !== null && long) {
@@ -152,10 +157,12 @@ export interface BackStepState {
   pictureKept?(): boolean;
 }
 
-export function backStepReadiness(s: BackStepState): { eligible: boolean; ready: boolean } {
-  const eligible = s.active !== false && !s.menuOpen && !s.infoOpen && !s.stepBlocked
+export function backStepReadiness(s: BackStepState): { owner: boolean; eligible: boolean; ready: boolean } {
+  // A player under another route (inactive) leaves the window to the one in front.
+  const owner = s.active !== false;
+  const eligible = owner && !s.menuOpen && !s.infoOpen && !s.stepBlocked
     && (!s.liveKey || !!s.liveSteps) && !s.elsewhere?.();
-  return { eligible, ready: !s.visible || !!s.pictureKept?.() };
+  return { owner, eligible, ready: !s.visible || !!s.pictureKept?.() };
 }
 
 let shared: BackSteps | null = null;

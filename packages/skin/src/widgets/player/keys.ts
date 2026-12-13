@@ -241,7 +241,8 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   // picture: the same seek and timeline reveal a picture step makes. Whether the player may step is read
   // as it is now (this runs before the chrome's own effects for the same render).
   const takeBackSteps = () => {
-    const { eligible, ready } = backStepReadiness(latest.current);
+    const { owner, eligible, ready } = backStepReadiness(latest.current);
+    if (!owner) return;
     for (const direction of playerBackSteps().takeSteps(eligible, ready)) {
       const result = routePressFocusEvent(windowStepEvent(direction), latest.current, timeline.current, handoff.current, performance.now());
       handoff.current = result.handoff;
@@ -250,13 +251,15 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   };
   useEffect(() => {
     const steps = playerBackSteps();
+    // Only the player in front feeds the window (another mounted under a route over it does not).
+    const owns = () => backStepReadiness(latest.current).owner;
     const facts = playerFocusHost().onPressFact?.(fact => {
-      const s = latest.current;
-      steps.fact(fact, s.active !== false && s.backAction === 'controls');
+      if (!owns()) return;
+      steps.fact(fact, latest.current.backAction === 'controls');
       takeBackSteps();
     });
     const background = playerFocusHost().onBackground?.(() => steps.reset());
-    return () => { facts?.(); background?.(); steps.reset(); };
+    return () => { facts?.(); background?.(); if (owns()) steps.reset(); };
   }, []);
   useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
 
