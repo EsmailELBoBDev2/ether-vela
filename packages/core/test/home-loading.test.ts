@@ -4,7 +4,7 @@ import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, HOME_SLOW_MS, H
 import { StateBox, idle, type Load } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { Session } from '../src/store/session';
-import { homeWatch } from '../src/store/watch-state';
+import { homeWatch, type Change } from '../src/store/watch-state';
 import type { Bootstrap } from '../src/wire';
 
 const bootstrap = { viewer: { id: 'v', name: 'Viewer' }, heroes: [], rows: [], defaultSkinId: 'cinematic', capabilities: { skins: [], features: {} } } as unknown as Bootstrap;
@@ -681,8 +681,8 @@ test('a confirmed stop read while an older ambient Home read is in flight publis
   expect(box.get().home.progressRevision).toBe(1);
 });
 
-/** Home showing `film` at 10, with an ambient read, a load and a shelf read each held until the test lets it answer. */
-function interleaving(reconcileSpacingMs = 0, clock = { now: 0 }) {
+/** Home showing `film` at 10 (or `first`), with an ambient read, a load and a shelf read each held until the test lets it answer. */
+function interleaving(reconcileSpacingMs = 0, clock = { now: 0 }, first: Bootstrap = progressBootstrap('film', 10)) {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const gate = () => ({ answer: Promise.withResolvers<unknown>(), asked: Promise.withResolvers<void>() });
   type Gate = ReturnType<typeof gate>;
@@ -697,7 +697,7 @@ function interleaving(reconcileSpacingMs = 0, clock = { now: 0 }) {
   const api = {
     home: async (fresh = false) => {
       if (fresh) return take(gates.ambient) as Promise<Bootstrap>;
-      return loads++ ? take(gates.load) as Promise<Bootstrap> : progressBootstrap('film', 10);
+      return loads++ ? take(gates.load) as Promise<Bootstrap> : first;
     },
     row: async () => take(gates.shelf),
     rows: async () => take(gates.page),
@@ -1001,6 +1001,134 @@ test('when an acknowledged stop\'s reconcile fails, the stop stays on show and t
   (await f.asked('load', 1)).resolve(progressBootstrap('film', 20));
   await again;
   expect(f.progress()).toBe(20);
+});
+
+/** A newer Home with a row `latest` and, when given, a Continue shelf holding those titles at those places. */
+const newerHome = (...continuing: [string, number][]) => ({
+  ...bootstrap,
+  rows: [
+    ...(continuing.length ? [{ id: 'continue', name: 'Continue Watching', purpose: 'continue', receiptToken: '', continuation: 'exhausted',
+      items: continuing.map(([id, at]) => ({ id: `entry:${id}`, kind: 'title', title: progressTitle(id, at), receiptToken: '' })) }] : []),
+    { id: 'latest', name: 'Latest', purpose: 'recommendation', receiptToken: '', continuation: 'exhausted', items: [
+      { id: 'latest:item', kind: 'title', title: progressTitle('latest', 0), receiptToken: '' },
+    ] },
+  ],
+}) as unknown as Bootstrap;
+/**
+ * A first stop of `film` (not on Home) at 42 whose full Home reconcile is held while a newer load
+ * publishes `newer` (none: no load). The reconcile then answers `answer` (`film` at 42 on Continue
+ * and a stale row `stale`), or fails. `change` is confirmed before or after the load publishes.
+ */
+async function firstStopUnderNewerLoad(newer: Bootstrap | undefined, options: { answer?: Bootstrap; fails?: boolean;
+  change?: Change; changeBeforeLoad?: boolean } = {}) {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const fresh = await f.asked('ambient');
+  if (options.change && options.changeBeforeLoad) f.home.changed('film', options.change);
+  if (newer) {
+    const loading = f.home.load();
+    (await f.asked('load')).resolve(newer);
+    await loading;
+  }
+  const loaded = f.box.get().home;
+  if (options.change && !options.changeBeforeLoad) f.home.changed('film', options.change);
+  if (options.fails) fresh.reject(refused());
+  else fresh.resolve(options.answer ?? withOther(42, 'stale'));
+  await reconciling;
+  const rows = f.box.get().home.value!.rows;
+  const continuing = rows.filter(row => row.purpose === 'continue').flatMap(row => row.items.filter(card => card.id === 'film'));
+  return { f, loaded, rows, continuing };
+}
+const shelves = (rows: readonly { id: string; items: { id: string }[] }[]) => rows.map(row => [row.id, row.items.map(card => card.id)]);
+
+test('a first stop whose full reconcile a newer load overtook joins that load\'s Continue shelf once, at the confirmed place, and keeps its other rows', async () => {
+  const { f, loaded, rows, continuing } = await firstStopUnderNewerLoad(newerHome(['elsewhere', 5]));
+  expect(shelves(loaded.value!.rows)).toEqual([['continue', ['elsewhere']], ['latest', ['latest']]]);
+  // The title the server confirmed is on Continue at 42; the newer load's rows stay, the stale layout does not come back.
+  expect(shelves(rows)).toEqual([['continue', ['film', 'elsewhere']], ['latest', ['latest']]]);
+  expect(continuing.map(card => card.progressSeconds)).toEqual([42]);
+  expect(rows[0]!.items[1]).toBe(loaded.value!.rows[0]!.items[0]);
+  expect(rows[1]).toBe(loaded.value!.rows[1]);
+  expect(f.box.get().home.progressRevision).toBe(loaded.progressRevision + 1);
+});
+
+test('a first stop whose full reconcile a newer load with no Continue shelf overtook brings the shelf back with that title alone', async () => {
+  const { f, loaded, rows, continuing } = await firstStopUnderNewerLoad(newerHome());
+  expect(shelves(loaded.value!.rows)).toEqual([['latest', ['latest']]]);
+  expect(shelves(rows)).toEqual([['continue', ['film']], ['latest', ['latest']]]);
+  expect(rows[0]!.continuation).toBe('exhausted');
+  expect(continuing.map(card => card.progressSeconds)).toEqual([42]);
+  expect(rows[1]).toBe(loaded.value!.rows[0]);
+  expect(f.box.get().home.progressRevision).toBe(loaded.progressRevision + 1);
+});
+
+test('a first stop a newer load already shows on Continue is not added twice', async () => {
+  const { f, loaded, rows, continuing } = await firstStopUnderNewerLoad(newerHome(['film', 20], ['elsewhere', 5]));
+  expect(shelves(rows)).toEqual([['continue', ['film', 'elsewhere']], ['latest', ['latest']]]);
+  expect(continuing.map(card => card.progressSeconds)).toEqual([42]);
+  expect(f.box.get().home.progressRevision).toBe(loaded.progressRevision + 1);
+});
+
+test('a first stop joins a newer load\'s Continue shelf whose id the server re-minted, as one card on one shelf', async () => {
+  const newer = newerHome(['elsewhere', 5]) as unknown as { rows: { id: string }[] };
+  newer.rows[0]!.id = 'continue-2';
+  const { rows, continuing } = await firstStopUnderNewerLoad(newer as unknown as Bootstrap);
+  expect(shelves(rows)).toEqual([['continue-2', ['film', 'elsewhere']], ['latest', ['latest']]]);
+  expect(continuing.map(card => card.progressSeconds)).toEqual([42]);
+});
+
+test('a first stop the reconcile\'s read shows only as a hero or on another row is not put on Continue', async () => {
+  const answer = { ...withOther(42, 'stale'), heroes: [progressTitle('film', 42)] } as unknown as { rows: { purpose: string }[] };
+  answer.rows[0]!.purpose = 'recommendation';
+  const { loaded, rows, continuing } = await firstStopUnderNewerLoad(newerHome(['elsewhere', 5]), { answer: answer as unknown as Bootstrap });
+  expect(continuing).toEqual([]);
+  expect(shelves(rows)).toEqual(shelves(loaded.value!.rows));
+});
+
+test('a first stop taken off Continue or marked since the stop is not brought back by its overtaken reconcile', async () => {
+  for (const change of [{ continueWatching: false }, { played: true }, { played: false }] as Change[]) {
+    for (const changeBeforeLoad of [false, true]) {
+      for (const [newer, expected] of [
+        [newerHome(['elsewhere', 5]), [['continue', ['elsewhere']], ['latest', ['latest']]]],
+        [newerHome(), [['latest', ['latest']]]],
+        [undefined, [['ordinary', ['ordinary']]]],
+      ] as const) {
+        const { rows, continuing } = await firstStopUnderNewerLoad(newer, { change, changeBeforeLoad });
+        const at = { change, changeBeforeLoad, newer: !!newer };
+        expect({ at, continuing, rows: shelves(rows) }).toEqual({ at, continuing: [], rows: expected as unknown as (string | string[])[][] });
+      }
+    }
+  }
+});
+
+test('a first stop whose overtaken reconcile fails adds nothing to the newer load\'s rows', async () => {
+  const { f, loaded, rows, continuing } = await firstStopUnderNewerLoad(newerHome(['elsewhere', 5]), { fails: true });
+  expect(continuing).toEqual([]);
+  expect(rows).toBe(loaded.value!.rows);
+  expect(f.box.get().home.progressRevision).toBe(loaded.progressRevision);
+});
+
+test('a stop read on its shelf, which a newer load dropped, joins that load\'s Continue shelf once', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(newerHome(['elsewhere', 5]));
+  await loading;
+  const loaded = f.box.get().home;
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  const rows = f.box.get().home.value!.rows;
+  expect(shelves(rows)).toEqual([['continue', ['film', 'elsewhere']], ['latest', ['latest']]]);
+  expect(rows[0]!.items[0]!.progressSeconds).toBe(42);
+  expect(rows[1]).toBe(loaded.value!.rows[1]);
+  expect(f.box.get().home.progressRevision).toBe(loaded.progressRevision + 1);
 });
 
 test('a load keeps a newer place from another device over an acknowledged stop, and later stale reads do not bring the stop back', async () => {

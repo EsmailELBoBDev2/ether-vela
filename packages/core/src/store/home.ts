@@ -8,7 +8,7 @@ import { advertise } from '../adapter/advertise';
 import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
 import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/models';
-import { adoptHome, homeWatched, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
+import { adoptHome, homeWatched, joinContinue, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
 import { decide, later, observations, place, project, type Mark, type Stop } from './home-progress';
 import { homeWatch, type Change } from './watch-state';
 import type { Card, Destination, HomeModel, Row } from '../models';
@@ -692,6 +692,7 @@ export class Home {
         if (signal.aborted || generation !== this.reconcileGeneration) return;
         let incoming: Map<string, Card>;
         let merge: (home: HomeModel) => HomeModel;
+        let rows = shelves;
         if (shelves.length) {
           incoming = observations(shelves, [], watched);
           merge = home => reconcileShelves(home, shelves);
@@ -700,6 +701,7 @@ export class Home {
           const { home: fresh } = await ticket.wait(this.readFresh(connection, signal));
           incoming = observations(fresh.rows, fresh.hero, watched);
           merge = home => adoptHome(home, fresh);
+          rows = fresh.rows;
         }
         this.session.check(epoch, 'home progress');
         if (signal.aborted || generation !== this.reconcileGeneration) return;
@@ -725,7 +727,14 @@ export class Home {
         }
         if (!whole) incoming = value ? new Map([[value.id, value]]) : new Map();
         this.update(home => {
-          const next = home.value && this.project(whole ? merge(home.value) : home.value, start, incoming, watched);
+          // A newer layout is kept, but the title this read confirmed on Continue joins it; the
+          // projection then takes it off again if the viewer removed or marked it since.
+          const joined = !whole && home.value && watched !== ANY_PROGRESS ? joinContinue(home.value, rows, watched.titleId) : home.value;
+          const base = home.value && whole ? merge(home.value) : joined;
+          let next = base && this.project(base, start, incoming, watched);
+          // A shelf brought back for the title alone goes again if the projection emptied it.
+          const added = home.value && joined && joined.rows.length > home.value.rows.length ? joined.rows.findIndex(row => !home.value!.rows.includes(row)) : -1;
+          if (next && added >= 0 && !next.rows[added]?.items.length) next = { ...next, rows: next.rows.filter((_, index) => index !== added) };
           return this.withLate({ ...home, value: next, progressRevision: home.progressRevision + 1, ...(next !== home.value ? this.paged(home, next) : {}) });
         });
         // Shelves read again may now be all hidden: a read-on, without a new Home read for it.
