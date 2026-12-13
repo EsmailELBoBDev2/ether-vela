@@ -1081,11 +1081,19 @@ test('a first stop joins a newer load\'s Continue shelf whose id the server re-m
 });
 
 test('a first stop the reconcile\'s read shows only as a hero or on another row is not put on Continue', async () => {
-  const answer = { ...withOther(42, 'stale'), heroes: [progressTitle('film', 42)] } as unknown as { rows: { purpose: string }[] };
-  answer.rows[0]!.purpose = 'recommendation';
-  const { loaded, rows, continuing } = await firstStopUnderNewerLoad(newerHome(['elsewhere', 5]), { answer: answer as unknown as Bootstrap });
-  expect(continuing).toEqual([]);
-  expect(shelves(rows)).toEqual(shelves(loaded.value!.rows));
+  const title = progressTitle('film', 42);
+  const hero = { heroes: [{ title, reason: 'resume', action: { kind: 'resume', titleId: 'film' }, receiptToken: '' }] };
+  const stale = withOther(42, 'stale') as unknown as { rows: unknown[] };
+  const answers = {
+    hero: { ...stale, ...hero, rows: stale.rows.slice(1) },
+    row: { ...stale, rows: [{ ...(stale.rows[0] as object), id: 'picks', name: 'Picks', purpose: 'recommendation' }, ...stale.rows.slice(1)] },
+  };
+  for (const [name, answer] of Object.entries(answers)) {
+    const { f, loaded, rows, continuing } = await firstStopUnderNewerLoad(newerHome(['elsewhere', 5]), { answer: answer as unknown as Bootstrap });
+    expect({ name, continuing, rows: shelves(rows) }).toEqual({ name, continuing: [], rows: shelves(loaded.value!.rows) });
+    // The reconcile did answer (and was not refused): it tells library pages.
+    expect({ name, revision: f.box.get().home.progressRevision }).toEqual({ name, revision: loaded.progressRevision + 1 });
+  }
 });
 
 test('a first stop taken off Continue or marked since the stop is not brought back by its overtaken reconcile', async () => {
