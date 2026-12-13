@@ -628,11 +628,13 @@ probe); mse separately declares MSE availability. MSE alone does not promise TS
 demux or make an unqualified master playlist playable. A server may offer native
 HLS with empty qualities; an MSE path needs explicit compatible rendition metadata.
 
-`ClientCapabilities.imageSubtitleWindowFormats` declares the bitmap formats a
-client can read from broker listings and window URLs. An empty array declares
-no window reader. Keep embedded bitmap decoder names in `subtitleFormats` so
-the broker can offer an original file when the client supports its subtitle
-stream. Older brokers may use the legacy subtitle list for both.
+`ClientCapabilities.imageSubtitleWindowFormats` negotiates external bitmap
+subtitle windows. A non-empty array enables windows for the listed formats
+only. An explicit empty array disables windows. The broker can deliver
+supported embedded bitmap tracks on Direct Play and use burn-in for converted
+playback. Omitting the field retains legacy negotiation, where the broker can
+offer windows based on `subtitleFormats`. Include embedded bitmap decoder
+names in `subtitleFormats` in all three cases.
 
 ### Ranked rows
 

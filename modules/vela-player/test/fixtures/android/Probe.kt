@@ -15,6 +15,10 @@ private fun plan(selected: String = "original", session: String = "one", fallbac
 ))!!
 
 fun main(args: Array<String>) {
+  if (args.contentEquals(arrayOf("imageSubtitleWindowFormats"))) {
+    imageSubtitleWindowFormats.forEach(::println)
+    return
+  }
   if (args.isNotEmpty()) {
     args.forEach { row ->
       val (hasTracks, hasVideo, support, expectsVideo) = row.split(',')
@@ -26,7 +30,6 @@ fun main(args: Array<String>) {
   mediaButtonStarts()
   check(originalDemuxContainers.containsAll(listOf("mkv", "mp4")))
   check(originalDemuxContainers.none { it in setOf("mpegts", "m2ts") })
-  check(imageSubtitleWindowFormats == listOf("pgs"))
 
   check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
   check(!usesFfmpegFlac("audio/flac", false) { false })

@@ -21,6 +21,11 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
     const runtime = process.env.VELA_KOTLIN_STDLIB;
     const run = Bun.spawn(['java', '-cp', [join(scratch, 'probe.jar'), runtime].filter(Boolean).join(':'), 'app.ether.vela.player.ProbeKt'], { stdout: 'pipe', stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+    const subtitleProbe = Bun.spawn(['java', '-cp', [join(scratch, 'probe.jar'), runtime].filter(Boolean).join(':'),
+      'app.ether.vela.player.ProbeKt', 'imageSubtitleWindowFormats'], { stdout: 'pipe', stderr: 'pipe' });
+    const windowFormats = (await new Response(subtitleProbe.stdout).text()).trim().split('\n');
+    expect(await subtitleProbe.exited, await new Response(subtitleProbe.stderr).text()).toBe(0);
+    expect(windowFormats).toEqual(['pgs']);
     const videoCases = [
       ['selected 4K HEVC exceeds the advertised limit', [true, true, 'EXCEEDS_CAPABILITIES', true], false],
       ['selected 1080p AVC is handled', [true, true, 'HANDLED', true], false],

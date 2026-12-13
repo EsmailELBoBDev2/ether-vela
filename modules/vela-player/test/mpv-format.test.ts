@@ -131,7 +131,7 @@ describe('format helpers', () => {
 });
 
 describe('mpvCapabilities', () => {
-  test('Windows keeps embedded PGS and VobSub on the original file', () => {
+  test('Windows keeps embedded PGS and VobSub and explicitly declines broker bitmap windows', () => {
     const caps = mpvCapabilities({ hdrDisplay: false, passthrough: [] });
     expect(caps.originalPlayback?.demuxContainers).toContain('mkv');
     expect(caps.subtitleFormats).toEqual(expect.arrayContaining(['pgs', 'vobsub']));

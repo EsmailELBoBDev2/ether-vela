@@ -2,6 +2,13 @@ import type { AddressInfo } from 'node:net';
 import { test, expect } from 'bun:test';
 const { inScope, createProxy } = require('../media-proxy');
 const { acceptPlan, physicalBounds } = require('../logic');
+test('Linux mpv declares embedded PGS and explicitly declines broker bitmap windows', async () => {
+  const { capabilities } = require('../host');
+  const caps = await capabilities();
+  expect(caps.originalPlayback.demuxContainers).toContain('mkv');
+  expect(caps.subtitleFormats).toContain('pgs');
+  expect(caps.imageSubtitleWindowFormats).toEqual([]);
+});
 test('access uses exact origin and path boundary, including decoded paths', () => {
   const grant = { origin:'https://media.example:443',pathPrefix:'/stream',headers:{} };
   expect(inScope('/stream/movie',grant)).toBe(true);
