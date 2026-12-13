@@ -285,6 +285,7 @@ final class PlaybackClient {
             }
         case "sid":
             clearHLSCaption()
+            clearPgsWindow()
             clearWindowedSubtitles()
             subtitle = Int(value)
             if let subtitle { engine?.selectSubtitleTrack(index: subtitle); emit("sid", Int64(subtitle)) }
@@ -810,7 +811,6 @@ final class PlaybackClient {
 
     func setPgsWindow(_ window: PgsPlaybackWindow?, origin: Double) {
         guard engineLoaded, let engine, !pgsSelected || activePgsWindow != window else { return }
-        clearPgsWindow()
         set("sid", "no")
         pgsSelected = true
         activePgsWindow = window
