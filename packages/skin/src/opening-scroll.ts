@@ -1,3 +1,5 @@
+import type { Env } from './vocabulary';
+
 /** Detail-like routes always begin at their top; ordinary routes retain their own scroll policy. */
 export function opensAtTop(route: string): boolean {
   return route === 'title' || route === 'screen';
@@ -14,6 +16,18 @@ export function opensWithFocus(route: string, tv: boolean, os: string): boolean 
 /** Keep native focus from pulling an opening detail page down during its entrance/focus settle. */
 export function pinOpeningScroll(opened: number, now: number, viewerMoved: boolean, settleMs = 1400): boolean {
   return !viewerMoved && now - opened <= settleMs;
+}
+
+/** Whether a library route shows its status (the empty or failed state) for the answer it has settled on.
+ * The route starts that state at its top: under a pinned toolbar nothing else scrolls back to it, and a
+ * shrunken page's offset is only pulled back to its end, which natively can leave the top above the view.
+ * The earlier answer, shown while the next is read, and a populated grid keep their place. */
+export function libraryStatusShown(env: Pick<Env, 'route' | 'load' | 'library'>): boolean {
+  if (env.route !== 'library') return false;
+  if (env.load === 'failed') return true;
+  const page = env.library;
+  return env.load === 'ready' && !!page && (page.view ?? 'library') === 'library' && page.viewLoad === 'ready'
+    && !page.loading && page.model?.items.length === 0;
 }
 
 /** Keys that scroll a page or move keyboard focus in a browser. */

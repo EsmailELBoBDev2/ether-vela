@@ -58,7 +58,7 @@ import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
 import { fitKey, measureCopy, measuredNavOverflow, type NavFitCell } from './nav-fit';
-import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
+import { libraryStatusShown, opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
@@ -707,6 +707,22 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const lateContent = setTimeout(top, 1200);
     return () => { cancelAnimationFrame(frame); clearTimeout(settled); clearTimeout(lateContent); };
   }, [openingAtTop, env.entry, env.load]);
+
+  // A library that settles on its empty or failed state shows it from the top. Under the pinned
+  // toolbar the route's scroll view is shorter than the screen, but natively the page keeps a full
+  // screen's height, so when a grid scrolled far down shrinks to nothing its offset is pulled back
+  // only to that end: the pinned area's height down, with the heading and the message above the view
+  // (431 pt on the Apple TV simulator). Only the change into that state moves the route, so a
+  // populated grid keeps its place for Back.
+  const libraryStatus = routeScroll && libraryStatusShown(env);
+  const statusWas = useRef(libraryStatus);
+  useLayoutEffect(() => {
+    const was = statusWas.current;
+    statusWas.current = libraryStatus;
+    if (!libraryStatus || was) return;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
+  }, [libraryStatus]);
 
   useEffect(() => {
     if (!node.pager || !fx.scrollX || !rowId) return;

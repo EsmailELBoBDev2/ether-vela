@@ -329,6 +329,71 @@ test('webOS Back from a Mochi library grid focuses the active tab, and Down retu
   await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
 });
 
+/** Picks a skin from the profile menu's Appearance list. */
+async function chooseSkin(page: Page, skin: string) {
+  await page.getByTestId('profile-menu').press('Enter');
+  await page.getByTestId('skin-picker').click();
+  await page.getByRole('button', { name: skin, exact: true }).click();
+  await page.getByRole('button', { name: skin, exact: true }).waitFor({ state: 'hidden' });
+}
+
+/** The visible copy of `text` and whether it lies wholly inside its scroll view and the window. */
+const inTitles = (page: Page, text: string) => page.evaluate(text => {
+  const node = Array.from(document.querySelectorAll<HTMLElement>('body *'))
+    .find(element => element.childElementCount === 0 && element.textContent === text && element.getBoundingClientRect().width > 0 && !element.closest('[aria-hidden="true"], [inert]'));
+  let body = node?.parentElement ?? null;
+  while (body && !['auto', 'scroll'].includes(getComputedStyle(body).overflowY)) body = body.parentElement;
+  if (!node || !body) return { found: !!node, inside: false, scrollTop: Math.round(body?.scrollTop ?? -1) };
+  const box = node.getBoundingClientRect();
+  const frame = body.getBoundingClientRect();
+  return {
+    found: true,
+    inside: box.top >= Math.max(frame.top, 0) && box.bottom <= Math.min(frame.bottom, innerHeight),
+    scrollTop: Math.round(body.scrollTop),
+  };
+}, text);
+
+for (const [skin, empty] of [['Lounge', 'Nothing here with these filters'], ['Cinematic', 'Nothing matches these filters']] as const) {
+test(`webOS ${skin} shows its empty message after a scrolled library filters down to nothing`, async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  // The viewer has no unwatched favourite (the mock has one).
+  await page.route(/\/vela\/v0\/libraries\/movies\/items\?.*favorite=true/, async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const { nextCursor: _, ...data } = await response.json() as LibraryContents;
+    await route.fulfill({ response, json: { ...data, items: [], total: 0, continuation: 'exhausted' } });
+  });
+  await signInRemote(page);
+  await chooseSkin(page, skin);
+  await page.getByRole('link', { name: 'Movies', exact: true }).first().click();
+  await waitForLaunchDismissal(screen);
+  await openLibraryTab(page);
+  await focusSettledCard(page, 'title-title-1-1');
+  await page.evaluate(installPlace);
+  // Well down the grid, so the heading and the first rows have scrolled away under the pinned views.
+  // The next page loads as the grid nears its end, so a press can wait on it.
+  await expect.poll(async () => {
+    await page.keyboard.press('ArrowDown');
+    await frames(page);
+    return (await place(page)).scrollTop;
+  }, { message: 'scrolled deep', timeout: 30_000 }).toBeGreaterThan(1500);
+  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  expect((await place(page)).card).toBeTruthy();
+
+  await page.getByTestId('library-filters').filter({ visible: true }).click();
+  await page.getByRole('radio', { name: 'Unwatched', exact: true }).click();
+  await page.getByRole('checkbox', { name: /Favou?rites/ }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(screen.getByRole('button', 'Remove Unwatched')).toBeVisible();
+  await expect(screen.getByRole('button', /Remove Favou?rites/)).toBeVisible();
+  await expect.poll(() => inTitles(page, empty), { message: 'the empty message in sight' })
+    .toEqual({ found: true, inside: true, scrollTop: 0 });
+  await app.screenshot(`${skin.toLowerCase()}-filtered-empty`);
+});
+}
+
 test('webOS Back blurs the library search field without moving to its tab', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
