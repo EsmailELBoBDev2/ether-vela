@@ -207,6 +207,37 @@ const COLD_VERSIONS_SECONDS = 4;
 /** A server that offers scrub thumbnails only once a session streams is asked again this often, while the viewer scrubs. */
 const TRICKPLAY_OFFER_MS = 20_000;
 
+const HDR_RANGES = ['hdr10', 'hdr10+', 'hlg', 'dv'];
+
+/**
+ * Whether the server intends to deliver a converted path in HDR, from what its plan states (as the tvOS
+ * player decides it). Any explicit SDR, on the target or on a rung AVPlayer could pick, means no. Then the
+ * path's target range; else the range of the rendition it opens with; else, with neither stated, HDR only
+ * when every rung is HDR. Anything else is unknown, which is not HDR. AVPlayer picks its own variant, so
+ * this is intent, not proof of what was decoded.
+ */
+export function intendsHDRDelivery(path: V.PlaybackPath | undefined): boolean {
+  if (!path || path.transport !== 'hls' || path.original) return false;
+  const target = path.quality?.dynamicRange?.toLowerCase();
+  const ranges = (path.qualities ?? []).map(quality => quality.dynamicRange?.toLowerCase());
+  if (target === 'sdr' || ranges.includes('sdr')) return false;
+  if (target) return HDR_RANGES.includes(target);
+  const opening = path.initialRenditionId != null
+    ? path.qualities?.find(quality => quality.id != null && quality.id === path.initialRenditionId)?.dynamicRange?.toLowerCase()
+    : undefined;
+  if (opening) return HDR_RANGES.includes(opening);
+  return ranges.length > 0 && ranges.every(range => range !== undefined && HDR_RANGES.includes(range));
+}
+
+/** A video declaration without HDR, as an Apple TV declares on an SDR output. */
+export function withoutHDR(client: V.ClientCapabilities): V.ClientCapabilities {
+  if (!client.hdr?.length && !client.dolbyVisionProfiles?.length) return client;
+  return {
+    ...client, hdr: [], dolbyVisionProfiles: [],
+    ...(client.videoCodecs.includes('hevc') ? { dolbyVisionReshape: client.dolbyVisionReshape ?? ['5'] } : {}),
+  };
+}
+
 export class Playback {
   private pressedStart?: { actionId: string; target: Extract<PlaybackTarget, { kind: 'title' }>; expires: ReturnType<typeof setTimeout> };
   get serverHandoff(): boolean { return this.session.features?.adaptiveHLS?.serverHandoff === true; }
@@ -244,6 +275,12 @@ export class Playback {
   private watch: { target: string; session: string; restarts: number; presented?: boolean; sessionPresented?: boolean } | undefined;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private watchdogAt = 0;
+  /** Apple TV: the title (`watch.target`) whose HDR server stream did not start, so its restarts declare
+   * SDR. Its one SDR restart is used. Cleared by the next start; kept when a live owner hands back this
+   * watch's own replacement session. */
+  private sdrTitle: string | undefined;
+  /** The session whose stalled start waits on the output probe: its watchdog does not act twice. */
+  private sdrProbe: string | undefined;
   /** Where the viewer is, as the session's evidence says (`restartAt`: the newest of these): `settled`, the newest
    * of the session's start, admitted reports, accepted seek replies, taken versions and reopens; and `open`, a
    * published plan taken as the answer of a seek still waiting for its reply, one per seek, until that reply.
@@ -411,6 +448,7 @@ export class Playback {
     this.playbackSwitches.reset();
     const run = {};
     this.run = run;
+    this.sdrTitle = undefined;
     this.watch = { target: watchOf(target), session: '', restarts: 0 };
     this.patch({ ...initialPlayback, phase: 'starting', target, playActionId });
     await stopping;
@@ -461,6 +499,8 @@ export class Playback {
     // The session this watch's own restart started (the owner handing it back) goes on counting.
     const watch = this.watch;
     if (watch?.target !== watchOf(target) || watch.session !== plan.sessionId) this.watch = { target: watchOf(target), session: plan.sessionId, restarts: 0 };
+    // Only the owner handing back this watch's own replacement session keeps its SDR restart.
+    if (this.watch !== watch) this.sdrTitle = undefined;
     if (presented) { this.watch!.presented = true; this.watch!.sessionPresented = true; }
     this.stall = stallWatch(Date.now(), this.watch!.restarts);
     // The live owner can take over a replacement while its recovery notice is still showing.
@@ -541,7 +581,7 @@ export class Playback {
       const position = hasResumePosition(target) ? target.positionSeconds : undefined;
       if (target.kind === 'library-live') {
         if (!this.session.features?.libraryLive?.available || !hasLibraryLive(api)) throw new Error('Library live is unavailable');
-        reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client: this.session.client, idempotencyKey: intent.key });
+        reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client: this.videoClient(), idempotencyKey: intent.key });
       } else {
         mark?.('start_request');
         const pending = api.startPlayback({
@@ -553,7 +593,7 @@ export class Playback {
           ...(target.kind === 'title' && target.versionId ? { versionId: target.versionId } : {}),
           ...(target.kind === 'title' && target.context && this.session.features?.playContexts?.available ? { context: target.context } : {}),
           ...(target.kind === 'title' && target.audioTrackId && !this.recovering ? { audioTrackId: target.audioTrackId } : {}),
-          client: target.kind === 'title' && target.audio ? this.session.audioClient : this.session.client,
+          client: target.kind === 'title' && target.audio ? this.session.audioClient : this.videoClient(),
           idempotencyKey: intent.key,
         }, mark, intent.playActionId);
         showIdLookup = lookupShow?.();
@@ -1148,9 +1188,9 @@ export class Playback {
    * engine's own retries, or the server lost it. One intent owns all triggers. A session that has
    * had its last restart without playing again is not restarted: the viewer is told instead.
    */
-  recover(sessionId: string, reason = 'failed', livePosition?: number, stalled = false, endedPlan?: V.PlaybackPlan): void {
+  recover(sessionId: string, reason = 'failed', livePosition?: number, stalled = false, endedPlan?: V.PlaybackPlan): boolean {
     // A version switch owns recovery of the outgoing release until its request settles.
-    if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
+    if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return false;
     const run = this.run;
     const current = this.box.get().playback;
     const goLive = this.goLiveInFlight;
@@ -1158,19 +1198,19 @@ export class Playback {
       void goLive.result.then(accepted => {
         if (!accepted && this.run === run) this.recover(sessionId, reason, livePosition, stalled, endedPlan);
       });
-      return;
+      return false;
     }
     if (sessionId.startsWith('local-') && current.sessionId === sessionId) {
       this.patch({ phase: 'failed', error: 'Could not play this download' });
-      return;
+      return false;
     }
     // Only an established session is recovered: a start that never reached one (no session id)
     // already ended in its own failed or retrying state.
-    if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return;
+    if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return false;
     // Only the disc program can issue a new playback plan for this part of the disc.
     if (this.discOwned || (endedPlan && !this.watch?.presented)) {
       this.giveUp(true, '', endedPlan);
-      return;
+      return false;
     }
     const attempt = this.stall?.attempt ?? this.watch?.restarts ?? 0;
     const verdict = stallVerdict({ attempt });
@@ -1179,7 +1219,7 @@ export class Playback {
     if (verdict === 'give-up') {
       console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
       this.giveUp(!!endedPlan, '', endedPlan);
-      return;
+      return false;
     }
     console.warn(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
     this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1, presented: this.watch?.presented };
@@ -1214,6 +1254,7 @@ export class Playback {
     this.patch({ phase: 'preparing', plan: null, ...(hasResumePosition(target) ? { target } : {}), error: '', errorClass: '', retryAfterSeconds: 1, versions: null });
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
       resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport);
+    return true;
   }
 
   private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned, stallReport?: Promise<V.Ack | undefined>): void {
@@ -2633,6 +2674,7 @@ export class Playback {
     this.end();
     const run = {};
     this.run = run;
+    this.sdrTitle = undefined;
     this.established = true;
     this.watch = { target: watchOf(target), session: plan.sessionId, restarts: 0 };
     this.begin(plan);
@@ -2736,6 +2778,71 @@ export class Playback {
     return report.attempts < 2 ? Math.max(tail, report.retryAt) : null;
   }
 
+  /** What a video start declares: the player's capabilities, without HDR for the restarts of a title whose
+   * HDR server stream did not start (an Apple TV output that may not take it). */
+  private videoClient(): V.ClientCapabilities {
+    const client = this.session.client;
+    return this.sdrTitle !== undefined && this.sdrTitle === this.watch?.target ? withoutHDR(client) : client;
+  }
+
+  /** Recover this title with its one SDR restart. False when that restart is used: the caller recovers
+   * as usual. The restart counts as used only when recovery does restart. */
+  private restartInSDR(sessionId: string, reason: string, stalled: boolean): boolean {
+    const title = this.watch?.target;
+    if (title === undefined || this.sdrTitle !== undefined) return false;
+    this.sdrTitle = title;
+    if (!this.recover(sessionId, `${reason}; restarting in SDR`, undefined, stalled)) this.sdrTitle = undefined;
+    return true;
+  }
+
+  /**
+   * Apple TV: the display refused this session's server HDR stream before its first frame. `restarted`: this
+   * title restarts once, in SDR, where the viewer is (`restartAt`), or a recovery already under way takes it. `ignored`: the report is stale (another
+   * session or source generation, or the session has presented since), so nothing happens. `recovered`:
+   * the title already had its SDR restart, so it recovers as usual.
+   */
+  hdrRefused(sessionId: string, sourceGeneration?: number): 'restarted' | 'ignored' | 'recovered' {
+    const current = this.box.get().playback;
+    if (!this.run || current.sessionId !== sessionId || current.phase === 'ended' || this.watch?.presented) return 'ignored';
+    if (sourceGeneration !== undefined && current.plan && current.plan.sourceGeneration !== sourceGeneration) return 'ignored';
+    if (this.restartInSDR(sessionId, 'display refused the HDR stream', false)) return 'restarted';
+    this.recover(sessionId);
+    return 'recovered';
+  }
+
+  /**
+   * A stalled start. On an Apple TV whose HDR output is unproven, an HDR server stream that never starts
+   * may be a display in SDR (AVPlayer fetches the playlists and never the init segment), so this title
+   * restarts once, in SDR. A stall is no evidence about the display: the next title declares HDR again.
+   */
+  private stalledOut(sessionId: string, plan: V.PlaybackPlan, reason: string): void {
+    const qualifies = (candidate: V.PlaybackPlan) => !this.watch?.presented && this.sdrTitle === undefined &&
+      intendsHDRDelivery(candidate.paths?.find(path => path.id === candidate.selectedPathId));
+    if (!this.session.reportsHDROutput || !qualifies(plan)) {
+      this.recover(sessionId, reason, undefined, true);
+      return;
+    }
+    if (this.sdrProbe === sessionId) return;
+    this.sdrProbe = sessionId;
+    const run = this.run;
+    const { selectedPathId, sourceGeneration, seekGeneration } = plan;
+    void this.session.hdrUnproven().then(unproven => {
+      if (this.sdrProbe === sessionId) this.sdrProbe = undefined;
+      const current = this.box.get().playback;
+      if (this.run !== run || current.sessionId !== sessionId) return;
+      // The probe is asynchronous. A start that presented, moved to another path or generation, or made
+      // progress meanwhile is no longer this stall: drop the result and watch on.
+      const now = current.plan;
+      const due = this.stall ? stallDeadline(this.stall, !!now?.live) : null;
+      if (!now || this.watch?.presented || now.selectedPathId !== selectedPathId || now.sourceGeneration !== sourceGeneration ||
+          now.seekGeneration !== seekGeneration || due === null || Date.now() < due) {
+        this.armWatchdog(sessionId);
+        return;
+      }
+      if (!unproven || !qualifies(now) || !this.restartInSDR(sessionId, reason, true)) this.recover(sessionId, reason, undefined, true);
+    });
+  }
+
   /** The current session's stall deadline, armed again whenever it moves (stall.ts). */
   private armWatchdog(sessionId: string): void {
     const plan = this.box.get().playback.plan;
@@ -2799,7 +2906,7 @@ export class Playback {
         });
         return;
       }
-      this.recover(sessionId, stallReason(stall, now), undefined, true);
+      this.stalledOut(sessionId, plan, stallReason(stall, now));
     };
     this.watchdog = setTimeout(() => check(true), Math.max(0, scheduledAt - Date.now()));
   }

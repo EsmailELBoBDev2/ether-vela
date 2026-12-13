@@ -427,6 +427,19 @@ final class PlaybackSession {
                                     isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
                                     tile: tile, lowLatencySeconds: plan.lowLatencySeconds)
         player = client
+        #if os(tvOS)
+        if !ambient, tile == nil {
+            // The output state of the latest probe: what the player declares now. The plan's declaration was
+            // made from an earlier probe of the same display.
+            let declared = TVHDROutput.lastState
+            // Dolby Vision is what an unproven output newly receives: keep a damaged DV original off the
+            // engine's software rung, which shows it with no display check, and let the server recover it.
+            // HDR10 originals keep the rung: it tone-maps them, and they were declared before this change.
+            client.declinesSoftwareEscalation = path.isOriginalFile && path.originalVideo?.dvProfile != nil
+                && declared == .hdrUnproven
+            client.watchesDisplayRefusal = declared.declaresHDR && path.intendsHDRDelivery
+        }
+        #endif
         client.setCaptionInsets(captionInsets)
         client.set("volume", double: report.volume * 100)
         client.set("speed", double: plan.isLive ? 1 : report.speed)
@@ -589,6 +602,12 @@ final class PlaybackSession {
                 state.failure = "AetherEngine could not play any server path"
                 state.failureKind = "decoder"
             }
+        case .displayRejected(let code):
+            if displayRefusedHDR(code: code) { break }
+            if !recoverPath() {
+                state.failure = "AetherEngine could not play any server path"
+                state.failureKind = "decoder"
+            }
         case .readRetriesExhausted:
             state.reconnecting = false
             state.failure = "The stream is temporarily unavailable. Please try again."
@@ -646,9 +665,22 @@ final class PlaybackSession {
         return true
     }
 
+    /// The display refused this server HDR start before its first frame (the client checked the start
+    /// and the display): ask the host for one SDR restart of this playback. Nothing is remembered.
+    private func displayRefusedHDR(code: Int) -> Bool {
+        #if os(tvOS)
+        guard !ambient, tile == nil, !state.hasFrame else { return false }
+        guard askForFreshPlan("display refused the HDR stream (\(code))", hdrRefused: true) else { return false }
+        return true
+        #else
+        return false
+        #endif
+    }
+
     /// Retire the failed load while waiting for a newer plan.
-    private func askForFreshPlan(_ reason: String, originalLost: Bool = false, position: Double? = nil) {
-        guard let plan, !activeSource.isEmpty else { return }
+    @discardableResult
+    private func askForFreshPlan(_ reason: String, originalLost: Bool = false, hdrRefused: Bool = false, position: Double? = nil) -> Bool {
+        guard let plan, !activeSource.isEmpty else { return false }
         activeSource = ""
         state.loaded = false
         player?.set("pause", flag: true)
@@ -659,10 +691,14 @@ final class PlaybackSession {
             event["reason"] = "original_lost"
             event["positionSeconds"] = position ?? state.position
             event["sourceGeneration"] = plan.sourceGeneration
+        } else if hdrRefused {
+            event["reason"] = "hdr_refused"
+            event["sourceGeneration"] = plan.sourceGeneration
         } else {
             event["refusedRevision"] = plan.revision
         }
         onSessionRefresh(event)
+        return true
     }
 
     private func logOutput() {

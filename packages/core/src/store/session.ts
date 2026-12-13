@@ -141,6 +141,20 @@ export class Session {
     this.streamingCap = limit;
   }
 
+  /** Whether the player reports its HDR output (Apple TV only). */
+  get reportsHDROutput(): boolean {
+    return this.platform.hdrOutput !== undefined;
+  }
+
+  /** Apple TV: whether the player's last declaration assumed an HDR output it has not proven. */
+  async hdrUnproven(): Promise<boolean> {
+    try {
+      return await this.platform.hdrOutput?.() === 'hdrUnproven';
+    } catch {
+      return false;
+    }
+  }
+
   /** The client declaration, once the player has said what it plays. */
   async declared(surface: 'watch' | 'embedded' = 'watch'): Promise<V.ClientCapabilities> {
     if (surface === 'embedded' && this.platform.embeddedMedia) {

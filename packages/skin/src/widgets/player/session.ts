@@ -759,6 +759,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         });
         return;
       }
+      // Apple TV: the display refused the HDR stream. Core restarts once in SDR, recovers as usual after
+      // that, and ignores a stale report.
+      if (event.reason === 'hdr_refused') {
+        vela.playback.hdrRefused(event.sessionId, event.sourceGeneration);
+        return;
+      }
       void vela.playback.refresh(event.sessionId, undefined, event.refusedRevision).then(live => {
         if (!live) startOver(event.sessionId);
       });

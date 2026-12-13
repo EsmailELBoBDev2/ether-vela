@@ -103,6 +103,18 @@ struct VelaPlanPath: Decodable {
     let quality: VelaQualityTarget?
     /// The HLS ladder the server publishes for this path, when it has one.
     let qualities: [VelaRendition]?
+    /// The rendition the server opens this path with.
+    let initialRenditionId: String?
+
+    #if os(tvOS)
+    /// Whether the server intends to deliver this converted path in HDR (see `TVHDRCapability`).
+    var intendsHDRDelivery: Bool {
+        TVHDRCapability.intendsHDRDelivery(
+            transport: transport, original: original == true, target: quality?.dynamicRange,
+            openingRendition: initialRenditionId, rungs: (qualities ?? []).map { (id: $0.id, range: $0.dynamicRange) })
+    }
+
+    #endif
 
     /// An original file the server serves by byte range: the native engine's input.
     var isOriginalFile: Bool {
@@ -173,6 +185,7 @@ struct VelaOriginalVideo: Decodable {
 struct VelaRendition: Decodable {
     let id: String?
     let height: Int?
+    let dynamicRange: String?
 }
 
 /// The output a converted path targets (QualityTarget).

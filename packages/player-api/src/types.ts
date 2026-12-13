@@ -125,8 +125,10 @@ export interface VelaPlayerProps {
   onSessionCommand?: (event: { sessionId: string; command: SessionCommand }) => void;
   /** The engine needs a fresh authoritative plan (a stale generation, an expired grant, or a
    * confirmed/truncated original). Original loss carries the last trustworthy title position so
-   * the host can read the plan before treating the media as ended or starting a new session. */
-  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
+   * the host can read the plan before treating the media as ended or starting a new session.
+   * `hdr_refused` (Apple TV): the display refused the session's server HDR stream (of `sourceGeneration`)
+   * before its first frame; the host restarts the title once in SDR, where its own position evidence says. */
+  onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost' | 'hdr_refused'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
   onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
@@ -159,6 +161,9 @@ export interface MediaAccess {
   nativeURL?(url: string): Promise<string>;
 }
 
+/** Apple TV output behind a declaration: SDR, HDR proven by EDR headroom, or HDR declared unproven. */
+export type HDROutputState = 'sdr' | 'hdrProven' | 'hdrUnproven';
+
 /** What this device plays through the player view, for the client's negotiation request. */
 export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVersions'>;
 
@@ -174,6 +179,9 @@ export interface VelaPlayerModule {
   embeddedCapabilities?(): Promise<PlayerCapabilities>;
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
+  /** Apple TV only: what its last declaration assumed of the output. tvOS cannot read the HDMI mode, so
+   * HDR is declared unproven unless EDR headroom proves it. */
+  hdrOutput?(): Promise<HDROutputState>;
   /** What the app's audio engine plays (music, audiobooks, podcasts), for their playback requests: the
    * page's own engine in browsers and the desktop shells, the native audio player on devices. Never the
    * video player's list. */

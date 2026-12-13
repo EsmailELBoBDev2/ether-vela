@@ -111,6 +111,7 @@ export function platform(): VelaPlatform {
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     markPlayStart: VelaPlayer.markPlayStart,
+    hdrOutput: VelaPlayer.hdrOutput,
     audio: VelaPlayer.audioCapabilities(),
     downloads: velaDownloads,
     clientLaunch: canLaunchPluginApp(),
