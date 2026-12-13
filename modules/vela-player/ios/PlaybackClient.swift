@@ -183,6 +183,13 @@ final class PlaybackClient {
         }
     }
 
+    private static func nativeCaptionCodec(_ option: AVMediaSelectionOption) -> String? {
+        let subtypes = option.mediaSubTypes.map(\.uint32Value)
+        if subtypes.contains(kCMClosedCaptionFormatType_CEA608) { return "cea-608" }
+        if subtypes.contains(kCMClosedCaptionFormatType_CEA708) { return "cea-708" }
+        return option.mediaType == .closedCaption ? "closed-captions" : nil
+    }
+
     private func observeHLSCaptions(_ item: AVPlayerItem?) {
         captionDiscovery?.cancel()
         captionSelectionObservation = nil
@@ -202,6 +209,12 @@ final class PlaybackClient {
             }
             guard let group = discovered, !group.options.isEmpty,
                   !Task.isCancelled, self.captionItem === item, !self.dead else { return }
+            // AVPlayer may have selected a caption before the app discovered its group. Turn it
+            // off before fetching metadata, which can take longer than the first caption cue.
+            if self.captionChoice == nil, let selected = item.currentMediaSelection.selectedMediaOption(in: group),
+               Self.nativeCaptionCodec(selected) != nil {
+                item.select(nil, in: group)
+            }
             let manifest = await self.readHLSCaptionDeclarations()
             guard !Task.isCancelled, self.captionItem === item else { return }
             var options: [String: AVMediaSelectionOption] = [:]
@@ -210,11 +223,7 @@ final class PlaybackClient {
                 let title = option.commonMetadata.first { $0.commonKey == .commonKeyTitle }
                 let declaredName = try? await title?.load(.stringValue)
                 let declaration = manifest[declaredName ?? option.displayName]
-                let subtypes = option.mediaSubTypes.map(\.uint32Value)
-                let is608 = subtypes.contains(kCMClosedCaptionFormatType_CEA608)
-                let is708 = subtypes.contains(kCMClosedCaptionFormatType_CEA708)
-                guard option.mediaType == .closedCaption || is608 || is708 || declaration != nil else { continue }
-                let codec = declaration?.codec ?? (is608 ? "cea-608" : is708 ? "cea-708" : "closed-captions")
+                guard let codec = declaration?.codec ?? Self.nativeCaptionCodec(option) else { continue }
                 let language = declaration?.language ?? option.extendedLanguageTag ?? "und"
                 let id = declaration.map { "av-hls-cc-\($0.codec)-\($0.service)" } ?? "av-hls-cc-\(index)"
                 options[id] = option
