@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handlePresence, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump, HELD_MOVE_MS, heldMoveLock, populatedLetters, tenFootRows, tenFootUnit, CARD_STEP_MS, keepRowInView } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handlePresence, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, snapToPixel, spreadLetters, stripLengths, stripReplacesJump, HELD_MOVE_MS, heldMoveLock, populatedLetters, tenFootLane, tenFootRows, tenFootUnit, CARD_STEP_MS, keepRowInView } from '../src/widgets/library/jump-model';
 import { bucketAtFraction, handleDrag, handleGrab } from '../src/widgets/library/letter-drag';
 import type { LibraryPage } from '../src/widgets/library/model';
 
@@ -219,7 +219,8 @@ describe('letter strip fit', () => {
   // The ten-foot strip's height (strip top to frame bottom) in each built-in grid skin's Movies
   // library, measured in Chromium with the webOS host at 1920×1080, 1280×720 and 1536×864 px (the
   // last is the 1080-point tvOS canvas and the 540-dp Android TV canvas at their own px scales,
-  // 1.25 and 0.625; the strip's 14-point inset is not scaled). Index lists, so it draws no strip.
+  // 1.25 and 0.625; the strip's 14-unit gaps, 6 above and 8 below, are added back and taken off
+  // again at the host's own unit). Index lists, so it draws no strip.
   const measured: Record<string, { web1080: number; web720: number; at864: number }> = {
     cinematic: { web1080: 948, web720: 588, at864: 732 },
     mochi: { web1080: 810.2, web720: 450.2, at864: 594.2 },
@@ -234,7 +235,7 @@ describe('letter strip fit', () => {
     test(`every letter fits the ${skin} skin's ten-foot strip at the floor or above`, () => {
       const hosts = [
         { name: 'tvOS 1920×1080 pt', height: 1.25 * (space.at864 + 14) - 14, unit: tenFootUnit(1920, 1080) },
-        { name: 'Android TV 960×540 dp', height: 0.625 * (space.at864 + 14) - 14, unit: tenFootUnit(960, 540) },
+        { name: 'Android TV 960×540 dp', height: 0.625 * (space.at864 + 14) - 14 * 0.5, unit: tenFootUnit(960, 540) },
         { name: 'web 1920×1080', height: space.web1080, unit: tenFootUnit(1920, 1080) },
         { name: 'web 1280×720', height: space.web720, unit: tenFootUnit(1280, 720) },
       ];
@@ -278,6 +279,107 @@ describe('letter strip fit', () => {
     expect(letterFontSize(26, 24, 40)).toBeCloseTo(20 / 0.95);
     expect(letterFontSize(26, 18, 28)).toBeCloseTo(14 / 0.95);
     expect(letterFontSize(26, 40, 18)).toBeCloseTo(18 * 0.72);
+  });
+
+  // The ten-foot strip at 1080, 720 and 540 lines, each length taken back to 1080 lines: the same
+  // strip within one device pixel, at the floor, at a fitted row and at the comfortable row.
+  const canvases = [
+    { name: 'tvOS 1920×1080 pt', width: 1920, height: 1080, ratio: 1 },
+    { name: 'web 1280×720', width: 1280, height: 720, ratio: 1 },
+    { name: 'Android TV 960×540 dp', width: 960, height: 540, ratio: 2 },
+  ];
+  const drawn = (canvas: typeof canvases[number], row: (rows: { preferred: number; minimum: number }, unit: number) => number, fontScale = 1) => {
+    const unit = tenFootUnit(canvas.width, canvas.height);
+    const rows = tenFootRows(unit, fontScale, canvas.ratio);
+    const lengths = stripLengths(unit, canvas.ratio);
+    const lane = tenFootLane(unit, fontScale, canvas.ratio);
+    const height = row(rows, unit);
+    const paint = height - lengths.inset;
+    const glyph = letterFontSize(18 * unit * fontScale, lane, paint, lengths.glyphFloor, lengths.glyphAllowance);
+    const to1080 = (value: number) => value / unit;
+    return {
+      pixel: to1080(1 / canvas.ratio),
+      at1080: {
+        row: to1080(height), paint: to1080(paint), glyph: to1080(glyph), border: to1080(lengths.border),
+        radius: to1080(lengths.radius), lane: to1080(lane), gapTop: to1080(lengths.gapTop), gapBottom: to1080(lengths.gapBottom),
+      },
+    };
+  };
+  const pitches = {
+    floor: (rows: { minimum: number }) => rows.minimum,
+    // 27 letters in a strip 24 rows tall at 1080 lines: fitted between the floor and the comfortable row.
+    fitted: (rows: { minimum: number }, unit: number) => fitLetters(alphabet, 24 * 27 * unit, { preferred: 29 * unit * 2, minimum: rows.minimum }, false,
+      canvases.find(canvas => tenFootUnit(canvas.width, canvas.height) === unit)!.ratio).row,
+    comfortable: (rows: { preferred: number }) => rows.preferred,
+  };
+  for (const [pitch, row] of Object.entries(pitches)) test(`the ten-foot strip is one strip at 1080, 720 and 540 lines, ${pitch} pitch`, () => {
+    const reference = drawn(canvases[0]!, row).at1080;
+    for (const canvas of canvases.slice(1)) {
+      const { pixel, at1080 } = drawn(canvas, row);
+      for (const [key, value] of Object.entries(at1080)) {
+        // Rounded lengths land on the device pixel; the rest scale exactly.
+        expect({ canvas: canvas.name, key, off: Math.abs(value - reference[key as keyof typeof reference]) <= pixel + 1e-9 })
+          .toEqual({ canvas: canvas.name, key, off: true });
+      }
+    }
+  });
+
+  test('at the floor on 540 dp the strip paints what 1080 points paint', () => {
+    // Before, the 2-unit inset, 1-unit border and 8-unit glyph floor stayed in raw dp: 16 px of fill,
+    // a 16 px glyph and a 2 px border at 1080 lines on Android TV, against 18, 13 and 1 on tvOS.
+    const android = drawn(canvases[2]!, pitches.floor).at1080;
+    const tvos = drawn(canvases[0]!, pitches.floor).at1080;
+    expect(android).toEqual(tvos);
+    expect(tvos.paint).toBe(18);
+    expect(tvos.glyph).toBeCloseTo(18 * 0.72);
+    expect(tvos.border).toBe(1);
+  });
+
+  test('ten-foot rows land on device pixels, not whole units', () => {
+    // 14.5 dp is 29 device pixels on a 2x Android TV: no rounding to 15 dp.
+    expect(tenFootRows(0.5, 1, 2)).toEqual({ preferred: 14.5, minimum: 10 });
+    expect(tenFootRows(2 / 3, 1, 1)).toEqual({ preferred: 19, minimum: 13 });
+    expect(snapToPixel(13.4, 1.5)).toBeCloseTo(13.333, 3);
+    // A fitted row is cut to the device pixel too: 400 dp for 27 letters is 14.81, so 14.5 at 2x.
+    expect(fitLetters(alphabet, 400, { preferred: 16, minimum: 10 }, false, 2).row).toBe(14.5);
+    expect(fitLetters(alphabet, 400, { preferred: 16, minimum: 10 }).row).toBe(14);
+    // The border never goes below one device pixel.
+    expect(stripLengths(0.25, 1).border).toBe(1);
+    expect(stripLengths(0.5, 2).border).toBe(0.5);
+  });
+
+  test('non-ten-foot hosts keep their authored strip lengths', () => {
+    expect(stripLengths(1)).toEqual({ gapTop: 6, gapBottom: 8, inset: 2, border: 1, radius: 6, glyphFloor: 8, glyphAllowance: 4, narrowest: 16 });
+    expect(letterFontSize(13, 24, 24, 8, 4)).toBe(letterFontSize(13, 24, 24));
+  });
+
+  test('large text grows the comfortable row and the glyph alike on every TV canvas, never the floor', () => {
+    for (const canvas of canvases) {
+      const plain = drawn(canvas, pitches.comfortable).at1080;
+      const large = drawn(canvas, pitches.comfortable, 1.5).at1080;
+      const pixel = drawn(canvas, pitches.comfortable).pixel;
+      expect(Math.abs(large.row - 29 * 1.5)).toBeLessThanOrEqual(pixel);
+      expect(large.glyph).toBeGreaterThan(plain.glyph);
+      expect(Math.abs(drawn(canvas, pitches.floor, 1.5).at1080.row - 20)).toBeLessThanOrEqual(pixel);
+    }
+    const reference = drawn(canvases[0]!, pitches.comfortable, 1.5).at1080;
+    for (const canvas of canvases.slice(1)) {
+      const { pixel, at1080 } = drawn(canvas, pitches.comfortable, 1.5);
+      expect(Math.abs(at1080.glyph - reference.glyph)).toBeLessThanOrEqual(pixel);
+      expect(Math.abs(at1080.lane - reference.lane)).toBeLessThanOrEqual(pixel);
+    }
+  });
+
+  test('a strip that does not fit at the floor scrolls at the same scaled floor on every TV canvas', () => {
+    const many = Array.from({ length: 40 }, (_, index) => ({ key: `k${index}`, label: `${index}`, count: 1, startOffset: index }));
+    for (const canvas of canvases) {
+      const unit = tenFootUnit(canvas.width, canvas.height);
+      const rows = tenFootRows(unit, 1, canvas.ratio);
+      const fit = fitLetters(many, 600 * unit, rows, true, canvas.ratio);
+      expect(fit.scroll).toBe(true);
+      expect(fit.letters).toHaveLength(40);
+      expect(Math.abs(fit.row / unit - 20)).toBeLessThanOrEqual(1 / canvas.ratio / unit);
+    }
   });
 });
 

@@ -90,6 +90,9 @@ export interface GridKey {
   gridIntent?: boolean;
   /** A fresh end-ward press on a row's last card, which the host kept for the grid's letters. */
   gridExit?: boolean;
+  /** The grid lays its columns out right to left: Left steps forward along a row, Right back. The host
+   * reports the direction it reserved the press in, so the grid steps the same way. */
+  gridRtl?: boolean;
   /** The grid card focused at key-down, including when the host can move immediately. */
   focusTag?: number;
 }

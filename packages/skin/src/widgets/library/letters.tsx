@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ContextType } from 'react';
-import { AppState, I18nManager, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import { AppState, I18nManager, PixelRatio, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { msg, number, plural, type LibraryJumpBucket } from '@vela/core';
 import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
@@ -10,7 +10,7 @@ import { useFocusedDirectionKeys, useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus, useWindowReset } from './jump';
 import { LetterHandle } from './letter-handle';
-import { bucketAt, currentTitle, fitLetters, heldMoveLock, keepRowInView, letterJumpDebounce, letterFontSize, populatedLetters, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
+import { bucketAt, currentTitle, fitLetters, heldMoveLock, keepRowInView, letterJumpDebounce, letterFontSize, populatedLetters, stripLengths, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
 import { HANDLE_SLOP, handleGrab, stripDrag, type HandleTouch } from './letter-drag';
 import { LetterSpace } from './letter-overlay';
 
@@ -39,12 +39,15 @@ function Letters({ space, layout, buckets }: {
   // The route's one subscribed reading of the pointer, as for the mode and the grids.
   const { coarse } = useContext(LetterFacts);
   const unit = tenFoot ? tenFootUnit(host.viewport.width, host.viewport.height) : 1;
-  const rows: LetterRows = tenFoot ? tenFootRows(unit, fontScale)
+  // Ten-foot lengths snap to the device pixel; other hosts keep their whole-unit sizes.
+  const ratio = tenFoot ? PixelRatio.get() : 1;
+  const lengths = stripLengths(unit, ratio);
+  const rows: LetterRows = tenFoot ? tenFootRows(unit, fontScale, ratio)
     : coarse ? { preferred: 44, minimum: 32 } : { preferred: 26, minimum: 18 };
   // A remote cannot reach a letter that is not drawn: on a ten-foot host every letter stays, in a
   // strip that scrolls with focus when even the floor is too tall.
-  const { row: height, letters, scroll } = useMemo(() => fitLetters(buckets, space.height ?? 0, rows, tenFoot),
-    [buckets, space.height, rows.preferred, rows.minimum, tenFoot]);
+  const { row: height, letters, scroll } = useMemo(() => fitLetters(buckets, space.height ?? 0, rows, tenFoot, ratio),
+    [buckets, space.height, rows.preferred, rows.minimum, tenFoot, ratio]);
   const row = useSyncExternalStore(layout.visibleItem.listen, layout.visibleItem.get);
   const start = page?.jumpStart ?? 0;
   const loadedStart = page?.model?.startOffset ?? 0;
@@ -272,8 +275,8 @@ function Letters({ space, layout, buckets }: {
 
   if (!visible) return null;
   const label = msg('library.jumpTitle');
-  const paintHeight = tenFoot ? height - 2 : Math.min(28, height - 2);
-  const fontSize = letterFontSize((tenFoot ? 18 * unit : 13) * fontScale, space.lane, paintHeight);
+  const paintHeight = tenFoot ? height - lengths.inset : Math.min(28, height - lengths.inset);
+  const fontSize = letterFontSize((tenFoot ? 18 * unit : 13) * fontScale, space.lane, paintHeight, lengths.glyphFloor, lengths.glyphAllowance);
   /** The finger that touched a letter, in the responder's terms. Native touch events carry them; the
    * web hands over the DOM's TouchEvent. */
   function fingerDown(event: GestureResponderEvent): HandleTouch & { locationY: number } {
@@ -320,9 +323,9 @@ function Letters({ space, layout, buckets }: {
       style={{ height, width: space.width }}>
       {state => <View pointerEvents="none" style={{
         position: 'absolute', end: space.inset, top: (height - paintHeight) / 2,
-        width: space.lane, height: paintHeight, borderRadius: 6,
+        width: space.lane, height: paintHeight, borderRadius: lengths.radius,
         alignItems: 'center', justifyContent: 'center',
-        borderWidth: 1, borderColor: lit ? look.ui.accent : 'transparent',
+        borderWidth: lengths.border, borderColor: lit ? look.ui.accent : 'transparent',
         backgroundColor: on ? look.ui.accent : lit || ('hovered' in state && state.hovered) ? look.ui.control : look.ui.page,
         opacity: tenFoot && !focused && !lit ? 0.66 : 1,
       }}>

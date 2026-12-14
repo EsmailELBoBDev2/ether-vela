@@ -73,12 +73,14 @@ export function populatedLetters(buckets: readonly LibraryJumpBucket[]): readonl
  * minimum a pointer host spreads letters evenly across the alphabet (Jump then reaches the rest);
  * a remote host (`scroll`) keeps every letter at the minimum in a strip that scrolls with focus,
  * since a remote cannot reach a letter that is not drawn. Empty letters never take a row. */
-export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows, scroll = false): { row: number; letters: readonly LibraryJumpBucket[]; scroll: boolean } {
+export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows, scroll = false, ratio = 1): { row: number; letters: readonly LibraryJumpBucket[]; scroll: boolean } {
   const letters = populatedLetters(buckets);
   const count = letters.length;
   if (!count || height <= 0) return { row: rows.preferred, letters: [], scroll: false };
   if (count * rows.preferred <= height) return { row: rows.preferred, letters, scroll: false };
-  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters, scroll: false };
+  // A fitted row is cut to the device pixel (`ratio` pixels to the unit), not to a whole unit, which
+  // on a 540-dp canvas would cost a whole two pixels a row.
+  if (count * rows.minimum <= height) return { row: Math.max(rows.minimum, Math.floor(height / count * ratio) / ratio), letters, scroll: false };
   if (scroll) return { row: rows.minimum, letters, scroll: true };
   return { row: rows.minimum, letters: spreadLetters(letters, Math.floor(height / rows.minimum)), scroll: false };
 }
@@ -96,9 +98,39 @@ export function keepRowInView(offset: number, index: number, row: number, count:
 
 /** The ten-foot strip's rows on a 1080-line canvas in points: 29, and a floor of 20 that every
  * built-in skin's library fits 27 letters in at 1080p, 720p and Android TV's 540 dp. The text-size
- * setting grows only the comfortable row; at the floor the glyph shrinks to the row instead. */
-export function tenFootRows(unit: number, fontScale: number): LetterRows {
-  return { preferred: Math.round(29 * Math.max(1, fontScale) * unit), minimum: Math.round(20 * unit) };
+ * setting grows only the comfortable row; at the floor the glyph shrinks to the row instead. Rows
+ * snap to the device pixel (`ratio` pixels to the unit), not to a whole unit. */
+export function tenFootRows(unit: number, fontScale: number, ratio = 1): LetterRows {
+  return { preferred: snapToPixel(29 * Math.max(1, fontScale) * unit, ratio), minimum: snapToPixel(20 * unit, ratio) };
+}
+
+/** The nearest length a device with `ratio` pixels to the unit can draw. */
+export function snapToPixel(value: number, ratio: number): number {
+  return Math.round(value * ratio) / ratio;
+}
+
+/** The strip's other lengths, in the same design units as its rows: the gap under the toolbar and
+ * above the bottom inset, the paint's inset from its row, its border and corners, and the glyph's
+ * floor and side allowance. A ten-foot host scales them all by its `unit`, so the strip keeps one
+ * proportion on every TV canvas; other hosts draw them at unit 1, as authored. */
+export interface StripLengths {
+  gapTop: number; gapBottom: number; inset: number; border: number; radius: number;
+  glyphFloor: number; glyphAllowance: number; narrowest: number;
+}
+
+export function stripLengths(unit: number, ratio = 1): StripLengths {
+  const snap = (value: number) => snapToPixel(value * unit, ratio);
+  return {
+    gapTop: snap(6), gapBottom: snap(8), inset: snap(2),
+    // Never thinner than one device pixel.
+    border: Math.max(1 / ratio, snap(1)),
+    radius: 6 * unit, glyphFloor: 8 * unit, glyphAllowance: 4 * unit, narrowest: NARROWEST_LANE * unit,
+  };
+}
+
+/** The ten-foot lane's width: 28 units, grown halfway with the text size. */
+export function tenFootLane(unit: number, fontScale: number, ratio = 1): number {
+  return snapToPixel(28 * unit * Math.max(1, (fontScale + 1) / 2), ratio);
 }
 
 /** `slots` letters spread evenly over the library order, keeping the first and the last. */
@@ -120,13 +152,13 @@ const NARROWEST_LANE = 16;
 
 /** `handle`: a phone's scroll handle, which floats over the grid's end edge and needs no free lane. */
 export function letterSpace(lane: GridLane | undefined, measuring: boolean,
-  bounds: { x: number; width: number; height: number } | undefined, paint: number, handle = false): LetterSpaceValue {
+  bounds: { x: number; width: number; height: number } | undefined, paint: number, handle = false, narrowest = NARROWEST_LANE): LetterSpaceValue {
   if (!lane && !measuring) return null;
   if (bounds && !bounds.width) return null;
   if (handle) return { height: lane && bounds ? bounds.height : undefined, width: HANDLE_COLUMN, lane: 0, inset: 0, left: 0, handle };
   if (!lane || !bounds) return { width: 0, lane: paint, inset: 0, left: 0 };
   // A lane narrower than the wanted paint (a fixed gutter on a large web TV) paints what fits.
-  const box = laneBox(lane, bounds, Math.min(paint, NARROWEST_LANE));
+  const box = laneBox(lane, bounds, Math.min(paint, narrowest));
   if (!box) return null;
   const painted = Math.min(paint, box.width);
   return { height: bounds.height, width: box.width, lane: painted, inset: (box.width - painted) / 2, left: box.left };
@@ -143,9 +175,10 @@ export function stripReplacesJump(height: number | undefined, shown: number, buc
   return height !== undefined && shown > 0 && shown === buckets;
 }
 
-/** The letter's font size, capped so a wide glyph (W, M) fits the lane and the row at large text. */
-export function letterFontSize(wanted: number, lane: number, paintHeight: number): number {
-  return Math.max(8, Math.min(wanted, (lane - 4) / 0.95, paintHeight * 0.72));
+/** The letter's font size, capped so a wide glyph (W, M) fits the lane and the row at large text.
+ * `floor` and `allowance` (the lane's sides kept clear) are StripLengths' glyph lengths. */
+export function letterFontSize(wanted: number, lane: number, paintHeight: number, floor = 8, allowance = 4): number {
+  return Math.max(floor, Math.min(wanted, (lane - allowance) / 0.95, paintHeight * 0.72));
 }
 
 /** The strip's hit column, local to the route frame: the whole free lane past the grid and
