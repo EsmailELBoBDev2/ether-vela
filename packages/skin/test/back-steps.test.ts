@@ -119,8 +119,15 @@ test('the swallow decision is the same for every listener of one key event', () 
   const event = key('right');
   expect(b.swallows(event)).toBe(true);
   expect(b.swallows(event)).toBe(true);
-  // Another event of the same key has no press left to match.
-  expect(b.swallows(key('right'))).toBe(false);
+  // Another event of the same key has no press left to match: while the window is unresolved it is held,
+  // and let go once, to the release listeners, when the window is resolved.
+  const released: unknown[] = [];
+  b.onRelease(e => released.push(e));
+  const other = key('right');
+  expect(b.swallows(other)).toBe(true);
+  b.granted();
+  expect(released).toEqual([other]);
+  expect(b.swallows(other)).toBe(false);
 });
 
 test('a press that already stepped keeps its key event swallowed when the hand-off ends before that event arrives', () => {

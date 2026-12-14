@@ -18,7 +18,7 @@ import { reportsPressFocus } from '../../tv-focus';
 import type { PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { bubbleLeft, scrubPreviewClearance, scrubberReach, timecode, type PlayerView } from './present';
-import { useRemote } from './remote';
+import { usePlayerRemote } from './remote';
 import { SCRUBBER_TEST_ID, scrubberRemoteAction, type RemoteTimeline } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
@@ -203,9 +203,8 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     };
   });
 
-  useRemote(event => {
-    // A Back hand-off press (back-steps.ts) steps through the hand-off: held, it does not repeat here.
-    if (remoteState?.steps.swallows(event)) return;
+  // A Back hand-off press (back-steps.ts) steps through the hand-off: held, it does not repeat here.
+  usePlayerRemote(remoteState?.steps, event => {
     const action = scrubberRemoteAction(event, focused, remoteDisabled);
     switch (action?.type) {
       case 'step': step(action.direction); break;

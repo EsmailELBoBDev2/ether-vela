@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { capturesTvRemote, remoteEventSource } from '../../tv-focus';
 import { DeviceEventEmitter, useTVEventHandler } from 'react-native';
 import type { RemoteEvent } from './remote-event';
+import type { BackSteps } from './back-steps';
 
 export { fromViewer, pressed, type RemoteEvent } from './remote-event';
 
@@ -22,6 +23,15 @@ export function useRemote(handler: (event: RemoteEvent) => void) {
   const source = remoteEventSource();
   const useHostRemote = source === 'android' ? useAndroidRemote : source === 'system' ? useTVEventHandler : none;
   useHostRemote(handler);
+}
+
+/** useRemote for one of a player's own listeners: events its Back hand-off window swallows (back-steps.ts) are
+ * skipped, and a held event the window lets go later reaches `handler` then, once. */
+export function usePlayerRemote(steps: Pick<BackSteps, 'swallows' | 'onRelease'> | undefined, handler: (event: RemoteEvent) => void) {
+  const latest = useRef(handler);
+  latest.current = handler;
+  useRemote(event => { if (!steps?.swallows(event)) latest.current(event); });
+  useEffect(() => steps?.onRelease(event => latest.current(event as RemoteEvent)), [steps]);
 }
 
 /** Opt-in observation of a host's input quiet signal. Unsupported hosts never emit it. */

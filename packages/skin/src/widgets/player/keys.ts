@@ -9,7 +9,7 @@ import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focu
 import { backStepReadiness, playerActiveChanged, windowStepEvent } from './back-steps';
 import type { PlayerRemote } from './player-focus';
 import { completeMenuPress, holdBack, ownScopedBack } from '../../menu-key';
-import { fromViewer, useRemote } from './remote';
+import { fromViewer, usePlayerRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
 import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
@@ -264,9 +264,10 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const facts = remote.onPressFact(fact => {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-fact', id: fact.id, type: fact.type, phase: fact.phase, origin: fact.origin, pressAt: fact.at, owner: owns() });
       if (!owns()) return;
-      // In fact order: the window hears a Menu end first, then the scoped Back acts on it (back-holds.ts).
+      // One reducer per player, in fact order: the window opens at a Menu end first, then the scoped Back
+      // acts on that same Menu end (back-holds.ts), so a hand-off it starts is the window's at once.
       steps.fact(fact, latest.current.backAction === 'controls');
-      if (fact.type === 'menu' && fact.phase === 'ended') completeMenuPress(remote.scope, fact.id);
+      if (fact.type === 'menu' && fact.phase === 'ended' && completeMenuPress(remote.scope, fact.id) !== 'none') steps.menuActed();
       takeBackSteps();
     });
     const background = remote.onBackground(() => steps.reset());
@@ -274,23 +275,20 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   }, [remote]);
   // In front on a host that reports its presses, this player's completed Menu presses are Back's authority
   // while a screen hosts it (menu-key.ts), by its own scope: another player's mounting, blur or teardown
-  // leaves them alone.
+  // leaves them alone. A removal consumed for it leaves the window unresolved until its Menu fact comes.
   useEffect(() => {
     if (!remote?.waits || active === false) return;
-    return ownScopedBack(remote.scope);
+    return ownScopedBack(remote.scope, () => remote.steps.menuPending());
   }, [active, remote]);
   useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
   useEffect(() => {
     if (remote) playerActiveChanged(remote.steps, active !== false);
   }, [active, remote]);
 
-  useRemote(event => {
+  // A Back hand-off press's own key event: its step is the hand-off's (above). A held one the window lets go
+  // comes here then.
+  usePlayerRemote(remote?.steps, event => {
     const actions = latest.current;
-    // A Back hand-off press's own key event: its step is the hand-off's (above).
-    if (actions.remote?.steps.swallows(event)) {
-      if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-router', type: event.eventType, keyAction: event.eventKeyAction ?? null, ignored: 'back-step' });
-      return;
-    }
     if (actions.active === false) {
       if (REMOTE_TRACE && (event.eventType === 'left' || event.eventType === 'right')) {
         traceRemoteEntry({ src: 'js-router', type: event.eventType, ignored: 'inactive' });
