@@ -1,19 +1,20 @@
 // Settings (/settings), from the profile menu. The screen is the skin's, the same on every device;
 // this route gives it the safe area, the page's colour and Back to wherever it was opened from.
-import { HostContext } from '@vela/skin/src/host';
+import { HostContext, useHost } from '@vela/skin/src/host';
 import { holdBack } from '@vela/skin/src/menu-key';
-import { isTvFocus, offersTvKeyboardPreference, usesOwnTvKeyboard } from '@vela/skin/src/tv-focus';
+import { isTvFocus, isTvFormFactor, offersTvKeyboardPreference, usesOwnTvKeyboard } from '@vela/skin/src/tv-focus';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { SettingsScreen } from '@vela/skin/src/widgets/settings';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FocusBoundary } from '../src/focus-boundary';
 import { useNativeDismissal } from '../src/native-dismissal';
 import { useDisplayMatchingPreferences } from '../src/display-matching-preferences';
 import { backToOrigin } from '../src/router';
 import { setTvKeyboardPreference } from '../src/data/platform';
 import { useVela } from '../src/vela';
+import { televisionTopClearance } from '../src/window-clearance';
 
 const leaveSettings = () => backToOrigin();
 
@@ -36,11 +37,18 @@ export default function Settings() {
 
 function SettingsPage({ active }: { active: boolean }) {
   const { ui } = useLook();
+  const { viewport } = useHost();
+  const safeArea = useSafeAreaInsets();
+  const tv = isTvFormFactor();
+  const tvPadding = tv ? {
+    paddingTop: televisionTopClearance(safeArea.top, viewport.height),
+    paddingBottom: televisionTopClearance(safeArea.bottom, viewport.height),
+  } : undefined;
   const { launchSettings } = useVela();
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: ui.page }}>
+    <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
       <SettingsScreen active={active} onBack={leaveSettings} launch={launchSettings} displayMatching={displayMatching} keyboard={offersTvKeyboardPreference() ? {
         enabled: velaKeyboard,
         setEnabled: enabled => {

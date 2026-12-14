@@ -7,6 +7,7 @@ import type { Source } from '../model';
 import { cancelled, type Generation } from '../session';
 import { PlaybackFault, SegmentPipeline } from '../pipeline';
 import { nativeMediaPlaylist } from '../native-hls';
+import { masterRenditions, readAdaptiveMaster } from '../adaptive-master';
 import { finiteTailTarget } from '../gap-jump';
 import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
@@ -77,6 +78,7 @@ export async function activateSource(
     source.mime.split(';', 1)[0]?.trim().toLowerCase() === 'video/mp4';
   context.surface.video.preload = localMp4 ? 'metadata' : 'auto';
   context.media.source = source;
+  context.media.masterVariants = undefined;
   playbackMark('source:open', source.delivery);
   bindMedia(context, token);
   context.recovery.attempted.add(source.id);
@@ -103,6 +105,14 @@ export async function activateSource(
   }
   try {
     let initialPosition: Promise<void> | undefined;
+    if (source.delivery === 'hls' && source.adaptive && source.renditions?.length && !context.quality.manual &&
+        (usesPacketRuntime(context, source) || backendFor(context, source) === 'mse')) {
+      const variants = await readAdaptiveMaster(source.url, token.signal, context.surface.mediaAccess?.fetch);
+      const renditions = masterRenditions(variants, source.renditions);
+      if (!renditions.length) throw new PlaybackFault('The adaptive master has no described renditions', 'source');
+      context.media.masterVariants = variants;
+      source = context.media.source = { ...source, renditions };
+    }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, 3500);
       context.media.closingRuntime.then(
@@ -172,6 +182,7 @@ export async function activateSource(
               token.signal,
               0,
               context.surface.mediaAccess?.fetch,
+              source.adaptive === true && !pinned,
             )
           : { url: source.url, duration: null };
       cancelled(token.signal);

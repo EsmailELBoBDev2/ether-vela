@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { artworkPresentation } from '../../artwork-fit';
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Text, View } from 'react-native';
 import type { Card } from '@vela/core';
 import { FocusPressable } from '../../focus';
@@ -9,6 +9,7 @@ import { useLook } from '../common/look';
 import { timelineGroups, watchedTime } from './timeline';
 import { episodeSpoilerCard } from '../../episode-spoilers';
 import { watchedMark } from '../../vocabulary';
+import { BelowPinnedToolbar, useLibraryCard } from './back';
 
 function WatchState({ card }: { card: Card }) {
   const look = useLook();
@@ -27,6 +28,8 @@ function SmartRow({ card: item, timeline = false }: { card: Card; timeline?: boo
   const host = useHost();
   const look = useLook();
   const [focused, setFocused] = useState(false);
+  const button = useRef<ComponentRef<typeof FocusPressable>>(null);
+  const libraryCard = useLibraryCard(true);
   const card = episodeSpoilerCard(item, host.env.episodeSpoilers);
   const small = !!host.env.small;
   const width = small ? 104 : 148;
@@ -36,12 +39,13 @@ function SmartRow({ card: item, timeline = false }: { card: Card; timeline?: boo
   const { frame, contentFit } = artworkPresentation(card[`${slot}Fit`]);
   const subtitle = card.episodeContext || card.summary;
   const watched = timeline && card.lastViewedAt ? watchedTime(card.lastViewedAt) : '';
-  return <FocusPressable testID={`smart-view-${card.id}`} accessibilityRole="button" accessibilityLabel={[card.name, subtitle, card.yearLabel, watched].filter(Boolean).join(', ')}
+  return <FocusPressable ref={button} testID={`smart-view-${card.id}`} accessibilityRole="button" accessibilityLabel={[card.name, subtitle, card.yearLabel, watched].filter(Boolean).join(', ')}
     onFocus={event => {
       setFocused(true);
+      libraryCard?.focus(button.current);
       if (Platform.OS === 'web') (event.currentTarget as unknown as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }}
-    onBlur={() => setFocused(false)} onPress={() => host.dispatch('select', `${card.id}|${card.kind}|${card.receipt}`)}
+    onBlur={() => { setFocused(false); libraryCard?.blur(); }} onPress={() => host.dispatch('select', `${card.id}|${card.kind}|${card.receipt}`)}
     style={look.box({ display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: small ? '12px' : '18px', padding: small ? '10px' : '12px',
       'border-radius': '$ui.radiusPanel', 'background-color': focused ? '$ui.controlHover' : '$ui.raised', border: `1px solid ${focused ? '$ui.accent' : '$ui.glassEdge'}`,
       'box-shadow': focused ? '0px 0px 0px 2px $ui.accent' : '0px 10px 28px -22px $ui.shadow' })}>
@@ -72,6 +76,8 @@ export function LibrarySmartView(_props: WidgetProps) {
   const layout = page?.layout ?? 'grid';
   const groups = useMemo(() => timelineGroups(items), [items]);
   const side = host.env.small ? 14 : 32;
+  // A year sticks below the toolbar where that sticks over the titles, at the top where it is pinned above them.
+  const stickTop = useContext(BelowPinnedToolbar) ? 0 : look.ui.controlHeight + 22;
   if (layout === 'list') return <View testID="smart-view-list" style={{ paddingHorizontal: side, gap: 8 }}>
     {items.map(card => <SmartRow key={card.id} card={card} />)}
   </View>;
@@ -79,7 +85,7 @@ export function LibrarySmartView(_props: WidgetProps) {
   return <View testID="smart-view-timeline" style={{ gap: 18 }}>
     {groups.map(group => <View key={group.key} style={{ gap: 8 }}>
       <View style={[look.box({ 'background-color': '$ui.page', 'border-bottom-width': '1px', 'border-bottom-color': '$ui.glassEdge', 'z-index': '3' }),
-        { position: Platform.OS === 'web' ? 'sticky' as never : 'relative', top: Platform.OS === 'web' ? look.ui.controlHeight + 22 : undefined, paddingHorizontal: side, paddingVertical: 8 }]}>
+        { position: Platform.OS === 'web' ? 'sticky' as never : 'relative', top: Platform.OS === 'web' ? stickTop : undefined, paddingHorizontal: side, paddingVertical: 8 }]}>
         <Text accessibilityRole="header" aria-level={2} style={look.text({ color: '$ui.ink', 'font-size': '16px', 'font-weight': '700' })}>{group.label}</Text>
       </View>
       <View style={{ paddingHorizontal: side, gap: 8 }}>{group.items.map(card => <SmartRow key={card.id} card={card} timeline />)}</View>

@@ -27,6 +27,7 @@ import {
 } from '@vela/skin';
 import { devicePlatform } from '@vela/skin/src/screen/platform';
 import { prepareDocument } from '@vela/skin/src/resolve';
+import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
 import { focusElement } from '@vela/skin/src/escape';
@@ -415,6 +416,26 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const { resetFlags } = view;
   const session = `${state.auth.phase === 'signed-in'}|${routeOwner(state.auth)}|${origin}`;
   useEffect(() => resetFlags(), [session, resetFlags]);
+  useEffect(() => { void store.receipts.flush(); }, [store, pathname]);
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      const hidden = () => { if (document.hidden) void store.receipts.flush(); };
+      const hide = (event: PageTransitionEvent) => {
+        if (event.persisted) void store.receipts.flush();
+        else store.receipts.flushOnUnload();
+      };
+      document.addEventListener('visibilitychange', hidden);
+      window.addEventListener('pagehide', hide);
+      return () => {
+        document.removeEventListener('visibilitychange', hidden);
+        window.removeEventListener('pagehide', hide);
+      };
+    }
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') void store.receipts.flush();
+    });
+    return () => subscription.remove();
+  }, [store]);
 
   const appearance = state.appearance.value;
   const [assetData, setAssetData] = useState<Record<string, string>>({});
@@ -518,13 +539,15 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const fold = useFold();
   const folded = fold.posture !== 'flat';
   const platform = devicePlatform();
+  // A document's tv styles apply on every ten-foot host (webOS too), not only in a native TV build.
+  const tenFoot = isTvFormFactor();
   const prepared = useMemo(() => {
     try {
-      return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin, tv: platform === 'tv', fold: folded, platform }), error: null };
+      return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin, tv: tenFoot, fold: folded, platform }), error: null };
     } catch (error) {
       return { read: null, error: String(error) };
     }
-  }, [raw, branding, previewSkin, folded, platform]);
+  }, [raw, branding, previewSkin, folded, platform, tenFoot]);
   const resolved = useMemo(() => {
     try {
       const doc = prepared.read?.(width);
@@ -735,7 +758,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     const documentViewport = modalViewport ?? routeViewport;
     const playerPointer = hasPlayerPointer();
     const inputs = [resolved.doc, env, documentViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer, input];
-    const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
+    const reportImpression = state.auth.phase === 'signed-in' && state.auth.serverKind === 'ether'
+      ? store.receipts.reportVisible : undefined;
+    const links = [state.libraries.value, state.auth.viewerId, state.libraryViews, reportImpression];
     const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
     if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
     const result: SkinHost = {
@@ -750,6 +775,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       // React Native dispatches no pointer events on iOS or Android unless the host turns them on.
       pointerEvents: Platform.OS === 'web',
       stepHero: view.stepHero,
+      reportImpression,
       dispatch: previous && inputs.slice(3).every((v, i) => v === previous.inputs[i + 3])
         ? previous.host.dispatch : (action, arg) => dispatch({ route, entry, library }, action, arg),
       // A route's tree redraws whole when its host's functions change; keep them while what they read

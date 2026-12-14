@@ -157,6 +157,52 @@ test('a listings-only guide has no ambient tune and releases a preview or full w
   }
 });
 
+test('a channel zap leaves the current watch alone until the new route enters', async () => {
+  const tuned: string[] = [];
+  const stopped: string[] = [];
+  const requested: Array<{ id: string; replace: boolean }> = [];
+  const controller = new LiveController({
+    scope: 'watch-zap', memory: { get: () => null, set: () => {} },
+    openWatch: (id, replace) => requested.push({ id, replace }),
+    source: {
+      channels: async () => ({
+        items: ['one', 'two'].map((id, index) => ({
+          id, name: id, number: String(index + 1), kind: 'tv', favorite: false, artwork: [],
+        })),
+        continuation: 'exhausted',
+      }),
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async id => { tuned.push(id); return { ...plan(id), channelId: id }; },
+      stop: async value => { stopped.push(value.sessionId); },
+    },
+  });
+  controller.setCanPreview(true);
+  const close = controller.open('watch');
+  try {
+    for (let i = 0; i < 20 && controller.view().load !== 'ready'; i++) await Bun.sleep(10);
+    expect(controller.view().guide?.channels.map(channel => channel.id)).toEqual(['one', 'two']);
+    controller.enterWatch('one');
+    await Bun.sleep(0);
+    expect(controller.view().tile.plan?.sessionId).toBe('one');
+
+    controller.zapWatch(1, 'one');
+    controller.commitWatchZap();
+    expect(requested).toEqual([{ id: 'two', replace: true }]);
+    expect(controller.view().tile.plan?.sessionId).toBe('one');
+    expect(tuned).toEqual(['one']);
+    expect(stopped).toEqual([]);
+
+    controller.enterWatch('two');
+    await Bun.sleep(0);
+    expect(controller.view().tile.plan?.sessionId).toBe('two');
+    expect(tuned).toEqual(['one', 'two']);
+    expect(stopped).toEqual(['one']);
+  } finally {
+    close();
+    controller.dispose();
+  }
+});
+
 test('a tune that resolves after the preview closes is stopped, and reopening can tune again', async () => {
   let finish!: (value: PlaybackPlan) => void;
   let starts = 0;

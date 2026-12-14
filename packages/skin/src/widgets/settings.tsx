@@ -7,7 +7,9 @@ import { useEffect, useRef, type ComponentRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Chip, FocusGroup } from '../blocks/sound/controls';
 import { RoundButton } from '../blocks/media/parts';
-import { isTvFocus } from '../tv-focus';
+import { useHost } from '../host';
+import { isTvFocus, isTvFormFactor } from '../tv-focus';
+import { tvCanvasScale } from '../tv-scale';
 import { rowFocusDestination, type RowDirection } from '../web-row-navigation';
 import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
@@ -23,6 +25,9 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
   const { box } = useLook();
+  const { viewport } = useHost();
+  const scale = isTvFormFactor() ? tvCanvasScale(viewport.height) : 1;
+  const size = (points: number) => points * scale;
   const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching);
   groups.unshift({
     id: 'startup',
@@ -77,12 +82,12 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
   }, [active, onBack]);
   return (
     <ScrollView testID="settings-screen" style={{ flex: 1 }}>
-      <View ref={controls} style={{ width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 24 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <RoundButton icon="back" label={msg('ui.back')} onPress={onBack} testID="settings-back" />
+      <View ref={controls} style={{ width: '100%', maxWidth: size(720), alignSelf: 'center', paddingHorizontal: size(20), paddingTop: size(16), paddingBottom: size(32), gap: size(24) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: size(14) }}>
+          <RoundButton icon="back" size={size(44)} label={msg('ui.back')} onPress={onBack} testID="settings-back" />
           <View style={{ flex: 1 }}><Heading title={msg('ui.settings')} /></View>
         </View>
-        {keyboard && <Choices preferFocus={false} row={{
+        {keyboard && <Choices scale={scale} preferFocus={false} row={{
           id: 'tv-keyboard',
           name: msg('ui.useVelaKeyboard'),
           enabled: true,
@@ -91,10 +96,10 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
           pick: value => keyboard.setEnabled(value === 'on'),
         }} />}
         {groups.map((group, index) => (
-          <View key={group.id} testID={`settings-${group.id}`} style={{ gap: 10 }}>
+          <View key={group.id} testID={`settings-${group.id}`} style={{ gap: size(10) }}>
             <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{group.title}</Words>
-            <View style={[{ borderRadius: 16, borderWidth: 1, padding: 16, gap: 18 }, box({ 'border-color': '$ui.glassEdge', 'background-color': '$ui.control' })]}>
-              {group.rows.map((row, at) => <Choices key={row.id} row={row} preferFocus={index === 0 && at === 0} />)}
+            <View style={[{ borderRadius: size(16), borderWidth: size(1), padding: size(16), gap: size(18) }, box({ 'border-color': '$ui.glassEdge', 'background-color': '$ui.control' })]}>
+              {group.rows.map((row, at) => <Choices key={row.id} row={row} scale={scale} preferFocus={index === 0 && at === 0} />)}
             </View>
             {group.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{group.note}</Words> : null}
           </View>
@@ -106,14 +111,14 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
 
 /** One setting: its name over its choices, a radio group that wraps on a narrow screen. A TV enters
  * the screen on the first setting's current choice. */
-function Choices({ row, preferFocus }: { row: SettingRow; preferFocus: boolean }) {
+function Choices({ row, scale, preferFocus }: { row: SettingRow; scale: number; preferFocus: boolean }) {
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: 8 * scale }}>
       <Words rows={{ 'font-size': '15px', 'font-weight': '600' }}>{row.name}</Words>
       <View accessibilityRole="radiogroup" accessibilityLabel={row.name} accessibilityState={{ disabled: !row.enabled }}>
-        <FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <FocusGroup style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 * scale }}>
           {row.choices.map(choice => (
-            <Chip key={choice.value} label={choice.label} on={choice.value === row.current} disabled={!row.enabled} height={44}
+            <Chip key={choice.value} label={choice.label} on={choice.value === row.current} disabled={!row.enabled} height={44} scale={scale}
               preferFocus={preferFocus && choice.value === row.current} onPress={() => row.pick(choice.value)} />
           ))}
         </FocusGroup>
