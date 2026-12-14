@@ -1,8 +1,7 @@
 diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
-index 2372cac..6b17b06 100644
 --- a/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
 +++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
-@@ -105,7 +105,16 @@ class ScreenStack(
+@@ -105,7 +105,16 @@
              check(!view.blockFrameworkTransitionFinalization) {
                  "[RNScreens] Attempt to finalize transition on view that blocks the action!"
              }
@@ -52,7 +51,7 @@ diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
    UITapGestureRecognizer *_backdropTapGestureRecognizer;
 +#if TARGET_OS_TV
 +  UITapGestureRecognizer *_modalMenuRecognizer;
-+  BOOL _modalMenuPressClaimed;
++  BOOL _modalMenuPressClaimed; // Vela patch: the claim's answer for the current Menu press
 +#endif
    RCTSurfaceTouchHandler *_touchHandler;
    react::RNSScreenShadowNode::ConcreteState::Shared _state;
