@@ -149,8 +149,9 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       const owned = !!arm && emitter && scopeInWindow && prevention();
       const press: Press = { k, owned, id: owned ? ++ids : 0, generation: owned ? arm!.generation : 0, sent: false, prevented: prevention(), began: true };
       presses.set(k, press);
-      emit({ id: 100 + k, type: 'menu', phase: 'began', origin: 'player-close', at: clock, scope: 'front' });
+      // The claim's fact comes before the scope's (the order in the simulator traces).
       if (owned) emit(fact(press, 'began'));
+      emit({ id: 100 + k, type: 'menu', phase: 'began', origin: 'player-close', at: clock, scope: 'front' });
     },
     /** A Menu press a recognizer asked about (its record is made) that never reaches the scope's began, and
      * never ends (UIKit dropped it). */
@@ -164,16 +165,18 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       press.successor = press.owned && arms.some(a => a.live && a.generation > press.generation);
       press.routeAtEnd = routeThere;
       press.endTick = ++ticks;
-      emit({ id: 100 + k, type: 'menu', phase: 'ended', origin: 'player-close', at: clock, scope: 'front' });
+      const scopeEnded = () => emit({ id: 100 + k, type: 'menu', phase: 'ended', origin: 'player-close', at: clock, scope: 'front' });
       // Nothing prevents the removal now: the screen's recognizer is gone and UIKit takes the press (the
-      // claim still reports an owned press as it does).
+      // claim still reports an owned press as it does). The claim's fact comes before the scope's.
       if (!prevention()) {
         if (press.owned) terminate(press, 'ended'); else press.terminal = 'ended';
+        scopeEnded();
         nativeEnd(press);
         return;
       }
       if (press.owned) terminate(press, 'ended');
       else { press.terminal = 'ended'; removals.push(k); }
+      scopeEnded();
     },
     /** A press whose screen tap was cancelled (an arrow pressed while Menu is down): the screen sends no removal
      * for it, and nothing sends one in its place (a press not owned does nothing then: a stated limit). */
@@ -314,13 +317,12 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     now: () => clock, later, cancel,
   });
   const steps = backSteps({ later, cancel });
-  /** keys.ts: the Menu press that opened native's arrow window, named when the shared code resolves it. */
-  let handedWindow: { generation: number; id: number } | null = null;
-  steps.onResolve(() => {
-    const named = handedWindow;
-    if (named) calls.push({ kind: 'resolve', run: () => { if (arrowWindow?.generation === named.generation && arrowWindow.id === named.id) closeArrows(); } });
+  // keys.ts: the shared code resolves a hand-off, naming the owned Menu press bound to it.
+  steps.onResolve(named => {
+    out.resolves.push(`${named.claim}:${named.id}`);
+    calls.push({ kind: 'resolve', run: () => { if (arrowWindow?.generation === named.claim && arrowWindow.id === named.id) closeArrows(); } });
   });
-  const out = { takes: 0, exits: 0, pops: 0, seeks: [] as number[], navigation: [] as string[], other: [] as string[], elsewhere: [] as string[], routed: [] as string[], log: [] as string[], acted: [] as string[] };
+  const out = { takes: 0, exits: 0, pops: 0, seeks: [] as number[], navigation: [] as string[], other: [] as string[], elsewhere: [] as string[], routed: [] as string[], resolves: [] as string[], log: [] as string[], acted: [] as string[] };
   let visible = true;
   let routeThere = true;
   /** A page pushed over the watch route: its host is closed (not focused), nothing prevents its removal. */
@@ -363,7 +365,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     const registration = registered;
     player = mine;
     disarm = remote.claims?.arm(fact => {
-      if (fact.phase === 'ended' && fact.reason === 'listening' && fact.takesMenu !== false) handedWindow = { generation: fact.claim ?? 0, id: fact.id };
+      const opened = fact.phase === 'ended' && fact.reason === 'listening' && fact.takesMenu !== false ? { claim: fact.claim ?? 0, id: fact.id } : undefined;
       const before = dispositions();
       if (fact.phase === 'ended' && registered !== registration) {
         const k = idToPress(fact.claim ?? 0, fact.id);
@@ -373,7 +375,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       const k = idToPress(fact.claim ?? 0, fact.id);
       if (k !== undefined && dispositions() > before) account(k, 'fact');
       if (fact.phase === 'ended' || fact.phase === 'cancelled' || fact.phase === 'interrupted') out.acted.push(`${fact.id}:${fact.phase}:${outcome}`);
-      if (outcome !== 'none') steps.menuActed();
+      if (outcome !== 'none') { if (opened) steps.bind(opened); steps.menuActed(opened); }
       take();
     });
   };
@@ -480,6 +482,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       if (!steps.swallows(event)) route(event);
     },
     grant: () => answer('granted'),
+    /** The chrome's hand-off ends otherwise (chrome.tsx: an interrupt). */
+    abandon() { if (routeThere) { steps.abandoned(); take(); } },
     /** The controls come back (a press, playback state): keys.ts sees `visible`. */
     showControls() { if (!routeThere) return; visible = true; steps.controlsShown(); take(); },
     decline: () => answer('declined'),

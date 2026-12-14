@@ -314,3 +314,31 @@ test('a disarm is answered even for a press that never began, and for one whose 
   p.settle();
   expect(p.dispositions()).toBe(0);
 });
+
+test('a resolve names the Menu press whose hand-off it ends, not a later one', () => {
+  const p = watchScreen({ armed: true });
+  back(p, 1);
+  // A second player registers (its arming not run yet), so press 2, still this player's generation, is
+  // refused here: it opened a native window but began no hand-off.
+  p.overlap();
+  p.native.menuBegan(2);
+  p.native.menuEnded(2);
+  p.deliverAll();
+  p.abandon();
+  expect(p.out.resolves).toEqual(['1:1']);
+});
+
+test('a Right begun in the hand-off and still down when the controls come back has one outcome', () => {
+  const p = watchScreen({ armed: true });
+  back(p, 1);
+  p.native.arrowBegan(2, 1);
+  p.settle();
+  p.grant();
+  p.native.focusLands('other');
+  p.showControls();
+  p.settle();
+  p.native.arrowEnded(2, 1);
+  p.key('right', 'player-scrub', 1, 2);
+  p.settle();
+  expect(p.out.seeks.length + p.out.navigation.length).toBe(1);
+});

@@ -322,7 +322,10 @@ function check(s: Scenario, order: Ev[], count: (kinds: { owned: number; unowned
     let seeks = 0;
     let navigation = 0;
     for (const arrow of s.arrows) {
-      // A long press in the hand-off steps no more and is not a navigation either (its events are a hold).
+      // A long press is counted, as zero: it is neither a step nor a navigation. In the hand-off its window
+      // press steps no more and its events are consumed; otherwise React Native's longRight and longLeft go
+      // to the router as a hold (out.other), never as a tap. So any seek or navigation in a long-only family
+      // is an extra action and fails below as "handled twice".
       if (arrow.long) continue;
       const began = labels.indexOf(`${arrow.label}B`);
       const beforeEnd = natives.indexOf(`${arrow.label}B`) < natives.indexOf('E1');

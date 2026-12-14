@@ -48,6 +48,9 @@ function direction(type: string): Direction | null {
   return type === 'right' || type === 'longRight' ? 1 : type === 'left' || type === 'longLeft' ? -1 : null;
 }
 
+/** An owned Menu press that opened native's arrow window: its generation (`claim`) and id. */
+export interface HandOffPress { claim: number; id: number }
+
 export interface BackSteps {
   /** A press fact, with whether a Back now hides the controls through the hand-off. */
   fact(fact: PlayerPressFact, backHidesControls: boolean): void;
@@ -59,14 +62,17 @@ export interface BackSteps {
   abandoned(): void;
   /** Teardown, a new title, the background or leaving the front: everything goes, held key events go back. */
   reset(): void;
-  /** The scoped Back acted on the Menu end just heard: a window it did not hand off closes. */
-  menuActed(): void;
+  /** The scoped Back acted on the Menu end just heard (`press`: the owned press, when it opened a native
+   * window): a window it did not hand off closes. */
+  menuActed(press?: HandOffPress): void;
+  /** That owned press's act began (or continued) the hand-off: resolving this hand-off names it. */
+  bind(press: HandOffPress): void;
   /** The controls are visible again: a hand-off granted before is over (the picture never kept focus). */
   controlsShown(): void;
   /** Hears each end of a hand-off that native's arrow claim must hear of (it closes its window then): the
    * window closing unhanded, abandoned, the controls back after the grant, not eligible, or a reset. Picture
    * focus landing closes it natively. */
-  onResolve(listener: () => void): () => void;
+  onResolve(listener: (press: HandOffPress) => void): () => void;
   /** Whether this React Native key event belongs to a window press (routing, idle and the timeline skip it),
    * or is held until that is known. */
   swallows(event: KeyEvent): boolean;
@@ -111,9 +117,16 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
   let held: Held[] = [];
   let holdTimer: unknown;
   const releaseListeners = new Set<(event: KeyEvent) => void>();
-  const resolveListeners = new Set<() => void>();
-  /** The hand-off is over without the picture taking focus, or the window went: native's arrow claim closes. */
-  const resolved = () => { for (const listener of [...resolveListeners]) listener(); };
+  const resolveListeners = new Set<(press: HandOffPress) => void>();
+  /** The owned Menu press whose act began the hand-off now running (`bind`): its native window is the one a
+   * resolution of this hand-off closes. */
+  let bound: HandOffPress | null = null;
+  /** A hand-off ended without the picture taking focus, or a window went: native's window that press opened
+   * closes (named, so a late resolution never closes a newer one). */
+  const resolved = (press: HandOffPress | null) => {
+    if (press) for (const listener of [...resolveListeners]) listener(press);
+  };
+  const resolveBound = () => { const press = bound; bound = null; resolved(press); };
   const decided = new WeakMap<object, boolean>();
   // Facts already counted (press id, phase and type), the latest few: a fact heard twice counts once.
   let heard: string[] = [];
@@ -123,6 +136,11 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
    * its key event, which stays swallowed (an abandoned hand-off). */
   const closeWindow = (keepStepped = false) => {
     clear();
+    // A window press still down is not part of a hand-off any more: it ends as an ordinary press (its key
+    // event, identified or not, goes on as the control's own).
+    const down = presses.filter(p => p.window && !p.done);
+    for (const press of down) press.window = false;
+    windowIds = windowIds.filter(id => !down.some(p => p.id === id));
     presses = presses.filter(p => !p.window || (keepStepped && p.done && !p.long));
   };
 
@@ -223,9 +241,12 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
       if (!press.window || fact.phase !== 'ended') return;
       if (!press.long) steps = [...steps, { id: press.id, direction: press.direction }].sort((a, b) => a.id - b.id);
     },
-    menuActed() {
-      if (open && !handingOff) { closeWindow(); resolved(); }
+    menuActed(press) {
+      if (open && !handingOff) { closeWindow(); resolved(press ?? null); }
       settle();
+    },
+    bind(press) {
+      if (handingOff || early) bound = press;
     },
     handOffBegan() {
       if (open) handingOff = true;
@@ -238,13 +259,13 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
       isGranted = true;
       settle();
     },
-    abandoned() { closeWindow(true); resolved(); settle(); },
+    abandoned() { closeWindow(true); resolveBound(); settle(); },
     controlsShown() {
       // The controls are back after the grant (focus went elsewhere, or a press brought them): the hand-off
       // is over, and an arrow now is the control's own.
       if (!isGranted) return;
       closeWindow(true);
-      resolved();
+      resolveBound();
       settle();
     },
     onResolve(listener) {
@@ -252,7 +273,7 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
       return () => { resolveListeners.delete(listener); };
     },
     reset() {
-      resolved();
+      resolveBound();
       clear();
       menusDown = [];
       presses = [];
@@ -294,7 +315,7 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
     },
     takeSteps(eligible, ready) {
       if (!isGranted) return [];
-      if (!eligible) { clear(); resolved(); settle(); return []; }
+      if (!eligible) { clear(); resolveBound(); settle(); return []; }
       if (!ready) {
         if (taken) steps = [];
         return [];
