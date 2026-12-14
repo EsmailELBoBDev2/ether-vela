@@ -33,14 +33,14 @@ async function signIn(app: App, screen: Screen) {
   await expect(screen.getByRole('link', { name: 'Home', exact: true })).toBeVisible({ timeout: 30_000 });
 }
 
-function stubStorage(allow: boolean) {
-  let persisted = false;
-  Object.defineProperties(navigator.storage, {
+function stubStorage(allow: boolean | 'already-persistent') {
+  let persisted = allow === 'already-persistent';
+  Object.defineProperties(Object.getPrototypeOf(navigator.storage), {
     // Exercise real OPFS with a fixed space budget. WebKitGTK can report an
     // origin quota below Vela's storage reserve after the first write.
     estimate: { configurable: true, value: async () => ({ quota: 4_000_000_000, usage: 0 }) },
     persisted: { configurable: true, value: async () => persisted },
-    persist: { configurable: true, value: async () => (persisted = allow) },
+    persist: { configurable: true, value: async () => (persisted = allow !== false) },
   });
   return null;
 }
@@ -266,33 +266,32 @@ test(`persists an ${transcoded ? 'encoded' : 'original'} movie, resumes a partia
 });
 }
 
-test('reports failed preparation and cancels a retry without fetching media', async ({ app, browser }) => {
-  await app.open('/vela/');
+test('reports failed preparation and cancels a retry without fetching media', async ({ app, browser, screen }) => {
+  await signIn(app, screen);
   const origin = new URL(await browser.url()).origin;
-  const download = await opfsPage(runningBrowserPage(origin));
-  const { page } = download;
+  // This case never needs the offline service worker. Use the runner's normal
+  // context so its action trace includes the preparation and cancellation.
+  const page = runningBrowserPage(origin);
   try {
-    await page.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
-    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
-    await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
-    await visible(page.getByRole('link', { name: 'Home', exact: true }), 30_000);
     await admin(page, '/__admin/faults', 'POST', {
       transcodedDownloads: true, downloadPrepareFailure: true, downloadPrepareHold: true,
     });
     await admin(page, downloadReadsPath, 'DELETE');
-    await page.addInitScript(stubStorage, true);
-    await page.goto(origin + titleRoute);
+    const persistence = 'already-persistent' as const;
+    await page.addInitScript(stubStorage, persistence);
+    await app.open(titleRoute);
+    await browser.evaluate(stubStorage, persistence);
+    await waitForLaunchDismissal(screen);
+    await expect.poll(() => browser.evaluate(() => navigator.storage.persisted())).toBe(true);
     const action = page.getByTestId('detail-download');
-    const sheet = page.getByTestId('download-quality-sheet');
     const choose = async () => {
       await action.click();
-      await sheet.getByRole('button', { name: '360p · 1.5 Mbps', exact: true }).click();
-      await visible(sheet.getByText('Preparing · 40%', { exact: true }));
+      await screen.getByRole('button', { name: '360p · 1.5 Mbps', exact: true }).tap();
+      await expect(screen.getByTestId('download-preparation-progress')).toHaveText('Preparing · 40%');
     };
     await choose();
     await admin(page, '/__admin/faults', 'POST', { downloadPrepareHold: false });
-    await visible(page.getByText('The server could not prepare this download.', { exact: true }));
+    await expect(screen.getByText('The server could not prepare this download.', { exact: true })).toBeVisible();
     await expect.poll(() => action.getAttribute('aria-label')).toBe('Retry download');
     await admin(page, '/__admin/faults', 'POST', { downloadPrepareFailure: false, downloadPrepareHold: true });
     await choose();
@@ -300,12 +299,11 @@ test('reports failed preparation and cancels a retry without fetching media', as
     await expect.poll(async () => (await admin(page, '/__admin/prepared-downloads')).slice(-2))
       .toEqual(['failed', 'cancelled']);
     expect(await admin(page, downloadReadsPath)).toEqual([]);
-    await page.goto(origin + '/vela/downloads');
-    await visible(page.getByTestId('downloads-screen'));
+    await app.open('/vela/downloads');
+    await expect(screen.getByTestId('downloads-screen')).toBeVisible();
     expect(await page.getByTestId(`download-${titleId}`).count()).toBe(0);
   } finally {
     await admin(page, '/__admin/faults', 'POST', { transcodedDownloads: false, downloadPrepareFailure: false, downloadPrepareHold: false });
-    await download.close();
   }
 });
 
