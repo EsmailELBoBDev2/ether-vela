@@ -5,6 +5,7 @@ import { HERO_PLAY_MS, Previews, initialPreviews } from '../src/store/previews';
 import { storedPlayerSettings } from '../src/store/player-settings';
 import { StateBox } from '../src/store/state';
 import type { Session } from '../src/store/session';
+import type { ActivePicture } from '@vela/protocol/types';
 import type { VelaState } from '../src/store';
 
 beforeEach(() => jest.useFakeTimers());
@@ -12,7 +13,7 @@ afterEach(() => jest.useRealTimers());
 
 async function settle() { for (let i = 0; i < 20; i++) await Promise.resolve(); }
 
-function harness() {
+function harness(activePicture?: ActivePicture) {
   const box = new StateBox({ previews: initialPreviews, home: { value: { rows: [
     { id: 'enabled', previewOnFocus: true, items: [{ id: 'card' }] },
     { id: 'disabled', previewOnFocus: false, items: [{ id: 'card' }] },
@@ -21,11 +22,20 @@ function harness() {
   const previews = new Previews(box, session);
   const asked: string[] = [];
   (previews as unknown as { coordinatorFor(): Promise<unknown> }).coordinatorFor = async () => ({
-    request: async (id: string) => { asked.push(id); return { cardId: id, url: `https://trailers.example/${id}.mp4`, expiresAt: Date.now() + 600_000, retryAfterSeconds: 0 }; },
+    request: async (id: string) => { asked.push(id); return { cardId: id, url: `https://trailers.example/${id}.mp4`, expiresAt: Date.now() + 600_000, retryAfterSeconds: 0, activePicture }; },
     cancel: async () => {},
   });
   return { previews, asked, playing: () => box.get().previews.heroId, card: () => box.get().previews };
 }
+
+test('a hero preview keeps the server’s active picture', async () => {
+  const activePicture = { x: 0.1, y: 0.2, width: 0.8, height: 0.6 };
+  const { previews, card } = harness(activePicture);
+  previews.setContext({ allowed: true, heroId: 'hero' });
+  jest.advanceTimersByTime(10_000);
+  await settle();
+  expect(card()).toMatchObject({ heroId: 'hero', activePicture });
+});
 
 test('a hero whose trailer ended is not asked for again while it stays on show', async () => {
   const { previews, asked, playing } = harness();

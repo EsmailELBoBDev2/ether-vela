@@ -36,11 +36,12 @@ export default function Settings() {
 
 function SettingsPage({ active }: { active: boolean }) {
   const { ui } = useLook();
+  const { launchSettings } = useVela();
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: ui.page }}>
-      <SettingsScreen active={active} onBack={leaveSettings} displayMatching={displayMatching} keyboard={offersTvKeyboardPreference() ? {
+      <SettingsScreen active={active} onBack={leaveSettings} launch={launchSettings} displayMatching={displayMatching} keyboard={offersTvKeyboardPreference() ? {
         enabled: velaKeyboard,
         setEnabled: enabled => {
           setTvKeyboardPreference(enabled);

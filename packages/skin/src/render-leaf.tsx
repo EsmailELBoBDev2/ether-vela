@@ -29,7 +29,7 @@ import { viewerAvatarFor } from './viewer-avatar';
 import { ViewerAvatar } from './widgets/common/viewer-avatar';
 import { animation } from './motion';
 import { needsAnimatedFrame } from './animated-frame';
-import { CompactHeroCopy } from './render-shared';
+import { CompactHeroCopy, FullWidthSection } from './render-shared';
 import { fill, holds, type RNode } from './resolve';
 import { textStyle, type Css } from './translate';
 import { VOCABULARY, type Ctx } from './vocabulary';
@@ -267,6 +267,7 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
   const host = useHost();
   const { style, text, fx } = useLeafStyle(node, ctx);
   const header = node.slot === 'children' ? use(ShellHeader) : null;
+  const sides = useContext(FullWidthSection) ? host.viewport.sides : undefined;
   const active = header ? use(ScreenActive) : true;
   const inner = node.inner ? translatedBox(split(filled(node.inner, ctx, host.env, false)).own, host.viewport, text.fontSize).style : undefined;
   const Frame = frameFor(node);
@@ -298,7 +299,8 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
   return (
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
-      <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined]}>
+      <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined,
+        sides && { marginLeft: -sides.left, marginRight: -sides.right }]}>
         {header ? <PageHeaderBottom.Provider value={pageTop}>
           <PaintBoundary top={coveredTop}>{box}</PaintBoundary>
         </PageHeaderBottom.Provider> : box}

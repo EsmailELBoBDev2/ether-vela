@@ -15,8 +15,8 @@ import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import type { PlayerChromeState } from './context';
-import { playerUsesHandheldGeometry, type PlayerLook } from './look';
-import { bubbleLeft, scrubberReach, timecode, type PlayerView } from './present';
+import type { PlayerLook } from './look';
+import { bubbleLeft, scrubPreviewClearance, scrubberReach, timecode, type PlayerView } from './present';
 import { pressed, useRemote } from './remote';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
@@ -38,6 +38,7 @@ interface Props {
   onSeek(seconds: number): void;
   /** Dragging or stepping: the chrome stays up meanwhile. */
   onActive(active: boolean): void;
+  onPreviewClearance(clearance: number): void;
   thumbnail?: PlayerChromeState['thumbnail'];
   /** TV: take focus as the chrome comes up (after a step from the remote). */
   preferred?: boolean;
@@ -47,7 +48,7 @@ interface Props {
   live?: { label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   const claim = useFocusClaim(preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
@@ -204,7 +205,27 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
     transform: [{ translateX: thumbX.value }, { scale: thumbScale }],
   }));
   // The bubble: the drag or step target, and on TV where a step landed until the engine is there.
-  const preview = target ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : null);
+  const preview = disabled ? null : target ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : null);
+  // Keep the time label immediate. Wait for the preview to settle before asking
+  // for a large sprite sheet, so a click or a held step can keep moving the clock.
+  const [previewFrame, setPreviewFrame] = useState<{
+    source: NonNullable<Props['thumbnail']>;
+    seconds: number;
+    frame: TrickplayFrame | null;
+  } | null>(null);
+  useEffect(() => {
+    if (preview === null || !thumbnail) return;
+    let unsubscribe: (() => void) | undefined;
+    const refresh = () => setPreviewFrame({ source: thumbnail, seconds: preview, frame: thumbnail.frame(preview) });
+    const timer = setTimeout(() => {
+      unsubscribe = thumbnail.subscribe(refresh);
+      refresh();
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [preview, thumbnail]);
   const previewFraction = preview !== null && duration > 0 ? Math.max(0, Math.min(1, preview / duration)) : fraction;
   const bar = look.size(active || focused ? 6 : 4);
   const thumb = look.size(14);
@@ -212,14 +233,27 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   // On a phone or touch screen the timeline takes touches beyond its drawn row (44 points in
   // all, over the clock row below). Its bottom margin and its wrapper's top margin (in bars.tsx)
   // keep the layout as it was, and the wrapper contains the whole target.
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
-  const still = preview !== null && thumbnail ? thumbnail(preview) : null;
+  const reach = scrubberReach(look.tv, look.touch);
+  const still = previewFrame?.source === thumbnail && previewFrame?.seconds === preview ? previewFrame.frame : null;
   // The last frame drawn stays mounted (unseen) between previews, so its sheet, a large image, is
   // decoded once rather than each time the bubble comes up.
   const lastStill = useRef<TrickplayFrame | null>(null);
   if (still) lastStill.current = still;
   const kept = still ?? lastStill.current;
-  const bubbleWidth = look.size(still ? (look.tv ? 240 : 176) : 72);
+  const frameWidth = look.size(look.tv ? 240 : 176);
+  const bubbleWidth = Math.min(trackWidth || Infinity, still ? frameWidth : look.size(72));
+  const labelLineHeight = look.size(17);
+  const labelPadding = look.size(3);
+  const previewGap = look.size(6);
+  // The live delay notice occupies the strip directly above the track.
+  const previewOffset = look.size(live ? 38 : 8);
+  const clearance = preview === null ? 0 : scrubPreviewClearance(
+    previewOffset, labelLineHeight + 2 * labelPadding,
+    still ? bubbleWidth * still.height / still.width : 0, previewGap,
+  );
+  // Report the painted preview, including the focused TV bubble after a seek is committed.
+  useLayoutEffect(() => { onPreviewClearance(clearance); }, [clearance, onPreviewClearance]);
+  useLayoutEffect(() => () => onPreviewClearance(0), [onPreviewClearance]);
   return (
     <View
       ref={box}
@@ -339,28 +373,30 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
           testID={preview !== null ? 'player-scrub-bubble' : undefined}
           style={{
             position: 'absolute',
-            // The live delay notice occupies the strip directly above the track.
-            bottom: reach.below + height + look.size(live ? 38 : 8),
+            bottom: reach.below + height + previewOffset,
             // Centred over the target, but kept over the timeline near either end.
             left: bubbleLeft(previewFraction, trackWidth, bubbleWidth),
             width: bubbleWidth,
             alignItems: 'center',
-            gap: look.size(6),
+            gap: previewGap,
             opacity: preview !== null ? 1 : 0,
           }}
         >
           {kept ? (
             <View style={still ? undefined : { position: 'absolute', opacity: 0 }}>
-              <FramePreview frame={kept} width={look.size(look.tv ? 240 : 176)} radius={look.size(8)} background={look.raised} />
+              <FramePreview frame={kept} width={still ? bubbleWidth : frameWidth} radius={look.size(8)} background={look.raised} />
             </View>
           ) : null}
           {preview !== null ? (
             <Text
+              numberOfLines={1}
               style={[
                 look.text(13, 600),
                 {
                   paddingHorizontal: look.size(8),
-                  paddingVertical: look.size(3),
+                  lineHeight: labelLineHeight,
+                  includeFontPadding: false,
+                  paddingVertical: labelPadding,
                   borderRadius: look.size(6),
                   backgroundColor: look.popover,
                   fontVariant: ['tabular-nums'],

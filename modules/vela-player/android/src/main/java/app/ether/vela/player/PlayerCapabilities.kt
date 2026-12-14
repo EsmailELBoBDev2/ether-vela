@@ -25,37 +25,51 @@ internal object PlayerCapabilities {
     "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_bluray", "pcm_dvd",
   )
 
-  fun capabilities(context: android.content.Context?): Map<String, Any> {
-    val displayHdr = displayHdr(context)
-    val hdr = playableHdr(displayHdr, decoders)
+  @Volatile private var videoDeclaration: Map<String, Any>? = null
+
+  private fun videoDeclaration(context: android.content.Context?): Map<String, Any> {
+    videoDeclaration?.let { return it }
+    return synchronized(this) {
+      videoDeclaration ?: probeVideoDeclaration(context).also { if (context != null) videoDeclaration = it }
+    }
+  }
+
+  private fun probeVideoDeclaration(context: android.content.Context?): Map<String, Any> {
+    val hdr = playableHdr(displayHdr(context), decoders)
     val dvProfiles = if ("dv" in hdr) {
       AvFormats.dolbyVisionProfiles(dolbyVisionDecoderProfiles(), DolbyVision.convertsProfile7)
     } else emptyList()
-    val route = context?.let { runCatching { AudioRoute.probe(it) }.getOrNull() }
-    // Decoded PCM shaped for a low-RAM device or an unknown sink is 16-bit, at 48 kHz at most there (PcmFit).
-    val limit = context?.let { runCatching { AudioRoute.pcmLimit(it) }.getOrNull() }
     return probed + buildMap {
       put("hdr", if (dvProfiles.isEmpty()) hdr - "dv" else hdr)
       put("dolbyVisionProfiles", dvProfiles)
+    }
+  }
+
+  fun capabilities(context: android.content.Context?): Map<String, Any> {
+    val route = context?.let { runCatching { AudioRoute.probe(it) }.getOrNull() }
+    val limit = context?.let { runCatching { AudioRoute.pcmLimit(it) }.getOrNull() }
+    return videoDeclaration(context) + buildMap {
       route?.let { put("audioOutput", AvFormats.audioOutput(it.passthrough, it.maxChannels,
         listOfNotNull(it.maxSampleRate, limit?.maxSampleRate).minOrNull(), floatPcm = limit == null)) }
     }
   }
 
   /** The HDR formats the default display reports ("hdr10", "hdr10+", "hlg", "dv"). */
-  fun displayHdr(context: android.content.Context?): List<String> {
+  fun displayHdr(context: android.content.Context?, activeMode: Boolean = false): List<String> {
     val display = context?.getSystemService(android.hardware.display.DisplayManager::class.java)
       ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
     @Suppress("DEPRECATION")
-    return (display?.hdrCapabilities?.supportedHdrTypes ?: intArrayOf()).toList().mapNotNull {
-      when (it) {
+    val supported = if (activeMode && Build.VERSION.SDK_INT >= 34) display?.mode?.supportedHdrTypes
+      else display?.hdrCapabilities?.supportedHdrTypes
+    return supported?.asIterable()?.mapNotNull { type ->
+      when (type) {
         android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 -> "hdr10"
         android.view.Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> "hdr10+"
         android.view.Display.HdrCapabilities.HDR_TYPE_HLG -> "hlg"
         android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "dv"
         else -> null
       }
-    }
+    }.orEmpty()
   }
 
   /** Profile bits (CodecProfileLevel.DolbyVisionProfile*) of the hardware Dolby Vision decoders. */
@@ -84,14 +98,14 @@ internal object PlayerCapabilities {
       "videoCodecs" to video,
       "audioCodecs" to listOf("aac", "ac3", "eac3"),
       "subtitleFormats" to listOf("webvtt", "srt", "ass", "ssa", "pgs", "tx3g"),
+      "imageSubtitleWindowFormats" to imageSubtitleWindowFormats,
       "hls" to true,
       "mse" to false,
       "originalPlayback" to mapOf(
         "version" to 1,
         "range" to true,
         "webgpu" to false,
-        // Media3's extractors. Not m2ts: Media3 reads 188-byte TS only, without the Blu-ray stream types.
-        "demuxContainers" to listOf("mkv", "webm", "mp4", "mov", "mpegts", "avi", "ogg", "flv", "mpegps"),
+        "demuxContainers" to originalDemuxContainers,
         "videoDecoders" to video,
         "audioDecoders" to audio,
       ),

@@ -1,4 +1,4 @@
-import type { CaptionInsets, PlaybackSound } from '@vela/player-api';
+import type { CaptionInsets, PgsPlaybackWindow, PlaybackSound, VobSubPlaybackWindow } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './host/services';
 import type { Command, EngineEvent, PlaybackSession, Snapshot } from './model';
 import type { BrowserMediaAccess } from './media-auth';
@@ -27,6 +27,10 @@ export class PlaybackEngine {
   }
   setCaptionInsets(insets: CaptionInsets | undefined) {
     this.context.surface.captionInsets = insets;
+  }
+  setImageSubtitleWindows(pgsWindow?: PgsPlaybackWindow, vobSubWindow?: VobSubPlaybackWindow) {
+    this.context.surface.pgsWindow = pgsWindow;
+    this.context.surface.vobSubWindow = vobSubWindow;
   }
   setSoundPersistence(persist: boolean) {
     setSoundPersistence(this.context, persist);

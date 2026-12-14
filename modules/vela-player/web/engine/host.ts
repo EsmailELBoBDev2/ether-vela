@@ -116,6 +116,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
       surface.video.style.objectFit = next.videoFill ? 'cover' : 'contain';
     }
     engine.setCaptionInsets(next.captionInsets);
+    engine.setImageSubtitleWindows(next.pgsWindow, next.vobSubWindow);
     const captionOnly = next.captionInsets !== props.captionInsets &&
       next.plan === props.plan && next.session === props.session && next.command === props.command &&
       next.serverError === props.serverError && next.sound === props.sound && next.videoFill === props.videoFill;

@@ -59,6 +59,12 @@ class VelaPlayerModule : Module() {
       PlayerCapabilities.capabilities(appContext.reactContext)
     }
 
+    Function("markPlayStart") { actionId: String, event: String ->
+      if (event.length <= 48 && event.all { it in 'a'..'z' || it == '_' }) {
+        PlayStartLog.id(actionId)?.let { PlayStartLog.mark(it, event) }
+      }
+    }
+
     // What the device is (memory, low-RAM flag, CPU), for the app's render tier.
     Function("deviceProfile") {
       DeviceProfile.read(appContext.reactContext)
@@ -229,6 +235,9 @@ class VelaPlayerModule : Module() {
       }
       Prop("metadata") { view: VelaPlayerView, metadata: Map<String, Any?>? ->
         view.setMetadata(metadata)
+      }
+      Prop("pgsWindow") { view: VelaPlayerView, window: Map<String, Any?>? ->
+        view.setPgsWindow(window)
       }
       Prop("plan") { view: VelaPlayerView, plan: Map<String, Any?>? ->
         view.setPlan(plan)

@@ -5,6 +5,7 @@
 import { cpSync, existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { normalizeStaticTree } from '../../packages/release/archive-modes.mjs';
 
 const arch = process.argv.find(a => a.startsWith('--arch='))?.slice(7);
 if (arch && !['arm64', 'x64'].includes(arch)) throw new Error('Supported desktop architectures: arm64, x64');
@@ -26,6 +27,7 @@ if (resolve(ui) !== stagedUI) {
   rmSync(stagedUI, { recursive: true, force: true });
   cpSync(resolve(ui), stagedUI, { recursive: true, dereference: true });
 }
+normalizeStaticTree(stagedUI);
 const extraResources = [{ from: stagedUI, to: 'ui' }];
 for (const [input, name] of [[nativeMac, 'native-mac'], [nativeLinux, 'native-linux']]) {
   if (!input) continue;

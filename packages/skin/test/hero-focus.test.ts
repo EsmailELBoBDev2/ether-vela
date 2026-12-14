@@ -4,7 +4,7 @@
 // right turn); otherwise to the hero's primary button (Play or Resume, else More info, Restart
 // last), never to the pager.
 import { expect, test } from 'bun:test';
-import { androidHeroPageDirection, appleHeroInput, heroAfterTurn, heroButtonRank, heroFocusCarry, heroHorizontalMove } from '../src/hero-focus';
+import { androidHeroPageDirection, appleHeroInput, heroAfterTurn, heroButtonRank, heroFocusCarry, heroFocusUnchanged, heroHorizontalMove, requestHeroThroughGuide } from '../src/hero-focus';
 
 const resume = heroButtonRank('play', 'title-1');
 const restart = heroButtonRank('play', 'title-1|||0');
@@ -263,4 +263,39 @@ test('tvOS ignores arrow down and hold events and pages on a swipe from any acti
   expect(heroHorizontalMove(0, 3, forward)).toEqual({ focus: 0, turn: 1 });
   expect(heroHorizontalMove(2, 3, back)).toEqual({ focus: 2, turn: -1 });
   expect(heroAfterTurn(3, -1, [forward, back])).toEqual({ focus: 0, turn: 1, remaining: [back] });
+});
+
+test('a shelf taking focus cancels a handoff from a removed hero action', () => {
+  const carry = heroFocusCarry<string>();
+  carry.add('old-play', resume);
+  carry.focused('old-play', true);
+  expect(carry.remove('old-play')).toBe(true);
+  carry.leave();
+  carry.add('new-play', resume);
+  expect(carry.take()).toBeUndefined();
+  expect(carry.current()).toBeUndefined();
+});
+
+test('a hero request borrows the guide destination for one focus update', () => {
+  const calls: (number[] | string)[] = [];
+  const guide = {
+    setDestinations: (tags: number[]) => calls.push(tags),
+    requestTVFocus: () => calls.push('request'),
+  };
+  expect(requestHeroThroughGuide(guide, 42)).toBe(true);
+  expect(calls).toEqual([[42], 'request', []]);
+  expect(requestHeroThroughGuide(guide, undefined)).toBe(false);
+  expect(calls).toHaveLength(3);
+});
+
+test('an Up fallback only hands off while the original hero focus still owns the press', () => {
+  const carry = heroFocusCarry<string>();
+  carry.add('more', moreInfo);
+  carry.focused('more', true, 1000);
+  const before = carry.current()!;
+  expect(heroFocusUnchanged(before, carry.current())).toBe(true);
+  carry.leave();
+  expect(heroFocusUnchanged(before, carry.current())).toBe(false);
+  carry.focused('more', true, 1200);
+  expect(heroFocusUnchanged(before, carry.current())).toBe(false);
 });

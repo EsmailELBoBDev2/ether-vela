@@ -22,6 +22,9 @@ export async function nativeMediaPlaylist(
   if (text.length > 1024 * 1024 || !text.trimStart().startsWith('#EXTM3U'))
     throw new Error('Invalid HLS manifest');
   const variant = defaultHlsVariant(text, response.url);
+  if (variant && (text.match(/^#EXT-X-STREAM-INF:/gm)?.length === 1) &&
+      /^#EXT-X-MEDIA:[^\r\n]*\bTYPE=CLOSED-CAPTIONS(?:,|\r?$)/m.test(text))
+    return { url: response.url, duration: null };
   if (!variant) {
     const lines = text.split(/\r?\n/).map((line) => line.trim());
     const durations = lines

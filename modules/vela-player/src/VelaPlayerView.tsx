@@ -37,6 +37,7 @@ interface NativeModule {
   reportsFocusMoves?: boolean;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
+  markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
   detachPlaybackURL(plan: string, generation: number): void;
   setMediaAccess(access: NativeMediaAccess | null): void;
@@ -69,6 +70,7 @@ interface NativeViewProps {
   tile?: number;
   videoFill?: boolean;
   captionInsets?: CaptionInsets;
+  pgsWindow?: VelaPlayerViewProps['pgsWindow'];
   serverError?: Failure | null;
   onSnapshot?: (event: NativeSyntheticEvent<Snapshot>) => void;
   onError?: (event: NativeSyntheticEvent<Failure>) => void;
@@ -148,6 +150,7 @@ const planIdentity = (plan: PlaybackPlan) => `${plan.sessionId}:${plan.sourceGen
 /** What AetherEngine plays on Apple devices: originals of these families, never converted by the server.
  * A constant until the native side probes VideoToolbox and the audio route. */
 export const VelaPlayer: VelaPlayerModule = {
+  markPlayStart: (actionId, event) => nativeModule.markPlayStart?.(actionId, event),
   // The native side probes the device (hardware decoders) rather than declaring a fixed list; the
   // audio player's own files (music and audiobooks) are added for direct play.
   // Media3 and AVPlayer adapt across a multi-variant HLS master themselves (ClientCapabilities.features.adaptiveHLS;
@@ -264,8 +267,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const bridgedPlan = useMemo(() => {
     if (!plan) return undefined;
     const start = liveStart(plan);
-    return { ...plan, usesDefaultLiveStart: start !== undefined, joinsLiveEdge: start === 'edge' };
-  }, [plan]);
+    return { ...plan, playActionId: props.playActionId, usesDefaultLiveStart: start !== undefined, joinsLiveEdge: start === 'edge' };
+  }, [plan, props.playActionId]);
   return createElement(NativeView, {
     plan: bridgedPlan,
     ...(apple ? { mediaAuthorization: result, onMediaAuthorization: () => setRequest(value => value + 1) } : {}),
@@ -280,6 +283,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     tile: props.tile,
     videoFill: props.videoFill === true,
     captionInsets: props.captionInsets,
+    pgsWindow: props.pgsWindow,
     serverError: props.serverError ? { ...props.serverError, message: redactMediaError(props.serverError.message) } : null,
     onSnapshot: forward(props.onSnapshot),
     onError: forward<Failure>(error => props.onError?.({ ...error, message: redactMediaError(error.message) })),

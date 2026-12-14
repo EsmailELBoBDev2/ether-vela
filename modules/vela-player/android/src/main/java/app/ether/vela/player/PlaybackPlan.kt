@@ -29,6 +29,7 @@ internal class PlaybackPlan(
   val usesDefaultLiveStart: Boolean = false,
   val joinsLiveEdge: Boolean = false,
   val audioOnly: Boolean = false,
+  val playActionId: String? = null,
 ) {
   /** Start over: a live (EVENT) playlist that begins at the programme's start; it is joined at the plan position. */
   val startOver: Boolean
@@ -67,6 +68,7 @@ internal class PlaybackPlan(
       }?.number("targetLatencySeconds")?.takeIf { it.isFinite() && it > 0 }
       return PlaybackPlan(
         audioOnly = value.text("media") == "audio",
+        playActionId = PlayStartLog.id(value.text("playActionId")),
         live = value.text("channelId") != null || live != null,
         liveMode = live?.text("mode"),
         lowLatencySeconds = lowLatencySeconds,
@@ -173,8 +175,10 @@ internal class PlanTrack(
 
   val isWindowedSubtitle: Boolean get() = isExternal && externalFormat == "webvtt-window"
 
+  val isImageWindow: Boolean get() = isExternal && deliveryFormat == "pgs"
+
   val canRenderExternal: Boolean
-    get() = isExternal && externalFormat?.lowercase() !in listOf("vobsub", "dvd_subtitle", "pgs", "hdmv_pgs_subtitle")
+    get() = isExternal && externalFormat?.lowercase() !in listOf("vobsub", "dvdsub", "dvd_subtitle", "pgs", "hdmv_pgs_subtitle")
 
   /** MergingMediaPeriod prefixes each source's Format.id with its child index. External
    * subtitle sources start at 1; source 0 is the original file and must not match by suffix. */

@@ -1,7 +1,7 @@
 // Settings, from the profile menu: the viewer's playback choices that the player menus also offer,
 // one screen on every device. The host gives it its place (safe area, Back); everything drawn here
 // takes the active document's look.
-import { msg } from '@vela/core';
+import { msg, type LaunchSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -13,9 +13,10 @@ import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching }: {
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, launch }: {
   active?: boolean;
   onBack(): void;
+  launch: { value: LaunchSettings; set(value: LaunchSettings): void };
   displayMatching?: DisplayMatchingSettings;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
 }) {
@@ -23,6 +24,20 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
   const settings = useVelaState(state => state.playerSettings);
   const { box } = useLook();
   const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching);
+  groups.unshift({
+    id: 'startup',
+    title: msg('ui.startup'),
+    rows: [
+      { id: 'destination', name: msg('ui.onLaunch'), current: launch.value.destination, enabled: true,
+        choices: [{ value: 'home', label: msg('ui.home') }, { value: 'live', label: msg('ui.live') }],
+        pick: value => launch.set({ ...launch.value, destination: value === 'live' ? 'live' : 'home' }) },
+      ...(launch.value.destination === 'live' ? [{
+        id: 'resume-last-channel', name: msg('ui.resumeLastChannel'), current: launch.value.resumeLastChannel ? 'on' : 'off', enabled: true,
+        choices: [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }],
+        pick: (value: string) => launch.set({ ...launch.value, resumeLastChannel: value === 'on' }),
+      }] : []),
+    ],
+  });
   const controls = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => {
     const panel = controls.current;

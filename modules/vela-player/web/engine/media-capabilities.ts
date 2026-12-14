@@ -55,13 +55,14 @@ async function probe(signal: AbortSignal) {
   ]);
   const subtitles = originalPlayback
     ? availableSubtitles
-    : availableSubtitles.filter((format) => ['webvtt', 'ether-vtt-window'].includes(format));
+    : availableSubtitles.filter((format) => ['webvtt', 'ether-vtt-window', 'pgs', 'vobsub'].includes(format));
   return {
     ...(originalPlayback ? { originalPlayback } : {}),
     containers: [supports('video/mp4') ? 'mp4' : '', supports('video/webm') ? 'webm' : ''].filter(Boolean),
     videoCodecs: nativeNegotiationVideoCodecs(videoFormats, supports),
     audioCodecs: audioFormats.filter(([, mime]) => supports(mime)).map(([name]) => name),
     subtitleFormats: [...new Set([...(typeof VTTCue === 'function' ? ['webvtt'] : []), ...subtitles])],
+    imageSubtitleWindowFormats: (['pgs', 'vobsub'] as const).filter(format => availableSubtitles.includes(format)),
     hls: supports('application/vnd.apple.mpegurl'),
     mse: !!MS && videoFormats.some(([, mime]) => MS.isTypeSupported(mime)),
   };
