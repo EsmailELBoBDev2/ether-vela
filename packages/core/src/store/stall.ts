@@ -39,6 +39,7 @@ export interface StallSample {
   bufferAheadSeconds?: number | null;
   playable?: readonly { start: number; end: number }[] | null;
   throughputBps?: number | null;
+  currentBitrateBps?: number | null;
   /** Grows while the engine gets somewhere loading: bytes received, packets demuxed, startup steps. */
   loadProgress?: number | null;
   preparation?: string | null;
@@ -67,6 +68,8 @@ interface Marks {
   load: number;
   preparation: string | null;
   generations: string;
+  sourceGeneration?: number;
+  bitrate: number | null;
 }
 
 export interface StallWatch {
@@ -107,16 +110,18 @@ export interface StallWatch {
   retriedSource: boolean;
   triedRemux?: boolean;
   lastLoadAt?: number;
+  /** A rendition that presented and advanced before a stall. */
+  workingBitrateBps?: number;
   marks: Marks | null;
 }
 
 export type StallVerdict = 'restart' | 'give-up';
 
 /** A new watch: a session that just started (attempt 0) or a restart's replacement. */
-export function stallWatch(now: number, attempt = 0): StallWatch {
+export function stallWatch(now: number, attempt = 0, workingBitrateBps?: number): StallWatch {
   return { attempt, heard: now, moved: now, idle: false, serverPreparing: false, playedFrom: null, played: now,
     eventsLost: null, eventsDown: false, serverMark: null, engineCommands: 0, engineGenerations: null,
-    retriedSource: false, marks: null };
+    retriedSource: false, workingBitrateBps, marks: null };
 }
 
 const WAITING = new Set(['idle', 'loading', 'buffering', 'recovering']);
@@ -188,6 +193,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     && !Number.isFinite(baseline.ahead) && !Number.isFinite(baseline.buffered)
     && ahead.mark > 0;
   const load = measure(last?.load ?? Number.NEGATIVE_INFINITY, sample.loadProgress ?? Number.NEGATIVE_INFINITY);
+  const rate = sample.currentBitrateBps;
   const marks: Marks = {
     state,
     position: sample.position ?? (generations === last?.generations && last.seekTarget === null ? last.position : undefined),
@@ -198,6 +204,8 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     load: load.mark,
     preparation: sample.preparation ?? null,
     generations,
+    sourceGeneration: sample.sourceGeneration ?? last?.sourceGeneration,
+    bitrate: typeof rate === 'number' && Number.isSafeInteger(rate) && rate > 0 ? rate : null,
   };
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
@@ -210,6 +218,8 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     retriedSource: newSeek ? false : watch.retriedSource,
     triedRemux: newSeek ? false : watch.triedRemux,
     lastLoadAt: load.grew || (load.mark > 0 && !Number.isFinite(last?.load)) ? now : watch.lastLoadAt,
+    workingBitrateBps: last?.sourceGeneration !== undefined && marks.sourceGeneration !== last.sourceGeneration
+      ? undefined : watch.workingBitrateBps,
     reconnectingSince: state === 'recovering' ? watch.reconnectingSince ?? now : watch.reconnectingSince,
   };
   if (state === 'paused' || state === 'ended' || state === 'failed') {
@@ -246,6 +256,9 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     // belongs to that seek or resume, even after the engine clears its seek target.
     const retryFrom = next.sourceRetryFrom === undefined ? undefined
       : continuous ? next.sourceRetryFrom ?? last.position! : null;
+    if (continuous && state === 'playing' && last.state === 'playing' && marks.bitrate !== null && marks.bitrate === last.bitrate) {
+      next.workingBitrateBps = marks.bitrate;
+    }
     return { ...next, ...restartBudgetAfterProgress(watch, last.position!, marks.position!, continuous), heard: now, moved: now, played: now, reconnectingSince: undefined,
       sourceRetryFrom: retryFrom != null && marks.position! - retryFrom >= QUIET_SECONDS[0] ? undefined : retryFrom,
       eventsLost: watch.eventsDown ? watch.eventsLost : null };

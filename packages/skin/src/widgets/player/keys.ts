@@ -7,8 +7,9 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { isTvFormFactor, type FocusMove } from '../../tv-focus';
 import { holdBack } from '../../menu-key';
+import { directionTargetEligible, isDirection } from '../../web-direction';
 import { fromViewer, useRemote } from './remote';
-import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
+import { INFO_ROW_DESTINATION } from './info-access';
 import { playerRemotePress, remotePress } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
 import { focusPlayerButton } from './button';
@@ -39,6 +40,7 @@ export interface Shortcuts {
   enterRowInfo?(move: FocusMove): boolean;
   fullscreen(): void;
   closeMenu(): void;
+  close(): void;
   backAction: PlayerBackAction;
   closeInfo(): void;
   infoOpen?: boolean;
@@ -67,6 +69,25 @@ export function useShortcuts(shortcuts: Shortcuts): void {
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const wakingKeys = new Set<string>();
+    let pointerButton: Element | null = null;
+    const onPointerDown = (event: PointerEvent) => {
+      pointerButton = (event.target as Element | null)?.closest?.('button, [role="button"]') ?? null;
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (event.target === pointerButton) pointerButton = null;
+    };
+    let entryFrame = 0;
+    const stopEntry = () => cancelAnimationFrame(entryFrame);
+    const enterControls = () => {
+      stopEntry();
+      let frames = 0;
+      const focus = () => {
+        if (latest.current.active === false || latest.current.menuOpen || latest.current.infoOpen) return;
+        if (latest.current.visible && (focusPlayerButton('player-toggle') || focusPlayerButton('player-close'))) return;
+        if (++frames < 12) entryFrame = requestAnimationFrame(focus);
+      };
+      entryFrame = requestAnimationFrame(focus);
+    };
     // Capture before focused controls can handle or stop propagation of Enter and Space.
     const onKeyCapture = (event: KeyboardEvent) => {
       const s = latest.current;
@@ -88,17 +109,35 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       const key = event.code || event.key;
       const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
-      if (action !== 'wake-and-consume' && !(event.repeat && wakingKeys.has(key))) return;
-      wakingKeys.add(key);
+      const focus = document.activeElement;
+      const enter = isTvFormFactor() && !s.menuOpen && !event.shiftKey && (isDirection(event.key) || event.key === 'Enter')
+        && (!s.visible || !(focus instanceof HTMLElement && focus.closest('[data-vela-direction-scope]') && directionTargetEligible(focus)));
+      if (enter && !event.repeat) enterControls();
+      if (enter || action === 'wake-and-consume' || (event.repeat && wakingKeys.has(key))) {
+        wakingKeys.add(key);
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (event.key === 'Tab') pointerButton = null;
+      if (event.key !== ' ' || s.menuOpen) return;
+      // A pointer-focused button can become :focus-visible on the Space keydown.
+      // Claim page Space before Pressable can intercept it on the focused button.
+      if (keyboardControl(event.target, pointerButton)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      s.activity?.();
+      s.togglePlay();
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (!wakingKeys.delete(event.code || event.key)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
-    const onBlur = () => wakingKeys.clear();
+    const onBlur = () => {
+      wakingKeys.clear();
+      pointerButton = null;
+    };
     const onKey = (event: KeyboardEvent) => {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
@@ -110,13 +149,10 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         s.closeMenu();
         return;
       }
-      if (s.visible && !s.menuOpen && !event.shiftKey && isTvFormFactor() && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
-        const active = document.activeElement;
-        const id = active?.getAttribute('data-testid');
-        let next = active?.nextElementSibling;
-        while (next?.matches(':disabled, [aria-disabled="true"]')) next = next.nextElementSibling;
-        if (event.key === 'ArrowRight' && (id === 'player-more-button' || next?.getAttribute('data-testid') === 'player-more-button')) return;
-        if (event.key === 'ArrowLeft' && id === INFO_BUTTON) return;
+      if (event.key === 'Escape' && isTvFormFactor() && s.backAction === 'exit') {
+        event.preventDefault();
+        s.close();
+        return;
       }
       // A web TV links the picture and transport row to the X. Stop at the top so a
       // repeated Up cannot change volume or tune another channel. Other controls keep their keys.
@@ -138,6 +174,16 @@ export function useShortcuts(shortcuts: Shortcuts): void {
           return;
         }
       }
+      // On a TV the D-pad moves between controls. Left/Right on the timeline still seek.
+      if (isTvFormFactor() && isDirection(event.key) && !event.shiftKey) {
+        const active = document.activeElement?.getAttribute('data-testid');
+        if (event.key === 'ArrowUp' && active === 'player-toggle' && s.visible && !s.menuOpen) {
+          event.preventDefault();
+          return;
+        }
+        const scrub = active === 'player-scrub';
+        if (!scrub || event.key === 'ArrowUp' || event.key === 'ArrowDown') return;
+      }
       if (!s.menuOpen && s.liveKey?.(event.key)) {
         event.preventDefault();
         return;
@@ -145,10 +191,6 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       if (event.key === 'Escape') return;
       const arrows = event.key.startsWith('Arrow');
       if (arrows && s.menuOpen) return;
-      // A button reached with the keyboard takes Space and Enter as its own press. One that only
-      // holds focus because it was clicked (full screen, say) does not: Space then plays and pauses,
-      // as in every web player, instead of pressing that button again.
-      const onControl = keyboardControl(event.target);
       const act = (run: () => void) => {
         event.preventDefault();
         run();
@@ -158,7 +200,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       // focus-visible; Tab can deliberately return to it. Native TV focus is separate.
       const seek = (seconds: number) => {
         const timeline = document.activeElement as HTMLElement | null;
-        if (timeline?.getAttribute('data-testid') === 'player-scrub') timeline.blur();
+        if (!(isTvFormFactor() && isDirection(event.key)) && timeline?.getAttribute('data-testid') === 'player-scrub') timeline.blur();
         s.seekBy(seconds);
       };
       switch (event.key) {
@@ -181,7 +223,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
           act(() => { if (!s.alertKey?.()) s.togglePlay(); });
           return;
         case ' ':
-          if (!onControl) act(s.togglePlay);
+          if (!keyboardControl(event.target)) act(s.togglePlay);
           return;
         case 'k':
         case 'K':
@@ -219,12 +261,19 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     };
     window.addEventListener('keydown', onKeyCapture, true);
     window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('focusout', onFocusOut, true);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('pointerdown', stopEntry, true);
     document.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKeyCapture, true);
       window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('focusout', onFocusOut, true);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointerdown', stopEntry, true);
+      stopEntry();
       document.removeEventListener('keydown', onKey);
     };
   }, []);

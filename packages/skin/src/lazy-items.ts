@@ -28,6 +28,11 @@ export function lazyNear(axis: 'x' | 'y', rect: { x: number; y: number; height: 
     : rect.x < screen.width * (1 + reach) && rect.y < screen.height * (1 + reach) && rect.y + rect.height > -screen.height * reach;
 }
 
+/** Warm the next shelf with its initial card. Fill other card slots only in the viewport. */
+export function lazyHomeAhead(axis: 'x' | 'y', rect: { x: number; y: number; height: number }, screen: { width: number; height: number }): boolean {
+  return axis === 'y' ? rect.y < screen.height * 1.5 : lazyNear(axis, rect, screen, 0);
+}
+
 /** A scroll is moving until this long after its last scroll event. */
 export const LAZY_STILL_MS = 200;
 
