@@ -81,17 +81,16 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
     // first visible card, regardless of which column happens to align with the tab.
     const onArrow = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowDown' || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const doc = region.ownerDocument;
-      const tab = step.selected() as unknown as Element | undefined;
-      if (!tab || doc.activeElement !== tab || hasOpenEscapeScope()) return;
-      const returning = step.returning();
+      const activeTab = region.ownerDocument.activeElement;
+      if (!activeTab?.matches('[role="tab"][aria-selected="true"]') || !region.contains(activeTab) || hasOpenEscapeScope()) return;
+      const returning = activeTab === step.selected() as unknown ? step.returning() : undefined;
       const card = returning
         ? returning.node as unknown as HTMLElement | null
         : Array.from(region.querySelectorAll<HTMLElement>('[data-vela-library-grid-card]'))
           .find(element => element.tabIndex >= 0 && inSight(element));
       if (!card?.isConnected || !region.contains(card) || !inSight(card)) return;
       card.focus({ preventScroll: true });
-      if (doc.activeElement === card) event.preventDefault();
+      if (region.ownerDocument.activeElement === card) event.preventDefault();
     };
     // Give control key handlers and document's Escape scopes first refusal.
     window.addEventListener('keydown', onKeyDown);

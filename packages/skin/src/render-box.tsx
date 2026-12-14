@@ -1185,7 +1185,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           ...(node.brand ? { velaPointerOnly: '' } : {}),
           ...(navDestination ? { velaNavDestination: navDestination } : {}),
           ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}),
-          ...(libraryCard && gridCell ? { velaLibraryGridCard: '' } : {}),
+          ...(libraryCard && env.route === 'library' && (env.library?.layout ?? 'grid') === 'grid' ? { velaLibraryGridCard: '' } : {}),
           ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}),
         }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
