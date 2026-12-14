@@ -1072,6 +1072,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
     };
     const registerButton = focusTarget(a11y.nativeID, reveal ?? undefined);
+    const detailTitle = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
+      ? env.detail?.title[0]?.id : undefined;
+    const detailPlayFocusId = detailTitle ? `detail-play:${detailTitle}` : undefined;
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
       // Native React can call the returned cleanup instead. Both paths must release registrations.
@@ -1091,8 +1094,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       }
       const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
-      const unfocusPrimary = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
-        ? focusTarget(`detail-play:${env.detail?.title[0]?.id}`)(target) : undefined;
+      const unfocusPrimary = detailPlayFocusId ? focusTarget(detailPlayFocusId)(target) : undefined;
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
       const contextTarget = web && hasContextMenu ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
@@ -1151,7 +1153,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       const arg = pressArg;
       const focus = press.focus ? fill(press.focus, ctx, env) : '';
       noteOpener(press.action, arg, buttonRef.current);
-      notePress(buttonRef.current, `${press.action}:${arg}`);
+      notePress(buttonRef.current, `${press.action}:${arg}`, detailPlayFocusId);
       focusPressed(buttonRef.current);
       // Pausing or playing the slideshow clears the hold its keyboard focus placed, so play takes
       // effect while focus stays on the control.
