@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreMedia
 
 enum UpscalingInput {
@@ -23,8 +24,21 @@ enum UpscalingInput {
     }
 }
 
+enum UpscalingPresentation {
+    static func videoFrame(size: CGSize, in bounds: CGRect, gravity: AVLayerVideoGravity) -> CGRect? {
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite,
+              bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
+        if gravity == .resize { return bounds }
+        let widthScale = bounds.width / size.width
+        let heightScale = bounds.height / size.height
+        let scale = gravity == .resizeAspectFill ? max(widthScale, heightScale) : min(widthScale, heightScale)
+        let width = size.width * scale
+        let height = size.height * scale
+        return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+    }
+}
+
 #if os(iOS) || os(tvOS)
-import AVFoundation
 import CoreImage
 import Metal
 import UIKit
@@ -232,11 +246,15 @@ final class VideoUpscaling: NSObject {
             onChange?()
             return
         }
-        let frame = native.videoRect.offsetBy(dx: -native.bounds.minX, dy: -native.bounds.minY)
-        guard !frame.isEmpty else { return }
+        guard let frame = UpscalingPresentation.videoFrame(size: geometry, in: native.bounds,
+                                                           gravity: native.videoGravity) else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        clippingLayer.frame = native.frame
+        // Sharing the native layer's parent preserves the host's zoom and clipping.
+        clippingLayer.bounds = native.bounds
+        clippingLayer.anchorPoint = native.anchorPoint
+        clippingLayer.position = native.position
+        clippingLayer.transform = native.transform
         layer.frame = frame
         CATransaction.commit()
         inFlight = true

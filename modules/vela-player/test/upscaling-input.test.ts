@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-(test.skipIf(process.platform !== 'darwin'))('Apple upscaling requires confirmed SDR at the current dimensions and a runtime scale', async () => {
+(test.skipIf(process.platform !== 'darwin'))('Apple upscaling checks SDR eligibility and matches native video gravity', async () => {
   const scratch = await mkdtemp(join(homedir(), '.scratch/tmp/vela-upscaling-input-'));
   try {
     const binary = join(scratch, 'probe');
