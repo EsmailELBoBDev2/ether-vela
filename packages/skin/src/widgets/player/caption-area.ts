@@ -1,3 +1,4 @@
+import { trackCodecFamily } from '@vela/core';
 import type { CaptionInsets } from '@vela/player-api';
 
 export interface CaptionRect { left: number; top: number; right: number; bottom: number }
@@ -41,14 +42,26 @@ export function captionInsets(
   };
 }
 
+/** Whether the renderers reflow this track into a narrower column. Plain text does; bitmap (PGS, VobSub,
+ * DVB) and styled ASS/SSA cues keep their authored x and only move up or down. An unknown track counts as authored. */
+export function captionColumns(track: { codec?: string; delivery?: { kind: string; format?: string } } | undefined): boolean {
+  const format = track?.delivery?.kind === 'external' ? track.delivery.format : undefined;
+  if (format) return format === 'webvtt' || format === 'webvtt-window' || format === 'srt';
+  const codec = (track?.codec ?? '').trim().toLowerCase();
+  return trackCodecFamily(codec, 'subtitle') === 'text' && !codec.includes('ass') && !codec.includes('ssa');
+}
+
 /* Keep dialogue centred whenever a full band fits two lines at 1.25 em
- * plus cue padding. Try a side column only when that band is too short. */
+ * plus cue padding. Try a side column only when that band is too short
+ * and the cue can use one; otherwise the stats yield. */
 export function statsCaptionRoom(picture: CaptionRect, video: CaptionRect, controlsTop: number,
-  stats: CaptionRect, controlsBottom: number | undefined, fontSize: number, castTop?: number): CaptionInsets | null {
+  stats: CaptionRect, controlsBottom: number | undefined, fontSize: number, castTop?: number,
+  columns = true): CaptionInsets | null {
   const fits = (room: CaptionInsets) => picture.bottom - picture.top - room.top - room.bottom >= 3 * fontSize;
   const band = { ...stats, left: picture.left, right: picture.right };
   const full = captionInsets(picture, video, controlsTop, [band], castTop, controlsBottom);
   if (fits(full)) return full;
+  if (!columns) return null;
   const side = captionInsets(picture, video, controlsTop, [stats], castTop, controlsBottom);
   return fits(side) ? side : null;
 }

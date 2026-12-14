@@ -39,7 +39,7 @@ import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureT
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import { captionAuthoredSize, captionFontSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets } from '@vela/player-api';
-import { CAPTION_MOVE_MS, captionInsets, statsCaptionRoom, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
+import { CAPTION_MOVE_MS, captionInsets, captionColumns, statsCaptionRoom, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
@@ -753,12 +753,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const textMinimum = portraitCaptionMinimum(viewport.width, viewport.height, look.touch, viewport.handsetLandscape);
   const { width: authoredWidth, height: authoredHeight } = captionAuthoredSize(pictureWidth, pictureHeight, aspect);
   const controlsBottom = idle.visible && !card && topBoundary > 0 ? frame.top + topBoundary : undefined;
+  const subtitleTrack = view.subtitleId ? state.plan?.subtitleTracks.find(track => track.id === view.subtitleId)
+    ?? state.snapshot?.subtitleTracks.find(track => track.id === view.subtitleId) : undefined;
   // Test the candidate even while hidden, so the card can return when caption space opens up.
   const room = statsEligible && statsBounds && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, {
     left: frame.left + statsBounds.left, right: frame.left + statsBounds.right,
     top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height,
   }, controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
-    state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top) : undefined;
+    state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top,
+  !view.subtitleId || captionColumns(subtitleTrack)) : undefined;
   const crowded = (!!statsBounds && statsPlace === null) || room === null;
   useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
   const { left, right, top: captionTop, bottom } = (statsShown && room)
