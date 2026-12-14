@@ -40,7 +40,7 @@ import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureT
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import { captionAuthoredSize, captionFontSize, captionTextHeightOverride, portraitCaptionMinimum, type CaptionInsets, type Snapshot } from '@vela/player-api';
-import { CAPTION_MOVE_MS, captionInsets, captionColumns, statsCaptionRoom, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
+import { CAPTION_MOVE_MS, captionInsets, captionColumns, captionsClear, statsCaptionRoom, topCaptionBoundary, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
 import { pictureProgress, PICTURE_PROGRESS_MS } from './picture-progress';
@@ -430,8 +430,34 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [statsCrowded, setStatsCrowded] = useState(false);
   const statsEligible = !!state.statsPinned && !state.disc && !info && opened === null && !showUpNext && !failed
     && state.routeFocused !== false;
-  // A crowded card must keep sampling and measuring so it can shrink back into the space.
-  const statsShown = statsEligible && !statsCrowded;
+  // A crowded card must keep sampling and measuring so it can shrink back into the space. It shows only once
+  // the captions have been given the room it needs, so a cue is never under it.
+  const statsWanted = statsEligible && !statsCrowded;
+  const [statsClear, setStatsClear] = useState(false);
+  const statsReveal = useRef({ clear: false, frame: 0 });
+  // Hide at once when the captions lose the card's room. When they have it, the renderer draws them on its own
+  // next frame, so the card appears on the frame after that.
+  const markStatsClear = (clear: boolean) => {
+    const reveal = statsReveal.current;
+    if (!clear) {
+      if (!reveal.clear && !reveal.frame) return;
+      cancelAnimationFrame(reveal.frame);
+      reveal.frame = 0;
+      reveal.clear = false;
+      setStatsClear(false);
+      return;
+    }
+    if (reveal.clear || reveal.frame) return;
+    reveal.frame = requestAnimationFrame(() => {
+      reveal.frame = requestAnimationFrame(() => {
+        reveal.frame = 0;
+        reveal.clear = true;
+        setStatsClear(true);
+      });
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(statsReveal.current.frame), []);
+  const statsShown = statsWanted && (statsClear || !onCaptionInsets);
   escapeFirst.current = statsShown || opened !== null || showUpNext;
   // The X is gone or display-only now: it no longer holds focus.
   if (!statsShown || !chromeUp) statsCloseFocused.current = false;
@@ -805,15 +831,26 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const subtitleTrack = view.subtitleId ? state.plan?.subtitleTracks.find(track => track.id === view.subtitleId)
     ?? state.snapshot?.subtitleTracks.find(track => track.id === view.subtitleId) : undefined;
   // Test the candidate even while hidden, so the card can return when caption space opens up.
-  const room = statsEligible && statsBounds && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, {
+  const statsRect = statsBounds ? {
     left: frame.left + statsBounds.left, right: frame.left + statsBounds.right,
     top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height,
-  }, controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
+  } : undefined;
+  const room = statsEligible && statsRect && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, statsRect, controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
     state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top,
   !view.subtitleId || captionColumns(subtitleTrack)) : undefined;
   const crowded = (!!statsBounds && statsPlace === null) || room === null;
   useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
-  const { left, right, top: captionTop, bottom } = (statsShown && room)
+  const statsRoom = statsWanted && room ? room : null;
+  // Whether captions placed with these insets stay out of the card's area.
+  const clearOfStats = (given: CaptionInsets | null) => !!statsRoom && !!statsRect && captionsClear(given, picture, statsRect);
+  const clearOfStatsRef = useRef(clearOfStats);
+  clearOfStatsRef.current = clearOfStats;
+  // The captions still reach into the card's place: reserve its room at once rather than animating.
+  const statsReserve = !!statsRoom && !clearOfStats(captionCurrent.current);
+  useLayoutEffect(() => markStatsClear(clearOfStats(captionCurrent.current)), [
+    statsRoom?.left, statsRoom?.right, statsRoom?.top, statsRoom?.bottom, statsRect?.left, statsRect?.right, statsRect?.top,
+    statsRect?.bottom, picture.left, picture.right, picture.top, picture.bottom]);
+  const { left, right, top: captionTop, bottom } = statsRoom
     || captionInsets(picture, video, controlsTop, panels, castBounds?.top, controlsBottom);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
@@ -823,9 +860,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       const geometry = { ...value, textHeight, textMinimum, authoredWidth, authoredHeight };
       captionCurrent.current = geometry;
       onCaptionInsets(geometry);
+      markStatsClear(clearOfStatsRef.current(geometry));
     };
-    // Reserve the cast band before painting the strip. Animate the cue back after it leaves.
-    if (!from || look.still || castVisible) { put(target); return; }
+    // Reserve the cast band or the stats card's room before painting either. Animate the cue back after it leaves.
+    if (!from || look.still || castVisible || statsReserve) { put(target); return; }
     // The scrubber can appear in the same frame. Reserve its band before animating any other inset.
     if (from.bottom < controlsInset) put(moveCaptionInsets(from, target, 0, controlsInset));
     let tick = 0;
@@ -838,7 +876,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, castVisible, onCaptionInsets]);
+  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, castVisible,
+    statsReserve, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);

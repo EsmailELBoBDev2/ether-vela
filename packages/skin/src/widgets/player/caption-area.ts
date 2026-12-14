@@ -66,6 +66,13 @@ export function statsCaptionRoom(picture: CaptionRect, video: CaptionRect, contr
   return fits(side) ? side : null;
 }
 
+/** Whether captions placed with the insets the renderer was given stay out of `area` (stage coordinates). */
+export function captionsClear(given: CaptionInsets | null, picture: CaptionRect, area: CaptionRect): boolean {
+  if (!given) return false;
+  return picture.left + given.left >= area.right - 0.5 || picture.right - given.right <= area.left + 0.5 ||
+    picture.top + given.top >= area.bottom - 0.5 || picture.bottom - given.bottom <= area.top + 0.5;
+}
+
 export const CAPTION_MOVE_MS = 520;
 
 export function moveCaptionInsets(from: CaptionInsets, to: CaptionInsets, progress: number, minimumBottom = 0): CaptionInsets {

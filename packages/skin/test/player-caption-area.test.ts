@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { statsCaptionRoom, captionInsets, captionColumns, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
+import { statsCaptionRoom, captionInsets, captionColumns, captionsClear, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
 
 const stage = { left: 0, top: 0, right: 1440, bottom: 900 };
 const video = { ...stage, top: 45, bottom: 855 };
@@ -118,3 +118,13 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [960, 540]] as const) 
       .toEqual({ left: 0, right: 0, top: 240, bottom: 0 });
   });
 }
+
+test('captions are clear of the card only once their area no longer meets it', () => {
+  const phone = { left: 0, top: 0, right: 844, bottom: 390 };
+  const card = { left: 40, top: 108, right: 246, bottom: 210 };
+  expect(captionsClear(null, phone, card)).toBe(false);
+  expect(captionsClear({ left: 75, right: 75, top: 110, bottom: 80 }, phone, card)).toBe(false);
+  expect(captionsClear({ left: 75, right: 75, top: 220, bottom: 80 }, phone, card)).toBe(true);
+  expect(captionsClear({ left: 256, right: 75, top: 0, bottom: 80 }, phone, card)).toBe(true);
+  expect(captionsClear({ left: 75, right: 75, top: 0, bottom: 290 }, phone, card)).toBe(true);
+});

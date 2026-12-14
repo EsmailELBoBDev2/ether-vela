@@ -118,6 +118,57 @@ const chromeUp = async (page: Page) => {
   await expect.poll(() => hiddenZones(page)).toBe(0);
 };
 
+/** Watches the pinned card and an authored cue on every frame until the card has been up for `after` ms (or
+ * `limit` passes): the worst overlap seen, and the overlap read at the moment the card is revealed, before
+ * the browser paints it. */
+const watchCardOverCue = (page: Page, limit: number, after = CAPTION_MOVE_MS + 300) => page.evaluate(async ({ limit, after }) => {
+  const surface = () => {
+    for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
+      const found = element.shadowRoot?.querySelector<HTMLCanvasElement>('canvas[data-vela-subtitle]');
+      if (found) return found;
+    }
+    return document.querySelector<HTMLCanvasElement>('canvas[data-vela-subtitle]');
+  };
+  // The cue's ink, and how much of it the card covers, with both read at the same moment.
+  const ink = () => {
+    const card = document.querySelector('[data-testid="player-stats"]')?.getBoundingClientRect();
+    const canvas = surface();
+    if (!card || !canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+    let painted = 0, covered = 0;
+    for (let y = 0; y < canvas.height; y++) {
+      const top = rect.top + y * rect.height / canvas.height;
+      for (let x = 0; x < canvas.width; x++) {
+        if (!pixels[(y * canvas.width + x) * 4 + 3]) continue;
+        painted++;
+        const left = rect.left + x * rect.width / canvas.width;
+        if (top >= card.top && top < card.bottom && left >= card.left && left < card.right) covered++;
+      }
+    }
+    return { painted, covered };
+  };
+  // Read the moment the card is revealed, before the browser paints that change.
+  let reveal = null as { painted: number; covered: number } | null;
+  const observer = new MutationObserver(() => { reveal ??= ink(); });
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-testid'] });
+  const start = performance.now();
+  let seen: number | undefined, frames = 0, worst = 0;
+  try {
+    while (performance.now() - start < limit && (seen === undefined || performance.now() - seen < after)) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const now = ink();
+      if (!now) continue;
+      seen ??= performance.now();
+      frames++;
+      worst = Math.max(worst, now.covered);
+    }
+  } finally {
+    observer.disconnect();
+  }
+  return { reveal, frames, worst };
+}, { limit, after });
+
 async function pin(page: Page, screen: Screen) {
   await chromeUp(page);
   await page.getByTestId('player-info-button').click();
@@ -757,14 +808,32 @@ test('an upper-left bitmap caption stays visible and clears pinned stats at 844x
     expect(shown.card).toBe(false);
     expect(shown.covered, JSON.stringify(shown)).toBe(0);
     expect(Math.abs(shown.painted - before), JSON.stringify({ before, shown })).toBeLessThanOrEqual(before * 0.2);
-    // Once the controls rest, the card returns and the cue moves down into the band below it.
-    await expect.poll(() => hiddenZones(page), { timeout: PLAYER_CHROME_IDLE_MS + 5000 }).toBeGreaterThan(0);
-    await page.waitForTimeout(CAPTION_MOVE_MS + 200);
+    // Once the controls rest, the card returns and the cue moves down into the band below it. Check every
+    // painted frame while that happens: the card may only appear once the cue has left its area.
+    const returning = await watchCardOverCue(page, PLAYER_CHROME_IDLE_MS + 6000);
+    expect(returning.reveal, JSON.stringify(returning)).not.toBeNull();
+    expect(returning.reveal!.painted, JSON.stringify(returning)).toBeGreaterThan(0);
+    expect(returning.reveal!.covered, JSON.stringify(returning)).toBe(0);
+    expect(returning.worst, JSON.stringify(returning)).toBe(0);
+    await expect.poll(() => hiddenZones(page)).toBeGreaterThan(0);
     await app.screenshot('bitmap-caption-chrome-rested');
     const rested = await ink();
     expect(rested.card).toBe(true);
     expect(rested.covered, JSON.stringify(rested)).toBe(0);
     expect(Math.abs(rested.painted - before), JSON.stringify({ before, rested })).toBeLessThanOrEqual(before * 0.2);
+    // Waking the controls takes the room away, so the card goes at once, then returns as they rest again.
+    await chromeUp(page);
+    expect((await ink()).card).toBe(false);
+    const again = await watchCardOverCue(page, PLAYER_CHROME_IDLE_MS + 6000);
+    expect(again.reveal?.covered, JSON.stringify(again)).toBe(0);
+    expect(again.worst, JSON.stringify(again)).toBe(0);
+    // A narrower window moves both the card's room and the cue.
+    const resizing = watchCardOverCue(page, 3000);
+    await page.setViewportSize({ width: 780, height: 390 });
+    const resized = await resizing;
+    expect(resized.frames).toBeGreaterThan(0);
+    expect(resized.reveal?.covered ?? 0, JSON.stringify(resized)).toBe(0);
+    expect(resized.worst, JSON.stringify(resized)).toBe(0);
   } finally {
     await app.open('/vela/');
     await page.unroute(cue);
