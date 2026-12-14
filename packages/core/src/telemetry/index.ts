@@ -1,4 +1,4 @@
-import type { Interaction } from '../wire';
+import type { Interaction, InteractionsRequest } from '../wire';
 import type { Interactions } from '../adapter/capabilities';
 import { randomId } from '../protocol/id';
 import { VelaError } from '../adapter/errors';
@@ -6,54 +6,74 @@ import { VelaError } from '../adapter/errors';
 /** Only enqueue events supplied by the UI. A failed batch remains queued for retry. */
 export class InteractionQueue {
   private pending: Interaction[] = [];
-  private batch?: { idempotencyKey: string; interactions: Interaction[]; wireKey?: string };
+  private batches: InteractionsRequest[] = [];
   private sending?: Promise<boolean>;
   private attempts = 0;
   private retryAt = 0;
   private stopped = false;
-  constructor(private adapter: Interactions, private limit = 256) {}
-  get size(): number { return this.pending.length + (this.batch?.interactions.length ?? 0); }
-  get disabled(): boolean { return this.stopped; }
+  constructor(
+    private readonly adapter: Interactions,
+    private readonly key: () => string,
+    private readonly signal: AbortSignal,
+    private readonly limit = 256,
+  ) {}
+  get size(): number { return this.pending.length + this.batches.reduce((size, batch) => size + batch.interactions.length, 0); }
   add(interaction: Interaction): boolean {
-    if (this.stopped) return false;
-    if (this.pending.length + (this.batch?.interactions.length ?? 0) >= this.limit) return false;
-    if (interaction.kind === 'visible') {
-      const prior = this.pending.find(x => x.kind === 'visible' && x.receiptToken === interaction.receiptToken && x.sessionId === interaction.sessionId);
-      if (prior) { prior.visibleMilliseconds = Math.max(prior.visibleMilliseconds ?? 0, interaction.visibleMilliseconds ?? 0); return true; }
-    }
+    if (this.stopped || this.signal.aborted) return false;
+    if (this.size >= this.limit) return false;
     this.pending.push({ ...interaction });
     return true;
   }
-  flush(idempotencyKey: string, at: number): Promise<boolean> {
+  private newBatch(interactions: Interaction[]): InteractionsRequest {
+    const body = JSON.stringify(interactions);
+    // Keep deterministic drives from reusing a batch key after a restart.
+    let a = 2166136261, b = 2246822519;
+    for (let i = 0; i < body.length; i++) {
+      const code = body.charCodeAt(i);
+      a = Math.imul(a ^ code, 16777619);
+      b = Math.imul(b ^ code, 3266489917);
+    }
+    return { idempotencyKey: `${this.key()}-${randomId()}-${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`, interactions };
+  }
+
+  flush(at: number): Promise<boolean> {
     if (this.sending) return this.sending;
-    if (this.stopped || !Number.isFinite(at) || at < this.retryAt) return Promise.resolve(false);
-    if (!this.batch && this.pending.length) this.batch = { idempotencyKey, interactions: this.pending.splice(0, 100) };
-    if (!this.batch) return Promise.resolve(true);
-    const batch = this.batch;
-    this.sending = (async () => {
-      // Browsers expose getRandomValues on insecure LAN HTTP, but not SubtleCrypto.
-      // A retry retains the same wire key and exact batch body.
-      if (!batch.wireKey) {
-        const bytes = new TextEncoder().encode(JSON.stringify(batch.interactions));
-        let suffix: string;
-        const subtle = globalThis.crypto?.subtle;
-        if (subtle) {
-          const digest = await subtle.digest('SHA-256', bytes);
-          suffix = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
-        } else {
-          // The sequence may restart in deterministic agent drives. Fold in the
-          // body as well as a random nonce so distinct batches do not replay it.
-          let a = 2166136261, b = 2246822519;
-          for (const byte of bytes) { a = Math.imul(a ^ byte, 16777619); b = Math.imul(b ^ byte, 3266489917); }
-          suffix = `${randomId()}-${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
+    if (this.stopped || this.signal.aborted || !Number.isFinite(at) || at < this.retryAt) return Promise.resolve(false);
+    if (!this.size) return Promise.resolve(true);
+    // Install the shared flight before starting, then clear it inside the drain
+    // so a new caller never joins a promise whose final batch was already chosen.
+    this.sending = Promise.resolve().then(() => this.drain(at));
+    return this.sending;
+  }
+
+  private async drain(at: number): Promise<boolean> {
+    let accepted = true;
+    try {
+      while (this.size && !this.signal.aborted) {
+        if (!this.batches.length) this.batches.push(this.newBatch(this.pending.splice(0, 16)));
+        const batch = this.batches[0]!;
+        try {
+          await this.adapter.sendInteractions(batch, { signal: this.signal });
+          this.batches.shift();
+        } catch (error) {
+          if (this.signal.aborted || !(error instanceof VelaError && error.detail.code === 'invalid_receipt')) throw error;
+          // Ether stops at the first invalid receipt. Isolate it so an expired or
+          // unsupported impression cannot strand the valid receipts behind it.
+          const events = batch.interactions;
+          if (events.length === 1) {
+            this.batches.shift();
+            accepted = false;
+          } else {
+            const middle = Math.floor(events.length / 2);
+            this.batches.splice(0, 1, this.newBatch(events.slice(0, middle)), this.newBatch(events.slice(middle)));
+          }
         }
-        batch.wireKey = `${batch.idempotencyKey}-${suffix}`;
+        this.attempts = 0;
+        this.retryAt = 0;
       }
-      await this.adapter.sendInteractions({ idempotencyKey: batch.wireKey, interactions: batch.interactions });
-      if (this.batch === batch) this.batch = undefined;
-      this.attempts = 0; this.retryAt = 0;
-      return true;
-    })().catch(error => {
+      return accepted && !this.signal.aborted;
+    } catch (error) {
+      if (this.signal.aborted) return false;
       this.attempts++;
       const policy = error instanceof VelaError ? error.detail?.retry : undefined;
       const limit = policy?.maxAttempts !== undefined && Number.isFinite(policy.maxAttempts) ? Math.max(1, Math.min(3, Math.floor(policy.maxAttempts))) : 3;
@@ -62,12 +82,24 @@ export class InteractionQueue {
       if (error instanceof VelaError && error.retryAfter) {
         const seconds = Number(error.retryAfter);
         const date = Date.parse(error.retryAfter);
-        if (Number.isFinite(seconds) && seconds >= 0) wait = Math.max(wait, seconds * 1000);
+        if (Number.isFinite(seconds)) wait = Math.max(wait, seconds * 1000);
         else if (Number.isFinite(date)) wait = Math.max(wait, date - at);
       }
-      this.retryAt = at + Math.max(1000, wait);
+      this.retryAt = Date.now() + Math.max(1000, wait);
       return false;
-    }).finally(() => { this.sending = undefined; });
-    return this.sending;
+    } finally {
+      this.sending = undefined;
+    }
+  }
+
+  /** Dispatch synchronously while the browser can still initiate keepalive fetches. */
+  flushOnUnload(): void {
+    if (this.stopped || this.signal.aborted) return;
+    // Regular sends already use keepalive. A failed batch retains its original key.
+    const batches = this.batches.slice(this.sending || Date.now() < this.retryAt ? 1 : 0);
+    while (this.pending.length) batches.push(this.newBatch(this.pending.splice(0, 16)));
+    for (const batch of batches) {
+      void this.adapter.sendInteractions(batch, { signal: this.signal, unloading: true }).catch(() => {});
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { ImpressionClips } from './widgets/common/impression-viewport';
 import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
@@ -467,6 +468,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
   const scrollRef = useRef<Scroller>(null);
+  const parentImpressionClip = useContext(ImpressionClips);
+  const impressionClip = useMemo(() => ({
+    node: () => scrollRef.current?.getNativeScrollRef?.(),
+    parent: parentImpressionClip,
+  }), [parentImpressionClip]);
   const revealPreview = cardExpansion && !web ? use(RevealPreview) : null;
   const rowScrollRef = useRef<ScrollListeners | null>(null);
   const rowScrolls = rowScrollRef.current ?? (rowScrollRef.current = scrollListeners());
@@ -970,6 +976,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         </Guide>
       );
     }
+    // Preserve the scroller's sticky header children and the row guide's styled child.
+    if (!web) element = <ImpressionClips.Provider value={impressionClip}>{element}</ImpressionClips.Provider>;
   } else {
     // A press box is the schema's full-size transparent button over its content: the button takes
     // focus (keyboard, tvOS focus engine, D-pad) and carries the label; the box keeps its motion.

@@ -27,6 +27,7 @@ export interface RequestOptions {
   /** A request completing a challenge may require the same bearer that opened it. */
   boundTokens?: V.Tokens;
   signal?: AbortSignal;
+  keepalive?: boolean;
   mark?: (event: string) => void;
   /** Extra request headers (X-Vela-Screen-Renderer). */
   headers?: Record<string, string>;
@@ -116,6 +117,7 @@ export class EtherTransport {
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (cached && useCache) headers['If-None-Match'] = cached.etag;
       const init: RequestInit = { method, signal, headers };
+      if (options.keepalive) init.keepalive = true;
       if (fresh) init.cache = 'no-store';
       if (body !== undefined) init.body = JSON.stringify(body);
       return this.fetchBound(`/vela/v0${path}`, init, token, options.mark);

@@ -823,8 +823,16 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.TrailerPreviewResponse>('GET', `/titles/${segment(titleId)}/trailer-preview`);
   }
 
-  sendInteractions(request: V.InteractionsRequest) {
-    return this.http.request<V.Ack>('POST', '/interactions', request);
+  async sendInteractions(request: V.InteractionsRequest, options?: { signal?: AbortSignal; unloading?: boolean }): Promise<V.Ack> {
+    if (options?.unloading) {
+      const outgoing = this.http.unloadRequest('/interactions', request);
+      if (!outgoing) throw new Error('No active session for interactions');
+      const { url, ...init } = outgoing;
+      const response = await fetch(url, { ...init, keepalive: true, redirect: 'error' });
+      if (!response.ok) throw new Error(`Interaction delivery failed: ${response.status}`);
+      return { accepted: true };
+    }
+    return this.http.request<V.Ack>('POST', '/interactions', request, { signal: options?.signal, keepalive: true });
   }
 
   // Search
