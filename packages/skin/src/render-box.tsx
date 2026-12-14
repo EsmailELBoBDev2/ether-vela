@@ -13,7 +13,7 @@ import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
-import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, restartPlaybackArg, secondaryPlayAction } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widgets/library/back';
@@ -1279,19 +1279,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   }
   if (node.press?.action === 'play') {
     const arg = fill(node.press.arg, ctx, env);
-    const id = arg.split('|')[0];
-    const resumable = (ctx.heroAct?.targetId === id && ctx.heroAct.progress > 0)
-      || (ctx.card?.id === id && ctx.card.progressSeconds > 0)
-      || (env.detail?.title[0]?.id === id && env.detail.resumeSeconds > 0);
-    if (resumable && arg.split('|')[3] === undefined) {
-      const [titleId, source = '', audio = ''] = arg.split('|');
+    const restartArg = restartPlaybackArg(arg, ctx, env.detail);
+    if (restartArg) {
       // On a phone the hero and an episode row have no room for the word: Resume fills the row
       // beside Restart's labelled mark. A title page whose play action spans the phone's width (the
       // Vela base's compact scale) does the same; one drawn at its own width stacks Resume and a
       // labelled Restart full width, as that document laid them out.
-      const page = env.small && !ctx.heroAct && id === env.detail?.title[0]?.id;
+      const page = env.small && !ctx.heroAct && !ctx.card && !!env.detail;
       const pair = !reflowAction && page && style.width === '100%';
-      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), `${titleId}|${source}|${audio}|0`, msg('ui.restart'), !reflowAction && env.small && (!page || pair));
+      const restart = restartAction(node, secondaryPlayAction(host.doc.routes.title), restartArg, msg('ui.restart'), !reflowAction && env.small && (!page || pair));
       const resumeLayout = env.small && (ctx.heroAct || pair) ? heroResumeLayout(pair ? 'column' : parentDirection) : undefined;
       const stack = reflowAction || page && !pair;
       element = resumeLayout
