@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backMenu, menuBackGuard, toggleMenu } from '../src/widgets/player/menu-stack';
+import { backMenu, toggleMenu } from '../src/widgets/player/menu-stack';
 
 test('Back restores the opening action, then More on the bar', () => {
   const root = toggleMenu({ menu: null }, 'more');
@@ -18,15 +18,24 @@ test('direct buttons replace an open menu without inheriting its parent', () => 
   expect(backMenu(toggleMenu(audio, 'subtitles'))).toEqual({ menu: null, focus: 'player-cc-button' });
 });
 
-test('one hardware press delivered to both owners pops only one page', () => {
-  for (const first of ['dialog', 'route'] as const) {
-    const accept = menuBackGuard();
-    let stack = toggleMenu({ menu: 'more' }, 'audio', 'player-audio-button');
-    if (accept(first, 100)) stack = backMenu(stack);
-    if (accept(first === 'route' ? 'dialog' : 'route', 116)) stack = backMenu(stack);
+test('only the presented dialog pops a page in either delivery order', () => {
+  const child = toggleMenu({ menu: 'more' }, 'audio', 'player-audio-button');
+  for (const order of [['route', 'dialog'], ['dialog', 'route']] as const) {
+    let stack = child;
+    for (const source of order) {
+      const before = stack;
+      stack = backMenu(stack, source, true);
+      if (source === 'route') expect(stack).toBe(before);
+    }
     expect(stack).toEqual({ menu: 'more', focus: 'player-audio-button' });
-    expect(accept(first, 130)).toBe(true);
-    expect(accept(first, 150)).toBe(true);
-    expect(accept(first === 'route' ? 'dialog' : 'route', 400)).toBe(true);
   }
+  expect(backMenu(child, 'route', false)).toEqual({ menu: 'more', focus: 'player-audio-button' });
+});
+
+test('two consecutive deliberate Back presses pop both pages without a delay', () => {
+  const child = toggleMenu({ menu: 'more' }, 'audio', 'player-audio-button');
+  const more = backMenu(child, 'dialog', true);
+  expect(backMenu(more, 'dialog', true)).toEqual({ menu: null, focus: 'player-more-button' });
+  const positioning = backMenu(child, 'route', false);
+  expect(backMenu(positioning, 'dialog', true)).toEqual({ menu: null, focus: 'player-more-button' });
 });

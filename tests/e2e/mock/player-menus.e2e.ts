@@ -32,7 +32,6 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
       await app.screenshot(`menus-${width}-more`);
       await preferences.click();
       await back.waitFor();
-      expect(await back.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('0px');
       if (width === 844) {
         expect(await menu.getByRole('radiogroup').nth(1).evaluate(row =>
           row.getBoundingClientRect().bottom <= row.closest('[role="menu"]')!.getBoundingClientRect().bottom)).toBe(true);
@@ -44,6 +43,7 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
       await app.screenshot(`menus-${width}-steps`);
       await page.keyboard.press('Escape');
       await expect(screen.getByTestId('player-preferences-button')).toBeFocused();
+      await expect.poll(() => preferences.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('3px');
       await expect.poll(() => preferences.evaluate(row => {
         const bounds = row.getBoundingClientRect();
         const panel = row.closest('[role="menu"]')!.getBoundingClientRect();
@@ -75,6 +75,7 @@ for (const [width, height] of [[400, 844], [360, 740], [390, 844], [844, 390], [
         if (compact) {
           await back.click();
           await expect(screen.getByTestId(id)).toBeFocused();
+          expect(await page.getByTestId(id).evaluate(el => getComputedStyle(el).outlineWidth)).toBe('0px');
         }
         await page.keyboard.press('Escape');
         await expect(screen.getByTestId(compact ? 'player-more-button' : id)).toBeFocused();

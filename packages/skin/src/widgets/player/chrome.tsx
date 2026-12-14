@@ -15,7 +15,7 @@ import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
-import { backMenu, menuBackGuard, toggleMenu, type MenuStack } from './menu-stack';
+import { backMenu, toggleMenu, type MenuStack } from './menu-stack';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
@@ -125,7 +125,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [panel, setPanel] = useState<InfoState>(null);
   const info = !!panel;
   const closeRef = useRef<Focusable>(null);
-  const rowOrigin = useRef<string>(undefined);
+  const rowOrigin = useRef<{ id: string }>(undefined);
   const rowControls = useRef(new Set<string>());
   const closeButton = useRef<Focusable>(null);
   const rowRecoveryFrame = useRef<number>(undefined);
@@ -154,9 +154,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [stack, setStack] = useState<MenuStack>({ menu: null });
   const opened = stack.menu;
   const closeMenu = () => setStack({ menu: null });
-  const [acceptBack] = useState(menuBackGuard);
+  const [dialogShown, setDialogShown] = useState(false);
   const popMenu = (source?: 'dialog' | 'route') => {
-    if (!source || acceptBack(source, performance.now())) setStack(backMenu);
+    setStack(current => backMenu(current, source, dialogShown));
   };
   useLayoutEffect(() => {
     const target = stack.focus;
@@ -166,12 +166,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       restore();
       return;
     }
-    // Native focus requests can be accepted while the dialog still owns focus.
-    // Wait for dismissal and confirm delivery through the bar's focus events.
+    // A separate window may leave the opener focused. Its old focus event
+    // cannot confirm delivery of a request made while the dialog dismisses.
+    const previousFocus = rowOrigin.current;
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
     const retry = () => {
-      if (rowOrigin.current === target || (rowOrigin.current && attempts)) return;
+      // Stop on a fresh focus event, including a move to another control.
+      if (attempts && rowOrigin.current && rowOrigin.current !== previousFocus) return;
       restore();
       if (++attempts < 5) timer = setTimeout(retry, 80);
     };
@@ -503,7 +505,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const enterRowInfo = (move: FocusMove) => {
     const opener = rowInfoFromMove(move, {
       supported: isTvFormFactor() && (!isTvFocus() || reportsFocusMoves()),
-      available: rowInfoAvailable, origin: rowOrigin.current, controls: rowControls.current,
+      available: rowInfoAvailable, origin: rowOrigin.current?.id, controls: rowControls.current,
     });
     if (!opener) return false;
     openRowInfo(opener);
@@ -931,7 +933,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           stepFrom={steady.stepFrom}
           blocked={blocked}
           opened={opened}
-          presentPanel={!hasPanel || presentedMenu === opened}
+          presentPanel={dialogShown || !hasPanel || presentedMenu === opened}
+          onDialogShown={setDialogShown}
           menuFrom={stack.from}
           menuFocus={stack.focus}
           popMenu={steady.popMenu}

@@ -271,7 +271,7 @@ interface BottomProps {
   closeButton: React.RefObject<Focusable | null>;
   rowInfoAvailable: boolean;
   nextTab?: number;
-  rowOrigin: React.RefObject<string | undefined>;
+  rowOrigin: React.RefObject<{ id: string } | undefined>;
   rowControls: React.RefObject<Set<string>>;
   openRowInfo(opener: string): void;
   recoverRowInfo(opener: string | undefined): void;
@@ -286,6 +286,7 @@ interface BottomProps {
   blocked: boolean;
   opened: Opened;
   presentPanel: boolean;
+  onDialogShown(shown: boolean): void;
   menuFrom?: string;
   menuFocus?: string;
   popMenu(source?: 'dialog'): void;
@@ -356,7 +357,7 @@ export function BottomBar(props: BottomProps) {
     return () => { unsubscribe(); sendHandoff({ type: 'unmount' }); };
   }, [nativeEntry, sendHandoff]);
   useLayoutEffect(() => {
-    if (nativeEntry) sendHandoff({ type: 'availability', origin: rowOrigin.current });
+    if (nativeEntry) sendHandoff({ type: 'availability', origin: rowOrigin.current?.id });
   }, [nativeEntry, props.rowInfoAvailable, rowOrigin, sendHandoff]);
   const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
     if (event === 'attach') {
@@ -365,9 +366,9 @@ export function BottomBar(props: BottomProps) {
     }
     if (event === 'detach') rowControls.current.delete(id);
     if (event === 'focus') {
-      rowOrigin.current = id;
+      rowOrigin.current = { id };
       if (nativeEntry) sendHandoff({ type: 'row focus', id });
-    } else if (rowOrigin.current === id) {
+    } else if (rowOrigin.current?.id === id) {
       rowOrigin.current = undefined;
       if (nativeEntry) sendHandoff({ type: 'opener blur', id, at: performance.now() });
     }
@@ -433,7 +434,7 @@ export function BottomBar(props: BottomProps) {
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
             onFocus={() => sendHandoff({ type: 'arrival', at: performance.now() })}
-            onBlur={() => sendHandoff({ type: 'destination blur', origin: rowOrigin.current })}
+            onBlur={() => sendHandoff({ type: 'destination blur', origin: rowOrigin.current?.id })}
             style={{ position: 'absolute', bottom: 0, left: look.gutter, right: look.gutter, height: 2 }} />
         ) : null}
       </View>
@@ -510,7 +511,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, onPreviewCle
 // Read the live button before React replaces either layout, then focus its replacement after commit.
 class RowLayout extends Component<{ compact: boolean; origin: BottomProps['rowOrigin']; children: ReactNode }> {
   getSnapshotBeforeUpdate(previous: Readonly<typeof this.props>) {
-    return previous.compact !== this.props.compact ? this.props.origin.current ?? null : null;
+    return previous.compact !== this.props.compact ? this.props.origin.current?.id ?? null : null;
   }
   componentDidUpdate(_previous: unknown, _state: unknown, id: string | null) {
     if (id && !focusPlayerButton(id) && !focusPlayerButton('player-more-button')) focusPlayerButton('player-toggle');
@@ -634,7 +635,7 @@ function Controls(props: BottomProps) {
   const panel = menu && props.presentPanel ? (
     <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
-        onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
+        onDialogShown={props.onDialogShown} onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}
         focus={props.menuFocus} more={menu === 'more'}
         onPanelLayout={props.onMenuLayout}>
         {contents(menu)}

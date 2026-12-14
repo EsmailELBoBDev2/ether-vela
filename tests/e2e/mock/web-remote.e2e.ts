@@ -4,7 +4,7 @@ import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { tabTo, videoState, waitForVideoPlayback } from './player-ready';
-import { openSettings } from './settings-controls';
+import { openPlayerPreferences, openSettings } from './settings-controls';
 import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
@@ -22,7 +22,8 @@ async function waitForPaint(target: ReturnType<Page['locator']>) {
 async function installRemote(page: Page) {
   const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
   const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
-  await page.addInitScript({ content: host + '\nif (sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;' });
+  await page.addInitScript({ content: host + '\nif (sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;'
+    + '\nif (sessionStorage.getItem("e2e-guided-focus")) Object.assign(window.__VELA_WEB_APP_HOST__.tv, { tvFocus: "guided", capturedRemote: true });' });
   await page.addInitScript(() => {
     const state = { fallbacks: 0, exits: 0 };
     Object.assign(window, { remoteBackState: state, PalmSystem: {
@@ -406,6 +407,32 @@ for (const installed of [false, true]) {
     }
   });
 }
+
+test('Player preferences uses metered network labels with guided TV focus', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  const path = '/__admin/download-watch/title-1-1';
+  const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), path);
+  try {
+    // Keep web styling while exercising the same TV focus fact as Settings.
+    await page.evaluate(() => sessionStorage.setItem('e2e-guided-focus', '1'));
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    await waitForVideoPlayback(browser, screen);
+    await page.mouse.move(100, 120);
+    await page.getByTestId('player-toggle').click();
+    await openPlayerPreferences(screen);
+    const groups = page.getByTestId('player-menu').getByRole('radiogroup');
+    expect(await groups.first().getAttribute('aria-label')).toBe('On unmetered networks');
+    expect(await groups.nth(1).getAttribute('aria-label')).toBe('On metered networks');
+  } finally {
+    await page.evaluate(() => sessionStorage.removeItem('e2e-guided-focus'));
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path, saved })).toBe(200);
+  }
+});
 
 test('the remote reaches Playback info through More on wide and compact rows', async ({ app, browser, screen }) => {
   await app.open('/vela/');

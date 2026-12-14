@@ -6,7 +6,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { focusStyle } from '../../focus-style';
 import { InsetFocusRing } from '../../focus-ring';
 import { BlurView } from 'expo-blur';
-import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useRef, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
+import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
@@ -41,6 +41,7 @@ export function MenuPanel({
   anchorRef,
   onClose,
   onBack,
+  onDialogShown,
   child,
   more,
   focus,
@@ -54,6 +55,7 @@ export function MenuPanel({
   anchorRef: RefObject<ComponentRef<typeof View> | null>;
   onClose(): void;
   onBack(source?: 'dialog'): void;
+  onDialogShown(shown: boolean): void;
   child: boolean;
   more: boolean;
   focus?: string;
@@ -71,6 +73,9 @@ export function MenuPanel({
     return () => { active = false; };
   }, [anchorRef, viewport.width, viewport.height]);
   const native = Platform.OS !== 'web';
+  useLayoutEffect(() => {
+    if (native) return () => onDialogShown(false);
+  }, [native, onDialogShown]);
   const fullWidth = look.small && viewport.height > watchWidth(viewport);
   const preferredWidth = look.size(wide ? 420 : 320);
   const panelWidth = Math.min(preferredWidth, Math.max(0, viewport.width - look.size(24)));
@@ -160,7 +165,8 @@ export function MenuPanel({
   if (!native) return panel;
   // A native modal owns Menu/Back at the presented controller/dialog. A JS-only overlay
   // cannot stop tvOS's native stack from receiving that same Menu press and popping the film.
-  return <Modal visible={anchor !== null} transparent animationType="none" onRequestClose={() => onBack('dialog')} supportedOrientations={['portrait', 'landscape']}>
+  return <Modal visible={anchor !== null} transparent animationType="none"
+    onShow={() => onDialogShown(true)} onRequestClose={() => onBack('dialog')} supportedOrientations={['portrait', 'landscape']}>
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessible={false} focusable={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       {panel}
@@ -202,7 +208,7 @@ export function MenuAction({ look, icon, label, disabled, onPress, testID, stepS
         outlineColor: look.accent, outlineStyle: 'solid', outlineWidth: focus && !look.tv ? 2 : 0, outlineOffset: -2,
         ...tvFocusRing(look, focus) }}>
       <PlayerIcon name={icon} size={look.size(20)} color={ink} stepSeconds={stepSeconds} />
-      <Text numberOfLines={largeText ? undefined : 3} style={[look.text(14, icon === 'back' ? 650 : 500, ink), { flex: 1 }]}>{label}</Text>
+      <Text numberOfLines={largeText ? undefined : 3} style={[look.text(14, icon === 'back' ? 650 : 500, ink), { flexShrink: 1 }]}>{label}</Text>
     </Pressable>
   );
 }
