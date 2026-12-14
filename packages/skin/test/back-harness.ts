@@ -27,11 +27,18 @@ import { armClaims } from '../src/widgets/player/claims';
  * `menuOpen`: an open player menu that takes every Back (it stays open), so no Back exits. `claims: false`:
  * a host without the claim (every press keeps the removal path). `armed: true` arms at once.
  *
+ * `arrowClaim: false`: native claims no arrow (every key event pairs by order and time: the stated limit).
+ *
  * `emitter: 'late'`: the stream's emitter is set by its `start` call, not before. Outputs: `takes` (Backs the
  * controls took), `exits` (the route closing itself), `pops` (the route removed), `seeks`, `navigation`,
  * `other`, and per Menu press how it acted (`acts(k)`).
  */
-export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; armed?: boolean; emitter?: 'ready' | 'late'; scopeLate?: boolean } = {}) {
+/** How long a disarm waits for an owned press still down before native reports it interrupted (TVPressClaim). */
+export const CLAIM_WAIT_MS = 60_000;
+/** The arrow window's safety close (TVArrowClaim): never the normal path, longer than any hand-off here. */
+export const ARROW_SAFETY_MS = 60_000;
+
+export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; armed?: boolean; emitter?: 'ready' | 'late'; scopeLate?: boolean; arrowClaim?: boolean } = {}) {
   let clock = 0;
   let timers: { at: number; fire: () => void }[] = [];
   const later = (fire: () => void, ms: number) => { const timer = { at: clock + ms, fire }; timers.push(timer); return timer; };
@@ -54,9 +61,9 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   // each other's channels (`call()` runs the oldest of one channel; `callAny(i)` a given one).
   type Press = { k: number; owned: boolean; id: number; generation: number; terminal?: string; sent: boolean; prevented: boolean;
     /** At its end: a newer generation was live (a successor player), and the route was there. */
-    successor?: boolean; routeAtEnd?: boolean; endTick?: number };
+    successor?: boolean; routeAtEnd?: boolean; endTick?: number; began?: boolean };
   type Arm = { generation: number; request: number; live: boolean };
-  type Call = { kind: 'arm' | 'disarm' | 'start' | 'stop'; run: () => void };
+  type Call = { kind: 'arm' | 'disarm' | 'start' | 'stop' | 'resolve'; run: () => void };
   const arms: Arm[] = [];
   const presses = new Map<number, Press>();
   let stream: PlayerPressFact[] = [];
@@ -91,7 +98,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       press.sent = true;
       emit(fact(press, phase, { reason, takesMenu: prevention() }));
       // The arrow window: opens at an owned Menu end the player can hand off (its controls are up).
-      if (phase === 'ended' && reason === 'listening' && prevention() && visible && !options.menuOpen) arrowWindow = true;
+      if (phase === 'ended' && reason === 'listening' && prevention() && visible && !options.menuOpen) openArrows(press);
     }
     answerIdle();
   };
@@ -116,9 +123,23 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     for (const request of ready) attach(request);
   };
   const origins = new Map<number, string>();
-  /** Arrows begun while the window was open: React Native's key events for them come as identified facts. */
-  let arrowWindow = false;
-  const claimedArrows = new Set<number>();
+  /** The arrow window (TVArrowClaim): arrows begun on the watch screen while it is open are claimed, and React
+   * Native's key events for them come as identified facts. Opened by an owned Menu end (named by its
+   * generation and id); closed when focus lands on the picture (`native.focusLands`), when the shared code
+   * resolves that hand-off (a `resolve` call naming it), when its generation is disarmed, the stream stops,
+   * the scope leaves its window (the route covered or gone), or by its safety (never in these runs). */
+  let arrowWindow: { generation: number; id: number } | null = null;
+  let arrowSafety: unknown;
+  const closeArrows = () => { arrowWindow = null; cancel(arrowSafety); };
+  const openArrows = (press: Press) => {
+    cancel(arrowSafety);
+    arrowWindow = { generation: press.generation, id: press.id };
+    arrowSafety = later(closeArrows, ARROW_SAFETY_MS);
+  };
+  const live = (generation: number) => arms.some(a => a.live && a.generation === generation);
+  const arrowsOpen = () => !!arrowWindow && emitter && live(arrowWindow.generation) && routeThere && !covered;
+  /** Claimed arrows, with the generation whose window took them (by press object and began, natively). */
+  const claimedArrows = new Map<number, number>();
   /** Claimed arrows' key facts that wait for their press's end (React Native publishes after the end). */
   const ended = new Set<number>();
   const pendingKeys = new Map<number, PlayerPressFact[]>();
@@ -126,10 +147,17 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     menuBegan(k: number) {
       const arm = [...arms].reverse().find(a => a.live);
       const owned = !!arm && emitter && scopeInWindow && prevention();
-      const press: Press = { k, owned, id: owned ? ++ids : 0, generation: owned ? arm!.generation : 0, sent: false, prevented: prevention() };
+      const press: Press = { k, owned, id: owned ? ++ids : 0, generation: owned ? arm!.generation : 0, sent: false, prevented: prevention(), began: true };
       presses.set(k, press);
       emit({ id: 100 + k, type: 'menu', phase: 'began', origin: 'player-close', at: clock, scope: 'front' });
       if (owned) emit(fact(press, 'began'));
+    },
+    /** A Menu press a recognizer asked about (its record is made) that never reaches the scope's began, and
+     * never ends (UIKit dropped it). */
+    menuAsked(k: number) {
+      const arm = [...arms].reverse().find(a => a.live);
+      const owned = !!arm && emitter && scopeInWindow && prevention();
+      presses.set(k, { k, owned, id: owned ? ++ids : 0, generation: owned ? arm!.generation : 0, sent: false, prevented: prevention() });
     },
     menuEnded(k: number) {
       const press = presses.get(k)!;
@@ -171,13 +199,22 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       if (press.owned) terminate(press, 'interrupted');
       else { press.terminal = 'interrupted'; if (prevention()) removals.push(k); }
     },
-    arrowBegan(k: number, dir: 1 | -1) {
-      if (arrowWindow) claimedArrows.add(k);
-      const origin = visible ? 'player-close' : 'player-stage-input';
+    /** `where`: a control (default: Close while the controls are up), or `elsewhere`: on another page (the
+     * route left), where the scope reports nothing. */
+    arrowBegan(k: number, dir: 1 | -1, where?: string) {
+      // Only on the player's own screen (the press's responder is there), while its generation listens.
+      const claimed = options.arrowClaim !== false && arrowsOpen() && where !== 'elsewhere';
+      if (claimed) claimedArrows.set(k, arrowWindow!.generation); else claimedArrows.delete(k);
+      if (where === 'elsewhere') { origins.set(k, 'elsewhere'); return; }
+      const origin = where ?? (visible ? 'player-close' : 'player-stage-input');
       origins.set(k, origin);
-      emit({ id: k, type: dir === 1 ? 'right' : 'left', phase: 'began', origin, at: clock, scope: 'front', ...(arrowWindow ? { claimed: true } : {}) });
+      emit({ id: k, type: dir === 1 ? 'right' : 'left', phase: 'began', origin, at: clock, scope: 'front', ...(claimed ? { claimed: true } : {}) });
     },
+    /** Focus lands (UIKit's focus update): on the picture it closes the arrow window. */
+    focusLands(target: 'picture' | 'other') { if (target === 'picture') closeArrows(); },
+    arrowWindowOpen: () => arrowsOpen(),
     arrowEnded(k: number, dir: 1 | -1) {
+      if (origins.get(k) === 'elsewhere') { ended.add(k); for (const f of pendingKeys.get(k) ?? []) emit(f); pendingKeys.delete(k); return; }
       emit({ id: k, type: dir === 1 ? 'right' : 'left', phase: 'ended', origin: origins.get(k) ?? 'player-close', at: clock, scope: 'front' });
       ended.add(k);
       for (const f of pendingKeys.get(k) ?? []) emit(f);
@@ -218,6 +255,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
           unsent = [];
           held = [];
           for (const arm of arms) arm.live = false;
+          closeArrows();
         } });
       };
     },
@@ -229,7 +267,20 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       disarm: (scope, request) => calls.push({ kind: 'disarm', run: () => {
         waiting = waiting.filter(r => r !== request);
         const arm = arms.find(a => a.live && a.request === request);
-        if (arm) arm.live = false;
+        if (arm) {
+          arm.live = false;
+          if (arrowWindow?.generation === arm.generation) closeArrows();
+          // Its presses: one that never began is dropped now; one still down gets CLAIM_WAIT_MS to end.
+          for (const press of presses.values()) {
+            if (press.owned && press.generation === arm.generation && !press.terminal && !press.began) press.terminal = 'dropped';
+          }
+          const generation = arm.generation;
+          later(() => {
+            for (const press of presses.values()) {
+              if (press.owned && press.generation === generation && !press.terminal) terminate(press, 'interrupted');
+            }
+          }, CLAIM_WAIT_MS);
+        }
         const answer: PlayerPressFact = { id: request, type: 'claim', phase: 'disarmed', origin: 'none', at: clock, scope, claim: arm?.generation ?? 0 };
         held.push({ request, generation: arm?.generation ?? 0, answer });
         answerIdle();
@@ -263,7 +314,13 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     now: () => clock, later, cancel,
   });
   const steps = backSteps({ later, cancel });
-  const out = { takes: 0, exits: 0, pops: 0, seeks: [] as number[], navigation: [] as string[], other: [] as string[], log: [] as string[], acted: [] as string[] };
+  /** keys.ts: the Menu press that opened native's arrow window, named when the shared code resolves it. */
+  let handedWindow: { generation: number; id: number } | null = null;
+  steps.onResolve(() => {
+    const named = handedWindow;
+    if (named) calls.push({ kind: 'resolve', run: () => { if (arrowWindow?.generation === named.generation && arrowWindow.id === named.id) closeArrows(); } });
+  });
+  const out = { takes: 0, exits: 0, pops: 0, seeks: [] as number[], navigation: [] as string[], other: [] as string[], elsewhere: [] as string[], routed: [] as string[], log: [] as string[], acted: [] as string[] };
   let visible = true;
   let routeThere = true;
   /** A page pushed over the watch route: its host is closed (not focused), nothing prevents its removal. */
@@ -294,7 +351,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     player?.release();
     player = null;
   };
-  const closeRoute = () => { routeThere = false; closeHost(); release?.(); release = null; leave(); steps.reset(); detach(); detach = () => {}; };
+  const closeRoute = () => { closeArrows(); routeThere = false; closeHost(); release?.(); release = null; leave(); steps.reset(); detach(); detach = () => {}; };
   closeHost = scopedHost.open(() => { out.exits += 1; out.log.push('exit'); closeRoute(); });
   let registered = 0;
   /** Owned presses whose fact reached their player after a replacement registered (named drop). */
@@ -306,6 +363,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     const registration = registered;
     player = mine;
     disarm = remote.claims?.arm(fact => {
+      if (fact.phase === 'ended' && fact.reason === 'listening' && fact.takesMenu !== false) handedWindow = { generation: fact.claim ?? 0, id: fact.id };
       const before = dispositions();
       if (fact.phase === 'ended' && registered !== registration) {
         const k = idToPress(fact.claim ?? 0, fact.id);
@@ -325,13 +383,14 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     if (!routeThere) return;
     if (event.eventType !== 'left' && event.eventType !== 'right') { out.other.push(event.eventType); return; }
     if (event.eventKeyAction !== 1) return;
+    out.routed.push(`${event.eventType}@${event.focus ?? ''}`);
     const dir = event.eventType === 'right' ? 1 : -1;
     if (event.focus ? event.focus === 'player-stage-input' : !visible) { out.seeks.push(dir); out.log.push(`seek:${dir}`); } else { out.navigation.push(event.eventType); out.log.push(`nav:${event.eventType}`); }
   };
   steps.onRelease(route);
   remote.onPressFact(fact => {
     if (!routeThere) return;
-    if (fact.phase === 'key') steps.redirected({ eventType: fact.type, eventKeyAction: fact.keyAction }, fact.id);
+    if (fact.phase === 'key') steps.redirected({ eventType: fact.type, eventKeyAction: fact.keyAction, focus: fact.origin }, fact.id);
     else steps.fact(fact, visible);
     take();
   });
@@ -364,17 +423,24 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     if (!routeThere) return;
     const step = handOff(state, { type: 'outcome', target: 'player-stage-input', outcome });
     state = { hiding: step.hiding };
-    // The picture took focus: the arrow window closes (native sees the focus land).
-    if (outcome === 'granted') arrowWindow = false;
     if (step.hide) { steps.granted(); visible = false; release?.(); release = null; out.log.push('granted'); }
     take();
   };
+  /** A second player registers on the same host and arms, overlapping this one; returns its leaving. */
+  const overlap = () => {
+    const other = scopedHost.player('front');
+    const disarmOther = remote.claims?.arm(fact => {
+      const outcome = other.owned(fact);
+      if (fact.phase === 'ended') out.acted.push(`other:${fact.id}:${outcome}`);
+    });
+    return () => { disarmOther?.(); other.release(); };
+  };
   return {
-    native, deliver, deliverAll, removal, hardware, advance, leave, rearm: arm,
+    native, deliver, overlap, deliverAll, removal, hardware, advance, leave, rearm: arm,
     /** The player unmounts: it leaves, and its listeners on the stream go (the last one stops the stream). */
     unmount() { leave(); detach(); detach = () => {}; },
     /** A page is pushed over the route (its scoped host closes; the player stays mounted). */
-    cover() { if (!routeThere) return; covered = true; coveredTick = ++ticks; closeHost(); leave(); },
+    cover() { if (!routeThere) return; covered = true; coveredTick = ++ticks; closeArrows(); closeHost(); leave(); },
     /** The route was covered after this press ended (the named drop: its fact finds the host closed). */
     superseded: (k: number) => superseded.has(k),
     coveredAfter: (k: number) => coveredTick !== undefined && (presses.get(k)?.endTick ?? Infinity) < coveredTick,
@@ -395,16 +461,27 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     /** React Native's key event for arrow press `press` (when given): redirected into the stream as an
      * identified fact when the press was claimed. */
     key: (eventType: string, focus = 'player-close', eventKeyAction = 1, press?: number) => {
-      if (!routeThere) return;
-      if (press !== undefined && claimedArrows.has(press)) {
-        const f: PlayerPressFact = { id: press, type: eventType, phase: 'key', origin: focus, keyAction: eventKeyAction, at: clock, scope: 'front' };
-        if (ended.has(press)) emit(f); else pendingKeys.set(press, [...(pendingKeys.get(press) ?? []), f]);
+      // A claimed press's events are redirected only while the stream has its emitter and the generation
+      // that took it still listens; otherwise React Native publishes them.
+      const redirect = press !== undefined && claimedArrows.has(press) && emitter && live(claimedArrows.get(press)!);
+      if (press !== undefined && origins.get(press) === 'elsewhere' && !redirect) {
+        // Another page's own Left or Right: React Native publishes it there.
+        if (eventKeyAction === 1) out.elsewhere.push(eventType);
         return;
       }
+      if (redirect) {
+        const f: PlayerPressFact = { id: press, type: eventType, phase: 'key', origin: focus, keyAction: eventKeyAction, at: clock, scope: 'front' };
+        // A tap's event is published at its end; a long press's first (action 0) while it is down.
+        if (ended.has(press) || eventKeyAction === 0) emit(f); else pendingKeys.set(press, [...(pendingKeys.get(press) ?? []), f]);
+        return;
+      }
+      if (!routeThere) return;
       const event = { eventType, eventKeyAction, focus };
       if (!steps.swallows(event)) route(event);
     },
     grant: () => answer('granted'),
+    /** The controls come back (a press, playback state): keys.ts sees `visible`. */
+    showControls() { if (!routeThere) return; visible = true; steps.controlsShown(); take(); },
     decline: () => answer('declined'),
     out, visible: () => visible, routeThere: () => routeThere,
     /** Every Back disposition: taken by the controls, the route exiting, or the route removed. */

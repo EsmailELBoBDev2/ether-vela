@@ -221,6 +221,10 @@ public final class VelaPlayerModule: Module {
         AsyncFunction("arrowHandOff") { (scope: String, picture: String) in
             MainActor.assumeIsolated { TVArrowClaim.shared.eligible(scope, picture: picture.isEmpty ? nil : picture) }
         }.runOnQueue(.main)
+        // The shared code ended the hand-off this owned Menu press (generation, id) opened: its window closes.
+        AsyncFunction("arrowResolved") { (scope: String, claim: Int, id: Int) in
+            MainActor.assumeIsolated { TVArrowClaim.shared.resolved(scope: scope, generation: claim, id: id) }
+        }.runOnQueue(.main)
         AsyncFunction("disarmPressClaims") { (scope: String, request: Int) in
             MainActor.assumeIsolated { TVClaimLedger.shared.disarm(scope, request: request) }
         }.runOnQueue(.main)

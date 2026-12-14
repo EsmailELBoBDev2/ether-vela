@@ -60,7 +60,7 @@ type Handler = (delivery: BackDelivery) => boolean;
 const IDENTIFIED: BackDelivery = { identified: true };
 const UNIDENTIFIED: BackDelivery = { identified: false };
 
-interface Player { scope: string }
+interface Player { scope: string; registration: number }
 interface Host {
   exit: () => void;
   open: boolean;
@@ -68,7 +68,7 @@ interface Host {
   players: Player[];
   /** The last removal or hardware Back on this host's scoped path, for the same-press pairing. */
   unowned: { kind: 'removal' | 'hardware'; at: number } | null;
-  /** Players registered on this host so far: a player's facts act only while none registered after it. */
+  /** Players registered on this host so far (each player's place in that order). */
   registered: number;
 }
 
@@ -79,8 +79,9 @@ export interface OwnedFact { id: number; phase: string; claim?: number; reason?:
 export interface ScopedPlayer {
   /** A fact of a Menu press its armed generation owns: `ended` acts once (the open controls first, the
    * screen exits when none takes it) while the host is open, after `release` too, until the generation's
-   * `disarmed` answer; on a host that is not open (a page pushed over it, or the screen closing), or once
-   * another player has registered on the host (a replacement, whose holds and route it must not act on), or
+   * `disarmed` answer; on a host that is not open (a page pushed over it, or the screen closing), or while
+   * a player registered after it is still registered (a replacement or an overlapping player, whose holds
+   * and route it must not act on; once that one leaves, its own presses act again), or
    * when native reports it `superseded` or not taken by its screen (UIKit handled it), it does nothing.
    * `began`, `cancelled` and `interrupted` never act. */
   owned(fact: OwnedFact): MenuOutcome;
@@ -222,15 +223,15 @@ export function backHolds(platform: BackPlatform) {
           return () => { state.open = false; release(); };
         },
         player(scope: string): ScopedPlayer {
-          const player: Player = { scope };
-          const release = enlist(state.players, player);
           state.registered += 1;
           const registration = state.registered;
+          const player: Player = { scope, registration };
+          const release = enlist(state.players, player);
           return {
             owned(fact) {
               // Native reports, this decides: a press superseded by a newer generation, or one UIKit handled
               // (its screen no longer took Menu), is not this player's to act on.
-              if (fact.phase !== 'ended' || state.registered !== registration) return 'none';
+              if (fact.phase !== 'ended' || state.players.some(other => other.registration > registration)) return 'none';
               if (fact.reason === 'superseded' || fact.takesMenu === false) return 'none';
               const key = `${fact.claim ?? 0}:${fact.id}`;
               if (completed.includes(key)) return 'none';

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { HOLD_MS } from '../src/widgets/player/back-steps';
-import { watchScreen } from './back-harness';
+import { CLAIM_WAIT_MS, watchScreen } from './back-harness';
 
 // The sequences from the review of the scoped Back and the step window, replayed against the native claim
 // (back-harness.ts). The Menu ones hold now; the arrow ones wait for the arrow part and are marked `failing`
@@ -117,7 +117,7 @@ test('an owned press, an owned press cancelled, then a press not owned: two Back
   expect(p.absorbed(3)).toBe('base');
 });
 
-test('a key event released by the bound before its facts arrive is not also a step (fact and key channels 1.6 s apart)', () => {
+test('a claimed press whose facts and key event all reach JavaScript 1.6 s late (past the bound) steps once', () => {
   const p = watchScreen({ armed: true });
   back(p, 1);
   // The press the claim took: React Native's key event for it is published after its end and now comes on
@@ -128,7 +128,9 @@ test('a key event released by the bound before its facts arrive is not also a st
   p.advance(HOLD_MS + 100);
   p.settle();
   p.grant();
-  expect(p.out.seeks.length + p.out.navigation.length).toBe(1);
+  // It began in the hand-off and was claimed: one step, the seek, however late its key event.
+  expect(p.out.seeks).toEqual([1]);
+  expect(p.out.navigation).toEqual([]);
 });
 
 test('a window press whose key event comes 1.6 s late is not routed as a second press', () => {
@@ -226,4 +228,89 @@ test('an owned press ending after its screen went is dropped, never sent to the 
   // The route is gone (exit), so the screen is no longer there: press 3 gets no removal.
   p.native.menuEnded(3);
   expect(p.native.pendingRemovals()).toBe(0);
+});
+
+// The arrow claim's exits (review of the arrow part): it belongs to the player that opened it, and the shared
+// code, not a clock, says when the hand-off is over.
+for (const how of ['a second Menu exits', 'a page is pushed', 'the player unmounts'] as const) {
+  test(`the player leaves before picture focus lands (${how}): an arrow on the next page is that page's own`, () => {
+    const p = watchScreen({ armed: true });
+    back(p, 1);
+    if (how === 'a second Menu exits') { p.grant(); back(p, 2); expect(p.out.exits).toBe(1); }
+    else if (how === 'a page is pushed') p.cover();
+    else p.unmount();
+    p.settle();
+    p.advance(500);
+    p.native.arrowBegan(3, 1, 'elsewhere');
+    p.native.arrowEnded(3, 1);
+    p.key('right', 'elsewhere', 1, 3);
+    p.settle();
+    expect(p.out.elsewhere).toEqual(['right']);
+    expect(p.out.seeks).toEqual([]);
+  });
+}
+
+test('focus lands on another control and the controls come back: a Right on the scrubber is the scrubber\'s', () => {
+  const p = watchScreen({ armed: true });
+  back(p, 1);
+  p.grant();
+  p.native.focusLands('other');
+  p.advance(300);
+  p.showControls();
+  p.native.arrowBegan(2, 1, 'player-scrub');
+  p.native.arrowEnded(2, 1);
+  p.key('right', 'player-scrub', 1, 2);
+  p.settle();
+  expect(p.out.navigation).toEqual(['right']);
+  expect(p.out.seeks).toEqual([]);
+  // It goes on as the scrubber's own key event, with where focus is.
+  expect(p.out.routed).toEqual(['right@player-scrub']);
+});
+
+test('no clock decides a hand-off arrow: a Right before picture focus lands acts the same at 1.99 s and 2.01 s', () => {
+  const run = (at: number) => {
+    const p = watchScreen({ armed: true });
+    back(p, 1);
+    p.grant();
+    p.advance(at);
+    p.native.arrowBegan(2, 1, 'player-close');
+    p.native.arrowEnded(2, 1);
+    p.key('right', 'player-close', 1, 2);
+    p.settle();
+    return { seeks: p.out.seeks, navigation: p.out.navigation };
+  };
+  expect(run(1990)).toEqual(run(2010));
+  expect(run(1990)).toEqual({ seeks: [1], navigation: [] });
+});
+
+test('overlapping players: after the newer one leaves, the remaining player\'s fresh presses act', () => {
+  const p = watchScreen({ menuOpen: true, armed: true });
+  const leaveOther = p.overlap();
+  p.settle();
+  back(p, 1);
+  expect(p.dispositions()).toBe(1);
+  leaveOther();
+  p.settle();
+  back(p, 2);
+  expect(p.dispositions()).toBe(2);
+  expect(p.acts(2)).toEqual(['fact']);
+});
+
+test('a disarm is answered even for a press that never began, and for one whose end never comes', () => {
+  const p = watchScreen({ menuOpen: true, armed: true });
+  p.native.menuAsked(1);
+  p.native.menuBegan(2);
+  p.settle();
+  p.leave();
+  p.settle();
+  // Press 1 never began: dropped at the disarm. Press 2 is down: the disarm waits for it, bounded.
+  expect(p.native.listeners()).toBe(2);
+  p.advance(CLAIM_WAIT_MS);
+  p.settle();
+  expect(p.native.presses().find(m => m.k === 2)?.terminal).toBe('interrupted');
+  expect(p.native.listeners()).toBe(1);
+  // Its real end after that reports nothing and acts nothing.
+  p.native.menuEnded(2);
+  p.settle();
+  expect(p.dispositions()).toBe(0);
 });

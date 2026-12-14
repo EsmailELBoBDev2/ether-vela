@@ -257,8 +257,8 @@ final class TVPressScope: ExpoView {
                     var fact = fact
                     fact.scope = self?.scope ?? ""
                     if fact.phase == "began", press.type == .leftArrow || press.type == .rightArrow {
-                        TVArrowClaim.shared.note(press, id: fact.id, scope: fact.scope)
                         fact.claimed = TVArrowClaim.shared.decide(press)
+                        TVArrowClaim.shared.note(press, id: fact.id, scope: fact.scope)
                     }
                     TVPressScope.emit?(fact)
                     guard let recognizer else { return }

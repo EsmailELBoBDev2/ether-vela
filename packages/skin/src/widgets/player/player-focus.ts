@@ -33,7 +33,7 @@ export interface PlayerRemote {
    * generation it is answered with go to `listener`, each terminal one acknowledged after it, until that
    * generation's `disarmed` answer, which the returned function asks for: the listener stays until then, so
    * a press owned before the disarm still acts. Hosts without claims have none. */
-  claims?: { arm(listener: (fact: PlayerPressFact) => void): () => void; handOff(picture: string | null): void };
+  claims?: { arm(listener: (fact: PlayerPressFact) => void): () => void; handOff(picture: string | null): void; resolve(claim: number, id: number): void };
   /** Hears the host for this player until the returned function is called; again after that, as often as
    * the chrome's effect runs. Listeners above stay through it. */
   attach(): () => void;
@@ -63,7 +63,11 @@ export function playerRemote(scope: string, report: PlayerFocusReport, host: Pla
     onPressFact,
     onBackground,
     claims: host.claims && host.onPressFact
-      ? { arm: listener => armClaims(scope, host, listener), handOff: picture => host.claims?.handOff?.(scope, picture) }
+      ? {
+        arm: listener => armClaims(scope, host, listener),
+        handOff: picture => host.claims?.handOff?.(scope, picture),
+        resolve: (claim, id) => host.claims?.resolveHandOff?.(scope, claim, id),
+      }
       : undefined,
     attach() {
       const facts = host.onPressFact?.(fact => {

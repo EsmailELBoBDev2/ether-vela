@@ -271,6 +271,18 @@ final class TVClaimLedger {
         if let arm {
             arm.live = false
             arm.answer = answer
+            TVArrowClaim.shared.disarmed(arm.generation)
+            // Its presses: one asked about that never began will never end (dropped now, nothing was sent);
+            // one still down gets a bounded wait, then is reported interrupted, so the answer always comes.
+            let generation = arm.generation
+            for record in records.values where record.owned && record.generation == generation && record.terminal == nil && !record.beganSent {
+                record.terminal = "dropped"
+                record.screen = nil
+                traceRecord(record, "dropped")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.disarmWait) {
+                MainActor.assumeIsolated { TVClaimLedger.shared.endWait(generation) }
+            }
         } else {
             send(answer)
         }
@@ -290,6 +302,7 @@ final class TVClaimLedger {
         // Nobody is left to answer: a held answer must not reach the next JavaScript (its request numbers
         // start again).
         for arm in arms { arm.live = false; arm.answer = nil }
+        TVArrowClaim.shared.close("emitter-gone")
         retireIdle()
         unsent.removeAll()
         report()
@@ -298,6 +311,19 @@ final class TVClaimLedger {
     /// A press scope left its window: owned presses whose screen has gone are interrupted.
     func scopeLeft() {
         interruptAll { $0.screen?.window == nil }
+        TVArrowClaim.shared.ledgerChanged("scope-left") { [self] generation in isLive(generation) }
+    }
+
+    /// Whether this generation still listens with its scope in a window.
+    func isLive(_ generation: Int) -> Bool {
+        guard let arm = arm(generation) else { return false }
+        return arm.live && arm.scopeView?.window != nil
+    }
+
+    /// Whether this generation listens and the press is on its screen (its responder is inside it).
+    func listens(_ generation: Int, press: UIPress) -> Bool {
+        guard isLive(generation), let arm = arm(generation), let screen = arm.screen else { return false }
+        return Self.screen(around: press) === screen
     }
 
     // MARK: Presses
@@ -399,11 +425,22 @@ final class TVClaimLedger {
         if TVPressScope.emit != nil {
             record.sent = true
             emit(fact(record, phase, reason: reason, takesMenu: takesMenu))
-            if phase == "ended", reason == "listening", takesMenu { TVArrowClaim.shared.open(record.scope) }
+            if phase == "ended", reason == "listening", takesMenu {
+                TVArrowClaim.shared.open(scope: record.scope, generation: record.generation, id: record.id)
+            }
             traceRecord(record, "\(phase) \(reason)\(takesMenu ? "" : " untaken")")
         } else {
             traceRecord(record, "listener-stopped")
         }
+        retireIdle()
+        report()
+    }
+
+    /// How long a disarm waits for its generation's presses still down (a lost end) before reporting them.
+    static let disarmWait: TimeInterval = 60
+
+    private func endWait(_ generation: Int) {
+        interruptAll { $0.generation == generation && self.arm(generation)?.live != true }
         retireIdle()
         report()
     }
@@ -478,24 +515,45 @@ final class TVClaimLedger {
 
 /// Left and Right in the Back hand-off. A Back that hides the controls hands focus to the picture; an arrow
 /// that begins on a control before the picture has focus is the first step (the player's rule, back-steps.ts).
+/// Native only identifies such arrows; the shared code decides what each one does.
+///
 /// The window opens at an owned Menu press's `ended` fact (its generation listening, its screen taking Menu)
-/// when the player of that scope said a Back there hands off (`eligible`, with the picture's identifier), and
-/// closes when focus lands on the picture, when the player says otherwise, when the app resigns active, or
-/// after two seconds. An arrow that begins while it is open is claimed: its scope facts say so (`claimed`),
-/// and React Native's events for it come to the player as identified `key` facts instead of being published.
-/// Up, Down, swipes and every other press are untouched.
+/// when the player of that scope said a Back there hands off (`eligible`), and belongs to that press: its
+/// scope, generation and id. Its exits: focus lands on the picture; the shared code resolves that hand-off
+/// (`resolved`, naming the press; a late call for an older press does nothing); its generation is disarmed;
+/// the stream loses its emitter; the scope leaves its window; the app resigns active. A safety close after
+/// 60 s logs itself; it is not the normal path.
+///
+/// An arrow is claimed when it begins while the window is open, on the window's screen, with its generation
+/// listening: its scope facts say so (`claimed`), and React Native's events for it come to the player as
+/// identified `key` facts instead of being published, while the stream has its emitter and the generation
+/// still listens (otherwise React Native publishes them as usual). Presses are known by object and the
+/// timestamp they began with (UIKit reuses the object). Up, Down, swipes and every other press are untouched.
 @MainActor
 final class TVArrowClaim {
     static let shared = TVArrowClaim()
+    private struct Window { let scope: String; let generation: Int; let id: Int }
+    private final class Claim {
+        let press: UIPress
+        let began: TimeInterval
+        let owned: Bool
+        let generation: Int
+        /// The scope's id for the press, from its began fact (its key facts carry it).
+        var id: Int?
+        var scope = ""
+        init(press: UIPress, began: TimeInterval, owned: Bool, generation: Int) {
+            self.press = press
+            self.began = began
+            self.owned = owned
+            self.generation = generation
+        }
+    }
     private var pictures: [String: String] = [:]
     /// The picture each scope named last (the window closes when focus lands there).
     private var lastPicture: [String: String] = [:]
-    private var openScope: String?
-    private var openUntil: TimeInterval = 0
-    /// Claimed presses (the object with the timestamp it began with; UIKit reuses the object).
-    private var claimed: [ObjectIdentifier: (press: UIPress, began: TimeInterval, owned: Bool)] = [:]
-    /// The scope's id and token for each Left or Right press, from its began fact.
-    private var scopeIds: [ObjectIdentifier: (press: UIPress, id: Int, scope: String)] = [:]
+    private var window: Window?
+    private var safety: DispatchWorkItem?
+    private var claims: [ObjectIdentifier: Claim] = [:]
     private var observers: [NSObjectProtocol] = []
     var trace: (([String: Any]) -> Void)?
 
@@ -512,67 +570,98 @@ final class TVArrowClaim {
     }
 
     /// The player of `scope` says whether a Back now hands focus to the picture with this identifier (nil: no).
-    /// It changes the next window only: the hand-off itself turns this off, and an open window stays until
-    /// the picture has focus.
+    /// It gates the next window only: the hand-off itself turns it off.
     func eligible(_ scope: String, picture: String?) {
         if let picture { pictures[scope] = picture; lastPicture[scope] = picture } else { pictures[scope] = nil }
     }
 
-    func open(_ scope: String) {
+    /// An owned Menu press ended while its generation listens and its screen takes Menu.
+    func open(scope: String, generation: Int, id: Int) {
         guard pictures[scope] != nil else { return }
-        openScope = scope
-        openUntil = ProcessInfo.processInfo.systemUptime + 2
-        trace?(["ev": "arrow-window", "state": "open", "scope": scope])
+        window = Window(scope: scope, generation: generation, id: id)
+        safety?.cancel()
+        let item = DispatchWorkItem { MainActor.assumeIsolated { TVArrowClaim.shared.close("safety") } }
+        safety = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: item)
+        trace?(["ev": "arrow-window", "state": "open", "scope": scope, "claim": generation, "id": id])
+    }
+
+    /// The shared code ended the hand-off this owned Menu press opened.
+    func resolved(scope: String, generation: Int, id: Int) {
+        guard let window, window.scope == scope, window.generation == generation, window.id == id else { return }
+        close("resolved")
+    }
+
+    /// The ledger disarmed this generation.
+    func disarmed(_ generation: Int) {
+        if window?.generation == generation { close("disarmed") }
+    }
+
+    /// The stream lost its emitter, or a scope left its window (`stillThere` says whether the window's own
+    /// generation still listens in a window).
+    func ledgerChanged(_ why: String, stillThere: (Int) -> Bool) {
+        if let window, !stillThere(window.generation) { close(why) }
     }
 
     private func focused(_ id: String?) {
-        guard let scope = openScope, let id, id == lastPicture[scope] else { return }
+        guard let window, let id, id == lastPicture[window.scope] else { return }
         close("picture-focused")
     }
 
-    private func close(_ why: String) {
-        guard openScope != nil else { return }
-        openScope = nil
-        openUntil = 0
-        trace?(["ev": "arrow-window", "state": "closed", "why": why])
+    func close(_ why: String) {
+        guard let window else { return }
+        self.window = nil
+        safety?.cancel()
+        safety = nil
+        trace?(["ev": "arrow-window", "state": "closed", "why": why, "claim": window.generation, "id": window.id])
     }
 
-    private func isOpen() -> Bool {
-        guard openScope != nil else { return false }
-        if ProcessInfo.processInfo.systemUptime < openUntil { return true }
-        close("timeout")
-        return false
-    }
-
-    /// Decided by the first recognizer asked at the press's began; the same answer after.
+    /// Decided by the first one asked at the press's began (React Native's recognizer or the scope); the
+    /// same answer after, for that press.
+    @discardableResult
     func decide(_ press: UIPress) -> Bool {
         guard press.type == .leftArrow || press.type == .rightArrow else { return false }
         let key = ObjectIdentifier(press)
-        if let known = claimed[key], press.phase != .began || known.began == press.timestamp { return known.owned }
+        if let known = claims[key], known.press === press, press.phase != .began || known.began == press.timestamp {
+            return known.owned
+        }
         guard press.phase == .began else { return false }
-        let owned = isOpen()
-        if claimed.count > 32 { claimed = claimed.filter { $0.value.press.phase == .began || $0.value.press.phase == .changed || $0.value.press.phase == .stationary } }
-        claimed[key] = (press, press.timestamp, owned)
+        var owned = false
+        if let window, TVPressScope.emit != nil, UIApplication.shared.applicationState == .active,
+           TVClaimLedger.shared.listens(window.generation, press: press) {
+            owned = true
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        claims = claims.filter { now - $0.value.began < 30 }
+        claims[key] = Claim(press: press, began: press.timestamp, owned: owned, generation: window?.generation ?? 0)
         trace?(["ev": "arrow-claim", "owned": owned, "press": press.type == .leftArrow ? "left" : "right"])
         return owned
     }
 
-    /// The scope reported this press's began (its id and token).
+    /// The scope reported this press's began: its id and token.
     func note(_ press: UIPress, id: Int, scope: String) {
-        if scopeIds.count > 32 { scopeIds.removeAll() }
-        scopeIds[ObjectIdentifier(press)] = (press, id, scope)
+        guard let claim = claims[ObjectIdentifier(press)], claim.press === press, claim.began == press.timestamp else { return }
+        claim.id = id
+        claim.scope = scope
     }
 
+    /// React Native would publish this event for a Left or Right press: true when it went to the player as an
+    /// identified fact instead (the press was claimed, the scope reported it, its generation still listens).
     func redirect(_ press: UIPress, type: String, keyAction: Int) -> Bool {
-        let key = ObjectIdentifier(press)
-        guard let known = claimed[key], known.press === press, known.owned, let scope = scopeIds[key], scope.press === press else {
-            return false
-        }
-        var fact = TVPressFact(id: scope.id, type: type, phase: "key", origin: "none", at: TVClaimLedger.now(), scope: scope.scope)
+        guard let claim = claims[ObjectIdentifier(press)], claim.press === press, claim.owned, let id = claim.id,
+              TVPressScope.emit != nil, TVClaimLedger.shared.isLive(claim.generation) else { return false }
+        var fact = TVPressFact(id: id, type: type, phase: "key", origin: Self.focusedIdentifier(), at: TVClaimLedger.now(), scope: claim.scope)
         fact.keyAction = keyAction
         TVPressScope.emit?(fact)
-        trace?(["ev": "arrow-redirect", "pressId": scope.id, "type": type, "keyAction": keyAction])
+        trace?(["ev": "arrow-redirect", "pressId": id, "type": type, "keyAction": keyAction])
         return true
+    }
+
+    /// Where focus is now, as React Native names the control of a key event.
+    private static func focusedIdentifier() -> String {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)
+        let item = window.flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem }
+        return TVPressRecognizer.identifier(item as? UIView)
     }
 }
 #endif

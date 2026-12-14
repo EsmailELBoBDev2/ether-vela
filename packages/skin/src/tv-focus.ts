@@ -182,6 +182,9 @@ export interface PlayerPressClaims {
    * (null: it does not). Arrows that begin in the hand-off are then claimed: their scope facts say `claimed`
    * and React Native's events for them come as `key` facts instead of key events. */
   handOff?(scope: string, picture: string | null): void;
+  /** The shared code ended the hand-off opened by this owned Menu press (generation `claim`, press `id`):
+   * native's arrow window closes, if it is still that one. */
+  resolveHandOff?(scope: string, claim: number, id: number): void;
 }
 
 /** A control's view, as the host focuses it: React Native TV's requestTVFocus, otherwise focus. */

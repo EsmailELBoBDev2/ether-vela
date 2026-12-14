@@ -259,6 +259,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   const takeBackStepsRef = useRef(takeBackSteps);
   takeBackStepsRef.current = takeBackSteps;
   const { remote } = shortcuts;
+  const arrowWindow = useRef<{ claim: number; id: number } | null>(null);
   // In front on a host that reports its presses, this player registers with the scoped-Back host of the
   // screen it is in (menu-key.ts, back-holds.ts), by its own scope, and arms the Menu claim for that scope:
   // the presses the claim owns act from their facts (by generation, whatever this player's state by then),
@@ -272,6 +273,11 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const player = scopedHost.player(remote.scope);
     const { steps } = remote;
     const disarm = remote.claims?.arm(fact => {
+      // The Menu press that opens native's arrow window (an owned end while listening, its screen taking
+      // Menu): the window is named by it when the shared code resolves the hand-off.
+      if (fact.phase === 'ended' && fact.reason === 'listening' && fact.takesMenu !== false) {
+        arrowWindow.current = { claim: fact.claim ?? 0, id: fact.id };
+      }
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-claim', id: fact.id, phase: fact.phase, claim: fact.claim ?? 0, reason: fact.reason ?? '', takesMenu: fact.takesMenu ?? null, handOff: latest.current.backAction });
       if (scopedOwnedFact(player, fact) !== 'none') steps.menuActed();
       takeBackStepsRef.current();
@@ -288,13 +294,14 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     const owns = () => backStepReadiness(latest.current).owner;
     const facts = remote.onPressFact(fact => {
       if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-fact', id: fact.id, type: fact.type, phase: fact.phase, origin: fact.origin, pressAt: fact.at, owner: owns() });
-      if (!owns()) return;
-      // React Native's event for an arrow the claim took, identified by its press.
+      // React Native's event for an arrow the claim took, identified by its press (and where focus is): a
+      // hand-off press's is consumed, any other goes on as an ordinary key event.
       if (fact.phase === 'key') {
-        steps.redirected({ eventType: fact.type, eventKeyAction: fact.keyAction }, fact.id);
+        steps.redirected({ eventType: fact.type, eventKeyAction: fact.keyAction, focus: fact.origin }, fact.id);
         takeBackSteps();
         return;
       }
+      if (!owns()) return;
       // The window opens at the scope's Menu end; the claim's fact for that press may come before or after
       // it (back-steps.ts takes a hand-off begun first as early).
       steps.fact(fact, latest.current.backAction === 'controls');
@@ -302,7 +309,12 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     });
     // The scope forgets its presses when the app leaves the foreground.
     const background = remote.onBackground(() => { steps.reset(); });
-    return () => { facts(); background(); steps.reset(); };
+    // The shared code ends a hand-off: native's arrow window that Menu press opened closes.
+    const resolve = steps.onResolve(() => {
+      const opened = arrowWindow.current;
+      if (opened) remote.claims?.resolve(opened.claim, opened.id);
+    });
+    return () => { facts(); background(); steps.reset(); resolve(); };
   }, [remote]);
   // Native claims Left and Right only while a Back here hands focus to the picture (the controls are up and
   // this player is in front); it releases them when the picture has focus.
@@ -313,7 +325,10 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     claims.handOff(PICTURE_TEST_ID);
     return () => claims.handOff(null);
   }, [remote, handsOff]);
-  useEffect(() => { if (!visible) takeBackSteps(); }, [visible]);
+  useEffect(() => {
+    if (!visible) takeBackSteps();
+    else remote?.steps.controlsShown();
+  }, [visible]);
   useEffect(() => {
     if (remote) playerActiveChanged(remote.steps, active !== false);
   }, [active, remote]);

@@ -35,7 +35,7 @@ type End = 'E' | 'C' | 'I';
 interface Scenario {
   family: string;
   channels: Ev[][];
-  arrows: { label: string; dir: 1 | -1; key: boolean }[];
+  arrows: { label: string; dir: 1 | -1; key: boolean; long?: boolean }[];
   options?: Parameters<typeof watchScreen>[0];
   constraint?: (order: Ev[]) => boolean;
   /** A stated limit: a press not owned may do nothing here. */
@@ -46,8 +46,6 @@ interface Scenario {
   timed?: 'close';
   /** The family pairs a press's removal with its hardware Back (one of them is that press's own). */
   pairs?: boolean;
-  /** Arrow families wait for the arrow part (their counts are pinned below). */
-  arrowsPending?: boolean;
 }
 
 function merges(channels: Ev[][]): Ev[][] {
@@ -78,6 +76,8 @@ function merges(channels: Ev[][]): Ev[][] {
 
 const ev = (ch: string, label: string, run: Ev['run']): Ev => ({ ch, label, run });
 const pos = (order: Ev[], label: string) => order.findIndex(e => e.label === label);
+/** Filled from the first run of the pinned test below (the unclaimed pairing, a stated limit). */
+const UNCLAIMED_PINNED = { total: 5245, failing: 3847 };
 const S = (n: number) => Array.from({ length: n }, () => ev('stream', 'S', p => p.deliverAll()));
 const R = (n: number) => Array.from({ length: n }, () => ev('removals', 'R', p => p.removal()));
 const menuEv = (k: number, end: End) => [
@@ -222,10 +222,13 @@ function claimScenarios(): Scenario[] {
   return out;
 }
 
-function arrowScenarios(): Scenario[] {
+function arrowScenarios(extra: { arrowClaim?: boolean } = {}): Scenario[] {
   const out: Scenario[] = [];
-  const variants: { name: string; arrows: { dir: 1 | -1; key: boolean }[] }[] = [
+  const variants: { name: string; arrows: { dir: 1 | -1; key: boolean; long?: boolean }[] }[] = [
     { name: 'R', arrows: [{ dir: 1, key: true }] },
+    // A long press: React Native publishes its first key event while it is still down (action 0), the last
+    // after its end.
+    { name: 'R-long', arrows: [{ dir: 1, key: true, long: true }] },
     { name: 'R-nokey', arrows: [{ dir: 1, key: false }] },
     { name: 'RR', arrows: [{ dir: 1, key: true }, { dir: 1, key: true }] },
     { name: 'RL', arrows: [{ dir: 1, key: true }, { dir: -1, key: true }] },
@@ -241,12 +244,16 @@ function arrowScenarios(): Scenario[] {
     if (beforeEnd) native.push(arrowEvs[0], ev('native', 'E1', p => p.native.menuEnded(1)), arrowEvs[1]);
     else native.push(ev('native', 'E1', p => p.native.menuEnded(1)), ...arrowEvs);
     // A key event names where focus was when its press began.
-    const keys = v.arrows.flatMap((a, i) => (a.key ? [ev('keys', `k${10 + i}`, p => p.key(t(a.dir), p.native.origin(10 + i) ?? (p.visible() ? 'player-close' : 'player-stage-input'), 1, 10 + i))] : []));
+    const where = (p: P, i: number) => p.native.origin(10 + i) ?? (p.visible() ? 'player-close' : 'player-stage-input');
+    const keys = v.arrows.flatMap((a, i) => (!a.key ? [] : a.long
+      ? [ev('keys', `k${10 + i}s`, p => p.key(a.dir === 1 ? 'longRight' : 'longLeft', where(p, i), 0, 10 + i)),
+        ev('keys', `k${10 + i}`, p => p.key(a.dir === 1 ? 'longRight' : 'longLeft', where(p, i), 1, 10 + i))]
+      : [ev('keys', `k${10 + i}`, p => p.key(t(a.dir), where(p, i), 1, 10 + i))]));
     const channels: Ev[][] = [native, S(3), [ev('focus', 'G', p => p.grant())]];
     if (keys.length) channels.push(keys);
     out.push({
       family: `back+${v.name}${beforeEnd ? ' began with Menu down' : ''}`, channels,
-      arrows: v.arrows.map((a, i) => ({ label: `a${10 + i}`, dir: a.dir, key: a.key })), options: { armed: true }, arrowsPending: true,
+      arrows: v.arrows.map((a, i) => ({ label: `a${10 + i}`, dir: a.dir, key: a.key, long: a.long })), options: { armed: true, ...extra },
       constraint: o => {
         if (!grantAfterEnd(o) || pos(o, 'G') < 0) return false;
         const g = pos(o, 'G');
@@ -257,6 +264,9 @@ function arrowScenarios(): Scenario[] {
           if (b > g && !v.arrows[i].key) return false;
           // React Native publishes a key event after its press ends; JavaScript hears it after that.
           if (k >= 0 && k < e) return false;
+          // A long press's first key event comes while it is down.
+          const ks = pos(o, `k${10 + i}s`);
+          if (v.arrows[i].long && (ks < b || ks > e || (b > g && ks < g))) return false;
         }
         return true;
       },
@@ -312,6 +322,8 @@ function check(s: Scenario, order: Ev[], count: (kinds: { owned: number; unowned
     let seeks = 0;
     let navigation = 0;
     for (const arrow of s.arrows) {
+      // A long press in the hand-off steps no more and is not a navigation either (its events are a hold).
+      if (arrow.long) continue;
       const began = labels.indexOf(`${arrow.label}B`);
       const beforeEnd = natives.indexOf(`${arrow.label}B`) < natives.indexOf('E1');
       if (began > g) seeks += 1;
@@ -380,4 +392,11 @@ test('the arrow sweep: every arrow in the hand-off steps once or navigates once,
   if (result.failing) console.log(result.text.split('\n').slice(0, 40).join('\n'));
   expect(result.total).toBeGreaterThan(1000);
   expect(result.failing).toBe(0);
+});
+
+// The stated limit: an arrow native does not claim (here: none claimed) still pairs with its key event by
+// order and time, as on the pushed head. Pinned so a change to that pairing is noticed.
+test('pinned: without the arrow claim, the unclaimed pairing fails this many orderings', () => {
+  const result = sweep(arrowScenarios({ arrowClaim: false }));
+  expect({ total: result.total, failing: result.failing }).toEqual(UNCLAIMED_PINNED);
 });
