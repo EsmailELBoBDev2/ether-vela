@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { statsCaptionRoom, captionInsets, captionColumns, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
+import { statsCaptionRoom, captionInsets, captionColumns, captionsClear, topCaptionBoundary, moveCaptionInsets } from '../src/widgets/player/caption-area';
 
 const stage = { left: 0, top: 0, right: 1440, bottom: 900 };
 const video = { ...stage, top: 45, bottom: 855 };
@@ -118,3 +118,10 @@ for (const [width, height] of [[1440, 900], [1920, 1080], [960, 540]] as const) 
       .toEqual({ left: 0, right: 0, top: 240, bottom: 0 });
   });
 }
+
+test('captions are clear of the card only once every inset reaches its room', () => {
+  const room = { left: 75, right: 75, top: 220, bottom: 80 };
+  expect(captionsClear(null, room)).toBe(false);
+  expect(captionsClear({ left: 75, right: 75, top: 110, bottom: 80 }, room)).toBe(false);
+  expect(captionsClear({ left: 75, right: 75, top: 219.8, bottom: 96 }, room)).toBe(true);
+});

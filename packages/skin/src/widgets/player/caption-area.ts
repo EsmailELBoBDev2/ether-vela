@@ -66,6 +66,12 @@ export function statsCaptionRoom(picture: CaptionRect, video: CaptionRect, contr
   return fits(side) ? side : null;
 }
 
+/** Whether the insets the renderer was given keep captions at least as far in as `room`. */
+export function captionsClear(given: CaptionInsets | null, room: CaptionInsets): boolean {
+  return !!given && given.left >= room.left - 0.5 && given.right >= room.right - 0.5 &&
+    given.top >= room.top - 0.5 && given.bottom >= room.bottom - 0.5;
+}
+
 export const CAPTION_MOVE_MS = 520;
 
 export function moveCaptionInsets(from: CaptionInsets, to: CaptionInsets, progress: number, minimumBottom = 0): CaptionInsets {
