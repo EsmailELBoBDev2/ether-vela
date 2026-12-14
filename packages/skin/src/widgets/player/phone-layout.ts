@@ -17,16 +17,6 @@ export function bottomBarBase(look: { small: boolean; short: boolean; size(px: n
   return look.small ? (look.short ? 6 : 18) : look.size(30);
 }
 
-/** How far the bottom bar rises as it appears. */
-export const BOTTOM_BAR_SLIDE = 18;
-
-/** How far the bottom bar rises as it appears, from `padding` above a bottom inset `inset`: never
- * from inside the inset (its row takes touches as it rises), so by no more than the padding left
- * above it; it then only fades in. With no inset, as before. */
-export function bottomBarSlide(padding: number, inset: number): number {
-  return inset > 0 ? Math.min(BOTTOM_BAR_SLIDE, padding) : BOTTOM_BAR_SLIDE;
-}
-
 /** The bar's padding under its row, inside the controls' frame. On a phone (`small`) a bottom
  * safe-area inset under the frame (a home indicator) already keeps the row off the screen's edge, so
  * it counts toward the margin rather than adding to it: the row ends the larger of the two above the
@@ -87,13 +77,6 @@ export function compactChromeRow(available: number, tenFoot = false, play = PHON
 export function focusOutline(tv: boolean, size: (px: number) => number, face: number, box: number, inside: boolean) {
   const width = tv ? size(3) : 2;
   return { width, offset: tv ? size(3) : inside && face >= box ? -width : 0 };
-}
-
-/** How far a phone's bottom bar rises as it appears: never from below the screen's edge or the
- * safe line, so by no more than the distance its row's targets end above it (`above`: the padding
- * less the row's sink). Other bars as `bottomBarSlide`. */
-export function phoneBarSlide(phoneRow: boolean, above: number, inset: number): number {
-  return phoneRow ? Math.min(BOTTOM_BAR_SLIDE, Math.max(0, above)) : bottomBarSlide(above, inset);
 }
 
 /** The play toggle's touch target in a phone's row (`phoneRow`: a compact layout on a touch-first

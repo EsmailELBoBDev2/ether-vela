@@ -1,7 +1,7 @@
 // The chrome's two bars over gradients that fade into the picture: the top bar (close, and
 // what is playing) and the bottom bar (a refused command, the chapter strip, the timeline,
-// the clock, then icon transport and the screening controls with their menus). Both slide
-// and fade with the chrome's visibility.
+// the clock, then icon transport and the screening controls with their menus). Both fade
+// in place with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
 import { Component, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
@@ -15,7 +15,7 @@ import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import type { PlayerLook } from './look';
-import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneBarSlide, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
@@ -55,11 +55,10 @@ function clear(colour: string): string {
 
 // UIKit must be able to focus the controls in the same commit that removes the hidden
 // picture target. An animated bar can still be moving when requestTVFocus is processed.
-function shownStyle(look: PlayerLook, visible: boolean, from: number): ViewStyle {
+function shownStyle(look: PlayerLook, visible: boolean): ViewStyle {
   return {
     opacity: visible ? 1 : 0,
-    transform: [{ translateY: visible || look.still || look.tv ? 0 : from }],
-    transitionProperty: ['opacity', 'transform'],
+    transitionProperty: ['opacity'],
     transitionDuration: look.tv || look.still ? 0 : PLAYER_CHROME_TRANSITION_MS,
     // Native Reanimated takes a bezier only as cubicBezier(): easing() converts the CSS text.
     transitionTimingFunction: easing('cubic-bezier(0.16, 1, 0.3, 1)'),
@@ -209,7 +208,7 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, fadeTr
   const factsWidth = space === null || look.stackFacts ? space : Math.max(0, space - Math.min(look.size(160), Math.floor(space / 2)) - gap);
   const reserve = look.stackFacts ? look.size(4) + look.factLineHeight : 0;
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
-  const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
+  const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
     <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
@@ -373,10 +372,8 @@ export function BottomBar(props: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   const { phoneRow } = look;
   const padding = bottomBarPadding(look, props.bottomInset ?? 0);
-  // The bar rises from no lower than its row's settled place above the inset (a phone's row: above the edge too).
   const { sink } = phoneRowFit(phoneRow, padding);
-  const slide = phoneBarSlide(phoneRow, padding - sink, props.bottomInset ?? 0);
-  const shown = useMemo(() => shownStyle(look, visible, slide), [look, visible, slide]);
+  const shown = useMemo(() => shownStyle(look, visible), [look, visible]);
   return (
     <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient

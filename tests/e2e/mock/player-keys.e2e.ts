@@ -16,6 +16,11 @@ test('Tab wakes the sleeping chrome and a focused button renews its idle deadlin
     await app.open('/vela/watch/title-1-1?positionSeconds=0');
     await waitForVideoPlayback(browser, screen);
     await expect.poll(hiddenZones).toBe(2);
+    await expect.poll(() => page.locator('[data-player-focus-zone]').evaluateAll(zones =>
+      zones.map(zone => {
+        const style = getComputedStyle(zone);
+        return [style.opacity, style.transform];
+      }))).toEqual([['0', 'none'], ['0', 'none']]);
     const active = await page.evaluateHandle(() => document.activeElement);
     await page.keyboard.press('Tab');
     expect(await active.evaluate(element => element === document.activeElement)).toBe(true);
