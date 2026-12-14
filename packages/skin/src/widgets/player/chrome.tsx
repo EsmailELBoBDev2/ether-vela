@@ -542,6 +542,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
+    close: state.close,
     backAction,
     closeInfo, infoOpen: info,
     hideControls: idle.hide,

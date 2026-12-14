@@ -16,6 +16,7 @@ import { restoreRouteFocus, returnFocusTarget } from './route-focus-policy';
 import { viewerInterruptedReturnSince } from './route-focus';
 import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
 import { navMenuFrame } from './nav-fit';
+import { isTvFormFactor } from './tv-focus';
 
 /** A press button that can take focus: a DOM element on the web, a native view on TV. */
 export interface Focusable {
@@ -166,10 +167,14 @@ export function useReturnFocus(focused: boolean): void {
     // a title page over a row page was still in the window when the first request landed, and its
     // removal took focus with it, so nothing was focused at all. A press of the viewer's ends it.
     const returned = Date.now();
+    const webTV = Platform.OS === 'web' && isTvFormFactor();
     const seasonReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|season|');
     let revealed = false;
-    const apply = () => {
+    const apply = (retry = false) => {
       if (viewerInterruptedReturnSince(returned) || seasonReturn && (revealed || viewerScrolledSince(returned))) return;
+      // While a web TV route resumes, its opener can redraw with the updated watch state.
+      // Fill the gap if focus drops to the body, while respecting input or focus already placed.
+      if (webTV && (viewerScrolledSince(returned) || retry && document.activeElement !== document.body)) return;
       const target = returnFocusTarget(pressed, mounted);
       if (!target) return;
       focusOn(target);
@@ -184,9 +189,9 @@ export function useReturnFocus(focused: boolean): void {
         revealed = true;
       }
     };
-    const frame = requestAnimationFrame(apply);
-    const retries = Platform.isTV ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
-    const timers = retries.map(ms => setTimeout(apply, ms));
+    const frame = requestAnimationFrame(() => apply());
+    const retries = Platform.isTV || webTV ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
+    const timers = retries.map(ms => setTimeout(() => apply(true), ms));
     return () => {
       cancelAnimationFrame(frame);
       timers.forEach(clearTimeout);
