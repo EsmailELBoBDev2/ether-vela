@@ -1,10 +1,13 @@
 import Foundation
 
 func plan(seek: Int = 3, origin: Double? = 90, transport: String = "hls", original: Bool = false,
-          live: Bool = false, position: Double = 95, lowDelayEdge: Double? = nil) -> VelaPlan {
+          live: Bool = false, position: Double = 95, lowDelayEdge: Double? = nil,
+          url: String = "/v1/media/one/index.m3u8", ranges: [String] = [], rate: Double? = nil) -> VelaPlan {
     var path: [String: Any] = ["id": "converted", "kind": original ? "direct" : "transcode", "transport": transport,
-                               "readiness": "ready", "url": "/v1/media/one/index.m3u8", "original": original]
+                               "readiness": "ready", "url": url, "original": original]
     if let origin { path["timelineOriginSeconds"] = origin }
+    if let rate { path["originalVideo"] = ["frameRate": rate] }
+    if !ranges.isEmpty { path["qualities"] = ranges.map { ["dynamicRange": $0] } }
     var plan: [String: Any] = [
         "sessionId": "session", "revision": 1, "sourceGeneration": 2, "seekGeneration": seek,
         "positionSeconds": position, "selectedPathId": "converted", "paths": [path],
@@ -22,6 +25,19 @@ func key(_ plan: VelaPlan) -> String { plan.sourceKey(plan.selectedPath!) }
 
 @main struct Probe {
     static func main() {
+        let opening = plan(url: "/sessions/media/session/grant/master.m3u8?start=opening&maxBitrate=10000000")
+        precondition(opening.prefersOpeningVariant(opening.selectedPath!))
+        precondition(opening.openingHDR10FrameRate(opening.selectedPath!) == nil)
+        let pq = plan(url: opening.selectedPath!.url!, ranges: ["hdr10", "hdr10"], rate: 23.976)
+        precondition(pq.openingHDR10FrameRate(pq.selectedPath!) == 23.976)
+        let mixed = plan(url: opening.selectedPath!.url!, ranges: ["hdr10", "sdr"])
+        precondition(mixed.openingHDR10FrameRate(mixed.selectedPath!) == nil)
+        for unchanged in [plan(), plan(live: true, url: opening.selectedPath!.url!),
+                          plan(transport: "file", url: opening.selectedPath!.url!),
+                          plan(url: "/master.m3u8?start=low&start=opening")] {
+            precondition(!unchanged.prefersOpeningVariant(unchanged.selectedPath!))
+        }
+
         // A resume at title second 95 on a playlist that starts at 90: the item starts at 5.
         let timeline = MediaTimeline(plan: plan())
         precondition(timeline.origin == 90)
