@@ -233,7 +233,8 @@ function paintedGroup(node: RNode, ctx: Ctx, env: Env, viewport: Viewport, fontS
     const { own } = split(rowsFor(node, ctx, env, ui, { hover: paint.hover, focus: on }, disabled));
     const { style } = translatedBox(own, viewport, fontSize, stableRadiusFor(node));
     return { boxShadow: style.boxShadow ?? [], opacity: style.opacity ?? 1,
-      outlineColor: style.outlineColor, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth ?? 0,
+      outlineColor: style.outlineColor, outlineOffset: style.outlineOffset,
+      outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth ?? 0,
       transform: style.transform ?? [] };
   };
   return { focus: paint.focus, idle: variant(false), selected: variant(true), childFocused: paint.childFocused, hideFocus: paint.hideFocus };

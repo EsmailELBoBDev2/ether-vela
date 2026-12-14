@@ -5,7 +5,7 @@
 import { createContext } from 'react';
 import type { Focusable } from './escape';
 import { guidedTvFocus } from './tv-focus';
-import { revealOffset } from './tv-reveal-policy';
+import { revealOffset, revealScrollDeduplicator } from './tv-reveal-policy';
 
 /** The height of the bar floating over the top of routes (the shell's navigation box). */
 let topBar = 0;
@@ -36,6 +36,7 @@ interface RouteScroll {
 /** The route scroll's reveal: `scroll` is the route's scroll view, `offset` its vertical offset. */
 export function revealer(scroll: { current: unknown }, offset: { current: number }, height: number): Reveal {
   let latest = 0;
+  const scrollDestination = revealScrollDeduplicator<RouteScroll>();
   return (target, full, animated = !full, measuredTop) => {
     const request = ++latest;
     const view = scroll.current as RouteScroll | null;
@@ -49,7 +50,8 @@ export function revealer(scroll: { current: unknown }, offset: { current: number
       // A programmatically restored result can already be focused without being scrolled into view.
       const current = offset.current;
       const next = revealOffset(y, targetHeight, current, height, topBar, !!full);
-      if (next !== undefined && next !== current) view.scrollTo({ y: next, animated });
+      const destination = scrollDestination(view, next, current, animated, Date.now());
+      if (destination !== undefined) view.scrollTo({ y: destination, animated });
     });
   };
 }
