@@ -346,7 +346,9 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   let player: ReturnType<typeof scopedHost.player> | null = null;
   let disarm: (() => void) | undefined;
   function dispositions() { return out.takes + out.exits + out.pops; }
-  const take = () => { if (routeThere) for (const d of steps.takeSteps(true, !visible)) { out.seeks.push(d); out.log.push(`step:${d}`); } };
+  /** The player may step (keys.ts backStepReadiness): false while Info or a menu is open. */
+  let eligible = true;
+  const take = () => { if (routeThere) for (const d of steps.takeSteps(eligible, !visible)) { out.seeks.push(d); out.log.push(`step:${d}`); } };
   const leave = () => {
     disarm?.();
     disarm = undefined;
@@ -482,6 +484,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       if (!steps.swallows(event)) route(event);
     },
     grant: () => answer('granted'),
+    /** Info opens (the player may not step while it is open). */
+    openInfo() { eligible = false; take(); },
     /** The chrome's hand-off ends otherwise (chrome.tsx: an interrupt). */
     abandon() { if (routeThere) { steps.abandoned(); take(); } },
     /** The controls come back (a press, playback state): keys.ts sees `visible`. */

@@ -315,7 +315,8 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
     },
     takeSteps(eligible, ready) {
       if (!isGranted) return [];
-      if (!eligible) { clear(); resolveBound(); settle(); return []; }
+      // Not eligible (Info, a menu): the hand-off is over; a window press still down ends as an ordinary one.
+      if (!eligible) { closeWindow(true); resolveBound(); settle(); return []; }
       if (!ready) {
         if (taken) steps = [];
         return [];

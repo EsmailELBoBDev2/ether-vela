@@ -342,3 +342,16 @@ test('a Right begun in the hand-off and still down when the controls come back h
   p.settle();
   expect(p.out.seeks.length + p.out.navigation.length).toBe(1);
 });
+
+test('a Right begun in the hand-off and still down when Info opens after the grant has one outcome', () => {
+  const p = watchScreen({ armed: true });
+  back(p, 1);
+  p.native.arrowBegan(2, 1);
+  p.settle();
+  p.grant();
+  p.openInfo();
+  p.native.arrowEnded(2, 1);
+  p.key('right', 'player-close', 1, 2);
+  p.settle();
+  expect(p.out.seeks.length + p.out.navigation.length).toBe(1);
+});
