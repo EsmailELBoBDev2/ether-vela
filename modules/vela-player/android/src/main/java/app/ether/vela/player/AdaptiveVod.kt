@@ -10,8 +10,6 @@ import androidx.media3.common.util.Clock
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
-import androidx.media3.exoplayer.hls.playlist.HlsPlaylistTracker
-import androidx.media3.exoplayer.hls.playlist.HlsRedundantGroup
 import androidx.media3.exoplayer.source.chunk.Chunk
 import androidx.media3.exoplayer.source.chunk.MediaChunk
 import androidx.media3.exoplayer.source.chunk.MediaChunkIterator
@@ -26,15 +24,7 @@ internal class AdaptiveVod {
 
   class Item(val id: String, val policy: AdaptiveVodPolicy) {
     val abandon = AdaptiveVodAbandon(policy)
-    var playlistTracker: HlsPlaylistTracker? = null
-
-    // The primary manifest can stay on the first VOD playlist even after a step-up.
-    fun targetDurationUs(renditionId: String?): Long {
-      val tracker = playlistTracker ?: return 0
-      val rendition = tracker.getRedundantGroups(HlsRedundantGroup.VARIANT)
-        ?.firstOrNull { it.groupKey.format.id == renditionId } ?: return 0
-      return tracker.getPlaylistSnapshot(rendition.currentPlaylistUrl, false)?.targetDurationUs ?: 0
-    }
+    @Volatile var targetDurationUs = 0L
 
     private data class Transfer(val durationMs: Long, val rateBps: Double)
     private val transfers = ArrayDeque<Transfer>()
@@ -192,7 +182,7 @@ internal class AdaptiveVod {
       // The playback queue can see a completion before its analytics event reaches the app thread.
       val previous = queue.lastOrNull { it !== loadingChunk && it.trackFormat?.id == format.id && it.isLoadCompleted }
       previous?.let { current.abandon.loaded(format.id, it.bytesLoaded()) }
-      if (!current.abandon.shouldAbandon(format.id, durationUs, current.targetDurationUs(format.id), now - pendingSinceMs)) return false
+      if (!current.abandon.shouldAbandon(format.id, durationUs, current.targetDurationUs, now - pendingSinceMs)) return false
       val bitrate = format.bitrate
       val lower = holdLower(current, bitrate, now)
       if (lower) {
