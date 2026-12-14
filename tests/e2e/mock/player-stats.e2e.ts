@@ -240,7 +240,8 @@ test('in phone landscape the card sits over the picture and captions have a colu
   const { page, restore } = await setup(app, browser, screen, 'title-1-1', { width: 844, height: 390 });
   try {
     await pin(page, screen);
-    await publish(page, { subtitleTrackId: 'dialogue' });
+    // Plain text: its renderer reflows into a column. Authored bitmap or styled cues do not.
+    await publish(page, { subtitleTrackId: 'dialogue', subtitleTracks: [{ id: 'dialogue', label: 'English', codec: 'subrip' }] });
     await expect.poll(() => rows(page)).toEqual(expected);
     await expect.poll(async () => {
       const card = (await page.getByTestId('player-stats').boundingBox())!;
