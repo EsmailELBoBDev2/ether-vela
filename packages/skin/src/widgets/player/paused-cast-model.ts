@@ -1,3 +1,4 @@
+import type { Snapshot } from '@vela/player-api';
 import type { DetailModel, EpisodeSpoilerSettings } from '@vela/core';
 import { episodeSpoilersFor } from '../../episode-spoilers';
 
@@ -31,6 +32,15 @@ export function pausedCastSource(detail: DetailModel | undefined, settings: Epis
   if (!card || card.kind !== 'episode') return 'title';
   const spoilers = episodeSpoilersFor(card, settings);
   return !detail?.castPeople.length || (spoilers && Object.values(spoilers).some(Boolean)) ? 'show' : 'title';
+}
+
+/** A held preview keeps a paused viewer's cast visible while a seek refills or reopens media. */
+export function pausedCastTransport(
+  state: Snapshot['state'], waiting: boolean, preview: boolean, wasPaused: boolean,
+): boolean {
+  if (state === 'paused' && !waiting) return true;
+  return preview && wasPaused &&
+    (state === 'paused' || state === 'buffering' || state === 'loading' || state === 'recovering');
 }
 
 /** Place the compact strip above the measured transport (and its optional skip button). */

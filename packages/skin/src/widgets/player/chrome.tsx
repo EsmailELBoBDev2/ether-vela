@@ -29,7 +29,7 @@ import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { PausedCast } from './paused-cast';
-import { pausedCastBounds } from './paused-cast-model';
+import { pausedCastBounds, pausedCastTransport } from './paused-cast-model';
 import { belongs, present, raiseTransportLayer, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
@@ -642,17 +642,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   });
   const scrubClearance = bottomBarVisible && !opened ? Math.ceil(previewClearance) : 0;
   const transportLayer = raiseTransportLayer(isTvFormFactor(), bottomBarVisible, scrubClearance) ? styles.transportLayer : undefined;
-  // A seek can report buffering even though the viewer is still paused. Keep the cast in
-  // its raised position through those reports while the preview is on screen.
   const lastTransport = useRef<{ sessionId: typeof sessionId; paused: boolean }>(undefined);
   useLayoutEffect(() => {
     if (view.state === 'paused' || view.state === 'playing') {
       lastTransport.current = { sessionId, paused: view.state === 'paused' };
     }
   }, [sessionId, view.state]);
-  const pausedForCast = view.state === 'paused' && !waiting
-    || scrubClearance > 0 && view.state === 'buffering'
-      && lastTransport.current?.sessionId === sessionId && lastTransport.current?.paused;
+  const pausedForCast = pausedCastTransport(view.state, waiting, scrubClearance > 0,
+    lastTransport.current?.sessionId === sessionId && lastTransport.current.paused);
   const castHeight = look.size(look.short ? 44 : 56);
   const castBounds = choices.showCastWhenPaused && pausedForCast && (!active || scrubClearance > 0)
     && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
