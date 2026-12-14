@@ -109,8 +109,11 @@ const rows = (page: Page) => page.getByTestId('player-stats').locator('[data-tes
   .evaluateAll(cells => cells.map(cell => [cell.getAttribute('data-testid')!.slice('player-stats-'.length), cell.lastElementChild?.textContent]));
 const hiddenZones = (page: Page) => page.locator('[data-player-focus-zone][inert]').count();
 const chromeUp = async (page: Page) => {
-  await page.mouse.move(700, 450);
-  await page.mouse.move(710, 460);
+  // Two points inside the stage as it is now (700, 450 at 1440x900), so a narrow viewport still wakes the chrome.
+  const stage = (await page.getByTestId('watch-stage').boundingBox())!;
+  const x = stage.x + stage.width * 700 / 1440, y = stage.y + stage.height * 450 / 900;
+  await page.mouse.move(x, y);
+  await page.mouse.move(x + 10, y + 10);
   await expect.poll(() => hiddenZones(page)).toBe(0);
 };
 
