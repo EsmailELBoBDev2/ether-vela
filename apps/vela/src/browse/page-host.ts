@@ -7,7 +7,7 @@ import { facetCollectionQuery, libraryFilters, watchStateFacet, type LibraryQuer
 import type { SkinHost } from '@vela/skin';
 import type { CollectionState } from './collection-page';
 import type { LibraryState } from './library-page';
-import { collectionHref, collectionRoute, filteredBy, flipped, paramsOf, sortedBy } from './library-query';
+import { collectionHref, collectionRoute, filteredBy, flipped, libraryAnswerQuery, paramsOf, sortedBy } from './library-query';
 import { webHref } from '../action-href';
 
 function view(query: LibraryQuery): void {
@@ -39,6 +39,11 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
     const changed = next !== query && (!model || pick || sort !== model.sort || (!!direction && direction !== model.direction));
     if (changed && !inCollection) remember?.({ sort: next.sort, direction: next.direction });
     view(next);
+    // A sort or direction picked that asks for what is on show reads nothing and settles no new
+    // answer, so the route is asked to start its results at the top itself, as for any other pick.
+    // A tab's own sort or direction is what it reads with, whatever was picked.
+    const asked = (shown: LibraryQuery) => libraryAnswerQuery(id, { ...shown, sort: own?.sort ?? shown.sort, direction: own?.direction ?? shown.direction });
+    if (picked && asked(next) === asked(query)) library.toTop();
   };
   const collectionDestination = (arg: string) => {
     const [target, kind] = arg.split('|');
