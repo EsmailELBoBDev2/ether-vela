@@ -994,21 +994,7 @@ export const cast: Node = {
   ],
 };
 
-export const crew: Node = {
-  type: 'box',
-  when: [ready, set('detail.crewLine')],
-  motion: 'hop480',
-  style: { ...col, gap: '12px', ...side },
-  small: sideSmall(16),
-  children: [
-    sectionHeading('{s:behindTheStory}', 'Behind the story', 'sparkle'),
-    {
-      type: 'text',
-      text: '{detail.crewLine}',
-      style: { 'font-size': '15px', color: '$ink-soft', 'line-height': '1.7', 'max-width': '48rem' },
-    },
-  ],
-};
+export const crew: Node = { type: 'use', template: 'velaTitleCrew' };
 
 export const related: Node = {
   type: 'repeat',

@@ -10,5 +10,6 @@
  * the Home library tiles collection and count. Renderer 25 adds full-colour multi-layer rating source
  * marks and the `$ui.rating*` sizing tokens. Renderer 26 adds disc menu and Versions title actions and bindings.
  * Renderer 27 adds the shared horizontal gutter on the root sections of standalone plugin pages.
- * Renderer 28 adds continuous paging for plugin source grids. */
-export const RENDERER_VERSION = 28;
+ * Renderer 28 adds continuous paging for plugin source grids.
+ * Renderer 29 adds the shared title crew section. */
+export const RENDERER_VERSION = 29;

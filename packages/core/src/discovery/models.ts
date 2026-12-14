@@ -605,6 +605,22 @@ export function withPluginChildren(detail: DetailModel, rows: Row[], videoContai
   };
 }
 
+function crewPriority(role = ''): number {
+  switch (role.trim().toLowerCase()) {
+    case 'director':
+    case 'directing':
+      return 0;
+    case 'writer':
+    case 'writing':
+    case 'screenplay':
+    case 'teleplay':
+    case 'story':
+      return 1;
+    default:
+      return 2;
+  }
+}
+
 export function detailModel(
   data: TitleDetail,
   images?: Images,
@@ -684,7 +700,7 @@ export function detailModel(
     mediaFacts: [...facts, ...mediaFacts(data)],
     resumePosition: clock(position),
     crew: (data.crew ?? []).map(credit),
-    crewPeople: (data.crew ?? []).map(person),
+    crewPeople: [...(data.crew ?? [])].sort((a, b) => crewPriority(a.role) - crewPriority(b.role)).map(person),
     canPlay: data.canPlay ?? false,
     ...(clientResume ? { clientResume } : {}),
     resumeSeconds: position,
