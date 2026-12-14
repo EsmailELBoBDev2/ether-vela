@@ -7,6 +7,7 @@ import type { RNode } from '../../resolve';
 import { HERO_OFFSCREEN } from '../../hero-rotation';
 import { useVisibility, type Reach } from './in-view';
 import { cardPreviewing, heroPreviewing } from './preview-vocabulary';
+import { heroPictureFrame } from './hero-picture';
 import type { ActivePicture } from '@vela/protocol/types';
 
 interface CardGrant { url: string; activePicture?: ActivePicture }
@@ -17,8 +18,8 @@ export interface PreviewSource {
   card: CardGrant | null;
   pointerHover: boolean;
   focusNavigation: boolean;
-  /** The URL of the hero preview playing now (`env.preview.heroId`), or ''. */
-  heroUrl: string;
+  /** The hero preview playing now (`env.preview.heroId`). */
+  hero: { url: string; activePicture?: ActivePicture } | null;
   /** Hover or focus came to (on) or left a previewable card. */
   intent(cardId: string, rowId: string, on: boolean): void;
   /** A hero's art came on screen (true) or left it, was hidden or unmounted (false). */
@@ -26,7 +27,7 @@ export interface PreviewSource {
   /** The hero's trailer ended or failed: the carousel may move on. */
   heroEnded?(heroId: string): void;
   /** Plays a preview URL, muted, filling its box; `onEnded` when it ends or fails. */
-  Surface: ComponentType<{ url: string; card?: CardPicture; onEnded?: () => void; onAspectChange?: (aspect: number) => void; leaving?: boolean; leaveDelay?: number }>;
+  Surface: ComponentType<{ url: string; card?: CardPicture; onEnded?: () => void; onAspectChange?: (aspect: number) => void; onVideoAspect?: (aspect: number) => void; leaving?: boolean; leaveDelay?: number }>;
 }
 
 export const PreviewContext = createContext<PreviewSource | null>(null);
@@ -120,15 +121,35 @@ export function HeroPreview({ ctx }: WidgetProps) {
   // On TV this widget stays as the carousel rotates: its hero changes while its box stays in view.
   useEffect(() => { shown.current?.hero(heroId); }, [heroId]);
   useEffect(() => () => shown.current?.hero(''), []);
-  const playing = source && heroId !== '' && heroPreviewing(env, heroId) ? source.heroUrl : '';
+  const playing = source && heroId !== '' && heroPreviewing(env, heroId) ? source.hero : null;
   const heroEnded = source?.heroEnded;
   const ended = useCallback(() => heroEnded?.(heroId), [heroEnded, heroId]);
   return (
     <View ref={box} style={StyleSheet.absoluteFill} pointerEvents="none">
-      {source && playing ? <Playing Surface={source.Surface} url={playing} onEnded={ended} /> : null}
+      {source && playing ? <HeroPicture key={playing.url} Surface={source.Surface} {...playing} onEnded={ended} /> : null}
     </View>
   );
 }
+
+function HeroPicture({ Surface, url, activePicture, onEnded }: {
+  Surface: PreviewSource['Surface']; url: string; activePicture?: ActivePicture; onEnded(): void;
+}) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [aspect, setAspect] = useState(0);
+  if (!activePicture) return <Playing Surface={Surface} url={url} onEnded={onEnded} />;
+
+  const frame = heroPictureFrame(size, aspect, activePicture);
+  return <View style={heroClip} pointerEvents="none" onLayout={({ nativeEvent }) => {
+    const { width, height } = nativeEvent.layout;
+    setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
+  }}>
+    <View style={frame ? { position: 'absolute', ...frame } : [StyleSheet.absoluteFill, { opacity: 0 }]}>
+      <Playing Surface={Surface} url={url} onEnded={onEnded} onVideoAspect={setAspect} />
+    </View>
+  </View>;
+}
+
+const heroClip = [StyleSheet.absoluteFill, { overflow: 'hidden' as const }];
 
 /** The hero counts as visible only while some of it is on the screen itself. */
 const ON_SCREEN: Reach = { below: 0, after: 0 };

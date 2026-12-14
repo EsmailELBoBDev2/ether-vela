@@ -39,15 +39,38 @@ export function trackRelease(track: string, versionCodes: readonly number[], rel
   };
 }
 
-export function releaseTracks(requested: readonly string[] | undefined, trackIds: readonly string[]) {
-  const tracks = [...new Set(requested ?? ['internal', 'alpha'])];
+export function releaseTracks(
+  requested: readonly string[] | undefined,
+  trackIds: readonly string[],
+  tvTrack: string | undefined = undefined,
+) {
+  const tracks = new Set(requested ?? ['internal', 'alpha']);
+  if (tvTrack !== undefined) {
+    tracks.add(tvTrack.startsWith('tv:') ? tvTrack : `tv:${tvTrack}`);
+  }
   for (const track of tracks) {
-    if (!/^[a-z0-9][a-z0-9_-]*$/.test(track) || track === 'production') {
-      throw new Error('Use an existing shared testing track');
+    if (!/^(tv:)?[a-z0-9][a-z0-9_-]*$/.test(track) || ['production', 'tv:production'].includes(track)) {
+      throw new Error('Use an existing testing track');
     }
     if (!trackIds.includes(track)) throw new Error(`No matching testing track in Play Console (${track})`);
   }
-  return tracks;
+
+  if (![...tracks].some(track => track.startsWith('tv:')) && trackIds.some(track => track.startsWith('tv:'))) {
+    for (const track of [...tracks]) {
+      const dedicated = `tv:${track}`;
+      if (!trackIds.includes(dedicated)) {
+        throw new Error(`No matching testing track in Play Console (${dedicated}); pass --tv-track with an existing TV testing track`);
+      }
+      tracks.add(dedicated);
+    }
+  }
+
+  const dedicated = [...tracks].some(track => track.startsWith('tv:'));
+  return [...tracks].map(track => ({
+    track,
+    artifacts: track.startsWith('tv:') ? ['tv'] as const
+      : dedicated ? ['phone'] as const : ['phone', 'tv'] as const,
+  }));
 }
 
 export function bundleRequest(edit: string, bundle: Blob) {
@@ -118,14 +141,11 @@ async function main() {
       phone: { type: 'string' },
       tv: { type: 'string' },
       track: { type: 'string', multiple: true },
+      'tv-track': { type: 'string' },
       'dry-run': { type: 'boolean' },
       'list-tracks': { type: 'boolean' },
     },
   });
-  if (!values['list-tracks'] && (!values.phone || !values.tv)) {
-    throw new Error('Pass --phone and --tv with the AAB paths');
-  }
-
   await withPlayEdit({
     mode: values['list-tracks'] ? 'read' : values['dry-run'] ? 'validate' : 'commit',
   }, async (edit, play) => {
@@ -136,39 +156,51 @@ async function main() {
     console.log(`Play tracks: ${trackIds.join(', ') || '(none)'}`);
     if (values['list-tracks']) return;
 
-    const bundlePaths = [values.phone!, values.tv!];
-    const bundles = bundlePaths.map(path => Bun.file(path));
-    if (bundlePaths[0] === bundlePaths[1] || bundles.some(bundle => !bundle.size)) {
-      throw new Error('Pass two distinct, non-empty AABs');
+    const targets = releaseTracks(values.track, trackIds, values['tv-track']);
+    const artifacts = new Set(targets.flatMap(target => [...target.artifacts]));
+    const bundlePaths = { phone: values.phone, tv: values.tv };
+    const codes = {
+      phone: playVersionCode(app.expo.android.versionCode, false),
+      tv: playVersionCode(app.expo.android.versionCode, true),
+    };
+    const bundles = [...artifacts].map(artifact => {
+      const path = bundlePaths[artifact];
+      if (!path) throw new Error(`Pass --${artifact} with the AAB path`);
+      const bundle = Bun.file(path);
+      if (!bundle.size) throw new Error(`Pass a non-empty AAB for --${artifact}`);
+      return { path, bundle, code: codes[artifact] };
+    });
+    if (bundles.length === 2 && bundlePaths.phone === bundlePaths.tv) {
+      throw new Error('Pass distinct AABs for --phone and --tv');
     }
-    const tracks = releaseTracks(values.track, trackIds);
 
-    const codes = [false, true].map(tv => playVersionCode(app.expo.android.versionCode, tv));
     const tag = `v${app.expo.version}`;
     const release = await fetch(`${githubReleases}/${encodeURIComponent(tag)}`, {
       headers: process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {},
     });
     if (!release.ok) throw new Error(`GitHub release ${tag}: HTTP ${release.status}`);
     const { body } = await release.json() as { body: string | null };
-    const updates = tracks.map(track => trackRelease(track, codes, body ?? ''));
+    const updates = targets.map(({ track, artifacts }) => trackRelease(
+      track, artifacts.map(artifact => codes[artifact]), body ?? '',
+    ));
 
     const { bundles: existing = [] } = await play<{ bundles?: { versionCode: number; sha256: string }[] }>(
       `${edit}/bundles`, { method: 'GET' },
     );
-    for (const [index, bundle] of bundles.entries()) {
-      const prior = existing.find(item => item.versionCode === codes[index]);
+    for (const { path: bundlePath, bundle, code } of bundles) {
+      const prior = existing.find(item => item.versionCode === code);
       if (prior) {
         const digest = createHash('sha256');
-        for await (const chunk of createReadStream(bundlePaths[index])) digest.update(chunk);
+        for await (const chunk of createReadStream(bundlePath)) digest.update(chunk);
         if (digest.digest('hex') !== prior.sha256?.toLowerCase()) {
-          throw new Error(`Play already has different bytes for versionCode ${codes[index]}`);
+          throw new Error(`Play already has different bytes for versionCode ${code}`);
         }
         continue;
       }
       const { path, init } = bundleRequest(edit, bundle);
       const { versionCode } = await play<{ versionCode: number }>(path, init);
-      if (versionCode !== codes[index]) {
-        throw new Error(`${bundlePaths[index]} has versionCode ${versionCode}, expected ${codes[index]}`);
+      if (versionCode !== code) {
+        throw new Error(`${bundlePath} has versionCode ${versionCode}, expected ${code}`);
       }
     }
     for (const update of updates) {
@@ -178,7 +210,7 @@ async function main() {
         body: JSON.stringify(update),
       });
     }
-    return { tag, tracks };
+    return { tag, tracks: targets.map(({ track }) => track) };
   }).then(result => {
     if (result) {
       const { tag, tracks } = result;

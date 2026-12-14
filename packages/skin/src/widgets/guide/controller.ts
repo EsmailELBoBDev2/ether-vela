@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { sameGuideClockDay } from '@vela/core';
+import { launchDestination, sameGuideClockDay, type LaunchSettings } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { advanceGuideClock, loadGuide, time, guideRetry, VelaError, type Images, type GuideChannel, type GuideModel } from '@vela/core';
 import type { LiveSource } from './source';
@@ -409,6 +409,10 @@ export class LiveController {
 
   private channels(): GuideChannel[] {
     return this.guide ? guideClockRows(this.guide) : [];
+  }
+
+  launchDestination(settings: LaunchSettings) {
+    return launchDestination(settings, this.options.source, () => this.options.memory.get(this.rememberKey));
   }
 
   private get rememberKey(): string {

@@ -8,6 +8,40 @@ export interface Segment {
   /** An EXT-X-DISCONTINUITY precedes it: its media timestamps need not follow the previous segment's. */
   discontinuity: boolean;
 }
+
+export interface HlsCaption {
+  codec: 'cea-608' | 'cea-708';
+  service: number;
+  name: string;
+  language?: string;
+}
+
+/** The caption renditions referenced by the selected video variant. */
+export function hlsCaptions(text: string, base: string, selected?: string): HlsCaption[] {
+  const lines = text.split(/\r?\n/).map(line => line.trim());
+  if (lines[0] !== '#EXTM3U') return [];
+  const variant = lines.findIndex((line, index) => {
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) return false;
+    if (!selected) return true;
+    const uri = lines.slice(index + 1).find(reference => reference && !reference.startsWith('#'));
+    try { return !!uri && new URL(uri, base).href === new URL(selected, base).href; }
+    catch { return false; }
+  });
+  if (variant < 0) return [];
+  const group = hlsAttributes(lines[variant]).get('CLOSED-CAPTIONS');
+  if (!group || group === 'NONE') return [];
+  return lines.flatMap(line => {
+    if (!line.startsWith('#EXT-X-MEDIA:')) return [];
+    const attrs = hlsAttributes(line);
+    if (attrs.get('TYPE') !== 'CLOSED-CAPTIONS' || attrs.get('GROUP-ID') !== group) return [];
+    const id = /^(CC|SERVICE)(\d+)$/.exec(attrs.get('INSTREAM-ID') ?? '');
+    if (!id) return [];
+    const service = Number(id[2]);
+    const codec = id[1] === 'CC' ? 'cea-608' : 'cea-708';
+    if (service < 1 || service > (codec === 'cea-608' ? 4 : 63)) return [];
+    return [{ codec, service, name: attrs.get('NAME') ?? id[0], language: attrs.get('LANGUAGE') }];
+  });
+}
 export interface Playlist {
   segments: Segment[];
   ended: boolean;

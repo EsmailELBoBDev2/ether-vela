@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { decodeVobSub, parseVobSubIdx } from '../web/engine/universal/subtitles/vobsub';
+import { decodeVobSubWindow } from '../web/engine/universal/subtitles/session';
 
 /** One 4×2 subpicture: the top line a run of colour 1, the bottom line filled with colour 2. */
 function spu(): Uint8Array {
@@ -50,4 +51,27 @@ test('an SPU a muxer split across two packets is joined before decoding', async 
   expect(joined[0].time).toBe(3);
   expect([...joined[0].data]).toEqual([...whole]);
   expect(joined[1].time).toBe(9);
+});
+
+test('a broker MKS window keeps its DVD palette and absolute PTS before the title offset', async () => {
+  const element = (id: string, ...parts: Uint8Array[]) => {
+    const body = Buffer.concat(parts);
+    const size = body.length < 127 ? [128 | body.length] : [64 | body.length >> 8, body.length & 255];
+    return Buffer.concat([Buffer.from(id, 'hex'), Buffer.from(size), body]);
+  };
+  const tracks = element('1654ae6b', element('ae',
+    element('d7', Buffer.of(1)),
+    element('83', Buffer.of(17)),
+    element('86', Buffer.from('S_VOBSUB')),
+    element('63a2', Buffer.from('size: 720x480\npalette: 000000, ffffff, ff0000, 000000, 000000, 000000, 000000, 000000, 000000, 000000, 000000, 000000, 000000, 000000, 000000, 000000\n')),
+  ));
+  const cluster = element('1f43b675', element('e7', Buffer.of(0x01, 0x6b, 0x48)),
+    element('a3', Buffer.of(0x81, 0x00, 0x00, 0x80), spu()));
+  const window = element('18538067', tracks, cluster);
+  const cues = await decodeVobSubWindow({ index: 3, matroska: window.toString('base64'), timestampOffsetMs: -1000 },
+    new AbortController().signal);
+  expect(cues).toHaveLength(1);
+  expect(cues[0]?.start).toBe(92);
+  expect(cues[0]?.end).toBeCloseTo(93.024);
+  expect(cues[0]?.display.bitmaps[0]?.rgba.slice(16, 20)).toEqual(new Uint8ClampedArray([255, 0, 0, 255]));
 });

@@ -8,7 +8,7 @@ import { decodedVideoFrame } from '../../web/engine/first-video-frame';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
-import { fileHlsFallback, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
 import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
@@ -143,7 +143,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
 
       const snapshot: Snapshot = {
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-        state, videoPresented, sourceId: plan.selectedPathId, strategy: selectedPath.kind, backend: player ? 'mse' : 'file',
+        state, videoPresented, sourceId: plan.selectedPathId, strategy: ready ? selectedPath.kind : null, backend: player ? 'mse' : 'file',
         renditionId: quality?.id ?? null, qualityIds: renditions.map(rung => rung.id), lockedQuality,
         capabilities: { pip: false, fullscreen: false, audioSwitch: Boolean(latest.current.onSessionCommand) },
         audioTracks: plan.audioTracks.map(titleTrack), subtitleTracks: plan.subtitleTracks.map(titleTrack), renditions,
@@ -193,10 +193,18 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       setReload(value => value + 1);
     }
 
+    function logMediaError(details: Record<string, number | string | undefined>) {
+      console.warn('Vega playback media error', {
+        sessionId: initial.sessionId, sourceGeneration: initial.sourceGeneration, seekGeneration: initial.seekGeneration,
+        transport: selectedPath.transport, position: position(), ...details,
+      });
+    }
+
     function recover(error?: ShakaError) {
       if (disposed || failure || renewing) return;
       const value = error?.category === 1 ? error.data?.[1] : undefined;
       const status = typeof value === 'number' && value >= 400 && value <= 599 ? value : undefined;
+      if (typeof error?.code === 'number') logMediaError({ shakaCode: error.code, category: error.category, status });
       if ((status === 401 || status === 403 || status === 410) && latest.current.onSessionRefresh &&
           (refresh.current?.sessionId !== initial.sessionId || refresh.current.url !== url || Date.now() - refresh.current.at >= 15_000)) {
         refresh.current = { sessionId: initial.sessionId, url: url!, at: Date.now() };
@@ -240,7 +248,12 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         else emit();
       },
       ended: () => { seekTarget = null; emit('ended'); },
-      error: () => { fileFailed?.(new Error('File load failed')); recover(); },
+      error: () => {
+        if (disposed) return;
+        logMediaError({ nativeCode: video.error?.code });
+        if (fileFailed) fileFailed(new Error('File load failed'));
+        else recover();
+      },
     };
 
     function send(kind: Pick<Extract<SessionCommand, { kind: 'seek' }>, 'kind' | 'positionSeconds'> |
@@ -368,18 +381,6 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       await prior;
       if (disposed) return;
       const reference = mediaReference(url);
-      if (path.transport === 'file' && reference.protocol !== 'https:') {
-        // On-device URL mode rejects cleartext URIs in the native media service.
-        const fallback = fileHlsFallback(initial, path);
-        if (!fallback || !latest.current.onSessionCommand) {
-          fail('unsupported', 'Vega requires HTTPS for progressive playback');
-          return;
-        }
-        emit('recovering');
-        send({ kind: 'switch', pathId: fallback.id, atSeconds: startingPosition }, -1);
-        renewing = setTimeout(() => fail('source', 'Vega could not switch this file to HLS'), 15_000);
-        return;
-      }
       const source = path.transport === 'hls' ? reference.href : await mediaURL(url);
       if (disposed) return;
       initialization = video.initialize().then(() => { initialized = true; });
@@ -407,17 +408,27 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         if (disposed) return;
         await player.load(source, loadStart, 'application/x-mpegurl');
       } else {
-        await new Promise<void>((resolve, reject) => {
-          const timeout = setTimeout(() => fileFailed?.(new Error('File metadata timed out')), 15_000);
-          fileReady = () => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; resolve(); };
+        const fallback = reference.protocol === 'http:' && latest.current.onSessionCommand ? fileHlsFallback(initial, path) : undefined;
+        const opened = await new Promise<boolean>((resolve, reject) => {
+          const timeout = setTimeout(() => fileFailed?.(new Error('File metadata timed out')), fileOpenTimeout(fallback));
+          fileReady = () => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; resolve(true); };
           fileFailed = error => { clearTimeout(timeout); fileReady = undefined; fileFailed = undefined; reject(error); };
-          video.src = source;
-          // URL mode can defer the native read until play() is requested.
-          // Request it muted, then apply the resume position at metadata.
-          const play = video.play();
-          progressivePlay = play;
-          void play.catch(error => fileFailed?.(error));
+          try {
+            video.src = source;
+            progressivePlay = video.play();
+            void progressivePlay.catch(error => fileFailed?.(error));
+          } catch {
+            fileFailed?.(new Error('File load failed'));
+          }
+        }).catch(error => {
+          if (disposed) return false;
+          if (!fallback || !latest.current.onSessionCommand) throw error;
+          emit('recovering');
+          send({ kind: 'switch', pathId: fallback.id, atSeconds: startingPosition }, -1);
+          renewing = setTimeout(() => fail('source', 'Vega could not switch this file to HLS'), 15_000);
+          return false;
         });
+        if (!opened) return;
         if (begin > 0 && !disposed) {
           seekTarget = startingPosition;
           video.currentTime = begin;

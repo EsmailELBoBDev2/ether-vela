@@ -1,3 +1,4 @@
+import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
@@ -192,6 +193,7 @@ if (levelsEnabled) capabilities.features.pluginLevels = { available: true, tabRo
 const subtitleSearchEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_NO_SUBTITLE_SEARCH !== '1';
 if (subtitleSearchEnabled) capabilities.features.subtitleSearch = { available: true, languages: subtitleLanguages };
 if (process.env.VELA_MOCK_GUIDE_WINDOW === '1') capabilities.liveGuideWindow = { maxChannels: 128, maxWindowMinutes: 180 };
+capabilities.features.watchOrderNextUp = { available: true };
 if (process.env.VELA_MOCK_LIVE_LINEUP_BATCH === '1') capabilities.features.liveLineupBatch = { available: true, maxLimit: 2048 };
 const labPreset = process.env.VELA_MOCK_LAB === '1';
 const videoLibraries: V.Library[] = labPreset ? [
@@ -1432,6 +1434,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         ? [{ name: 'Jules Fox', role: 'Station chief' }]
         : raw.title.id === 'episode-1-3' ? [{ name: 'Nora Pike', role: 'Visitor' }] : raw.cast;
     const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    if (faults.watchOrderFixture && method === 'GET' && url.searchParams.get('watchOrderNextUp') === '1') {
+      if (title.id === 'episode-1-3') d.nextUp = present(g, allTitles.find(item => item.id === 'title-1-1')!);
+      if (title.id === 'episode-1-2') d.nextUp = null;
+    }
     if (faults.overlappingHomeProgress && title.id === overlapNextEpisode.showId) d.nextUp = present(g, overlapNextEpisode);
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));
@@ -1799,7 +1805,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (body.kind === 'goLive') { goLive(s.plan, (s.plan.paths[0]?.url ?? '').replace(/\/live\/(archive\/[^/]+\/[^/]+\/)?master\.m3u8$/, '')); publish(s); return json(s.plan); }
       const duration = s.plan.durationSeconds ?? fixtureDurationSeconds;
       if (body.kind === 'seek' && !s.plan.live && (!Number.isFinite(body.positionSeconds) || body.positionSeconds < 0 || body.positionSeconds > duration)) fail('request', 'invalid_position', `Position must be 0–${duration}`);
-      if (body.kind === 'tracks' && !sidecarFixture.enabled) fail('policy', 'feature_unavailable', 'Changing active tracks needs a new source');
+      const bitmapBurn = s.imageSubtitles && body.burnImageSubtitles === true &&
+        s.plan.subtitleTracks.some(track => track.id === body.subtitleTrackId && track.delivery?.kind === 'external' &&
+          track.delivery.format === 'pgs' && track.delivery.canBurnIn);
+      if (body.kind === 'tracks' && !sidecarFixture.enabled && !bitmapBurn) fail('policy', 'feature_unavailable', 'Changing active tracks needs a new source');
       // A switch by bitrate (Ether 0.3.25): the highest offered rung whose peak is under the cap, at the session's position
       // unless the command names one; 422 quality_unavailable when none fits.
       let byBitrate = false;
@@ -1896,6 +1905,7 @@ async function dispatch(req: Request): Promise<Response> {
         if (typeof data.pathId === 'string') sidecarFixture.pathId = data.pathId;
         if (typeof data.versionSwitch === 'boolean') sidecarFixture.versionSwitch = data.versionSwitch;
         if (typeof data.windowed === 'boolean') sidecarFixture.windowed = data.windowed;
+        if (typeof data.inband === 'boolean') sidecarFixture.inband = data.inband;
       }
       return json(sidecarFixture);
     }
@@ -2113,6 +2123,7 @@ async function dispatch(req: Request): Promise<Response> {
         publish(s);
       }
     }
+    if (media[3] === IMAGE_SUBTITLE_RESOURCE && s.imageSubtitles) return s.imageSubtitles(req);
     const response = await (media[3].startsWith('live/') ? serveLive(req, media[3].slice(5)) : serveMedia(req, media[3], truncateOriginal));
     if (req.method === 'GET' && response.status === 200 && media[3].endsWith('/init.mp4')) requestedInit(s, media[3], () => !g.revoked && g.expires > Date.now());
     return response;

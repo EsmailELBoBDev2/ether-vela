@@ -32,6 +32,8 @@ export function platform(): VelaPlatform {
     secrets,
     device: { name: 'Fire TV Stick 4K Select', platform: 'vega' },
     appVersion: config.appVersion,
+    // Vega's React Native fetch buffers the body until the HTTP response finishes.
+    streamingPlaybackEvents: false,
     media: VelaPlayer.capabilities(),
     artWidth: screenArtWidth(),
   };
@@ -44,6 +46,8 @@ export const exitConfirmationRequired = true;
 // Our flat host stack can open a section with no Home entry beneath it.
 export const sectionBackNeedsHomeFallback = true;
 export const hasPlayerPointer = () => false;
+export const primaryInput = () => 'remote' as const;
+export const subscribePrimaryInput = (_notify: () => void) => () => {};
 export const discInputCapabilities = () => ({ pointer: false, touch: false });
 
 export function setTvKeyboardPreference(_enabled: boolean): void {}

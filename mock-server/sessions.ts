@@ -3,10 +3,11 @@ import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, Se
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
 import { liveWindow, videoOnlyLive } from './live';
 import { refreshLive } from './catch-up';
+import { imageSubtitleFixture, imageSubtitleTrack } from './image-subtitles';
 import { mseFixture } from './mse';
 import { trickplayOffer } from './trickplay';
 interface PendingCodecs { neverVerify: boolean; values: Map<string, { videoCodec: string; audioCodec?: string }>; timers: Map<string, ReturnType<typeof setTimeout>> }
-export interface Session { owner: string; mediaToken: string; plan: PlaybackPlan; history: SessionEvent[]; listeners: Map<ReadableStreamDefaultController<Uint8Array>, () => void>; sequence: number; expires: number; pendingCodecs?: PendingCodecs;
+export interface Session { owner: string; mediaToken: string; plan: PlaybackPlan; history: SessionEvent[]; listeners: Map<ReadableStreamDefaultController<Uint8Array>, () => void>; sequence: number; expires: number; pendingCodecs?: PendingCodecs; imageSubtitles?: ReturnType<typeof imageSubtitleFixture>;
   handoffEvidence?: { source: number; seek: number; buffering: number };
   originalResumeArmed?: boolean;
   /** The live event on air on a live channel session (Sports A6); undefined for other sessions. */ liveEvent?: LiveEventRef | null;
@@ -16,7 +17,7 @@ export const sessions = new Map<string, Session>();
  * external file, beside a French track embedded in the source, as Jellyfin, Emby and Plex sidecars arrive, selected from the start when `selected` (a default or
  * remembered subtitle). The direct MP4 is the original file and `pathId` is where plans start. Track commands are
  * answered as Ether answers them: off the original file, with a new source generation. */
-export const sidecarFixture = { enabled: false, selected: true, pathId: 'direct', versionSwitch: false, windowed: false };
+export const sidecarFixture = { enabled: false, selected: true, pathId: 'direct', versionSwitch: false, windowed: false, inband: false };
 export function withSidecar(plan: PlaybackPlan, base: string) {
   plan.subtitleTracks = [{ id: 'sub-en', kind: 'subtitle', language: 'en', name: 'English · sidecar', codec: 'webvtt',
     delivery: { kind: 'external', format: 'webvtt', url: `${base}/subtitles.vtt` } },
@@ -32,6 +33,16 @@ export function withSidecar(plan: PlaybackPlan, base: string) {
   const remux = plan.paths.find(path => path.id === 'remux');
   if (remux) remux.quality = { width: 1280, height: 720, bitrate: 2200000, codec: 'h264', videoCodec: 'avc1.64001f', codecStatus: 'verified' };
   if (plan.paths.some(path => path.id === sidecarFixture.pathId)) plan.selectedPathId = sidecarFixture.pathId;
+  if (sidecarFixture.inband) {
+    const hls = plan.paths.find(path => path.id === plan.selectedPathId && path.transport === 'hls');
+    if (hls) {
+      hls.url = `${base}/cea/master.m3u8`;
+      hls.qualities = [];
+      hls.boundaries = [];
+      plan.durationSeconds = 8.043;
+      plan.chapters = [];
+    }
+  }
   versionSidecar(plan, base);
   if (sidecarFixture.windowed) {
     const hls = plan.paths.find(path => path.id === plan.selectedPathId && path.transport === 'hls') ?? remux;
@@ -58,9 +69,21 @@ function versionSidecar(plan: PlaybackPlan, base: string) {
   if (plan.paths.some(path => path.id === pathId)) plan.selectedPathId = pathId;
 }
 /** Ether's answer to a track choice: the original file applies it in the player; a server path makes a new source. */
-export function answerTracks(plan: PlaybackPlan, cmd: { audioTrackId?: string; subtitleTrackId?: string | null }) {
+export function answerTracks(plan: PlaybackPlan, cmd: { audioTrackId?: string; subtitleTrackId?: string | null; burnImageSubtitles?: boolean }) {
   if (cmd.audioTrackId !== undefined) plan.selectedAudioTrackId = cmd.audioTrackId;
   if (cmd.subtitleTrackId !== undefined) plan.selectedSubtitleTrackId = cmd.subtitleTrackId;
+  if (cmd.burnImageSubtitles) {
+    const track = plan.subtitleTracks.find(track => track.id === cmd.subtitleTrackId);
+    const delivery = track?.delivery;
+    if (track && delivery?.kind === 'external' && delivery.format === 'pgs' && delivery.canBurnIn &&
+        plan.paths.some(path => path.id === 'transcode')) {
+      track.delivery = { kind: 'burn-in', canRenderExternally: true };
+      plan.selectedPathId = 'transcode';
+      plan.sourceGeneration++;
+      plan.seekGeneration++;
+      return;
+    }
+  }
   if (sidecarFixture.enabled && plan.paths.find(path => path.id === plan.selectedPathId)?.original !== true) plan.sourceGeneration++;
 }
 /** Ether W380: the release actually playing. The first row is Auto, which plays the top release
@@ -288,6 +311,11 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
   if (faults.serverHandoffObservations > 0 && adaptive && !request.extraId
     && plan.selectedPathId === 'direct' && plan.selectedVersionId === plan.versions?.[0]?.id) {
     plan.serverHandoff = 'pending';
+  }
+  if (faults.imageSubtitleWindows && !request.channelId && !request.extraId) {
+    const acceptsPgs = (request.client.imageSubtitleWindowFormats ?? request.client.subtitleFormats)?.includes('pgs') ?? false;
+    imageSubtitleTrack(plan, base, acceptsPgs, !sidecarFixture.enabled);
+    if (acceptsPgs) s.imageSubtitles = imageSubtitleFixture();
   }
   sessions.set(id, s); return s;
 }

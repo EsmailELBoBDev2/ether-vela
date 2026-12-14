@@ -120,6 +120,17 @@ describe('Live TV catch-up release gate', () => {
       await signInMockViewer(app, screen);
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
+      // Model a browser that presents the preview but still reports zero frame statistics.
+      await page.evaluate(() => {
+        const quality = HTMLVideoElement.prototype.getVideoPlaybackQuality;
+        HTMLVideoElement.prototype.getVideoPlaybackQuality = function () {
+          const root = this.getRootNode();
+          if (root instanceof ShadowRoot && root.host.closest('[data-testid="live-preview-picture"]')) {
+            return { creationTime: performance.now(), corruptedVideoFrames: 0, droppedVideoFrames: 0, totalVideoFrames: 0 };
+          }
+          return quality.call(this);
+        };
+      });
       const starts: string[] = [];
       page.on('request', request => {
         if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
@@ -154,7 +165,8 @@ describe('Live TV catch-up release gate', () => {
         const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
         await cell.press('Enter');
         await expect.poll(() => starts).toEqual(['channel-1', channel]);
-        await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
+        // Facts appear only once the new channel confirms its picture (the quality badge and its "Starting" label are gone).
+        await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
         const mute = screen.getByTestId('player-mute');
         const label = explicitMute ? 'Unmute' : 'Mute';
         await expect(mute).toHaveAttribute('aria-label', label);
@@ -215,7 +227,8 @@ describe('Live TV catch-up release gate', () => {
         await screen.getByTestId(button).tap();
         await starting;
         await expect(status).toBeVisible();
-        await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
+        // Facts appear only once the new channel confirms its picture (the quality badge and its "Starting" label are gone).
+        await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
         await expect(mute).toHaveAttribute('aria-label', label);
         await app.screenshot(`live-mute-${name}-starting`);
         await waitForVideoPlayback(browser, screen);

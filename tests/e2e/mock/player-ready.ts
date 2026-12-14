@@ -18,6 +18,7 @@ export function videoState(browser: Browser) {
     for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
       const video = element.shadowRoot?.querySelector('video');
       if (video) return {
+        found: true,
         hasFrame: video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
         paused: video.paused,
         muted: video.muted,
@@ -27,7 +28,8 @@ export function videoState(browser: Browser) {
         height: video.videoHeight,
       };
     }
-    return { hasFrame: false, paused: true, muted: null, volume: null, seeking: false, position: 0, height: 0 };
+    // No player: `found` keeps these defaults from reading as a paused video at zero.
+    return { found: false, hasFrame: false, paused: true, muted: null, volume: null, seeking: false, position: 0, height: 0 };
   });
 }
 

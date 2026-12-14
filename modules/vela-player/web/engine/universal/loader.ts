@@ -11,6 +11,7 @@ import type { Track } from '../model';
 import type { MediaRequestPolicy } from '../media-auth';
 import type { BrowserRuntimeServices } from '../host/services';
 import { canAttemptOriginal } from '../original-support';
+import type { TimedCaptionPairs } from '../init-codecs';
 export interface UniversalReadout {
   state: 'loading' | 'playing' | 'paused' | 'buffering' | 'ended' | 'failed';
   video?: VideoInfo | null;
@@ -80,6 +81,10 @@ export interface OriginalRuntimeOptions {
   };
   retry?: DecoderRetry;
   signal: AbortSignal;
+  captions?: {
+    discontinuity(time: number): void;
+    samples(samples: TimedCaptionPairs[]): void;
+  };
   onEvent: (event: { type: string }) => void;
   onFailure: (reason: string, position: number, transport?: { httpStatus: number | null; retryAfterMs?: number; kind?: 'network' }) => void;
 }

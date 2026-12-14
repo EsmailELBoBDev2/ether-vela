@@ -13,7 +13,7 @@ export function mediaReference(path: string, grant = access) {
   const url = new URL(path, origin);
   const scope = grant?.pathPrefix ?? '/sessions/media/';
   const prefix = scope.endsWith('/') ? scope : `${scope}/`;
-  if (/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|[\\]/i.test(url.pathname) || url.origin !== origin || url.username || url.password || url.hash || (url.pathname !== scope && !url.pathname.startsWith(prefix))) {
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)|[\\]/i.test(url.pathname) || url.origin !== origin || url.username || url.password || url.hash || (url.pathname !== scope && !url.pathname.startsWith(prefix))) {
     throw new Error('Media is outside the active session');
   }
   return url;

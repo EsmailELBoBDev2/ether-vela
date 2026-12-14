@@ -2,6 +2,7 @@
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { staticTarGzip } from '../../packages/release/archive';
 import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '../../packages/skin/release/immutable-assets';
 import { inventory, sha256 } from './inventory';
 import { stagePlayerAssets } from './player-assets';
@@ -112,8 +113,8 @@ try {
   const files = await inventory(dist);
   checkImmutableAssets(files, await readPublishedAssets(join(root, publishedAssetsPath)));
   const archivePath = join(work, archiveName);
-  await run(['tar', '--format=ustar', '-czf', archivePath, '-C', dist, '.'], source, env);
-  const archive = await readFile(archivePath);
+  const archive = staticTarGzip(dist, ['.'], env);
+  await writeFile(archivePath, archive);
   const manifest = {
     schemaVersion: 1, version, protocolVersions: [0], skinRenderer,
     buildTime: new Date().toISOString(), sourceRevision: revision, sourceDirty: false,

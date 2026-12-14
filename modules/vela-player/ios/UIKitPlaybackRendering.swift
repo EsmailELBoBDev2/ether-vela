@@ -119,7 +119,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
             textKey = ""
             return
         }
-        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: picture, available: rect, coded: coded, surface: surface) {
+        let authored = captionInsets.authoredPicture(in: picture)
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: authored, available: rect, coded: coded, surface: surface) {
             captions.attributedText = nil
             textKey = ""
             return
@@ -130,12 +131,13 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         let frames = cues.compactMap { cue -> (Int, CGImage, CGRect, Bool)? in
             guard case .image(let image) = cue.body else { return nil }
             let canvas = image.canvasSize == .zero ? coded : image.canvasSize
-            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: picture).map { (cue.id, image.cgImage, $0, image.isForced) }
+            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: authored).map { (cue.id, image.cgImage, $0, image.isForced) }
         }
         let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
+        let bitmapTop = captionInsets.top > 0 ? surface.bounds.minY + captionInsets.top : nil
         let pixel = 1 / (surface.window?.screen.nativeScale ?? 1)
         let forced = IndexSet(frames.indices.filter { frames[$0].3 })
-        let lifts = CaptionGeometry.bitmapLifts(frames.map(\.2), forced: forced, edge: bitmapEdge, screen: surface.bounds, pixel: pixel)
+        let lifts = CaptionGeometry.bitmapOffsets(frames.map(\.2), forced: forced, top: bitmapTop, bottom: bitmapEdge, screen: surface.bounds, pixel: pixel)
         for ((id, image, frame, _), lift) in zip(frames, lifts) {
             let view = bitmapCaptions[id] ?? UIImageView()
             if bitmapCaptions[id] == nil {
@@ -144,20 +146,23 @@ final class UIKitPlaybackRendering: PlaybackRendering {
                 bitmapCaptions[id] = view
             }
             view.image = UIImage(cgImage: image)
-            view.frame = frame.offsetBy(dx: 0, dy: -lift)
+            view.frame = frame.offsetBy(dx: 0, dy: lift)
         }
-        drawText(cues.filter { if case .image = $0.body { return false }; return true }, rect: rect, pictureHeight: picture.height)
+        let textHeight = captionInsets.textHeight > 0 ? captionInsets.textHeight : picture.height
+        drawText(cues.filter { if case .image = $0.body { return false }; return true },
+                 rect: rect, picture: picture, textHeight: textHeight)
     }
 
     /// Text cues in the viewer's appearance, sized and placed against the picture, keeping the runs'
     /// bold, italic, underline, strike-through and colour, and an ASS `\an` top or middle placement.
-    private func drawText(_ cues: [SubtitleCue], rect: CGRect, pictureHeight: CGFloat) {
+    private func drawText(_ cues: [SubtitleCue], rect: CGRect, picture: CGRect, textHeight: CGFloat) {
         let look = SubtitleAppearance.current
         // Drawn on every clock tick: only a change of cues, look or picture rebuilds the text.
-        let key = "\(cues.map(\.id))|\(look)|\(rect)|\(pictureHeight)"
+        let key = "\(cues.map(\.id))|\(look)|\(rect)|\(picture)|\(textHeight)|\(captionInsets.textMinimum)"
         guard key != textKey else { return }
         textKey = key
-        let height = min(max(12, pictureHeight * look.heightFraction), rect.height * 0.42)
+        let minimum = captionInsets.textMinimum * look.sizeFactor
+        let height = min(max(12, textHeight * look.heightFraction, minimum), rect.height * 0.42)
         let ink: UIColor = look.color == "yellow" ? UIColor(red: 1, green: 0.92, blue: 0.23, alpha: 1) : .white
         let base = UIFont.systemFont(ofSize: height, weight: .semibold)
         let shadow = NSShadow()
@@ -202,18 +207,15 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         let width = rect.width * 0.9
         let fitted = captions.sizeThatFits(CGSize(width: max(1, width - inset * 2), height: .greatestFiniteMagnitude))
         let box = CGSize(width: min(width, fitted.width + inset * 2), height: min(rect.height, fitted.height + inset))
-        let margin = rect.height * (look.position == "raised" ? 0.16 : 0.06)
         let placement = cues.lazy.compactMap(\.placement).first
-        var y = rect.maxY - margin - box.height
-        if let alignment = placement?.alignment {
-            if alignment >= 7 { y = rect.minY + rect.height * 0.06 } else if alignment >= 4 { y = rect.midY - box.height / 2 }
-        }
+        let y = CaptionGeometry.textY(height: box.height, alignment: placement?.alignment,
+                                      position: placement?.position?.y, raised: look.position == "raised",
+                                      picture: picture, available: rect)
         var x = rect.midX - box.width / 2
         if let point = placement?.position, (0...1).contains(point.x), (0...1).contains(point.y) {
-            x = min(max(rect.minX, rect.minX + point.x * rect.width - box.width / 2), rect.maxX - box.width)
-            y = min(max(rect.minY, rect.minY + point.y * rect.height - box.height), rect.maxY - box.height)
+            x = min(max(rect.minX, picture.minX + point.x * picture.width - box.width / 2), rect.maxX - box.width)
         }
-        captions.frame = CGRect(x: x, y: max(rect.minY, y), width: box.width, height: box.height)
+        captions.frame = CGRect(x: x, y: y, width: box.width, height: box.height)
     }
 
     /// Draws the active ASS/SSA track through libass; false when it is not one or libass is not built in.
@@ -240,7 +242,9 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         let pixels = CGSize(width: picture.width * scale, height: picture.height * scale)
         let edge = CaptionGeometry.reservedEdge(picture: picture, available: available).map { ($0 - picture.minY) * scale }
         guard let (image, box) = styled.render(key: "\(track.id)|\(track.isExternal)", header: header, fonts: engine.fontAttachments,
-                                                cues: cues, time: time, pixels: pixels, storage: coded, edge: edge) else {
+                                                cues: cues, time: time, pixels: pixels, storage: coded, edge: edge,
+                                                topEdge: available.minY > picture.minY ? (available.minY - picture.minY) * scale : nil,
+                                                minimumTextPixels: captionInsets.textMinimum * SubtitleAppearance.current.sizeFactor * scale) else {
             placedCaption.isHidden = true
             styledCaption.isHidden = true
             return true

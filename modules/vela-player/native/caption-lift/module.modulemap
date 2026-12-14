@@ -1,0 +1,5 @@
+module VelaCaptionLift {
+  header "CaptionLift.h"
+  header "CaptionAss.h"
+  export *
+}
