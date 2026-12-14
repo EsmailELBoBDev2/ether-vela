@@ -1464,6 +1464,73 @@ test('a Continue shelf brought back for one title cannot page; once a Home page 
   }
 });
 
+test('a page that lists a card twice draws it once on the shelf it completes', async () => {
+  const page = { items: [continueShelf([['film', 42], ['after', 9], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' })], continuation: 'exhausted' };
+  const { rows } = await restoredThenPaged('reconcile, then page', page);
+  expect(onContinue(rows)).toEqual([['film', 42], ['after', 9]]);
+});
+
+test('two Continue shelves brought back by one reconcile are both completed by their own pages', async () => {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const film = { titleId: 'film', positionSeconds: 42, finished: false };
+  const second = { titleId: 'second', positionSeconds: 55, finished: false };
+  f.home.watched(film);
+  const first = f.home.reconcile(film);
+  const held = await f.asked('ambient', 0);
+  f.home.watched(second);
+  const superseding = f.home.reconcile(second);
+  const fresh = await f.asked('ambient', 1);
+  const loading = f.home.load();
+  (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' } as unknown as Bootstrap);
+  await loading;
+  const paging = f.home.moreRows();
+  const page = await f.asked('page');
+  // The server keeps two Continue shelves, each with its own key.
+  const keyed = (titles: [string, number][], id: string, more: object = {}) => ({ ...continueShelf(titles, more), id, key: id });
+  const stale = (withOther(0, 'stale') as unknown as { rows: unknown[] }).rows[1];
+  fresh.resolve({ ...bootstrap, rows: [keyed([['second', 55]], 'continue-b'), keyed([['film', 42]], 'continue-a'), stale] });
+  held.resolve(withOther(42, 'stale'));
+  await Promise.all([first, superseding]);
+  expect(shelves(f.box.get().home.value!.rows).sort()).toEqual([['continue-a', ['film']], ['continue-b', ['second']], ['latest', ['latest']]]);
+  page.resolve({ items: [keyed([['film', 42], ['after', 9]], 'continue-a', { continuation: 'more', nextCursor: 'continue-a-2' })], continuation: 'exhausted' });
+  await paging;
+  const rows = f.box.get().home.value!.rows;
+  expect(shelves(rows).sort()).toEqual([['continue-a', ['film', 'after']], ['continue-b', ['second']], ['latest', ['latest']]]);
+  expect(rows.find(row => row.id === 'continue-a')!.nextCursor).toBe('continue-a-2');
+});
+
+test('a page in flight keeps a mark, a removal or a finish made while it was out, even past a stop\'s lifetime', async () => {
+  const changes: [string, (f: ReturnType<typeof interleaving>) => void, (string | number)[][], [number, boolean][]][] = [
+    ['marked played', f => f.home.changed('after', { played: true }), [['film', 42]], []],
+    ['removed', f => f.home.changed('after', { continueWatching: false }), [['film', 42]], []],
+    ['finished here', f => f.home.watched({ titleId: 'after', positionSeconds: 100, finished: true }), [['film', 42], ['after', 0]], [[0, true]]],
+  ];
+  for (const [name, change, continuing, after] of changes) {
+    const clock = { now: 0 };
+    const f = interleaving(0, clock, progressBootstrap());
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const reconciling = f.home.reconcile(stop);
+    const read = await f.asked('ambient');
+    const loading = f.home.load();
+    (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' } as unknown as Bootstrap);
+    await loading;
+    read.resolve(withOther(42, 'stale'));
+    await reconciling;
+    clock.now += LEDGER_MS + 1;
+    const paging = f.home.moreRows();
+    const page = await f.asked('page');
+    change(f);
+    page.resolve({ items: [continueShelf([['film', 42], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' })], continuation: 'exhausted' });
+    await paging;
+    const rows = f.box.get().home.value!.rows;
+    const drawn = rows.flatMap(row => row.items).filter(card => card.id === 'after').map(card => [card.progressSeconds, card.played]);
+    expect({ name, continuing: onContinue(rows), after: drawn }).toEqual({ name, continuing, after });
+  }
+});
+
 test('a Home read that adopts a layout ends a shelf\'s stand-in role: a later page does not replace the server\'s own shelf', async () => {
   const f = interleaving(0, { now: 0 }, progressBootstrap());
   await f.home.ensure();

@@ -182,6 +182,7 @@ export class Home {
     this.ledger.clear();
     this.shownStops.clear();
     this.standIns.clear();
+    this.paging = undefined;
     this.confirmed = this.dirty = 0;
     this.marks.clear();
     this.removed.clear();
@@ -505,6 +506,8 @@ export class Home {
    * and every title they were brought back with. A Home page bringing the server's shelf (the same
    * id or key) completes one in place. Cleared whenever a read's layout is adopted. */
   private readonly standIns = new Map<string, { key?: string; titles: Set<string> }>();
+  /** When the Home page in flight was asked for: it keeps the stops, marks and removals made since, as a read does. */
+  private paging: number | undefined;
 
   private readonly artworkReads = new Map<string, Promise<Card>>();
 
@@ -571,7 +574,7 @@ export class Home {
   }
 
   private retire(): void {
-    const oldest = Math.min(...this.reads.keys());
+    const oldest = Math.min(...this.reads.keys(), this.paging ?? Infinity);
     const now = this.clock();
     let dependent = oldest;
     for (const [id, stop] of this.ledger) {
@@ -765,11 +768,12 @@ export class Home {
           // A shelf brought back for its titles alone goes again if the projection emptied it; it
           // stands in for the server's shelf, with the titles it was brought back with, until a
           // read's layout is adopted or a Home page completes it.
-          const added = home.value && joined && joined.rows.length > home.value.rows.length ? joined.rows.findIndex(row => !home.value!.rows.includes(row)) : -1;
-          if (added >= 0) this.standIns.set(joined!.rows[added]!.id, { key: joined!.rows[added]!.key, titles: new Set() });
+          const shown = new Set(home.value?.rows.map(row => row.id));
+          const added = joined && joined !== home.value ? joined.rows.filter(row => !shown.has(row.id)) : [];
+          for (const row of added) this.standIns.set(row.id, { key: row.key, titles: new Set() });
           if (whole) this.standIns.clear();
           for (const row of joined?.rows ?? []) for (const card of this.standIns.has(row.id) ? row.items : []) this.standIns.get(row.id)!.titles.add(card.id);
-          if (next && added >= 0 && !next.rows[added]?.items.length) next = { ...next, rows: next.rows.filter((_, index) => index !== added) };
+          if (next && added.length) next = { ...next, rows: next.rows.filter((row, index) => row.items.length || !added.includes(joined!.rows[index]!)) };
           return this.withLate({ ...home, value: next, progressRevision: home.progressRevision + 1, ...(next !== home.value ? this.paged(home, next) : {}) });
         });
         // Shelves read again may now be all hidden: a read-on, without a new Home read for it.
@@ -926,7 +930,7 @@ export class Home {
     const epoch = this.session.epoch;
     const cursor = model.nextCursor;
     const trusted = this.trusted;
-    const start = this.publication;
+    const start = this.paging = this.publication;
     this.box.update('home', home => ({ ...home, moreRows: 'loading' }));
     let connection: Connection | undefined;
     try {
@@ -953,7 +957,7 @@ export class Home {
           this.standIns.delete(id);
           const current = shown.find(other => other.id === id);
           const held = new Set(current?.items.map(card => card.id));
-          const items = [...current?.items ?? [], ...row.items.filter(card => !held.has(card.id) && !standIn.titles.has(card.id))];
+          const items = [...current?.items ?? [], ...row.items.filter(card => !held.has(card.id) && !standIn.titles.has(card.id) && !!held.add(card.id))];
           const drawn = current && drawnAs(current);
           const completed: Row = { ...row, items, ...(drawn && drawn !== (row.key ?? row.id) ? { drawnAs: drawn } : {}) };
           const next = this.project({ ...home.value, hero: [], heroActions: [], rows: [completed] }, start, new Map()).rows[0]!;
@@ -969,6 +973,8 @@ export class Home {
       if (epoch !== this.session.epoch) return;
       if (connection && await this.session.relocatePlex?.(connection, epoch, error)) return;
       if (epoch === this.session.epoch) this.box.update('home', home => ({ ...home, moreRows: 'failed' }));
+    } finally {
+      if (this.paging === start) this.paging = undefined;
     }
   }
 
