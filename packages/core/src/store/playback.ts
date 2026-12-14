@@ -1,4 +1,5 @@
 import type { Downloads } from './downloads';
+import { adaptiveVodPolicy } from '../adaptive-vod';
 import { adaptivePath, playerAdapts } from '../delivery';
 import { discReachedEnd } from '../disc/playback-end';
 // Playback: the plan for a title, extra or channel; following the session while it plays (the
@@ -180,6 +181,7 @@ interface Intent {
   fresh?: boolean;
   liveResume?: LiveResume;
   resumeAutomatic?: boolean;
+  recoveryBitrateBps?: number;
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
 }
@@ -544,6 +546,8 @@ export class Playback {
         reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client: this.session.client, idempotencyKey: intent.key });
       } else {
         mark?.('start_request');
+        const client = target.kind === 'title' && target.audio ? this.session.audioClient : this.session.client;
+        const recoveryBitrateBps = intent.recoveryBitrateBps;
         const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
             : target.kind === 'programme' ? { channelId: target.channelId, ...(target.range ?? { programmeId: target.id, ...(target.from ? { from: target.from } : {}) }) }
@@ -553,7 +557,9 @@ export class Playback {
           ...(target.kind === 'title' && target.versionId ? { versionId: target.versionId } : {}),
           ...(target.kind === 'title' && target.context && this.session.features?.playContexts?.available ? { context: target.context } : {}),
           ...(target.kind === 'title' && target.audioTrackId && !this.recovering ? { audioTrackId: target.audioTrackId } : {}),
-          client: target.kind === 'title' && target.audio ? this.session.audioClient : this.session.client,
+          client: recoveryBitrateBps === undefined ? client : {
+            ...client, maxBitrate: Math.min(client.maxBitrate ?? Infinity, recoveryBitrateBps),
+          },
           idempotencyKey: intent.key,
         }, mark, intent.playActionId);
         showIdLookup = lookupShow?.();
@@ -789,7 +795,7 @@ export class Playback {
     if (this.watch?.target !== watchOf(watchTarget)) this.watch = { target: watchOf(watchTarget), session: '', restarts: 0 };
     this.watch.session = plan.sessionId;
     this.watch.sessionPresented = false;
-    this.stall = stallWatch(Date.now(), this.watch.restarts);
+    this.stall = stallWatch(Date.now(), this.watch.restarts, intent.recoveryBitrateBps);
     this.begin(plan);
     if (this.watch.restarts && hasResumePosition(target) && target.positionSeconds !== undefined && !intent.liveResume) {
       this.offer({ ...evidenceOf(plan, CONFIRMED), seconds: target.positionSeconds });
@@ -1182,6 +1188,8 @@ export class Playback {
       return;
     }
     console.warn(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
+    const recoveryBitrateBps = stalled && current.target.kind === 'title' && !this.fixedQuality &&
+      adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
     this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1, presented: this.watch?.presented };
     this.stall = undefined;
     this.recovering = true;
@@ -1213,7 +1221,7 @@ export class Playback {
     if (endedPlan) this.refreshHeld(endedPlan);
     this.patch({ phase: 'preparing', plan: null, ...(hasResumePosition(target) ? { target } : {}), error: '', errorClass: '', retryAfterSeconds: 1, versions: null });
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport);
+      recoveryBitrateBps, resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport);
   }
 
   private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned, stallReport?: Promise<V.Ack | undefined>): void {

@@ -9,7 +9,7 @@ import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoic
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionRowStatus, versionStereoLabel } from '../versions';
-import { playbackSettingsGroups } from '../playback-settings';
+import { playbackSettingsGroups, videoUpscalingRow } from '../playback-settings';
 
 export type MenuName = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep';
 
@@ -287,6 +287,9 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   const source = convertedFrom(groups.versions, selectedVersionId, view.playingLabel);
   const elsewhere = playingElsewhere(groups.versions, view.playingVersionId, view.playingLabel);
   const autoReason = autoSelectionReasonText(plan?.autoSelectionReason);
+  const upscalingChoice = view.output.find(choice => choice.name === 'aiUpscaling');
+  const upscaling = videoUpscalingRow(upscalingChoice && upscalingChoice.value === 'on',
+    enabled => send({ type: 'outputPreference', value: `aiUpscaling=${enabled ? 'on' : 'off'}` }), !blocked);
   const adaptiveReason = adaptiveUnavailableNote(plan);
   const convertedTitle = source ? msg('player.quality.convertedFrom', { version: source }) : msg('player.quality.convertedFromCurrent');
   const hasConversions = view.qualityAuto || converted.length > 0 || !!serverStream;
@@ -318,6 +321,8 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     !view.qualities.length && !view.qualityAuto && !serverStream ? (
       <ChoiceRow key="current" look={look} name={view.quality || view.path} selected enabled={false} onChoose={() => undefined} />
     ) : null,
+    ...(upscaling ? [<SegmentRow key={upscaling.id} look={look} name={upscaling.name} enabled={upscaling.enabled}
+      current={upscaling.current} options={upscaling.choices} onPick={upscaling.pick} />] : []),
   ];
 }
 

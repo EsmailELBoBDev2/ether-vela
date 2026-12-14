@@ -180,6 +180,52 @@ infoCase('Quality opens directly without a Back row or Info switch', async (page
   await expect(screen.getByTestId('player-quality-button')).toBeFocused();
 });
 
+test('playback shortcuts work after clicking a player button', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const watch = '/__admin/download-watch/title-1-1';
+  const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), watch);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  try {
+    await app.open('/vela/watch/title-1-1?positionSeconds=0');
+    await page.evaluate(() => Reflect.set(globalThis, Symbol.for('vela.e2e.reportMediaMute'), true));
+    await waitForVideoPlayback(browser, screen);
+    await page.mouse.move(720, 700);
+    const mute = page.getByTestId('player-mute');
+    const media = () => videoState(browser);
+    const muted = (await media()).muted;
+    await tabTo(page, mute);
+    await page.keyboard.press('Space');
+    await expect.poll(async () => (await media()).muted).toBe(!muted);
+    expect((await media()).paused).toBe(false);
+
+    await mute.click();
+    await expect.poll(async () => (await media()).muted).toBe(muted);
+    await page.keyboard.press('Space');
+    await expect.poll(async () => (await media()).paused).toBe(true);
+    expect((await media()).muted).toBe(muted);
+
+    const position = Math.round((await media()).position);
+    for (const [key, offset] of [['ArrowRight', 10], ['ArrowLeft', 0], ['l', 10], ['j', 0]] as const) {
+      await page.keyboard.press(key);
+      await expect.poll(async () => {
+        const state = await media();
+        return { position: Math.round(state.position), seeking: state.seeking };
+      }).toEqual({ position: position + offset, seeking: false });
+    }
+    await page.keyboard.press('m');
+    await expect.poll(async () => (await media()).muted).toBe(!muted);
+    await page.keyboard.press('k');
+    await expect.poll(async () => (await media()).paused).toBe(false);
+    await page.keyboard.press('f');
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  } finally {
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path: watch, saved })).toBe(200);
+  }
+});
+
 infoCase('Info sits at the trailing edge of the top bar', async (page, screen) => {
   const bar = page.getByTestId('player-top-bar');
   await expect(screen.getByTestId('player-info-button')).toBeVisible();

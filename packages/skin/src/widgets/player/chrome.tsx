@@ -23,7 +23,7 @@ import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromM
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
-import { StatsOverlay } from './stats-overlay';
+import { STATS_CLOSE, StatsOverlay } from './stats-overlay';
 import { statsCardPlace } from './performance';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
@@ -137,6 +137,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // Closing the card with its X focused (its own press, Back or Escape) hands focus to the bar's Close while
   // the bar stands; with the controls at rest nothing visible could take it, so focus is left alone.
   const statsCloseFocused = useRef(false);
+  const statsCloseReturn = useRef(false);
   const leaveStats = useRef(() => {});
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info, escapeFirst);
   const view = useMemo(() => {
@@ -456,11 +457,27 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       });
     });
   };
-  useEffect(() => () => cancelAnimationFrame(statsReveal.current.frame), []);
-  const statsShown = statsWanted && (statsClear || !onCaptionInsets);
+  useEffect(() => () => {
+    cancelAnimationFrame(statsReveal.current.frame);
+    statsReveal.current.frame = 0;
+  }, []);
+  // With no captions there is nothing to wait for.
+  const statsShown = statsWanted && (statsClear || !onCaptionInsets || !view.subtitleId);
   escapeFirst.current = statsShown || opened !== null || showUpNext;
-  // The X is gone or display-only now: it no longer holds focus.
-  if (!statsShown || !chromeUp) statsCloseFocused.current = false;
+  // The X is gone or display-only now: it no longer holds focus. If the card is only waiting for captions to
+  // move, the X takes focus back when it returns.
+  if (!statsShown || !chromeUp) {
+    if (statsCloseFocused.current && chromeUp && statsWanted) statsCloseReturn.current = true;
+    statsCloseFocused.current = false;
+  }
+  if (!statsWanted || !chromeUp) statsCloseReturn.current = false;
+  useEffect(() => {
+    if (!statsShown || !chromeUp || !statsCloseReturn.current) return;
+    statsCloseReturn.current = false;
+    const active = globalThis.document?.activeElement;
+    // Leave focus that has since moved to another control where it is.
+    if (!active || active === globalThis.document.body) focusPlayerButton(STATS_CLOSE);
+  }, [statsShown, chromeUp]);
   const cursorHidden = hidesPlayerCursor({
     playing: view.playing, chromeUp, menuOpen: opened !== null,
     sheetOpen: info || showUpNext, failed: !!failed || !!state.actionError,
@@ -629,6 +646,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => popMenu('route'),
+    close: state.close,
     backAction,
     closeInfo, infoOpen: info,
     statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
@@ -835,21 +853,24 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     left: frame.left + statsBounds.left, right: frame.left + statsBounds.right,
     top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height,
   } : undefined;
-  const room = statsEligible && statsRect && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, statsRect, controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
-    state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top,
-  !view.subtitleId || captionColumns(subtitleTrack)) : undefined;
+  const columns = !view.subtitleId || captionColumns(subtitleTrack);
+  const room = statsEligible && statsRect && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, statsRect,
+    controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
+      state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, castBounds?.top, columns) : undefined;
   const crowded = (!!statsBounds && statsPlace === null) || room === null;
   useLayoutEffect(() => setStatsCrowded(crowded), [crowded]);
   const statsRoom = statsWanted && room ? room : null;
-  // Whether captions placed with these insets stay out of the card's area.
-  const clearOfStats = (given: CaptionInsets | null) => !!statsRoom && !!statsRect && captionsClear(given, picture, statsRect);
+  // Whether captions placed with these insets stay out of the card's area. Authored cues keep their x, so only
+  // clearance above or below counts for them. With no captions selected there is nothing to clear.
+  const clearOfStats = (given: CaptionInsets | null) => !!statsRoom && (!view.subtitleId
+    || (!!statsRect && captionsClear(given, picture, statsRect, columns)));
   const clearOfStatsRef = useRef(clearOfStats);
   clearOfStatsRef.current = clearOfStats;
   // The captions still reach into the card's place: reserve its room at once rather than animating.
   const statsReserve = !!statsRoom && !clearOfStats(captionCurrent.current);
   useLayoutEffect(() => markStatsClear(clearOfStats(captionCurrent.current)), [
     statsRoom?.left, statsRoom?.right, statsRoom?.top, statsRoom?.bottom, statsRect?.left, statsRect?.right, statsRect?.top,
-    statsRect?.bottom, picture.left, picture.right, picture.top, picture.bottom]);
+    statsRect?.bottom, picture.left, picture.right, picture.top, picture.bottom, columns, !view.subtitleId]);
   const { left, right, top: captionTop, bottom } = statsRoom
     || captionInsets(picture, video, controlsTop, panels, castBounds?.top, controlsBottom);
   useLayoutEffect(() => {

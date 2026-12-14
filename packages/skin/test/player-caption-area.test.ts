@@ -128,3 +128,12 @@ test('captions are clear of the card only once their area no longer meets it', (
   expect(captionsClear({ left: 256, right: 75, top: 0, bottom: 80 }, phone, card)).toBe(true);
   expect(captionsClear({ left: 75, right: 75, top: 0, bottom: 290 }, phone, card)).toBe(true);
 });
+
+test('an authored cue is clear of the card only above or below it, never beside it', () => {
+  const phone = { left: 0, top: 0, right: 844, bottom: 390 };
+  const card = { left: 40, top: 108, right: 246, bottom: 210 };
+  const column = { left: 256, right: 75, top: 0, bottom: 80 };
+  expect(captionsClear(column, phone, card, true)).toBe(true);
+  expect(captionsClear(column, phone, card, false)).toBe(false);
+  expect(captionsClear({ left: 75, right: 75, top: 220, bottom: 80 }, phone, card, false)).toBe(true);
+});

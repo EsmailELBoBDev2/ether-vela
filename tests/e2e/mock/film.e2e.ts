@@ -924,7 +924,7 @@ describe('Film deterministic release gate', () => {
       await admin(browser, 'sidecar', { enabled: false });
     }
   });
-  test('a retryable preparation_pending start shows the preparation countdown', async ({ app, browser, screen }) => {
+  test('a retryable preparation_pending start shows a plain Preparing heading with no countdown', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
@@ -932,7 +932,7 @@ describe('Film deterministic release gate', () => {
       expect(await admin(browser, 'faults', { videoStartPending: 2 })).toBe(200);
       await app.open(`/vela/watch/${title}?positionSeconds=0`);
       await expect(screen.getByTestId('vela-launch')).toBeHidden();
-      await expect(screen.getByTestId('player-preparing')).toHaveText(/Preparing… retrying in \d+s/);
+      await expect(screen.getByTestId('player-status-heading')).toHaveText(/^Preparing…$/);
       await expect(screen.getByTestId('player-retrying')).toBeHidden();
       await app.screenshot('film-preparation-pending');
       await waitForVideoReady(browser, screen);
@@ -962,6 +962,73 @@ describe('Film deterministic release gate', () => {
       await screen.getByRole('button', 'Close player').tap();
     } finally {
       await admin(browser, 'faults', { videoStartPreparing: 0 });
+    }
+  });
+
+  test('a retryable start that is not the server preparing still says Retrying, then plays', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      expect(await admin(browser, 'faults', { videoStartBusyOnce: true })).toBe(200);
+      await app.open(`/vela/watch/${title}?positionSeconds=0`);
+      await expect(screen.getByTestId('player-retrying')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('player-status-heading')).toHaveText(/^Retrying…$/);
+      await expect(screen.getByText('The server is busy.', { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('player-preparing')).toBeHidden();
+      await app.screenshot('film-start-retrying');
+      await waitForVideoReady(browser, screen);
+      expect(await browser.evaluate(async () => ((await (await fetch('/__admin/faults')).json()) as { videoStartBusyOnce: boolean }).videoStartBusyOnce)).toBe(false);
+      await screen.getByRole('button', 'Close player').tap();
+    } finally {
+      expect(await admin(browser, 'faults', { videoStartBusyOnce: false })).toBe(200);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
+  test('a version switch waiting on the server says Preparing while it prepares and Retrying when no stream is free', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const refusal = (versionId: string) => page.waitForResponse(response => {
+      const request = response.request();
+      if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/commands')) return false;
+      const command = request.postDataJSON();
+      return command.kind === 'version' && command.versionId === versionId && response.status() === 503;
+    });
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${title}-0000-4000-8000-000000000001`);
+      await waitForVideoPlayback(browser, screen);
+      const notice = screen.getByTestId('player-version-notice');
+
+      // The archived release is fetched on first request: the server answers 503 version_preparing once.
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-quality-button').tap();
+      const archived = screen.getByRole('radio', /^4K HDR10 Blu-ray/);
+      const preparing = refusal(`${title}-0000-4000-8000-000000000003`);
+      await archived.tap();
+      expect(await (await preparing).json()).toMatchObject({ error: { code: 'version_preparing', retry: { allowed: true } } });
+      await expect(notice).toHaveText(/^Preparing…$/);
+      await expect(archived).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
+      await expect(notice).toBeHidden();
+
+      // No free stream: a capacity refusal the server allows to be retried after three seconds.
+      expect(await admin(browser, 'faults', { versionSwitchCapacityOnce: true })).toBe(200);
+      const web = screen.getByRole('radio', /^1080p WEB-DL/);
+      const busy = refusal(`${title}-0000-4000-8000-000000000002`);
+      await web.tap();
+      expect(await (await busy).json()).toMatchObject({ error: { code: 'playback_capacity', retry: { allowed: true, afterSeconds: 3 } } });
+      await expect(notice).toHaveText(/^Retrying…$/);
+      await app.screenshot('film-version-switch-retrying');
+      await expect(web).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
+      await expect(notice).toBeHidden();
+      await waitForVideoPlayback(browser, screen);
+    } finally {
+      expect(await admin(browser, 'faults', { versionSwitchCapacityOnce: false })).toBe(200);
+      await app.open('/vela/');
+      await restore();
     }
   });
 

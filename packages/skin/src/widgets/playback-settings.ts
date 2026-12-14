@@ -41,7 +41,19 @@ export interface PlaybackSettingsActions {
   setEpisodeSpoiler(key: keyof EpisodeSpoilerSettings, value: boolean): void;
 }
 
-export interface SettingRow { id: string; name: string; choices: SettingChoice[]; current: string; enabled: boolean; pick(value: string): void }
+export interface SettingRow { id: string; name: string; note?: string; choices: SettingChoice[]; current: string; enabled: boolean; pick(value: string): void }
+
+export function videoUpscalingRow(enabled: boolean | null | undefined, pick: (enabled: boolean) => void, available = true): SettingRow | undefined {
+  if (enabled == null) return undefined;
+  return {
+    id: 'aiUpscaling', name: msg('player.aiUpscaling'), current: enabled ? 'on' : 'off', enabled: available,
+    note: msg('player.aiUpscalingBattery'),
+    choices: [{ value: 'off', label: msg('ui.off') }, { value: 'on', label: msg('ui.on') }],
+    pick: value => {
+      if (available && (value === 'on' || value === 'off') && (value === 'on') !== enabled) pick(value === 'on');
+    },
+  };
+}
 
 export interface SettingsGroup { id: string; title: string; note?: string; rows: SettingRow[] }
 
@@ -99,7 +111,7 @@ export function upNextCountdownRow(choices: PlaybackChoices, setChoice: SetPlayb
 const spoilerKeys = ['hideEpisodeStills', 'hideEpisodeSummaries', 'hideEpisodeNames'] as const;
 
 /** The Settings screen's groups, in order. A later group (Languages) is appended here. */
-export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean, surface?: DisplayMatchingSettings | 'player'): SettingsGroup[] {
+export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean, surface?: DisplayMatchingSettings | 'player', upscaling?: SettingRow): SettingsGroup[] {
   const displayMatching = surface === 'player' ? undefined : surface;
   const streaming = (network: keyof StreamingSettings): SettingRow => ({
     id: `streaming-${network}`, name: streamingNetworkName(network, tv), choices: streamingChoices(), current: settings.streaming[network], enabled: true,
@@ -119,6 +131,7 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
     { id: 'playback', title: msg('ui.playback'),
       note: displayMatching?.error ? msg('player.displayMatchingError') : displayMatching?.choices ? msg('player.displayMatchingNextTitle') : undefined,
       rows: [
+      ...(upscaling ? [upscaling] : []),
       ...playbackChoiceRows(settings, setChoice),
       upNextCountdownRow(settings, setChoice, settings.autoplayNext),
       { id: 'showCastWhenPaused', name: msg('player.showCastWhenPaused'), choices: toggleChoices,

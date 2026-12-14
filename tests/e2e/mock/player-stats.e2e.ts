@@ -119,9 +119,9 @@ const chromeUp = async (page: Page) => {
 };
 
 /** Watches the pinned card and an authored cue on every frame until the card has been up for `after` ms (or
- * `limit` passes): the worst overlap seen, and the overlap read at the moment the card is revealed, before
- * the browser paints it. */
-const watchCardOverCue = (page: Page, limit: number, after = CAPTION_MOVE_MS + 300) => page.evaluate(async ({ limit, after }) => {
+ * `limit` passes): the worst overlap seen, the overlap read at the moment the card is revealed, before the
+ * browser paints it, and the last frame read. With `width`, frames before the window reaches it do not count. */
+const watchCardOverCue = (page: Page, limit: number, width?: number, after = CAPTION_MOVE_MS + 300) => page.evaluate(async ({ limit, width, after }) => {
   const surface = () => {
     for (const element of document.querySelectorAll('[data-testid="watch-stage"] *')) {
       const found = element.shadowRoot?.querySelector<HTMLCanvasElement>('canvas[data-vela-subtitle]');
@@ -150,14 +150,18 @@ const watchCardOverCue = (page: Page, limit: number, after = CAPTION_MOVE_MS + 3
   };
   // Read the moment the card is revealed, before the browser paints that change.
   let reveal = null as { painted: number; covered: number } | null;
-  const observer = new MutationObserver(() => { reveal ??= ink(); });
+  const counting = () => width === undefined || window.innerWidth === width;
+  const observer = new MutationObserver(() => { if (counting()) reveal ??= ink(); });
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-testid'] });
   const start = performance.now();
   let seen: number | undefined, frames = 0, worst = 0;
+  let last = null as { painted: number; covered: number } | null;
   try {
     while (performance.now() - start < limit && (seen === undefined || performance.now() - seen < after)) {
       await new Promise(resolve => requestAnimationFrame(resolve));
+      if (!counting()) continue;
       const now = ink();
+      last = now;
       if (!now) continue;
       seen ??= performance.now();
       frames++;
@@ -166,8 +170,8 @@ const watchCardOverCue = (page: Page, limit: number, after = CAPTION_MOVE_MS + 3
   } finally {
     observer.disconnect();
   }
-  return { reveal, frames, worst };
-}, { limit, after });
+  return { reveal, frames, worst, last };
+}, { limit, width, after });
 
 async function pin(page: Page, screen: Screen) {
   await chromeUp(page);
@@ -800,8 +804,10 @@ test('an upper-left bitmap caption stays visible and clears pinned stats at 844x
     const before = (await ink()).painted;
     await pin(page, screen);
     await chromeUp(page);
-    await page.waitForTimeout(CAPTION_MOVE_MS + 200);
-    await expect.poll(async () => (await ink()).painted).toBeGreaterThan(0);
+    await expect.poll(async () => {
+      const now = await ink();
+      return !now.card && now.painted > 0;
+    }).toBe(true);
     await app.screenshot('bitmap-caption-chrome-up');
     const shown = await ink();
     // With the controls up a band below the card is too short for the cue, so the card yields.
@@ -825,15 +831,36 @@ test('an upper-left bitmap caption stays visible and clears pinned stats at 844x
     await chromeUp(page);
     expect((await ink()).card).toBe(false);
     const again = await watchCardOverCue(page, PLAYER_CHROME_IDLE_MS + 6000);
-    expect(again.reveal?.covered, JSON.stringify(again)).toBe(0);
+    expect(again.reveal, JSON.stringify(again)).not.toBeNull();
+    expect(again.reveal!.painted, JSON.stringify(again)).toBeGreaterThan(0);
+    expect(again.reveal!.covered, JSON.stringify(again)).toBe(0);
     expect(again.worst, JSON.stringify(again)).toBe(0);
-    // A narrower window moves both the card's room and the cue.
-    const resizing = watchCardOverCue(page, 3000);
+    // A narrower window moves both the card's room and the cue. Only frames at the new size count, and the
+    // card must be up over a painted cue at the end.
+    const resizing = watchCardOverCue(page, PLAYER_CHROME_IDLE_MS + 6000, 780);
     await page.setViewportSize({ width: 780, height: 390 });
     const resized = await resizing;
-    expect(resized.frames).toBeGreaterThan(0);
+    expect(resized.frames, JSON.stringify(resized)).toBeGreaterThan(0);
+    expect(resized.last?.painted, JSON.stringify(resized)).toBeGreaterThan(0);
     expect(resized.reveal?.covered ?? 0, JSON.stringify(resized)).toBe(0);
     expect(resized.worst, JSON.stringify(resized)).toBe(0);
+    // Switching from the plain text track, which can use a column beside the card, to the authored one,
+    // which keeps its x: the card may only return once the cue is above or below it.
+    const pick = async (name: RegExp) => {
+      await chromeUp(page);
+      await page.getByTestId('player-cc-button').click();
+      const choice = page.getByRole('radio', { name });
+      await choice.click();
+      await expect.poll(() => choice.getAttribute('aria-checked')).toBe('true');
+      await page.keyboard.press('Escape');
+      await expect(screen.getByTestId('player-menu')).toBeHidden();
+    };
+    await pick(/WebVTT/i);
+    await pick(/signs and songs/i);
+    const switched = await watchCardOverCue(page, PLAYER_CHROME_IDLE_MS + 6000);
+    expect(switched.last?.painted, JSON.stringify(switched)).toBeGreaterThan(0);
+    expect(switched.reveal?.covered ?? 0, JSON.stringify(switched)).toBe(0);
+    expect(switched.worst, JSON.stringify(switched)).toBe(0);
   } finally {
     await app.open('/vela/');
     await page.unroute(cue);

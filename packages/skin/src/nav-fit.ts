@@ -5,6 +5,37 @@
 // change it.
 import type { CssT, RNode } from './resolve';
 import type { Env } from './vocabulary';
+import { directionTargetEligible } from './web-direction';
+
+/** When a fitted row removes the focused More button, enter the first newly shown link. */
+export function listenForOverflowFocus(document: Document): () => void {
+  let observer: MutationObserver | undefined;
+  const clear = () => observer?.disconnect();
+  const focus = ({ target }: FocusEvent) => {
+    if (target === document.body) return;
+    clear();
+    if (!(target instanceof HTMLElement) || target.dataset.velaNavDestination !== 'more') return;
+    const nav = target.closest('nav, [role="navigation"]');
+    if (!nav) return;
+    const visible = () => Array.from(nav.querySelectorAll<HTMLElement>('[data-vela-nav-destination]'))
+      .filter(el => el.dataset.velaNavDestination !== 'more' && directionTargetEligible(el));
+    const shown = new Set(visible().map(el => el.dataset.velaNavDestination));
+    observer = new MutationObserver(() => {
+      if (directionTargetEligible(target)) return;
+      clear();
+      if (document.activeElement !== document.body && document.activeElement !== target) return;
+      visible().find(el => !shown.has(el.dataset.velaNavDestination))?.focus({ preventScroll: true });
+    });
+    observer.observe(nav, { childList: true, subtree: true });
+  };
+  document.addEventListener('focusin', focus);
+  document.addEventListener('pointerdown', clear, true);
+  return () => {
+    clear();
+    document.removeEventListener('focusin', focus);
+    document.removeEventListener('pointerdown', clear, true);
+  };
+}
 
 /** The first paint keeps Home on the strip and puts the other destinations behind More. */
 export function initialNavOverflow({ navigation, libraries, canLive }: Pick<Env, 'navigation' | 'libraries' | 'canLive'>): string[] {

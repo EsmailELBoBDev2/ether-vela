@@ -7,7 +7,7 @@ import { PlayerSettings, initialPlayerSettings } from '../../core/src/store/play
 import { StateBox } from '../../core/src/store/state';
 import type { VelaState } from '../../core/src/store';
 import type { Session } from '../../core/src/store/session';
-import { playbackSettingsGroups, type SettingRow } from '../src/widgets/playback-settings';
+import { playbackSettingsGroups, videoUpscalingRow, type SettingRow } from '../src/widgets/playback-settings';
 
 const store = () => {
   const box = new StateBox({ playerSettings: initialPlayerSettings } as VelaState);
@@ -104,4 +104,33 @@ test('the player shares the eleven playback rows and their dependencies with Set
   expect(player().filter(row => !row.enabled).map(row => row.id)).toEqual(['still-watching', 'upNextSeconds']);
   groups()[2]!.rows[0]!.pick('automatic');
   expect(player().find(row => row.id === 'skipIntro')!.current).toBe('automatic');
+});
+
+test('Settings shows the battery note and opt-in choice only after the host reports support', () => {
+  const { box, settings } = store();
+  const playbackRows = (preference: boolean | null | undefined) =>
+    playbackSettingsGroups(box.get().playerSettings, settings, false, undefined, videoUpscalingRow(preference, () => {}))
+      .find(group => group.id === 'playback')!.rows;
+  for (const unavailable of [null, undefined]) {
+    expect(playbackRows(unavailable).some(row => row.id === 'aiUpscaling')).toBe(false);
+  }
+  expect(playbackRows(false).find(row => row.id === 'aiUpscaling')).toMatchObject({
+    name: 'AI video upscaling', note: 'May use more battery.', current: 'off',
+  });
+  expect(playbackRows(true).find(row => row.id === 'aiUpscaling')?.current).toBe('on');
+});
+
+test('AI video upscaling writes only a changed choice', () => {
+  const picked: boolean[] = [];
+  const pick = (enabled: boolean) => picked.push(enabled);
+  expect(videoUpscalingRow(null, pick)).toBeUndefined();
+  expect(videoUpscalingRow(undefined, pick)).toBeUndefined();
+  const row = videoUpscalingRow(false, pick)!;
+  expect(row).toMatchObject({ name: 'AI video upscaling', current: 'off', enabled: true });
+  row.pick('720p');
+  row.pick('off');
+  videoUpscalingRow(false, pick, false)!.pick('on');
+  row.pick('on');
+  videoUpscalingRow(true, pick)!.pick('off');
+  expect(picked).toEqual([true, false]);
 });

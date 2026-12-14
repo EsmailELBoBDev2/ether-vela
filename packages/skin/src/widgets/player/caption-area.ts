@@ -66,10 +66,11 @@ export function statsCaptionRoom(picture: CaptionRect, video: CaptionRect, contr
   return fits(side) ? side : null;
 }
 
-/** Whether captions placed with the insets the renderer was given stay out of `area` (stage coordinates). */
-export function captionsClear(given: CaptionInsets | null, picture: CaptionRect, area: CaptionRect): boolean {
+/** Whether captions placed with the insets the renderer was given stay out of `area` (stage coordinates).
+ * Without `columns` the cues keep their authored x, so only clearance above or below counts. */
+export function captionsClear(given: CaptionInsets | null, picture: CaptionRect, area: CaptionRect, columns = true): boolean {
   if (!given) return false;
-  return picture.left + given.left >= area.right - 0.5 || picture.right - given.right <= area.left + 0.5 ||
+  return (columns && (picture.left + given.left >= area.right - 0.5 || picture.right - given.right <= area.left + 0.5)) ||
     picture.top + given.top >= area.bottom - 0.5 || picture.bottom - given.bottom <= area.top + 0.5;
 }
 
