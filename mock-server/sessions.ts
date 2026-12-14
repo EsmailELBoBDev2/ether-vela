@@ -1,7 +1,7 @@
 import { cloneJson } from '@vela/protocol/clone-json';
 import type { LiveEventRef, PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand, SessionEvent, SessionSnapshot } from '@vela/protocol/types';
 import { faults, mediaRoot, fixtureDurationSeconds, originalFixture } from './media';
-import { liveWindow, videoOnlyLive } from './live';
+import { liveWindow, liveFaults, plutoWindow, videoOnlyLive } from './live';
 import { refreshLive } from './catch-up';
 import { imageSubtitleFixture, imageSubtitleTrack } from './image-subtitles';
 import { mseFixture } from './mse';
@@ -161,7 +161,8 @@ export function originalLost(s: Session, versionUnavailable = false): boolean {
 }
 const playingOf = (plan: PlaybackPlan) => ({ ...(plan.playingVersionId !== undefined ? { playingVersionId: plan.playingVersionId } : {}), ...(plan.playingLabel !== undefined ? { playingLabel: plan.playingLabel } : {}) });
 export function snapshot(s: Session): SessionSnapshot {
-  return { ...playingOf(s.plan), ...(s.liveEvent !== undefined ? { liveEvent: s.liveEvent } : {}), cursor: String(s.plan.revision), revision: s.plan.revision, plan: s.plan, publishedRanges: s.plan.live ? [{ startSeconds: liveWindow().windowStartSeconds, endSeconds: liveWindow().liveEdgeSeconds }] : s.plan.paths.length ? [{ startSeconds: 0, endSeconds: s.plan.durationSeconds ?? fixtureDurationSeconds }] : [], lastObservationSequence: s.sequence };
+  const live = s.plan.live && (s.plan.paths[0]?.sourceId === 'synthetic-pluto' ? plutoWindow() : liveWindow());
+  return { ...playingOf(s.plan), ...(s.liveEvent !== undefined ? { liveEvent: s.liveEvent } : {}), cursor: String(s.plan.revision), revision: s.plan.revision, plan: s.plan, publishedRanges: live ? [{ startSeconds: live.windowStartSeconds, endSeconds: live.liveEdgeSeconds }] : s.plan.paths.length ? [{ startSeconds: 0, endSeconds: s.plan.durationSeconds ?? fixtureDurationSeconds }] : [], lastObservationSequence: s.sequence };
 }
 const encode = (event: SessionEvent) => new TextEncoder().encode(`id: ${event.cursor}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 export function publish(s: Session) {
@@ -277,6 +278,12 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     plan.audioTracks = videoOnlyLive ? [] : [tracks[0]];
     plan.selectedAudioTrackId = videoOnlyLive ? undefined : tracks[0].id;
     plan.subtitleTracks = []; plan.selectedSubtitleTrackId = null; plan.chapters = [];
+    if (liveFaults.pluto) {
+      plan.live = plutoWindow();
+      plan.paths[0] = { ...plan.paths[0]!, readiness: 'ready', sourceId: 'synthetic-pluto', timelineId: 'synthetic-pluto', url: `${base}/live/pluto/index.m3u8`, qualities: [] };
+      plan.audioTracks = [];
+      plan.selectedAudioTrackId = undefined;
+    }
     if (faults.audioOnlyChannel && request.channelId === 'channel-1') {
       plan.media = 'audio';
       plan.paths = [{ id: 'radio', kind: 'direct', transport: 'file', url: `${base}/radio.m4a`,
