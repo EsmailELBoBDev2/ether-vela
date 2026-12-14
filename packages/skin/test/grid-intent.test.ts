@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gridIntentFocus, gridIntentIndices } from '../src/grid-intent';
+import { gridIntentFocus, gridIntentIndices, stepGridIntent } from '../src/grid-intent';
 import { jumpFocusLoop } from '../src/widgets/library/jump-model';
 
 function setup(total = 200, more = true) {
@@ -362,4 +362,121 @@ test('the Jump panel does not pull back a viewer who moved on', () => {
   h.frame();
   expect(loop.settled).toEqual([true]);
   expect(h.targets).toEqual([0]);
+});
+
+/** The Android TV key bridge's reservation and exit for an intent grid (apps/vela/plugins/android-tv-keys.js:
+ * isVelaIntentKey, isVelaIntentEnd and velaGridStep), as the key event it sends. Left and Right resolve
+ * against the grid's layout direction; a press it keeps for the letters is the exit only when fresh, and
+ * a repeat there is consumed with neither flag. */
+function bridge(rtl: boolean, columns: number, total: number, strip: boolean) {
+  // `anchored`: the card still waits for the focus the grid requested (velaIntentAnchor), which keeps
+  // every direction reserved.
+  return (type: string, index: number, repeatCount = 0, anchored = false) => {
+    const step = type === 'left' ? (rtl ? 'forward' : 'backward') : type === 'right' ? (rtl ? 'backward' : 'forward') : type;
+    const within = step === 'up' ? index >= columns
+      : step === 'down' ? Math.floor(index / columns) < Math.floor((total - 1) / columns)
+      : step === 'backward' ? index % columns > 0
+      : step === 'forward' ? index + 1 < total && (index + 1) % columns !== 0
+      : false;
+    const reserved = within || anchored;
+    const end = !reserved && strip && step === 'forward' && (index + 1 >= total || (index + 1) % columns === 0);
+    return {
+      eventType: type, eventKeyAction: 0, repeatCount, focusTag: index + 1,
+      ...(reserved ? { gridIntent: true } : {}), ...(reserved && rtl ? { gridRtl: true } : {}),
+      ...(end && repeatCount === 0 ? { gridExit: true } : {}),
+    };
+  };
+}
+
+function mirrored(total: number, rtl: boolean, strip = true) {
+  const frames: (() => void)[] = [];
+  let exits = 0;
+  const grid = gridIntentFocus({
+    later: task => { frames.push(task); }, afterMount: task => { frames.push(task); }, window: () => {},
+    whenQuiet: () => {}, now: () => 0, afterDelay: () => {}, exit: () => { exits++; return true; },
+  });
+  grid.shape({ columns: 6, shown: total, total, more: false });
+  for (let index = 0; index < total; index++) grid.register(index, { requestTVFocus: () => {} }, index + 1);
+  const press = bridge(rtl, 6, total, strip);
+  // The viewer's arrow toward the row's end edge and back: Right and Left, mirrored in right to left.
+  const forward = rtl ? 'left' : 'right';
+  const backward = rtl ? 'right' : 'left';
+  return { grid, press, forward, backward, exits: () => exits, frame: () => { for (const task of frames.splice(0)) task(); } };
+}
+
+for (const rtl of [false, true]) {
+  const name = rtl ? 'right to left' : 'left to right';
+
+  test(`${name}: the end-ward arrow steps along a full row and a fresh press at its end goes to the letters`, () => {
+    const h = mirrored(24, rtl);
+    h.grid.focused(0);
+    expect(h.grid.key(h.press(h.forward, 0))).toBe(true);
+    expect(h.grid.pending).toEqual({ row: 0, column: 1 });
+    h.grid.focused(1);
+    h.frame();
+    // Back toward the start edge.
+    expect(h.grid.key(h.press(h.backward, 1))).toBe(true);
+    expect(h.grid.pending).toEqual({ row: 0, column: 0 });
+    h.grid.focused(0);
+    h.frame();
+    // The row's last card: a fresh press is the exit, a held one's repeats stay on the card.
+    h.grid.focused(5);
+    expect(h.grid.key(h.press(h.forward, 5, 3))).toBe(false);
+    expect(h.exits()).toBe(0);
+    expect(h.grid.pending).toBeNull();
+    expect(h.grid.key(h.press(h.forward, 5))).toBe(true);
+    expect(h.exits()).toBe(1);
+    // The start-ward arrow from the row's first card is not the exit and not reserved.
+    h.grid.focused(6);
+    expect(h.grid.key(h.press(h.backward, 6))).toBe(false);
+    expect(h.exits()).toBe(1);
+  });
+
+  test(`${name}: the last card of a partial row is its end`, () => {
+    const h = mirrored(15, rtl);
+    h.grid.focused(12);
+    expect(h.grid.key(h.press(h.forward, 12))).toBe(true);
+    expect(h.grid.pending).toEqual({ row: 2, column: 1 });
+    h.grid.focused(13);
+    h.frame();
+    expect(h.grid.key(h.press(h.forward, 13))).toBe(true);
+    h.grid.focused(14);
+    h.frame();
+    expect(h.grid.key(h.press(h.forward, 14, 1))).toBe(false);
+    expect(h.exits()).toBe(0);
+    expect(h.grid.key(h.press(h.forward, 14))).toBe(true);
+    expect(h.exits()).toBe(1);
+  });
+
+  test(`${name}: held repeats and a reversal move the pending cursor the way the host reserved them`, () => {
+    const h = mirrored(24, rtl);
+    h.grid.focused(0);
+    // Native focus stays on the first card while the cursor runs ahead.
+    for (let repeat = 0; repeat < 3; repeat++) expect(h.grid.key(h.press(h.forward, 0, repeat))).toBe(true);
+    expect(h.grid.pending).toEqual({ row: 0, column: 3 });
+    // The host reserves the reversal through its anchor (the card still waiting for focus).
+    expect(h.grid.key(h.press(h.backward, 0, 0, true))).toBe(true);
+    expect(h.grid.pending).toEqual({ row: 0, column: 2 });
+    // Unanchored, a start-ward press from the row's first card is the host's: the cursor is dropped.
+    expect(h.grid.key(h.press(h.backward, 0))).toBe(false);
+    expect(h.grid.pending).toBeNull();
+  });
+
+  test(`${name}: without the letters the row end is neither reserved nor an exit`, () => {
+    const h = mirrored(24, rtl, false);
+    h.grid.focused(5);
+    expect(h.press(h.forward, 5)).toEqual({ eventType: h.forward, eventKeyAction: 0, repeatCount: 0, focusTag: 6 });
+    expect(h.grid.key(h.press(h.forward, 5))).toBe(false);
+    expect(h.exits()).toBe(0);
+  });
+}
+
+test('a right-to-left step resolves Left forward and Right back; up and down are unchanged', () => {
+  const shape = { columns: 6, shown: 24, total: 24, more: false };
+  const at = { row: 1, column: 2 };
+  expect(stepGridIntent(at, 'left', shape, true)).toEqual({ row: 1, column: 3 });
+  expect(stepGridIntent(at, 'right', shape, true)).toEqual({ row: 1, column: 1 });
+  expect(stepGridIntent(at, 'left', shape)).toEqual({ row: 1, column: 1 });
+  expect(stepGridIntent(at, 'up', shape, true)).toEqual({ row: 0, column: 2 });
+  expect(stepGridIntent(at, 'down', shape, true)).toEqual({ row: 2, column: 2 });
 });
