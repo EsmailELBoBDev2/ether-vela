@@ -54,6 +54,7 @@ test('only dismissal replaces a dialog with a remaining page', () => {
   expect(reduceMenus(dismissed, 'show').dialogShown).toBe(true);
   const closed = reduceMenus(dismissed, 'route');
   expect(closed.stack).toEqual({ menu: null, focus: 'player-more-button' });
+  expect(reduceMenus(closed, 'dismiss')).toBe(closed);
   expect(reduceMenus(closed, open).stack).toEqual({ menu: 'more' });
 });
 
@@ -63,6 +64,7 @@ test('Back moves at most one level per press across dialog lifetimes', () => {
     if (!remaining) return;
     const next = (result: typeof initialMenus, shown: boolean) => visit(result, shown, remaining - 1);
     if (!state.stack.menu) {
+      expect(reduceMenus(state, 'dismiss')).toBe(state);
       next(reduceMenus(state, { toggle: 'more' }), false);
       return;
     }
