@@ -1531,6 +1531,30 @@ test('a page in flight keeps a mark, a removal or a finish made while it was out
   }
 });
 
+test('a title finished while a page is out stays finished when the page lands after a stop\'s lifetime has passed', async () => {
+  const clock = { now: 0 };
+  const f = interleaving(0, clock, progressBootstrap());
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const read = await f.asked('ambient');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' } as unknown as Bootstrap);
+  await loading;
+  read.resolve(withOther(42, 'stale'));
+  await reconciling;
+  const paging = f.home.moreRows();
+  const page = await f.asked('page');
+  // Finished here with no reconcile asked for, then the clock passes the stop's lifetime.
+  f.home.watched({ titleId: 'after', positionSeconds: 100, finished: true });
+  clock.now += LEDGER_MS + 1;
+  page.resolve({ items: [continueShelf([['film', 42], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' })], continuation: 'exhausted' });
+  await paging;
+  const after = f.box.get().home.value!.rows.flatMap(row => row.items).filter(card => card.id === 'after').map(card => [card.progressSeconds, card.played]);
+  expect(after).toEqual([[0, true]]);
+});
+
 test('a Home read that adopts a layout ends a shelf\'s stand-in role: a later page does not replace the server\'s own shelf', async () => {
   const f = interleaving(0, { now: 0 }, progressBootstrap());
   await f.home.ensure();

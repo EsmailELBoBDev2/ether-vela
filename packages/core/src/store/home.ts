@@ -578,7 +578,7 @@ export class Home {
     const now = this.clock();
     let dependent = oldest;
     for (const [id, stop] of this.ledger) {
-      if (stop.expires <= now && (stop.settled ? oldest > stop.settled : !stop.requestedBatch)) this.ledger.delete(id);
+      if (stop.expires <= now && (stop.settled ? oldest > stop.settled : !stop.requestedBatch && this.paging === undefined)) this.ledger.delete(id);
       else dependent = Math.min(dependent, stop.at);
     }
     for (const id of this.shownStops.keys()) if (!this.ledger.has(id)) this.shownStops.delete(id);
@@ -931,6 +931,8 @@ export class Home {
     const cursor = model.nextCursor;
     const trusted = this.trusted;
     const start = this.paging = this.publication;
+    // A page that never answers stops keeping them after a read's lifetime.
+    const unpin = setTimeout(() => { if (this.paging === start) this.paging = undefined; }, READ_LIFETIME_MS);
     this.box.update('home', home => ({ ...home, moreRows: 'loading' }));
     let connection: Connection | undefined;
     try {
@@ -974,6 +976,7 @@ export class Home {
       if (connection && await this.session.relocatePlex?.(connection, epoch, error)) return;
       if (epoch === this.session.epoch) this.box.update('home', home => ({ ...home, moreRows: 'failed' }));
     } finally {
+      clearTimeout(unpin);
       if (this.paging === start) this.paging = undefined;
     }
   }
