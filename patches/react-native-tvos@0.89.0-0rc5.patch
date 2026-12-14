@@ -145,7 +145,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
 +{
 +  UIPress *press = [RCTVelaArrowPresses() objectForKey:r];
 +  Class<RCTVelaPressClaims> claims = RCTVelaClaims();
-+  if (!press || ![claims respondsToSelector:@selector(velaRedirectArrow:type:keyAction:)]) return NO;
++  if (!press || ![(Class)claims respondsToSelector:@selector(velaRedirectArrow:type:keyAction:)]) return NO;
 +  return [claims velaRedirectArrow:press type:type keyAction:r.eventKeyAction];
 +}
 +
@@ -192,7 +192,7 @@ diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
 +  if (RCTVelaIsLeftOrRight(press.type)) {
 +    [RCTVelaArrowPresses() setObject:press forKey:gestureRecognizer];
 +    Class<RCTVelaPressClaims> claims = RCTVelaClaims();
-+    if ([claims respondsToSelector:@selector(velaClaimsArrow:)]) [claims velaClaimsArrow:press];
++    if ([(Class)claims respondsToSelector:@selector(velaClaimsArrow:)]) [claims velaClaimsArrow:press];
 +  }
 +  return YES;
  }
