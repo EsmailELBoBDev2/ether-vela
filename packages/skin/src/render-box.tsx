@@ -624,8 +624,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (inHeader && node.press) {
     // A focus fill needs a concrete idle color so the transition clears it on blur.
     rows['background-color'] ??= 'transparent';
-    rows['min-width'] = `max(44, 44px, ${rows['min-width'] ?? '0px'})`;
-    rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
+    // Keep the visible TV tab and its focus fill at the document's scale on every canvas.
+    const minimum = env.isTV ? '44px' : '44, 44px';
+    rows['min-width'] = `max(${minimum}, ${rows['min-width'] ?? '0px'})`;
+    rows['min-height'] = `max(${minimum}, ${rows['min-height'] ?? '0px'})`;
   }
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
