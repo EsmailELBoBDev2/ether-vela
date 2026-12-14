@@ -355,3 +355,87 @@ test('a Right begun in the hand-off and still down when Info opens after the gra
   p.settle();
   expect(p.out.seeks.length + p.out.navigation.length).toBe(1);
 });
+
+// Exits of the claim when the stream or the foreground goes (review of the claim, items 1 and 2).
+test('the last listener of the stream goes while an owned Menu is down and its end never comes: the press is closed and its observer retired', () => {
+  const p = watchScreen({ menuOpen: true, armed: true });
+  p.native.menuBegan(1);
+  p.settle();
+  expect(p.native.openOwned()).toBe(1);
+  p.dropStream();
+  p.settle();
+  // Nothing is left open, so nothing keeps the generation's observer on the screen.
+  expect(p.native.openOwned()).toBe(0);
+  expect(p.native.observers()).toBe(0);
+  expect(p.native.presses()[0].terminal).toBe('interrupted');
+  // Nobody could hear it: nothing was reported, nothing acted, no removal.
+  expect(p.native.presses()[0].sent).toBe(false);
+  expect(p.dispositions()).toBe(0);
+  expect(p.native.pendingRemovals()).toBe(0);
+});
+
+test('an explicit disarm while the stream listens still waits for the open press and answers after its terminal', () => {
+  const p = watchScreen({ menuOpen: true, armed: true });
+  p.native.menuBegan(1);
+  p.leave();
+  p.settle();
+  expect(p.native.openOwned()).toBe(1);
+  expect(p.native.observers()).toBe(1);
+  p.native.menuEnded(1);
+  p.settle();
+  expect(p.native.openOwned()).toBe(0);
+  expect(p.native.observers()).toBe(0);
+  expect(p.acts(1)).toEqual(['fact']);
+});
+
+/** Back hands off with the controls up, and a Right begins in the hand-off (claimed). */
+const claimedRight = () => {
+  const p = watchScreen({ armed: true });
+  back(p, 1);
+  p.native.arrowBegan(2, 1);
+  p.settle();
+  return p;
+};
+
+test('a claimed Right whose key event comes while the app is in the background is not redirected', () => {
+  const p = claimedRight();
+  p.background();
+  p.native.arrowEnded(2, 1);
+  p.key('right', 'player-close', 1, 2);
+  p.settle();
+  expect(p.native.redirects()).toBe(0);
+  expect(p.out.seeks.length + p.out.navigation.length).toBeLessThanOrEqual(1);
+});
+
+test('a claimed Right whose key event comes after the app is back in the foreground is not redirected', () => {
+  const p = claimedRight();
+  p.background();
+  p.foreground();
+  p.native.arrowEnded(2, 1);
+  p.key('right', 'player-close', 1, 2);
+  p.settle();
+  expect(p.native.redirects()).toBe(0);
+  expect(p.out.seeks.length + p.out.navigation.length).toBeLessThanOrEqual(1);
+});
+
+test('a claimed Right that outlives the stream is not redirected', () => {
+  const p = claimedRight();
+  p.dropStream();
+  p.settle();
+  p.native.arrowEnded(2, 1);
+  p.key('right', 'player-close', 1, 2);
+  expect(p.native.redirects()).toBe(0);
+});
+
+test('a Right claimed in a hand-off that finishes normally is still redirected, and steps once', () => {
+  const p = claimedRight();
+  // Focus lands on the picture (the window closes) while the Right is still down.
+  p.native.focusLands('picture');
+  p.grant();
+  p.native.arrowEnded(2, 1);
+  p.key('right', 'player-close', 1, 2);
+  p.settle();
+  expect(p.native.redirects()).toBe(1);
+  expect(p.out.seeks).toEqual([1]);
+  expect(p.out.navigation).toEqual([]);
+});

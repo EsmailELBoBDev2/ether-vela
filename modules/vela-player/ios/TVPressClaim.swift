@@ -19,8 +19,8 @@
 // Menu (`takesMenu`; when not, UIKit handled the press). A `disarmed` answer waits until the generation has no
 // owned press left open, and JavaScript keeps listening until that answer, so every terminal is heard while
 // the stream exists. Ownership ends with the player (disarm), the app leaving the foreground (open presses
-// end `interrupted`) or the stream (nothing is reported then). A press not owned is left to the screen and
-// React Native, as without the claim.
+// end `interrupted`) or the stream (open presses end `interrupted` then, with nothing reported). A press not
+// owned is left to the screen and React Native, as without the claim.
 //
 // The dependency patches reach this class by its Objective-C name (VelaPressClaim); without it every press is
 // not owned. Nothing here is armed until JavaScript asks.
@@ -302,7 +302,11 @@ final class TVClaimLedger {
         // Nobody is left to answer: a held answer must not reach the next JavaScript (its request numbers
         // start again).
         for arm in arms { arm.live = false; arm.answer = nil }
-        TVArrowClaim.shared.close("emitter-gone")
+        // Nobody can hear an owned press any more: each one still open ends now (interrupted, traced
+        // `listener-stopped`, nothing sent), so no record keeps its observer waiting for an end UIKit may
+        // never send.
+        interruptAll { _ in true }
+        TVArrowClaim.shared.revoke("emitter-gone")
         retireIdle()
         unsent.removeAll()
         report()
@@ -522,13 +526,15 @@ final class TVClaimLedger {
 /// scope, generation and id. Its exits: focus lands on the picture; the shared code resolves that hand-off
 /// (`resolved`, naming the press; a late call for an older press does nothing); its generation is disarmed;
 /// the stream loses its emitter; the scope leaves its window; the app resigns active. A safety close after
-/// 60 s logs itself; it is not the normal path.
+/// 60 s logs itself; it is not the normal path. Resigning active and losing the emitter also revoke the arrows
+/// claimed so far (`revoke`).
 ///
 /// An arrow is claimed when it begins while the window is open, on the window's screen, with its generation
 /// listening: its scope facts say so (`claimed`), and React Native's events for it come to the player as
-/// identified `key` facts instead of being published, while the stream has its emitter and the generation
-/// still listens (otherwise React Native publishes them as usual). Presses are known by object and the
-/// timestamp they began with (UIKit reuses the object). Up, Down, swipes and every other press are untouched.
+/// identified `key` facts instead of being published, while the stream has its emitter, the generation still
+/// listens and the app is active (otherwise React Native publishes them as usual). Presses are known by object
+/// and the timestamp they began with (UIKit reuses the object). Up, Down, swipes and every other press are
+/// untouched.
 @MainActor
 final class TVArrowClaim {
     static let shared = TVArrowClaim()
@@ -565,7 +571,7 @@ final class TVArrowClaim {
             MainActor.assumeIsolated { TVArrowClaim.shared.focused(id) }
         })
         observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { TVArrowClaim.shared.close("resign") }
+            MainActor.assumeIsolated { TVArrowClaim.shared.revoke("resign") }
         })
     }
 
@@ -608,6 +614,18 @@ final class TVArrowClaim {
         close("picture-focused")
     }
 
+    /// The app resigns active or the stream loses its emitter: the window closes and every arrow claimed so
+    /// far is revoked, so a key event of one that comes later (in the background or after the return) is
+    /// React Native's again. A window that closes normally keeps its claims: an arrow begun in it still
+    /// finishes as identified.
+    func revoke(_ why: String) {
+        close(why)
+        guard !claims.isEmpty else { return }
+        let revoked = claims.values.filter(\.owned).count
+        claims.removeAll()
+        trace?(["ev": "arrow-revoked", "why": why, "count": revoked])
+    }
+
     func close(_ why: String) {
         guard let window else { return }
         self.window = nil
@@ -646,10 +664,12 @@ final class TVArrowClaim {
     }
 
     /// React Native would publish this event for a Left or Right press: true when it went to the player as an
-    /// identified fact instead (the press was claimed, the scope reported it, its generation still listens).
+    /// identified fact instead (the press was claimed and not revoked, the scope reported it, its generation
+    /// still listens, the app is active).
     func redirect(_ press: UIPress, type: String, keyAction: Int) -> Bool {
         guard let claim = claims[ObjectIdentifier(press)], claim.press === press, claim.owned, let id = claim.id,
-              TVPressScope.emit != nil, TVClaimLedger.shared.isLive(claim.generation) else { return false }
+              TVPressScope.emit != nil, UIApplication.shared.applicationState == .active,
+              TVClaimLedger.shared.isLive(claim.generation) else { return false }
         var fact = TVPressFact(id: id, type: type, phase: "key", origin: Self.focusedIdentifier(), at: TVClaimLedger.now(), scope: claim.scope)
         fact.keyAction = keyAction
         TVPressScope.emit?(fact)

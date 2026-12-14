@@ -20,9 +20,13 @@ import { armClaims } from '../src/widgets/player/claims';
  * - `call(kind?)`: native runs the oldest pending main-queue call (arm, disarm, or the stream's `start` /
  *   `stop` when it gains its first or loses its last listener), of one kind when given.
  * - `scopeArrives()`: the scope view reaches its window (`scopeLate`).
+ * - `resign()` / `resume()`: the app leaves and comes back to the foreground (Home); no press is owned or
+ *   claimed while it is away.
  * JavaScript (`deliver()` the next stream item, `removal()` the next removal, `hardware()` a hardware Back,
  * `key()` a React Native key event, `grant()` / `decline()` the picture's focus answer, `leave()` the player
- * going away, `unmount()` the player and its listeners going, `rearm()` a new player, `advance()` the clock).
+ * going away, `unmount()` the player and its listeners going, `dropStream()` every listener of the stream going at once (a
+ * reload), `rearm()` a new player, `advance()` the clock, `background()` / `foreground()` the app with its
+ * native resign and resume).
  *
  * `menuOpen`: an open player menu that takes every Back (it stays open), so no Back exits. `claims: false`:
  * a host without the claim (every press keeps the removal path). `armed: true` arms at once.
@@ -74,6 +78,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   let ids = 0;
   let emitter = options.emitter !== 'late';
   let scopeInWindow = !options.scopeLate;
+  /** The app is in the foreground (UIApplication's state is active). */
+  let active = true;
   /** The route's screen prevents its removal (usePreventRemove: focused, Back held or a scoped player, not
    * closing): only then does the screen's Menu recognizer exist (velaClaimsMenu). */
   const prevention = () => routeThere && !covered && (holds.held() || scopedHost.owns());
@@ -109,6 +115,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     const ready = held.filter(h => !open.has(h.generation));
     held = held.filter(h => open.has(h.generation));
     for (const h of ready) { if (emitter) emit(h.answer); else unsent.push(h.answer); }
+    // retireIdle: a disarmed generation's observer goes once it has no owned press left open.
+    for (let i = arms.length - 1; i >= 0; i -= 1) if (!arms[i].live && !open.has(arms[i].generation)) arms.splice(i, 1);
   };
   const attach = (request: number) => {
     if (!routeThere) { emit({ id: request, type: 'claim', phase: 'unarmed', origin: 'none', at: clock, scope: 'front' }); return; }
@@ -143,10 +151,11 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
   /** Claimed arrows' key facts that wait for their press's end (React Native publishes after the end). */
   const ended = new Set<number>();
   const pendingKeys = new Map<number, PlayerPressFact[]>();
+  const redirected: number[] = [];
   const native = {
     menuBegan(k: number) {
       const arm = [...arms].reverse().find(a => a.live);
-      const owned = !!arm && emitter && scopeInWindow && prevention();
+      const owned = !!arm && emitter && active && scopeInWindow && prevention();
       const press: Press = { k, owned, id: owned ? ++ids : 0, generation: owned ? arm!.generation : 0, sent: false, prevented: prevention(), began: true };
       presses.set(k, press);
       // The claim's fact comes before the scope's (the order in the simulator traces).
@@ -157,7 +166,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
      * never ends (UIKit dropped it). */
     menuAsked(k: number) {
       const arm = [...arms].reverse().find(a => a.live);
-      const owned = !!arm && emitter && scopeInWindow && prevention();
+      const owned = !!arm && emitter && active && scopeInWindow && prevention();
       presses.set(k, { k, owned, id: owned ? ++ids : 0, generation: owned ? arm!.generation : 0, sent: false, prevented: prevention() });
     },
     menuEnded(k: number) {
@@ -206,7 +215,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
      * route left), where the scope reports nothing. */
     arrowBegan(k: number, dir: 1 | -1, where?: string) {
       // Only on the player's own screen (the press's responder is there), while its generation listens.
-      const claimed = options.arrowClaim !== false && arrowsOpen() && where !== 'elsewhere';
+      const claimed = options.arrowClaim !== false && active && arrowsOpen() && where !== 'elsewhere';
       if (claimed) claimedArrows.set(k, arrowWindow!.generation); else claimedArrows.delete(k);
       if (where === 'elsewhere') { origins.set(k, 'elsewhere'); return; }
       const origin = where ?? (visible ? 'player-close' : 'player-stage-input');
@@ -234,6 +243,22 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     pendingCalls: (kind?: Call['kind']) => calls.filter(c => !kind || c.kind === kind).length,
     /** The player's scope view reached its window. */
     scopeArrives() { scopeInWindow = true; retry(); },
+    /** The app resigns active (Home, sleep): the ledger interrupts every owned press still open (UIKit may
+     * never end it), the arrow window closes and the arrows it claimed are revoked. */
+    resign() {
+      active = false;
+      for (const press of presses.values()) if (press.owned && !press.terminal) terminate(press, 'interrupted');
+      closeArrows();
+      // Arrows claimed before are revoked: their later key events are React Native's again.
+      claimedArrows.clear();
+    },
+    resume() { active = true; },
+    /** Owned Menu presses with no terminal yet (the ledger keeps their records). */
+    openOwned: () => [...presses.values()].filter(p => p.owned && !p.terminal).length,
+    /** Generations whose observer is still on the screen: armed, or disarmed with an owned press still open. */
+    observers: () => arms.length,
+    /** React Native key events that went to the player as identified facts. */
+    redirects: () => redirected.length,
     presses: () => [...presses.values()],
     pendingStream: () => stream.length,
     pendingRemovals: () => removals.length,
@@ -243,6 +268,21 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
 
   // ---- JavaScript ----
   const listeners = new Set<(fact: PlayerPressFact) => void>();
+  /** The module's last-listener stop (VelaPlayerModule emitterGone, then the ledger's): every generation
+   * retires, open owned presses are interrupted, the arrow window closes and its claims are revoked. */
+  const stop = () => {
+    emitter = false;
+    waiting = [];
+    unsent = [];
+    held = [];
+    for (const arm of arms) arm.live = false;
+    // Nobody can hear an owned press any more: each one still open is closed now (interrupted, unreported), so
+    // no record keeps its generation's observer waiting for an end UIKit may never send.
+    for (const press of presses.values()) if (press.owned && !press.terminal) terminate(press, 'interrupted');
+    closeArrows();
+    claimedArrows.clear();
+    answerIdle();
+  };
   /** `disarmed` answers given while there was no emitter, sent when it comes. */
   let unsent: PlayerPressFact[] = [];
   const host: PlayerFocusHost = {
@@ -252,14 +292,7 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
       listeners.add(listener);
       return () => {
         if (!listeners.delete(listener) || listeners.size) return;
-        calls.push({ kind: 'stop', run: () => {
-          emitter = false;
-          waiting = [];
-          unsent = [];
-          held = [];
-          for (const arm of arms) arm.live = false;
-          closeArrows();
-        } });
+        calls.push({ kind: 'stop', run: stop });
       };
     },
     claims: options.claims === false ? undefined : {
@@ -443,6 +476,16 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     native, deliver, overlap, deliverAll, removal, hardware, advance, leave, rearm: arm,
     /** The player unmounts: it leaves, and its listeners on the stream go (the last one stops the stream). */
     unmount() { leave(); detach(); detach = () => {}; },
+    /** Every listener of the stream goes at once, with the claim's arming still waiting for its answer (a
+     * reload): the module's last-listener stop follows. */
+    dropStream() {
+      if (!listeners.size) return;
+      listeners.clear();
+      calls.push({ kind: 'stop', run: stop });
+    },
+    /** The app goes to the background (keys.ts resets the steps) and native resigns active. */
+    background() { native.resign(); steps.reset(); },
+    foreground() { native.resume(); },
     /** A page is pushed over the route (its scoped host closes; the player stays mounted). */
     cover() { if (!routeThere) return; covered = true; coveredTick = ++ticks; closeArrows(); closeHost(); leave(); },
     /** The route was covered after this press ended (the named drop: its fact finds the host closed). */
@@ -467,7 +510,8 @@ export function watchScreen(options: { menuOpen?: boolean; claims?: boolean; arm
     key: (eventType: string, focus = 'player-close', eventKeyAction = 1, press?: number) => {
       // A claimed press's events are redirected only while the stream has its emitter and the generation
       // that took it still listens; otherwise React Native publishes them.
-      const redirect = press !== undefined && claimedArrows.has(press) && emitter && live(claimedArrows.get(press)!);
+      const redirect = press !== undefined && claimedArrows.has(press) && emitter && active && live(claimedArrows.get(press)!);
+      if (redirect) redirected.push(press);
       if (press !== undefined && origins.get(press) === 'elsewhere' && !redirect) {
         // Another page's own Left or Right: React Native publishes it there.
         if (eventKeyAction === 1) out.elsewhere.push(eventType);
