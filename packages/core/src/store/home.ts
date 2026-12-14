@@ -8,7 +8,7 @@ import { advertise } from '../adapter/advertise';
 import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
 import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/models';
-import { adoptHome, homeWatched, joinContinue, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
+import { adoptHome, drawnAs, homeWatched, joinContinue, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
 import { decide, later, observations, place, project, type Mark, type Stop } from './home-progress';
 import { homeWatch, type Change } from './watch-state';
 import type { Card, Destination, HomeModel, Row } from '../models';
@@ -181,6 +181,7 @@ export class Home {
     this.reconcileController = this.reconcileSpacing = undefined;
     this.ledger.clear();
     this.shownStops.clear();
+    this.standIns.clear();
     this.confirmed = this.dirty = 0;
     this.marks.clear();
     this.removed.clear();
@@ -330,6 +331,7 @@ export class Home {
       if (model.liveAvailable) this.checkLiveChannels(connection, true);
       if (!ticket.current()) return;
       this.fullReads++;
+      this.standIns.clear();
       this.update(home => this.withLate({ ...home, ...ready(this.project(model, generation, observations(model.rows, model.hero))), slow: false, rowsLoading: [], moreRows: 'idle' }));
       if (!model.liveAvailable) this.checkLiveChannels(connection, false);
       this.readOnHidden();
@@ -468,6 +470,7 @@ export class Home {
       this.update(home => {
         if (!home.value) return home;
         const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
+        this.standIns.clear();
         const value = this.project(adoptHome(current, fresh), generation, observations(fresh.rows, fresh.hero));
         if (value === home.value) return home;
         // Progress moved on another device: library pages' progress rows read again, as after a
@@ -497,6 +500,11 @@ export class Home {
       }
     }
   }
+
+  /** Continue shelves an overtaken reconcile brought back with its titles alone, by id: their key
+   * and every title they were brought back with. A Home page bringing the server's shelf (the same
+   * id or key) completes one in place. Cleared whenever a read's layout is adopted. */
+  private readonly standIns = new Map<string, { key?: string; titles: Set<string> }>();
 
   private readonly artworkReads = new Map<string, Promise<Card>>();
 
@@ -673,6 +681,10 @@ export class Home {
   private async reconcileOne(watched: Watched, generation: number, signal: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
     const entry = this.ledger.get(watched.titleId);
+    // Earlier stops this read settles too (it superseded their own reads): as they stand now, each
+    // joins a newer layout under the same rules as this stop.
+    const batch = [...this.ledger].filter(([id, stop]) => id !== watched.titleId && !stop.settled
+      && !!stop.requestedBatch && stop.requestedBatch <= generation).map(([, stop]) => stop);
     for (let attempt = 0; attempt <= RECONCILE_RETRIES; attempt++) {
       // Each read starts a generation: what it adopts beyond the title is guarded like any read's.
       const ticket = this.begin(this.reconcileController);
@@ -727,22 +739,36 @@ export class Home {
           const winner = place(value);
           this.ledger.set(value.id, { origin: winner, winner, at: start, settled: this.publication, expires: this.clock() + LEDGER_MS });
         }
-        if (!whole) incoming = value ? new Map([[value.id, value]]) : new Map();
-        // A newer layout is kept, but the title this read confirmed on Continue joins it: not a
-        // finished one, nor one a newer stop has taken over, nor one the projection will draw
-        // finished or reset by a place other than this stop's own (another device, this read).
-        // The projection then takes it off again if the viewer removed or marked it since.
-        const kept = this.ledger.get(watched.titleId);
-        const drawn = kept ? (value ? decide(kept, value, start, watched) : kept.winner) : value && place(value);
-        const own = !!kept && kept.winner === kept.origin && !(value && later(value.lastViewedAt, kept.winner.viewedAt));
-        const join = !whole && watched !== ANY_PROGRESS && !watched.finished && kept === entry
-          && !!drawn && !drawn.finished && (own || drawn.positionSeconds > 0);
+        // A newer layout is kept, but each title this read confirmed on Continue for its batch (this
+        // stop, and earlier ones whose reads it superseded) joins it: not a finished one, nor one a
+        // newer stop has taken over, nor one the projection will draw finished or reset by a place
+        // other than that stop's own (another device, this read). The projection then takes a title
+        // off again if the viewer removed or marked it since.
+        const joins = (stop: Watched, held: Stop | undefined, card: Card | undefined) => {
+          const kept = this.ledger.get(stop.titleId);
+          const drawn = kept ? (card ? decide(kept, card, start, watched) : kept.winner) : card && place(card);
+          const own = !!kept && kept.winner === kept.origin && !(card && later(card.lastViewedAt, kept.winner.viewedAt));
+          return !stop.finished && kept === held && !!drawn && !drawn.finished && (own || drawn.positionSeconds > 0);
+        };
+        const confirmed = whole ? [] : batch.filter(stop => incoming.has(stop.origin.titleId)
+          && joins(stop.origin, stop, incoming.get(stop.origin.titleId))).map(stop => stop.origin.titleId);
+        if (!whole) incoming = new Map([...(value ? [value] : []), ...confirmed.map(id => incoming.get(id)!)].map(card => [card.id, card]));
+        const join = !whole && watched !== ANY_PROGRESS && joins(watched, entry, value);
+        // In the read's own order, so each lands where the read placed it.
+        const order = (id: string) => rows.find(row => row.purpose === 'continue' && row.items.some(card => card.id === id))?.items.findIndex(card => card.id === id) ?? -1;
+        const joining = [...confirmed, ...(join ? [watched.titleId] : [])].sort((a, b) => order(a) - order(b));
         this.update(home => {
-          const joined = join && home.value ? joinContinue(home.value, rows, watched.titleId, layout) : home.value;
+          let joined = home.value;
+          for (const id of joining) if (joined) joined = joinContinue(joined, rows, id, layout);
           const base = home.value && whole ? merge(home.value) : joined;
           let next = base && this.project(base, start, incoming, watched);
-          // A shelf brought back for the title alone goes again if the projection emptied it.
+          // A shelf brought back for its titles alone goes again if the projection emptied it; it
+          // stands in for the server's shelf, with the titles it was brought back with, until a
+          // read's layout is adopted or a Home page completes it.
           const added = home.value && joined && joined.rows.length > home.value.rows.length ? joined.rows.findIndex(row => !home.value!.rows.includes(row)) : -1;
+          if (added >= 0) this.standIns.set(joined!.rows[added]!.id, { key: joined!.rows[added]!.key, titles: new Set() });
+          if (whole) this.standIns.clear();
+          for (const row of joined?.rows ?? []) for (const card of this.standIns.has(row.id) ? row.items : []) this.standIns.get(row.id)!.titles.add(card.id);
           if (next && added >= 0 && !next.rows[added]?.items.length) next = { ...next, rows: next.rows.filter((_, index) => index !== added) };
           return this.withLate({ ...home, value: next, progressRevision: home.progressRevision + 1, ...(next !== home.value ? this.paged(home, next) : {}) });
         });
@@ -883,6 +909,7 @@ export class Home {
       const granted = this.readOns.get(row.id);
       if (granted && !this.readOns.has(next.id)) this.readOns.set(next.id, granted);
     }
+    this.standIns.clear();
     this.box.update('home', home => {
       if (!home.value) return home;
       const value = adoptHome(home.value, fresh);
@@ -912,8 +939,25 @@ export class Home {
       this.box.update('home', home => {
         // Home was read afresh meanwhile: its own cursor pages on (paged).
         if (!home.value || home.value.nextCursor !== cursor || trusted !== this.trusted) return home.moreRows === 'loading' ? { ...home, moreRows: home.value?.nextCursor ? 'idle' : 'end' } : home;
-        const rows = this.pageRows(home.value, data.items, images);
-        const value = { ...home.value, rows: [...home.value.rows, ...rows], nextCursor: data.nextCursor ?? '' };
+        // The server's own Continue shelf (the same id or key) completes a stand-in in place: the
+        // stand-in's cards and places stay, the page's other cards follow with its cursor, and a
+        // title the stand-in was brought back with but no longer holds (removed, marked) stays off.
+        const completes = (row: Row) => row.purpose === 'continue' ? [...this.standIns].find(([id, { key }]) => id === row.id || (!!key && key === row.key)) : undefined;
+        let shown = home.value.rows;
+        const rows: Row[] = [];
+        for (const row of this.pageRows({ ...home.value, rows: shown.filter(row => !this.standIns.has(row.id)) }, data.items, images)) {
+          const [id, standIn] = completes(row) ?? [];
+          if (!id || !standIn) { if (!shown.some(other => other.id === row.id)) rows.push(row); continue; }
+          this.standIns.delete(id);
+          const current = shown.find(other => other.id === id);
+          const held = new Set(current?.items.map(card => card.id));
+          const items = [...current?.items ?? [], ...row.items.filter(card => !held.has(card.id) && !standIn.titles.has(card.id))];
+          const drawn = current && drawnAs(current);
+          const next: Row = { ...row, items, ...(drawn && drawn !== (row.key ?? row.id) ? { drawnAs: drawn } : {}) };
+          if (current) shown = shown.map(other => other === current ? next : other);
+          else if (items.length) rows.push(next);
+        }
+        const value = { ...home.value, rows: [...shown, ...rows], nextCursor: data.nextCursor ?? '' };
         return this.withLate({ ...home, value, moreRows: data.continuation === 'more' ? 'idle' : 'end' });
       });
       // A shelf on this page may be all hidden: it reads on within the Home read it came with.

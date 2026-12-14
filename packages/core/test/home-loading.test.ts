@@ -1334,6 +1334,187 @@ test('a Home page in flight when an overtaken reconcile brings Continue back wit
   }
 });
 
+/**
+ * Two first stops (`film` at 42, then `second` at 55, unless `firstStop` replaces the first) whose
+ * reconciles overlap: the first's full read held and superseded, a newer load with no Continue shelf
+ * publishing, then the second's read answering `answer`.
+ */
+async function overlappingStops(answer: Bootstrap, firstStop: Watched = { titleId: 'film', positionSeconds: 42, finished: false }) {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const second = { titleId: 'second', positionSeconds: 55, finished: false };
+  f.home.watched(firstStop);
+  const firstReconcile = f.home.reconcile(firstStop);
+  const firstRead = await f.asked('ambient');
+  f.home.watched(second);
+  const latestReconcile = f.home.reconcile(second);
+  const lastRead = await f.asked('ambient', 1);
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(newerHome());
+  await loading;
+  const loaded = f.box.get().home;
+  lastRead.resolve(answer);
+  firstRead.resolve(newerHome(['film', 42]));
+  await Promise.all([firstReconcile, latestReconcile]);
+  return { f, loaded, rows: f.box.get().home.value!.rows };
+}
+
+test('an earlier stop of the batch joins under the same rules as the stop read: not finished here or on another device, nor reset elsewhere', async () => {
+  // The read dates the change after the stop (datedStop: 10:00).
+  const later = '2026-12-11T11:00:00Z';
+  const both = newerHome(['second', 55], ['film', 42]) as unknown as { rows: { items: { title: { watch: Record<string, unknown> } }[] }[] };
+  const film = (watch: Record<string, unknown>) => {
+    const copy = structuredClone(both);
+    copy.rows[0]!.items[1]!.title.watch = { ...copy.rows[0]!.items[1]!.title.watch, ...watch };
+    return copy as unknown as Bootstrap;
+  };
+  for (const [name, answer, firstStop] of [
+    ['finished on another device', film({ played: true, positionSeconds: 0, lastViewedAt: later }), datedStop],
+    ['reset on another device', film({ positionSeconds: 0, lastViewedAt: later }), datedStop],
+    ['finished here', both as unknown as Bootstrap, { titleId: 'film', positionSeconds: 100, finished: true }],
+  ] as const) {
+    const { f, loaded, rows } = await overlappingStops(answer, firstStop);
+    expect({ name, continuing: onContinue(rows) }).toEqual({ name, continuing: [['second', 55]] });
+    expect({ name, revision: f.box.get().home.progressRevision }).toEqual({ name, revision: loaded.progressRevision + 1 });
+  }
+});
+
+test('an earlier stop of the batch the server lists at an older place joins at the held place, until a later read says otherwise', async () => {
+  const { f, rows } = await overlappingStops(newerHome(['second', 55], ['film', 20]));
+  expect(onContinue(rows)).toEqual([['second', 55], ['film', 42]]);
+  // The batch has settled: a load started after it shows the server's place.
+  const again = f.home.load();
+  (await f.asked('load', 1)).resolve(newerHome(['second', 55], ['film', 20]));
+  await again;
+  expect(onContinue(f.box.get().home.value!.rows)).toEqual([['second', 55], ['film', 20]]);
+});
+
+/**
+ * A first stop of `film` at 42 whose full reconcile a newer load (Latest, and a Home cursor)
+ * overtook, so it brings Continue back with `film` alone, and a Home page that answers `page`
+ * before or after that reconcile. `read`: the reconcile's answer.
+ */
+async function restoredThenPaged(order: 'reconcile, then page' | 'page, then reconcile', page: object, between?: (f: ReturnType<typeof interleaving>) => void, read: Bootstrap = withOther(42, 'stale')) {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const fresh = await f.asked('ambient');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve({ ...newerHome(), nextCursor: 'home-2' } as unknown as Bootstrap);
+  await loading;
+  const loaded = f.box.get().home;
+  const paging = f.home.moreRows();
+  const answer = await f.asked('page');
+  if (order === 'page, then reconcile') { answer.resolve(page); await paging; }
+  fresh.resolve(read);
+  await reconciling;
+  between?.(f);
+  if (order === 'reconcile, then page') { answer.resolve(page); await paging; }
+  return { f, loaded, rows: f.box.get().home.value!.rows };
+}
+
+test('a Home page that brings Continue under an id the server re-minted, with the same key, completes the shelf brought back for one title: one Continue shelf with the page\'s id and cursor', async () => {
+  const read = withOther(42, 'stale') as unknown as { rows: object[] };
+  const keyed = { ...read, rows: [{ ...read.rows[0], key: 'continue-watching' }, read.rows[1]] } as unknown as Bootstrap;
+  const page = { items: [{ ...continueShelf([['before', 7], ['film', 42], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' }), id: 'continue-new', key: 'continue-watching' }], continuation: 'exhausted' };
+  for (const order of ['reconcile, then page', 'page, then reconcile'] as const) {
+    const { rows, loaded } = await restoredThenPaged(order, page, undefined, keyed);
+    const cards = order === 'reconcile, then page' ? ['film', 'before', 'after'] : ['before', 'film', 'after'];
+    expect({ order, rows: shelves(rows).sort() }).toEqual({ order, rows: [['continue-new', cards], ['latest', ['latest']]] });
+    const shelf = rows.find(row => row.id === 'continue-new');
+    expect({ order, nextCursor: shelf?.nextCursor, continuation: shelf?.continuation, film: shelf?.items.find(card => card.id === 'film')?.progressSeconds })
+      .toEqual({ order, nextCursor: 'continue-2', continuation: 'more', film: 42 });
+    expect(rows.find(row => row.id === 'latest')).toBe(loaded.value!.rows.find(row => row.id === 'latest')!);
+  }
+});
+
+test('a Continue shelf brought back for one title cannot page; once a Home page replaces it, it pages from the page\'s cursor, the title once', async () => {
+  const page = { items: [continueShelf([['film', 42], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' })], continuation: 'exhausted' };
+  // While it stands for the title alone it has no cursor: paging it asks nothing and changes nothing.
+  {
+    const f = interleaving(0, { now: 0 }, progressBootstrap());
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const reconciling = f.home.reconcile(stop);
+    const fresh = await f.asked('ambient');
+    const loading = f.home.load();
+    (await f.asked('load')).resolve(newerHome());
+    await loading;
+    fresh.resolve(withOther(42, 'stale'));
+    await reconciling;
+    const shown = f.box.get().home.value!;
+    expect(shelves(shown.rows)).toEqual([['continue', ['film']], ['latest', ['latest']]]);
+    await f.home.rowItems('continue');
+    await f.settle();
+    expect(f.askedBeyond('shelf', 0)).toBe(false);
+    expect(f.box.get().home.value).toBe(shown);
+  }
+  for (const order of ['reconcile, then page', 'page, then reconcile'] as const) {
+    const { f } = await restoredThenPaged(order, page);
+    const paging = f.home.rowItems('continue');
+    const shelf = await f.askedOrDone('shelf', paging);
+    expect({ order, paged: !!shelf }).toEqual({ order, paged: true });
+    shelf!.resolve({ ...continueShelf([['after', 9], ['more', 3]]), continuation: 'exhausted' });
+    await paging;
+    const rows = f.box.get().home.value!.rows;
+    expect({ order, continuing: onContinue(rows) }).toEqual({ order, continuing: [['film', 42], ['after', 9], ['more', 3]] });
+  }
+});
+
+test('a Home read that adopts a layout ends a shelf\'s stand-in role: a later page does not replace the server\'s own shelf', async () => {
+  const f = interleaving(0, { now: 0 }, progressBootstrap());
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const fresh = await f.asked('ambient');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(newerHome());
+  await loading;
+  fresh.resolve(withOther(42, 'stale'));
+  await reconciling;
+  expect(shelves(f.box.get().home.value!.rows)).toEqual([['continue', ['film']], ['latest', ['latest']]]);
+  // A See all that needs its row found again reads Home afresh, which brings the server's Continue shelf.
+  const resolving = f.home.resolveRow(f.box.get().home.value!.rows[1]!);
+  (await f.asked('ambient', 1)).resolve({ ...newerHome(['film', 42], ['elsewhere', 5]), nextCursor: 'home-2' } as unknown as Bootstrap);
+  await resolving;
+  const adopted = f.box.get().home.value!;
+  expect(shelves(adopted.rows)).toEqual([['continue', ['film', 'elsewhere']], ['latest', ['latest']]]);
+  // A page listing a row under the same id again is not the stand-in's replacement: the shelf stays.
+  const paging = f.home.moreRows();
+  (await f.asked('page')).resolve({ items: [continueShelf([['other', 3]])], continuation: 'exhausted' });
+  await paging;
+  expect(f.box.get().home.value!.rows.find(row => row.id === 'continue')).toBe(adopted.rows.find(row => row.id === 'continue')!);
+});
+
+test('a Home page that brings a held title at an older place keeps the held place, in either reply order', async () => {
+  const page = { items: [continueShelf([['film', 20], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' })], continuation: 'exhausted' };
+  for (const order of ['reconcile, then page', 'page, then reconcile'] as const) {
+    const { rows } = await restoredThenPaged(order, page);
+    expect({ order, continuing: onContinue(rows) }).toEqual({ order, continuing: [['film', 42], ['after', 9]] });
+  }
+});
+
+test('a title removed or marked after its reconcile is not brought back by a Home page that still lists it, and one finished here is not drawn in progress', async () => {
+  const page = { items: [continueShelf([['film', 20], ['after', 9]], { continuation: 'more', nextCursor: 'continue-2' })], continuation: 'exhausted' };
+  const changes: [string, (f: ReturnType<typeof interleaving>) => void][] = [
+    ['removed', f => f.home.changed('film', { continueWatching: false })],
+    ['marked played', f => f.home.changed('film', { played: true })],
+    ['finished here', f => f.home.watched({ titleId: 'film', positionSeconds: 100, finished: true })],
+  ];
+  for (const order of ['reconcile, then page', 'page, then reconcile'] as const) {
+    for (const [name, change] of changes) {
+      const { rows } = await restoredThenPaged(order, page, change);
+      const film = rows.flatMap(row => row.items).filter(card => card.id === 'film').map(card => [card.progressSeconds, card.played]);
+      expect({ order, name, continuing: onContinue(rows).filter(([id]) => id !== 'film'), film: name === 'removed' || name === 'marked played' ? onContinue(rows).filter(([id]) => id === 'film') : film })
+        .toEqual({ order, name, continuing: [['after', 9]], film: name === 'finished here' ? [[0, true]] : [] });
+    }
+  }
+});
+
 test('a load keeps a newer place from another device over an acknowledged stop, and later stale reads do not bring the stop back', async () => {
   const f = interleaving();
   await f.home.ensure();
