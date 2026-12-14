@@ -231,6 +231,12 @@ test('a sort or direction picked again that asks for what is on show starts the 
   const implicit = page('library', {}, { model: { sort: 'title', direction: 'asc' } });
   implicit.dispatch('librarySort', 'title');
   expect(implicit.toTops()).toBe(0);
+  // A Smart View reads with its own sort and direction: any sort or direction picked there asks for what is on show.
+  const smart = page('recent', {}, { model: { sort: 'lastViewed', direction: 'desc' } });
+  smart.dispatch('librarySort', 'title');
+  smart.dispatch('librarySort', 'lastViewed');
+  smart.dispatch('librarySortFlip', 'asc');
+  expect(smart.toTops()).toBe(3);
 });
 
 test('a collection\'s page keeps nothing: neither its sort nor its heading\'s Back', () => {
