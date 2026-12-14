@@ -634,8 +634,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (drawScrim) rows['text-shadow'] ??= luminance(page) > 0.5
     ? '0px 1px 3px rgba(255, 255, 255, 0.85)' : '0px 1px 3px rgba(0, 0, 0, 0.85)';
   if (inHeader && node.press) {
-    rows['min-width'] = `max(44, 44px, ${rows['min-width'] ?? '0px'})`;
-    rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
+    // Keep the visible TV tab and its focus fill at the document's scale on every canvas.
+    const minimum = env.isTV ? '44px' : '44, 44px';
+    rows['min-width'] = `max(${minimum}, ${rows['min-width'] ?? '0px'})`;
+    rows['min-height'] = `max(${minimum}, ${rows['min-height'] ?? '0px'})`;
   }
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
   const { own, text, fx, style: baseStyle, parentDirection } = useBoxLayout(node, rows, host, headerTop);
