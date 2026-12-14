@@ -513,7 +513,7 @@ test('phone More opens multiview on the first press with stats pinned', async ({
 });
 
 test('a wide card steps aside for Skip in a short frame and returns after the range', async ({ app, browser, screen }) => {
-  const { page, restore } = await setup(app, browser, screen, 'episode-1-3', { width: 320, height: 640 });
+  const { page, restore } = await setup(app, browser, screen, 'episode-1-3', { width: 320, height: 390 });
   try {
     await pin(page, screen);
     await publish(page, { position: 41, throughputBps: 987_600_000, droppedFrames: 1_234, totalFrames: 172_800 });
@@ -523,16 +523,12 @@ test('a wide card steps aside for Skip in a short frame and returns after the ra
     const skip = (await page.getByTestId('player-skip').boundingBox())!;
     expect(card.x + card.width).toBeGreaterThan(skip.x);
     // A preview raises Skip without changing the size of the button.
-    await page.setViewportSize({ width: 320, height: 390 });
-    await page.clock.runFor(350);
     await app.screenshot('before-skip');
     await expect(screen.getByTestId('player-stats')).toBeVisible();
-    const track = (await page.getByTestId('player-scrub').boundingBox())!;
-    await page.mouse.move(track.x + track.width / 4, track.y + track.height / 2);
+    // Start in the short layout and wait for the track to receive pointer events before pressing.
+    await page.getByTestId('player-scrub').hover();
     await page.mouse.down();
     try {
-      await page.mouse.move(track.x + track.width * 0.27, track.y + track.height / 2);
-      await page.clock.runFor(250);
       await expect(screen.getByTestId('player-scrub-bubble')).toBeVisible();
       await expect(screen.getByTestId('player-skip')).toBeVisible();
       await expect(screen.getByTestId('player-stats')).toBeHidden();

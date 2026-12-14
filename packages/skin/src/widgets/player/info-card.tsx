@@ -57,6 +57,17 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
   const tv = isTvFormFactor() && factEntry.focusable !== false;
   const short = compact && maxHeight < look.size(200);
   const sideWidth = short ? look.size(112) : 0;
+  // Compact layouts reserve space above the scrubber for Source at the start of the scroll view.
+  const pin = onPinStats ? (
+    <Pressable testID="player-info-pin" accessibilityRole="button" focusable={factEntry.focusable}
+      onPress={() => onPinStats(!statsPinned)}
+      style={({ focused }) => ({ minHeight: 44, justifyContent: 'center', paddingHorizontal: look.size(12), marginHorizontal: -look.size(12),
+        borderRadius: look.radiusControl, backgroundColor: focused ? look.ink : look.controlHover })}>
+      {({ focused }) => <Text style={look.text(13, 600, focused ? look.inkInverse : look.ink)}>
+        {msg(statsPinned ? 'player.stats.unpin' : 'player.stats.pin')}
+      </Text>}
+    </Pressable>
+  ) : null;
   return (
     <View
       accessibilityViewIsModal
@@ -92,16 +103,7 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
         style={{ flexGrow: short ? 1 : 0, flexShrink: 1 }}
         contentContainerStyle={{ paddingHorizontal: look.size(18), paddingVertical: look.size(compact ? 12 : 18), gap: look.size(14) }}
       >
-        {onPinStats ? (
-          <Pressable testID="player-info-pin" accessibilityRole="button" focusable={factEntry.focusable}
-            onPress={() => onPinStats(!statsPinned)}
-            style={({ focused }) => ({ minHeight: 44, justifyContent: 'center', paddingHorizontal: look.size(12), marginHorizontal: -look.size(12),
-              borderRadius: look.radiusControl, backgroundColor: focused ? look.ink : look.controlHover })}>
-            {({ focused }) => <Text style={look.text(13, 600, focused ? look.inkInverse : look.ink)}>
-              {msg(statsPinned ? 'player.stats.unpin' : 'player.stats.pin')}
-            </Text>}
-          </Pressable>
-        ) : null}
+        {!compact && pin}
         {view.source ? (
           <View testID="player-info-source" onLayout={onSourceLayout} focusable={tv || undefined} style={{ gap: look.size(4) }}>
             <Text accessibilityRole="header" style={[look.text(11, 650, look.inkQuiet), { letterSpacing: look.size(0.9), textTransform: 'uppercase' }]}>
@@ -114,6 +116,7 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
             {view.source.delivery ? <Text style={look.text(12)}>{view.source.delivery}</Text> : null}
           </View>
         ) : null}
+        {compact && pin}
         {s.bitrate ? <View
           focusable={tv || undefined}
           style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: look.size(12) }}
