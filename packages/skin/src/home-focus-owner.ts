@@ -19,9 +19,8 @@ export function homeFocusOwner<T, Group>() {
   };
 }
 
-/** The shell may briefly mount two Home controls while fitting the header. Keep the main tab
- * eligible when a secondary Home control is detached. */
-export function homeHeaderFocus<T>(report: (target: T | undefined) => void) {
+/** Keep the highest-priority destination mounted while controls in other slots turn over. */
+export function preferredFocusDestination<T>(report: (target: T | undefined) => void) {
   const targets = new Map<T, number>();
   const update = () => {
     let target: T | undefined;

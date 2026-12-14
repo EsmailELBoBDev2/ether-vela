@@ -26,6 +26,40 @@ export function hasNavFit(node: RNode): boolean {
 export interface NavFitCell { id: string; key: string | null }
 export interface FitItem { key: string | null; width?: number }
 
+/** Layout reports belong to measured cells, whose views can survive an Activity being hidden. */
+export function navFitMeasurements() {
+  let room = 0;
+  let row = 0;
+  let gap = 0;
+  let hasFit = false;
+  let cells: readonly NavFitCell[] = [];
+  const widths = new Map<string, number>();
+  return {
+    room(width: number) {
+      if (width > 0) room = width;
+    },
+    row(width: number) {
+      if (width > 0) row = width;
+    },
+    expect(next: readonly NavFitCell[], columnGap: number) {
+      const ids = new Set(next.map(cell => cell.id));
+      for (const cell of cells) {
+        if (!ids.has(cell.id)) widths.delete(cell.id);
+      }
+      cells = next;
+      gap = columnGap;
+    },
+    item(id: string, width: number) {
+      widths.set(id, width);
+    },
+    overflow() {
+      const out = measuredNavOverflow(room, row, gap, cells, widths, hasFit);
+      if (out !== undefined) hasFit = true;
+      return out;
+    },
+  };
+}
+
 /** Sub-pixel layout (clamp()ed type) must not push out a tab that fits. */
 const SLACK = 1;
 
