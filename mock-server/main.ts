@@ -1,3 +1,4 @@
+import { crewCredits, crewProfile } from './crew';
 import { IMAGE_SUBTITLE_RESOURCE } from './image-subtitles';
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
@@ -1163,6 +1164,18 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     }));
     return cached(req, page(items, url, g, 'person:activity', 1), g.id);
   }
+  const crewPerson = personMatch && process.env.VELA_MOCK_OLD !== '1' ? crewProfile(personMatch[1]!) : undefined;
+  if (method === 'GET' && crewPerson) {
+    if (!personMatch![2]) return cached(req, crewPerson, g.id);
+    const libraryId = url.searchParams.get('libraryId') ?? 'all';
+    if (libraryId !== 'all' && !libraries.some(library => library.id === libraryId)) fail('not-found', 'not_found', 'Library not found');
+    const items: V.RowEntry[] = libraryEntries(libraryId).flatMap(entry => {
+      if (entry.kind !== 'title') return [];
+      const credit = crewCredits(entry.title.id)?.find(person => person.id === crewPerson.id);
+      return credit ? [{ ...entry, role: credit.role, receiptToken: '' }] : [];
+    });
+    return cached(req, page(items, url, g, `person:${crewPerson.id}:${libraryId}`), g.id);
+  }
   if (method === 'GET' && personMatch && process.env.VELA_MOCK_OLD !== '1') {
     const performer = /^performer-(\d+)$/.exec(personMatch[1]!);
     const performerIndex = performer ? Number(performer[1]) : -1;
@@ -1479,7 +1492,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       : raw.title.id === 'show-meridian'
         ? [{ name: 'Jules Fox', role: 'Station chief' }]
         : raw.title.id === 'episode-1-3' ? [{ name: 'Nora Pike', role: 'Visitor' }] : raw.cast;
-    const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    const d = { ...raw, crew: crewCredits(title.id) ?? raw.crew, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
     if (faults.watchOrderFixture && method === 'GET' && url.searchParams.get('watchOrderNextUp') === '1') {
       if (title.id === 'episode-1-3') d.nextUp = present(g, allTitles.find(item => item.id === 'title-1-1')!);
       if (title.id === 'episode-1-2') d.nextUp = null;
