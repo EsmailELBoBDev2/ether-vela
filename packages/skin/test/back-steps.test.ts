@@ -12,12 +12,13 @@ import type { PlayerPressFact } from '../src/tv-focus';
 let at = 0;
 const fact = (id: number, type: string, phase: PlayerPressFact['phase'], origin = 'player-toggle'): PlayerPressFact =>
   ({ id, type, phase, origin, at: at++ });
-const key = (eventType: string, eventKeyAction = 1) => ({ eventType, eventKeyAction });
+// React Native names the focused control a key event came from (`focus`); the replays leave it out unless it matters.
+const key = (eventType: string, eventKeyAction = 1, focus?: string) => ({ eventType, eventKeyAction, ...(focus ? { focus } : {}) });
 
 // The harness stands in for the chrome and keys.ts: a Menu end that opens the window is followed by the
 // Back's hand-off (hiding); the picture is granted at ['granted'] (and at the end, if nothing ended the
 // hand-off), the controls hide with it, and the steps are taken then, through the picture-step path.
-function replay(steps: (['fact', PlayerPressFact, boolean?] | ['key', { eventType: string; eventKeyAction: number }] | ['granted'] | ['abandoned'])[]) {
+function replay(steps: (['fact', PlayerPressFact, boolean?] | ['key', { eventType: string; eventKeyAction: number; focus?: string }] | ['granted'] | ['abandoned'])[]) {
   const b = backSteps();
   const seeks: number[] = [];
   const ordinary: string[] = [];
@@ -42,10 +43,10 @@ const back = (id = 1): ['fact', PlayerPressFact][] => [['fact', fact(id, 'menu',
 test('Back, Right on the toggle in the hand-off: the Right is the first step, once, and its key event goes nowhere else', () => {
   const r = replay([...back(), ['fact', fact(2, 'right', 'began')], ['key', key('right', 0)], ['fact', fact(2, 'right', 'ended')], ['key', key('right')], ['granted'],
     // The second Right begins on the picture: ordinary routing steps it.
-    ['fact', fact(3, 'right', 'began', 'player-stage-input')], ['fact', fact(3, 'right', 'ended', 'player-stage-input')], ['key', key('right')]]);
+    ['fact', fact(3, 'right', 'began', 'player-stage-input')], ['fact', fact(3, 'right', 'ended', 'player-stage-input')], ['key', key('right', 1, 'player-stage-input')]]);
   expect(r.seeks).toEqual([1]);
-  expect(r.ordinary).toEqual(['right', 'right']);
-  // Two steps in all: the hand-off's and ordinary routing's (the key-down of the first only reaches routing, which ignores it).
+  // Two steps in all: the hand-off's and ordinary routing's. The first press's key-down is the window's too.
+  expect(r.ordinary).toEqual(['right']);
 });
 
 test('the same on the timeline: the hand-off steps once and the timeline does not step it again', () => {
@@ -131,14 +132,14 @@ test('the swallow decision is the same for every listener of one key event', () 
 });
 
 test('a press that already stepped keeps its key event swallowed when the hand-off ends before that event arrives', () => {
-  expect(replay([...back(), ['fact', fact(2, 'right', 'began', 'player-scrub')], ['fact', fact(2, 'right', 'ended', 'player-scrub')], ['granted'], ['abandoned'], ['key', key('right')]]))
+  expect(replay([...back(), ['fact', fact(2, 'right', 'began', 'player-scrub')], ['fact', fact(2, 'right', 'ended', 'player-scrub')], ['granted'], ['abandoned'], ['key', key('right', 1, 'player-scrub')]]))
     .toEqual({ seeks: [1], ordinary: [] });
 });
 
-test('an ended press whose key event never came stops swallowing at the next press end', () => {
-  // Without that bound it would swallow a later, unrelated Right on the picture.
+test('an ended press whose key event never came (it moved focus) does not swallow a later Right from the picture', () => {
+  // The key event names the picture, which is no control's press.
   expect(replay([...back(), ['fact', fact(2, 'right', 'began')], ['fact', fact(2, 'right', 'ended')], ['granted'], ['abandoned'],
-    ['fact', fact(3, 'right', 'began', 'player-stage-input')], ['fact', fact(3, 'right', 'ended', 'player-stage-input')], ['key', key('right')]]))
+    ['fact', fact(3, 'right', 'began', 'player-stage-input')], ['fact', fact(3, 'right', 'ended', 'player-stage-input')], ['key', key('right', 1, 'player-stage-input')]]))
     .toEqual({ seeks: [1], ordinary: ['right'] });
 });
 

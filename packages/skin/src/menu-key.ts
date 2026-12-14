@@ -8,14 +8,15 @@
 // JavaScript does with the press. Such a screen asks `useBackHeld()` and prevents its removal
 // while Back is held, handing the removal to `backFromNavigation()`. While it hosts a player that
 // reports its presses (Apple TV), it prevents its removal throughout playback instead, and the
-// player's completed Menu presses act (`useScopedBack`, back-holds.ts).
+// player's completed Menu presses act (`useScopedBackHost`, back-holds.ts); a removal no press of
+// the player's accounts for acts as a Back of its own.
 //
 // A fallback hold (a section's root on tvOS, which goes to Vela's Home as guided TV Back does)
 // takes the press only when nothing else open holds it, whatever order the holds were made in, and
 // is not "held" for the pushed screens above it.
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, TVEventControl } from 'react-native';
-import { backHolds, type BackDelivery, type BackHoldOptions, type MenuOutcome, type NavigationOutcome } from './back-holds';
+import { backHolds, type BackDelivery, type BackHoldOptions, type MenuOutcome, type NavigationOutcome, type ScopedHost, type ScopedPlayer } from './back-holds';
 import { systemTvFocus } from './tv-focus';
 import { REMOTE_TRACE, traceRemoteEntry } from './widgets/player/remote-trace';
 
@@ -66,29 +67,37 @@ export function backFromNavigation(prevented?: { data?: { action?: { type?: stri
   return outcome;
 }
 
-/** Whether a scoped player owns Back now: its screen then prevents its removal throughout playback. */
-export function useScopedBack(): boolean {
-  return useSyncExternalStore(holds.subscribe, holds.scoped, () => false);
+/** Whether this screen's host owns Back now: the screen then prevents its removal throughout playback. */
+export function useScopedBack(host: ScopedHost | null): boolean {
+  return useSyncExternalStore(holds.subscribe, () => host?.owns() ?? false, () => false);
 }
 
-/** A screen that hosts players and closes itself with `exit` (the watch route over a page), while it can
- * (focused, not closing, not the root of its stack). Returns its release. */
-export function hostScopedBack(exit: () => void): () => void {
-  if (Platform.OS === 'web') return () => undefined;
-  return holds.screen(exit);
+const ScopedBackContext = createContext<ScopedHost | null>(null);
+/** Gives a screen's scoped-Back host (useScopedBackHost) to the players it hosts. */
+export const ScopedBackProvider = ScopedBackContext.Provider;
+
+/** This screen's host for the scoped path (back-holds.ts), open while `canHost` (focused, not closing, not
+ * the root of its stack); it closes itself with `exit`. None on the web. */
+export function useScopedBackHost(canHost: boolean, exit: () => void): ScopedHost | null {
+  const [host] = useState(() => (Platform.OS === 'web' ? null : holds.host()));
+  const exitRef = useRef(exit);
+  exitRef.current = exit;
+  useEffect(() => (host && canHost ? host.open(() => exitRef.current()) : undefined), [host, canHost]);
+  return host;
 }
 
-/** A player in front whose host reports its presses owns Back by its scope while a screen hosts it
- * (back-holds.ts). `removal` hears each native removal consumed for it. Returns its release. */
-export function ownScopedBack(scope: string, removal?: () => void): () => void {
-  if (Platform.OS === 'web') return () => undefined;
-  return holds.player(scope, removal);
+/** The scoped-Back host of the screen this player is in, if any. */
+export function useScopedBackParent(): ScopedHost | null {
+  return useContext(ScopedBackContext);
 }
 
-/** The player `scope`'s Menu press `id` completed: on the scoped path it is offered once to the open
- * controls, and the screen exits when none takes it. */
-export function completeMenuPress(scope: string, id: number): MenuOutcome {
-  const outcome = holds.menuCompleted(scope, id);
-  if (REMOTE_TRACE && outcome !== 'none') traceRemoteEntry({ src: 'js-menu', id, outcome });
+/** A Menu fact of a player registered with its screen's host (back-holds.ts): a began is noted, a completed
+ * or lost press may act, a cancelled one does nothing. */
+export function scopedMenuFact(player: ScopedPlayer, fact: { id: number; type: string; phase: string }): MenuOutcome {
+  let outcome: MenuOutcome = 'none';
+  if (fact.type === 'menu' && fact.phase === 'began') player.began(fact.id);
+  else if (fact.type === 'menu' && fact.phase === 'ended') outcome = player.completed(fact.id);
+  else if ((fact.type === 'menu' || fact.id === 0) && (fact.phase === 'cancelled' || fact.phase === 'reset')) outcome = player.lost(fact.id, fact.phase);
+  if (REMOTE_TRACE && outcome !== 'none') traceRemoteEntry({ src: 'js-menu', id: fact.id, phase: fact.phase, outcome });
   return outcome;
 }
