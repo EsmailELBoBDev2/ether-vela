@@ -11,7 +11,7 @@ import { routeLoading } from './route-loading';
 import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
-import { createHeaderPaint, hasHomeHero, shellHeader } from './shell-header';
+import { createHeaderPaint, hasHomeHero, sameShellGeometry, shellHeader } from './shell-header';
 import { memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
@@ -66,8 +66,11 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
     if (!out) return old?.shell === node ? undefined : old;
     return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
   }), [node]);
-  const shell = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env, systemTvFocus()) : null,
+  const resolvedShell = useMemo(() => node === host.doc.shell ? shellHeader(node, ctx, host.env, systemTvFocus()) : null,
     [host.doc.shell, node, ctx, host.env]);
+  const committedShell = useRef(resolvedShell);
+  const shell = sameShellGeometry(committedShell.current, resolvedShell) ? committedShell.current : resolvedShell;
+  useLayoutEffect(() => { committedShell.current = shell; }, [shell]);
   const [layout, setLayout] = useState({ height: 0, bottom: 0, flowHeight: 0, overlayBottom: 0 });
   const reportHeader = useCallback((y: number, height: number, overlapsHome: boolean, overlay: boolean) => {
     const bottom = y + height;

@@ -1,4 +1,5 @@
 import { ImpressionClips } from './widgets/common/impression-viewport';
+import { groupLookStore } from './group-look';
 import { useObservedFlag } from './observed-flag';
 import { episodeSpoilerCard } from './episode-spoilers';
 // Draw boxes, including interactive controls, scroll regions and their lightweight counterpart.
@@ -32,7 +33,7 @@ import { Animated as RNAnimated, findNodeHandle, Platform, Pressable, processCol
 import Animated, { makeMutable } from 'react-native-reanimated';
 import type { Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
-import { TrackedHost, useHost, type GroupState, type SkinHost } from './host';
+import { TrackedHost, useHost, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
@@ -41,7 +42,7 @@ import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
 import { guidedTvFocus, isTvFocus, isTvFormFactor, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
-import { useFocusedTVKeys } from './tv-keys';
+import { useTVKeyOwner } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
 import { entersSectionBody, sectionDownDestination } from './section-navigation';
 import { selectEnv, selectViewport } from './host-source';
@@ -473,6 +474,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
+  const groupStoreRef = useRef<ReturnType<typeof groupLookStore>>(null);
+  const groupStore = node.group ? (groupStoreRef.current ??= groupLookStore()) : null;
+  const nativeFocused = useRef(false);
   const scrollRef = useRef<Scroller>(null);
   const parentImpressionClip = useContext(ImpressionClips);
   const impressionClip = useMemo(() => ({
@@ -596,12 +600,16 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const tvMenuOpen = Platform.isTV && cardMenu !== null && hasContextMenu;
   // The TV modal can take focus in a separate window without blurring the opener.
   const cardUi = tvMenuOpen ? { hover: false, focus: false, active: false } : ui;
-  useFocusedTVKeys(cardUi.focus && hasContextMenu, event => {
+  const setKeyOwner = useTVKeyOwner(hasContextMenu && !tvMenuOpen, event => {
     if (!hasContextMenu) return;
     // Android TV's Menu key opens the card's menu; tvOS's Menu is Back (it reaches here while anything
     // holds Back, a section's root included), so there only a long select does.
     if (event.eventType === 'longSelect' || (event.eventType === 'menu' && !systemTV)) openAnchoredMenu('tv');
   });
+  // Cards with an artwork-owned ring and no independent button look already paint focus natively.
+  const paintsOwnFocus = node.base.style.outline === 'none' && !node.controlStates
+    && !node.base.focus && !node.base.hover && node.states.every(({ layer }) => !layer.focus && !layer.hover);
+  const nativeCardFocus = !!(ownFocusPaint && ctx.card && ctx.row && canFocusHome && liteRender() && paintsOwnFocus);
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
   const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
@@ -675,15 +683,23 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     setGroupUi(g => (g[kind] === on ? g : { ...g, [kind]: on }));
   }, []);
   const childFocused = groupUi.focus && !ui.focus;
-  const groupValue = tvMenuOpen ? MENU_GROUP : childFocused && ownFocusPaint
-    ? { ...groupUi, childFocused: true } : groupUi;
+  useLayoutEffect(() => {
+    groupStore?.publish(!tvMenuOpen && groupUi.hover,
+      !tvMenuOpen && (groupUi.focus || (nativeCardFocus && nativeFocused.current)));
+  }, [groupStore, groupUi, tvMenuOpen, nativeCardFocus]);
   const groupPaint = useMemo(() => ownFocusPaint ? {
     focus: ownFocusPaint, hover: groupUi.hover && !tvMenuOpen, childFocused, hideFocus: tvMenuOpen,
   } : null, [ownFocusPaint, groupUi.hover, childFocused, tvMenuOpen]);
   const reportGroup = node.group ? report : reportParentGroup;
   const set = (kind: keyof Interaction, on: boolean) => {
-    setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
-    if (kind !== 'active') reportGroup?.(kind, on);
+    if (kind === 'focus') setKeyOwner(on);
+    if (kind === 'focus' && nativeCardFocus) {
+      nativeFocused.current = on;
+      groupStore?.publish(!tvMenuOpen && groupUi.hover, !tvMenuOpen && (on || groupUi.focus));
+    } else {
+      setUi(u => (u[kind] === on ? u : { ...u, [kind]: on }));
+      if (kind !== 'active') reportGroup?.(kind, on);
+    }
     if (on && node.press && node.press.action !== 'select') host.prefetch?.(node.press.action, cardArg);
   };
 
@@ -1038,7 +1054,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const clearFocus = () => {
       set('focus', false);
       if (ownFocusPaint) ownFocusPaint.value = false;
-      if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
+      if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.releaseRowFocus();
       if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
       if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
     };
@@ -1334,7 +1350,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;
   if (node.group) provided = (
     <GroupReporter.Provider value={report}>
-      <Group.Provider value={groupValue}><GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
+      <Group.Provider value={groupStore}><GroupFocusPaint.Provider value={groupPaint}>{provided}</GroupFocusPaint.Provider></Group.Provider>
     </GroupReporter.Provider>
   );
   const drawnBox = (
@@ -1475,7 +1491,6 @@ function pinnedToolbar(child: RNode, ctx: Ctx, env: Env): boolean {
 // The guaranteed ring is drawn inside the frame; web focus-visible overrides the button too.
 const NO_RING = (web ? { outlineStyle: 'none', outlineWidth: 0 } : { outlineWidth: 0 }) as ViewStyle;
 
-const MENU_GROUP: GroupState = { hover: false, focus: false, hideFocus: true };
 
 /** Move a row's pager by a page: max(200, width - 2 x inset - peek). */
 export function page(rowId: string, direction: 1 | -1, inset = 0, peek = 0): void {

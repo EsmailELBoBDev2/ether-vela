@@ -1,5 +1,23 @@
 import { expect, test } from 'bun:test';
 import { focusStyle, hasGroupLook, insetFocusBorders, supportsGroupFocusPaint } from '../src/focus-style';
+import { GROUP_FOCUS, GROUP_HOVER, groupLookStore } from '../src/group-look';
+
+test('group subscribers only receive changes to the interaction they paint', () => {
+  const group = groupLookStore();
+  const calls: string[] = [];
+  group.subscribe(GROUP_HOVER, () => calls.push('hover'));
+  const stop = group.subscribe(GROUP_FOCUS, () => calls.push('focus'));
+  const hover = group.snapshot(GROUP_HOVER);
+  group.publish(false, true);
+  expect(calls).toEqual(['focus']);
+  expect(group.snapshot(GROUP_HOVER)).toBe(hover);
+  expect(group.snapshot(GROUP_FOCUS).focus).toBe(true);
+  group.publish(true, true);
+  expect(calls).toEqual(['focus', 'hover']);
+  stop();
+  group.publish(true, false);
+  expect(calls).toEqual(['focus', 'hover']);
+});
 
 test('focus has a paired inset ring and preserves the control transform', () => {
   const transform = [{ translateY: -2 }];
