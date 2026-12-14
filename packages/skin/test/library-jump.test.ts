@@ -338,8 +338,53 @@ describe('letter strip fit', () => {
     expect(stripLengths(0.5, 2).border).toBe(0.5);
   });
 
+  test('a fractional density shares out whole device pixels and loses none to float error', () => {
+    const letters = Array.from({ length: 28 }, (_, index) => ({ key: `k${index}`, label: `${index}`, count: 1, startOffset: index }));
+    // 358.4 units at 1.875 pixels to the unit is 672 pixels: 24 a row, not 23 from 23.999999999999996.
+    const fit = fitLetters(letters, 358.4, { preferred: 20, minimum: 10 }, false, 1.875);
+    expect(fit.row * 1.875).toBeCloseTo(24, 9);
+    expect(fit.row * 28).toBeLessThanOrEqual(358.4 + 1e-9);
+    // Every density the strip meets: rows land on whole device pixels and fill the height to under one pixel a row.
+    for (const ratio of [1, 1.5, 1.875, 2, 2.625, 3, 4]) {
+      for (const height of [300, 358.4, 401.3, 777.7]) {
+        const row = fitLetters(letters, height, { preferred: 40, minimum: 10 }, false, ratio).row;
+        if (28 * 10 > height) continue;
+        expect(Math.abs(row * ratio - Math.round(row * ratio))).toBeLessThan(1e-6);
+        expect(height * ratio - 28 * row * ratio).toBeLessThan(28 + 1e-6);
+      }
+    }
+  });
+
+  test('a 4K TV draws the 1080-line strip at its own device pixels', () => {
+    // tvOS at 4K keeps the 1920x1080 point canvas at 2 pixels a point; an Android TV at 4K keeps 960x540 dp at 4.
+    for (const canvas of [{ width: 1920, height: 1080, ratio: 2 }, { width: 960, height: 540, ratio: 4 }]) {
+      const unit = tenFootUnit(canvas.width, canvas.height);
+      const rows = tenFootRows(unit, 1, canvas.ratio);
+      const lengths = stripLengths(unit, canvas.ratio);
+      expect(rows.preferred / unit).toBe(29);
+      expect(rows.minimum / unit).toBe(20);
+      expect(lengths.inset / unit).toBe(2);
+      expect(lengths.insetTop / unit).toBe(1);
+      expect(lengths.border / unit).toBe(1);
+      const fit = fitLetters(alphabet, 600 * unit, rows, true, canvas.ratio);
+      expect(fit.row * canvas.ratio).toBe(Math.floor(600 * unit * canvas.ratio / 27));
+    }
+  });
+
+  test('the paint sits on a device pixel when its inset is an odd number of pixels', () => {
+    // 720 lines at 1 pixel a unit: the inset is 1 pixel, so half of it would be half a pixel.
+    const at720 = stripLengths(tenFootUnit(1280, 720), 1);
+    expect(at720.inset).toBe(1);
+    expect(at720.insetTop).toBe(0);
+    // 540 dp at 4/3 pixels a dp: the inset is one pixel (0.75 dp), none of it above.
+    const at4over3 = stripLengths(0.5, 4 / 3);
+    expect(at4over3.inset * 4 / 3).toBeCloseTo(1, 9);
+    expect(at4over3.insetTop).toBe(0);
+    expect(stripLengths(0.5, 2).insetTop).toBe(0.5);
+  });
+
   test('non-ten-foot hosts keep their authored strip lengths', () => {
-    expect(stripLengths(1)).toEqual({ gapTop: 6, gapBottom: 8, inset: 2, border: 1, radius: 6, glyphFloor: 8, glyphAllowance: 4, narrowest: 16 });
+    expect(stripLengths(1)).toEqual({ gapTop: 6, gapBottom: 8, inset: 2, insetTop: 1, border: 1, radius: 6, glyphFloor: 8, glyphAllowance: 4, narrowest: 16 });
     expect(letterFontSize(13, 24, 24, 8, 4)).toBe(letterFontSize(13, 24, 24));
   });
 
