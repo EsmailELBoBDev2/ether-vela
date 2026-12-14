@@ -46,7 +46,7 @@ import { SkipButton } from './skip';
 import { playbackSkip } from './skip-model';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
-import { END_WATCH_INITIAL, endReturnTitle, upNextEnded, upNextStart, watchEnd } from './up-next-model';
+import { END_WATCH_INITIAL, endReturnTitle, upNextDue, upNextEnded, upNextStart, watchEnd } from './up-next-model';
 import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
@@ -346,7 +346,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     next: state.nextEpisode ?? null,
     eligible: autoplayEligible,
     busy: playbackBusy,
-    startSource: start && view.position >= start.seconds ? start.source : null,
+    startSource: upNextDue(start, state.plan?.markers, view.position),
     // Playing after the server ended the session (a Play, or a host resuming) does not count down the credits.
     playing: view.playing && !view.waiting && !server,
     ended,

@@ -1,4 +1,4 @@
-import { skipMarkers } from '@vela/core';
+import { markerAt, skipMarkers } from '@vela/core';
 import type { PlayerChromeState } from './context';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 
@@ -9,14 +9,26 @@ export interface UpNextStart {
   source: 'credits' | 'fallback';
 }
 
-/** Up Next uses the same tail rule as Skip credits, including previews after the credits. */
+/** Up Next uses the same tail rule as Skip credits, including previews after the credits. Without tail credits
+ * (none, or only credits with a scene after them) it starts as for an unmarked title and waits for the real end. */
 export function upNextStart(markers: PlaybackPlan['markers'], duration: number): UpNextStart | null {
   const credits = skipMarkers(markers ?? [], duration)?.filter(marker => marker.kind === 'credits') ?? [];
   const known = Number.isFinite(duration) && duration > 0;
   const marker = credits.find(item => item.final);
   if (marker) return { seconds: marker.startSeconds, source: 'credits' };
-  if (credits.length) return null;
   return known ? { seconds: Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS), source: 'fallback' } : null;
+}
+
+/** The source of a card that is due at a position, or null. A fallback card waits while credits that are not the
+ * tail credits run, so Skip credits (button or automatic) keeps them as it does without a card; after them it shows
+ * for whatever time is left, so credits that run almost to the end without being final leave it only that moment. */
+export function upNextDue(start: UpNextStart | null, markers: PlaybackPlan['markers'], position: number): UpNextStart['source'] | null {
+  if (!start || !(position >= start.seconds)) return null;
+  if (start.source === 'fallback') {
+    const marker = markerAt(markers, position);
+    if (marker?.kind === 'credits' && !marker.final) return null;
+  }
+  return start.source;
 }
 
 /** What the engine has said about the end of one session: whether it reached its end of file. */
