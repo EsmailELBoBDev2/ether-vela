@@ -41,7 +41,7 @@ import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isReveal
 import { guidedTvFocus, isTvFocus, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
-import { entersSectionBody } from './section-navigation';
+import { entersSectionBody, sectionDownDestination } from './section-navigation';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
 import { animation } from './motion';
@@ -63,7 +63,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 
@@ -472,9 +472,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const titleChrome = env.route === 'title' && titleControl ? use(TitleChromeLayout) : undefined;
   const [cardMenu, setCardMenu] = useState<{ anchor: CardMenuAnchor; mode: CardMenuOpenMode } | null>(null);
   const { swipe, inHero, ownTVHero, tvHero, buttonCarry } = useBoxHero(host, hero);
+  const inHeader = useContext(InHeader);
   const parentGroup = useGroupLook(node);
   const [ui, setUi] = useState<Interaction>({ hover: false, focus: false, active: false });
-  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press);
+  // Both sides of the header-to-hero handoff use ordinary focus and blur events.
+  const reportsFocusPaint = !!(host.nativeFocusPaint && node.group && node.press && !inHeader && !inHero);
   const ownFocusPaint = useMemo(() => reportsFocusPaint ? makeMutable<boolean | null>(null) : null, [reportsFocusPaint]);
   const reportParentGroup = useContext(GroupReporter);
   const [groupUi, setGroupUi] = useState({ hover: false, focus: false });
@@ -502,7 +504,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const reveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
   const offsetY = useRef(0);
-  const inHeader = useContext(InHeader);
   const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
   const header = route || hero || node.role === 'navigation' || canFocusHome ? use(ShellHeader) : null;
   const mainHeader = header?.headers.includes(node) === true;
@@ -635,6 +636,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (drawScrim) rows['text-shadow'] ??= luminance(page) > 0.5
     ? '0px 1px 3px rgba(255, 255, 255, 0.85)' : '0px 1px 3px rgba(0, 0, 0, 0.85)';
   if (inHeader && node.press) {
+    // A focus fill needs a concrete idle color so the transition clears it on blur.
+    rows['background-color'] ??= 'transparent';
     rows['min-width'] = `max(44, 44px, ${rows['min-width'] ?? '0px'})`;
     rows['min-height'] = `max(44, 44px, ${rows['min-height'] ?? '0px'})`;
   }
@@ -986,6 +989,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const press = node.press;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    const registerHomeEntry = heroButton && env.route === 'home' && routeActive ? use(HomeEntryControl) : null;
     const openingHero = heroButton && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
     // A static Home hero is already in its final position at the first native layout.
     const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
@@ -1005,6 +1009,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       if (!target) return;
       buttonRef.current = target;
       const heroRank = heroButton ? heroButtonRank(press!.action, fill(press!.arg, ctx, env)) : -1;
+      const heroHandle = registerHomeEntry && heroRank < 2 ? findNodeHandle(target as HostInstance) : null;
+      const unregisterHomeEntry = heroHandle == null ? undefined : registerHomeEntry?.(heroHandle, 2 - heroRank);
       const requestHero = heroRank >= 0 && tvHero ? () => {
         if (buttonRef.current !== target) return;
         if (!requestHeroThroughGuide(heroGuide.current, findNodeHandle(target as HostInstance))) target.requestTVFocus?.();
@@ -1038,6 +1044,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         buttonRef.current = null;
         // When the focused action disappears outside a directional turn, restore the primary action.
         unbindAndroidHero?.();
+        unregisterHomeEntry?.();
         if (requestHero && tvHero) {
           tvHero.requests.delete(target);
           if (tvHero.focus.remove(target) && tvHero.pending === undefined) {
@@ -1086,8 +1093,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
     // A floating header can overlap the body, so geometry alone cannot find a way in.
-    const nextFocusDown = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg)
-      ? use(SectionBodyFocus) : undefined;
+    const entersBody = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg);
+    const sectionBody = entersBody ? use(SectionBodyFocus) : undefined;
+    const homeEntry = entersBody && env.route === 'home' ? use(HomeEntryDestination) : undefined;
+    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeEntry !== undefined && env.flags.includes('keep-page-scrolled'));
     const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
     const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { entersSectionBody } from '../src/section-navigation';
+import { entersSectionBody, sectionDownDestination } from '../src/section-navigation';
 
 test('Down from a section tab or the overflow trigger enters the body', () => {
   expect(entersSectionBody('home', '')).toBe(true);
@@ -13,4 +13,11 @@ test('header actions that open their own surface keep ordinary directional focus
   expect(entersSectionBody('toggle', 'menu')).toBe(false);
   expect(entersSectionBody('only', 'filters')).toBe(false);
   expect(entersSectionBody(undefined, '')).toBe(false);
+});
+
+test('Down enters the hero at the top and uses the section guide after scrolling', () => {
+  expect(sectionDownDestination(1, 2, false)).toBe(2);
+  expect(sectionDownDestination(1, 2, true)).toBe(1);
+  expect(sectionDownDestination(1, undefined, false)).toBe(1);
+  expect(sectionDownDestination(undefined, undefined, false)).toBeUndefined();
 });

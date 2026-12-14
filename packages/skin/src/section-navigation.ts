@@ -5,3 +5,8 @@ export function entersSectionBody(action: Action | undefined, arg: string): bool
   return action === 'home' || action === 'library' || action === 'live'
     || (action === 'only' && arg === 'more');
 }
+
+/** At the top of Home, enter the visible hero without revealing a remembered shelf card. */
+export function sectionDownDestination(body: number | undefined, hero: number | undefined, scrolled: boolean): number | undefined {
+  return scrolled ? body : hero ?? body;
+}
