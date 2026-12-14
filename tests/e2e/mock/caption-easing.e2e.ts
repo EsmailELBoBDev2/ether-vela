@@ -1,5 +1,7 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import { CAPTION_MOVE_MS } from '../../../packages/skin/src/widgets/player/caption-area';
+import { PLAYER_CHROME_IDLE_MS } from '../../../packages/skin/src/widgets/player/idle-visibility';
 import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
@@ -36,20 +38,33 @@ test('captions ease back to their resting position after the scrubber hides', as
   }));
   try {
     await write(sidecar, { enabled: true, selected: true, pathId: 'direct', windowed: false });
+    await page.clock.install();
     await app.open('/vela/watch/title-1-1?positionSeconds=20');
     await waitForVideoPlayback(browser, screen);
-    await page.mouse.move(740, 370);
     await expect.poll(async () => (await rows()).length).toBeGreaterThan(0);
+
+    // Let playback start in real time, then give the dismissal a deterministic frame cadence.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+    const scrubber = page.getByTestId('player-scrub');
+    const shown = page.locator('[data-player-focus-zone]:not([inert])').filter({ has: scrubber });
+    const hidden = page.locator('[data-player-focus-zone][inert]').filter({ has: scrubber });
+    await page.mouse.move(740, 370);
+    await shown.waitFor({ state: 'attached' });
+    const beforeWake = (await rows()).length;
+    await page.clock.runFor(CAPTION_MOVE_MS + 32);
     const settled = await rows();
+    expect(settled.length).toBeGreaterThan(beforeWake);
     const shownY = settled.at(-1)!;
-    // Idle dismissal keeps the rendered cue and animates its baseline toward the resting position.
-    await expect.poll(async () => (await rows()).at(-1) ?? 0, { timeout: 12_000 }).toBeGreaterThan(shownY + 40);
-    await expect.poll(async () => {
-      const movement = (await rows()).slice(settled.length);
-      const furthestY = Math.max(shownY, ...movement);
-      return new Set(movement.filter(y => y > shownY && y < furthestY)).size;
-    }).toBeGreaterThan(1);
+
+    await page.clock.fastForward(PLAYER_CHROME_IDLE_MS);
+    await hidden.waitFor({ state: 'attached' });
+    await page.clock.runFor(CAPTION_MOVE_MS + 32);
+    const movement = (await rows()).slice(settled.length);
+    expect(movement.at(-1) ?? 0).toBeGreaterThan(shownY + 40);
+    const furthestY = Math.max(shownY, ...movement);
+    expect(new Set(movement.filter(y => y > shownY && y < furthestY)).size).toBeGreaterThan(1);
   } finally {
+    await page.clock.resume();
     await app.open('/vela/');
     await page.unroute('**/subtitles.vtt*');
     await page.emulateMedia({ reducedMotion: 'reduce' });
