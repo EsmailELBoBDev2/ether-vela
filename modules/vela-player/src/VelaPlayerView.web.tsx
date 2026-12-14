@@ -166,6 +166,7 @@ export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (
 export const PlayerPressScope = undefined;
 export const requestPlayerFocus = async (_target: string, _scope?: string): Promise<'granted' | 'declined'> => 'granted';
 export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
+export const playerPressClaims = undefined;
 
 /** A browser's picture-in-picture keeps the page in the foreground: nothing to report. */
 export const pictureInPicture = (): boolean => false;

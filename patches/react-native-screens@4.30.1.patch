@@ -23,22 +23,44 @@ index 2372cac..6b17b06 100644
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
-@@ -63,6 +63,9 @@
+@@ -32,6 +32,22 @@
+ #import "RNSDefines.h"
+ #import "UIView+RNSUtility.h"
+ 
++#if TARGET_OS_TV
++// Vela patch: the app's Menu claim (VelaPressClaim in its player module), looked up by name. A press it owns
++// reaches the app as that press's own facts instead of this screen's removal. Without it every press keeps
++// the removal.
++@protocol RNSVelaPressClaims
+++ (BOOL)velaClaimsPress:(UIPress *)press asker:(NSString *)asker;
+++ (void)velaScreenTapped:(UIView *)screen claimed:(BOOL)claimed;
++@end
++
++static Class<RNSVelaPressClaims> RNSVelaClaims(void)
++{
++  Class claims = NSClassFromString(@"VelaPressClaim");
++  return [claims respondsToSelector:@selector(velaClaimsPress:asker:)] ? (Class<RNSVelaPressClaims>)claims : nil;
++}
++#endif
++
+ namespace react = facebook::react;
+ 
+ constexpr NSInteger SHEET_FIT_TO_CONTENTS = -1;
+@@ -63,6 +79,10 @@
    bool _sheetHasInitialDetentSet;
    BOOL _shouldUpdateScrollEdgeEffects;
    UITapGestureRecognizer *_backdropTapGestureRecognizer;
 +#if TARGET_OS_TV
 +  UITapGestureRecognizer *_modalMenuRecognizer;
++  BOOL _modalMenuPressClaimed;
 +#endif
    RCTSurfaceTouchHandler *_touchHandler;
    react::RNSScreenShadowNode::ConcreteState::Shared _state;
    NSMutableArray<UIView *> *_reactSubviews;
-@@ -1177,7 +1180,38 @@
- {
-   [super safeAreaInsetsDidChange];
+@@ -1179,6 +1199,62 @@
    [self dispatchSafeAreaDidChangeNotification];
-+}
-+
+ }
+ 
 +#if TARGET_OS_TV
 +- (void)updateModalMenuRecognizer
 +{
@@ -59,7 +81,32 @@ diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
 +
 +- (void)onModalMenuPress
 +{
++  // The answer the recognizer got at its press's began (the tap ends after the press did).
++  BOOL claimed = _modalMenuPressClaimed;
++  [RNSVelaClaims() velaScreenTapped:self claimed:claimed];
++  if (!claimed) {
++    [self notifyDismissCancelledWithDismissCount:1];
++  }
++}
++
++// The Menu claim asks whether this screen takes Menu now, and has it send the removal for an owned press the
++// app can no longer hear.
++- (BOOL)velaClaimsMenu
++{
++  return _modalMenuRecognizer != nil;
++}
++
++- (void)velaDismissUnclaimed
++{
 +  [self notifyDismissCancelledWithDismissCount:1];
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceivePress:(UIPress *)press
++{
++  if (gestureRecognizer == _modalMenuRecognizer) {
++    _modalMenuPressClaimed = [RNSVelaClaims() velaClaimsPress:press asker:@"screen"];
++  }
++  return YES;
 +}
 +
 +- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
@@ -67,19 +114,20 @@ diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
 +{
 +  return gestureRecognizer == _modalMenuRecognizer &&
 +      [otherGestureRecognizer.allowedPressTypes containsObject:@(UIPressTypeMenu)];
- }
++}
 +#endif
-
++
  #pragma mark - UIGestureRecognizerDelegate
-
-@@ -1352,6 +1386,10 @@
-     [self
+ 
+ - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
+@@ -1353,6 +1429,10 @@
          setStackPresentation:[RNSConvert RNSScreenStackPresentationFromCppEquivalent:newScreenProps.stackPresentation]];
    }
-+
+ 
 +#if TARGET_OS_TV
 +  [self updateModalMenuRecognizer];
 +#endif
-
++
    if (newScreenProps.stackAnimation != oldScreenProps.stackAnimation) {
      [self setStackAnimation:[RNSConvert RNSScreenStackAnimationFromCppEquivalent:newScreenProps.stackAnimation]];
+   }

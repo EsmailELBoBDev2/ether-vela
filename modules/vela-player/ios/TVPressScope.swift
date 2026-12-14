@@ -19,8 +19,14 @@ struct TVPressFact {
     let at: Double
     /// The token of the scope the press began in (the player's own; empty until the player sets it).
     var scope = ""
+    /// Claim facts only (type `claim`, TVPressClaim.swift): the generation they belong to.
+    var claim = 0
 
-    var body: [String: Any] { ["id": id, "type": type, "phase": phase, "origin": origin, "at": at, "scope": scope] }
+    var body: [String: Any] {
+        var body: [String: Any] = ["id": id, "type": type, "phase": phase, "origin": origin, "at": at, "scope": scope]
+        if type == "claim" { body["claim"] = claim }
+        return body
+    }
 }
 
 /// Observes the presses that reach its view and never takes part in them.
@@ -152,6 +158,13 @@ final class TVPressRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate 
         true
     }
 
+    /// Lets the claim decide a Menu press as soon as any recognizer meets it (TVPressClaim.swift); every press
+    /// is still received.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+        if press.type == .menu { MainActor.assumeIsolated { _ = TVClaimLedger.shared.decide(press, asker: "scope") } }
+        return true
+    }
+
     static func phaseName(_ phase: UIPress.Phase) -> String {
         switch phase {
         case .began: return "began"
@@ -276,7 +289,19 @@ final class TVPressScope: ExpoView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { forget() }
+        if window == nil {
+            forget()
+            TVClaimLedger.shared.scopeLeft()
+        } else {
+            TVClaimLedger.shared.scopeMoved()
+        }
+    }
+
+    /// The scope in a window with this token, if exactly one has it (TVPressClaim.swift arms on it).
+    @MainActor
+    static func live(_ token: String) -> TVPressScope? {
+        let found = scopes.allObjects.filter { $0.window != nil && $0.scope == token }
+        return found.count == 1 ? found[0] : nil
     }
 
     /// Presses that began inside this scope and are down, both recognizers together (lost ones included).

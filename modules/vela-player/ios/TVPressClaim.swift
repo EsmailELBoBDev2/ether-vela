@@ -1,0 +1,437 @@
+// Apple TV: which Menu presses the watch screen's player owns. A press is owned or not once, when it begins,
+// and stays so to its end: an owned press reaches JavaScript only as identified facts (began, then exactly one
+// of ended, cancelled or interrupted), never as the screen's removal or React Native's Menu event; a press
+// that is not owned keeps today's path untouched.
+//
+// JavaScript arms a generation for a player's press scope (`arm`); native confirms it on the press fact stream
+// (`armed`, or `unarmed` when the scope has no protected screen around it) and binds it to the screen that
+// encloses that scope. A press is owned when it begins on that screen while the generation is armed, the fact
+// stream has a listener, the scope is in a window and the app is active. Whichever recognizer is asked about
+// the press first decides (the screen's Menu recognizer, React Native's, the scope's or the claim's own
+// observer); the others read the same answer. UIKit reuses one UIPress object for later presses of the same
+// key, so a press is the object together with the timestamp it began with.
+//
+// Every owned press is reported. Its terminal fact is sent while its generation is armed and acknowledged by
+// JavaScript (`ack`). An `ended` press whose fact cannot be heard (it ended after `disarm`, or the stream lost
+// its listener before acknowledging it) gets the screen's removal instead, on the screen it began on only and
+// only while that screen is still in a window and takes Menu: a fact or a removal, never both and never
+// neither, and never a removal for a screen that replaced it or for the page beneath.
+//
+// The dependency patches reach this class by its Objective-C name (VelaPressClaim); without it every press is
+// not owned. Nothing here is armed until JavaScript asks.
+#if os(tvOS)
+import UIKit
+
+/// What the react-native-screens patch adds to its screen view (RNSScreen.mm), called by selector.
+@objc protocol VelaClaimScreen {
+    /// The screen takes Menu itself (a modal whose removal JavaScript prevents): only then is a press owned.
+    func velaClaimsMenu() -> Bool
+    /// The removal Menu gives on that screen today (the prevented-removal event), for an owned press whose
+    /// fact nobody can hear.
+    func velaDismissUnclaimed()
+}
+
+/// Entry points for the dependency patches and the module.
+@objc(VelaPressClaim)
+final class TVPressClaim: NSObject {
+    /// Whether this press is owned (decided by the first recognizer asked, the same answer after). `asker` is
+    /// for the lab counters only.
+    @objc(velaClaimsPress:asker:)
+    static func claims(_ press: UIPress, asker: String) -> Bool {
+        MainActor.assumeIsolated { TVClaimLedger.shared.decide(press, asker: asker)?.owned ?? false }
+    }
+
+    /// The screen's Menu recognizer completed a tap; `claimed` is the answer it got for its press, so it sent
+    /// the removal only when false (lab counters).
+    @objc(velaScreenTapped:claimed:)
+    static func screenTapped(_ screen: UIView, claimed: Bool) {
+        MainActor.assumeIsolated { TVClaimLedger.shared.screenTapped(screen, claimed: claimed) }
+    }
+
+    /// React Native published a Menu event (lab counters).
+    @objc(velaPublishedMenu)
+    static func publishedMenu() {
+        MainActor.assumeIsolated { TVClaimLedger.shared.publishedMenu() }
+    }
+}
+
+/// One Menu press as the claim saw it, owned or not.
+@MainActor
+final class TVClaimRecord {
+    /// Every Menu press gets one (lab counters); `id` only an owned one (the id its facts carry).
+    let serial: Int
+    let press: UIPress
+    let began: TimeInterval
+    let owned: Bool
+    let id: Int
+    let generation: Int
+    let scope: String
+    weak var screen: UIView?
+    var askers: Set<String> = []
+    var beganSent = false
+    /// The press's terminal phase (owned presses): ended, cancelled or interrupted.
+    var terminal: String?
+    var terminals = 0
+    var sent = false
+    var acked = false
+    /// The removal this press caused: by the screen's own recognizer (not owned), or performed for an owned
+    /// press nobody heard (`fallbacks`).
+    var removals = 0
+    var fallbacks = 0
+    var publishes = 0
+
+    init(serial: Int, press: UIPress, owned: Bool, id: Int, generation: Int, scope: String, screen: UIView?) {
+        self.serial = serial
+        self.press = press
+        began = press.timestamp
+        self.owned = owned
+        self.id = id
+        self.generation = generation
+        self.scope = scope
+        self.screen = screen
+    }
+}
+
+/// A passive Menu recognizer on an armed screen: it hears every phase of the presses that begin on the screen
+/// and takes part in none (TVPressRecognizer's settings). Owned presses get their facts from it.
+final class TVClaimObserver: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private var listed: [ObjectIdentifier: UIPress] = [:]
+
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        requiresExclusiveTouchType = false
+        allowedTouchTypes = []
+        allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
+        delegate = self
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+        MainActor.assumeIsolated { _ = TVClaimLedger.shared.decide(press, asker: "observer") }
+        return true
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        for press in presses {
+            listed[ObjectIdentifier(press)] = press
+            MainActor.assumeIsolated { TVClaimLedger.shared.began(press) }
+        }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(presses, "ended") }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent) { finish(presses, "cancelled") }
+
+    private func finish(_ presses: Set<UIPress>, _ phase: String) {
+        for press in presses where listed.removeValue(forKey: ObjectIdentifier(press)) != nil {
+            MainActor.assumeIsolated { TVClaimLedger.shared.finished(press, phase: phase) }
+        }
+    }
+
+    /// UIKit reset the recognizer with presses still listed: their end will not reach it.
+    override func reset() {
+        let lost = Array(listed.values)
+        listed.removeAll()
+        super.reset()
+        MainActor.assumeIsolated { TVClaimLedger.shared.lost(lost) }
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+}
+
+@MainActor
+final class TVClaimLedger {
+    static let shared = TVClaimLedger()
+
+    /// An armed generation: a player's scope token on the screen around it.
+    @MainActor
+    private final class Arm {
+        let generation: Int
+        /// JavaScript's number for this arming: its answers carry it.
+        let request: Int
+        let scope: String
+        weak var scopeView: UIView?
+        weak var screen: UIView?
+        let observer = TVClaimObserver()
+        /// Takes new presses; false after `disarm`.
+        var live = true
+
+        init(generation: Int, request: Int, scope: String, scopeView: UIView, screen: UIView) {
+            self.generation = generation
+            self.request = request
+            self.scope = scope
+            self.scopeView = scopeView
+            self.screen = screen
+        }
+    }
+
+    private var arms: [Arm] = []
+    /// Arming requests whose scope is not in a window yet.
+    private var waiting: [(token: String, request: Int)] = []
+    private var generations = 0
+    private var serials = 0
+    private var ids = 0
+    /// The current record of each UIPress object (UIKit reuses the object: a new began replaces it).
+    private var records: [ObjectIdentifier: TVClaimRecord] = [:]
+    /// Owned presses not yet acknowledged, and the latest records (lab counters).
+    private var retained: [TVClaimRecord] = []
+    private var recent: [TVClaimRecord] = []
+    /// The record the screen's Menu recognizer was last asked about, per screen: its tap handler has no press.
+    private var screenLast: [ObjectIdentifier: TVClaimRecord] = [:]
+    private var lastMenu: TVClaimRecord?
+    /// Resets of the observer that listed a Menu press (lab counters).
+    private(set) var resetsListingMenu = 0
+    private var resign: NSObjectProtocol?
+
+    /// Lab trace only (TVRemoteTrace): each record when it changes, and the counters' text.
+    var trace: ((TVClaimRecord, String) -> Void)?
+    var counters: ((String) -> Void)?
+
+    private init() {
+        // No press survives resigning active (one interrupted by sleep or Control Center may never end).
+        resign = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { TVClaimLedger.shared.interruptAll { _ in true } }
+        }
+    }
+
+    // MARK: Arming (JavaScript, through the module)
+
+    /// Arms a new generation for the scope with this token, on the screen around it. Answered on the fact
+    /// stream, with JavaScript's `request` number as the fact's id: `armed` (with its generation) or `unarmed`
+    /// (no protected screen around the scope). JavaScript mounts the player before its scope view reaches a
+    /// window, so a request whose scope is not in a window yet waits for it (`scopeMoved`).
+    func arm(_ token: String, request: Int) {
+        guard TVPressScope.live(token) != nil else {
+            waiting.append((token, request))
+            return
+        }
+        attach(token, request)
+    }
+
+    /// A scope view entered a window or got its token: waiting requests whose scope is now there are answered.
+    func scopeMoved() {
+        let ready = waiting.filter { TVPressScope.live($0.token) != nil }
+        waiting.removeAll { entry in ready.contains { $0.request == entry.request } }
+        for entry in ready { attach(entry.token, entry.request) }
+    }
+
+    private func attach(_ token: String, _ request: Int) {
+        guard let scopeView = TVPressScope.live(token), let screen = Self.screen(around: scopeView) else {
+            emit(TVPressFact(id: request, type: "claim", phase: "unarmed", origin: "none", at: Self.now(), scope: token))
+            return
+        }
+        generations += 1
+        let arm = Arm(generation: generations, request: request, scope: token, scopeView: scopeView, screen: screen)
+        screen.addGestureRecognizer(arm.observer)
+        arms.append(arm)
+        emit(TVPressFact(id: request, type: "claim", phase: "armed", origin: "none", at: Self.now(), scope: token, claim: arm.generation))
+        report()
+    }
+
+    /// Stops new claims for the generation armed with `request`, answered `disarmed` (with that generation, or
+    /// 0 when it was never armed). Presses it already owns keep their facts until they end, since JavaScript
+    /// keeps listening until this answer; one that ends after it gets its removal instead.
+    func disarm(_ token: String, request: Int) {
+        waiting.removeAll { $0.request == request }
+        let arm = arms.first { $0.live && $0.scope == token && $0.request == request }
+        arm?.live = false
+        emit(TVPressFact(id: request, type: "claim", phase: "disarmed", origin: "none", at: Self.now(), scope: token, claim: arm?.generation ?? 0))
+        retireIdle()
+        report()
+    }
+
+    /// JavaScript heard this owned press's terminal fact.
+    func ack(_ generation: Int, _ id: Int) {
+        guard let record = retained.first(where: { $0.generation == generation && $0.id == id }) else { return }
+        record.acked = true
+        retained.removeAll { $0 === record }
+        traceRecord(record, "acked")
+    }
+
+    /// The fact stream lost its listener: every generation retires, and an `ended` press not acknowledged gets
+    /// its removal.
+    func emitterGone() {
+        waiting.removeAll()
+        for arm in arms { arm.live = false }
+        for record in retained where record.terminal == "ended" && record.sent && !record.acked { fallback(record) }
+        retained.removeAll { $0.terminal != nil }
+        retireIdle()
+        report()
+    }
+
+    /// A press scope left its window: owned presses whose screen has gone are interrupted.
+    func scopeLeft() {
+        interruptAll { $0.screen?.window == nil }
+    }
+
+    // MARK: Presses
+
+    /// The record of a Menu press, made by the first recognizer asked at its began.
+    func decide(_ press: UIPress, asker: String) -> TVClaimRecord? {
+        guard press.type == .menu else { return nil }
+        let key = ObjectIdentifier(press)
+        if let record = records[key], record.began == press.timestamp {
+            record.askers.insert(asker)
+            if asker == "screen", let screen = record.screen ?? Self.screen(around: press) { screenLast[ObjectIdentifier(screen)] = record }
+            return record
+        }
+        guard press.phase == .began else { return nil }
+        // The object came back for a new press: the one it carried before cannot end any more.
+        if let old = records[key], old.owned, old.terminal == nil { terminate(old, "interrupted") }
+        serials += 1
+        let screen = Self.screen(around: press)
+        let arm = screen.flatMap { screen in arms.last { $0.live && $0.screen === screen } }
+        var owned = false
+        if let arm, let screen, arm.scopeView?.window != nil, TVPressScope.emit != nil,
+           UIApplication.shared.applicationState == .active,
+           (screen as AnyObject).velaClaimsMenu?() == true {
+            owned = true
+        }
+        if owned { ids += 1 }
+        let record = TVClaimRecord(serial: serials, press: press, owned: owned, id: owned ? ids : 0,
+                                   generation: owned ? arm?.generation ?? 0 : 0, scope: arm?.scope ?? "", screen: screen)
+        record.askers.insert(asker)
+        records[key] = record
+        lastMenu = record
+        if asker == "screen", let screen { screenLast[ObjectIdentifier(screen)] = record }
+        recent = Array((recent + [record]).suffix(64))
+        if owned { retained.append(record) }
+        traceRecord(record, "decided")
+        report()
+        return record
+    }
+
+    func began(_ press: UIPress) {
+        guard let record = records[ObjectIdentifier(press)], record.owned, !record.beganSent, record.terminal == nil else { return }
+        record.beganSent = true
+        if let arm = arm(record.generation), arm.live, TVPressScope.emit != nil {
+            emit(fact(record, "began"))
+        }
+    }
+
+    func finished(_ press: UIPress, phase: String) {
+        guard let record = records[ObjectIdentifier(press)], record.owned, record.terminal == nil else { return }
+        terminate(record, phase)
+    }
+
+    func lost(_ presses: [UIPress]) {
+        guard !presses.isEmpty else { return }
+        resetsListingMenu += 1
+        for press in presses {
+            guard let record = records[ObjectIdentifier(press)], record.owned, record.terminal == nil else { continue }
+            terminate(record, "interrupted")
+        }
+        report()
+    }
+
+    func screenTapped(_ screen: UIView, claimed: Bool) {
+        guard let record = screenLast[ObjectIdentifier(screen)] else { return }
+        if !claimed { record.removals += 1 }
+        traceRecord(record, claimed ? "tap-claimed" : "tap-removal")
+        report()
+    }
+
+    func publishedMenu() {
+        guard let record = lastMenu else { return }
+        record.publishes += 1
+        traceRecord(record, "published")
+        report()
+    }
+
+    // MARK: Private
+
+    private func arm(_ generation: Int) -> Arm? { arms.first { $0.generation == generation } }
+
+    private func terminate(_ record: TVClaimRecord, _ phase: String) {
+        record.terminal = phase
+        record.terminals += 1
+        if let arm = arm(record.generation), arm.live, TVPressScope.emit != nil {
+            record.sent = true
+            emit(fact(record, phase))
+        } else {
+            retained.removeAll { $0 === record }
+            if phase == "ended" { fallback(record) }
+        }
+        traceRecord(record, phase)
+        retireIdle()
+        report()
+    }
+
+    /// The removal for an owned press nobody heard: on its own screen only, once, while that screen is in a
+    /// window and takes Menu.
+    private func fallback(_ record: TVClaimRecord) {
+        guard let screen = record.screen else { return }
+        record.screen = nil
+        guard screen.window != nil, (screen as AnyObject).velaClaimsMenu?() == true else {
+            traceRecord(record, "fallback-dropped")
+            return
+        }
+        record.fallbacks += 1
+        traceRecord(record, "fallback")
+        (screen as AnyObject).velaDismissUnclaimed?()
+    }
+
+    private func interruptAll(_ which: (TVClaimRecord) -> Bool) {
+        for record in Array(records.values) where record.owned && record.terminal == nil && which(record) {
+            terminate(record, "interrupted")
+        }
+    }
+
+    /// Removes the observers of generations that are disarmed and have no press left to finish.
+    private func retireIdle() {
+        let open = Set(records.values.filter { $0.owned && $0.terminal == nil }.map(\.generation))
+        for arm in arms where !arm.live && !open.contains(arm.generation) {
+            arm.observer.view?.removeGestureRecognizer(arm.observer)
+        }
+        arms.removeAll { !$0.live && !open.contains($0.generation) }
+    }
+
+    private func fact(_ record: TVClaimRecord, _ phase: String) -> TVPressFact {
+        TVPressFact(id: record.id, type: "claim", phase: phase, origin: "none",
+                    at: (record.press.timestamp * 1_000_000).rounded() / 1_000, scope: record.scope, claim: record.generation)
+    }
+
+    private func emit(_ fact: TVPressFact) { TVPressScope.emit?(fact) }
+
+    private func traceRecord(_ record: TVClaimRecord, _ event: String) { trace?(record, event) }
+
+    /// Lab counters, per press: owned presses with one terminal, no removal and no React Native Menu event
+    /// (a fallback removal counts as their report); presses not owned with exactly one removal; presses whose
+    /// UIPress more than one recognizer was asked about.
+    private func report() {
+        guard let counters else { return }
+        let owned = recent.filter(\.owned)
+        let done = owned.filter { $0.terminal != nil }
+        let clean = done.filter { $0.terminals == 1 && $0.removals == 0 && $0.publishes == 0 && $0.fallbacks <= 1 }
+        let open = recent.filter { !$0.owned && $0.askers.contains("screen") }
+        let single = open.filter { $0.removals + $0.publishes == 1 }
+        let shared = recent.filter { $0.askers.count > 1 }
+        counters("Menu owned \(done.count) clean \(clean.count) | not owned \(open.count) one removal \(single.count)"
+            + " | shared \(shared.count)/\(recent.count) | resets \(resetsListingMenu) | armed \(arms.filter(\.live).count)")
+    }
+
+    /// The screen view around a view: the nearest ancestor that implements the patch's methods.
+    private static func screen(around view: UIView) -> UIView? {
+        var ancestor: UIView? = view
+        while let current = ancestor {
+            if current.responds(to: #selector(VelaClaimScreen.velaClaimsMenu)) { return current }
+            ancestor = current.superview
+        }
+        return nil
+    }
+
+    private static func screen(around press: UIPress) -> UIView? {
+        let start = press.responder as? UIView ?? (press.responder as? UIViewController)?.viewIfLoaded
+        return start.flatMap { screen(around: $0) }
+    }
+
+    private static func now() -> Double { (ProcessInfo.processInfo.systemUptime * 1_000_000).rounded() / 1_000 }
+}
+#endif

@@ -72,7 +72,41 @@ enum TVRemoteTrace {
         TVPressScope.traceRequest = { target, result, pressing, lost in
             trace(["ev": "focus-request", "target": target, "result": result, "pressing": pressing, "lost": lost])
         }
+        // The Menu claim (TVPressClaim.swift): each record as it changes, and its counters on screen (the
+        // device console is not always readable where a build is tried).
+        TVClaimLedger.shared.trace = { record, event in
+            trace(["ev": "claim", "event": event, "serial": record.serial, "owned": record.owned, "claimId": record.id,
+                   "generation": record.generation, "askers": record.askers.sorted(), "terminal": record.terminal ?? "",
+                   "terminals": record.terminals, "removals": record.removals, "fallbacks": record.fallbacks,
+                   "publishes": record.publishes, "pressAt": (record.began * 1_000_000).rounded() / 1_000])
+        }
+        TVClaimLedger.shared.counters = { text in
+            trace(["ev": "claim-counters", "text": text])
+            showCounters(text)
+        }
         trace(["ev": "installed", "pressScope": true])
+    }
+
+    private static var countersLabel: UILabel?
+
+    /// The claim counters in a corner of the key window, above everything (lab builds only).
+    private static func showCounters(_ text: String) {
+        guard let window = windows().first(where: \.isKeyWindow) ?? windows().first else { return }
+        let label = countersLabel ?? {
+            let label = UILabel()
+            label.font = .monospacedSystemFont(ofSize: 22, weight: .regular)
+            label.textColor = .white
+            label.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+            label.numberOfLines = 0
+            label.isUserInteractionEnabled = false
+            countersLabel = label
+            return label
+        }()
+        if label.window !== window { window.addSubview(label) }
+        window.bringSubviewToFront(label)
+        label.text = text
+        let size = label.sizeThatFits(CGSize(width: window.bounds.width - 80, height: 200))
+        label.frame = CGRect(x: 40, y: 20, width: size.width, height: size.height)
     }
 
     /// A press scope fact, logged as `ingress-scope` (pressId is the scope's own id); `before.at` is when

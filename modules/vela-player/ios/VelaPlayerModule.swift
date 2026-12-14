@@ -193,8 +193,25 @@ public final class VelaPlayerModule: Module {
             }
         }
         OnStopObserving("onPressFact") {
-            DispatchQueue.main.async { MainActor.assumeIsolated { TVPressScope.emit = nil } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    TVPressScope.emit = nil
+                    TVClaimLedger.shared.emitterGone()
+                }
+            }
         }
+        // Menu presses the watch screen's player owns (TVPressClaim.swift): arm a generation for a player's
+        // press scope (answered on onPressFact with `armed` or `unarmed`), disarm it (answered `disarmed`),
+        // and acknowledge an owned press's terminal fact.
+        AsyncFunction("armPressClaims") { (scope: String, request: Int) in
+            MainActor.assumeIsolated { TVClaimLedger.shared.arm(scope, request: request) }
+        }.runOnQueue(.main)
+        AsyncFunction("disarmPressClaims") { (scope: String, request: Int) in
+            MainActor.assumeIsolated { TVClaimLedger.shared.disarm(scope, request: request) }
+        }.runOnQueue(.main)
+        AsyncFunction("ackPressClaim") { (generation: Int, id: Int) in
+            MainActor.assumeIsolated { TVClaimLedger.shared.ack(generation, id) }
+        }.runOnQueue(.main)
         // A player control's focus, looked up inside the press scope with that token and declined while a
         // press that began inside that scope is down (TVPressScope.requestFocus): "granted" or "declined";
         // rejects when the control is not mounted there.
@@ -425,7 +442,10 @@ public final class VelaPlayerModule: Module {
             ViewName("TVPressScope")
             // The mounted player's token: its facts carry it and its requests name it.
             Prop("scope") { (view: TVPressScope, scope: String) in
-                MainActor.assumeIsolated { view.scope = scope }
+                MainActor.assumeIsolated {
+                    view.scope = scope
+                    TVClaimLedger.shared.scopeMoved()
+                }
             }
         }
         #endif

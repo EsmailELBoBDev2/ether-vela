@@ -109,20 +109,65 @@ index 40f9093faf3b8568be45c496b9f026c991bc5185..4571bf421ed6cb931b84950d15ececa3
  }
 
 diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
-index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd0f2bc87f 100644
 --- a/React/Base/RCTTVRemoteHandler.m
 +++ b/React/Base/RCTTVRemoteHandler.m
-@@ -332,7 +332,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -22,6 +22,19 @@
+ #import "RCTView.h"
+ #import "UIView+React.h"
+ 
++// Vela patch: the app's Menu claim (VelaPressClaim in its player module), looked up by name. A Menu press it
++// owns reaches the app as that press's own facts and is not published here. Without it nothing changes.
++@protocol RCTVelaPressClaims
+++ (BOOL)velaClaimsPress:(UIPress *)press asker:(NSString *)asker;
+++ (void)velaPublishedMenu;
++@end
++
++static Class<RCTVelaPressClaims> RCTVelaClaims(void)
++{
++  Class claims = NSClassFromString(@"VelaPressClaim");
++  return [claims respondsToSelector:@selector(velaClaimsPress:asker:)] ? (Class<RCTVelaPressClaims>)claims : nil;
++}
++
+ NSString *const RCTTVEnableMenuKeyNotification = @"RCTTVEnableMenuKeyNotification";
+ NSString *const RCTTVDisableMenuKeyNotification = @"RCTTVDisableMenuKeyNotification";
+ 
+@@ -33,7 +46,7 @@
+ NSString *const RCTTVDisableGestureHandlersCancelTouchesNotification =
+     @"RCTTVDisableGestureHandlersCancelTouchesNotification";
+ 
+-@interface RCTTVRemoteHandler ()
++@interface RCTTVRemoteHandler () <UIGestureRecognizerDelegate>
+ 
+ @property (nonatomic, copy, readonly) NSDictionary<NSString *, UIGestureRecognizer *> *tvRemoteGestureRecognizers;
+ @property (nonatomic, strong) UITapGestureRecognizer *tvMenuKeyRecognizer;
+@@ -112,6 +125,7 @@
+   // Menu recognizer
+   self.tvMenuKeyRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(menuPressed:)];
+   self.tvMenuKeyRecognizer.allowedPressTypes = @[ @(UIPressTypeMenu) ];
++  self.tvMenuKeyRecognizer.delegate = self;
+ 
+   // Pan gesture recognizer
+   self.tvPanGestureRecognizer = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panned:)];
+@@ -332,15 +346,26 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPlayPause
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
 -                                                                  target:nil];
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceivePress:(UIPress *)press
++{
++  if (gestureRecognizer == self.tvMenuKeyRecognizer) {
++    return ![RCTVelaClaims() velaClaimsPress:press asker:@"rn-menu"];
++  }
++  return YES;
  }
-
+ 
  - (void)menuPressed:(UIGestureRecognizer *)r
-@@ -340,7 +341,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+ {
++  [RCTVelaClaims() velaPublishedMenu];
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventMenu
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -130,19 +175,19 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)longPlayPausePressed:(UIGestureRecognizer *)r
-@@ -348,7 +350,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -348,7 +373,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongPlayPause
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
 -                                                                  target:nil];
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
-
+ 
  #if RCT_DEV
    // If shake to show is enabled on device, use long play/pause event to show dev menu
-@@ -361,7 +364,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -361,7 +387,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongUp
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -150,9 +195,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)longDownPressed:(UIGestureRecognizer *)r
-@@ -369,7 +373,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -369,7 +396,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongDown
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -160,9 +205,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)longLeftPressed:(UIGestureRecognizer *)r
-@@ -377,7 +382,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -377,7 +405,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongLeft
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -170,9 +215,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)longRightPressed:(UIGestureRecognizer *)r
-@@ -385,7 +391,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -385,7 +414,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongRight
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -180,9 +225,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)swipedUp:(UIGestureRecognizer *)r
-@@ -413,7 +420,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -413,7 +443,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventUp
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -190,9 +235,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)tappedDown:(UIGestureRecognizer *)r
-@@ -421,7 +429,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -421,7 +452,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventDown
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -200,9 +245,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)tappedPageUp:(UIGestureRecognizer *)r
-@@ -429,7 +438,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -429,7 +461,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageUp
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -210,9 +255,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)tappedPageDown:(UIGestureRecognizer *)r
-@@ -437,7 +447,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -437,7 +470,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageDown
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -220,9 +265,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)tappedLeft:(UIGestureRecognizer *)r
-@@ -445,7 +456,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -445,7 +479,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLeft
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -230,9 +275,9 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)tappedRight:(UIGestureRecognizer *)r
-@@ -453,7 +465,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+@@ -453,7 +488,8 @@
    [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventRight
                                                                 keyAction:r.eventKeyAction
                                                                       tag:nil
@@ -240,7 +285,7 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
 +                                                                  target:nil
 +                                                        focusEnvironment:r.view];
  }
-
+ 
  - (void)panned:(UIPanGestureRecognizer *)gesture
 diff --git a/React/Base/RCTTVRemoteSelectHandler.m b/React/Base/RCTTVRemoteSelectHandler.m
 index c5480d7a3ef5095531f8366045fcaaba8527d227..bbb6fc70d6ebc90c4c2fe1eebdc48ddcae71ab26 100644

@@ -40,6 +40,9 @@ interface NativeModule {
   traceRemote?(): Promise<void>;
   remoteTraceClock?(): number;
   requestFocus?(target: string, scope?: string): Promise<'granted' | 'declined'>;
+  armPressClaims?(scope: string, request: number): Promise<void>;
+  disarmPressClaims?(scope: string, request: number): Promise<void>;
+  ackPressClaim?(generation: number, id: number): Promise<void>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   markPlayStart?(actionId: string, event: string): void;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
@@ -60,7 +63,15 @@ interface NativeModule {
 
 export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
 /** A remote press that began inside the player's press scope (Apple TV), one per phase. */
-export type PlayerPressFact = { id: number; type: string; phase: 'began' | 'ended' | 'cancelled' | 'reset'; origin: string; at: number; scope?: string };
+export type PlayerPressFact = {
+  id: number;
+  type: string;
+  phase: 'began' | 'ended' | 'cancelled' | 'reset' | 'interrupted' | 'armed' | 'unarmed' | 'disarmed';
+  origin: string;
+  at: number;
+  scope?: string;
+  claim?: number;
+};
 
 interface NativeViewProps {
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
@@ -105,6 +116,18 @@ export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === 
  * mounted there. Hosts without it grant. */
 export const requestPlayerFocus = (target: string, scope?: string): Promise<'granted' | 'declined'> =>
   nativeModule.requestFocus ? nativeModule.requestFocus(target, scope) : Promise.resolve('granted');
+
+/** Apple TV: Menu presses the watch screen's player owns (TVPressClaim.swift). `arm` asks for a generation
+ * for the press scope with token `scope`, answered on the press facts (type `claim`, id `request`: `armed`
+ * with its generation, or `unarmed`); `disarm` ends it (answered `disarmed`); `ack` confirms an owned press's
+ * terminal fact. Hosts without it have none. */
+export const playerPressClaims = nativeModule.armPressClaims && nativeModule.disarmPressClaims && nativeModule.ackPressClaim
+  ? {
+    arm: (scope: string, request: number) => { void nativeModule.armPressClaims?.(scope, request); },
+    disarm: (scope: string, request: number) => { void nativeModule.disarmPressClaims?.(scope, request); },
+    ack: (generation: number, id: number) => { void nativeModule.ackPressClaim?.(generation, id); },
+  }
+  : undefined;
 
 /** Apple TV: each phase of every press that began inside the player's press scope. */
 export function onPlayerPressFact(listener: (fact: PlayerPressFact) => void): () => void {
