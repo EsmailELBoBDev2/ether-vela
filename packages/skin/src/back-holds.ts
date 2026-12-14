@@ -11,14 +11,17 @@
 // prevents its removal throughout, and tvOS's menu key stays disabled, so React Native's Menu recognizer is
 // off the view and a Menu press that ends during playback produces no hardware event.
 //
-// It fails open. The native stack's removal (and a hardware Back) is consumed only for the scope's last Menu
-// press, once each: the scope hears a Menu press begin before the stack's removal of it reaches JavaScript
-// (as measured on tvOS), so a removal with no unclaimed scoped press is a press outside the scope
+// It fails open. The native stack's removal (and a hardware Back) is consumed only for a Menu press the
+// scope saw begin, once each, the oldest first: the scope hears a Menu press begin before the stack's
+// removal of it reaches JavaScript (in every simulator capture), so a removal with no unclaimed scoped
+// press is a press outside the scope
 // (focus elsewhere, the scope gone, or forgotten when the app left the foreground) and acts at once: the
 // open controls first, and the screen exits when none takes it. A second delivery of that same press (its
 // hardware event and its removal, while the menu key goes off) within SAME_PRESS_MS acts once. A press the
-// scope lost (a `reset` of it) acts at once, and its removal is consumed; a cancelled one does nothing, and
-// a removal after it acts as a press of its own.
+// scope lost (a `reset` of it, or of its recognizer) acts at once, and its removal is consumed; a cancelled
+// one does nothing, and a removal after it acts as a press of its own. One gap is left: a scoped press whose
+// removal never comes stays claimable, so the next press outside the scope is consumed once (a time limit
+// on the claim would turn a slow removal into a second Back instead).
 //
 // Everywhere else (hosts without press facts, a player not in front, a watch route at the root of its stack)
 // Back keeps the time rule below: a removal or hardware event this soon after a handled press is that press.
@@ -63,9 +66,10 @@ type Handler = (delivery: BackDelivery) => boolean;
 const IDENTIFIED: BackDelivery = { identified: true };
 const UNIDENTIFIED: BackDelivery = { identified: false };
 
-/** The Menu press the scope saw begin last, and what has been heard of it. */
+/** A Menu press the scope saw begin, and what has been heard of it. */
 interface MenuPress { id: number; removal: boolean; hardware: boolean; acted: boolean }
-interface Player { scope: string; latest: MenuPress | null }
+/** `presses`: the latest Menu presses the scope saw begin, oldest first (a few). */
+interface Player { scope: string; presses: MenuPress[] }
 interface Host { exit: () => void; open: boolean; exiting: boolean; players: Player[] }
 
 /** A player's part in the scoped path, from its host (back-holds.ts header). */
@@ -149,8 +153,9 @@ export function backHolds(platform: BackPlatform) {
    * (consumed: its fact acts), otherwise a press outside the scope, which acts now (fail open). */
   let unscopedAt = -Infinity;
   const delivered = (scoped: { host: Host; player: Player }, kind: 'removal' | 'hardware') => {
-    const press = scoped.player.latest;
-    if (press && !press[kind]) { press[kind] = true; return; }
+    // The oldest press without one: a removal may reach JavaScript after the next press began.
+    const press = scoped.player.presses.find(p => !p[kind]);
+    if (press) { press[kind] = true; return; }
     // The same press outside the scope, delivered twice (hardware and removal): once.
     if (platform.now() - unscopedAt < SAME_PRESS_MS) return;
     unscopedAt = platform.now();
@@ -217,14 +222,14 @@ export function backHolds(platform: BackPlatform) {
           return () => { state.open = false; release(); };
         },
         player(scope: string): ScopedPlayer {
-          const player: Player = { scope, latest: null };
+          const player: Player = { scope, presses: [] };
           const release = enlist(state.players, player);
           const mine = () => { const scoped = owner(); return scoped && scoped.player === player ? scoped : null; };
           return {
             began(id) {
               if (!mine()) return;
               unscopedAt = -Infinity;
-              player.latest = { id, removal: false, hardware: false, acted: false };
+              player.presses = [...player.presses.slice(-3), { id, removal: false, hardware: false, acted: false }];
             },
             completed(id) {
               const scoped = mine();
@@ -234,20 +239,21 @@ export function backHolds(platform: BackPlatform) {
               completed = [...completed.slice(-31), key];
               // Only a press whose begin this player heard as the owner: one it did not hear had its removal
               // act already, as a press outside the scope.
-              const press = player.latest?.id === id ? player.latest : null;
+              const press = player.presses.find(p => p.id === id);
               if (!press || press.acted) return 'none';
               press.acted = true;
               return act(scoped, IDENTIFIED);
             },
             lost(id, phase) {
               const scoped = mine();
-              const press = player.latest;
-              if (!scoped || !press || press.acted || (id !== 0 && press.id !== id)) return 'none';
-              if (phase === 'cancelled') { player.latest = null; return 'none'; }
+              // A recognizer reset (id 0) counts for the newest press, which may still be down.
+              const press = id === 0 ? player.presses[player.presses.length - 1] : player.presses.find(p => p.id === id);
+              if (!scoped || !press || press.acted) return 'none';
+              if (phase === 'cancelled') { player.presses = player.presses.filter(p => p !== press); return 'none'; }
               press.acted = true;
               return act(scoped, IDENTIFIED);
             },
-            forget() { player.latest = null; },
+            forget() { player.presses = []; },
             release,
           };
         },

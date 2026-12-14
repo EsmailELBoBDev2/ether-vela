@@ -352,3 +352,24 @@ test('a window press whose key event never comes stops waiting for it after HOLD
   expect(p.seeks).toEqual([1]);
   expect(p.navigation).toEqual(['right']);
 });
+
+test('a recognizer reset (no press id) ends the Menu press down every time it comes', () => {
+  const p = player();
+  for (const id of [4, 6]) {
+    p.fact(id, 'menu', 'began');
+    p.fact(0, 'none', 'reset', 'none');
+    p.key('right', 1, 'player-play');
+  }
+  expect(p.navigation).toEqual(['right', 'right']);
+});
+
+test('a window press whose key event names no known control (none) is still the window\'s', () => {
+  const p = player();
+  back(p);
+  p.fact(5, 'right', 'began', 'player-close');
+  p.key('right', 1, 'none');
+  p.fact(5, 'right', 'ended', 'player-close');
+  p.granted();
+  expect(p.seeks).toEqual([1]);
+  expect(p.navigation).toEqual([]);
+});

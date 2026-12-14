@@ -381,3 +381,33 @@ test('unscoped (a host without press facts): the removal goes to the holds by th
   expect(r.actions).toEqual(['hand-off', 'hide']);
   expect(r.closes()).toBe(0);
 });
+
+test('a removal that reaches JavaScript after the next press began is still its own press\'s: B1 E1 B2 N1 E2 N2', () => {
+  // Both presses taken by an open control (a menu that takes every Back): two takes, never a third.
+  const r = watchRoute({ hold: false });
+  let taken = 0;
+  const release = r.holds.hold(() => { taken += 1; return true; });
+  const one = r.B(); r.E(one);
+  const two = r.B();
+  r.N(); r.E(two); r.N();
+  expect(taken).toBe(2);
+  expect(r.closes()).toBe(0);
+  release();
+});
+
+test('the one gap left: a scoped press whose removal never came lets the next press outside the scope be consumed once', () => {
+  const r = watchRoute({ hold: false });
+  // Taken by nothing would exit, so give the press something to do: a hold that takes one Back.
+  let taken = 0;
+  const release = r.holds.hold(() => { taken += 1; return true; });
+  r.B(); r.E();
+  expect(taken).toBe(1);
+  // A press outside the scope: its removal claims the earlier press's place, and is consumed.
+  r.N();
+  expect(taken).toBe(1);
+  // The next one acts.
+  r.wait(SAME_PRESS_MS + 10);
+  r.N();
+  expect(taken).toBe(2);
+  release();
+});

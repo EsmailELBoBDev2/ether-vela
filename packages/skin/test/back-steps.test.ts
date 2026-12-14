@@ -25,11 +25,18 @@ function replay(steps: (['fact', PlayerPressFact, boolean?] | ['key', { eventTyp
   let hidden = false;
   let ended = false;
   const take = () => { for (const d of b.takeSteps(true, hidden)) seeks.push(d); };
+  // As on Apple TV, a key event names a focus: the control its press began on, unless the replay says.
+  const origins = new Map<string, string>();
   for (const step of steps) {
     if (step[0] === 'fact') {
+      if (step[1].phase === 'began') origins.set(step[1].type, step[1].origin);
       b.fact(step[1], step[2] ?? true);
       if (step[1].type === 'menu' && step[1].phase === 'ended' && (step[2] ?? true)) { b.handOffBegan(); hidden = false; ended = false; }
-    } else if (step[0] === 'key') { if (!b.swallows(step[1])) ordinary.push(step[1].eventType); }
+    } else if (step[0] === 'key') {
+      const base = step[1].eventType.replace(/^long(.)/, (_, c: string) => c.toLowerCase());
+      const event = step[1].focus || !origins.has(base) ? step[1] : { ...step[1], focus: origins.get(base) };
+      if (!b.swallows(event)) ordinary.push(step[1].eventType);
+    }
     else if (step[0] === 'granted') { b.granted(); hidden = true; ended = true; }
     else { b.abandoned(); ended = true; }
     take();

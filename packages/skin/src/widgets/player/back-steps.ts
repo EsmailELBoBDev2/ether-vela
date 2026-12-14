@@ -119,11 +119,14 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
     const focus = event.focus;
     // React Native names the control focused when the press ended, which is where a press that moved focus
     // took it: a key event from a control is a window press's (any control) or another press's on that
-    // control; one from the picture is no window press's. A host that names no focus pairs by direction
-    // alone: window presses, and the rest only while the answer is open.
-    const control = !!focus && !UNKNOWN_ORIGINS.has(focus);
+    // control; one from the picture is no window press's (the picture cannot take focus while a press that
+    // began on a control is down). Without a known focus it pairs by direction alone: window presses, and
+    // the rest only while the answer is open.
+    // No control or an unknown one (none, the chrome) counts as no focus.
+    const named = focus && (focus === PICTURE_TEST_ID || !UNKNOWN_ORIGINS.has(focus)) ? focus : undefined;
+    const control = !!named && named !== PICTURE_TEST_ID;
     const fits = (p: Press) => p.direction === dir && !p.keyed
-      && (!focus ? p.window || answerOpen() : control ? p.window || p.origin === focus : !p.window && p.origin === focus);
+      && (!named ? p.window || answerOpen() : control ? p.window || p.origin === named : !p.window && p.origin === named);
     if (long) {
       // React Native turned the press into a long press: its window press steps no more, its key events go.
       const press = presses.find(fits);
@@ -166,9 +169,10 @@ export function backSteps(timer: StepTimer = defaultTimer): BackSteps {
 
   return {
     fact(fact, backHidesControls) {
+      // A recognizer reset (id 0) has no press of its own and may come again.
       const mark = `${fact.id}:${fact.phase}:${fact.type}`;
-      if (heard.includes(mark)) return;
-      heard = [...heard.slice(-31), mark];
+      if (fact.id !== 0 && heard.includes(mark)) return;
+      if (fact.id !== 0) heard = [...heard.slice(-31), mark];
       if (fact.type === 'menu' || fact.id === 0) {
         if (fact.type === 'menu' && fact.phase === 'began') menusDown = [...menusDown, fact.id];
         else menusDown = fact.id === 0 ? [] : menusDown.filter(id => id !== fact.id);
