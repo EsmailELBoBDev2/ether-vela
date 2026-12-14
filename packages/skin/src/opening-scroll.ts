@@ -68,7 +68,9 @@ export function libraryTop(was: LibraryTopState, now: LibraryTopState): { next: 
   const settled = now.key !== undefined;
   const changed = settled && was.key !== undefined && now.key !== was.key;
   const asked = settled && (now.ask ?? 0) !== (was.ask ?? 0);
-  return { next: { key: now.key ?? was.key, status: now.status, ask: settled ? now.ask : was.ask }, top: changed || asked || (now.status && !was.status) };
+  const top = changed || asked || (now.status && !was.status);
+  // A request still waiting is spent by any start at the top (the failed state's too), never twice.
+  return { next: { key: now.key ?? was.key, status: now.status, ask: settled || top ? now.ask : was.ask }, top };
 }
 
 /** Keys that scroll a page or move keyboard focus in a browser. */

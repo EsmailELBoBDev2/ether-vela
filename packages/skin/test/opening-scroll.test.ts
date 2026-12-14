@@ -165,6 +165,10 @@ test('the request on show chosen again starts at the top once, after its answer 
   expect(tops(asked('["movies"]'), asked('["movies"]', { topRequest: 1 }), asked('["movies"]', { topRequest: 1 }))).toEqual([true, false]);
   // Asked while an answer is read: it starts at the top when that answer settles, once.
   expect(tops(asked('["movies"]'), asked('["movies"]', { viewLoad: 'loading', topRequest: 1 }), asked('["movies"]', { topRequest: 1 }), asked('["movies"]', { topRequest: 1 }))).toEqual([false, true, false]);
+  // Asked while an answer is read that then fails: the failed state starts at the top and spends
+  // the request, so the retry's answer does not start at the top a second time.
+  const failed = { load: 'failed', library: { ...asked('["movies"]').library, viewLoad: 'failed', topRequest: 1 } };
+  expect(tops(asked('["movies"]'), asked('["movies"]', { viewLoad: 'loading', topRequest: 1 }), failed, asked('["movies"]', { viewLoad: 'loading', topRequest: 1 }), asked('["movies"]', { topRequest: 1 }))).toEqual([false, true, false, false]);
   // A route drawn first with an earlier count keeps its offset.
   expect(tops(asked('["movies"]', { topRequest: 3 }), asked('["movies"]', { topRequest: 3 }))).toEqual([false]);
 });
