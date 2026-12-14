@@ -1180,7 +1180,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
         nextFocusDown={nextFocusDown} nextFocusUp={nextFocusUp}
-        {...(web ? { dataSet: { velaFocus: 'frame', ...(node.brand ? { velaPointerOnly: '' } : {}), ...(navDestination ? { velaNavDestination: navDestination } : {}), ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
+        {...(web ? { dataSet: {
+          velaFocus: 'frame',
+          ...(node.brand ? { velaPointerOnly: '' } : {}),
+          ...(navDestination ? { velaNavDestination: navDestination } : {}),
+          ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}),
+          ...(libraryCard && gridCell ? { velaLibraryGridCard: '' } : {}),
+          ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}),
+        }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           const modifiers = event as unknown as KeyboardEvent;
           if (key === 'ArrowDown' && entersBody && env.route === 'home' && isTvFormFactor() && !homeScrolled

@@ -77,15 +77,19 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
       if (source.closest('input, textarea, [contenteditable="true"]') || hasOpenEscapeScope()) return;
       if (step.back()) event.preventDefault();
     };
-    // Down from the selected tab goes back to the card Back left, where it still is, before the
-    // host's nearest-control move picks whichever card sits under the tab.
-    // A card scrolled out of sight since (a wheel) or one that cannot take focus leaves Down to that move.
+    // Down from the selected tab returns to the card Back left or enters the grid at its
+    // first visible card, regardless of which column happens to align with the tab.
     const onArrow = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowDown' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== 'ArrowDown' || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const doc = region.ownerDocument;
       const tab = step.selected() as unknown as Element | undefined;
-      const card = step.returning()?.node as unknown as HTMLElement | null | undefined;
-      if (!tab || doc.activeElement !== tab || !card?.isConnected || !region.contains(card) || hasOpenEscapeScope() || !inSight(card)) return;
+      if (!tab || doc.activeElement !== tab || hasOpenEscapeScope()) return;
+      const returning = step.returning();
+      const card = returning
+        ? returning.node as unknown as HTMLElement | null
+        : Array.from(region.querySelectorAll<HTMLElement>('[data-vela-library-grid-card]'))
+          .find(element => element.tabIndex >= 0 && inSight(element));
+      if (!card?.isConnected || !region.contains(card) || !inSight(card)) return;
       card.focus({ preventScroll: true });
       if (doc.activeElement === card) event.preventDefault();
     };
